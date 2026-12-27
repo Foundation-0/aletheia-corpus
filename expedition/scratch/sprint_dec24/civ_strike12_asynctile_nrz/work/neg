@@ -1,0 +1,88 @@
+
+
+def fail_if_accepted(test,label):
+    try:
+        test()
+    except ValueError:
+        return
+    raise ValueError("accepted mutation "+label)
+
+
+def negatives(c, formal):
+    """Independent structural substitutions against decoded Yosys cells, then edit actual pins and bounds."""
+    choices = {
+        "NOT":["BUF"], "BUF":["NOT"], "MUX":["MUXSWAP","BUF","PASSB"],
+        "C2":["AND","OR","XOR","XNOR","BUF","PASSB"],
+        "DLAT":["LAT_OPEN","LAT_SHUT","LAT_NEG","INVQ_LAT"],
+        "DFFN":["DFF","FF_HOLD","INVQ_FFN"], "DFF":["DFFN","FF_HOLD","INVQ_FF"],
+        "ICG":["BUF","PASSB","AND"]}
+    binary = ["AND","OR","XOR","NAND","NOR","XNOR"]
+    count = 0
+    for y,actual in c.g.items():
+        t = actual[0]
+        subs = choices[t] if t in choices else [v for v in binary if v!=t]
+        for sub in subs+["ZERO","ONE"]:
+            candidate = [sub,*actual[1:]]
+            fail_if_accepted(lambda: equal(candidate,c.g[y],"cell"),t)
+            count += 1
+    if not c.a:
+        return count,0,0
+    check(count>0, "no cell changes")
+    bad = 0
+    for key in ("u_join","u_ack","u_t1","u_t0","u_x","u_d0","u_d1","u_tz"):
+        pins = c.g[c.ctl[key]][2]
+        for i,old in enumerate(pins):
+            pins[i] = "0"
+            fail_if_accepted(c.wiring,key)
+            pins[i] = old
+            bad += 1
+    port = c.io["ack_b"]
+    org = port[0]
+    port[0] = c.ctl["u_t1"]
+    fail_if_accepted(c.wiring,"split acknowledgements")
+    port[0] = org
+    c.wiring()
+    bad += 1
+    ctrl = dict(c.lengths)
+    for path in ctrl:
+        c.lengths[path] = 0
+        fail_if_accepted(lambda: margins(c),path)
+        c.lengths[path] = ctrl[path]
+    timing = len(ctrl)
+    rows = margins(c)
+    for j in range(len(rows)):
+        corrupted = [dict(r) for r in formal["contract"][c.name]]
+        corrupted[j]["late_arcs"] = rows[j]["least_late_arcs"]-1
+        fail_if_accepted(lambda: equal(rows,corrupted,"bounds"),"one arc")
+        timing += 1
+    return count,bad,timing
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--unpinned","--no-pins",action="store_true",help="skip only the manifest")
+    group.add_argument("--pinned",action="store_true",help="require the manifest (default)")
+    opt = parser.parse_args()
+    seal(not opt.unpinned)
+    with ThreadPoolExecutor(min(4,max(1,int(os.getenv("ASYNCTILE_JOBS","4"))))) as pool:
+        chips = list(pool.map(mapping,NAMES))
+    check({p.name for p in (ROOT/"netlists").iterdir()}=={t+".json" for t in NAMES},"netlist set")
+    formal,st,energy = [read(f+".json") for f in ("FORMAL","STRESS","ENERGY")]
+    verify_formal(chips,formal)
+    check(set(energy)=={"4","8","dual_rail"} and set(st)=={"4","8"},"report coverage")
+    equal(prior(),energy["dual_rail"],"dual-rail comparison")
+    neg = [negatives(c,formal) for c in chips]
+    n,proto,timing = [sum(x) for x in zip(*neg)]
+    print("Structural mutations rejected", n, "including async",sum(r[0] for r,c in zip(neg,chips) if c.a),
+          "plus protocol",proto,"and timing",timing,flush=True)
+    for sub in (chips[:5],chips[5:]):
+        k = str(sub[0].k)
+        verify_trials(sub,st[k])
+        check_energy(sub,energy[k])
+        print("K =",k,"checked",*(len(c.g) for c in sub),flush=True)
+    print("PASS", "unpinned" if opt.unpinned else "pinned", "SAT queries",formal["total_sat_queries"])
+
+
+if __name__=="__main__":
+    main()

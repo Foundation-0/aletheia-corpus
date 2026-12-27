@@ -1,0 +1,51 @@
+{
+  "schema": "universal-cert-ir/1",
+  "title": "Reservoir eutrophication with oxygen-triggered sediment phosphorus release",
+  "notes": [
+    "Phosphorus is relative to the half-saturation level of sediment recycling. Oxygen is a fraction of saturation. Time is in months.",
+    "Recycling follows a Hill curve and strengthens as deep water loses oxygen.",
+    "A week after oxygen first falls to 55 percent, sediment starts releasing phosphorus and does not stop within the horizon."
+  ],
+  "states": [
+    {"name": "P", "unit": "relative phosphorus", "initial": "2/5",
+     "lower": {"value": "0", "role": "invariant"}, "upper": {"value": "1", "role": "safety"}},
+    {"name": "O", "unit": "fraction of saturation", "initial": "7/10",
+     "lower": {"value": "1/3", "role": "invariant"}, "upper": {"value": "1", "role": "invariant"}}
+  ],
+  "parameters": [
+    {"name": "inflow", "unit": "catchment load per month", "nominal": "1/10", "box": ["2/25", "3/25"]},
+    {"name": "loss", "unit": "flushing and settling, 1/month", "nominal": "1", "box": ["19/20", "21/20"]}
+  ],
+  "controls": [
+    {"name": "permit", "unit": "permitted discharge load per month", "range": ["0", "1"]}
+  ],
+  "latches": [
+    {"name": "anoxic", "guard": ["-", "11/20", "O"], "delay": "1/4"}
+  ],
+  "definitions": {
+    "hill": ["/", ["pow", "P", 4], ["+", "1", ["pow", "P", 4]]],
+    "recycle": ["*", ["+", "1", ["*", "1/2", ["-", "1", "O"]]], "hill"]
+  },
+  "dynamics": {
+    "P": ["+", "inflow", "permit", ["neg", ["*", "loss", "P"]], "recycle", ["*", "2/5", "anoxic"]],
+    "O": ["-", ["*", "2", ["-", "1", "O"]], ["*", "2", "P", "O"]]
+  },
+  "naive_dynamics": {
+    "P": ["+", "inflow", "permit", ["neg", ["*", "loss", "P"]], ["*", "1/10", "P"]],
+    "O": ["-", ["*", "2", ["-", "1", "O"]], ["*", "4/5", "O"]]
+  },
+  "safety": [],
+  "objective": {"running": "permit", "terminal": "0"},
+  "laws": {
+    "fixed_permit": {"permit": "7/20"},
+    "low_permit": {"permit": "3/10"},
+    "level_feedback": {"permit": ["+", "39/100", ["*", "2", ["-", "7/10", "P"]]]}
+  },
+  "horizon": "12",
+  "tasks": {
+    "screen": {"law": "fixed_permit"},
+    "cliff": {"law": "fixed_permit", "parameter": "inflow", "range": ["1/10", "1/4"], "max_relative_width": "1/256", "sweep_gap": "0"},
+    "envelope": {"candidate": "level_feedback", "baseline": "low_permit", "min_gain": "1/10", "grid": [3, 3]},
+    "ceiling": {"template": [[], ["P"], ["O"]], "segments": 10, "min_ratio": "4/5"}
+  }
+}

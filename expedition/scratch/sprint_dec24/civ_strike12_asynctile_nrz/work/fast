@@ -1,0 +1,67 @@
+def propagate(nl, cls, todo):
+    """Inject faults into the mapped logic, then propagate to accumulator D or the lane/tile decisions."""
+    from heapq import heappush, heappop
+    from collections import defaultdict
+    rng = Random(921)
+    tests = mixed(rng, 512)
+    for j in range(8*K):
+        tests.extend([(1 << j, 1 << j), (1 << j, 0), (0, 1 << j)])
+    for _ in range(4096):
+        tests.append((rng.getrandbits(K*8), rng.getrandbits(K*8)))
+    gold = {}
+    net = energy.Nrz(nl)
+    before, after = energy.trace(net, tests)
+    fields = ["a", "b", "ar", "br", "v", "acc"]
+    v = net.columns(fields, [(a, b, *r[4:7], l[-1]) for (a,b),l,r in zip(tests,before,after)])
+    full = (1 << len(tests)) - 1
+    v.update({"0":0,"1":full})
+    observed = {net.seq[b][2][0] for b in net.names["acc"]}
+    if not net.tag:
+        observed.update(net.names["nz"] + net.names["tnz"])
+    else:
+        v.update(net.columns(["tnz","nz"], [r[2:4] for r in after]))
+    order = topo([c for c, cl in zip(nl["cells"], cls) if cl in (DP, ZD)])
+    fan = defaultdict(list)
+    for j, (ty, _, pins, y) in enumerate(order):
+        for b in pins:
+            fan[b].append(j)
+        v[y] = energy.gate(ty, [v[b] for b in pins], full)
+    expected = net.columns(["acc"], [(r[-1],) for r in after])
+    active = v[net.names["tnz"][0]]
+    for b in expected:
+        need(not (expected[b] ^ v[net.seq[b][2][0]]) & active, "golden sum")
+    for i, sub in todo:
+        _, _, pins, y = nl["cells"][i]
+        x = [v[b] for b in pins]
+        if sub in ("ZERO", "ONE", "MUXSWAP", "PASSB"):
+            val = {"ZERO":0, "ONE":full, "PASSB":x[-1], "MUXSWAP":(x[0] & x[-1]) | (x[1] & ~x[-1])}[sub] if len(x)>1 else int(sub=="ONE")*full
+        else:
+            val = energy.gate(sub, x, full)
+        if val == v[y]:
+            continue
+        delta = {y:val}
+        queue = []
+        for j in fan[y]:
+            heappush(queue, j)
+        killed = y in observed and (cls[i] == ZD or (val ^ v[y]) & active)
+        prev = -1
+        while queue and not killed:
+            j = heappop(queue)
+            if prev == j:
+                continue
+            prev = j
+            t, _, inputs, b = order[j]
+            z = energy.gate(t, [delta.get(p,v[p]) for p in inputs], full)
+            if z == v[b]:
+                continue
+            delta[b] = z
+            if b in observed and (cls[i] == ZD or (z ^ v[b]) & active):
+                killed = True
+                break
+            for nxt in fan[b]:
+                heappush(queue, nxt)
+        if killed:
+            gold[i,sub] = "flag" if cls[i] == ZD else "sum"
+    return gold
+
+

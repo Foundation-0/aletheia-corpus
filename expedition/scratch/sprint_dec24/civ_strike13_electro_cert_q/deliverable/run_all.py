@@ -14,8 +14,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = ("electro_engine.py", "verify_electro_certs.py", "mutation_tests.py", "run_all.py")
 EXACT = SOURCES[:2]
-ALLOWED = {"hashlib", "json", "os", "re", "sys", "fractions", "operator"}
-BANNED = {"float", "complex", "round", "pow", "eval", "exec", "__import__"}
+STANDARD = {"json", "os", "sys", "fractions"}
+ALLOWED = {EXACT[0]: STANDARD, EXACT[1]: STANDARD | {"hashlib", "re", "operator"}}
+BANNED = {"float", "complex", "round", "pow", "eval", "__import__", "math", "cmath"}
 MODES = (("-I", "-B"), ("-I", "-O", "-B"), ("-I", "-B", "-W", "error"))
 
 
@@ -29,33 +30,38 @@ def tree(name):
 
 
 def audit():
+    actual = {os.path.relpath(os.path.join(root, f), HERE)
+              for root, _, files in os.walk(HERE) for f in files if f.endswith(".py")}
+    if actual != set(SOURCES):
+        fail("unexpected Python source set")
     for name in SOURCES:
         for node in ast.walk(tree(name)):
+            where = name + " line %d" % getattr(node, "lineno", 0)
             if isinstance(node, ast.Assert):
                 fail(name + ": assert statement at line %d" % node.lineno)
-            if isinstance(node, ast.Constant) and isinstance(node.value, (float, complex)):
+            if isinstance(node, ast.Constant) and type(node.value).__name__ in {"float", "complex"}:
                 fail(name + ": float literal at line %d" % node.lineno)
-    for name in EXACT:
-        for node in ast.walk(tree(name)):
-            where = name + " line %d" % getattr(node, "lineno", 0)
             if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.Div):
-                fail(where + ": true division (int/int would be a float)")
+                fail(where + ": true division")
             if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, ast.Pow):
                 e = node.right if isinstance(node, ast.BinOp) else node.value
                 if not (isinstance(e, ast.Constant) and isinstance(e.value, int) and e.value >= 0):
                     fail(where + ": exponent is not a non-negative integer literal")
-            if isinstance(node, ast.Name) and node.id in BANNED:
-                fail(where + ": banned name " + node.id)
+            if isinstance(node, (ast.Name, ast.Attribute)):
+                word = node.id if isinstance(node, ast.Name) else node.attr
+                if word in BANNED or (word == "exec" and name != "mutation_tests.py"):
+                    fail(where + ": banned name " + word)
             if isinstance(node, (ast.Import, ast.ImportFrom)):
                 mods = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module]
-                if not set(mods) <= ALLOWED:
+                if (getattr(node, "level", 0) or any(m.split(".")[0] in BANNED for m in mods)
+                        or (name in EXACT and not set(mods) <= ALLOWED[name])):
                     fail(where + ": import outside the allow list")
     bodies = []
     for name in EXACT:
         bodies.append({ast.dump(ast.Module(f.body, [])) for f in ast.walk(tree(name)) if isinstance(f, ast.FunctionDef)})
     if bodies[0] & bodies[1]:
         fail("generator and checker share a function body")
-    print("audit: no floats, no true division, no asserts, no shared function bodies")
+    print("audit: no floating arithmetic, true division, asserts, cross-imports or shared function bodies")
 
 
 def start(args):
@@ -76,8 +82,15 @@ def three_modes(script, extra):
     outs = [finish(p, script + " " + " ".join(m)) for p, m in zip(procs, MODES)]
     if len(set(outs)) != 1:
         fail(script + ": output differs between interpreter modes")
-    print("%s: identical output in 3 modes, sha256 %s" % (script, hashlib.sha256(outs[0]).hexdigest()))
-    print("  " + "\n  ".join(outs[0].decode("ascii").strip().split("\n")[-4:]))
+    lines = outs[0].splitlines()
+    # Recompute the internal digest over the report, independently of stdout parity.
+    trailer = 2 if script == "verify_electro_certs.py" else 4
+    digest = hashlib.sha256(b"\n".join(lines[:-trailer])).hexdigest()
+    if lines[-1] != ("DIGEST " + digest).encode("ascii"):
+        fail(script + ": report digest mismatch")
+    label = script + (" --unpinned" if "--unpinned" in extra else "")
+    print("%s: identical output in 3 modes, sha256 %s" % (label, hashlib.sha256(outs[0]).hexdigest()))
+    print("  " + "\n  ".join(line.decode("ascii") for line in lines[-trailer:]))
 
 
 def rebuild():
@@ -103,18 +116,25 @@ def sums():
     with open(os.path.join(HERE, "SHA256SUMS"), encoding="ascii") as fh:
         for line in fh:
             digest, name = line.rstrip("\n").split("  ", 1)
+            if name in listed:
+                fail("duplicate SHA256SUMS entry: " + name)
             listed[name] = digest
     present = []
     for base, dirs, files in os.walk(HERE):
-        if "__pycache__" in dirs:
-            fail("__pycache__ present")
+        if "__pycache__" in dirs or any(f.endswith((".pyc", ".pyo")) for f in files):
+            fail("bytecode cache present")
+        if any(os.path.islink(os.path.join(base, n)) for n in dirs + files):
+            fail("symbolic link in deliverable")
         present += [os.path.relpath(os.path.join(base, f), HERE) for f in files]
     present.remove("SHA256SUMS")
     if sorted(present) != sorted(listed):
         fail("SHA256SUMS does not cover exactly the deliverable files")
     for name, digest in listed.items():
         with open(os.path.join(HERE, name), "rb") as fh:
-            if hashlib.sha256(fh.read()).hexdigest() != digest:
+            data = fh.read()
+            if b"/" + b"home/" in data:
+                fail("absolute home path in " + name)
+            if hashlib.sha256(data).hexdigest() != digest:
                 fail("checksum mismatch: " + name)
     print("SHA256SUMS: %d files match, nothing missing" % len(listed))
 
@@ -124,7 +144,9 @@ def main():
     sums()
     rebuild()
     three_modes("verify_electro_certs.py", [])
+    three_modes("verify_electro_certs.py", ["--unpinned"])
     three_modes("mutation_tests.py", ["--workers", str(max(1, ((os.cpu_count() or 2) - 1) // 3))])
+    sums()
     print("ALL PASSED")
     return 0
 

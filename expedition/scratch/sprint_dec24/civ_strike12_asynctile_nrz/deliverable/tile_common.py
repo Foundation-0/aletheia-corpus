@@ -14,6 +14,8 @@ NETDIR = os.path.join(HERE, "netlists")
 RTL = ["tile_datapath.sv", "asynctile_nrz.sv", "sync_tile_baseline.sv", "sync_tile_clockgated.sv"]
 ASYNC = ["asynctile_nrz", "asynctile_nrz_tag"]
 SYNC = ["sync_tile_baseline", "sync_tile_clockgated", "sync_tile_clockgated_tag"]
+
+
 def family(k):
     return [name + ("_k8" if k == 8 else "") for name in ASYNC + SYNC]
 

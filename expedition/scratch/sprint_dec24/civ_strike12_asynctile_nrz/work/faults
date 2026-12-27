@@ -1,0 +1,46 @@
+def faults(exe, witness):
+    """Deliberately break one ordering rule or connection. Replay both traffic classes from reset."""
+    tests = [(0,0)] + witness_tokens(witness) + mixed(Random(323), 30)
+    out = {}
+    for top in ASYNC:
+        nl = load(top)
+        ctl = {c[1].split("u_ctl.")[-1]:c for c in nl["cells"] if "u_ctl." in c[1]}
+
+        def inject(name, net, cmd="D 7 1000 0 0 1000", arc=None):
+            b = Bench(exe, net, [tests])
+            lines = [cmd] + ([arc] if arc else []) + ["R 0 7 0 1"]
+            row = b.run(lines)[0]
+            need(not ok(row) and row[0] != "runaway", top + " survivor " + name)
+            out[top+" "+name] = row[0] if row[0] != "ok" else "timing_violation"
+
+        def rewire(key, pin, src):
+            import copy
+            bad = copy.deepcopy(nl)
+            next(c for c in bad["cells"] if c[3] == ctl[key][3])[2][pin] = src
+            return bad
+        for key, pin, src in (("u_ack",1,"u_t1"), ("u_x",1,"u_t1"), ("u_t1",1,"u_tz"),
+                              ("u_d0",1,"u_t0"), ("u_d1",1,"u_t1")):
+            inject(key + " from " + src, rewire(key, pin, ctl[src][3]))
+        inject("early return", shorten(nl, "u_hold", 3))
+        inject("select race", shorten(nl, "u_nz", 0), "D 7 1000 100 2 1000")
+        inject("zero return", shorten(nl, "u_zhold", 0), "D 7 1000 100 3 1000") if "nz" in nl["ports"] else None
+        for offset, label in ((0, "setup minus one tick"), (1, "arrival minus one tick")):
+            short = shorten(nl, "u_dly", (49 if K == 4 else 57)-offset)
+            j = next(i for i,c in enumerate(short["cells"]) if "u_dly.c[0]" in c[1])
+            inject(label, short, arc=f"A {j} 0 -1")
+    # At the leaf ICG, make the closing clock slow and the newly launched enable fast.
+    for top in SYNC[1:]:
+        nl = load(top)
+        buf = next(c for c in nl["cells"] if "u_hold_en" in c[1])
+        bypass = [[t, name, [buf[2][0] if b == buf[3] else b for b in pins], y]
+                  for t,name,pins,y in nl["cells"] if y != buf[3]]
+        for golden, net in ((True,nl), (False,dict(nl,cells=bypass))):
+            j = next(i for i,c in enumerate(net["cells"]) if c[1].endswith("u_acc"))
+            b = Bench(exe, net, [tests])
+            row = b.run(["D 1 1000 0 0 1000", f"A {j} 0 100", "C 0 200000"])[0]
+            need(ok(row) == golden, "ICG hold sensitivity")
+            if not golden:
+                out[top+" ICG hold"] = "timing_violation" if row[0]=="ok" else row[0]
+    return out
+
+

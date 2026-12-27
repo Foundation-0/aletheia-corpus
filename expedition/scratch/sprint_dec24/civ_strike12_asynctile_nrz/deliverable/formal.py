@@ -195,7 +195,6 @@ def control(top, compress=False):
     """
     nl = load(top)
     K = len(nl["names"]["ar"]) // 8
-    base_top = top.removesuffix("_k8")
     cells = [c for c in nl["cells"] if "u_ctl." in c[1] or "u_en" in c[1]]
     if compress:
         # Finite searches only. Keep the endpoints, collapse interior series buffers.
@@ -325,8 +324,8 @@ def control(top, compress=False):
   assign prop = p_ack & p_kind & p_zero & p_once & p_sel & p_hazard & p_live;
   assign ok = !inv | (inv_n & prop);
   assign init = inv & q == ({n}'d1 << {idx[inst['u_tz'][3]]}) & q == want & !ra & !rb & !seen & !tnz & nz == 0;
-  assign zero_done = inv & inv_n & done & !tnz;
-  assign live_done = inv & inv_n & done & tnz;
+  assign zero_done = inv & inv_n & done & !tnz & nz == 0;
+  assign live_done = inv & inv_n & done & tnz & (&nz);
   assign unsafe = inv & !prop;
 endmodule
 """
@@ -379,7 +378,6 @@ def token_step(top):
     """Operand and mask latches of the clockless tile as a function of the enable pulse."""
     nl = load(top)
     K = len(nl["names"]["ar"]) // 8
-    base_top = top.removesuffix("_k8")
     nm, seq = nl["names"], {c[3]: c for c in nl["cells"] if c[0] in ("DLAT", "DFFN")}
     x = next(c[3] for c in nl["cells"] if c[1].endswith("u_ctl.u_x"))
     drv = {c[3]: c for c in nl["cells"]}
@@ -411,9 +409,32 @@ def token_step(top):
 
 # --------------------------------------------------------------- delay contract
 
+def sync_contract(nl):
+    """80 nominal arcs per cycle. Launch external inputs 8 nominal arcs after the clock."""
+    nm = nl["names"]
+    gated = "v" in nm
+    d = [pins[0] for t, _, pins, b in nl["cells"] if b in nm["acc"]]
+    hi, lo = arrival(nl, {b:0 for r in ("ar", "br", "v", "acc") for b in nm.get(r, [])})
+    clk = 3 if gated else 1
+    rows = [("clocked sum setup", None, 80 + clk, clk + max(hi[b] for b in d) + 2),
+            ("clocked sum hold", None, clk + min(lo[b] for b in d) + 1, clk + HOLD),
+            ("external input hold", None, 8 + 1, clk + HOLD),
+            ("external input setup", None, 80 + 1, 8 + 7 + 3)]
+    if gated:
+        e = nm["en"][0]
+        b = next(c for c in nl["cells"] if c[1].endswith("u_hold_en"))
+        g = next(c for c in nl["cells"] if c[1].endswith("u_acc"))
+        need(b[0] == "BUF" and b[2] == [e] and g[0] == "ICG" and g[2][1] == b[3], "ICG hold path")
+        rows += [("leaf ICG hold", None, 3, 1 + HOLD), ("root ICG hold", None, 4, 1 + HOLD),
+                 ("ICG enable setup", None, 80 + 1, 5)]
+    return rows
+
+
 def contract(nl):
     """Ordering constraints in gate arcs: (name, delay line, arcs on the late side now, arcs on the early side).
     The late side must exceed the early side after independent mismatch. Setup and hold count one arc each."""
+    if "clk" in nl["ports"]:
+        return sync_contract(nl)
     nm = nl["names"]
     size = {k: sum(1 for c in nl["cells"] if "u_ctl." + k + ".c[" in c[1]) for k in ("u_nz", "u_dly", "u_hold", "u_zhold")}
     NZ, N, H, HZ = size.values()
@@ -426,6 +447,8 @@ def contract(nl):
     din = [c[2][0] for c in nl["cells"] if c[0] == "DFFN"]
     ahi, alo = max(hi[b] for b in din), min(lo[b] for b in din if b in lo)
     return [
+        ("request after flags (G1)", "NZ", NZ + 1, zhi + 1),
+        ("pulse fully open (G3)", "N", N, 3),
         ("ack after pulse closes (G4)", "H", H, 3),
         ("select setup (G1)", "NZ", 3 + NZ, zhi + 2 + SETUP),
         ("lane flags before enable (G1)", "NZ", 5 + NZ, lhi + 1),
@@ -440,7 +463,7 @@ def contract(nl):
 
 def margins(top):
     """Prove each constraint for both endpoints of common linear scaling from 0.5 to 3.0 and any +-MIS% path mismatch.
-    The three sized lines and the select return are also shown to fail when one buffer shorter."""
+    Also test the first integer outside each sufficient inequality."""
     lo, hi = 100 - MIS, 100 + MIS
     text, goals, rows = "", [], []
     for i, (name, line, late, early) in enumerate(contract(load(top))):
@@ -493,13 +516,13 @@ def everything():
     jobs += [(lambda _: zero_product(), None)] + [(lambda g: sat(*g), g) for t in aa for g in control(t)]
     with ThreadPoolExecutor(JOBS) as ex:
         plain = [ex.submit(f, a) for f, a in jobs]
-        bound = [ex.submit(margins, t) for t in aa]
+        bound = [ex.submit(margins, t) for t in TOPS]
         path = [ex.submit(critical, t) for t in aa]
         plain = [f.result() for f in plain]
         need(sum(map(len, LANES.values())) == 60, "multiplier lanes")
         plain += list(ex.map(products, sorted(LANES.items())))
         rows = [r for f in plain for r in f] + [r for f in bound for r in f.result()[0]]
-        out = {"obligations": passed(rows), "contract": {t: f.result()[1] for t, f in zip(aa, bound)},
+        out = {"obligations": passed(rows), "contract": {t: f.result()[1] for t, f in zip(TOPS, bound)},
                "critical": {t: f.result() for t, f in zip(aa, path)}}
     out["distinct_multipliers"] = len(LANES)
     out["names"] = [r[0] for r in rows]

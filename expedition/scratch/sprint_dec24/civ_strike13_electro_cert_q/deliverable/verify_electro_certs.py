@@ -417,12 +417,19 @@ def crossing(segs, level, window, code):
 
 def forever(z, cell, leg, thermal, bound, code):
     """After the last cell j is constant; {p<=P, T<=Th, y<=bound} is forward invariant."""
-    need(leg.j0 == leg.j1, code)
-    P = max(z.pu.end(), leg.sa + leg.sb * leg.j0)
+    target = leg.sa + leg.sb * leg.j0
+    need(leg.j0 == leg.j1 and target >= cell.pa and 0 < bound <= HALF, code)
+    P = max(z.pu.end(), target)
+    cooling = ZERO
     if thermal is None:
         X = z.Xtop
     else:
-        X = boltzmann(max(z.Tu.end(), heat(thermal, leg.j0)))[1]
+        steady = heat(thermal, leg.j0)
+        Tmin, Tmax = min(z.Tl.end(), steady), max(z.Tu.end(), steady)
+        X = boltzmann(Tmax)[1]
+        cooling = ratio(steady - Tmax, thermal["tau"] * cell.kappa * Tmin * Tmin)
+    n = cell.permeation(X, P, ZERO) if cell.eta > Fraction(2, 3) else ZERO
+    need(cell.net_outflow(n, leg.j0) + cooling > 0, "backflow", "constant-current tail")
     need(z.yu.end() <= bound, code)
     need(cell.balance(X, P, bound, leg.j0) <= 0, code, "level not trapping")
 
@@ -454,22 +461,28 @@ def heat(th, j):
 def initial_state(cell, th, s, y0):
     """Full-load equilibrium; y0 must be within 2^-39 of the exact root of G."""
     tol = Fraction(1, 1 << 39)
-    need(tol < y0 < TRIP, "initial-equilibrium")
+    need(tol < y0 and y0 + tol < TRIP, "initial-equilibrium")
     p0, T0 = s["set_a"] + s["set_b"] * s["j_high"], heat(th, s["j_high"])
     lo, hi = boltzmann(T0)
     need(cell.balance(lo, p0, y0 - tol, s["j_high"]) >= 0, "initial-equilibrium")
     need(cell.balance(hi, p0, y0 + tol, s["j_high"]) <= 0, "initial-equilibrium")
-    return (p0, p0), (T0, T0), (y0, y0)
+    # The root can lie anywhere in this interval. The first cell must cover it all.
+    return (p0, p0), (T0, T0), (y0 - tol, y0 + tol)
 
 
 def static_curve(cell, th, s, ja, jb, level, code):
     """Steady-state fraction is <= level for every constant current in [ja, jb]."""
-    need(0 < ja < jb and th["a1"] >= 0 and th["a2"] >= 0 and s["set_b"] >= 0, code)
+    need(0 < level <= TRIP and 0 < ja < jb and th["a1"] >= 0 and th["a2"] >= 0 and s["set_b"] >= 0, code)
+    need(s["set_a"] + s["set_b"] * ja >= cell.pa, code)
     a = ja
     while a < jb:
         b = min(jb, a * Fraction(51, 50))
         X = boltzmann(heat(th, b))[1]
-        need(cell.balance(X, s["set_a"] + s["set_b"] * b, level, a) <= 0, code)
+        p = s["set_a"] + s["set_b"] * b
+        # Positive feed and decreasing crossover imply G is strictly decreasing in y.
+        n = cell.permeation(X, p, ZERO) if cell.eta > Fraction(2, 3) else ZERO
+        need(cell.net_outflow(n, a) > 0, "backflow", "static curve")
+        need(cell.balance(X, p, level, a) <= 0, code)
         a = b
 
 
@@ -505,6 +518,7 @@ def verify_ramp(cert):
     need([z.yl.start() >= lo for z in segs if z.t0 == tp] == [True], "peak-claim")
     for z in segs:
         nonneg(poly1(hi) - z.yu, "peak-claim")
+    forever(segs[-1], cell, ramp_legs(s)[1], th, hi, "peak-claim")
     return {n: k[n] for n in CLAIMS1}
 
 
@@ -568,7 +582,7 @@ def breach_case(case, static_max):
     delta, cool, th, cell, legs, init = cliff_setup(delta, cool, y0, static_max)
     segs = check_tube(tube, cell, legs, init, thermal=th)
     a, b = pair(window, "trip_window")
-    need(legs[1].t0 <= a < b, "trip-window")
+    need(legs[1].t0 <= a < b <= a + HALF, "trip-window")
     need(segs[-1].t1 == b, "trip-window", "tube must end at the window")
     bounded_until(segs, TRIP, a, "trip-window")
     need(segs[-1].yl.end() >= TRIP, "trip-window", "trip not proved")
@@ -582,8 +596,11 @@ def breach_case(case, static_max):
     post = check_tube(after, cell, dead, ((pmin, pmax), (Tmin, Tmax), (TRIP, TRIP)), thermal=th)
     t_lfl, purge = rat(t_lfl), rat(purge)
     need(post[-1].t1 == t_lfl and post[-1].yl.end() >= LFL, "lfl-after-trip")
-    need(SCEN2["set_a"] <= pmax and heat(th, ZERO) <= Tmax, "purge-claim")
+    need(cell.pa <= SCEN2["set_a"] <= pmax and heat(th, ZERO) <= Tmax, "purge-claim")
     need(cell.balance(boltzmann(Tmax)[1], pmax, TRIP, ZERO, purge) <= 0, "purge-claim")
+    # With eta = 0, purge alone suffices to cover the largest cooling loss.
+    floor_T = min(Tmin, cool)
+    need(purge * th["tau"] * cell.kappa * floor_T * floor_T > Tmax - cool, "backflow", "purge")
     return delta, cool, [str(a), str(b), str(t_lfl), str(purge)]
 
 
@@ -636,11 +653,13 @@ def verify_turndown(cert):
     for cell, X in box_vertices(xh):
         for p in (u["p_high"] - D, ptop):
             need(cell.balance(X, p, TRIP, nb) <= 0, "naive-floor", "not sufficient")
+            need(cell.net_outflow(cell.permeation(X, p, ZERO), nb) > 0, "backflow", "static floor")
     need(0 < na < nb <= PLANT3["j_rated"] and nb - na <= Fraction(1, 10 ** 5), "naive-floor", "loose")
 
     # (A) safety for every measurable load signal when j >= max(jmin, floor(p))
     need(c1 > 0 and 0 < jmin < PLANT3["j_rated"], "floor-law")
     need(pa <= u["p_low"] - D and u["p_low"] < u["p_high"], "floor-law")
+    need(c0 + c1 * (ptop + 2 * u["p_sensor_error"]) <= PLANT3["j_rated"], "floor-law", "rating")
     kappa = corner.kappa
     rho = v["decay_rate"]
     need(rho > 0 and yd < TRIP, "decay-rate")
@@ -669,7 +688,9 @@ def verify_turndown(cert):
         need(0 < t <= 3600, "y-entry")
         need(y_start - yd <= (yin - yd) * exp_low(rho * t), "y-entry")
 
-    # (F) charge borrowed after an instantaneous drop from anywhere to jmin
+    # (F) r drops to jmin and stays there. The target is at most p_low + D.
+    # Excess above that target decays from at most p_high - p_low.
+    need(c0 + c1 * (u["p_low"] + D + 2 * u["p_sensor_error"]) <= jmin, "ride-through")
     need(v["ride_through_charge"] >= c1 * (u["p_high"] - u["p_low"]) * u["tau_p"], "ride-through")
 
     need(v["reduction"] >= MIN_REDUCTION, "reduction", "below 40%")
@@ -694,9 +715,15 @@ def verify_grace(cert):
     thin = PLANT3["delta_nominal"] * BOX["delta_min_ratio"]
     healthy = Cell(thin, BOX["perm_high"], BOX["eta_min"], PLANT3["pa"], PLANT3["hold"])
     dead = Cell(thin, BOX["perm_high"], ZERO, PLANT3["pa"], PLANT3["hold"])
-    p0 = s["p_set"] + BOX["p_disturbance"]
-    pv = s["p_vent"] + BOX["p_disturbance"]
-    need(pv <= p0, "scenario")
+    # Clip the disturbed target at pa. The two high targets are attainable
+    # together and dominate every measurable disturbance, including during venting.
+    pa, D = PLANT3["pa"], BOX["p_disturbance"]
+    p0, pv = max(pa, s["p_set"] + D), max(pa, s["p_vent"] + D)
+    need(pa <= pv < p0 and s["tau_vent"] > 0 and Tmin > 0, "scenario")
+    need(0 < s["y_start"] < TRIP and 0 < s["j"] <= PLANT3["j_rated"], "scenario")
+    # Before failure eta=1 gives the least feed. Afterwards eta=0 gives
+    # nonnegative crossover and the strictly positive oxygen source remains.
+    need(ratio(s["j"], FAR4) > HALF * healthy.permeation(xh, p0, ZERO), "backflow", "before loss")
     need(healthy.balance(xh, p0, s["y_start"], s["j"]) <= 0, "pre-failure")
     init = ((p0, p0), None, (s["y_start"], s["y_start"]))
     k = dict(zip(CLAIMS4, [pair(x, "claims") for x in fields(c["claims"], CLAIMS4, "claims")]))
@@ -750,6 +777,7 @@ def verify_file(name, raw, pinned=True):
 
 
 def main(argv):
+    Tally.checks = 0
     pinned = "--unpinned" not in argv
     rest = [a for a in argv if a != "--unpinned"]
     if len(rest) > 1 or any(a.startswith("-") for a in rest):

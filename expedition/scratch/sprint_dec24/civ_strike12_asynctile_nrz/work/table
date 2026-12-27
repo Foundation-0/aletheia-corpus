@@ -1,0 +1,127 @@
+from fractions import Fraction as F
+import json
+rep=json.load(open('ENERGY.json'))
+def write(*args):print(*args)
+N=1<<40
+def interval(r):
+    z=[int(F(a)*N) for a,b in r["roots"]]
+    for n,(a,b) in zip(z,r["roots"]):
+        if F(a)!=F(n,N) or F(b)!=F(n+1,N): raise ValueError(n)
+    if not z:
+        if r["sign"][0]>0:return 'none'
+        if r["at_zero"]>=0 or r["at_one"]>=0: raise ValueError(r)
+        return 'all'
+    if len(z)==2:
+        if r["sign"]!=[1,-1,1]:raise ValueError()
+        return f'{z[0]} to {z[1]}'
+    return ('above ' if r["sign"][0]>0 else 'below ')+str(z[0])
+write('''# Energy per accepted tile
+
+A four or eight lane tile adds unsigned byte products to a 20-bit wrapping sum.
+Each table compares equal traffic and the same accumulator width. A win means fewer weighted pin transitions per accepted tile.
+
+## What each transition costs
+
+Every logic input, storage data input, clock gate enable and output port costs one unit per transition.
+Two acknowledgement ports count twice. Resets stay inactive. Each rising and falling edge at a flip-flop clock costs f, each at a latch enable costs one.
+An integrated clock gate (ICG) costs 1 + h for each input clock edge, even while closed. Each enable change also drives its data load.
+Default f and h are both one. The root clocks on every input slot. It passes a pulse if the current or previous tile is live.
+The K operand leaves follow the current lane mask. One more leaf clocks the mask on live tiles and another retires the previous live result.
+The root enable register, its OR gate and the accumulator enable delay buffer all switch in the model.
+
+The clock tree adds rL/P per clock pin transition, where L counts data loads and P counts flip-flops and ICG cells.
+The tree percentage is a load ratio to L at full clock activity. It does not specify the fraction of measured chip energy.
+NRZ pays the matching gated design's rL/P times λ on every accumulator clock and latch enable edge, including both selects.
+The main tables use λ = 1. The sensitivity sweep includes λ = 0 and 1/2, h = 0 and 2, and f = 2, changing one parameter at a time.
+
+| K | Plain L/P | Tagged L/P | Baseline L/P | Gated L/P | Gated tagged L/P |
+|---|---|---|---|---|---|''')
+for k in ('4','8'):
+ d=rep[k]['load_and_sinks']
+ write('|',k,'|',' | '.join(f'{a}/{b}' for t,(a,b) in sorted(d.items())),'|')
+write('''
+NRZ pays for both requests, the Muller join, four XORs, one inverter, two select latches and every delay buffer.
+A join decision costs six extra transitions beyond its mapped pins. The four-gate cost circuit adds one sink to each request, one feedback load and three internal transitions.
+The request line switches on every token. The live and hold lines switch only on live tokens. The short return line switches only on bypass.
+Each active lane opens and closes 16 operand latches. The lane AND, K mask latches, 16K product mask gates and zero detector are included where present.
+Settled accounting separates opening the operand bank from clocking the accumulator, so feedback transitions are charged.
+A raw zero slot sends two zero words. Tagged sources supply correct joint flags for free and retain both bytes of inactive lanes. Tagged gated CMOS gets exactly the same interface.
+
+## Exact independent-slot crossover table
+
+A slot is empty with probability p, independently of adjacent slots. A live slot advances a uniformly phased cyclic stream.
+The first 2,000 live tiles use Python Random(20261226) and positive uniform bytes. For 2:4, two weights in each group of four are then cleared.
+A final 40 active products close the accumulator modulo 2^20 while preserving the mask class.
+The dense periods are 2,010 and 2,005. The 2:4 periods are 2,020 and 2,010.
+Enumerating the eight previous, current and next activity patterns gives four exact coefficients per energy component, indexed by zero count j.
+Sum each row times p^j (1-p)^(3-j) and divide by the period. Multiplicities are already in the rows.
+ENERGY.json stores the integer coefficients, primitive difference polynomials, signs, endpoints, ratios and bounds.
+The two implementations isolate roots by Sturm sequences and by Descartes subdivision respectively.
+
+Each integer n denotes the unique tie strictly between n/1099511627776 and (n+1)/1099511627776.
+The polynomial and interval together specify the exact root. A root of a cubic need not be rational.
+A range means NRZ wins strictly between those two roots. Above and below also exclude ties. All includes both endpoints.
+B is the ungated baseline, G includes detection and T is gated CMOS with tags. Only the last column gives both sparse designs free tags.
+
+| K | Live | Tree | Plain/B | Plain/G | Tagged/B | Tagged/T |
+|---|---|---|---|---|---|---|''')
+for k in ('4','8'):
+ for name in ('dense','2:4'):
+  m=rep[k]['models'][name]
+  for tree in (0,15,25,50):
+   c=m['crossover'][f'equal leaf tree/{tree}']
+   write(f'| {k} | {name} | {tree}% | '+' | '.join(interval(c[p]) for p in ('plain/baseline','plain/gated','tagged/baseline','tagged/gated tagged'))+' |')
+write('''
+### Ties when the tree varies
+
+For fixed p the cost difference is affine in r. Each fraction below is the exact tie. NRZ wins above it.
+The 100% columns compare 27 or 29 raw bypass units and 20 tagged units with the always running root, whose cost is 4 + 2rL/P.
+At 25% this makes the raw comparison reverse again near p = 1. The root costs more than the tagged bypass there.
+
+| K | Live | Plain/G at 50% | Plain/G at 90% | Plain/G at 100% | Tagged/T at 50% | Tagged/T at 90% | Tagged/T at 100% |
+|---|---|---|---|---|---|---|---|''')
+for k in ('4','8'):
+ for name in ('dense','2:4'):
+  v=rep[k]['models'][name]['tree_ties']
+  times=[v[f'{p}/equal leaf tree/{t}'] for p in ('plain/gated','tagged/gated tagged') for t in (50,90,100)]
+  if any(y!=-1 for x,y in times):raise ValueError(times)
+  write(f'| {k} | {name} | '+' | '.join(x for x,y in times)+' |')
+write('''
+For long homogeneous runs with negligible boundaries the exact tie is a/(a-d), where a and d are the endpoint differences.
+With 25% tree, plain loses at both endpoints for both sizes. The dense tagged ties against T are 9440072/9611927 and 172930692/176445457.
+At equal density, grouping zero tiles can remove a win. The sequence of root clock pulses changes with the grouping.
+
+## Finite traces at 25% tree
+
+Each stream starts at reset and has 4,000 tokens. Synchronous totals include initial input switching and one drain clock.
+These are exact NRZ to gated ratios at λ = 1. The denominator uses the same metadata as the numerator.
+ReLU percentages refer to independent zero activations. A block is four weights cleared together. The empty column counts whole skipped tiles.
+
+| K | Workload | Empty | Plain/G | Tagged/T |
+|---|---|---|---|---|''')
+for k in ('4','8'):
+ for name,d in rep[k]['workloads'].items():
+  r=d['ratio']['equal leaf tree/25']
+  write(f'| {k} | {name} | {d["zero_tiles"]} | {r["plain/gated"]} | {r["tagged/gated tagged"]} |')
+write('''
+The separate transport simulation takes 300 tokens per workload after an initial zero.
+Including glitches, dense plain/G costs 135349045/130664893 and 568172349/518225417 at four and eight lanes.
+With 2:4 weights and 90% ReLU those ratios are 1385065/1430109 and 43253602/45607363.
+Transport delays preserve arbitrarily short pulses. These examples do not determine a physical glitch crossover.
+
+## Earlier four-phase dual-rail MAC
+
+The file dualrail.json contains the four rows of energy.coeff from the original AsyncCore-ZeroSkip RESULTS.json.
+The first two triples count core and encoder edges, weighted edges and extra Muller costs.
+Each of the next three groups counts logic, register, input, flip-flop clock and gate clock transitions for baseline, gated and flagged CMOS.
+The same h = 1 model uses 897/36 and 867/36 data loads per clock sink for gated and flagged.
+The earlier design has a single lane and 16-bit accumulation. Compare crossover locations, since its operation count and width differ from this tile.
+
+| Tree | Encoder vs gated | Free tags vs gated | Free tags on both |
+|---|---|---|---|''')
+for t,r in rep['dual_rail'].items():
+ write(f'| {t}% | '+' | '.join(interval(r[p]) for p in ('plain','tag','both_tag'))+' |')
+write('''
+The earlier design used 3,975 core cells and 327 encoder cells against 459 gated cells.
+The turnaround at realistic whole-tile sparsity depends on distribution cost, traffic and the delay line.
+None of these tables measures routed capacitance, leakage, short-circuit current, external metadata generation, source storage or physical frequency.''')

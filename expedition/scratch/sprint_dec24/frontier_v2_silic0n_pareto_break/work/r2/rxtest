@@ -1,0 +1,10 @@
+import sys;sys.path.insert(0,'.')
+from formal import *
+s,g=receipt_proof()
+a=s.index('assign ok = ');goals=s[a+12:s.index(';\nassign hit')].split(' &\n')
+s=s[:a]+f'wire [{len(goals)-1}:0] results = '+cat(goals)+';\nassign ok=&results; assign hit=ok; endmodule\n'
+lg,_=yosys('read_verilog -sv m.sv\nproc\nopt\nsat -set choice 0 -show results receipts\nsat -set ok 0 -show results receipts\n',{'m.sv':s})
+for line in lg.splitlines():
+ if line.strip().startswith('\\results'):
+  print([i for i,a in enumerate(line.split()[-1][::-1]) if a=='0'])
+print(lg[-600:])

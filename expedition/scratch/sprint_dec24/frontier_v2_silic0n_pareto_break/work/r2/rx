@@ -1,0 +1,21 @@
+def receiver_miter():
+    """Compare both mapped rail networks including receiver completion after legal DATA."""
+    s = "module receipt(input [7:0] a,b, input [15:0] acc, output ok,hit);\n"
+    for x, w in (("a",8), ("b",8), ("acc",16)):
+        enc = cat([f"({x}[{2*(i//4)} +: 2] == 2'd{i%4})" for i in range(2*w)])
+        s += f"wire [{2*w-1}:0] {x}r = {enc};\n"
+    for label,name in (("local_","di_mac8"),("rx_","di_mac8_rx")):
+        nl = load(name)
+        port = lambda p: nl["ports"][p][1]
+        cs = [["AND" if t=="C2" else t,inst,pins,outs] for t,inst,pins,outs in nl["cells"]]
+        inputs = bus("ar",port("a")) | bus("br",port("b")) | bus("accr",port("acc"))
+        body, outputs = cone({"cells":cs},port("acc_next")+port("done"),inputs)
+        text = body + f"\nwire [32:0] {label}result = {cat(outputs)};\n"
+        s += re.sub(r"\bk(\d+)\b", label+r"k\1", text)
+    s += """assign ok = local_result == rx_result && rx_result[32];
+assign hit = ok && a==255 && b==255 && acc==65535;
+endmodule
+"""
+    return s, [("receiver MAC versus local MAC", "receipt","","ok","hit")]
+
+

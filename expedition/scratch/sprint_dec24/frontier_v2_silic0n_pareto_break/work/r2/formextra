@@ -1,0 +1,139 @@
+def local_completion(mapped):
+    """Check the old done subgraph by structural equality modulo De Morgan and OR reassociation.
+    Preserve C boundaries. Intern identical expressions by equality, never by hash alone.
+    """
+    table = {}
+
+    def canonical(nl, output):
+        drv = {o:c for c in nl["cells"] for o in c[3]}
+        known = {b:(p,i) for p,(dr,bits) in nl["ports"].items() if dr=="input" for i,b in enumerate(bits)}
+        known.update({"0":"0","1":"1"})
+
+        def neg(x):
+            if isinstance(x, str):
+                return str(1-int(x))
+            return x[1] if x[0]=="!" else ("!",x)
+
+        def visit(b):
+            if b in known:
+                return known[b]
+            t,_,pins,_ = drv[b]
+            args = [visit(x) for x in pins]
+            if t=="C2":
+                v = ("C",table.setdefault(frozenset(args),len(table)))
+            elif t=="BUF":
+                v = args[0]
+            elif t=="NOT":
+                v = neg(args[0])
+            else:
+                need(t in ("AND","NAND","OR","NOR"), "unexpected receipt gate")
+                if "AND" in t:
+                    args = [neg(x) for x in args]
+                terms = frozenset(y for x in args for y in (x[1] if x[0]=="|" else [x]) if y!="0")
+                v = "0" if not terms else next(iter(terms)) if len(terms)==1 else ("|",terms)
+                if t in ("AND","NOR"):
+                    v = neg(v)
+            known[b] = v
+            return v
+        return visit(output)
+    local = load("di_mac8")
+    need(canonical(local, local["ports"]["done"][1][0]) == canonical(mapped,mapped["names"]["n98"][0]),
+         "receiver ignores local completion")
+
+
+def phase_step(nl):
+    """Prove request parity, pulse and settled ack for a completed two-phase selection.
+    The delay lines are identities at rest. Their timing is a separate obligation.
+    """
+    ref = nl["top"]=="reference_nrz"
+    prefix = {"reference_nrz":"u.", "proof_tile":"u_p.", "prover_nrz":""}[nl["top"]]
+    sub = lambda name: nl["names"][prefix+name]
+    ctl = lambda name: sub("u_ctl."+name)[0]
+    port = lambda name: nl["ports"][name][1][0]
+    drv = {o:c for c in nl["cells"] for o in c[3]}
+    pins = lambda y,t,x: need(drv[y][0]==t and drv[y][2]==x, f"{nl['top']} {t} at {y}")
+    rst = port("rst_n")
+    pins(ctl("r0"),"C2",[port("req_a"),port("req_b")])
+    need(port("ack_a")==port("ack_b")==ctl("ack") and ctl("tnz")==sub("tnz")[0],"request wiring")
+    for j,en in enumerate(("tz","tnz")):
+        pins(ctl(f"t{j}"),"DLAT",[ctl(f"d{j}"),ctl(en),rst])
+    cut = {ctl(k):k for k in ("t0","t1","tnz","r0")}
+    body, names = cone(nl, [ctl(k) for k in ("d0","d1","tz")], cut)
+    a,b,z = names
+    pulse = ctl("t1d" if ref else "t1p")
+    pulse_gate = drv[ctl("x")]
+    need(pulse_gate[0]=="XOR" and pulse_gate[2]==[ctl("t1"),pulse], "pulse formation")
+    def line(first,last,n):
+        x = ctl(last)
+        for _ in range(n):
+            need(drv[x][0]=="BUF","delay cell")
+            x = drv[x][2][0]
+        need(x==ctl(first), f"delay line {first} to {last}")
+    line("r0","r",10)
+    line("t0","t0h",2)
+    if ref:
+        line("t1","t1d",72)
+        line("t1d","t1h",64)
+    else:
+        line("t1","t1p",6)
+        line("t1p","t1d",50)
+        line("req_f","f0",14)
+        line("f0","f1",6)
+        line("f1","ack_f",20)
+        need(port("req_f")==ctl("req_f") and port("ack_f")==ctl("ack_f"),"flush ports")
+        for y,t,ins in (("nf1","NOT",["f1"]),("pf","AND",["f0","nf1"]),("pc","NOR",["f0","nf1"]),
+                        ("live","NOR",["pc","idle"]),("idle","NOR",["w","live"]),("w","XOR",["t1p","t1d"]),
+                        ("ck_acc","OR",["x","pf"]),("clr_n","AND",["rst_n","live"])):
+            pins(ctl(y),t,list(map(ctl,ins)))
+    for x,y in zip(sub("v"),sub("nz")):
+        pins(x,"DLAT",[y,ctl("x"),rst])
+    for q in sub("ar")+sub("br"):
+        need(drv[q][2][2]==rst,"latch reset")
+    for x,y in zip(sub("acc"),sub("s")):
+        pins(x,"DFFN" if ref else "DFF",[y,ctl("x") if ref else ctl("ck_acc"),rst if ref else ctl("clr_n")])
+    ack, outs = cone(nl,[ctl("ack")],{ctl("t0"):"u",ctl("t1"):"v"})
+    ack = re.sub(r"\bk(\d+)\b",r"ack\1",ack)
+    value = re.sub(r"\bk(\d+)\b",r"ack\1",outs[0])
+    s = f"""module phase(input t0,t1,tnz,r0, output ok,hit);
+{body}
+wire u = {z} ? {a} : t0, v = tnz ? {b} : t1;
+{ack}
+wire change = r0 ^ t0 ^ t1;
+assign ok = ({value} == r0) & ((u ^ t0) == (change & ~tnz)) & ((v ^ t1) == (change & tnz));
+assign hit = ok & change & tnz;
+endmodule
+"""
+    return s, [(nl["top"]+" selection","phase","","ok","hit")]
+
+
+def upper_step(nl):
+    """One accumulated increment under the settled ripple-counter contract."""
+    prefix = "u_p." if nl["top"]=="proof_tile" else ""
+    lookup = lambda k: nl["names"][prefix+k]
+    low, high = lookup("acc"), lookup("q")
+    need(lookup("y")==low+high,"row output order")
+    drv = {o:c for c in nl["cells"] for o in c[3]}
+    steps = []
+    for i,q in enumerate(high):
+        c = drv[q]
+        need(c[0]=="DFFN" and c[2][1:]==[high[i-1] if i else low[19], lookup("clr_n")[0]], "ripple clock/reset")
+        inv = drv[c[2][0]]
+        need(inv[0]=="NOT" and inv[2]==[q],"ripple toggle")
+        cond = f"(q[{i-1}] & ~qn[{i-1}])" if i else "(acc[19] & ~s[19])"
+        steps.append(f"assign qn[{i}] = {cond} ? ~q[{i}] : q[{i}];")
+    if prefix:
+        port = lambda name: nl["ports"][name][1]
+        for j,b in enumerate(port("yt")):
+            c = drv[b]
+            need(c[0]=="SAFF" and c[2]==[lookup("y")[j],port("go")[0]] and c[3]==[b,port("yf")[j]],"capture rails")
+    s = """module upper(input [19:0] acc, input [10:0] q, input [18:0] increment, output ok,hit);
+wire [19:0] s = acc + increment;
+wire [10:0] qn;
+""" + "\n".join(steps) + """
+assign ok = {qn,s} == ({q,acc} + increment);
+assign hit = ok & (&q) & (s<acc);
+endmodule
+"""
+    return s, [(nl["top"]+" carry","upper","","ok","hit")]
+
+

@@ -1,0 +1,51 @@
+{
+  "schema": "universal-cert-ir/1",
+  "title": "Exothermic stirred reactor with a delayed coolant pump trip",
+  "notes": [
+    "Concentration is a fraction of feed concentration. Temperature is in units of 100 K. Time is in minutes.",
+    "The rate law is the Arrhenius expression exp(25 - 8750 K / T), with the transcendental exp enclosed by rational series.",
+    "The pump trips a fixed delay after the reactor first reaches 368 K and then keeps one tenth of its duty."
+  ],
+  "states": [
+    {"name": "c", "unit": "fraction of feed", "initial": "1/2",
+     "lower": {"value": "0", "role": "invariant"}, "upper": {"value": "1", "role": "invariant"}},
+    {"name": "T", "unit": "100 K", "initial": "7/2",
+     "lower": {"value": "29/10", "role": "invariant"}, "upper": {"value": "93/25", "role": "safety"}}
+  ],
+  "parameters": [
+    {"name": "eta", "unit": "cooling effectiveness", "nominal": "1", "box": ["9/10", "11/10"]},
+    {"name": "Tc", "unit": "coolant temperature, 100 K", "nominal": "3", "box": ["59/20", "61/20"]}
+  ],
+  "controls": [
+    {"name": "flow", "unit": "conductance per heat capacity, 1/min", "range": ["0", "6"]}
+  ],
+  "latches": [
+    {"name": "tripped", "guard": ["-", "T", "92/25"], "delay": "1/100"}
+  ],
+  "definitions": {
+    "rate": ["exp", ["-", "25", ["/", "175/2", "T"]]],
+    "duty": ["*", "eta", "flow", ["-", "1", ["*", "9/10", "tripped"]]]
+  },
+  "dynamics": {
+    "c": ["-", ["-", "1", "c"], ["*", "rate", "c"]],
+    "T": ["-", ["+", ["-", "7/2", "T"], ["*", "209/100", "rate", "c"]], ["*", "duty", ["-", "T", "Tc"]]]
+  },
+  "naive_dynamics": {
+    "c": ["-", "1", ["*", "2", "c"]],
+    "T": ["-", ["+", ["-", "7/2", "T"], ["*", "209/100", "c"]], ["*", "eta", "flow", ["-", "T", "Tc"]]]
+  },
+  "safety": [],
+  "objective": {"running": ["*", "rate", "c"], "terminal": "0"},
+  "laws": {
+    "constant_coolant": {"flow": "12/5"},
+    "derated_setpoint": {"flow": ["+", "21/10", ["*", "30", ["-", "T", "7/2"]], ["*", "8", ["-", "c", "1/2"]]]},
+    "feedforward_feedback": {"flow": ["+", "11/5", ["*", "30", ["-", "T", "73/20"]], ["*", "12", ["-", "c", "27/100"]]]}
+  },
+  "horizon": "4",
+  "tasks": {
+    "screen": {"law": "constant_coolant"},
+    "cliff": {"law": "constant_coolant", "parameter": "eta", "range": ["3/4", "1"], "max_relative_width": "1/256", "sweep_gap": "1/16"},
+    "envelope": {"candidate": "feedforward_feedback", "baseline": "derated_setpoint", "min_gain": "1/4", "grid": [2, 2]},
+    "ceiling": {"template": [[], ["c"], ["T"]], "segments": 10, "min_ratio": "4/5"}
+  }
+}

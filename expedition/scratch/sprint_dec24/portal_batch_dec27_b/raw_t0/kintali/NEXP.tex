@@ -1,0 +1,3669 @@
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,amsthm,microtype,xcolor}
+\usepackage[margin=1.03in]{geometry}
+
+\usepackage[colorlinks=true,allcolors=blue]{hyperref}
+
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{theorem}[lemma]{Theorem}
+\newcommand{\F}{\mathbb F}
+\newcommand{\NEXP}{\mathrm{NEXP}}
+\newcommand{\TC}{\mathrm{TC}^{0}_{\mathrm{nu}}}
+\newcommand{\NCone}{\mathrm{NC}^{1}_{\mathrm{nu}}}
+\newcommand{\PSPACE}{\mathrm{PSPACE}}
+\newcommand{\poly}{\operatorname{poly}}
+\newcommand{\ind}{\mathbf 1}
+\newcommand{\eps}{\varepsilon}
+\allowdisplaybreaks[2]
+\emergencystretch=2em
+
+\title{\(\NEXP\not\subseteq\TC\)\\
+\(\mathrm{NSUBEXP}\not\subseteq\NCone\)}
+
+\author{{Shiva Kintali}\footnote{Email: \texttt{shiva.kintali@gmail.com}\ \ \ \ \ Homepage: \href{https://shivakintali.github.io/}{\nolinkurl{shivakintali.github.io}}  }}
+
+\date{December 25, 2026}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+We prove that \(\NEXP\not\subseteq\TC\) and
+\(\mathrm{NSUBEXP}\not\subseteq\NCone\), where
+the subscript \(\mathrm{nu}\) denotes nonuniformity.
+Our proof uses constant-height number-on-the-forehead protocols and
+a deterministic exact table-summation algorithm. The summation uses ranked
+subset convolution, with a separate recursion to remove off-diagonal terms.
+\end{abstract}
+
+\noindent {\bf Use of AI}: The author used Codex to prove structural properties and impossibility results. Several GPT models including GPT 5.5, GPT 5.6 Sol, GPT 6 Astra, GPT 6.2 Astra, and GPT 6.3 Astra made progress and contributed positive and negative results in the last 6 months.
+
+\section*{Introduction}
+\pdfbookmark[1]{Introduction}{nt1-introduction}
+
+A nonuniform circuit family has a separate circuit for each input
+length. A superpolynomial lower bound for such families therefore
+requires a language whose truth tables resist every polynomial size
+bound, even when the circuit at each length can be chosen independently.
+Two natural targets are constant-depth majority circuits \(\TC\)
+and logarithmic-depth bounded-fan-in circuits \(\NCone\).
+The first class supports substantial arithmetic, including division
+and iterated multiplication even under strong uniformity
+requirements~\cite{hesse-allender-barrington}. The second also
+describes polynomial-size Boolean formulas by formula balancing
+and unfolding, and polynomial-length width-five branching
+programs by Barrington's theorem~\cite{bonet-buss,barrington}.
+Thus a lower bound against \(\NCone\) also rules out both of these
+representations for the same language.
+
+We prove
+\[
+\NEXP\not\subseteq\TC
+\qquad\text{and}\qquad
+\mathrm{NSUBEXP}\not\subseteq\NCone.
+\]
+The class \(\mathrm{NSUBEXP}\) consists of languages decidable in
+nondeterministic time \(2^{n^\varepsilon}\) for every fixed
+\(\varepsilon>0\), with a machine allowed to depend on
+\(\varepsilon\).
+The main algorithmic ingredient is deterministic exact counting
+in time \(2^{n-\lfloor\sqrt n\rfloor}\poly(n)\) for polynomial-size
+bounded-fan-in circuits of logarithmic depth. The saving over
+exhaustive search is large enough to verify guessed descriptions of
+accepting computations within a time bound that supports diagonalization.
+
+\subsection*{Earlier lower bounds and circuit analysis}
+
+Classical restriction and algebraic methods established strong
+lower bounds for bounded-depth Boolean and prime-modulus circuits,
+including Smolensky's exponential lower bounds~\cite{smolensky}.
+For formulas, H\aa stad's shrinkage theorem yielded a near-cubic
+De Morgan formula lower bound for an explicit function
+\cite{hastad-shrinkage}. Such bounds exclude specified size ranges.
+A separation from \(\NCone\) requires excluding polynomial-size
+formulas with every fixed size exponent.
+
+Williams developed the algorithmic connection between faster
+circuit analysis and superpolynomial lower bounds and used it
+to separate \(\NEXP\) from nonuniform
+\(\mathrm{ACC}^0\)~\cite{williams-search,williams-acc}.
+The modulus and depth are fixed within a family in
+\(\mathrm{ACC}^0\), whose gates include unbounded-fan-in AND,
+OR, and modular counting. Beigel and Tarui's structural theorem
+for \(\mathrm{ACC}^0\) helps explain why that model admits
+specialized analysis algorithms~\cite{beigel-tarui}.
+Williams extended exact counting to circuits with an
+\(\mathrm{ACC}^0\) circuit over a bottom layer of linear
+threshold gates~\cite{williams-threshold}.
+Vyas and Williams showed how such counting results can yield
+lower bounds with an additional sparse symmetric output
+function~\cite{vyas-williams}. Chen and Williams developed
+connections using probabilistically checkable proofs of proximity.
+Chen and Ren obtained strong average-case consequences, and
+Chen, Lyu, and Williams obtained almost-everywhere consequences
+in related settings~\cite{chen-williams-pcp,chen-ren,chen-lyu-williams}.
+These results illustrate how the consequences of a circuit-analysis
+algorithm depend on its circuit model, error guarantee, and time bound.
+
+For threshold circuits, Kane and Williams obtained gate and
+wire lower bounds for restricted depths~\cite{kane-williams}.
+Alman, Chan, and Williams used polynomial representations to
+obtain faster satisfiability algorithms and lower bounds for
+classes with restricted arrangements or numbers of threshold
+gates~\cite{alman-chan-williams}. Tell and Chen--Tell identified
+quantified derandomization tasks for sparse threshold circuits
+with consequences for larger circuit classes~\cite{tell,chen-tell}.
+Chen, Tal, and Wang subsequently obtained an \(n^{5/2-\varepsilon}\)
+gate lower bound for depth-two linear threshold circuits for a
+language in \(\mathrm{E}^{\mathrm{NP}}\), using a faster
+acceptance-probability algorithm~\cite{chen-tal-wang}.
+Here \(\mathrm{E}^{\mathrm{NP}}\) is deterministic
+single-exponential time with an \(\mathrm{NP}\) oracle.
+Ren and Williams obtained near-maximum general circuit lower
+bounds with a promise-\(\mathrm{MA}\) oracle and one bit of
+advice~\cite{ren-williams}. The separations here concern
+worst-case exact computation for the oracle-free, advice-free
+language classes defined in Section~\ref{sec:conventions}.
+
+Faster satisfiability algorithms for Boolean formulas include
+Santhanam's algorithms for linear-size formulas and the work of
+Seto and Tamaki over the full binary basis~\cite{santhanam,seto-tamaki}.
+Impagliazzo, Matthews, and Paturi obtained faster zero-error
+randomized satisfiability and exact counting for \(\mathrm{AC}^0\)
+by partitioning inputs into restrictions
+\cite{impagliazzo-matthews-paturi}. Santhanam and Williams
+related stronger algorithms for quantified satisfiability to
+lower bounds against logarithmic-depth circuits
+\cite{santhanam-williams}. Bathie and Williams showed how faster
+exact counting for subcubic De Morgan formulas would yield
+stronger depth lower bounds~\cite{bathie-williams}. In our
+argument the counting input can have any fixed polynomial size.
+Bounded fan-in and logarithmic depth allow us to group the
+circuit into a tree of wide truth-table gates.
+
+\subsection*{Communication and proof verification}
+
+Chandra, Furst, and Lipton introduced the multiparty
+number-on-the-forehead model~\cite{chandra-furst-lipton}.
+H\aa stad and Goldmann used multiparty protocols to study
+small-depth threshold circuits~\cite{hastad-goldmann}.
+Here a deterministic protocol gives an exact identity for each
+input. Every factor in the identity is a local check that omits
+one block of the assignment. Ranked subset convolution, due to
+Bj\"orklund, Husfeldt, Kaski, and Koivisto~\cite{subset-convolution},
+then combines tables of these local checks using arithmetic
+over a residue ring. The protocol also uses an identity on
+disjoint matchings. A separate argument fills cycles in a
+colored matching complex, related to the chessboard and
+matching complexes studied in~\cite{matching-complexes}.
+
+The transfer from a fast counting algorithm uses the easy-witness
+method of Impagliazzo, Kabanets, and Wigderson
+\cite{impagliazzo-kabanets-wigderson}. Murray and Williams
+extended the easy-witness approach to smaller nondeterministic
+time classes~\cite{murray-williams}. We use polynomial-space
+interactive verification in the tradition of Shamir~\cite{shamir}
+and test the randomized verifier by combining low-degree
+reconstruction with a set-design generator
+\cite{sudan-trevisan-vadhan,nisan-wigderson}. A rearrangeable
+permutation network certifies the reordering of the trace
+records~\cite{benes}. Delayed diagonalization then supplies
+the time-hierarchy contradiction~\cite{seiferas-fischer-meyer}.
+The subexponential argument needs a computable cutoff
+for the counting algorithm, since the permitted circuit depth
+changes with the input length.
+
+\subsection*{Proof strategy}
+
+\paragraph{A product of local checks.}
+After converting the circuit to a wide tree, partition its input
+into private blocks \(x_1,\ldots,x_T\) and public inputs \(z\).
+Player \(i\) sees \(z\) and all private blocks except \(x_i\).
+A referee identity splits functions of short lists into a common
+part and parts with the required visibility. The gate protocol
+uses this splitting together with the disjoint matching identity
+to propagate XOR shares up the tree. Once the root shares are
+published, each player can check its own messages, and one player
+can check that the shares sum to one. The product of the checks
+is one exactly for a consistent transcript with output one.
+Summing over proposed transcripts thus recovers the circuit
+value as an integer.
+
+\paragraph{Exact counting with a shared index.}
+Absorb the public inputs and the transcript into one summation
+index. Equalizing the lengths of the private blocks can leave a
+short remainder, which the algorithm fixes in an outer loop.
+Each factor table omits its own private block. The summation
+algorithm pairs the blocks, encodes the shared index by subsets,
+and uses ranked subset convolution to combine the two sides.
+Admissible selectors force the indices to agree. A recursive
+correction subtracts products that use different selectors, and
+the swap strings guarantee common omitted coordinates for
+each correction. The running time is polynomial per output entry,
+including batched table accesses on a fixed number of tapes.
+Summing over \(\lfloor\sqrt n\rfloor\) public bits leaves
+\(2^{n-\lfloor\sqrt n\rfloor}\) output entries across the
+remainder assignments. A modulus larger than the possible
+count preserves the exact integer result.
+
+\paragraph{A speedup under the circuit assumption.}
+Assume the appropriate language class has small circuits.
+The witness lemma then supplies a circuit for the bits of an
+accepting computation. Guess this circuit and a helper circuit
+for the gate values of the local trace verifier. Form a circuit
+that is satisfiable exactly when some index exposes a failed
+trace test or an inconsistent helper value. Unsatisfiability
+therefore certifies the entire trace. The faster SAT algorithm
+saves enough time to absorb the extra address bits and yields
+a contradiction with delayed diagonalization. For the
+subexponential separation, a computable SAT cutoff lets the depth
+parameter grow with the length. The witness proof pads honest
+strategy queries to obtain small strategy circuits under the
+subexponential assumption, and the diagonalization uses the same
+length-dependent clock as the speedup.
+
+\subsection*{Organization}
+
+Section~\ref{sec:conventions} states the results and fixes the
+models. Section~\ref{sec:referee} proves the referee identity.
+Section~\ref{sec:transcript} constructs the transcript checks,
+and Section~\ref{sec:matching} proves the matching identity
+used in that construction. Section~\ref{sec:summation} gives the
+table-summation algorithm, and Section~\ref{sec:sat} obtains the
+exact counting and satisfiability bounds. Section~\ref{sec:witness}
+proves the accepting-witness lemma. Section~\ref{sec:transfer}
+encodes accepting traces and gives the direct exponential-time
+separation. Section~\ref{sec:nsubexp} proves the effective cutoff
+and carries out the transfer at the subexponential clock.
+
+\section{Main results and conventions}\label{sec:conventions}
+
+\paragraph{Time classes.}
+For a time bound \(t\), \(\operatorname{NTIME}(t(n))\) is the class
+of languages decided by nondeterministic multitape Turing machines
+whose branches all halt within \(O(t(n))\) steps on inputs of
+length \(n\). An input is accepted if at least one branch accepts.
+The time bounds allow neither an oracle nor nonuniform advice unless
+explicitly specified. We use
+\[
+\NEXP=\bigcup_{a\in\mathbb Z_{\ge1}}\operatorname{NTIME}(2^{n^a}),
+\qquad
+\mathrm{NSUBEXP}=\bigcap_{\epsilon>0}\operatorname{NTIME}(2^{n^\epsilon}).
+\]
+Here \(\epsilon>0\) is constant, and the \(\mathrm{NSUBEXP}\)
+machine may depend on \(\epsilon\).
+
+\paragraph{Circuit classes.}
+A nonuniform family for a language \(L\subseteq\{0,1\}^*\) consists of
+one \(n\)-input Boolean circuit \(C_n\) for each \(n\), with
+\(C_n(x)=1\) exactly when \(x\in L\) on inputs of length \(n\).
+Size counts gates and wires, including every copy of a repeated wire.
+Depth is the maximum number of gates on a path from an input or a
+constant to the output. We write \(\mathrm P/\mathrm{poly}\) for
+languages with such families of polynomial size over binary AND,
+binary OR, and unary NOT with constants, and \(\NCone\)
+for those with polynomial-size, fan-in-at-most-two families of
+depth \(O(\log n)\). One may use arbitrary two-input Boolean gates
+or the basis of binary AND and OR and unary NOT with constants.
+Every two-input truth table has a disjunctive normal form with at
+most four terms, so this choice changes size and depth by only
+constant factors.
+
+We write \(\TC\) for the nonuniform class of polynomial-size,
+constant-depth circuits over unbounded-fan-in majority, AND,
+and OR, together with negation and constants. For \(d\ge1\), a
+majority gate on \(d\) incoming wires outputs one if at least
+\(\lceil d/2\rceil\) of their values are one.
+
+\begin{theorem}\label{thm:main-exponential}
+\(\NEXP\not\subseteq\TC\).
+\end{theorem}
+
+\begin{theorem}\label{thm:main-subexponential}
+\(\mathrm{NSUBEXP}\not\subseteq\NCone\).
+\end{theorem}
+
+Section~\ref{sec:transfer} proves Theorem~\ref{thm:main-exponential}.
+Section~\ref{sec:nsubexp} proves Theorem~\ref{thm:main-subexponential}.
+
+\paragraph{Algebraic conventions.}
+All logarithms are to base two unless a different base is indicated.
+Write \([m]=\{1,\ldots,m\}\) for a positive integer \(m\), and set
+\([0]=\varnothing\). In the communication argument, bit sums and
+products are over \(\F_2\), with the identity \(b^2=b\) for a bit
+variable \(b\). The counting algorithm uses the residue ring
+\(\mathbb Z/M\mathbb Z\) for a specified integer modulus \(M\ge2\).
+
+\begin{lemma}[Finite fields]\label{lem:field-construction}
+Let \(K\) be a finite field of size \(q\), with arithmetic in \(K\)
+available and elements indexed by integers \(0,\ldots,q-1\).
+For every positive integer \(r\), one can construct a degree-\(r\)
+extension by finding a monic irreducible \(P\in K[X]\) of degree
+\(r\) and taking \(K[X]/(P)\). The search uses \(q^{O(r)}\)
+operations in \(K\), with enumeration of coefficient tuples and
+indexing overhead polynomial in \(q^r\). In particular, starting from \(\F_2\),
+the fields and the pairs of fields used below can be constructed
+in time polynomial in the size of the largest field.
+\end{lemma}
+
+\begin{proof}
+We first establish existence. A nonzero polynomial of degree \(d\)
+has at most \(d\) distinct roots, by successive division by their
+linear factors.
+For any finite field of size \(Q\), every element \(x\) satisfies
+\(x^Q=x\). For \(x\ne0\), multiplication by \(x\) permutes the
+\(Q-1\) nonzero elements. Multiplying their images and cancelling
+their original product gives \(x^{Q-1}=1\). The identity also
+holds for \(x=0\).
+
+Let \(p\) be the characteristic of \(K\). It is prime, since
+\(K\) is a field, and \(q\) is a power of \(p\), by counting
+vectors over its prime subfield. In a splitting field of
+\(X^{q^r}-X\), let \(E\) be the set of its roots. A splitting
+field exists by repeatedly adjoining a root of an irreducible
+factor via its polynomial quotient and factoring out that
+linear factor. The quotient by an irreducible polynomial is a
+field because the Euclidean algorithm supplies an inverse for
+every nonzero residue class. The derivative is \(-1\) in characteristic \(p\),
+so \(E\) consists of \(q^r\) distinct elements. The map
+\(x\mapsto x^{q^r}\) respects addition and multiplication, by
+iterating the binomial identity \((x+y)^p=x^p+y^p\). Thus \(E\)
+is closed under the field operations, including inversion of
+nonzero elements. It contains \(K\) because \(x^q=x\) on \(K\).
+Counting elements in a \(K\)-basis gives \([E:K]=r\).
+
+For \(x\in E\), its degree \(d=[K(x):K]\) divides \(r\) by
+the tower law, which follows by multiplying the two bases.
+If \(d<r\), then \(d\le\lfloor r/2\rfloor\), and \(x\) is a root
+of \(X^{q^d}-X\) since the field \(K(x)\) has \(q^d\) elements.
+For \(r\ge2\), the union of these root sets contains at most
+\(\sum_{d=1}^{\lfloor r/2\rfloor}q^d<q^r\) elements. The
+strict inequality follows from the geometric sum and
+\(\lfloor r/2\rfloor+1\le r\). Choose \(x\) outside the union.
+Its degree is \(r\), so its minimal polynomial over \(K\) is
+irreducible of degree \(r\). Division by the minimal polynomial
+justifies the equality of the two degrees. The evaluation map
+identifies \(K[X]/(P)\) with \(K(x)\), with
+basis \(1,x,\ldots,x^{r-1}\). For \(r=1\), any monic linear
+polynomial suffices.
+
+For the search, enumerate the \(q^r\) monic degree-\(r\)
+candidates. A reducible candidate has a monic proper factor of
+degree at most \(\lfloor r/2\rfloor\), by considering a
+factorization into two nonconstant polynomials. Test each such
+potential factor by polynomial division, using polynomially
+many operations in \(K\) per division. This gives the claimed
+search bound. In the quotient representation, elements are
+vectors of \(r\) coefficients from \(K\). Addition is
+coordinatewise, multiplication reduces a polynomial product
+modulo \(P\), and inversion can be done by testing all nonzero
+vectors for a multiplicative inverse. These operations take
+time polynomial in \(q^r\) when arithmetic in \(K\) does.
+The later constructions use \(\F_2\) and at most two successive
+extensions. The time bound for those constructions follows by
+applying these bounds at each extension.
+\end{proof}
+
+\section{The referee identity}\label{sec:referee}
+
+For a tuple \(z\) of bits or bit-valued functions, let \([z]\) be
+the \(\F_2\)-vector space of Boolean functions of \(z\). It is
+closed under products as well as sums. Write
+\(z^S=\prod_{i\in S}z_i\), including \(z^\varnothing=1\).
+The square-free monomials form a basis for functions on a cube
+of independent bits. Indeed, the value at the indicator vector
+of \(U\) is the sum of the coefficients indexed by subsets of
+\(U\). Solving for the coefficient of \(U\) in increasing order
+of \(|U|\) gives existence and uniqueness. In particular, the
+degree in one tuple of independent bits is defined by its
+square-free expansion, with arbitrary functions of the other
+bits as coefficients.
+
+\subsection{Bilinear maps that expose products}
+Fix a bilinear map \(A\) on two tuples \(x,y\), and let \(w\)
+be an independent bit tuple of the length of its output.
+A function of \((x,y,w)\) is \emph{visible} if it belongs to
+\([y,w+A(x,y)]\). For a polynomial-valued function, visibility
+means visibility of each coefficient in its formal polynomial
+variables. We call such a function \(F\) \emph{good at \(d\)}
+if for every \(d\)-element set \(S\) of \(y\)-coordinates,
+\(Fy^S\) is the sum of a visible function and a function of
+degree at most \(d\) in \(y\), coefficient by coefficient.
+The latter is allowed to have arbitrary coefficients in
+\((x,w)\). Goodness persists under addition and fixed
+\(\F_2\)-linear maps on the polynomial values. It also persists
+at larger \(d\), since one can multiply a decomposition by
+the product of the extra \(y\)-bits. If there are too few
+coordinates to form \(S\), the condition is vacuous.
+
+\begin{lemma}[Short bilinear maps]\label{lem:short}
+For each \(N_*\) and each pair of positive input lengths at most
+\(N_*\), there exists a bilinear map with at most \(N_*^{1+o(1)}\) output
+bits for which every product \(x_i y_j\) is good at \(\gamma-1\)
+for the same positive integer \(\gamma=N_*^{o(1)}\).
+The output length and \(\gamma\) admit effective upper bounds.
+\end{lemma}
+\begin{proof}
+Use \(N_*\ge16\), increasing the parameter to 16 for the
+bounded cases. Set
+\[
+ b=\lceil\log\log N_*\rceil^2,\quad
+ q=\lceil(\log N_*)/b\rceil,\quad
+ b'=b+\lceil\log q\rceil,\quad
+ N=2^{b'},\quad h_0=64(b'+1).
+\]
+Place \(x\) and \(y\) in the coefficient arrays
+\(\{0,\ldots,2^b-1\}^q\) of two polynomials in formal variables
+\(Y=(Y_1,\ldots,Y_q)\). There is room because \(2^{bq}\ge N_*\).
+For the argument, first take the padded arrays to consist
+of independent bits and specialize the padding to zero at the end.
+Write \(X_0(Y)\) and \(Y_0(Y)\) for the two polynomials.
+
+For a polynomial \(P(Y)\), define its \(j\)-sections by
+\[
+ P(Y)=\sum_{\rho\in\{0,\ldots,2^j-1\}^q}
+       Y^\rho P_\rho(Y_1^{2^j},\ldots,Y_q^{2^j}).
+\]
+Here \(Y^\rho=\prod_iY_i^{\rho_i}\), and the polynomials \(P_\rho\)
+are uniquely specified by the monomial exponents. Write
+\(\partial^S=\prod_{i\in S}\partial/\partial Y_i\).
+Let \(E_{j,S}\) apply \(\partial^S\) to each \(j\)-section
+and reassemble the polynomial using the displayed expression.
+These fixed linear operators never increase an individual
+degree. The bilinear map \(A\) lists the coefficients of
+\[
+Y_0 E_{0,S_0}\cdots E_{b-1,S_{b-1}} X_0
+       \qquad (|S_j|\le h_0\ \text{for all }j).
+\]
+Each factor has individual degrees below \(2^b\), so a
+product uses at most \(2^{(b+1)q}\) coefficient slots.
+There are at most \((q+1)^{h_0}\) choices at each derivative
+position, by encoding a subset as a sorted list padded with
+zeros. The total number of outputs is at most
+\[
+(q+1)^{b h_0}\,2^{(b+1)q}
+ \ \le\
+N_*\,2^{O(\log N_*/\log\log N_*+(\log\log N_*)^5)}.
+\]
+For the estimate use \(bq\le\log N_*+b\),
+\(q=O(\log N_*/(\log\log N_*)^2)\), and
+\(b,h_0=O((\log\log N_*)^2)\).
+Each listed polynomial is good at zero, since adding its
+mask makes its coefficients visible and the mask has degree
+zero in \(y\). We next show that taking sections preserves
+goodness with controlled loss.
+
+\paragraph{A determinant step.}
+Let \(u_a,v_a\) for \(1\le a\le2N-1\) and \(\mu\) be
+polynomial-valued functions in \(Y\), with each \(u_a\) linear
+in \(y\). Fix \(j\). Suppose that
+\(u_av_{a'}+\ind_{a=a'}\mu\) is good at \(d\) for each
+\(1\le a,a'\le 2N-1\), and that \(u_0v_{a'}\) is good
+at \(d\) for every \(j\)-section \(u_0\) of \(Y_0\) and
+every \(a'\). Then \(\mu\) is good at \(2Nd+1\).
+
+To prove this, take any product of \(2Nd+1\) distinct \(y\)-bits
+and split it as \(\xi\prod_{a=0}^{2N-1}m_a\), where \(\xi\)
+is a single bit and each \(m_a\) is a product of \(d\) bits.
+Choose a \(j\)-section \(u_0\) and a monomial \(Y^\nu\) whose
+coefficient in \(u_0\) is \(\xi\). Such a coefficient exists
+by the placement of the bits in \(Y_0\) and the definition of
+sections. Choose errors \(\epsilon_{aa'}\) of \(y\)-degree
+at most \(d\) so that
+\(m_a(u_av_{a'}+\ind_{a=a'}\mu)+\epsilon_{aa'}\)
+is visible, including the row \(a=0\) with a zero indicator.
+Use an indeterminate \(Z\) and form the square matrix with rows
+\(0,\ldots,2N-1\), first column \(m_a u_a\), and columns
+\(1\le a'\le2N-1\) with entries
+\[
+m_a u_av_{a'}+\epsilon_{aa'}+\ind_{a=a'}m_a(Z+\mu).
+\]
+All entries, and therefore the determinant, are visible
+coefficient by coefficient. Subtract \(v_{a'}\) times the
+first column from column \(a'\). The determinant is unchanged
+by multilinearity and alternation of the determinant. In the
+new matrix those columns have entries
+\(\epsilon_{aa'}+\ind_{a=a'}m_a(Z+\mu)\).
+Consequently the determinant equals \(P(Z+\mu)\), where
+\(P(Z)\) is the determinant of the same matrix with \(Z\)
+in place of \(Z+\mu\). Its \(Z\)-degree is at most \(2N-1\).
+Each coefficient has \(y\)-degree at most
+\((d+1)+(2N-1)d=2Nd+1\). Choosing \(Z\) from all the
+diagonal entries in columns \(1,\ldots,2N-1\) leaves row zero
+for column zero, so the coefficient of \(Z^{2N-1}\) is
+\(u_0\prod_a m_a\).
+
+Since \(N\) is a power of two,
+\(\binom{i}{N-1}\) is odd for \(0\le i\le 2N-1\) exactly
+when \(i=N-1\) or \(i=2N-1\). Indeed,
+\((1+Z)^i\) over \(\F_2\) factors as the product of
+\(1+Z^{2^b}\) over the set bits \(b\) of \(i\), and the
+exponent \(N-1\) requires all the lower \(\log N\) bits.
+Thus the visible coefficient of \(Z^{N-1}\) is
+\[
+ [Z^{N-1}]P(Z)+\mu^N u_0\prod_a m_a.
+\]
+Apply the fixed linear map on the \(Y\)-polynomials which keeps
+monomials with exponent vector congruent to \(\nu\) modulo \(N\),
+subtracts \(\nu\) from their exponents, and divides the exponents
+by \(N\). The section \(u_0\) has individual degrees below \(N\).
+Also \(\mu(Y)^N=\mu(Y_1^N,\ldots,Y_q^N)\) pointwise,
+since its coefficients take values in \(\F_2\). The map sends the
+second term to \(\mu\,\xi\prod_a m_a\). The image of the first
+term still has \(y\)-degree at most \(2Nd+1\). This gives the
+required decomposition for every choice of the distinct bits.
+
+\paragraph{Extending the derivative orders.}
+Fix a \(j\)-section \(v\) of a polynomial obtained from \(X_0\).
+Suppose \(u\partial^T v\) is good at \(d\) for all \(j\)-sections
+\(u\) of \(Y_0\) and all \(|T|\le h\), where \(h\ge h_0\).
+Put \(\kappa=\lfloor h/64\rfloor\). We show that all
+\(|T|\le h+\kappa\) are good at \(2Nd+1\).
+
+Fix \(h<|T|\le h+\kappa\) and a section \(u\).
+Choose independent uniformly random linear maps
+\(\Gamma_a:\F_2^\kappa\to\F_2^T\) for \(1\le a\le2N-1\).
+Index their images by \((a,z)\) with \(z\ne0\). For two
+distinct indices, the two image bits in each coordinate are
+independent fair bits. For two inputs to the same map this
+uses the linear independence of distinct nonzero binary
+vectors. Different coordinates are independent because they
+use independently chosen rows of the maps. Thus the size \(Z_0\)
+of either directed difference of their supports is a sum of
+\(|T|\) independent Bernoulli variables of mean \(1/4\).
+By applying Markov's inequality to \(2^{-Z_0}\), we obtain
+\[
+ \Pr[Z_0\le 4\kappa]\le 2^{4\kappa}(7/8)^{|T|}
+                     \le 2^{-4\kappa}.
+\]
+The last inequality uses \(|T|\ge64\kappa\) and
+\((7/8)^8<1/2\). Since \(2N\le 2^\kappa\), the number of
+ordered pairs of indices is less than \(2^{4\kappa}\).
+There is a choice for which every such directed difference
+is larger than \(4\kappa\).
+
+For each \(a\) let \(\mathcal F_a\) be the resulting family
+of supports. They are distinct, and every support has size
+at least \(\kappa\) by the directed difference bound.
+Each family has \(2^\kappa-1\) members. For a nonempty set
+\(R\subseteq T\) of size less than \(\kappa\), the number
+of supports in \(\mathcal F_a\) containing \(R\) is even.
+It is the number of solutions of
+\(\Gamma_a(z)|_R=\mathbf{1}\), which is zero or a power of two
+of exponent at least \(\kappa-|R|\ge1\). The all-zero input
+is excluded by the nonempty right-hand side.
+
+Now set
+\[
+ u_a=\sum_{c\in\mathcal F_a}\partial^c u,\qquad
+ v_a=\sum_{c\in\mathcal F_a}\partial^{T\setminus c}v,\qquad
+ \mu=u\partial^T v.
+\]
+Every \(u_0v_a\) for a \(j\)-section \(u_0\) is good at \(d\),
+because \(|T\setminus c|\le h\).
+For a set of derivative coordinates \(c\), the product rule
+in characteristic two gives
+\[
+ (\partial^c u)v'
+  =\sum_{R\subseteq c}\partial^R(u\,\partial^{c\setminus R}v').
+\]
+To see this identity, expand each term by the product rule.
+The term in which the derivative on \(u\) is \(\partial^B\)
+appears \(2^{|c\setminus B|}\) times. Only \(B=c\)
+survives in characteristic two.
+
+Take \(v'=\partial^{T\setminus c'}v\). For \(c\ne c'\),
+the inner differentiation on \(v\) either repeats a coordinate
+and is zero, or has support disjoint from \(c'\setminus c\).
+A repeated derivative is zero because
+\(j(j-1)=0\) in \(\F_2\) for every exponent \(j\).
+In the second case the derivative has order at most \(h\),
+since it omits at least \(\kappa\) coordinates of \(T\).
+The entire term is then good at \(d\), even after applying
+the outer fixed linear operator \(\partial^R\).
+For \(c=c'\), the product is
+\(\sum_{R\subseteq c}\partial^R(u\partial^{T\setminus R}v)\).
+When summed over a family \(\mathcal F_a\), the terms
+with \(0<|R|<\kappa\) cancel by the even-count property.
+The term \(R=\varnothing\) has odd multiplicity and equals
+\(\mu\). Terms with \(|R|\ge\kappa\) are good at \(d\)
+by the derivative-order bound. Therefore
+\(u_av_{a'}+\ind_{a=a'}\mu\) is good at \(d\)
+for all \(a,a'\). The determinant step applies.
+
+\paragraph{The section induction.}
+At step \(j\), fix \(S_{j+1},\ldots,S_{b-1}\) and put
+\(P=E_{j+1,S_{j+1}}\cdots E_{b-1,S_{b-1}}X_0\).
+The induction hypothesis is that every product of a \(j\)-section
+of \(Y_0\) and a \(j\)-section of \(E_{j,S_j}P\) is good at a
+common \(d\), for all \(|S_j|\le h_0\) and all choices of the
+later sets. For \(j=0\) these are the listed polynomials,
+good at zero. The \(j\)-sections of \(E_{j,S_j}P\)
+are \(\partial^{S_j}v\) for the corresponding sections \(v\)
+of \(P\). Thus the derivative-order extension applies to
+each such \(v\). At every application, \(h\) grows by a
+factor at least \(1+1/128\), since \(h\ge h_0\ge128\), and
+the goodness parameter satisfies \(d_{\rm new}+1\le2N(d+1)\).
+In at most \(128\lceil\log q\rceil\) applications all orders
+up to \(q\) are available, as \((1+1/128)^{128}>2\).
+The product-rule identity also gives goodness for products
+\((\partial^C u)(\partial^{C'}v)\), since the inner
+derivatives either repeat and vanish or use at most \(q\)
+coordinates.
+
+For one coordinate \(Y_i\), the odd part with its factor \(Y_i\)
+removed is obtained by \(\partial_i\), and the even part by
+\(1+Y_i\partial_i\), both still written in powers of \(Y_i^2\).
+This follows term by term from the parity of the exponent.
+Operators for different coordinates commute. Applying them in
+every coordinate writes the product of two chosen even or odd
+sections, evaluated at \(Y^2=(Y_i^2)_i\), as a sum of fixed
+monomial multiples of the derivative products just considered.
+All those operations preserve goodness, as does replacing the
+monomials \(Y^{2\beta}\) by \(Y^\beta\). These are the required
+products of \((j+1)\)-sections, proving the induction step.
+
+After \(b\) steps the sections are individual coefficients.
+All products of those coefficients are good at \(\gamma-1\),
+where one can take \(\gamma=(2N)^{128b\lceil\log q\rceil}\).
+This is \(2^{O((\log\log N_*)^5)}\).
+Finally fix the padding bits to zero. Visible functions remain
+functions of the shortened \(y\) and the masked output, and
+fixing bits cannot raise the degree of an error.
+\end{proof}
+
+\subsection{Fractional degree reduction}
+Call \(A\) \emph{exposing with parameter \(g\)} if for all sets of
+coordinates \(I,S\) with \(|S|\ge g|I|\), the monomial \(x^Iy^S\)
+is the sum of a visible function and a function of \(y\)-degree
+at most \((1-1/g)|S|\).
+
+\begin{lemma}[Degree reduction]\label{lem:degree-reduction}
+If every product \(x_i y_j\) is good at \(\gamma-1\), then
+\(A\) is exposing with \(g=32\gamma\), and with every larger
+integer \(g\).
+\end{lemma}
+\begin{proof}
+It suffices to prove the assertion at \(32\gamma\), since a
+larger \(g\) restricts the set of monomials and weakens the degree
+bound. If \(I=\varnothing\) the monomial is visible.
+Otherwise let \(\mu=\lfloor|S|/\gamma\rfloor\) and
+\(e=\lfloor\mu/32\rfloor\). Take a binary linear encoding of
+\(|I|\) bits into \(\mu\) bits with minimum distance greater
+than \(2e\). Such an encoding exists. Under a uniformly
+random linear map, a nonzero message yields independent fair
+output bits. If \(V_0\) is its Hamming weight, then
+\(\mathbb E\,4^{-V_0}=(5/8)^\mu\).
+The probability that any nonzero message yields weight
+at most \(2e\) is at most
+\[
+ 2^{|I|}4^{2e}(5/8)^\mu<1,
+\]
+since \(|I|\le\mu/32\), \(e\le\mu/32\), and
+\(2^{5/32}(5/8)<1\).
+
+Partition \(S\) into \(\mu\) groups of \(\gamma\) coordinates
+and a remainder. Let \(a_j\) be the \(j\)-th group product
+and \(c_j(x)\) the \(j\)-th code bit for \(x|_I\).
+In each group, single out one bit. Multiplying \(x_i\) times
+that bit by the other \(\gamma-1\) factors gives the goodness
+decomposition of \(a_j x_i\). Taking the linear combination
+defining \(c_j\), obtain a visible function
+\(v_j=a_j c_j(x)+\epsilon_j\), where
+\(\deg_y\epsilon_j\le\gamma-1\).
+
+Fix a table \(f\) on the codeword space. Within distance \(e\)
+of a codeword it returns the product of the decoded message
+bits, and elsewhere it returns zero. The balls are disjoint.
+Consider the visible expression
+\[
+ \sum_{\xi\in\F_2^\mu} f(\xi)
+       \prod_{j=1}^\mu\bigl(v_j+a_j(1+\xi_j)\bigr).
+\]
+In the expansion, choose the error factor \(\epsilon_j\)
+exactly at positions in \(R\). The coefficient of
+\(\prod_{j\in R}\epsilon_j\prod_{j\notin R}a_j\) is the sum
+of \(f(\xi)\) over \(\xi\) that agree with the true codeword
+off \(R\), because \(c_j(x)+1+\xi_j=1\) exactly when those
+two bits agree. This coefficient is a function of \(x|_I\).
+For \(R=\varnothing\) it is \(x^I\). For
+\(0<|R|\le e\) all \(2^{|R|}\) summands are the same
+decoded value and cancel. Multiply by the product of
+the remainder bits. The main term becomes \(x^Iy^S\),
+and every other term has \(y\)-degree at most
+\[
+ |S|-(e+1)\ \le\ (1-1/(32\gamma))|S|.
+\]
+Here \(32(e+1)\ge \mu+1>|S|/\gamma\).
+\end{proof}
+
+\subsection{Dividing a function among the referee and the players}
+
+\begin{lemma}[Uniform referee identity]\label{lem:uniform-referee}
+For sufficiently large \(n\), put
+\[
+ \ell=\lceil\log n\rceil,\qquad
+ s_0=\max(1,\lfloor\sqrt{\lfloor\log\ell\rfloor}\rfloor),
+ \qquad V=2^{\lceil\ell/s_0\rceil},\qquad U=V^8.
+\]
+There is a common integer \(k\le U\) with the following
+property for every integer \(1\le\lambda\le n^{1/8}\).
+There are bilinear maps \(A,A'\), each with at most
+\(\lambda U\) output bits, satisfying the following identity.
+Let \(x,y_1,\ldots,y_k\) have length \(\lambda\) each and
+put \(y=(y_1,\ldots,y_k)\). The input pairs of the maps
+are \((x,y)\) and \((y_i,(x,w))\).
+Take arbitrary masks \(w,w_1,\ldots,w_k\) of the
+corresponding output lengths. Write \(w_*=(w_1,\ldots,w_k)\),
+\(v=(x,w)\), \(\zeta=w+A(x,y)\), and
+\(\zeta_i=w_i+A'(y_i,v)\). With \(y_{-i}\) denoting \(y\)
+with block \(i\) removed, define
+\[
+ H_0=[y,\zeta,(\zeta_i)_{i=1}^k],
+ \qquad H_i=[x,w,w_*,y_{-i}]\quad(1\le i\le k).
+\]
+Then
+\[
+ [x,y]\ \subseteq\ H_0+\sum_{i=1}^k H_i.
+ \tag{1}\label{eq:referee}
+\]
+In particular this is an identity on all assignments of the
+underlying bits and is preserved by any Boolean substitutions
+for those bits.
+\end{lemma}
+
+\begin{proof}
+Let \(k=18V^2(2\ell)^2\), an integer with \(k\le V^3\)
+for sufficiently large \(n\). Uniformly for maximum input
+lengths up to \(n^2\), the overhead in Lemma~\ref{lem:short}
+has logarithm \(O(\ell/\log\ell+(\log\ell)^5)\), and
+\(\log (32\gamma)=O((\log\ell)^5)\).
+For the first estimate the function \(t/\log t\) is
+increasing beyond a constant, so it may be evaluated at
+\(2\ell\), with a constant bound for the initial interval.
+Both log bounds are \(o(\log V)\), since
+\(\log V\) has order \(\ell/\sqrt{\log\ell}\).
+In particular, \(U=n^{o(1)}\).
+Use the short maps with \(N_*\) equal to the greater input
+length, followed by Lemma~\ref{lem:degree-reduction}.
+For \((x,y)\) the greater input length is \(k\lambda\le n^2\).
+Denote the output length by \(|A|\). It satisfies
+\(|A|\le V k\lambda\le\lambda V^4\).
+For \(A'\) the greater input length is \(\lambda+|A|\le n^2\);
+its output length is at most \(V(\lambda+|A|)\le\lambda V^6\).
+Thus both lengths are at most \(\lambda U\), and both maps
+are exposing with \(g=V\). All the tuples of independent
+variables used in the degree argument below, in particular
+\(y\) and \(v\), have length less than \(2^{2\ell}\).
+
+We work on independent \(x,y,w,w_*\). Starting with a monomial
+in \(x,y\), repeatedly reduce expressions of the form
+\[
+ \psi\,y^S v^T,\qquad
+ \psi\in[(y_j,\zeta_j)_{j\in J}],
+\]
+where \(J\subseteq[k]\) records the players used along that
+branch of the reduction. Start with \(J=\varnothing\) and
+\(\psi=1\). The referee can evaluate \(\psi\), and a player
+\(i\notin J\) can evaluate it as well, since that player can
+compute \(\zeta_j=w_j+A'(y_j,v)\) for every \(j\in J\).
+If \(S=\varnothing\), the term lies in \(H_i\) for any
+unused \(i\). If \(T=\varnothing\), it lies in \(H_0\).
+
+Let \(G=3g\). If both degrees are positive and
+\(|S|\ge G|T|\), replace each occurrence of \(w\) in
+\(v^T\) by \(\zeta+A(x,y)\), leaving \(\psi\) as a factor.
+The expansion has terms of the form
+\(\psi\,\zeta^E x^{T'}y^{S'}\), with
+\[
+ |E|,|T'|\le |T|,\qquad |S|\le |S'|\le |S|+|T|.
+\]
+The inclusion \(S\subseteq S'\) follows because these
+original \(y\)-factors remain after reducing repeated powers.
+Apply exposure for \(A\) to \(x^{T'}y^{S'}\), since
+\(|S'|\ge g|T'|\). The visible part, multiplied by
+\(\psi\zeta^E\), lies in \(H_0\). In the error use
+\(\zeta=w+A(x,y)\) again. Since each factor in \(\zeta^E\)
+has \(y\)-degree at most one, the resulting degree in \(y\)
+apart from \(\psi\) is at most
+\[
+ (1-1/g)|S'|+|E|
+ \ \le\ (1-1/g)|S|+2|T|
+ \ \le\ (1-1/G)|S|.
+\]
+Expanding its coefficients in the Boolean monomial basis
+in \(v\) gives new terms of the required form with the
+same \(J\).
+
+Otherwise \(|S|<G|T|\). If at least \(G^2\) players are
+unused, choose an unused \(i\) whose part \(S_i\) of \(S\)
+has size at most \(|S|/G^2\). Apply exposure for \(A'\)
+to \(y_i^{S_i}v^T\), since \(|T|\ge g|S_i|\), with
+\(\zeta_i\) substituted for its independent mask.
+The visible tuple in this application is
+\((v,\zeta_i+A'(y_i,v))=(v,w_i)\).
+Thus its visible part, multiplied by
+\(\psi y^{S\setminus S_i}\), lies in \(H_i\).
+The error has degree at most \((1-1/g)|T|\) in \(v\)
+and coefficients depending on \((y_i,\zeta_i)\).
+Expanding that error in \(v\), multiply these coefficients
+into \(\psi\), replace \(S\) by \(S\setminus S_i\),
+and mark \(i\) used by adding it to \(J\).
+
+It remains to justify availability of unused players and
+termination. Set \(B_0=2G\ell\).
+Each application of the first reduction shrinks \(|S|\)
+by a factor at most \(1-1/G\), and the second reduction
+does not increase \(|S|\). There can be at most \(B_0\)
+first reductions on any branch, since the initial degree is
+less than \(2^{2\ell}\) and \((1-1/G)^G<1/2\).
+If a branch reaches \(B_0\) first reductions, its
+\(y\)-degree is zero at the last one. Each consecutive run
+of second reductions also has length at most \(B_0\),
+because it shrinks the \(v\)-degree by a factor at most
+\(1-1/G\) at each step. Thus there are at most \(B_0\)
+such runs, including any current run on a partial branch.
+They use at most \(B_0^2\) players altogether.
+The same bound holds for every partial branch on which the
+reductions have been carried out, so it justifies the next
+step inductively. Indeed \(k=2B_0^2\), leaving at least
+\(B_0^2\ge G^2\) unused players. Every expansion has finite
+branching and this bounds its depth. Summing the terms
+collected in the \(H_i\)'s gives the desired decomposition
+for each monomial, hence for each member of \([x,y]\).
+The substitutions used in subsequent sections preserve the
+identity because it holds pointwise for all independent bits.
+\end{proof}
+
+\section{The constant-height transcript lemma}\label{sec:transcript}
+
+We use a public board on which a single designated player sends
+each bit. A fixed schedule specifies who sends every bit and how to
+compute it from that player's view and the preceding board bits.
+The computation rule is defined on every board prefix. A value is
+\emph{visible} to a player if it can be computed from that view and
+the board available at that point. When we group players into a
+team, the team's view is the intersection of its members' views.
+A message computed from a team view can therefore be sent by any
+designated team member.
+
+\begin{lemma}[Constant-height transcripts]\label{lem:transcript}
+Fix positive integers \(h,B\). Let \(F\) be an \(n\)-variable
+Boolean tree of height at most \(h\) and at most \(n^B\) vertices,
+whose gates have fan-in at most \(m\le n^{1/10}\) and are given
+by truth tables. Let \(T=2^{\lfloor(\log n)/64\rfloor}\), and
+partition the input coordinates into pairwise disjoint blocks
+\(x_1,\ldots,x_T\) and a public block \(z\). Player \(i\)
+sees \(z\) and \(x_{-i}=(x_j)_{j\ne i}\).
+
+For all sufficiently large \(n\), a deterministic compiler
+produces a fixed schedule of \(p\le n^{1/3}\) public bits and
+local checks \(Y_i(x_{-i},z,\pi)\in\{0,1\}\) on proposed
+transcripts \(\pi\in\{0,1\}^p\). For every fixed input,
+\[
+ \sum_{\pi\in\{0,1\}^p}\prod_{i=1}^T
+        Y_i(x_{-i},z,\pi)=F(x,z)
+ \tag{2}\label{eq:transcript}
+\]
+over the integers. The compiler and each full local check
+take at most \(2^{\sqrt n}\) time on multitape Turing machines.
+The schedule depends only on the tree and the coordinate partition.
+\end{lemma}
+
+We prove the lemma by constructing a protocol that splits the
+value at each requested gate into one local bit per player, with
+the gate value equal to the XOR of the bits. The root shares
+are then broadcast so that the checks can verify their XOR.
+
+\subsection{Effective use of the referee identity}
+
+We first turn Lemma~\ref{lem:uniform-referee} into a procedure
+that constructs the required decompositions. Let \(U\) be its
+parameter. For each tuple length \(\lambda\le\lfloor n^{1/8}\rfloor\),
+pad each of its two map outputs to length \(\lambda U\).
+When padding the first map, extend the second map to ignore
+the added coordinates of the first mask. With this convention,
+projection onto the old coordinates gives the old referee and
+player data. Thus padding preserves \eqref{eq:referee} for arbitrary
+values of the extra mask bits.
+
+Enumerate \(1\le k\le U\) and the bilinear coefficient arrays for
+each \(\lambda\). For each candidate pair, evaluate all formal
+bits \(x,y,w,w_*\) in \eqref{eq:referee}. Use as columns the truth
+tables of indicators of individual values of the visible tuples
+defining \(H_0,\ldots,H_k\). They span the right side of the
+inclusion. Test by Gaussian elimination that their span contains
+the indicators of the individual values of \((x,y)\). Record a
+linear choice of preimages for these left-side indicators.
+Then for any truth table in \([x,y]\), one can obtain a
+decomposition into a table for the referee and one for each
+child by applying that linear map.
+
+The arrays for a candidate pair use \(O(\lambda^3U^3)\) bits.
+There are \(O(\lambda U^2)\) independent referee bits, so the
+truth-table matrices have at most \(2^{O(\lambda U^2)}\) rows
+and columns, including the factor \(k+1\) from the right-side
+spaces. Search for the first \(k\) for which all the required
+lengths pass. The existence of a common \(k\) is part of
+Lemma~\ref{lem:uniform-referee}. Since \(U=n^{o(1)}\), the
+search and the computation of the linear maps take
+\(2^{n^{3/8+o(1)}}\) time. A polynomial overhead for a fixed-tape
+implementation of the elimination is covered by this bound.
+
+\subsection{Simultaneous splitting of short lists}
+
+Consider \(q\) players with \(n^\eta\le q\le n^C\) for fixed
+positive \(\eta,C\). They see designated subsets of polynomially
+many formal bits, each bit missed by at most a fixed constant
+\(\Delta\) of the players. There are polynomially many lists of
+affine forms in these bits, each of length at most \(m\).
+We show that a broadcast of \(qm n^{o(1)}\) bits makes every
+function of every list an XOR of local functions. The formal
+bits can take dependent values. It suffices that each designated
+viewer can evaluate the formal bits it sees when the broadcast
+begins. The broadcast is determined by the lists and visibility
+sets and is common to all the requested functions.
+
+A monomial is visible throughout a team if every member sees
+all its factors. We use the following interpolation construction.
+Suppose there is one degree-at-most-\(D_*\) polynomial \(P_\tau\)
+per team in a pairwise disjoint family of teams. A monomial
+of degree at most \(D_*\) is missed by some member of at most
+\(s=\Delta D_*\) of those teams, by a union bound over its
+factors. Pick vectors \(v_\tau\) over \(\F_2\) such that any
+subfamily of at most \(s\) is independent. For \(s>0\), greedily
+avoid the spans of at most \(s-1\) previously chosen vectors.
+There are at most \(\sum_{i=0}^{s-1}\binom qi2^i\) forbidden
+vectors at each step, so \(O_s(\log n)\) coordinates suffice.
+For \(s=0\) use the empty vector. For each monomial, choose
+its coefficient vector in a common polynomial list \(C\) by
+matching the coefficient of \(P_\tau\) in \(v_\tau\cdot C\)
+at every team \(\tau\) where the monomial has a miss. These
+linear equations are solvable by independence of the relevant
+rows. They impose the coefficients that are zero as well as
+those that are one. This gives
+\[
+ P_\tau=P_\tau^\circ+P_\tau^\bullet,\qquad
+ P_\tau^\circ=v_\tau\cdot C,
+\]
+with \(P_\tau^\bullet\) visible term by term throughout team
+\(\tau\). The construction is applied coordinatewise to padded
+lists. We use the degree bound of the polynomials being
+interpolated each time, including for the masks below.
+
+Pad the family with zero lists to an array with side length
+\(b_0=\lfloor\sqrt q\rfloor\) and a constant number of
+coordinates. The number of coordinates can be constant because
+\(q\ge n^\eta\) and the number of lists is polynomial in \(n\).
+Merge one coordinate at a time, forming batches of \(b_0\)
+lists indexed by a common suffix. At the start of a merge let
+\(D_0\) be a common bound on the list degrees. Pad the lists in
+each batch to an equal length. Within the batch assign them
+pairwise disjoint teams of size \(k^j\), where \(j\ge1\) is the
+least integer with \(2^j>\Delta D_0\). This requires at most
+\(b_0 k^j\le q\) players for large \(n\), since \(j\) is
+constant and \(k\le U=n^{o(1)}\). Each team is subdivided
+into \(k\) equal children and then subdivided \(j-1\) more
+times. Teams associated to the same subdivision path in
+different lists of the batch remain pairwise disjoint.
+
+Suppose the current list \(\Gamma\) is at subdivision depth
+\(a<j\), with \(s_a=\lfloor\Delta D_0/2^a\rfloor\).
+Maintain the following invariant. Each monomial in this
+list is missed by at most \(s_a\) members of the current
+team. All monomials of degree greater than \(D_0\)
+are visible throughout the team, and the list degree is at
+most \((1+2a)D_0\). This holds at \(a=0\).
+For child \(i\), let \(Z_i\) be the sublist of monomials
+missed by more than \(s_a/2\) of its members, keeping the
+original coefficients. A monomial is selected by at most
+one child, since children are disjoint. Each \(Z_i\) has
+degree at most \(D_0\). Interpolate across the teams at this
+subdivision path and define
+\[
+ y_i=Z_i^\circ,\qquad x=\Gamma+\sum_i y_i,\qquad
+ w=A(x,y)^\bullet,\qquad w_i=A'(y_i,(x,w))^\bullet .
+\]
+The decompositions of \(A(x,y)\) and \(A'(y_i,(x,w))\)
+are made across the same parent teams, after \(x,y\), and then
+\(w\), have been defined. In particular, all masks are
+visible throughout the parent. The referee data consist of the
+\(y_i\)'s and the common parts of the map outputs, so they
+are functions of the common interpolation lists at this step.
+
+A function of \(\Gamma=x+\sum_i y_i\) belongs to \([x,y]\)
+after substitution. Use \eqref{eq:referee} to pass the
+child function to the list \((x,w,w_*,y_{-i})\) for child
+\(i\). To check the invariant, consider any monomial with a
+miss in the parent. In \(y_j\) its coefficient equals its
+coefficient in \(Z_j\), by interpolation. If it has more
+than \(s_a/2\) misses in child \(i\), it was selected in
+\(Z_i\) only, and its coefficient cancels in \(x\). A monomial
+present in \(y_{-i}\) with a miss in the parent was selected
+in some other child and has at most \(\lfloor s_a/2\rfloor\)
+misses in child \(i\). The other monomials and the masks
+are visible throughout the parent. The degree of \(x\) is at
+most \((1+2a)D_0\). By bilinearity, \(w\) has degree at most
+\((2+2a)D_0\), and the \(w_i\)'s have degree at most
+\((3+2a)D_0\). All newly introduced monomials of degree
+greater than \(D_0\) lie in the masks and are visible
+throughout the parent. This proves the invariant for child
+\(i\), since \(s_{a+1}=\lfloor s_a/2\rfloor\).
+
+At depth \(j\) the invariant gives zero misses. Every child
+function is then local to its singleton team. Concatenate all
+the common interpolation lists in one batch into a single
+replacement list. Adding the referee functions gives a single
+function of that replacement list. Thus every function of an
+entering list splits into a function of the replacement list
+and a sum of local functions. Subsequent merges apply to the
+replacement part, with the previous local parts retained.
+
+For an entering length \(\lambda\), a child list has length
+at most \((k+(k+1)U)\lambda\). The interpolation lists at
+one position cost at most \(O(\log n)\) polynomials per
+coordinate of the \(k\) selected lists and the \(k+1\) map
+outputs. There are at most \(k^a\) subdivision positions at
+depth \(a\) in each batch. The degree bound of a replacement
+list is at most \((1+2j)D_0\). The number of merges is
+constant, so the degrees and the subdivision depths stay
+bounded by constants. In particular, the length after all
+these operations is at most \(m n^{o(1)}<n^{1/8}\) for large
+\(n\). These length estimates apply in advance to every
+intermediate list, so every requested map is within the
+range of Lemma~\ref{lem:uniform-referee}.
+
+When one replacement list remains, publish its entries by
+assigning each monomial to one player that sees all its
+factors. Such a player exists, because the degree is constant
+and each formal bit is missed by at most \(\Delta\) players.
+Each player broadcasts its partial XOR for each entry.
+This costs at most \(qm n^{o(1)}\) bits. The final function
+of the common data is assigned to one fixed player, completing
+the splitting.
+
+All the team choices, polynomial operations, and allocations
+to viewers can be compiled without any formal bit values.
+Polynomials have constant degree in polynomially many bits, so
+their monomials can be stored explicitly and all the interpolation
+systems solved with polynomial overhead. For evaluation, start
+from the truth table of a requested function \(f\) of \(\Gamma\)
+and form the table of \(f(x+\sum_i y_i)\) on the abstract
+referee inputs. Apply the stored linear decomposition. Compose
+each referee function with its linear expressions in the
+replacement list and recurse on the child functions. After the
+last merge, evaluate the final function of the published list
+and the requested local summands. For every summand this
+composition uses only its designated player's formal bits
+and the broadcast values. The number of merges and
+subdivision depths is constant, and all expansions and
+truth-table operations have size polynomial in \(n\) and in
+the largest referee truth-table size. None of the schedules
+needs the truth tables for all possible public transcripts.
+
+\subsection{Sharing a level of gates}
+
+For the recursion, consider a family of gate occurrences in
+a forest, using the same \(n\) input bits. At each call, a
+current player sees a designated subset of these bits. We
+keep polynomially many current players and a constant upper
+bound on how many of them miss any bit. The goal of the call
+is to leave each requested gate value as an XOR of local
+shares after its public messages have been sent. Pad shorter
+paths with identity gates to make the real children of a gate
+lie at the same level. A tree consisting of a single leaf
+can be treated as a one-input identity gate. Extra argument
+positions up to \(m\) may be set to zero and ignored by the
+gate. They require no child subtrees. Padding costs at most a
+factor depending on \(h\) in the number of vertices. In the
+bounds below use \(B\) large enough to bound the padded vertex
+count by \(n^B\), increasing the original exponent if needed.
+At the bottom the input lists are variables or constants, so
+the short-list construction suffices.
+
+We use the disjoint matching identity proved in
+Section~\ref{sec:matching}. For a positive integer \(r\),
+a power of two \(D\), \(\rho=D-1\), and \(\kappa=rD+\rho\),
+let a slot \(S\) be an \(r\)-subset of \([\kappa]\).
+Let \(\mathcal M\) range over matchings of \(D\) disjoint
+slots, with \(I_{\mathcal M}\) the set of coordinates
+outside their union. There are coefficients
+\(g_{\mathcal M}\in\F_2\) such that, for bit tuples
+\((z_S)_S\), \((\alpha_j)_{j\in[\kappa]}\) and a bit \(\sigma\),
+\[
+\begin{split}
+G(z,\alpha)&=\sum_{\mathcal M}g_{\mathcal M}
+              \alpha^{I_{\mathcal M}}\prod_{S\in\mathcal M}z_S,\\
+G((z_S+\sigma\alpha^S)_S,\alpha)+G(z,\alpha)
+ &=\sigma\alpha^{[\kappa]}.
+\end{split}
+\tag{3}\label{eq:matching-use}
+\]
+As before, \(\alpha^S=\prod_{j\in S}\alpha_j\).
+
+\paragraph{Labels and child calls.}
+For a nonbottom call with \(q\) current players, use fixed
+large positive integers \(r,v,M,D\), with \(v\ge2\) and
+\(D\) a power of two. The communication estimates below specify
+their sizes. Let \(d\) be the least integer such that
+\(q^d\ge n^{8B}\) and put
+\[
+ J=D(M-1)+1,\qquad
+ a=\left\lfloor\frac{\log q}{2\kappa vM}\right\rfloor,\qquad
+ K=\F_{2^a},\quad E=\F_{2^{ar}},\qquad
+ u=2^{\lfloor a/J\rfloor}.
+\]
+Use Lemma~\ref{lem:field-construction} to construct \(E\)
+as a degree-\(r\) extension of \(K\), with a fixed quotient
+basis \((e_1,\ldots,e_r)\). Fix \(J\) distinct points of \(K\).
+Their existence and the player-count bounds needed in the
+recursive calls are checked below.
+
+Label each gate occurrence, called a row, by a different
+\(\kappa\)-tuple \(\zeta\) of polynomials in \(K[X,Y,Z]\)
+whose individual degrees in \(X,Y,Z\) are below \(d,v,M\),
+respectively. For large \(q\),
+\(a\ge(\log q)/(4\kappa vM)\).
+There are \(2^{a\kappa dvM}\ge q^{d/4}\ge n^{2B}\)
+available row labels. Label a subset of the current players
+by all tuples \((c,f_1,\ldots,f_\kappa)\) with \(c\in K\)
+and \(f_j\in K[Y,Z]\) of individual degrees below \(v,M\).
+There are \(|K|^{1+\kappa vM}\le q\) player labels, by
+the upper bound on \(a\) and \(1+\kappa vM\le2\kappa vM\).
+Unlabeled players may be assigned zero shares.
+
+For \(S=\{j_1<\cdots<j_r\}\), pack an \(S\)-tuple \(s\)
+of polynomials by
+\(H_S(s)=\sum_{\ell=1}^r e_\ell s_{j_\ell}\).
+Write \(H_S(\zeta)\) when applying this to \(\zeta|_S\).
+Packing is coefficientwise injective over \(K\), and
+commutes with specialization of a variable to an element
+of \(K\). For each \(S\), each restriction \(s=\zeta|_S\)
+that occurs, and each \(b\in E\), define a team \(U_b(S,s)\).
+A labeled player \((c,f)\) belongs to this team if for at least
+one of the chosen \(\beta\in K\) the polynomial
+\[
+ H_S(f)(Y,\beta)-H_S(s)(c,Y,\beta)
+\]
+is nonzero in \(E[Y]\) and vanishes at \(Y=b\).
+With \(S,s\) fixed, a labeled player belongs to at most
+\(J(v-1)\) such teams. Indeed, each nonzero difference has
+degree at most \(v-1\) in \(Y\). To see that every team is
+nonempty, fix a \(c\in K\) and unpack
+\(H_S(s)(c,Y,Z)+(Y-b)\) on the coordinates in \(S\).
+The resulting labels have the allowed degrees and give
+difference \(Y-b\). The unused \(f_j\)'s can be set to zero.
+
+For a fixed \(S,s\), regard the teams indexed by \(b\in E\)
+as \(|E|\) new players. For an input bit missed by
+\(\Delta'\) current players, a new player misses it only
+if its team contains one of those players. At most
+\(J(v-1)\Delta'\) of the new players therefore miss it.
+Recurse once on all the real child occurrences of the rows
+with restriction \(s\), obtaining local shares indexed by \(b\)
+for each of their argument values. A zero argument is given
+all-zero shares. In a fixed argument position of a source
+row \(\zeta'\), use \(a_{\zeta'}\) for the argument value
+and \(\sigma_{S,b}(\zeta')\) for its share from this call with
+\(s=\zeta'|_S\). Thus
+\(\sum_{b\in E}\sigma_{S,b}(\zeta')=a_{\zeta'}\).
+Every member of \(U_b(S,s)\) can evaluate its share using
+the previous board bits. Complete all child calls before
+proceeding to the parent broadcasts.
+
+\paragraph{Recovering the arguments.}
+Fix the target row \(\zeta\) and one argument position.
+For each source row \(\zeta'\), let
+\(\alpha_j=\ind_{\zeta_j=\zeta'_j}\). For this pair of
+rows define
+\[
+ z_S=\sum_{\substack{b\in E:\\
+              H_S(\zeta)(X,b,Z)=H_S(\zeta')(X,b,Z)}}
+       \sigma_{S,b}(\zeta'),\qquad
+ z'_S=z_S+a_{\zeta'}\alpha^S .
+\]
+The test under the sum is polynomial equality in \(E[X,Z]\).
+If the two restrictions to \(S\) agree, then \(z_S=a_{\zeta'}\)
+and \(z'_S=0\). If they differ, then \(z'_S=z_S\).
+Applying \eqref{eq:matching-use} with \(\sigma=a_{\zeta'}\)
+and summing over all source rows gives
+\[
+ a_\zeta=\sum_{\zeta'}G(z,\alpha)+\sum_{\zeta'}G(z',\alpha).
+ \tag{4}\label{eq:row-recovery}
+\]
+Here \(z,z',\alpha\) in each summand refer to that source row.
+Only the term with \(\zeta'=\zeta\) has
+\(\alpha^{[\kappa]}=1\), by uniqueness of the labels.
+
+\paragraph{Publishing the first sum.}
+For each matching \(\mathcal M\) with \(g_{\mathcal M}=1\)
+and each tuple \((b_S)_{S\in\mathcal M}\), group the source
+rows by the key
+\[
+ \bigl(\zeta'|_{I_{\mathcal M}},
+       (H_S(\zeta')(X,b_S,Z))_{S\in\mathcal M}\bigr).
+\]
+For each key and each argument position, publish the XOR of
+\(\prod_{S\in\mathcal M}\sigma_{S,b_S}(\zeta')\) over the
+rows with that key. To publish a product, one viewer can be
+designated in the intersection of the teams for all its
+shares. Fix \(c\in K\) and, for each slot \(S\), unpack
+\(H_S(\zeta')(c,Y,Z)+(Y-b_S)\) on its coordinates. This
+specifies a valid player because the slots are disjoint.
+The differences used in the team test are \(Y-b_S\) in
+all those slots. Assign each product to such a viewer and
+have each current player publish its partial XOR per key.
+For a fixed \(\zeta\), read the sum for its key at every
+matching and root tuple. Equality on the complement encodes
+\(\alpha^{I_{\mathcal M}}\). Equality of the remaining key
+coordinates encodes precisely the roots selected in \(z_S\).
+Their sum is therefore the first sum in
+\eqref{eq:row-recovery}.
+
+\paragraph{Splitting the second sum.}
+Expand \(G(z',\alpha)\) over matchings and root tuples.
+The product occurrences that need to be retained have different
+restrictions on every slot, equal evaluated polynomials at
+the chosen \(b_S\) for each slot, and agreement on
+\(I_{\mathcal M}\). This follows from \(z'_S=0\) at
+agreeing slots and \(z'_S=z_S\) at differing slots. For
+each retained occurrence, let
+\(P_S=H_S(\zeta)-H_S(\zeta')\) in a slot \(S\) of its
+matching. The coefficientwise injectivity of \(H_S\) ensures
+\(P_S\ne0\). Choose a nonzero coefficient of \(P_S\)
+when it is written in \(X,Y\). This coefficient is a
+polynomial in \(Z\) of degree at most \(M-1\). Hence at most
+\(M-1\) choices of \(\beta\) can make \(P_S(X,Y,\beta)\)
+zero as a polynomial. There are \(D\) slots and \(J>D(M-1)\)
+chosen points, so assign the occurrence to the first \(\beta\)
+at which all these differences stay nonzero. Retaining
+occurrences with their multiplicities implements the
+\(\F_2\)-sum, even if distinct occurrences give the same product.
+
+Fix a point \(\beta\). Group target rows by their projected
+label \(s=(\zeta_j(X,Y,\beta))_j\). Since \(u^J\le|K|\),
+fix a surjection \(\theta:K\to[u]^J\), with coordinates
+indexed by the chosen points. Within group \((\beta,s)\),
+define the projected team indexed by \(l\in[u]\) to consist
+of the players satisfying
+\[
+ \theta(c)_\beta=l,\qquad f_j(Y,\beta)=s_j(c,Y)
+ \quad\text{for each }j.
+\]
+Each team is nonempty by surjectivity and the choice
+\(f_j(Y,Z)=s_j(c,Y)\).
+
+For a retained occurrence assigned to \(\beta\), choose a
+nonzero coefficient in \(Y\) of each \(P_S(X,Y,\beta)\).
+It has degree at most \(d-1\) in \(X\), so at most \(d-1\)
+values of \(c\in K\) make that slot difference zero as a
+polynomial in \(Y\). On the other hand
+\(P_S(c,b_S,\beta)=0\) for every \(c\), by the root choice.
+Every player of a projected team uses the target's
+specialization \(f_j(Y,\beta)=\zeta_j(c,Y,\beta)\).
+If its \(c\) avoids all the bad values across the slots,
+it therefore belongs to every \(U_{b_S}(S,\zeta'|_S)\)
+needed for the product. Only the projected team indices
+hit by \(\theta(c)_\beta\) for these bad values can miss
+the product at any member. There are at most \(D(d-1)\)
+such teams.
+
+Use the short-list construction on the \(u\) projected teams
+of each group, treating its product occurrences as formal bits.
+For each target row, its list has one coordinate per argument
+position, containing the XOR of the terms assigned to that
+point. All lists have length \(m\); their entries are linear
+forms in the formal product bits. The polynomials and visibility
+conditions were fixed by the labels and previous subcall
+descriptions. A projected team shares a product only when all
+its members can evaluate it, as just proved. The number of
+products is polynomial in \(n\) and \(D(d-1)\) is constant.
+The output of this step is a common broadcast that allows
+any function of any one such list to be split among the
+projected teams.
+
+For a given row the gate output, by \eqref{eq:row-recovery},
+is now a Boolean function of its \(J\) lists, with the
+already published part held fixed. Expand that function in
+the point-indicator basis on all \(J\) lists. Each term
+is a product of \(J\) indicators of fixed individual list
+values, multiplied by the corresponding truth-table entry.
+Replace each individual indicator by its local XOR split
+and distribute the product. For fixed row \(\zeta\), any
+tuple of projected teams appearing in a resulting product
+has a common viewer. Choose \(c\) with the prescribed
+vector \(\theta(c)\), and take
+\(f_j(Y,Z)=\zeta_j(c,Y,Z)\). This player belongs to
+every selected projected team for the row. Assign each
+product to one such player and XOR the products at each
+player to obtain its share. The procedure uses at most
+\(2^{Jm}u^J\) expanded products per row. It completes the
+induction on gate levels.
+
+\subsection{Communication, uniformity, and the local checks}
+
+Let \(\delta=1/64\) and \(A_0=8B+1\). At the root,
+\(n^\delta/2\le T\le n^\delta\). At a nonbottom call
+\(q\le T\) and \(d\log q\le A_0\log n\). By the definition
+of \(a\), both \(|E|\) and \(u\) are bounded above by \(q\)
+and below by a positive constant times a fixed positive
+power of \(q\). This follows by bounding the error from
+the floors by a constant in their binary logarithms.
+With only \(h\) gate levels, every child call and
+projected call has at least \(n^\eta\) players for some
+fixed \(\eta>0\) and all sufficiently large \(n\).
+In particular \(|K|\ge J\) wherever the points are used,
+and \(d\) is bounded by a constant. Starting with
+one miss per hidden input bit, the successive child miss
+bounds multiply by at most \(Jv\) at each level. At the
+projected calls the miss bound is \(D(d-1)\). All short-list
+calls thus satisfy the previously required player and
+miss bounds.
+
+Up to factors depending only on the fixed parameters, the
+numbers of child calls, public keys including the matching
+and roots, and projected groups per call are at most
+\[
+ |K|^{rdvM},\qquad
+ |K|^{\rho dvM}|E|^{D+DdM},\qquad
+ |K|^{\kappa dv},
+\]
+respectively. For the first quantity, fixing a slot leaves
+\(r\) degree-bounded polynomials to specify. For the
+second, the key contains \(\rho\) full coordinates, the
+\(D\) roots, and \(dM\) coefficients over \(E\) for each
+evaluated slot polynomial. For the third,
+specializing \(Z\) leaves \(dv\) coefficients per coordinate.
+By \(a\le(\log q)/(2\kappa vM)\),
+\(\kappa\ge rD\), and \(\rho/\kappa\le1/r\), the corresponding
+powers of \(n\) have exponents bounded by
+\[
+ \frac{A_0}{2D}+o(1),\qquad
+ \delta+\frac{A_0}{2r}+\frac{A_0}{2v}+o(1),\qquad
+ \frac{A_0}{2M}+o(1).
+\]
+In the middle bound, the root tuple alone contributes at
+most \(q\le n^\delta\).
+
+Choose \(D,r,v,M\) so that each of
+\(A_0/(2D), A_0/(2r), A_0/(2v), A_0/(2M)\)
+is at most \(1/(1000(h+1))\). These choices are fixed
+as \(n\) varies. The number of gate-recursion calls is
+at most \(n^{1/1000+o(1)}\), since child branching obeys
+the first estimate and there are at most \(h\) levels.
+Each public key uses at most \(mq\) bits over all its
+argument positions. Each projected or bottom list call
+uses at most \(mq n^{o(1)}\) bits. Summing the bounds
+over all calls gives at most
+\(n^{1/10+2\delta+1/100+o(1)}\) public bits. This is
+less than \(n^{1/3}-T\) for sufficiently large \(n\),
+so the schedule can include the final \(T\) share bits.
+
+All choices in the construction are effective. Fields
+and bases are obtained by the finite search in
+Lemma~\ref{lem:field-construction}. Labels, restrictions,
+roots, and projected groups are enumerated in fixed orders
+over spaces of polynomial size. The coefficients of
+\eqref{eq:matching-use} are computed in a constant-size
+linear system, as in Section~\ref{sec:matching}. The
+structural lists and assignments to viewers can be
+compiled by enumerating the polynomially many product
+occurrences, with fixed degree bounds in the short-list
+calls. If there are several possible representatives,
+choose the first in a fixed order and repeat this choice
+through any nested teams. The result is a designated
+original sender for every bit.
+
+When evaluating a message or a share, treat the relevant
+earlier board bits as supplied, including in subcalls.
+A member of a team used for a product can evaluate each
+of the lower shares in that product. The same argument
+applies to the local evaluation of visible formal bits in
+the short-list procedure. This recursion in visibility
+ends at input bits in the viewer's original view. At each
+gate or list stage, truth-table substitutions and the
+indicator expansions take at most \(2^{n^{1/8+o(1)}}\)
+work, including polynomial overhead for retrieving
+entries. The number of nested stages is bounded by a
+constant depending on \(h,B\), because both the gate
+recursion and the depths and merge counts in each list
+call are bounded. Together with the initial referee search,
+the compilation and the evaluation of any prescribed
+message take at most \(2^{n^{3/8+o(1)}}\), which allows
+polynomial overhead for ordinary multitape simulation.
+The message computations use supplied prefix values, so
+there is no enumeration of all possible transcripts.
+
+Finally broadcast the \(T\) root shares. For a proposed
+transcript \(\pi\), let \(Y_i\) check every position where
+original player \(i\) is the designated sender. It
+recomputes the bit using its own view and the proposed
+prefix and accepts that position exactly if the bit matches.
+One fixed player also checks that the XOR of the final
+\(T\) bits of \(\pi\) is one. These checks are defined for
+every proposed prefix. The full check for a player costs
+at most a polynomial factor times the per-message time,
+since there are at most \(n^{1/3}\) positions. Both
+compilation and the full checks therefore fit in
+\(2^{\sqrt n}\) time for large \(n\). On a fixed input
+there is exactly one transcript consistent with all the
+senders' rules. Any other transcript fails at its first
+differing position. The consistent transcript passes the
+final XOR test precisely when \(F(x,z)=1\), proving
+\eqref{eq:transcript}.
+
+\section{The disjoint matching identity}\label{sec:matching}
+
+We prove the identity \eqref{eq:matching-use}. Its coefficients
+are obtained from weights on color-ordered matchings that are
+consistent under deletion of a color. A filling property of a
+finite simplicial complex supplies these weights.
+
+\begin{lemma}[Disjoint matching identity]\label{lem:disjoint-matching}
+Let \(r\ge1\), let \(D\ge1\) be a power of two, and put
+\(\kappa=rD+D-1\). A slot is an \(r\)-subset of \([\kappa]\),
+and a matching is a collection of pairwise disjoint slots.
+There are coefficients \(g_{\mathcal M}\in\F_2\) indexed by
+matchings of size \(D\) such that
+\[
+ G(z,\alpha)=
+ \sum_{|\mathcal M|=D}g_{\mathcal M}\,
+ \alpha^{[\kappa]\setminus\bigcup_{S\in\mathcal M}S}
+ \prod_{S\in\mathcal M}z_S
+\]
+satisfies
+\[
+ G((z_S+\sigma\alpha^S)_S,\alpha)+G(z,\alpha)
+       =\sigma\alpha^{[\kappa]}
+\]
+for all bit tuples \(z,\alpha\) and all bits \(\sigma\).
+Here \(\alpha^A=\prod_{i\in A}\alpha_i\), with
+\(\alpha^\varnothing=1\). The coefficients can be found by
+solving a finite linear system over \(\F_2\) depending only on
+\(r,D\).
+\end{lemma}
+
+\paragraph{Chains and unions.}
+All complexes below contain the empty face. For a complex \(K\),
+let \(C_q(K)\) be the \(\F_2\)-vector space with basis its
+faces of dimension \(q\), where the dimension of a face is
+its cardinality minus one. In particular, \(C_{-1}(K)\)
+has the empty face as its single basis vector, and
+\(C_{-2}(K)=0\). The boundary \(\partial\) maps a
+nonempty face to the sum of the faces obtained by deleting
+one vertex, and maps the empty face to zero.
+Deleting two distinct vertices in either order gives
+\(\partial^2=0\). A \(q\)-chain \(c\) is a cycle if
+\(\partial c=0\), and bounds if it is \(\partial b\) for
+some \((q+1)\)-chain \(b\). Say that \(K\) \emph{fills through
+dimension \(s\)} if every cycle in dimension
+\(-1\le q\le s\) bounds. In particular, filling through
+\(-1\) is equivalent to having a vertex, because the
+boundary of any vertex is the empty face.
+
+\begin{lemma}[Filling a union]\label{lem:matching-union}
+Let \(t\ge-1\), and let \(L_1,\ldots,L_m\) be a nonempty
+finite family of subcomplexes of a common complex. Suppose
+that for \(1\le b\le\min(m,t+2)\), every intersection of
+\(b\) members fills through \(t+1-b\). Then their union
+fills through \(t\).
+\end{lemma}
+
+\begin{proof}
+First consider two complexes \(P,Q\) which fill through
+\(t\ge0\), and whose intersection fills through \(t-1\).
+For a cycle \(c\in C_q(P\cup Q)\), \(0\le q\le t\),
+assign each face in its support to one of the two
+complexes containing it and write \(c=c_P+c_Q\).
+Then \(\partial c_P=\partial c_Q\), since \(\partial c=0\)
+and the coefficients are binary. This common boundary
+is supported on \(P\cap Q\) and is a cycle there.
+By the intersection hypothesis there is a chain
+\(b\in C_q(P\cap Q)\) with \(\partial b=\partial c_P\).
+The chains \(c_P+b\) and \(c_Q+b\) are cycles in \(P\)
+and \(Q\) and both bound. Adding their fillings gives a
+filling of \(c\). In degree \(-1\), a vertex of \(P\)
+already fills the empty face in the union.
+
+For the general assertion, use induction on \(t\).
+When \(t=-1\), the hypothesis provides a vertex in each
+member. For \(t\ge0\), use an inner induction on \(m\),
+with \(m=1\) immediate. The earlier union
+\(P=\bigcup_{i<m}L_i\) fills through \(t\) by this
+inner induction, and \(Q=L_m\) fills through \(t\)
+by hypothesis. Their intersection is
+\(\bigcup_{i<m}(L_i\cap L_m)\). An intersection of
+\(b\) members of this latter family is a
+\((b+1)\)-fold intersection in the original family,
+so it fills through \(t-b=(t-1)+1-b\) whenever
+\(1\le b\le\min(m-1,t+1)\). The outer induction at
+\(t-1\) shows that \(P\cap Q\) fills through \(t-1\).
+The two-complex argument completes the induction.
+\end{proof}
+
+\begin{lemma}[Filling colored matchings]\label{lem:matching-filling}
+For positive integers \(r,j\), let \(K(j,N)\) have vertices
+\((i,A)\) with \(i\in[j]\) and \(A\subseteq[N]\),
+\(|A|=r\). Its faces have distinct colors \(i\) and
+pairwise disjoint underlying sets \(A\). If
+\(-1\le s\le j-2\) and \(N\ge rj+s+1\), then
+\(K(j,N)\) fills through dimension \(s\).
+\end{lemma}
+
+\begin{proof}
+Induct on \(j\). The case \(s=-1\) holds because
+\(N\ge rj\ge r\), which gives a vertex. This covers all
+allowed \(s\) when \(j=1\). Suppose \(s\ge0\), so \(j\ge2\).
+
+For a vertex \(v\), its star consists of the faces
+\(\tau\) for which \(\tau\cup\{v\}\) is a face.
+On its chains define \(P(\tau)=\tau\cup\{v\}\) when
+\(v\notin\tau\), and \(P(\tau)=0\) otherwise. Extend
+\(P\) linearly. If \(v\notin\tau\), the boundary of
+\(\tau\cup\{v\}\) consists of \(\tau\) together with the
+terms of \(P\partial\tau\). If \(v\in\tau\), the only
+term of \(\partial\tau\) on which \(P\) is nonzero is
+\(\tau\setminus\{v\}\), and \(P\) sends it to \(\tau\).
+This includes the case of the empty face in the first
+calculation and gives \(\partial P+P\partial=1\).
+A cycle \(c\) in the star therefore bounds as \(\partial Pc=c\).
+
+The stars of the color \(j\) vertices cover \(K(j,N)\).
+A face that uses color \(j\) belongs to the star of that
+vertex. A face without color \(j\) uses at most
+\(r(j-1)\) ground elements, leaving at least \(r\)
+elements from which to choose a compatible vertex of color \(j\).
+Attach these stars in the lexicographic order of the
+increasing lists for their underlying sets \(A\).
+We show that the star of \((j,A)\), for \(A\) other than
+the first set, meets the union of the preceding stars
+in a complex that fills through \(s-1\).
+
+A face in this intersection has no color \(j\) vertex.
+A face in the star that contains such a vertex must contain
+\((j,A)\), and then it belongs to no other color \(j\)
+star. A face without color \(j\) is in the intersection
+exactly when its underlying sets avoid \(A\) and some
+earlier \(r\)-set \(A'\). Every lexicographically earlier
+\(A'\) contains an element \(x\notin A\) with
+\(x<\max A\). Conversely, if a face avoids \(A\) and
+such an \(x\), replacing \(\max A\) by \(x\) gives an
+earlier \(r\)-set that it also avoids. Thus the intersection
+is the union, over \(x\notin A\) with \(x<\max A\),
+of the complexes with colors in \([j-1]\) and ground set
+\([N]\setminus(A\cup\{x\})\). The index family is
+nonempty because \(A\) is not first.
+
+The intersection of \(b\) members of this family is,
+after relabeling the remaining ground elements,
+\(K(j-1,N-r-b)\). For \(1\le b\le s+1\), we have
+\[
+ -1\le s-b\le (j-1)-2,
+ \qquad N-r-b\ge r(j-1)+(s-b)+1.
+\]
+It therefore fills through \(s-b\) by induction on \(j\).
+These are exactly the hypotheses of Lemma~\ref{lem:matching-union}
+for \(t=s-1\). The claimed intersection fills through \(s-1\).
+The first star fills in all dimensions, and each new star
+also fills in all dimensions. The two-complex case of
+Lemma~\ref{lem:matching-union} now shows that each
+successive union fills through \(s\), proving the claim.
+\end{proof}
+
+\begin{proof}[Proof of Lemma~\ref{lem:disjoint-matching}]
+For \(0\le j\le D\) let \(\mathcal T_j\) be the set of
+ordered \(j\)-tuples of pairwise disjoint \(r\)-subsets of
+\([\kappa]\). We construct weights
+\(w_j:\mathcal T_j\to\F_2\) with \(w_0(\varnothing)=1\).
+If \(\operatorname{del}_i\) deletes position \(i\) in
+a tuple and preserves the order of the remaining positions,
+we require, for every \(B\in\mathcal T_{j-1}\),
+\[
+ \sum_{\substack{A\in\mathcal T_j\\
+                  \operatorname{del}_i A=B}} w_j(A)
+       =w_{j-1}(B)\qquad (i\in[j]).
+ \tag{M}\label{eq:matching-deletion}
+\]
+To construct \(w_j\), form a \((j-2)\)-chain \(c_j\)
+in \(K(j,\kappa)\). Each face of this dimension omits
+one color. Give it weight \(w_{j-1}(B)\), where \(B\)
+lists its underlying sets in increasing color order.
+For \(j=1\), this means the empty face of weight one.
+
+The chain \(c_j\) is a cycle. For \(j=1\) this follows
+from the definition of the empty boundary. For \(j\ge2\),
+a \((j-3)\)-face omits two colors. Its coefficient in
+\(\partial c_j\) is the sum of the contributions from
+adjoining a vertex of either omitted color. For either
+choice, the contribution is the sum of \(w_{j-1}\)
+over extensions of the same color-ordered \((j-2)\)-tuple.
+The added color corresponds to one fixed position in the
+extension order. By \eqref{eq:matching-deletion} at level
+\(j-1\), each contribution equals the same value of
+\(w_{j-2}\). Their sum is zero in \(\F_2\).
+
+Since \(\kappa=rD+D-1\ge rj+j-1\), the filling lemma
+with \(s=j-2\) shows that \(c_j\) bounds a \((j-1)\)-chain
+in \(K(j,\kappa)\). Every \((j-1)\)-face uses all \(j\)
+colors. Use its coefficient in that filling as the weight
+on the corresponding ordered \(j\)-tuple. The boundary
+coefficient of a face omitting color \(i\) is the sum
+over all ways of adjoining that color. Thus the boundary
+equation gives \eqref{eq:matching-deletion}. By summing
+that equation over \(B\) for a fixed deletion position,
+one sees inductively that the total weight at each level
+is one.
+
+For a matching \(\mathcal M\) of size \(D\), set
+\[
+ g_{\mathcal M}=\sum_{A\text{ an ordering of }\mathcal M}w_D(A).
+\]
+The sum of all \(g_{\mathcal M}\) is one.
+Fix a nonempty matching \(\mathcal L\) of size \(j<D\).
+In an ordering of a matching containing \(\mathcal L\),
+first specify the \(j\) positions occupied by its slots,
+and then specify their order \(B\). Once these choices
+are fixed, summing over the remaining positions gives
+\(w_j(B)\), by repeated use of
+\eqref{eq:matching-deletion}. This value is independent
+of the chosen positions. Therefore
+\[
+ \sum_{\mathcal M\supseteq\mathcal L}g_{\mathcal M}
+   =\binom Dj\sum_{B\text{ an ordering of }\mathcal L}w_j(B)
+   =0.
+\]
+The last equality holds in \(\F_2\), because
+\((1+X)^D=1+X^D\) there and \(0<j<D\).
+
+Expand \(G((z_S+\sigma\alpha^S)_S,\alpha)+G(z,\alpha)\).
+The terms retaining every \(z_S\) cancel. A term retaining
+exactly the \(z_S\)'s of a proper submatching \(\mathcal L\)
+of \(\mathcal M\) has monomial
+\[
+ \sigma^{D-|\mathcal L|}
+ \alpha^{[\kappa]\setminus\bigcup_{S\in\mathcal L}S}
+ \prod_{S\in\mathcal L}z_S .
+\]
+The exponent set for \(\alpha\) follows because the omitted
+slots of \(\mathcal M\) and the complement of \(\mathcal M\)
+are disjoint and together are the complement of
+\(\bigcup_{S\in\mathcal L}S\). Thus the monomial depends
+only on \(\mathcal L\), and its coefficient is the sum of
+\(g_{\mathcal M}\) over matchings containing \(\mathcal L\).
+Every nonempty proper submatching has coefficient zero,
+leaving \(\sigma^D\alpha^{[\kappa]}\) from the empty one.
+For a bit \(\sigma\), this is \(\sigma\alpha^{[\kappa]}\).
+
+For the algorithmic claim, enumerate the matchings of size
+\(D\) as unknowns and the matchings of smaller size as
+constraints. Impose
+\(\sum_{\mathcal M\supseteq\mathcal L}g_{\mathcal M}
+=\ind_{\mathcal L=\varnothing}\).
+We have proved this system consistent, so Gaussian
+elimination gives coefficients deterministically. Its size
+depends only on \(r,D\), as required for Section~\ref{sec:transcript}.
+\end{proof}
+
+\paragraph{Example.}
+For \(r=1\) and \(D=2\), one has \(\kappa=3\).
+Give each two-slot matching weight one. Each singleton slot
+lies in exactly two such matchings, and the empty matching
+lies in all three. Thus the required sums are zero and one,
+respectively. Writing \(z_i=z_{\{i\}}\) gives
+\(G=\alpha_3z_1z_2+\alpha_2z_1z_3+\alpha_1z_2z_3\).
+
+\section{Exact summation by subset convolution}\label{sec:summation}
+
+\begin{lemma}\label{lem:sum}
+Let \(t\ge 0\), \(T=2^t\), \(b\ge1\), and \(M_0\ge2\) be integers,
+and let \(x=(x_1,\dots,x_T)\) with \(x_i\in\{0,1\}^L\).
+Write \(x_{-i}\) for the tuple with word \(i\) deleted.
+Given the tables of the functions
+\[
+Y_i(x_{-i},\lambda)\in R=\mathbb Z/M_0\mathbb Z,
+\qquad \lambda\in\{0,1\}^b,
+\]
+one can compute the entire table
+\[
+S(x)=\sum_{\lambda\in\{0,1\}^b}\prod_{i=1}^T Y_i(x_{-i},\lambda)
+\]
+in \(2^{TL}\poly(TL,\log M_0)\) time, provided
+\(L\ge 2^{16}T^{11}b\). The algorithm is deterministic, uses a fixed
+number of tapes, and has a polynomial overhead with a fixed exponent.
+\end{lemma}
+
+\begin{proof}
+All table operations are over \(R\). We reduce the number of words
+by pairing them. Subset convolution matches the two index values in
+each product, and a separate recursive sum removes products that use
+different first-word prefixes.
+
+\paragraph{Recursive instances and the base case.}
+An instance has \(K\) words of length \(l\) and an index
+\(\lambda\in\{0,1\}^a\). It asks for the table of the sum over
+\(\lambda\) of the product of \(K\) factors, one for each word.
+The input includes a set \(S_\lambda\subseteq[l]\) of at least \(s\)
+positions. The factor for word \(i\) is independent of the bits of
+word \(i\) in \(S_\lambda\). Its table at \(\lambda\) lists the other
+\(K-1\) words and the visible positions of word \(i\).
+The common set of positions may depend on \(\lambda\). At the root
+\((K,l,a,s)=(T,L,b,L)\). We show below that \(s\ge 2^{14}a\) throughout.
+
+For a table \(f\) indexed by subsets of a finite set \(E\), write
+\(\widehat f(Q)=(\mathcal Zf)(Q)=\sum_{U\subseteq Q}f(U)\)
+for its zeta transform.
+For each \(j\in E\), add the entry at \(Q\setminus\{j\}\) to the
+entry at \(Q\) whenever \(j\in Q\). After processing a set of
+positions, the entry is the sum over all deletions in those positions.
+Each step is inverted by subtracting instead of adding, since its
+source entry is unchanged in that step. The full inverse, the
+M\"obius transform, is
+\[
+(\mathcal Z^{-1}g)(Q)
+ =\sum_{U\subseteq Q}(-1)^{|Q\setminus U|}g(U).
+\]
+This formula follows by expanding the subtraction steps. The
+transforms each take \(O(|E|2^{|E|})\) ring operations.
+
+When \(K=1\), identify a Boolean word with its set of one positions.
+Apply the M\"obius transform on \([l]\setminus S_\lambda\) to
+the factor table for each \(\lambda\). A resulting coefficient at
+\(U\) contributes to the factor value at a full word \(Q\) precisely
+when \(U\subseteq Q\), by zeta inversion. Thus the coefficients can
+be inserted into a common table on \([l]\) by their original
+position labels and added over \(\lambda\). There are at most
+\(2^a2^{l-s}\le2^l\) coefficients to insert. Combine identical
+subset keys and fill missing keys with zero once, after the
+aggregation. The zeta transform of this single table gives the
+required sum at every full word.
+
+\paragraph{Selectors and coordinate permutations.}
+For \(K\ge2\) set \(D=64(a+1)\), \(d=2D\), and \(r=d-1\).
+We will use \(r\)-bit prefixes and identify the first word's prefix
+with a selector. To construct the selectors, choose \(2^a\)
+length-\(D\) binary words of pairwise Hamming distance at least \(D/4\).
+For a uniform binary word on \(m\) positions, its distance \(X\)
+from a given word satisfies \(\mathbb E 2^{-X}=(3/4)^m\). Consequently
+\[
+\Pr(X<m/4)\le 2^{m/4}(3/4)^m\le 2^{-m/8},
+\]
+where the last bound uses \(2^{3/8}(3/4)<1\).
+For \(m=D\), fewer than \(2^a\) previously chosen words exclude at
+most a fraction \(2^a2^{-D/8}<1\) of the candidates. Greedy enumeration
+therefore finds the required words.
+
+Partition \([d]\) into \(D\) fixed pairs. For each \(\lambda\), let
+\(W_\lambda\subseteq[d]\) contain the position in each pair
+specified by the corresponding codeword bit. Then
+\(|W_\mu\setminus W_\lambda|\ge D/4\) for distinct indices.
+Call \(C\subseteq[d]\) admissible if it meets every such directed
+difference. A uniform subset misses a given difference with
+probability at most \(2^{-D/4}\), so the fraction of inadmissible
+subsets is at most \(2^{2a-D/4}<1/2\). Choose the first \(2^r\)
+admissible subsets in a fixed order to form \(\mathcal C\). Use this
+order to encode \(\mathcal C\) by \(r\)-bit strings.
+
+Let \(E_\lambda=S_\lambda\cap\{r+1,\dots,l\}\).
+For every \(C\in\mathcal C\), choose a binary string \(B_C\) on
+\(\{r+1,\dots,l\}\) so that any two of these strings differ in at
+least \(|E_\lambda|/4\) positions of \(E_\lambda\), for every
+\(\lambda\). In a greedy search, one earlier string and one
+\(\lambda\) exclude a fraction at most \(2^{-(s-r)/8}\) of the
+candidates. Since \(a\ge1\), we have \(r\le256a\), and
+\(s\ge2^{14}a\) gives \((s-r)/8>r+a\). A union bound over
+at most \(2^{r+a}\) tests proves that the search succeeds.
+With polynomial work per test, the three enumerations cost at most
+\[
+\bigl(2^{D+2a}+2^{d+2a}+2^{l+r+a}\bigr)\poly(Kl).
+\]
+The last term counts at most \(2^r\) choices, \(2^{l-r}\)
+trials per choice, and \(2^{r+a}\) tests per trial. All three
+exponents are at most \(Kl\), since \(s\le l\), \(K\ge2\),
+and \(s\ge2^{14}a\).
+
+Order the \(K\) words as \((x_1,y_1,\ldots,x_{K/2},y_{K/2})\).
+Fix the length-\(r\) prefixes of all words except \(x_1\) in an
+outer loop. For each pair use a new word \(z_i\) with positions
+\((e,0),(e,1)\) for \(r<e\le l\). Its length is \(l'=2(l-r)\).
+For a selector \(C\), give \(x_1\) the prefix encoding \(C\) and
+decode the suffixes by
+\[
+x_i(e)=z_i(e,B_C(e)),\qquad y_i(e)=z_i(e,1-B_C(e)).
+\]
+For fixed prefixes and \(C\), the decoding permutes the suffix
+positions and is a bijection. Let \(F_i(C,\lambda)\) and
+\(G_i(C,\lambda)\) denote the parent factors for \(x_i\) and \(y_i\)
+on this decoded tuple. Write \(F=\prod_i F_i\) and
+\(G=\prod_i G_i\). The target for the decoded tuple is
+\(\sum_\lambda F(C,\lambda)G(C,\lambda)\).
+
+\paragraph{Preparing the convolution.}
+For fixed other prefixes, use the following arrays of values at
+each tuple of new words:
+\[
+\begin{aligned}
+A(U)&=\sum_{\substack{\lambda,\ C_1\in\mathcal C\\
+                       C_1\cap W_\lambda=U}}F(C_1,\lambda),\
+B(V)&=\sum_{\substack{\lambda,\ C_2\in\mathcal C\\
+                       C_2\setminus W_\lambda=V}}G(C_2,\lambda),
+\end{aligned}
+\qquad U,V\subseteq[d].
+\]
+For each \(U\), one child instance with index \((\lambda,C_1)\)
+computes the full table of \(A(U)\) on the new words. Its factors
+are the \(F_i(C_1,\lambda)\) when the subset condition holds and
+zero otherwise. For a valid index, every factor omits the positions
+\((e,B_{C_1}(e))\), \(e\in E_\lambda\), of its own \(z_i\).
+Likewise each \(V\) gives a child with index \((\lambda,C_2)\)
+and factors \(G_i(C_2,\lambda)\) for valid indices, omitting
+\((e,1-B_{C_2}(e))\) for \(e\in E_\lambda\).
+The omitted sets are common across the respective child factors
+and have size at least \(s-r\).
+
+At each tuple of new words, compute
+\[
+H(C)=\sum_{U\sqcup V=C}A(U)B(V)
+\qquad(C\subseteq[d]),
+\]
+where \(\sqcup\) specifies disjoint union. For \(0\le h\le d\) set
+\(A_h(U)=\ind_{|U|=h}A(U)\) and \(B_h(V)=\ind_{|V|=h}B(V)\).
+For each subset \(Q\) multiply
+\(\sum_h\widehat A_h(Q)w^h\) by
+\(\sum_h\widehat B_h(Q)w^h\) as polynomials over \(R\).
+Apply M\"obius inversion to each coefficient as a function of \(Q\).
+A term \(A(U)B(V)\) at rank \(|U|+|V|\) has coefficient
+\[
+\sum_{U\cup V\subseteq Q\subseteq C}(-1)^{|C\setminus Q|}
+\]
+after inversion at \(C\). The sum is zero when the interval is empty.
+Otherwise the binomial theorem gives one when \(U\cup V=C\) and
+zero when \(U\cup V\subsetneq C\). At rank \(|C|\), the surviving
+pairs are therefore exactly the disjoint pairs with union \(C\).
+The transforms and ordinary rank-polynomial multiplications take
+\(O(d^2 2^d)\) ring operations per tuple and fixed prefix setting.
+
+\paragraph{Removing terms with different selectors.}
+Suppose \(C\in\mathcal C\). In the expansion of \(H(C)\), if the
+left index is \(\lambda\) and the right index is \(\mu\), then
+\(C=U\sqcup V\subseteq W_\lambda\cup([d]\setminus W_\mu)\).
+For \(\mu\ne\lambda\) this excludes \(W_\mu\setminus W_\lambda\),
+contrary to admissibility. Thus the expanded terms are exactly
+\[
+F(C_1,\lambda)G(C_2,\lambda),\qquad
+C_1\cap W_\lambda=C\cap W_\lambda,\qquad
+C_2\setminus W_\lambda=C\setminus W_\lambda.
+\]
+Each triple satisfying these conditions appears once, since it
+determines \(U\) and \(V\). When \(C_1=C_2\), both equal \(C\)
+because their intersections with \(W_\lambda\) and its complement
+agree with those of \(C\).
+
+For each \(C\in\mathcal C\) make one correction call with index
+\((\lambda,C_1,C_2)\) of length \(a+2r\). Use factors
+\(F_i(C_1,\lambda)G_i(C_2,\lambda)\) when both subset conditions
+hold and \(C_1\ne C_2\), and zero factors otherwise. For a valid
+index and \(e\in E_\lambda\) with \(B_{C_1}(e)\ne B_{C_2}(e)\),
+the coordinate \((e,B_{C_1}(e))\) is omitted by the \(F_i\) factor
+and coincides with \((e,1-B_{C_2}(e))\), which the \(G_i\) factor
+omits. These positions form a common omission set of size
+at least \((s-r)/4\). Subtracting the correction table from \(H(C)\)
+gives exactly the desired sum. Varying \(C\) and the other prefixes
+and decoding all new words recovers each original tuple once.
+
+\paragraph{Bounds along a branch.}
+In the calls for \(A\) and \(B\), append \(r\) required zero bits
+to reach the correction index length. At all invalid indices,
+including nonzero padding, take the factors to be zero and all
+positions of their own words to be omitted. At depth \(i\), use
+the common lower bound \(s_i\) and index length \(a_i\) given by
+\[
+a_0=b,\qquad s_0=L,\qquad
+r_i=128(a_i+1)-1,\qquad a_{i+1}=a_i+2r_i,\qquad
+s_{i+1}=(s_i-r_i)/4.
+\]
+The \(s_i\) need only be real lower bounds on integer omission
+counts. Since \(a_{i+1}+1\le257(a_i+1)\),
+\[
+a_i+1\le257^i(b+1),\qquad
+4^i s_i=L-\sum_{m<i}4^m r_m
+ \ge L-128(b+1)\sum_{m<i}1028^m
+ \ge L-b\,1028^i\ge L/2.
+\]
+The penultimate inequality uses \(128(b+1)\le256b\) and the
+geometric sum. The last uses \(i\le t\), \(1028<2^{11}\), and
+\(L\ge2^{16}T^{11}b\). Hence
+\[
+\frac{s_i}{a_i}\ge \frac{L}{4\cdot1028^i b}\ge 2^{14}.
+\]
+Starting with the root, every constructed node has an omission
+set of size at least \(s_i\) for each index. Thus \(l\ge s_i>r_i\)
+at every internal node, so the construction of its children is
+valid. At depth \(t\), there is one word and the base case applies.
+
+\paragraph{Table sizes and time.}
+At a node let \(Q_0=2^{Kl}\) be the number of output entries.
+A child has \(2^{K(l-r)}\) output entries. For each fixed setting of
+the other prefixes there are \(2^d\) calls for \(A\), \(2^d\)
+for \(B\), and \(2^r\) corrections. The sum of the child output
+sizes is exactly
+\[
+2^{(K-1)r}(2\cdot 2^d+2^r)2^{K(l-r)}=5Q_0.
+\]
+The convolutions run at \(2^{(K-1)r}2^{K(l-r)}\) settings and
+use \(2^d\poly(d,\log M_0)\) time per setting before accounting
+for tape access. Their product is bounded by
+\(Q_0\poly(Kl,\log M_0)\), since \(d=r+1\). A node's factor tables
+contain at most \(K2^a2^{Kl-s}\le KQ_0\) entries, and its omission
+sets and selector data also have at most \(Q_0\poly(Kl)\) bits.
+For each child factor entry, complete its omitted coordinates by
+zeros and decode the resulting tuple in the one or two contexts
+required by the factor. The omission property ensures that these
+zeros give the correct value. Delete the omitted parent coordinates
+from the addresses of the required parent entries. This gives at
+most two parent factor requests per child entry.
+
+The sum of output sizes at depth \(i\) is at most \(5^i2^{TL}\).
+Summing across at most \(t+1\) levels adds only a polynomial factor
+in \(T\), since \(5^t=T^{\log 5}\). Also, \(Kl\le TL\) at every
+node, since pairing changes the total length to \(K(l-r)\).
+
+\paragraph{Implementation on a fixed number of tapes.}
+Use records with a node key followed by the local table address.
+A node key lists its ancestors' choices of other prefixes, call
+types, and subsets or selectors. It has at most \(t\) components,
+each of length \(O(TL)\). Within a node, the factor address specifies
+the factor number, index and visible coordinates. All records have
+width polynomial in \(TL\) and \(\log M_0\). Arithmetic with
+residues uses binary addition, multiplication and reduction by
+integer division, each with polynomial work in the residue width.
+
+To service a batch of requests, write a source and destination
+address for each request. Sort the requests by source and merge
+them with the sorted table. Read a value once and copy it to the
+requests sharing its key. Then sort by destination to assemble
+the new records. For sorting, start with runs of length one and
+distribute consecutive runs alternately to two tapes. Merge pairs
+of runs onto two output tapes in alternation, doubling the run
+length on each pass. With counters for the current run lengths
+and one buffered record per input run, a pass uses polynomial work
+per record in its width and \(\log V\), where \(V\) is the record count.
+There are \(O(1+\log V)\) passes, with a fixed number of tapes reused
+between batches.
+
+Traverse the levels from the root down to create child descriptions,
+omission sets, and factor tables. The greedy searches operate on
+one node at a time. For each trial, scan the earlier choices and,
+in the suffix-string search, the omission sets for each earlier
+choice. The scanners can rewind those local lists within the
+enumeration bound. A scan of the node descriptions produces the
+children and their parent metadata requests. After the omission
+sets and selector data have been joined, enumerate each child's
+visible inputs and batch all its requests for parent factors.
+Keep the descriptions and selector encodings for the reverse traversal.
+
+On the way back up, group leaf records by node and index. The
+transform at a given position uses a batch of lookups whose keys
+differ in that position, and skips indices where the position is
+omitted. Sort by node and full subset label to add the resulting
+coefficients, merge with the full list of subset labels to insert
+zeros, and apply the final zeta transform. At an internal node
+group child outputs by parent key, fixed prefixes, new words and
+call type. The ranked transforms use the same batched lookups on
+subset keys. Sort the transformed rank coefficients by the other
+keys to multiply the two polynomials at each subset. After inversion,
+join the entry at rank \(|C|\) with its correction and relabel the
+result using the decoding and the stored selector encoding.
+
+These operations take a polynomial number of passes per level,
+with a fixed exponent. The batches, rank copies, and tables
+have at most a polynomial factor more records than the output
+sizes counted above. The logarithm of the total record count is
+polynomial in \(TL,\log M_0\). This gives the stated time bound
+without a random-access assumption.
+\end{proof}
+
+\section{A deterministic satisfiability algorithm}\label{sec:sat}
+
+\begin{theorem}\label{thm:circuit-sat}
+Fix positive integers \(A,H\). A deterministic algorithm on a fixed
+number of tapes counts the satisfying assignments of any supplied
+\(n\)-input circuit over the \(\TC\) basis of size at most \((n+1)^A\)
+and depth at most \(H\) in time
+\[
+  2^{n-\lfloor\sqrt n\rfloor}\poly(n).
+  \tag{5}\label{eq:circuit-sat-time}
+\]
+The same bound holds for circuits of polynomial size and fan-in at most
+two with depth at most a fixed constant times \(\lceil\log n\rceil\), for
+\(n\ge2\). Satisfiability is equivalent to the count being positive.
+\end{theorem}
+
+\begin{proof}
+First suppose the function is given by a truth-table tree \(F\)
+as in Lemma~\ref{lem:transcript}, with fixed height and size bounds.
+Use the partition parameters
+\[
+s=\lfloor\sqrt n\rfloor,\qquad
+T=2^{\lfloor(\log n)/64\rfloor},\qquad
+L=\left\lfloor\frac{n-s}{T}\right\rfloor,\qquad e=n-s-TL.
+\]
+Let \(z\) be a block of \(s\) public bits, \(u\) a block of \(e\)
+public bits, and \(x=(x_1,\dots,x_T)\) the remaining private blocks
+of length \(L\). Here \(0\le e<T\), so the blocks together cover
+all \(n\) input positions. Apply Lemma~\ref{lem:transcript} with
+\((z,u)\) as the public block. Compile the schedule once for this
+partition. Its length \(p\le n^{1/3}\) is fixed over all inputs.
+
+For each fixed \(u\in\{0,1\}^e\), set \(\lambda=(z,\pi)\) with
+\(b=s+p\) and tabulate the factors
+\[
+Y_{i,u}(x_{-i},\lambda)=Y_i(x_{-i},(z,u),\pi).
+\]
+The local check for player \(i\) uses only its view and the proposed
+transcript, so its table requires no entries indexed by \(x_i\).
+By the integer transcript identity \eqref{eq:transcript}, for each
+\(u\) and \(x\) the sum to compute is
+\[
+S_u(x)=\sum_{z,\pi}\prod_{i=1}^T Y_{i,u}(x_{-i},(z,\pi))
+      =\sum_{z\in\{0,1\}^s}F(x,z,u).
+\]
+
+We have \(n^{1/64}/2\le T\le n^{1/64}\) and
+\(L=\Theta(n^{63/64})\). For the lower bound on \(L\), use
+\(n-s\ge n/2\) for \(n\ge4\), then subtract at most one for the
+floor. Since \(p\le n^{1/3}\), we have \(b\le 2\sqrt n\), and hence
+\[
+T^{11}b\le 2n^{43/64}.
+\]
+The difference between the exponents \(63/64\) and \(43/64\)
+ensures \(L\ge 2^{16}T^{11}b\) for all sufficiently large \(n\).
+Also \(b\ge1\). Apply Lemma~\ref{lem:sum} with modulus
+\(M_0=2^{b+2}\). Its least nonnegative output residue is the
+integer \(S_u(x)\), since each of the \(2^b\) products in the sum
+is zero or one and \(2^b<M_0\). Summing these residues over
+\(x\) and \(u\) counts every satisfying assignment exactly once.
+The accumulator uses at most \(n+1\) bits, including when all
+\(2^n\) assignments satisfy the circuit.
+
+\paragraph{Time and tape bounds for counting.}
+For one fixed \(u\), each of the \(T\) factor tables has
+\(2^{(T-1)L+s+p}\) entries. Across all \(u\), the total number
+is \(T2^{e+(T-1)L+s+p}=T2^{n-L+p}\). Generate one entry at a
+time, using the compiled schedule and enumerating the appropriate
+view and index bits in binary order. By Lemma~\ref{lem:transcript},
+each evaluation takes at most \(2^{\sqrt n}\) time, and writing
+its key and value adds polynomial work in \(n\). The compiled
+description, of length at most \(2^{\sqrt n}\), can be kept on a
+separate tape and copied for another evaluation within that cost.
+The construction uses a fixed tape representation. In particular,
+the polynomial simulation overhead allowed in the
+\(2^{n^{3/8+o(1)}}\) compiler and local-computation bound of
+Section~\ref{sec:transcript} still fits within \(2^{\sqrt n}\).
+Thus tabulation takes at most
+\[
+T2^{n-L+p+\sqrt n}\poly(n).
+\]
+For all sufficiently large \(n\),
+\(L\ge s+p+\sqrt n+\log T\), since \(L=\Theta(n^{63/64})\).
+The tabulation time is therefore at most \(2^{n-s}\poly(n)\).
+
+For each \(u\), summing the tables takes
+\(2^{TL}\poly(TL,\log M_0)=2^{TL}\poly(n)\) time on the fixed
+tapes of Lemma~\ref{lem:sum}. Process one \(u\) at a time, scanning
+the output to update the accumulator and reusing the table tapes
+for the next \(u\). The total time for these operations is
+\(2^{e+TL}\poly(n)=2^{n-s}\poly(n)\). The one-time compilation
+cost also fits in this bound. The only per-entry simulation for
+the factor tables is the local evaluation just counted. The bulk
+table operations use the sequential passes of
+Section~\ref{sec:summation}.
+
+\paragraph{Replacing majority and other unbounded gates.}
+Let \(d\ge1\) be the number of incoming wires of a majority gate,
+counting repeated wires separately. Treat the wire values as a
+list of \(d\) nonnegative integers, each zero or one, with
+\(w=\lceil\log(d+1)\rceil\) binary positions. Each round
+replaces disjoint triples of list entries by pairs with the same
+sum and passes through any unused entries. At bit position \(j\)
+of a triple, use the XOR of the three bits at position \(j\) in
+the first output word and their three-bit majority at position
+\(j+1\) in the second output word. The second word has zero in
+its lowest position. For bits \(a,b,c\) the integer identity
+\[
+a+b+c=(a\mathbin{\oplus}b\mathbin{\oplus}c)
+      +2\operatorname{Maj}(a,b,c)
+\]
+holds because the XOR gives the parity and the majority is one
+exactly when the sum is two or three. Multiplying the identity by
+\(2^j\) and summing over \(j\) proves preservation of the triple
+sum. Every intermediate word is nonnegative and the whole list
+sums to at most \(d<2^w\). Thus both outputs of every replacement
+fit in \(w\) bits, including the shifted word.
+
+Each bit computation in a round has constant depth and size over
+fan-in-two gates. For instance, the majority of three is
+\((a\land b)\lor((a\lor b)\land c)\), and a three-bit XOR uses two
+binary XORs. If there are \(k>2\) entries, the next list has
+\(k'=k-\lfloor k/3\rfloor\) entries. Writing \(k=3q+r\) with
+\(0\le r\le2\) gives \(k'-2\le 2(k-2)/3\). Hence
+\(O(1+\log d)\) rounds suffice to leave at most two entries.
+Add these by a ripple-carry adder and compare the sum with
+\(\lceil d/2\rceil\). Addition scans from the least significant
+bit with one carry per position. Comparison scans from the most
+significant bit with the order determined by the first unequal
+position. Both require depth \(O(w)\), using constant-size
+bounded-fan-in logic at each position. This also handles
+\(d=1,2\), when no triple replacement is required.
+
+Implement each unbounded AND or OR by a balanced binary tree.
+A unary gate can be left as it is, and any nullary AND or OR
+can be replaced by its constant value. Since the original size
+counts wires, each fan-in is polynomial in \(n\). Each gate
+replacement has polynomial size and depth \(O(1+\log n)\), and
+can be written by enumerating its rounds, bit positions and wires
+in polynomial time. Along any original input-to-output path
+there are only constantly many gate replacements. Thus the
+resulting circuit has polynomial size and depth \(O(1+\log n)\)
+and computes the original function on the same input positions.
+This also proves the inclusion \(\TC\subseteq\NCone\)
+in the implication between the two main theorems.
+
+\paragraph{Grouping a bounded-fan-in circuit into a wide tree.}
+Use the previous simulation for \(\TC\) circuits. For an input
+circuit already of fan-in at most two and logarithmic depth, start
+with that circuit. If its depth is \(D_0\), expand it from the
+output by following both incoming wires at each binary gate,
+with independent copies for each use of a gate. The resulting
+tree has at most \(2^{D_0+1}-1\) vertices. A copied input leaf
+keeps its original input index, even when the same variable
+labels several leaves. The expansion is computable in polynomial
+time since \(D_0=O(\log n)\). A constant or input at the output
+can be treated as a one-vertex tree.
+
+For sufficiently large \(n\), take \(g=\lfloor(\log n)/10\rfloor\ge1\).
+Starting from the root of the expanded tree, group up to \(g\)
+consecutive layers of internal gates into one gate. The arguments
+of this gate are the frontier nodes at distance \(g\) and any
+leaves reached at smaller distance. Recur on the subtrees rooted
+at internal frontier nodes. A frontier has at most \(2^g\)
+nodes, because each binary split has at most two children and
+a branch that ends early contributes just one node. Treat the
+frontier values as independent when writing the fragment's truth
+table. Evaluating the table at their actual values therefore
+gives the value of the original fragment, even if some frontier
+values coincide on every input. This replacement gives a tree
+with at most \(\lceil D_0/g\rceil\) gate layers, polynomially many
+vertices, and fan-in at most \(2^g\le n^{1/10}\). The input
+position count is still \(n\), including unused positions.
+Enumerating all frontier assignments for all fragments takes
+\(2^{O(n^{1/10})}\poly(n)\) time, including the time to write the
+truth tables. This and the other conversion costs fit in
+\eqref{eq:circuit-sat-time}.
+
+The wide-tree count now applies with height and size exponents
+depending only on the fixed circuit bounds. The finitely many
+input lengths below the thresholds can be handled by exhaustive
+assignment enumeration and direct circuit evaluation, with the
+constant in the running time bound enlarged accordingly.
+\end{proof}
+
+\section{Small accepting witnesses under the circuit assumption}
+\label{sec:witness}
+
+\subsection{Polynomial-space decisions with a circuit supplied as a proof}
+
+\begin{lemma}\label{lem:strategy-proof}
+Every polynomial-space language has a polynomial-time interactive
+verifier with perfect completeness and soundness at most \(1/3\).
+The honest prover's message bits, as functions of the input and an
+encoded transcript prefix, are computable in polynomial space.
+If \(\NEXP\subseteq\mathrm P/\mathrm{poly}\), a polynomial-size
+circuit supplied before the random bits are drawn can serve as the
+proof. For each yes-input some circuit makes the verifier accept on
+every random string. For each no-input every circuit is accepted
+with probability at most \(1/3\).
+\end{lemma}
+
+\begin{proof}
+Fix a deterministic polynomial-space decider. For an input of length
+\(n\), encode its configurations in \(s=\poly(n)\) bits, including
+state, tape contents, and head positions. Because the machine halts,
+its run has at most \(2^s\) steps. Let \(R_0(u,v)\) assert equality
+or a legal single transition from \(u\) to \(v\). A Boolean formula
+of size polynomial in \(s\) checks the transition: for each possible
+head position it selects the symbols read, checks the transition
+rule, and checks that the updated heads and cells have the required
+values and that all other cells agree. These checks use polynomially
+many positions and a fixed transition table.
+
+Given \(R_{j-1}\), express reachability in at most \(2^j\) steps by
+\[
+\exists z\ \forall b\ \exists u',v'\ 
+  \bigl(E_b(u,v,z,u',v')\land R_{j-1}(u',v')\bigr).
+\]
+Here \(z,u',v'\) are configuration strings, \(b\) is one bit, and
+\(E_b\) forces \((u',v')=(u,z)\) for \(b=0\) and
+\((u',v')=(z,v)\) for \(b=1\). A path of length at most \(2^j\)
+can be padded by equality steps and split into two halves of length
+\(2^{j-1}\). Conversely, the two selector values force both halves
+through the same \(z\), so the paths can be concatenated. The
+formula has one copy of \(R_{j-1}\) and adds only polynomially
+many symbols per level. Use \(j=s\), substitute the initial
+configuration, and existentially quantify an accepting final
+configuration. With fresh bound variables the inner quantifiers can
+move past the conjunctions whose other operands omit those variables.
+This gives a prenex quantified Boolean formula of polynomial size
+in polynomial time.
+
+Arithmetize its quantifier-free matrix over a field \(\F_q\) of
+characteristic two, using \(1-f\), \(fg\), and \(f+g-fg\)
+for NOT, AND, and OR. Write \(P_b\) for \(P\) with the currently
+operated variable \(X_i\) fixed to \(b\in\{0,1\}\).
+Consider the following program on polynomials. First multilinearize
+each variable by replacing \(P\) with \((1-X_i)P_0+X_iP_1\).
+Then eliminate quantifiers from the inside out, replacing \(P\) by
+\(P_0+P_1-P_0P_1\) for an existential quantifier and by \(P_0P_1\)
+for a universal one. Multilinearize all remaining variables after
+each elimination. These operations preserve the required Boolean
+values, so the final constant is the truth value of the formula.
+The initial individual degrees are at most the matrix length.
+Multilinearizing one variable leaves the degree bounds in the other
+variables valid. Elimination at most doubles individual degrees
+starting from a multilinear polynomial. Thus every individual
+degree is at most \(D_0=\max(2,\text{matrix length})\).
+The number \(J\) of operations is polynomial in \(n\).
+Choose \(q\) to be the smallest power of two greater than
+\(3D_0J+1\) and construct the field by Lemma~\ref{lem:field-construction}.
+
+Run the program backwards, starting with the claim that the final
+constant is one. At each round the verifier holds a claimed value
+of the current polynomial at an assignment to its remaining variables.
+It asks for the preceding polynomial restricted to a univariate in
+\(X_i\), with the other variables fixed by the assignment. The message
+consists of \(D_0+1\) coefficients. The verifier checks the claimed
+value by applying the specified operation to this univariate, using
+the current value of \(X_i\) in a multilinearization step. It then
+draws a fresh uniform \(r\in\F_q\), sets \(X_i=r\), and replaces
+the claim by the announced polynomial evaluated at \(r\).
+At the end it evaluates the arithmetized matrix directly at the
+remaining field assignment and compares that value with the claim.
+
+The honest coefficients preserve a true claim in every round.
+On a no-input the initial claim is false. Conditional on any prefix
+with a false claim, an announcement that passes the operation check
+must differ from the correct restricted polynomial. Their difference
+is a nonzero univariate of degree at most \(D_0\). The fresh point is
+drawn after the announcement, so the chance that this step turns a
+false claim into a true one is at most \(D_0/q\). An accepting run
+must make this transition before the final direct check. A union
+bound gives acceptance probability at most \(JD_0/q<1/3\).
+Malformed coefficient messages are rejected. This soundness argument
+applies to every adaptive strategy that sees only past random choices.
+
+The honest prover can compute the requested univariate by evaluating
+the preceding polynomial at \(D_0+1\) distinct field points and
+interpolating. Interpolation solves an invertible linear system:
+a homogeneous solution of degree at most \(D_0\) would vanish at
+\(D_0+1\) points and hence be zero. To evaluate any stage of the
+polynomial program at a field assignment, recursively evaluate the
+previous stage with the operated coordinate fixed to zero and to one.
+Use depth-first evaluation, keeping one assignment and polynomially
+many bits of local state at each of the at most \(J\) levels.
+The base case evaluates the matrix. This gives a polynomial-space
+algorithm for each honest coefficient bit.
+
+Use an encoding of the input, transcript prefix, round, and coefficient
+bit index, padded to a common polynomial length for all queries at a
+given input length. The encodings include lengths, so a single language
+answers the honest queries and returns zero on malformed encodings.
+A halting polynomial-space computation takes exponential time in
+a polynomial in its input length. Thus this language belongs to
+\(\NEXP\). Under the circuit assumption its circuits have polynomial
+size. A proof for the randomized verifier is a circuit of the
+appropriate input arity within that polynomial size bound. Reject
+malformed descriptions and use the same supplied circuit for every
+message, evaluating it on prefixes already seen. The honest circuit
+works for every random string on a yes-input. Any supplied circuit
+defines a strategy covered by soundness on a no-input. The verifier
+runs in polynomial time. The random tape can have a fixed polynomial
+length at each input length by ignoring unused bits, since the field
+size and the number of rounds are polynomially bounded.
+\end{proof}
+
+\subsection{Using a hard truth table to test randomized proofs}
+
+\begin{lemma}\label{lem:hard-table-test}
+Let \(A\) be a Boolean circuit of size at most \(S\) on \(m\)
+bits and let \(f\) be a Boolean function on \(\ell_0\ge1\) bits,
+supplied by its truth table. There is a fixed polynomial
+\(P(\ell_0,m,S)\) such that if \(f\) has circuit size greater
+than \(P(\ell_0,m,S)\), a deterministic test distinguishes uniform
+acceptance probability one for \(A\) from uniform acceptance
+probability at most \(1/3\), in time
+\[
+  2^{O((\ell_0+1)^2\log^2(m+2))}\poly(S,m,\ell_0).
+  \tag{6}\label{eq:seed-test-time}
+\]
+The test uses a fixed number of tapes.
+\end{lemma}
+
+\begin{proof}
+When \(m\le\ell_0+1\), check all \(2^m\) strings directly, including
+the single empty string when \(m=0\). This fits \eqref{eq:seed-test-time}
+without a hardness condition. Henceforth assume \(m>\ell_0+1\).
+
+\paragraph{Encoding and reconstruction.}
+Set \(\eps=1/(100(m+1))\), and choose \(Q\) to be the smallest
+power of two at least \(10^6(\ell_0+1)\eps^{-4}\). The unique
+multilinear extension of \(f\) to \(\F_Q^{\ell_0}\) is
+\[
+p(z)=\sum_{v\in\{0,1\}^{\ell_0}} f(v)
+      \prod_{j:v_j=1}z_j\prod_{j:v_j=0}(1-z_j).
+\]
+At a Boolean point only the matching term survives. Uniqueness
+follows by applying the interpolation
+\((1-X_i)P_0+X_iP_1\) successively in each coordinate.
+Let \(g(z,u)=\langle u,p(z)\rangle\) be the binary inner product,
+using the fixed binary coordinates of the field and
+\(u\in\{0,1\}^{\log Q}\). Its input length is
+\(\ell_1=(\ell_0+1)\log Q\). We show that a predictor circuit
+agreeing with \(g\) on at least a \(1/2+\eps\) fraction of its
+inputs gives an exact circuit for \(f\) of size polynomial in
+the predictor size, \(\ell_0\), and \(1/\eps\).
+
+For a field point \(z\), enumerate the values \(v\in\F_Q\) whose
+inner products \(\langle u,v\rangle\) agree with the predictor on
+at least a \(1/2+\eps/2\) fraction of \(u\). This list has size at
+most \(\eps^{-2}\). Indeed, the functions
+\(\chi_v(u)=(-1)^{\langle u,v\rangle}\) are orthonormal under
+uniform averaging. For distinct \(v,v'\), flip a coordinate in
+which they differ to see that the mean of \(\chi_v\chi_{v'}\)
+is zero. The \(Q\) characters form an orthonormal basis on the
+\(Q\)-point domain. The signed predictor has squared norm one
+and its coefficient along each listed character is at least
+\(\eps\), proving the size bound. If a fraction \(\theta\) of
+field points have \(p(z)\) in the list, total agreement is at most
+\(\theta+(1-\theta)(1/2+\eps/2)\). Hence \(\theta\ge\eps\).
+
+For a target \(x\in\{0,1\}^{\ell_0}\), consider the curve
+\[
+C(t)=x+\alpha t+\beta t^2
+\]
+for independent uniform \(\alpha,\beta\in\F_Q^{\ell_0}\).
+At two distinct nonzero parameters \(t_1,t_2\), the two points
+are uniform and independent since the coefficient determinant is
+\(t_1t_2(t_2-t_1)\ne0\). The number of nonzero parameters with
+\(p(C(t))\) in the list has mean at least \(\eps(Q-1)\) and
+variance at most \(Q\) by pairwise independence. The mean
+exceeds \(\eps Q/4\) by at least \(\eps Q/4\). Chebyshev's
+inequality bounds the probability of at most \(\eps Q/4\) hits
+by \(16/(\eps^2 Q)\).
+
+Let \(D=2\ell_0\) and \(W=\lfloor\eps Q/4\rfloor\). Find a
+nonzero bivariate \(R(t,Y)\) supported on monomials \(t^iY^j\)
+with \(i+Dj\le W\), vanishing at all listed pairs \((t,v)\)
+for the nonzero parameters. This imposes at most \(Q\eps^{-2}\)
+homogeneous linear constraints. There are at least
+\[
+(1+\lfloor W/2\rfloor)(1+\lfloor W/(2D)\rfloor)
+  > \frac{W^2}{4D} \ge \frac{\eps^2 Q^2}{256D}
+  > Q\eps^{-2}
+\]
+unknowns, since \(W\ge\eps Q/8\) and
+\(Q>256D\eps^{-4}\). Linear algebra therefore finds \(R\).
+A univariate \(P_*(t)\) of degree at most \(D\) that meets
+more than \(W\) pairs at distinct parameters satisfies
+\(R(t,P_*(t))=0\), since this substituted polynomial has degree
+at most \(W\). In particular, the true restriction \(p(C(t))\)
+has degree at most \(D\) and satisfies this identity whenever the
+curve has more than \(\eps Q/4\) hits.
+
+To list the degree-at-most-\(D\) solutions, first remove the largest
+common power of \(t\) from the coefficients of \(R\). The resulting
+polynomial at \(t=0\) is nonzero as a polynomial in \(Y\).
+Every solution has constant coefficient \(v\) among its roots,
+which can be enumerated over \(\F_Q\). For each such \(v\),
+substitute \(Y=v+tZ\), again remove the common power of \(t\),
+and recurse to find successive coefficients. The substitution
+preserves nonzeroness, as it is invertible over \(\F_Q(t)\).
+If \(v\) has multiplicity \(e\) in the parent polynomial at
+\(t=0\), then the coefficient of \(Z^e\) after substitution
+has order exactly \(e\) in \(t\). This follows by taking the
+coefficient of \(Z^e\) in the parent polynomial at \(t=0\)
+with \(Y=v+Z\). Every coefficient of \(Z^j\) for \(j>e\)
+has order at least \(j\). The child polynomial at \(t=0\)
+after division thus has degree at most \(e\). Consequently the
+sum of these degrees across any level is at most \(\deg_Y R\),
+and the number of children of a level is bounded by the same
+quantity. The degree in \(t\) increases by at most \(\deg_Y R\)
+per substitution. After \(D+1\) coefficient choices, test the
+original identity for each candidate, keeping exactly the roots.
+All degrees, enumeration, and polynomial arithmetic are bounded
+by fixed polynomials in \(Q,\ell_0\). The final list has at most
+\(\deg_Y R\le W/D\) elements, by the univariate root bound over
+\(\F_Q(t)\).
+
+To choose the true restriction, sample an anchor \(z_0\) uniformly
+in the field cube, a uniform nonzero \(t_0\), and a uniform \(\beta\),
+independently. Supply \(p(z_0)\) as advice and solve
+\(C(t_0)=z_0\) for \(\alpha\). For any fixed target \(x\) and
+any given \(t_0\), the map from \((z_0,\beta)\) to
+\((\alpha,\beta)\) is a bijection. Thus the random curve has the
+distribution just analyzed and is independent of \(t_0\).
+Form the candidate list using only the curve and the predictor.
+For a fixed curve, each wrong candidate can agree with the true
+restriction at at most \(D\) parameters. The chance that any wrong
+candidate agrees with the advice at \(t_0\) is at most
+\(W/(Q-1)\). Except with probability at most
+\[
+16/(\eps^2 Q)+W/(Q-1)<1/10,
+\]
+the true restriction is present and is the unique match at the
+anchor. Return its value at zero as a bit, using a fixed default
+bit if the match is ambiguous, absent, or has a non-Boolean value
+at zero.
+
+Repeat with \(h=4(\ell_0+1)\) independent choices and use a majority
+of the output bits. On a fixed target the failure probability is
+at most \(2^h(1/10)^{h/2}\), by summing over failing subsets.
+Multiplying by \(2^{\ell_0}\) still gives a bound below one.
+Thus a single fixing of all anchors, their advised values, and
+the choices of \(\beta,t_0\) works on every Boolean input.
+The resulting computation uses polynomial time in \(Q,\ell_0\)
+and the predictor size. In particular, the lists are found by
+enumerating \(u,v\) and evaluating the predictor, and the linear
+systems can be solved by elimination. Field arithmetic uses the
+representation from Lemma~\ref{lem:field-construction}. Inversion
+can enumerate the \(Q-1\) nonzero elements. A deterministic
+computation of polynomial time on polynomially many bits can
+be made into a circuit by storing its configurations as bit
+vectors and applying a Boolean circuit for each successive step.
+For tape computations, scanning the stored cells to update the
+heads and the symbols takes polynomially many gates per step.
+This proves the reconstruction size bound, since \(Q\) is polynomial
+in \(\ell_0\) and \(1/\eps\).
+
+\paragraph{Generating and testing the seeds.}
+Choose a field of size \(q_0\) a power of two in
+\([\ell_1,2\ell_1]\), and fix \(\ell_1\) distinct field elements.
+On this domain take the graphs of \(m\) distinct polynomials of
+degree at most \(d_0=\lceil\log_{q_0}(m+1)\rceil\). There are
+\(q_0^{d_0+1}\ge m\) such polynomials and \(d_0<\ell_1\),
+since \(\log Q\ge 4\log(m+1)\). Their graphs
+\(I_1,\ldots,I_m\) in a universe of \(\ell_1 q_0\) coordinates
+have size \(\ell_1\) each. Distinct graphs intersect in at
+most \(d_0\) points by the root bound. From a seed \(s\) on
+this universe form the \(m\)-bit string whose \(i\)-th bit is
+\(g(s|_{I_i})\), reading each graph in the fixed domain order.
+
+Suppose the acceptance probability on uniform seeds differs
+from that on uniform \(m\)-bit inputs by more than \(1/3\).
+Compare the distributions with the first \(i\) bits generated
+and the remaining bits independent uniform, for \(0\le i\le m\).
+An adjacent difference has absolute value greater than \(1/(3m)\).
+Choose its sign and fix the seed outside \(I_i\) and the uniform
+suffix so that the signed difference is still greater than
+\(1/(3m)\), which is possible by averaging. The unfixed seed
+restriction \(u=s|_{I_i}\) is uniform. Each earlier generated bit
+is now a function of at most \(d_0\) of these unfixed coordinates
+and can be hardwired by a truth table of length
+\(2^{d_0}\le 2(m+1)\).
+
+Let \(A_b(u)\) be the acceptance bit after those fixings when the
+changed output bit is \(b\). The difference between the generated and uniform cases is
+\[
+\frac12\mathbb E_u\bigl[A_{g(u)}(u)-A_{1-g(u)}(u)\bigr].
+\]
+For positive sign, predict the bit giving the larger acceptance
+value. For negative sign, predict the bit giving the smaller value.
+With a fair tie bit, the pointwise advantage over \(1/2\) is
+the chosen sign times \((A_{g(u)}-A_{1-g(u)})/2\).
+Fixing one tie bit preserves at least the mean advantage.
+This gives a predictor for \(g\) of advantage greater than
+\(1/(3m)>\eps\) and size polynomial in \(S,m,\ell_1\).
+The reconstruction gives an exact circuit for \(f\) of size
+bounded by a fixed polynomial \(P(\ell_0,m,S)\), contrary to
+the hardness hypothesis.
+
+The test accepts exactly when all seeds produce acceptance. If
+the uniform acceptance probability is one, every generated string
+is accepted. If the uniform probability is at most \(1/3\), the
+seed acceptance probability is at most \(2/3\), so some seed is
+rejected. In the seed case \(m>\ell_0+1\), the choice of field
+gives \(\log Q=O(\log(m+2))\). The seed universe has at most
+\(2\ell_1^2\) coordinates. Each evaluation of \(p\) is a sequential
+scan of the \(2^{\ell_0}\)-bit table using the interpolation formula.
+All other work per seed, including evaluating \(A\), is polynomial
+in \(S,m,\ell_0\). The two fields and the graph labels are
+constructed in polynomial time in the same parameters. Enumerating
+the seeds and using a fixed number of tapes for the scans and
+arithmetic gives \eqref{eq:seed-test-time}.
+\end{proof}
+
+\subsection{The accepting-witness conclusion}
+
+\begin{lemma}\label{lem:witness}
+Assume \(\NEXP\subseteq\mathrm P/\mathrm{poly}\). For every fixed
+deterministic exponential-time verifier with exponential-length
+witnesses, there is a polynomial bound in the instance length
+such that every yes-instance has an accepting witness whose bits,
+as a function of binary addresses, are computed by a circuit of
+size at most that bound.
+\end{lemma}
+
+\begin{proof}
+Choose a fixed integer \(a\) large enough to store witnesses at
+length \(2^{\ell_0}\), where \(\ell_0=(n+1)^a\) and \(n\) is
+the instance length. At known witness lengths use trailing zero
+padding. If a verifier allows variable-length witnesses, use an
+\(\ell_0\)-bit length field followed by the witness and padding,
+and modify the verifier to check that the declared length is within the length
+bound and the available space, then run on the designated witness. In either case a small circuit for
+the padded table gives one for the witness by restricting addresses
+to its block, with binary addition of a fixed offset when needed.
+The normalized verifier has time \(2^{n^{O(1)}}\). If its padded
+tables have no common polynomial bound on accepting witness
+circuit size, then for each fixed \(k\) and infinitely many \(n\)
+there is an \(n\)-bit yes-instance \(w_n\) such that every
+accepted table for \(w_n\) has circuit size greater than \(n^k\).
+Indeed, a bound valid from some length onward can be enlarged by
+a constant to include the finitely many smaller lengths.
+
+Write the normalized verifier's time bound as \(2^{O((n+1)^{d})}\).
+Fix an integer \(c>\max(2a+4,d)\). Define \(U_c\) on encodings of a
+nondeterministic machine, a data string \(y\), and an advice
+string. With \(N\) the total encoding length, membership means
+that some branch of the encoded machine accepts this pair of
+strings within \(2^{N^c}\) simulated steps. Reject malformed
+encodings. A universal simulation can represent all visited cells
+and the transition table sequentially and use polynomial overhead
+in the step cap and the input length, checking a guessed transition
+at each simulated step. This puts \(U_c\) in \(\NEXP\).
+Consequently its circuits have size \(O(N^e)\) for some fixed
+exponent \(e\), which we take to be an integer. Use length
+headers and contiguous machine, data, and advice slots. For a
+fixed machine and fixed \(n\)-bit advice, all \(n\)-bit data
+strings use the same length \(N=O(n)\). Fixing the headers,
+machine and advice gives circuits of size \(O(n^e)\) on the
+data bits. The exponent is independent of the fixed machine.
+
+We need a single polynomial-space language \(H\) requiring
+circuit size greater than \(K_n=(n+1)^{e+2}\) at every
+sufficiently large length. There are at most
+\(2^{O(K_n\log(n+K_n))}\) descriptions of circuits of this size
+on \(n\) inputs, since each gate type and each connection can be
+encoded using \(O(\log(n+K_n))\) bits. Hence a truth table missed
+by all such circuits exists for every sufficiently large \(n\).
+Use the lexicographically first missing table for \(H\) at length
+\(n\), with bit addresses in increasing binary order.
+
+This table can be accessed in polynomial space. Test the all-zero
+table and the lexicographic successor of each table represented by
+a circuit within the bound, omitting successors of all-one tables.
+For a candidate successor, its bits are obtained by finding the
+rightmost zero of its predecessor and applying binary increment:
+earlier bits are copied, that zero is set to one, and later bits
+are set to zero. The search uses an \(n\)-bit address counter and
+the predecessor's circuit description. Test whether a candidate
+is missing by enumerating all bounded-size circuits and comparing
+table bits one by one. Keep only a description of the least missing
+candidate found, using another such bitwise comparison. If the first
+missing table is nonzero, its immediate predecessor is represented
+by a bounded-size circuit, so the search considers the first missing table. If no table is
+missing at a small length, use the all-zero table there. Circuit
+descriptions, evaluations, and counters use polynomial space.
+
+Apply Lemma~\ref{lem:strategy-proof} to \(H\) under the circuit
+assumption. Fix the randomized verifier and a polynomial size bound
+for its guessed proof circuits. For a fixed input \(y\) of length
+\(n\) and a valid guessed proof circuit, its acceptance predicate
+on \(m=\poly(n)\) random bits has a Boolean circuit of size at most
+\(S=\poly(n)\). Construct this circuit in polynomial time by
+unrolling the verifier's polynomial-time computation with the
+proof fixed. The proof and input are fixed before any random bit
+is used.
+
+Choose \(k\) so that \(n^k>P((n+1)^a,m,S)\) for all sufficiently
+large \(n\). At the infinitely many lengths with the corresponding
+advice instance \(w_n\), use the following nondeterministic machine
+with \(w_n\) as its advice. Guess a padded witness for \(w_n\) and
+check it with the normalized verifier. On failure reject. Otherwise
+guess a proof circuit for \(H\), construct its acceptance circuit
+for \(y\), and apply Lemma~\ref{lem:hard-table-test} using the
+accepted witness table as \(f\). Every witness table that passes
+is hard enough at these lengths. If \(y\in H\), a branch can use
+an accepted witness and the honest proof, which accepts on every
+random string. If \(y\notin H\), every proof has acceptance
+probability at most \(1/3\) and the deterministic test rejects
+on every branch that reaches it. Thus the machine decides \(H\)
+at those lengths.
+
+All branches fit the cap \(2^{N^c}\) for sufficiently large \(n\).
+Witness guessing and verification fit by the choice of \(c\).
+By \eqref{eq:seed-test-time}, the seed test uses
+\(2^{O((n+1)^{2a}\log^2(n+2))}\poly(n)\) time because \(m,S\)
+are polynomial in \(n\). This fits the cap even though their
+polynomial degrees may depend on \(H\), because \(c>2a+4\)
+and \(N\ge n\). Hardwire this machine and the chosen advice
+into \(U_c\) at the infinitely many lengths in question.
+The resulting circuits for \(H\) have size \(O(n^e)\),
+contradicting the lower bound \(K_n\). This proves the
+existence of polynomial-size accepting witness circuits.
+\end{proof}
+
+\section{From faster SAT to the separation}\label{sec:transfer}
+
+\subsection{Local verification of exponential traces}
+
+\begin{lemma}\label{lem:local-trace}
+Fix a nondeterministic multitape machine \(M\), an input \(x\) of
+length \(n\), and a horizon \(U=2^m\), where \(m\ge1\).
+An accepting branch of length at most \(U\) exists exactly when a
+binary witness passes all the local tests below. The witness has
+\(U\poly(n+m+2)\) bits. The test indices have a common length
+\(m+O(\log(n+m+2))\), and the tests use time and witness queries
+polynomial in \(n+m+2\). Unused indices always pass. The bit
+addresses and the test procedure are computable within the same
+polynomial time bound, with access to the witness bits by address.
+\end{lemma}
+
+\begin{proof}
+Give accepting halts an absorbing transition with unchanged state,
+symbols, and head positions. Thus an accepting branch can be padded
+to exactly \(U\) transitions. Rejecting halts have no continuing
+transition. A trace ending in acceptance can be shortened to its first
+accepting state to recover a branch of the original machine.
+
+\paragraph{Chronological checks.}
+For each time \(0\le t<U\), the record stores the current and
+next states, the current and next head positions, the symbols
+read and written on each tape, and the transition choice.
+Use an integer position range containing every cell reachable
+in \(U\) steps and the cells initially occupied by the input.
+For the fixed machine such a range can be specified using
+\(O(m+\log(n+2))\) bits per address. The tests decode the fields,
+check the legality of the transition, and compare the reported
+head moves by integer arithmetic with the machine's tape boundary
+convention. A read-only tape, if present, must preserve its symbol.
+At time zero test the prescribed initial state and head positions.
+For \(t<U-1\) require the next state and positions of record \(t\)
+to equal the current state and positions of record \(t+1\).
+Require the next state of record \(U-1\) to be accepting.
+
+\paragraph{Tape consistency.}
+For each tape, form one record per time, consisting of the current
+address, the time, the read symbol, and the written symbol.
+Require a list of these records sorted by the pair
+\((\text{address},\text{time})\). At the first occurrence of each
+address, require its read symbol to equal the initial symbol at
+that address, determined from \(x\) and the initial tape convention.
+At a later occurrence, require the read symbol to equal the
+preceding record's written symbol. Both requirements compare
+adjacent records, with the first list entry treated separately.
+
+To certify that the sorted list is a permutation of the original
+records, use a network whose wire labels are \(m\)-bit integers.
+Number their bit positions from \(0\) to \(m-1\).
+The \(2m\) switch stages pair labels that differ in the successive
+bit positions
+\[
+0,1,\ldots,m-1,\ m-1,\ldots,1,0.
+\]
+A switch passes both records through or swaps them according to
+one witness bit. For a stage with pairing bit \(b\), label the
+switch by the wire label with bit \(b\) equal to zero. The partner
+wire is obtained by flipping \(b\). The witness gives all wire
+records before and after each stage. Local tests check whole-record
+routing at each switch. Before the first stage, the record on wire
+\(t\) must match the chronological record for the tape at time
+\(t\), with the time field fixed to the integer \(t\). After the
+last stage, test the sorted order and successive reads and writes.
+
+Every prescribed permutation can be routed. The assertion holds
+with no stages for a single wire. For the inductive step, pair
+the inputs and outputs by bit zero. Form a bipartite multigraph on
+input pairs and output pairs, with an edge for each record from
+its input pair to its prescribed output pair. Each vertex has
+degree two, so its components are even cycles, including cycles
+of two parallel edges. Color the edges alternately with two
+colors on each cycle. The initial switches can send one color to
+the wires with bit zero equal to zero and the other color to the
+wires with bit zero equal to one. The interior stages preserve
+bit zero and form the smaller network in each half. Each color
+specifies a bijection from its input wires to its output wires,
+one per pair. Induction routes these bijections, and the final
+switches put the records on their prescribed output wires.
+
+A valid accepting trace supplies all chronological records and
+a routing to the sorted list on each tape. Conversely, passing
+switch checks imply the final list is exactly a permutation of the
+time-stamped input records. For each chronological read, the sorted
+list condition supplies the initial symbol if the cell has never
+been visited, and the symbol from the latest earlier write otherwise.
+Since the time stamps are fixed by chronological positions, these
+checks preclude a read based on a later write. Induction over time
+now shows that the transitions describe a genuine branch ending
+in acceptance.
+
+\paragraph{Addressing and running time.}
+Lay out the witness in rectangular arrays for the chronological
+records, the switch settings, and the wire records at each layer
+for each tape. One \(m\)-bit field indexes time, a wire, or the
+designated wire of a switch. Fixed tags and additional fields
+index the tape, layer, and bit of a record. There are a fixed number
+of tapes, \(O(m+1)\) layers, and polynomially many bits per
+record in \(n+m+2\), so these additional fields use
+\(O(\log(n+m+2))\) bits in total. Use unused bit addresses as padding.
+Index the tests the same way, with tags for chronological checks,
+network-input checks, switch checks, and sorted-list checks.
+A test at the first or last record omits the nonexistent neighbor
+and applies the corresponding boundary check. Out-of-range test
+indices pass automatically. The required witness addresses can
+be computed by reading and modifying the designated index fields,
+including incrementing or decrementing a time or list position
+when the neighbor exists and flipping the relevant pairing bit at
+a switch. Each test handles only a fixed number of records and
+uses polynomial time and polynomially many bit queries in
+\(n+m+2\). Padding the rectangular address ranges still gives a
+witness of length at most \(2^m\poly(n+m+2)\).
+\end{proof}
+
+\subsection{Uniform nondeterministic speedup}
+
+\begin{lemma}\label{lem:exponential-speedup}
+If \(\NEXP\subseteq\TC\), there are a fixed tape count \(k_0\)
+and a fixed tape alphabet with the following property. Every
+language in \(\operatorname{NTIME}(2^n)\) has a nondeterministic
+binary-branching decider on these tapes and alphabet that
+eventually halts on every branch within
+\[
+t(n)=2^{n-\lfloor n^{1/3}\rfloor}
+\]
+steps.
+\end{lemma}
+
+\begin{proof}
+Fix a machine \(M\) for a language in \(\operatorname{NTIME}(2^n)\).
+Choose a fixed \(c_M\) so that \(U=2^{n+c_M}\) covers its
+running time. In Lemma~\ref{lem:local-trace} take \(m=n+c_M\).
+The deterministic verifier can enumerate all test indices and
+implement each witness query by a sequential scan of the witness
+using a binary address counter. There are \(2^n\poly(n)\)
+test indices and the same upper bound on the number of witness
+bits. Thus this verifier runs in \(2^{O(n)}\) time before the
+padding used in Lemma~\ref{lem:witness}.
+
+By the bounded-fan-in simulation in Section~\ref{sec:sat},
+the hypothesis implies \(\NEXP\subseteq\mathrm P/\mathrm{poly}\).
+Apply Lemma~\ref{lem:witness} to the fixed trace verifier.
+On each yes-input, a polynomial-size circuit supplies the bits
+of an accepting witness. The trace of Lemma~\ref{lem:local-trace}
+has a fixed table length at each \(n\), so any extra trailing
+padding can be removed by setting the added high address bits to zero.
+
+On input \(x\), guess a well-formed bounded-fan-in witness circuit
+\(D_x\) within the fixed polynomial size bound. Reject descriptions
+with an invalid encoding, input arity, or gate order. Let \(\mu\)
+be the test-index length, so \(\mu=n+O(\log n)\) and \(\mu\ge n\).
+Construct a polynomial-size bounded-fan-in circuit \(C\) on
+\(\mu\) inputs computing whether the indexed test fails on the
+table supplied by \(D_x\). To construct it, hardwire \(x\) and
+unroll the polynomial-time local test, implementing each witness
+query by evaluating \(D_x\) on the computed address. This can
+be done in polynomial time by simulating the local test and
+circuit evaluator as a single polynomial-time computation with
+\(D_x\)'s description fixed, and writing the bounded-fan-in
+configuration-update circuits for its steps. Unused test indices
+give output zero. In particular \(C\) has exactly the \(\mu\)
+test-index inputs.
+
+Consider the fixed language that, given a bounded-fan-in circuit
+description, an input for that circuit, and a gate index, returns
+the bit of the indexed gate. It belongs to \(\mathrm P\), since
+a well-formed circuit can be evaluated in topological order.
+The assumption therefore gives polynomial-size constant-depth
+\(\TC\) circuits for this language. For the currently constructed
+\(C\), fix its description and the length fields in one such
+circuit. The unfixed slots are precisely an input \(i\) to \(C\)
+and a gate index \(g\). The total encoding length before fixing
+is polynomial in \(n\). Hence there exists a helper
+\(J(i,g)\) of polynomial size and fixed depth that returns every
+gate value of \(C\). The same bounds can be used for all legal
+witness guesses at a given length, by the polynomial upper
+bound on the sizes of their descriptions and on the size of \(C\).
+
+Guess a helper within these bounds and reject malformed
+descriptions. For a gate \(g\) of \(C\), let \(V_g(i)\) be one
+when \(J(i,g)\) differs from its defining value. For an input
+gate compare with the appropriate index bit and for a constant
+gate compare with its prescribed constant. At an internal gate,
+apply the specified Boolean operation to \(J(i,g')\) for its
+one or two predecessor gates \(g'\). Each comparison uses
+constant-depth logic and copies of the same helper with fixed
+gate indices. Use the circuit
+\[
+B(i)=J(i,g_{\rm out})\ \lor\ \bigvee_{g\text{ a gate of }C}V_g(i).
+\]
+This is a polynomial-size \(\TC\) circuit of fixed depth,
+constructible from the guesses in polynomial time, with exactly
+the original \(\mu\) index bits as inputs. For a fixed \(i\),
+if every \(V_g(i)=0\), induction on the topological order forces
+all helper bits at \(i\) to be the correct gate values. Conversely,
+correct helper bits make all consistency tests zero. Thus \(B\)
+is unsatisfiable exactly when the helper is correct at every
+index and the supplied trace passes every test.
+
+Apply Theorem~\ref{thm:circuit-sat} and accept on this branch
+exactly when \(B\) is unsatisfiable. On a yes-input an accepting
+witness circuit and an honest helper give such a branch. On a
+no-input no trace passes every test, and the checked gate
+identities prevent a helper from hiding a failed test. All
+guesses have polynomial length and use binary branching.
+The polynomial construction work and
+\eqref{eq:circuit-sat-time} give a total bound
+\[
+\poly(n)+2^{\mu-\lfloor\sqrt\mu\rfloor}\poly(\mu)
+ \ \le\ 2^{n-\sqrt n+O(\log(n+2))}
+ \ \le\ t(n)
+\]
+for all sufficiently large \(n\), since \(\mu\ge n\),
+\(\mu-n=O(\log n)\), and
+\(\sqrt n-n^{1/3}\) dominates \(\log(n+2)\).
+
+The tape and alphabet bounds can be chosen before \(M\). Its fixed
+description, circuit size and depth bounds, and work layouts are
+stored as data in the polynomial-time construction. This part can
+use a fixed interpreter with polynomial simulation overhead.
+For the SAT procedure, the compiler and computation of individual
+table entries have the subexponential bounds of
+Sections~\ref{sec:transcript} and~\ref{sec:sat}. Polynomial
+simulation overhead on these computations is already allowed.
+The bulk table operations use the fixed-tape sequential
+implementation of Section~\ref{sec:summation}. A fixed alphabet
+can encode its symbols in constant-length blocks. In particular
+the bulk running time only incurs the overhead of those stated
+passes and the fixed representation. These parts and the
+polynomial work for guessing and checking descriptions together
+use a common finite number \(k_0\) of tapes. The finitely many
+small lengths can be handled by a finite table in the control.
+\end{proof}
+
+\subsection{The required time hierarchy}
+
+\begin{lemma}\label{lem:exponential-diagonal}
+For any fixed tape count \(k_0\) and tape alphabet, there is a
+language in \(\operatorname{NTIME}(2^n)\) that has no
+binary-branching decider on these tapes and alphabet with an
+eventual all-branch time bound of \(t(n)=2^{n-\lfloor n^{1/3}\rfloor}\).
+\end{lemma}
+
+\begin{proof}
+Enumerate the machine descriptions by binary strings, with code
+\(j\ge0\) given by the expansion of \(j+1\) with the leading
+one deleted. Invalid descriptions name a rejecting machine.
+At index \(i\ge1\) in the enumeration with repetitions, take
+code \(\nu_2(i)\), the number of trailing zero bits of \(i\).
+Each code occurs at arbitrarily large indices. The description
+at position \(i\) is computable in time polynomial in \(i\)
+and has length polynomial in \(i\).
+
+Take \(a_1=16\) and \(a_{i+1}=2^{2^{a_i^2}}\).
+Define a nondeterministic machine \(D\) that rejects nonunary
+strings and unary lengths at most \(a_1\). On unary length
+\(a_i<n<a_{i+1}\), simulate one nondeterministically selected
+branch of machine \(i\) on \(1^{n+1}\) for at most \(t(n+1)\)
+steps. Accept exactly when that branch accepts within the cap.
+On unary length \(n=a_{i+1}\), deterministically check whether
+machine \(i\) accepts \(1^{a_i+1}\) on some branch within
+\(t(a_i+1)\) steps. Return the complement of this bit.
+These rules assign every unary length above \(a_1\) to exactly
+one interval \((a_i,a_{i+1}]\).
+
+To locate the interval, compute successive endpoints with
+saturation at \(n+1\). Squaring, doubling, and truncated powers
+of two on numbers at most \(n+1\) can all be carried out in
+polynomial time in \(n\). For a power of two with exponent
+already above \(\lceil\log(n+1)\rceil\), return the saturation
+value without forming the power. Stop at the first right endpoint
+at least \(n\), retaining its left endpoint. Saturation preserves
+the distinction between equality to \(n\) and exceeding \(n\).
+There are at most \(n\) endpoints to compute. Compute each
+required time cap in binary using the integer cube root of the
+length, obtainable by binary search.
+
+At an interior length, the interpreter uses a work tape for each
+of the fixed \(k_0\) simulated tapes, keeping each simulated head
+at its current position. The state, transition description, and
+clock are stored separately. A step reads the symbols under the
+heads, selects a transition using a scan of the description and
+one branch bit when needed, updates the symbols and positions, and
+updates the clock of length \(O(n)\). Because \(i\le n\), the
+description has length polynomial in \(n\) and each simulated
+step has polynomial overhead in \(n\). The total interior time is
+\[
+\poly(n)\,2^{n+1-\lfloor(n+1)^{1/3}\rfloor}=O(2^n).
+\]
+At an endpoint, put \(s=t(a_i+1)\) and enumerate all
+\(s\)-bit strings as branch histories. One history determines
+one path up to the cap, with unused bits ignored when the
+machine takes deterministic steps or halts early. All paths are
+covered because there are at most two choices at each step.
+Since \(s\le 2^{a_i+1}\) and \(a_i\ge16\), the number of
+histories is at most
+\[
+2^s\le 2^{2^{a_i+1}}\le 2^{2^{a_i^2}}=n.
+\]
+Writing and reading a history, resetting the simulation, and
+simulating it cost polynomial time in \(n\) because the cap and
+the description length are polynomial in \(n\). Thus the endpoint
+also fits the \(O(2^n)\) bound. The machine \(D\) may use its
+own fixed interpreter tapes, so \(L(D)\in\operatorname{NTIME}(2^n)\).
+
+Suppose a machine in the enumerated model decides \(L(D)\) and
+halts on every branch within \(t(n)\) for all sufficiently large
+\(n\). Take a repeated occurrence \(i\) with \(a_i+1\) beyond
+this threshold. Write \(u_j\) for that machine's acceptance bit
+on \(1^j\). On all relevant lengths the simulations cover every
+accepting branch within the cap. Agreement with \(D\) on the
+interior lengths gives \(u_j=u_{j+1}\) for
+\(a_i+1\le j<a_{i+1}\). Therefore \(u_{a_i+1}=u_{a_{i+1}}\).
+At the right endpoint agreement instead gives
+\(u_{a_{i+1}}=1-u_{a_i+1}\), a contradiction.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main-exponential}]
+Under \(\NEXP\subseteq\TC\), Lemma~\ref{lem:exponential-speedup}
+fixes \(k_0\) and the alphabet uniformly for all languages in
+\(\operatorname{NTIME}(2^n)\). Apply Lemma~\ref{lem:exponential-diagonal}
+to that tape count and alphabet. Its language belongs to
+\(\operatorname{NTIME}(2^n)\), so the speedup gives a decider in
+the very model excluded by the diagonal lemma. This contradiction
+proves \(\NEXP\not\subseteq\TC\).
+\end{proof}
+
+\begin{samepage}
+\section{Extension to subexponential nondeterministic time}
+\label{sec:nsubexp}
+
+We prove Theorem~\ref{thm:main-subexponential} using a clock that
+lets the depth parameter in the SAT algorithm increase with input
+length. The clock requires a computable threshold that is valid
+at every length above it.
+
+\subsection{Effective cutoffs for the satisfiability algorithm}
+
+\begin{lemma}\label{lem:effective-cutoffs}
+There is a single deterministic SAT algorithm on a fixed number
+of tapes with integer parameter \(k\ge1\). There is a computable
+function \(H(k)\) such that, for every \(m\ge H(k)\), the algorithm
+decides satisfiability of \(m\)-input fan-in-two circuits of size at
+most \(m^k\) and depth at most \(k\lceil\log m\rceil\) within
+\(2^{m-\lfloor m^{1/3}\rfloor}\) steps.
+\end{lemma}
+\end{samepage}
+
+\begin{proof}
+We make the cutoffs in Sections~\ref{sec:transcript} and~\ref{sec:sat}
+effective with \(k\) as data. Write \(\ell=\lceil\log m\rceil\),
+let \(V,U\) be the quantities of Lemma~\ref{lem:uniform-referee}
+at input length \(m\), and put \(X=2+U+\ell\).
+Unfold the binary circuit and group \(\lfloor(\log m)/10\rfloor\)
+levels at a time as in Section~\ref{sec:sat}. For \(m\ge 2^{20}\)
+the group length is at least \((\log m)/20\). The resulting
+tree has height at most \(h=40(k+1)\) and fan-in at most
+\(m^{1/10}\). The unfolded tree has at most
+\(2^{k+1}m^k\) vertices. Allowing at most a factor \(h+2\)
+for identity padding, a computable lower bound on \(m\)
+ensures at most \(m^B\) vertices for \(B=4(k+1)\).
+This follows by requiring \(m^{B-k}\ge 2^{k+1}(h+2)\).
+
+\paragraph{Numerical inequalities for the referee.}
+In Lemma~\ref{lem:short}, let \(x=\log\max(16,N_*)\).
+The stated coefficient count and goodness bound give logarithmic
+overheads at most
+\[
+ b+q+bh_0\log(q+1),\qquad 5+128b\lceil\log q\rceil(b'+1),
+\]
+respectively, relative to \(\max(16,N_*)\) for the output count
+and for the bound on \(32\gamma\) in the second expression.
+For the finitely many lengths below 16 an additional factor of
+16 suffices when measuring the output overhead relative to \(N_*\).
+Here \(q\le 1+x/(\log x)^2\),
+\(b\le(1+\log x)^2\), and \(b'=b+\lceil\log q\rceil\).
+Substitution with \(h_0=64(b'+1)\) bounds both logarithms by
+an absolute constant times
+\(1+x/\log x+(1+\log x)^5\).
+For all input lengths at most \(m^2\), one can use \(x\le2\ell\)
+when \(m\ge4\). The function \(x/\log x\) is increasing on
+\([4,\infty)\). Thus the bound is at most an absolute constant
+times \(1+\ell/\log\ell+(1+\log\ell)^5\).
+The constants here can be obtained by applying the displayed
+bounds to each factor.
+
+The definition of \(V\) gives
+\(\log V\ge\ell/\sqrt{\log\ell}\) for sufficiently large
+\(\ell\), and the definition of \(U\) gives
+\(\log X\le64\ell/\sqrt{\log\ell}\).
+The two logarithmic overheads are therefore at most \(\log V\)
+beyond a computable cutoff. The same comparison shows
+\(18(2\ell)^2\le V\), as required for the referee arity bound.
+For example, to obtain the cutoffs, bound \(\ell\) in dyadic
+intervals \([2^z,2^{z+1})\). The ratios of the overhead bounds
+to \(\log V\) are bounded by sums of a constant times
+\(1/\sqrt z\) and terms of the form
+\(C(z+2)^b2^{-z}\), for computable constants and integer \(b\).
+Bounds on such terms are effective on a whole tail: once the
+ratio of consecutive terms is bounded by a constant strictly
+below one, it remains so. Likewise, for any given integer \(C\)
+and positive rational \(\varepsilon\), a computable cutoff
+ensures \(X^C\le m^\varepsilon\) on the whole tail, by requiring
+\(64C\ell/\sqrt{\log\ell}\le\varepsilon(\ell-1)\).
+In particular we may require \(V\le m^{1/16}\). Then the two input
+lengths needed in the referee construction, bounded there by
+\(m^{1/8}V^3\) and \(m^{1/8}(1+V^4)\), are below \(m^2\).
+
+\paragraph{Parameters and lower bounds in the compiler.}
+Set \(A_0=8B+1\), take \(r=v=M=1000(h+1)A_0\), and take
+\(D\) to be the least power of two at least \(r\). These satisfy
+the four communication inequalities in Section~\ref{sec:transcript}.
+Put \(\kappa=rD+D-1\), \(J_0=D(M-1)+1\),
+\(\beta=8\kappa vM J_0\), and
+\(\eta=(128\beta^{h+1})^{-1}\).
+The root has at least \(m^{1/128}\) players for \(m\ge2^{128}\).
+In a call with \(q\) players, require
+\(\log q\ge4\kappa vM(J_0+1)\). In the notation of that
+construction,
+\[
+ a\ge\frac{\log q}{4\kappa vM},
+ \qquad
+ \left\lfloor\frac{a}{J_0}\right\rfloor
+   =\left\lfloor\frac{\log q}{2\kappa vM J_0}\right\rfloor
+   \ge\frac{\log q}{4\kappa vM J_0}.
+\]
+Hence both the child population \(|E|\) and projected population
+\(u\) are at least \(q^{1/\beta}\). The requirement also gives
+\(|K|\ge J_0\). Taking
+\(\eta\log m\ge4\kappa vM(J_0+1)\) verifies these conditions
+inductively through the \(h\) levels and the projected calls.
+Every population is at most \(m^{1/64}\) and at least
+\(m^\eta\). The gate-label degree parameter is at most
+\(d_* = 1+\lceil 8B/\eta\rceil\).
+A common bound for the miss counts is
+\(\Delta=\max(1,(J_0v)^h,Dd_*)\).
+
+For a short-list call, choose
+\(L_*=1+\lceil4(B+1)/\eta\rceil\) as a bound on the number
+of merges. In fact, \(\lfloor\sqrt q\rfloor\ge m^{\eta/4}\)
+once \(m^{\eta/4}\ge2\), and there are at most \(m^B\)
+lists before padding. A bound on all list and mask degrees
+is obtained by starting with \(D_0=1\) and iterating
+\[
+ j_i=\min\{j\ge1:2^j>\Delta D_i\},\qquad
+ D_{i+1}=(1+2j_i)D_i
+ \quad(0\le i<L_*).
+\]
+These constants also bound the subdivision depths. In an interpolation
+step with degree bound \(D_*^{\prime}\), put
+\(s=\Delta D_*^{\prime}\). The number of vectors to avoid is at most
+\(\sum_{i=0}^{s-1}\binom qi2^i\le (2q+2)^s\) for \(s\ge1\).
+A search of the binary vectors in dimension one greater than the
+ceiling of the logarithm of this bound therefore works, and its
+dimension is bounded by a computable constant times \(1+\ell\).
+The case \(s=0\) uses no coordinates.
+
+\paragraph{Effective size and work bounds.}
+We detail how to obtain a common integer exponent \(C\), depending
+computably on \(k\), for the bounds below. In each merge, each
+child length grows by a factor at most \(1+U+(U+1)U\) per
+subdivision. There are at most \(U^{j_i+1}\) subdivision positions
+per batch, at most \(U+1\) lists of map outputs and \(U\) selected
+lists per position, and at most a computable constant times
+\(1+\ell\) interpolation polynomials per coordinate. Multiplying
+these bounds over the at most \(L_*\) merges bounds all intermediate
+list lengths by \(m^{1/10}X^C\) and the team size \(k_{\rm ref}^{j_i}\)
+by \(X^C\), where \(k_{\rm ref}\le U\) is the referee arity.
+Increasing \(C\) absorbs the interpolation constants. The list
+length stays below \(m^{1/8}\) and the teams fit in the batches if
+\(X^C\le m^{\min(1/64,\eta/4)}\). At the final publication there
+are enough viewers for each monomial once
+\(m^\eta>\Delta\max_iD_i\).
+
+For the communication bound, put \(\delta=1/64\) and
+\(\theta=1/(1000(h+1))\). The field powers in
+Section~\ref{sec:transcript} give at most
+\(m^\theta\), \(m^{\delta+2\theta}\), and \(m^\theta\)
+for the three counts there before multiplying by the numbers of
+slots, matchings, and chosen points, respectively. These last
+factors are computable from the parameters. To see the bounds,
+use \(d\log q\le A_0\log m\) and
+\(a\le\log q/(2\kappa vM)\) in the three field powers.
+In the second power, \(|E|^D\le q\), and the other two
+contributions are bounded by \(m^{A_0/(2r)}\) and
+\(m^{A_0/(2v)}\). There are at most a computable constant
+times \(m^{h\theta}\) recursive gate calls, by summing the
+child-call bound over the levels. At each public key or completed
+list there are at most \(m^{1/64}\) original senders in that
+call, with at most \(m^{1/10}X^C\) bits per sender. Summing the
+contributions, and enlarging \(C\) for constant factors, bounds
+the transcript length, including the root shares, by
+\[
+ m^{1/10+2\delta+1/100} X^C .
+\]
+
+The compiler and a full local check take time at most
+\(2^{m^{3/8}X^C}\) with a computable enlargement of \(C\).
+The work bound follows from the following enumeration and
+composition rules.
+\begin{itemize}
+\item In structural work, the number of padded lists in a call is
+at most \(m^{L_*}\), and a formal product occurrence is specified
+by source and target rows, an argument position, a matching,
+and a tuple of roots. Since \(|E|^D\le m\), there are at most
+a computable constant times \(m^{2B+2}\) such occurrences.
+The original input bits are also within this bound. Polynomials
+of degree at most \(\max_i D_i\) over \(P_0\) formal bits
+can be stored using at most \((P_0+1)^{\max_iD_i}\) monomials.
+Testing viewers, enumerating vectors and their forbidden spans,
+and solving the interpolation systems use loops bounded by fixed
+polynomials in these counts and the dimensions above. In particular
+the vector and span searches have at most \((2q+2)^{O(s)}\) trials
+with \(s\) bounded by the displayed recurrence. The field searches
+of Lemma~\ref{lem:field-construction} are polynomial in the
+largest field size. The matching system depends only on the
+parameters and can be solved by finite search with a computable
+cost.
+\item The referee search tries at most \(2^{O(\lambda^3U^3)}\)
+arrays at each arity and length \(\lambda\le m^{1/8}\).
+The accompanying tables have size \(2^{O(\lambda U^2)}\).
+Gaussian elimination, truth-table substitution, and lookup by
+scanning each array require at most fixed polynomial work in
+their array sizes. At a gate, the indicator expansion uses at
+most \(2^{J_0 m^{1/10}}q^{J_0}\) products per row.
+\item To bound nested evaluations, multiply the per-level work
+bounds along at most \(h\) gate levels and at most
+\(\sum_{i<L_*}(j_i+1)\) list stages per gate level. At each
+stage the polynomial structural enumerations and the table and
+indicator sizes just bounded also bound the number of recursive
+requests. Multiply by the number of message positions for a full
+local check. This counts evaluation with a supplied transcript
+prefix, so there is no loop over transcripts.
+\end{itemize}
+In these rules, one can bound the polynomial computations by
+counting binary additions, multiplications, array scans and
+elimination updates with a fixed polynomial cost in the array
+and record sizes. Multiply bounds for nested loops and add those
+for consecutive operations. Polynomial simulation on fixed tapes
+can be included by raising the local bounds to a fixed power.
+Thus the powers for structural loops are computable from
+\(B,h,L_*,D_i,j_i,\Delta\) and the field and matching parameters.
+On taking logarithms of the work bounds, polynomial factors
+contribute at most a computable power of \(X\) because
+\(\log m\le X\). The largest power of \(m\) in a table or search
+exponent is \(m^{3/8}\), from \(\lambda^3\). This gives the
+asserted work bound by increasing \(C\), including to absorb
+constant factors. The sequential counting passes of
+Lemma~\ref{lem:sum} have fixed polynomial overhead.
+
+Choose the cutoff for this \(C\) with
+\(X^C\le m^{\min(1/64,\eta/4)}\).
+The communication exponent is then strictly below \(1/3\)
+and the work exponent strictly below \(1/2\). The guards above
+therefore give \(p\le m^{1/3}\) and compilation and local checks
+within \(2^{\sqrt m}\). The inequalities for tabulation and
+summation in Section~\ref{sec:sat} compare fixed powers of \(m\)
+with computable constants and floors. They hold beyond computable
+cutoffs, using \(L\ge m^{63/64}/2-1\) for the private block
+length there. The resulting time \(2^{m-\lfloor\sqrt m\rfloor}\poly(m)\),
+including construction of the wide tree, is at most
+\(2^{m-\lfloor m^{1/3}\rfloor}\) beyond a computable cutoff.
+Indeed the polynomial overhead contributes only a computably
+bounded multiple of \(1+\log m\) to the exponent. Taking the
+maximum of all these thresholds gives the required tail bound.
+
+The algorithm uses the same loops and tape format for all \(k\).
+For a total decider, run the preliminary threshold computation
+for at most \(m\) steps. Use exhaustive search if it has not
+finished or if the circuit is outside the guaranteed bounds. For fixed \(k\) the
+threshold computation halts after a computable number of steps.
+Increase \(H(k)\) to cover that number and the polynomial cost
+of this additional preliminary computation. The stated time
+bound on the resulting tail still follows from the exponent
+margin above.
+\end{proof}
+
+\subsection{A subexponential clock}
+
+Run a fixed program that prints complete pairs \((j,H(j^3))\)
+for \(j=2,3,\ldots\), in order. On input length \(n\ge2\),
+simulate its first \(n\) steps. Let \(J(n)\) be the greatest
+printed \(j\) such that
+\[
+ 2\le j\le\lfloor\sqrt{\lfloor\log n\rfloor}\rfloor,
+ \qquad \lfloor n^{1/j}\rfloor\ge H(j^3),
+\]
+and use \(J(n)=1\) if no pair qualifies. Put
+\(a(n)=\lfloor n^{1/J(n)}\rfloor\). For lengths zero and one
+use \(J(n)=1\) and \(a(n)=n\). Only complete pairs count. Their total printed length is polynomial
+in \(n\), and a test for an integer root can use binary search
+and compare powers with saturation at \(n+1\). Thus \(J(n)\)
+and \(a(n)\) are computable in polynomial time in \(n\).
+
+For each fixed \(j\), eligibility is permanent once obtained:
+the pair stays printed, and the root and index bounds for that
+\(j\) are nondecreasing. Each \(j\) becomes eligible eventually
+because its threshold computation halts and its integer root
+tends to infinity. Consequently \(J(n)\) is nondecreasing and
+tends to infinity. For all sufficiently large \(n\) we have
+\[
+\begin{gathered}
+2^{\sqrt{\log n}}-1\le a(n)\le n,\qquad a(n)=n^{o(1)},\\
+a(n+1)\le a(n)+1,\qquad
+\log n\le J(n)\log(a(n)+1),\\
+a(n)\ge H(J(n)^3)\qquad\text{when }J(n)>1 .
+\end{gathered}
+\tag{7}\label{eq:slow-clock}
+\]
+The first line follows from the upper bound on \(J(n)\) and
+from \(J(n)\to\infty\). Raising the root degree cannot increase
+the integer root. At a fixed degree it can increase by at most
+one when the argument increases by one, giving the one-step
+bound. The logarithmic inequality follows from
+\(n^{1/J(n)}<a(n)+1\). The last bound holds by eligibility.
+In particular, each fixed power of \(\log n\) is
+\(o(a(n)^\varepsilon)\) for each fixed \(\varepsilon>0\).
+
+\subsection{Small witnesses at this clock}
+
+Assume \(\mathrm{NSUBEXP}\subseteq\NCone\),
+and hence \(\mathrm{NSUBEXP}\subseteq\mathrm P/\mathrm{poly}\).
+
+\begin{lemma}\label{lem:slow-witness}
+Let a fixed deterministic verifier on \(n\)-bit inputs read
+witnesses of length \(2^{2a(n)}\) and run in \(2^{O(a(n))}\)
+time. Under the circuit assumption, every sufficiently large
+yes-instance has an accepting witness table of Boolean circuit
+size at most \(n^{J(n)}\).
+\end{lemma}
+
+\begin{proof}
+Suppose there are infinitely many lengths \(n\) at which some
+yes-instance \(w_n\) has every accepting witness table of circuit
+size greater than \(n^{J(n)}\). Call these bad lengths.
+
+Define a universal language on descriptions of nondeterministic
+machines with an \(n\)-bit data input and \(n\)-bit advice.
+It tests whether some branch accepts within \(2^{a(n)^6}\)
+simulated steps. Use length headers and fixed slots as in the
+proof of Lemma~\ref{lem:witness}, rejecting malformed inputs.
+Simulation with polynomial overhead in the step cap and total
+length suffices. The machine computes \(a(n)\) in polynomial
+time in \(n\). Since \(a(n)^6=n^{o(1)}\) and \(n\le N\)
+on a legal input of total length \(N\), the universal language
+belongs to \(\mathrm{NSUBEXP}\). More explicitly, for each
+\(\varepsilon>0\) the exponent of the simulation bound is at
+most \(O(N^{\varepsilon/2}+\log(N+2))\) past the corresponding
+cutoff in \(n\). The finitely many smaller values of \(n\)
+contribute a constant step cap and polynomial work in \(N\).
+Hence the assumption gives circuits of size \(O(N^e)\) for a
+fixed integer \(e\). With the machine and advice fixed, the
+total query length is \(O(n)\), giving size \(O(n^e)\) on the
+data bits. Fix this exponent before choosing the next language.
+
+Use the least-missing-table construction of Lemma~\ref{lem:witness}
+to choose a polynomial-space language \(H_*\) whose table requires
+circuit size greater than \((n+1)^{e+2}\) at every sufficiently
+large length. Lemma~\ref{lem:strategy-proof} gives an interactive
+verifier for \(H_*\) with perfect completeness and soundness
+\(1/3\), and a polynomial-space language of honest strategy bits.
+Use the unconditional parts of that lemma. All unpadded queries
+at each input length use its common encoding length, polynomial
+in \(n\).
+
+Pad these queries to length \(P_n=n^{\lceil\sqrt{J(n)}\rceil}\).
+Use a wrapper with the instance length in unary, the original
+query length in a header, and a zero suffix to reach \(P_n\).
+Both headers are fixed for legal queries at a given \(n\).
+Reject malformed wrappers, including lengths at which the
+wrapper and query do not fit. The padded language is in
+\(\mathrm{NSUBEXP}\). To decide it, first check the wrapper,
+length, and zeros in polynomial time in the received length.
+The unary header ensures the cost of computing \(J(n)\) is
+polynomial in that length. Compute the prescribed padded length
+with saturation above the received length. On legal encodings
+the strategy computation takes at most \(2^{O(n^d)}\) time for
+a fixed \(d\). For each fixed \(\varepsilon>0\),
+\(P_n^{\varepsilon/2}\) eventually dominates \(n^d\) because
+\(J(n)\to\infty\). This gives the required time bound in the
+padded input length. Under the assumption the padded language
+has circuits of size \(P_n^{O(1)}\). Fixing the headers and
+padding gives circuits on the original query slots of size at
+most
+\[
+ B_n=n^{\lceil J(n)^{2/3}\rceil}
+\]
+for all sufficiently large \(n\). The exponent coming from the
+padded circuit family is a fixed constant times
+\(\lceil\sqrt{J(n)}\rceil\), which is eventually below
+\(\lceil J(n)^{2/3}\rceil\).
+
+At a bad length, use \(w_n\) as advice to a fixed nondeterministic
+machine for \(H_*\). Guess a witness table for \(w_n\) and check
+it using the original verifier. Then guess a well-formed strategy
+circuit of size at most \(B_n\), with the unpadded input format.
+For the instance \(y\) and the guess, construct the Boolean
+acceptance circuit of the randomized verifier by unrolling its
+polynomial-time computation and evaluating the strategy on each
+successive prefix. This costs polynomial time in \(n,B_n\), and
+the circuit size is at most \(S=n^{O(J(n)^{2/3})}\).
+It has \(m_0=\poly(n)\) random input bits: the field, round
+count, and random tape depend on the protocol for \(H_*\).
+The guess is fixed before those bits are used.
+
+Run Lemma~\ref{lem:hard-table-test} on the acceptance circuit
+using the verified witness as \(f\) on \(\ell_0=2a(n)\) bits.
+The fixed polynomial hardness threshold
+\(P(\ell_0,m_0,S)\) is at most \(n^{O(J(n)^{2/3})}\), since
+\(a(n)\le n\). This is eventually less than \(n^{J(n)}\).
+Thus every witness passing the first check is hard enough on
+the bad lengths. If \(y\in H_*\), an accepted witness and
+the honest strategy give acceptance on every random string and
+pass the deterministic test. If \(y\notin H_*\), every strategy
+has uniform acceptance probability at most \(1/3\) and fails
+the test. This gives exact answers at every sufficiently large
+bad length.
+
+By \eqref{eq:seed-test-time}, the seed test costs at most
+\(2^{O(a(n)^2\log^2(n+2))}n^{O(J(n)^{2/3})}\) time.
+The witness verification costs \(2^{O(a(n))}\) and guessing and
+constructing the strategy computations cost at most
+\(2^{O(a(n)+J(n)^{2/3}\log(n+2))}\).
+By \eqref{eq:slow-clock}, these bounds sum to less than
+\(2^{a(n)^6}\) for all sufficiently large \(n\). The universal
+language with this machine and the chosen advice fixed now
+supplies \(O(n^e)\)-size circuits for \(H_*\) on infinitely many
+lengths, contradicting its defining lower bound.
+\end{proof}
+
+\subsection{Speedup and contradiction at the subexponential clock}
+
+Fix a machine \(M\) running in \(O(2^{a(n)})\) nondeterministic time.
+Use Lemma~\ref{lem:local-trace} with horizon
+\(2^{a(n)+c_M}\), where the fixed constant \(c_M\) covers its
+time bound. The witness addresses and test indices have
+\(a(n)+O(\log(n+2))\) bits, since \(a(n)\le n\).
+There are \(2^{a(n)}\poly(n)\) tests and witness bits, so the
+verifier using sequential scans for witness queries takes
+\(2^{O(a(n))}\) time. Pad the table to length \(2^{2a(n)}\)
+for all sufficiently large \(n\). The address width before
+padding is below \(2a(n)\) by \eqref{eq:slow-clock}, and the
+extra high address bits can be fixed to zero. Apply
+Lemma~\ref{lem:slow-witness} to this fixed verifier.
+
+Guess a witness circuit of size at most \(n^{J(n)}\) and
+construct the local violation circuit \(C(i)\) as in
+Lemma~\ref{lem:exponential-speedup}. The index \(i\) has
+\(m=a(n)+O(\log(n+2))\) bits with \(m\ge a(n)\).
+Evaluating a local test with the guessed witness and writing the
+corresponding bounded-fan-in circuit take time
+\(n^{O(J(n))}\). The fixed gate-value language is in \(\mathrm P\)
+and therefore in \(\mathrm{NSUBEXP}\), so the assumption gives
+it polynomial-size, logarithmic-depth bounded-fan-in circuits.
+The encoding length of a gate-value query for \(C\) is
+\(n^{O(J(n))}\). Fixing the description of \(C\) supplies a
+helper of size \(n^{O(J(n))}\) and depth \(O(J(n)\log n)\).
+The constants depend on \(M\) and the fixed gate-value family.
+
+Guess a helper within these size and depth bounds and reject
+malformed descriptions. Check its gate identities and its
+output exactly as in Lemma~\ref{lem:exponential-speedup}, using
+a balanced binary OR for the disjunction. This gives a fan-in-two
+circuit on the same \(m\) index inputs. A gate-consistency failure
+or a true violation sets its output to one. By the topological
+induction in that lemma, its unsatisfiability is equivalent to
+correct helper bits at every input and a trace passing every
+test. A correct witness and helper exist on yes-inputs and no
+guess can pass on no-inputs.
+
+The new circuit has size \(n^{O(J(n))}\) and depth
+\(O(J(n)\log n)\), including the depth of the binary OR.
+Since \(\log n\le J(n)\log(a(n)+1)\le 2J(n)\log m\)
+for large \(n\), these bounds are at most \(m^{O(J(n)^2)}\)
+and \(O(J(n)^2\log m)\), respectively. For sufficiently large
+\(n\), the fixed constants in both bounds are dominated by the
+extra factor \(J(n)\) in \(k=J(n)^3\). Also
+\(m\ge a(n)\ge H(J(n)^3)\), so
+Lemma~\ref{lem:effective-cutoffs} applies at parameter \(k\).
+The deterministic check therefore takes
+\(2^{m-\lfloor m^{1/3}\rfloor}\) time. This is at most
+\(2^{a(n)-a(n)^{1/3}+O(\log(n+2))}\).
+The setup and guessing cost at most \(2^{O(J(n)\log n)}\).
+By \eqref{eq:slow-clock}, \(J(n)\log n\) and \(\log(n+2)\)
+are both \(o(a(n)^{1/4})\). Thus the combined time is at most
+\[
+t(n)=2^{a(n)-\lfloor a(n)^{1/4}\rfloor}
+\]
+on every branch for all sufficiently large \(n\).
+The setup can use a fixed polynomial-time interpreter with
+polynomial overhead in the description sizes. The SAT routine
+of Lemma~\ref{lem:effective-cutoffs} has one fixed tape count
+even as \(k\) varies. Together these give a common tape count
+and alphabet and binary branching for the speedups of all fixed
+machines \(M\).
+
+Apply the delayed diagonal construction of
+Lemma~\ref{lem:exponential-diagonal} to this common model.
+Use its repeated enumeration and endpoints
+\(b_1=16\), \(b_{i+1}=2^{2^{b_i^2}}\). At a unary length
+\(b_i<n<b_{i+1}\), simulate one branch of machine \(i\)
+on \(1^{n+1}\) with cap \(t(n+1)\). At \(n=b_{i+1}\),
+exhaustively test acceptance of \(1^{b_i+1}\) with cap
+\(t(b_i+1)\) and return the complement. Reject all other inputs.
+Interval detection is as in that lemma. Computing the clock
+takes polynomial time in the length because \(a(n)\le n\)
+and \(J(n),a(n)\) are computable in polynomial time in \(n\).
+
+The function \(x\mapsto x-\lfloor x^{1/4}\rfloor\) is
+nondecreasing on nonnegative integers and increases by at most
+one in a single step. Since \(a(n+1)\le a(n)+1\), we have
+\(t(n+1)\le2t(n)\), including when \(a(n)\) decreases.
+The polynomial per-step interpreter overhead thus fits in
+\(O(2^{a(n)})\) on interior lengths because
+\(\log n=o(a(n)^{1/4})\). At an endpoint there are at most
+\(2^{2^{b_i+1}}\le n\) histories, since
+\(a(b_i+1)\le b_i+1\). Each history costs polynomial time
+in \(n\), as in Lemma~\ref{lem:exponential-diagonal}.
+This also fits in \(O(2^{a(n)})\). Hence the diagonal
+language is in \(\operatorname{NTIME}(2^{a(n)})\), and it
+belongs to \(\mathrm{NSUBEXP}\) by \eqref{eq:slow-clock}.
+
+If an enumerated decider had the same language and eventually
+ran within \(t(n)\), choose a repeated occurrence whose
+entire interval lies beyond its time threshold. Agreement on
+the interior forces its unary acceptance bits to be constant
+through that interval, since each bit agrees with the next one.
+Agreement at the endpoint forces the last bit to be the
+complement of the first. The speedup just proved supplies such
+a decider for this very language under the circuit assumption.
+The contradiction proves Theorem~\ref{thm:main-subexponential}.
+
+\begin{thebibliography}{99}
+
+\bibitem{alman-chan-williams}
+J.~Alman, T.~M. Chan, and R.~Williams.
+Polynomial representations of threshold functions and algorithmic applications.
+In \emph{FOCS}, 2016.
+\href{https://doi.org/10.1109/FOCS.2016.57}{DOI}.
+
+\bibitem{barrington}
+D.~A.~M. Barrington.
+Bounded-width polynomial-size branching programs recognize exactly those
+languages in \(\mathrm{NC}^1\).
+\emph{Journal of Computer and System Sciences}, 38(1):150--164, 1989.
+\href{https://doi.org/10.1016/0022-0000(89)90037-8}{DOI}.
+
+\bibitem{bathie-williams}
+G.~Bathie and R.~R. Williams.
+Towards stronger depth lower bounds.
+In \emph{ITCS}, 10:1--10:24, 2024.
+\href{https://doi.org/10.4230/LIPIcs.ITCS.2024.10}{DOI}.
+
+\bibitem{beigel-tarui}
+R.~Beigel and J.~Tarui.
+On ACC.
+\emph{Computational Complexity}, 4:350--366, 1994.
+\href{https://doi.org/10.1007/BF01263423}{DOI}.
+
+\bibitem{benes}
+V.~E. Bene\v{s}.
+Optimal rearrangeable multistage connecting networks.
+\emph{Bell System Technical Journal}, 43(4):1641--1656, 1964.
+\href{https://doi.org/10.1002/j.1538-7305.1964.tb04103.x}{DOI}.
+
+\bibitem{subset-convolution}
+A.~Bj\"orklund, T.~Husfeldt, P.~Kaski, and M.~Koivisto.
+Fourier meets M\"obius: Fast subset convolution.
+In \emph{STOC}, 67--74, 2007.
+\href{https://doi.org/10.1145/1250790.1250801}{DOI}.
+
+\bibitem{matching-complexes}
+A.~Bj\"orner, L.~Lov\'asz, S.~T. Vre\'cica, and R.~T. \v{Z}ivaljevi\'c.
+Chessboard complexes and matching complexes.
+\emph{Journal of the London Mathematical Society}, 49(1):25--39, 1994.
+\href{https://doi.org/10.1112/jlms/49.1.25}{DOI}.
+
+\bibitem{bonet-buss}
+M.~L. Bonet and S.~R. Buss.
+Size-depth tradeoffs for Boolean formulae.
+\emph{Information Processing Letters}, 49(3):133--140, 1994.
+\href{https://www.sciencedirect.com/science/article/pii/0020019094900930}{Publisher}.
+
+\bibitem{chandra-furst-lipton}
+A.~K. Chandra, M.~L. Furst, and R.~J. Lipton.
+Multi-party protocols.
+In \emph{STOC}, 94--99, 1983.
+\href{https://doi.org/10.1145/800061.808737}{DOI}.
+
+\bibitem{chen-lyu-williams}
+L.~Chen, X.~Lyu, and R.~R. Williams.
+Almost-everywhere circuit lower bounds from non-trivial derandomization.
+In \emph{FOCS}, 2020.
+\href{https://doi.org/10.1109/FOCS46700.2020.00009}{DOI}.
+
+\bibitem{chen-ren}
+L.~Chen and H.~Ren.
+Strong average-case lower bounds from non-trivial derandomization.
+In \emph{STOC}, 1327--1334, 2020.
+\href{https://doi.org/10.1145/3357713.3384279}{DOI}.
+
+\bibitem{chen-tal-wang}
+L.~Chen, A.~Tal, and Y.~Wang.
+Superquadratic lower bounds for depth-2 linear threshold circuits.
+In \emph{STOC}, 874--885, June 2026.
+\href{https://doi.org/10.1145/3798129.3800802}{DOI}.
+
+\bibitem{chen-tell}
+L.~Chen and R.~Tell.
+Bootstrapping results for threshold circuits \textquotedblleft just beyond\textquotedblright\ known lower bounds.
+In \emph{STOC}, 34--41, 2019.
+\href{https://doi.org/10.1145/3313276.3316333}{DOI}.
+
+\bibitem{chen-williams-pcp}
+L.~Chen and R.~R. Williams.
+Stronger connections between circuit analysis and circuit lower bounds,
+via PCPs of proximity.
+In \emph{CCC}, 19:1--19:43, 2019.
+\href{https://doi.org/10.4230/LIPIcs.CCC.2019.19}{DOI}.
+
+\bibitem{hastad-shrinkage}
+J.~H\aa stad.
+The shrinkage exponent of de Morgan formulas is 2.
+\emph{SIAM Journal on Computing}, 27(1):48--64, 1998.
+\href{https://doi.org/10.1137/S0097539794261556}{DOI}.
+
+\bibitem{hastad-goldmann}
+J.~H\aa stad and M.~Goldmann.
+On the power of small-depth threshold circuits.
+\emph{Computational Complexity}, 1(2):113--129, 1991.
+\href{https://doi.org/10.1007/BF01272517}{DOI}.
+
+\bibitem{hesse-allender-barrington}
+W.~Hesse, E.~Allender, and D.~A.~M. Barrington.
+Uniform constant-depth threshold circuits for division and iterated multiplication.
+\emph{Journal of Computer and System Sciences}, 65(4):695--716, 2002.
+\href{https://doi.org/10.1016/S0022-0000(02)00025-9}{DOI}.
+
+\bibitem{impagliazzo-kabanets-wigderson}
+R.~Impagliazzo, V.~Kabanets, and A.~Wigderson.
+In search of an easy witness: Exponential time vs. probabilistic polynomial time.
+\emph{Journal of Computer and System Sciences}, 65(4):672--694, 2002.
+\href{https://doi.org/10.1016/S0022-0000(02)00024-7}{DOI}.
+
+\bibitem{impagliazzo-matthews-paturi}
+R.~Impagliazzo, W.~Matthews, and R.~Paturi.
+A satisfiability algorithm for \(\mathrm{AC}^0\).
+In \emph{SODA}, 961--972, 2012.
+\href{https://doi.org/10.1137/1.9781611973099.77}{DOI}.
+
+\bibitem{kane-williams}
+D.~M. Kane and R.~Williams.
+Super-linear gate and super-quadratic wire lower bounds for depth-two
+and depth-three threshold circuits.
+In \emph{STOC}, 2016.
+\href{https://doi.org/10.1145/2897518.2897636}{DOI}.
+
+\bibitem{murray-williams}
+C.~D. Murray and R.~R. Williams.
+Circuit lower bounds for nondeterministic quasi-polytime: An easy witness
+lemma for NP and NQP.
+In \emph{STOC}, 890--901, 2018.
+\href{https://doi.org/10.1145/3188745.3188910}{DOI}.
+
+\bibitem{nisan-wigderson}
+N.~Nisan and A.~Wigderson.
+Hardness vs. randomness.
+\emph{Journal of Computer and System Sciences}, 49(2):149--167, 1994.
+\href{https://doi.org/10.1016/S0022-0000(05)80043-1}{DOI}.
+
+\bibitem{ren-williams}
+H.~Ren and R.~Williams.
+Near-maximum circuit lower bounds for exponential time with Merlin-Arthur queries.
+FOCS, November 2026.
+\href{https://arxiv.org/abs/2607.09963v1}{Public version, July 2026}.
+
+\bibitem{santhanam}
+R.~Santhanam.
+Fighting Perebor: New and improved algorithms for formula and QBF satisfiability.
+In \emph{FOCS}, 183--192, 2010.
+\href{https://dblp.org/rec/conf/focs/Santhanam10}{Bibliographic record}.
+
+\bibitem{santhanam-williams}
+R.~Santhanam and R.~Williams.
+Beating exhaustive search for quantified Boolean formulas and
+connections to circuit complexity.
+In \emph{SODA}, 231--241, 2015.
+\href{https://doi.org/10.1137/1.9781611973730.18}{DOI}.
+
+\bibitem{seiferas-fischer-meyer}
+J.~I. Seiferas, M.~J. Fischer, and A.~R. Meyer.
+Separating nondeterministic time complexity classes.
+\emph{Journal of the ACM}, 25(1):146--167, 1978.
+\href{https://doi.org/10.1145/322047.322061}{DOI}.
+
+\bibitem{seto-tamaki}
+K.~Seto and S.~Tamaki.
+A satisfiability algorithm and average-case hardness for formulas over the full binary basis.
+\emph{Computational Complexity}, 22(2):245--274, 2013.
+\href{https://dblp.org/rec/journals/cc/SetoT13}{Bibliographic record}.
+
+\bibitem{shamir}
+A.~Shamir.
+IP = PSPACE.
+\emph{Journal of the ACM}, 39(4):869--877, 1992.
+\href{https://doi.org/10.1145/146585.146609}{DOI}.
+
+\bibitem{smolensky}
+R.~Smolensky.
+Algebraic methods in the theory of lower bounds for Boolean circuit complexity.
+In \emph{STOC}, 77--82, 1987.
+\href{https://people.cs.umass.edu/~immerman/cs601/Smolensky.pdf}{Paper}.
+
+\bibitem{sudan-trevisan-vadhan}
+M.~Sudan, L.~Trevisan, and S.~P. Vadhan.
+Pseudorandom generators without the XOR lemma.
+\emph{Journal of Computer and System Sciences}, 62(2):236--266, 2001.
+\href{https://doi.org/10.1006/jcss.2000.1730}{DOI}.
+
+\bibitem{tell}
+R.~Tell.
+Quantified derandomization of linear threshold circuits.
+In \emph{STOC}, 855--865, 2018.
+\href{https://doi.org/10.1145/3188745.3188822}{DOI}.
+
+\bibitem{vyas-williams}
+N.~Vyas and R.~R. Williams.
+Lower bounds against sparse symmetric functions of ACC circuits:
+Expanding the reach of \#SAT algorithms.
+\emph{Theory of Computing Systems}, 67:149--177, 2023.
+\href{https://doi.org/10.1007/s00224-022-10106-8}{DOI}.
+
+\bibitem{williams-search}
+R.~Williams.
+Improving exhaustive search implies superpolynomial lower bounds.
+\emph{SIAM Journal on Computing}, 42(3):1218--1244, 2013.
+\href{https://doi.org/10.1137/10080703X}{DOI}.
+
+\bibitem{williams-acc}
+R.~Williams.
+Nonuniform ACC circuit lower bounds.
+\emph{Journal of the ACM}, 61(1):2:1--2:32, 2014.
+\href{https://doi.org/10.1145/2559903}{DOI}.
+
+\bibitem{williams-threshold}
+R.~R. Williams.
+New algorithms and lower bounds for circuits with linear threshold gates.
+\emph{Theory of Computing}, 14(17):1--25, 2018.
+\href{https://theoryofcomputing.org/articles/v014a017/}{Publisher}.
+
+\end{thebibliography}
+
+\end{document}

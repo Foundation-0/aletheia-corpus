@@ -3,7 +3,9 @@
 One unit is one edge driving one input pin. Columns of independent situations are packed into
 Python integers, so each net holds one bit per column.
 """
+from collections import Counter
 from fractions import Fraction as F
+from functools import lru_cache
 from itertools import product
 from math import gcd, lcm
 from random import Random
@@ -22,11 +24,13 @@ SEED = 20261226
 
 def configure(width):
     global ASYNC, SYNC, K
+    flags.cache_clear()
+    dot.cache_clear()
+    merge.cache_clear()
     K = width
     ASYNC, SYNC = family(K)[:2], family(K)[2:]
 
 
-configure(4)
 
 
 def gate(t, x, full):
@@ -47,18 +51,24 @@ def pack(xs):
     return sum(x << 8 * k for k, x in enumerate(xs))
 
 
+@lru_cache(maxsize=32768)
 def flags(a, b):
     nz = sum(1 << k for k, (x, y) in enumerate(zip(lanes(a), lanes(b))) if x and y)
     return int(nz != 0), nz
 
 
+@lru_cache(maxsize=32768)
 def dot(a, b):
     return sum(x * y for x, y in zip(lanes(a), lanes(b)))
 
 
+@lru_cache(maxsize=32768)
 def merge(old, new, nz):
     """Lane-gated register update."""
     return pack(n if nz >> k & 1 else o for k, (o, n) in enumerate(zip(lanes(old), lanes(new))))
+
+
+configure(4)
 
 
 def cycle(tiles):
@@ -130,8 +140,13 @@ class Net:
         """rows: tuples in field order. Returns one packed integer per net."""
         v = {}
         for f, words in zip(fields, zip(*rows)):
-            for j, b in enumerate(self.names.get(f) or self.ports[f]):
-                v[b] = int("".join("1" if w >> j & 1 else "0" for w in reversed(words)), 2)
+            bits = self.names.get(f) or self.ports[f]
+            width = (len(bits)+7)//8
+            # A leading sentinel preserves zero columns. Slice each bit position across the words.
+            flat = b"".join(w.to_bytes(width,"big") for w in reversed(words))
+            digits = bin(int.from_bytes(bytes([1])+flat,"big"))[3:]
+            for j,b in enumerate(bits):
+                v[b] = int(digits[8*width-1-j::8*width],2)
         return v
 
     def data(self, v, w):
@@ -153,7 +168,7 @@ class Sync(Net):
             return [s[:5] for s in states]
         return [s[:n] for s in states]
 
-    def count(self, before, after):
+    def count(self, before, after, start=False):
         full = (1 << len(before)) - 1
         v = self.eval(self.columns(self.fields(), self.rows(before)), full)
         w = self.eval(self.columns(self.fields(), self.rows(after)), full)
@@ -165,6 +180,9 @@ class Sync(Net):
                 clk[b] = pulses(ck) & v[en]
             return clk[b]
         out = [self.data(v, w), 0, 0]
+        if start:
+            idle = self.eval(self.columns(self.fields(), [(0,)*len(self.fields())]), 1)
+            out[0] += self.data(idle, {bit: value & 1 for bit,value in v.items()})
         for q, (t, _, ins, _) in self.seq.items():
             if t == "ICG":
                 out[2] += 2 * pulses(ins[0]).bit_count()
@@ -181,7 +199,7 @@ class Nrz(Net):
     def ctl(self, inst):
         return next(c[3] for c in self.nl["cells"] if c[1].endswith("u_ctl." + inst))
 
-    def count(self, before, after, phase=0):
+    def count(self, before, after, phase=0, start=False):
         """Rows (a, b, tnz, nz, ar, br, v, acc). One token per column, handshake from phase to 1-phase."""
         n = len(before)
         full = (1 << n) - 1
@@ -458,6 +476,7 @@ SCENARIOS = [("no local tree", 1, 0, 1), ("equal leaf tree", 1, 1, 1), ("half le
 def measure():
     nets = [Nrz(load(t)) for t in ASYNC] + [Sync(load(t)) for t in SYNC]
     report = {"load_and_sinks": {n.top: [n.cap, n.sinks] for n in nets}, "models": {}, "workloads": {}}
+    report["cells"] = {n.top: dict(Counter(c[0] for c in n.nl["cells"])) for n in nets}
     for name in ("dense", "2:4"):
         tiles = periodic(name)
         coeff = stationary(nets, tiles)
@@ -490,7 +509,7 @@ def measure():
         report["models"][name] = rep
     for name, tokens in workloads().items():
         rep = {"tiles": len(tokens), "zero_tiles": sum(not flags(a, b)[0] for a, b in tokens), "ratio": {}}
-        raw = [n.count(*trace(n, tokens)) for n in nets]
+        raw = [n.count(*trace(n, tokens), start=True) for n in nets]
         rep["raw"] = dict(zip([n.top for n in nets], raw))
         for label, h, lam, f in SCENARIOS[:2]:
             for tree in TREES:

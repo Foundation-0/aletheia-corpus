@@ -22,7 +22,7 @@ int lanes, nn, nc, sync_, tag;
 vector<Cell> cell;
 vector<vector<int>> fan;        // net -> arcs, arc = 3*cell+pin
 vector<char> dpnet;              // nets driven by datapath cells or operand storage
-vector<int> A, B, NZ, ACCP, EN;
+vector<int> operand, A, B, NZ, ACCP, EN;
 int TNZ, REQA, REQB, ACK, CLKN, X, T0, T1;
 int fixed_[2];                   // constant nets
 
@@ -66,6 +66,9 @@ struct Sim {
     }
     void set(int n, int v) {
         if (net[n] == v) return;
+        if (counting && !sync_ && dpnet[n]) {
+            if (operand[n] >= 0 && !pv[3*operand[n]+1]) fail("closed latch changed");
+        }
         net[n] = v;
         if (counting) { cnt[n]++; if (quiet && dpnet[n]) dpzero++; }
         for (int arc : fan[n]) {
@@ -151,7 +154,9 @@ struct Sim {
         char *p = &pv[3 * ci];
         int n = c.out, a3 = 3 * ci;
         switch (c.type) {
-        case LAT_OPEN: set(n, p[0]); return;
+        case LAT_OPEN:
+
+            set(n, p[0]); return;
         case LAT_SHUT: case FF_HOLD: return;
         case DLAT: case LAT_NEG: case INVQ_LAT: {
             int en = p[1] ^ (c.type == LAT_NEG);
@@ -241,7 +246,7 @@ struct Sim {
         fill(cnt.begin(), cnt.end(), 0); viol = 0;
         counting = true; mark = net;
         now = max(now, 200000LL);
-        ll limit = 6000000000000LL, cap = ll(t.size()) * 200000 + 100000;
+        ll limit = 6000000000000LL, cap = ll(t.size()) * 2000000 + 100000;
         send();
         while (step(limit)) if (pops > cap) { fail("runaway"); break; }
         if (!err.empty()) return;
@@ -286,11 +291,12 @@ int main() {
     auto rd = []() { int x = 0; if (!(cin >> x)) exit(2); return x; };
     auto vec = [&]() { vector<int> v(rd()); for (int &x : v) x = rd(); return v; };
     nn = rd(); nc = rd(); sync_ = rd(); tag = rd(); fixed_[0] = rd(); fixed_[1] = rd();
-    cell.resize(nc); fan.resize(nn); dpnet.assign(nn, 0);
+    operand.assign(nn,-1); cell.resize(nc); fan.resize(nn); dpnet.assign(nn, 0);
     for (int i = 0; i < nc; i++) {
         Cell &c = cell[i];
         c.type = rd(); c.cls = rd(); c.out = rd(); c.n = rd();
         dpnet[c.out] = c.cls == DP || c.cls == OPER || c.cls == ACC;
+        if (c.cls == OPER && c.type == DLAT) operand[c.out] = i;
         for (int k = 0; k < c.n; k++) { c.pin[k] = rd(); c.adv[0][k] = rd(); c.adv[1][k] = rd(); fan[c.pin[k]].push_back(3 * i + k); }
     }
     A = vec(); lanes = A.size()/8; B = vec(); NZ = vec(); ACCP = vec(); EN = vec();

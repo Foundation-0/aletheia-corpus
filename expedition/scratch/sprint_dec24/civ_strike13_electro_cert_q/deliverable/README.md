@@ -1,46 +1,54 @@
 # ElectroCert-Q
 
-Exact-rational safety certificates for hydrogen crossover in water electrolyzers. At low load an electrolyzer makes little oxygen but hydrogen still leaks through the membrane, so the anode gas drifts toward the 4% flammability limit. This package proves four statements about that process in a lumped dynamic model and lets you check them independently. Results and limitations are in `FINDINGS.md`, the mathematics in `METHODS.md`.
-
-## Contents
-| File | Purpose |
-|---|---|
-| `verify_electro_certs.py` | Independent checker. This is the only file you need to trust. |
-| `certs/*.json` | The four certificates. All numbers are strings holding exact fractions. |
-| `electro_engine.py` | Generator (untrusted). |
-| `mutation_tests.py` | 636 forged certificates and 31 controls. |
-| `run_all.py` | Audit, rebuild, all tests in three interpreter modes. |
-| `SHA256SUMS` | Checksums of every other file. |
+ElectroCert-Q checks four mathematical proofs about hydrogen crossing into the oxygen compartment of a PEM water electrolyzer. It lets engineers and reviewers inspect when a model reaches 2% or 4% hydrogen and how a pressure controller changes the minimum load. The thresholds and plant data are model inputs.
 
 ## Reproduce
-Python 3 standard library only, no GPU. Developed on Python 3.14 on Linux. Run from this directory.
-```
+
+The package uses the Python standard library and runs on the CPU. The tests use Linux process forking. The audit used CPython 3.14.8. Run these commands from this directory.
+
+```sh
+export CUDA_VISIBLE_DEVICES=""
 sha256sum -c SHA256SUMS
-python3 -I -B verify_electro_certs.py              # checker, about 1 s
-python3 -I -B verify_electro_certs.py --unpinned   # same, without the hash pins
-python3 -I -B mutation_tests.py                    # under a minute on 12 workers
-python3 -I -B run_all.py                           # everything, about 2 minutes on 16 cores
-python3 -I -B electro_engine.py OUTPUT_DIR         # rebuild the certificates
-python3 -I -B electro_engine.py --search           # recompute the critical values
+python3 -I -B verify_electro_certs.py
+python3 -I -B verify_electro_certs.py --unpinned
+python3 -I -B mutation_tests.py
+python3 -I -B run_all.py
 ```
-The checker prints `ACCEPT` for each certificate, then
-```
-TOTAL checks=51652 pins=on
-DIGEST e75918bb475734ed3ab0917f2f1808034c217601cc8b9fbf0906d490ad726c14
-```
-The digest is the same with `-I -B`, `-I -O -B` and `-I -B -W error`.
 
-## Headline numbers
-| Quantity | Exact value | Decimal |
+The checker reads the four files in `certs/`. Each number is a string in lowest terms. With pins enabled, the checker first compares each file with its expected SHA-256 hash. Both settings check the statement and the proof. The checker imports no local code and can run with just the certificates.
+
+The pinned run prints four `ACCEPT` lines with their reports and ends with
+
+```text
+TOTAL checks=52373 pins=on
+DIGEST 1340b89e5d76da85c48a57428b7180315eb87edf95da82128a37817e4a9881f9
+```
+
+Without the four pin checks the count is 52,369. The digest covers the acceptance lines and reports, including per-file counts. The full output therefore has a separate hash.
+
+`mutation_tests.py` checks 690 distinct forgeries and 31 controls in both settings. `run_all.py` audits the sources and checksums, rebuilds the certificates, repeats the search and compares output byte for byte under `-I -B`, `-I -O -B` and `-I -B -W error`.
+
+To inspect the generator's results separately, use a fresh output directory.
+
+```sh
+python3 -I -B electro_engine.py OUTPUT_DIR
+python3 -I -B verify_electro_certs.py OUTPUT_DIR
+python3 -I -B electro_engine.py --search
+```
+
+## Reading the bounds
+
+| Quantity | Exact bound or bracket | Decimal |
 |---|---|---|
-| Peak H2 fraction missed by the static curve (cert 1) | at least 27757/500000 | 5.5514% |
-| Static curve on the same path (cert 1) | at most 17/2000 | 0.85% |
-| Membrane thickness, survives / breaches (cert 2) | 163269/10000000 cm / 40817/2500000 cm | 163.269 / 163.268 um |
-| Safe minimum current, static floor (cert 3) | at least 297453/500000 | 0.594906 A/cm2 |
-| Safe minimum current, controlled (cert 3) | 37/200 | 0.185 A/cm2 |
-| Turndown improvement (cert 3) | at least 689/1000 | 68.9% |
-| Earliest 2% / 4% after recombiner loss (cert 4) | 4327/250 s / 88733/1000 s | 17.308 / 88.733 s |
-| Last safe venting delay for 2% / 4% (cert 4) | 139/50 s / 2142/25 s | 2.78 / 85.68 s |
+| Static curve and linear model, certificate 1 | At most 17/2000 and 81/10000 | 0.85% and 0.81% |
+| Nonlinear peak, certificate 1 | [27757/500000, 5553/100000] | 5.5514% to 5.553% |
+| Thickness that avoids / triggers the trip, certificate 2 | 163269/10000000 cm / 40817/2500000 cm | 163.269 / 163.268 µm |
+| Full-pressure minimum, certificate 3 | (297453/500000, 594909/1000000] | (0.594906, 0.594909] A/cm² |
+| Controlled minimum request, certificate 3 | 37/200 | 0.185 A/cm² |
+| Reduction in minimum current, certificate 3 | At least 689/1000 | 68.9% |
+| Earliest 2% crossing without venting, certificate 4 | (4327/250, 17309/1000] s | (17.308, 17.309] s |
+| Earliest 4% crossing without venting, certificate 4 | (88733/1000, 44367/500] s | (88.733, 88.734] s |
+| Vent delay that guarantees less than 2% / delay that can fail | 139/50 s / 279/100 s | 2.78 / 2.79 s |
+| Vent delay that guarantees less than 4% / delay that can fail | 2142/25 s / 8569/100 s | 85.68 / 85.69 s |
 
-## Scope
-The model treats the anode gas as one mixed volume with representative parameters. It does not resolve spatial gradients, local hotspots or pressure-swing gas cleaning, and it has not been compared with plant data. Read the limitations in `FINDINGS.md` before drawing any conclusion about real equipment.
+`FINDINGS.md` gives the conditions for each result. `METHODS.md` explains the equations and proof checks. The model averages the anode gas over one volume. It cannot rule out local hotspots and has no validation against operating equipment.

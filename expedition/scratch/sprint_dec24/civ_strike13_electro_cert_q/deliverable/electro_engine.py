@@ -55,6 +55,8 @@ def pade_exp(x, n):
         den += c * xp if k % 2 == 0 else -c * xp
         c = c * Q(n - k, (2 * n - k) * (k + 1)) if k < n else c
         xp *= x
+    if x < 0 or den <= 0:
+        raise ValueError("Pade enclosure requires x >= 0 and Q(x) > 0")
     return Q(num, den)
 
 
@@ -120,7 +122,6 @@ def taylor_cell(pl, th, ph, h, ja, jb, p0, T0, y0):
     p, T, y = [p0], [T0], [y0]
     W = [sum(arrhenius(T0)) * Q(1, 2)]
     Z = [near(Q(1, T0), 110)]
-    zero = [Q(0)] * (DEG + 2)
     N, C, S, dlog = [], [], [], []
     for n in range(DEG):
         one = Q(1) if n == 0 else Q(0)
@@ -170,7 +171,7 @@ def march(pl, th, phases, knots, p0, T0, y0):
 
 
 def first_time(cells, test, unit):
-    """Largest grid time (multiple of unit) before `test(cell, s)` first turns true, or None."""
+    """Locate a candidate event on the grid. Only the checker proves a crossing."""
     for c in cells:
         if test(c, Q(1)):
             lo, hi = 0, 1 << 40
@@ -181,7 +182,7 @@ def first_time(cells, test, unit):
                 else:
                     lo = m
             return floor_to(c[0] + c[1] * Q(lo, 1 << 40), unit)
-    return None
+    raise ValueError("event not found by t=%s" % (cells[-1][0] + cells[-1][1]))
 
 
 def reaches(level):
@@ -421,6 +422,9 @@ def cert3():
 # ---------------------------------------------------------------- certificate 4
 S4 = {"j": Q(1, 5), "p_set": Q(5), "p_vent": Q(6, 5), "tau_vent": Q(20), "y_start": Q(21, 2000)}
 CRIT_DELAY = {"trip": 2780, "lfl": 85680}     # last certified safe delay, milliseconds
+# Include the slower crossing and delayed peak of the doubled-holdup test.
+FREE_END = Q(200)
+VENT_TAIL = Q(120)
 
 
 def cells4(delay, extra, end):
@@ -443,25 +447,25 @@ def box4():
 
 def safe4(ms, limit):
     d = Q(ms, 1000)
-    cells = cells4(d, [], d + 60)
+    cells = cells4(d, [], d + VENT_TAIL)
     te = peak_time(cells, Q(1, 2 ** 16))
-    cells = [c for c in cells4(d, [te], d + 60) if c[0] < te]
+    cells = [c for c in cells4(d, [te], d + VENT_TAIL) if c[0] < te]
     return {"delay": d, "bound": near(sum(cells[-1][4]) + 2 * EPS_Y, 40),
             "tube": write_tube(cells, (EPS_P4, Q(0), EPS_Y), box4())}
 
 
 def late4(ms, limit):
     d = Q(ms, 1000)
-    cells = cells4(d, [peak_time(cells4(d, [], d + 60))], d + 60)
+    cells = cells4(d, [peak_time(cells4(d, [], d + VENT_TAIL))], d + VENT_TAIL)
     te = first_time(cells, reaches(limit + 2 * EPS_Y), Q(1, 2 ** 14)) + Q(1, 2 ** 14)
-    cells = [c for c in cells4(d, [te], d + 60) if c[0] < te]
+    cells = [c for c in cells4(d, [te], d + VENT_TAIL) if c[0] < te]
     return {"delay": d, "breach_time": te, "tube": write_tube(cells, (EPS_P4, Q(0), EPS_Y), box4())}
 
 
 def cert4():
-    cells = cells4(None, [], Q(100))
+    cells = cells4(None, [], FREE_END)
     t2, t4 = first_time(cells, reaches(TRIP), MS), first_time(cells, reaches(LFL), MS)
-    cells = cells4(None, [t2, t2 + MS, t4, t4 + MS], Q(100))
+    cells = cells4(None, [t2, t2 + MS, t4, t4 + MS], FREE_END)
     cells = [c for c in cells if c[0] < t4 + MS]
     a, b = CRIT_DELAY["trip"], CRIT_DELAY["lfl"]
     Xlo, Xhi = arrhenius(box4()[1])
@@ -519,9 +523,9 @@ def search2():
 
 
 def search4():
-    peak = lambda n: cell_peak(cells4(Q(n, 100), [], Q(n, 100) + 60))
+    peak = lambda n: cell_peak(cells4(Q(n, 100), [], Q(n, 100) + VENT_TAIL))
     a = last_below(1, 3000, peak, TRIP - 4 * EPS_Y)
-    b = last_below(1, 12000, peak, LFL - 4 * EPS_Y)
+    b = last_below(1, 20000, peak, LFL - 4 * EPS_Y)
     return {"CRIT_DELAY": {"trip": 10 * a, "lfl": 10 * b}}
 
 

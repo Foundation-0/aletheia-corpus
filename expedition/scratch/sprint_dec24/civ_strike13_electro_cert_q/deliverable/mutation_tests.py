@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Adversarial mutants and controls for the ElectroCert-Q checker.
 
-Every mutant must be rejected with one of its expected obligation codes; a
+Every mutant must be rejected with its exact expected obligation code; a
 crash or a rejection for an unrelated reason counts as a failure.  Mutants run
 twice: hash pins on (everything must die on the pin) and hash pins off (the
-mathematics alone must kill it).  Controls are genuine or true-but-different
+checker must detect the specific schema or proof error).  Controls are genuine or true-but-different
 certificates that the unpinned checker must accept.
 
 Usage:  python3 -I -B mutation_tests.py [--workers N]
@@ -41,7 +41,7 @@ def read(name):
 
 
 RAW = {n: read(n) for n in (C1, C2, C3, C4)}
-DOC = {n: json.loads(RAW[n]) for n in RAW}
+DOC = {n: CHECK.load(RAW[n]) for n in RAW}
 
 
 def dump(doc):
@@ -93,28 +93,30 @@ def const(x):
     return lambda v: x
 
 
-M = []          # (label, certificate, bytes, expected codes)
+M = []          # (label, certificate, bytes, expected unpinned code)
 
 
-def mutant(label, name, edit, *codes):
+def mutant(label, name, edit, code):
     doc = copy.deepcopy(DOC[name])
     edit(doc)
-    M.append((label, name, dump(doc), codes))
+    M.append((label, name, dump(doc), code))
 
 
-def text_mutant(label, name, fn, *codes):
+def text_mutant(label, name, fn, code):
     raw = fn(RAW[name].decode("ascii")).encode("ascii")
     if raw == RAW[name]:
         raise AssertionError("text mutation changed nothing: " + label)
-    M.append((label, name, raw, codes))
+    M.append((label, name, raw, code))
 
 
-ODE = ("ode-pressure", "ode-temperature", "ode-fraction-upper", "ode-fraction-lower")
+UP, DOWN = "ode-fraction-upper", "ode-fraction-lower"
+BENT = {"p": "ode-pressure", "T": "ode-temperature", "y": UP}
 TUBES = [(C1, ["proof", "tube"], 1), (C2, ["proof", "membrane_axis", "survive", "tube"], 1),
          (C2, ["proof", "membrane_axis", "breach", "tube"], 1),
          (C2, ["proof", "membrane_axis", "breach", "after_trip"], 1),
          (C2, ["proof", "coolant_axis", "survive", "tube"], 1),
-         (C2, ["proof", "coolant_axis", "breach", "tube"], 1)]
+         (C2, ["proof", "coolant_axis", "breach", "tube"], 1),
+         (C2, ["proof", "coolant_axis", "breach", "after_trip"], 1)]
 TUBES += [(C4, ["proof"] + p, 0) for p in (["no_action"], ["vent_in_time_trip", "tube"],
           ["vent_late_trip", "tube"], ["vent_in_time_lfl", "tube"], ["vent_late_lfl", "tube"])]
 
@@ -127,6 +129,14 @@ def bend(which, amount):
         c[2] -= amount
         cell[which] = [str(v) for v in c]
     return edit
+
+
+def interior_only(cell):
+    """Add s^2 (1-s)^2 / 100 to y. Both endpoint values and rates are unchanged."""
+    y = [Q(x) for x in cell["y"]]
+    for k, a in enumerate((1, -2, 1), 2):
+        y[k] += Q(a, 100)
+    cell["y"] = [str(x) for x in y]
 
 
 def shift_all(which, factor):
@@ -145,10 +155,20 @@ def swap_tubes(axis):
     a["tube"], b["tube"] = b["tube"], a["tube"]
 
 
+def tube_paths(node, path=()):
+    if isinstance(node, dict):
+        if "cells" in node:
+            yield path
+        else:
+            for key, value in node.items():
+                yield from tube_paths(value, path + (key,))
+
+
 def build_mutants():
+    M.clear()
     everything = (C1, C2, C3, C4)
     for n in everything:
-        mutant("LFL weakened to 5%", n, put(["limits", "lfl"], const("1/20")), "limits")
+        mutant("LFL weakened to 4.5%", n, put(["limits", "lfl"], const("9/200")), "limits")
         mutant("LFL weakened by 1e-9", n, put(["limits", "lfl"], add("1/1000000000")), "limits")
         mutant("trip weakened to 3%", n, put(["limits", "trip"], const("3/100")), "limits")
         mutant("two-electron oxygen", n, put(["constants", "faraday"], times("1/2")), "constants")
@@ -172,7 +192,7 @@ def build_mutants():
         text_mutant("truncated file", n, lambda t: t[:-40], "json-syntax")
     # certificates presented under another name
     for n, other in ((C1, C2), (C2, C1), (C3, C4), (C4, C3)):
-        M.append(("certificate swapped", n, RAW[other], ("schema",)))
+        M.append(("certificate swapped", n, RAW[other], "schema"))
 
     # statement data: plants, scenarios, uncertainty, controller
     for k in ("delta", "mult", "eta", "pa", "hold"):
@@ -193,32 +213,45 @@ def build_mutants():
         mutant("cert 4 scenario " + k, C4, put(["scenario", k], times("11/10")), "scenario")
 
     # differential-inequality tubes
+    expected = {(n, path) for n in everything for path in tube_paths(DOC[n])}
+    if expected != {(n, tuple(p)) for n, p, _ in TUBES}:
+        raise AssertionError("missing or unexpected test tube")
     for n, p, thermal in TUBES:
         lab = n[:5] + " " + "/".join(p[1:]) + ": "
         cells = walk(DOC[n], p)["cells"]
         big = p[-1] == "after_trip"
         amount = Q(1, 100) if big else Q(1, 10 ** 6)
-        cont = ("tube-continuity",)
+        if n == C1:
+            truncated = "peak-claim"
+        elif n == C2:
+            truncated = "lfl-after-trip" if big else ("survive-forever" if p[-2] == "survive" else "trip-window")
+        elif p[-1] == "no_action":
+            truncated = "grace-window"
+        else:
+            truncated = "vent-forever" if "in_time" in p[-2] else "vent-breach"
         for i in sorted({0, 1, len(cells) // 2, len(cells) - 1}):
             for w in ("p", "y") + (("T",) if thermal else ()):
-                mutant(lab + "bent %s in cell %d" % (w, i), n, at(p + ["cells", i], bend(w, 40 * amount if w != "y" else amount)), *ODE)
+                mutant(lab + "bent %s in cell %d" % (w, i), n, at(p + ["cells", i], bend(w, 40 * amount if w != "y" else amount)), BENT[w])
         i = len(cells) // 2
-        mutant(lab + "coefficient off by 2^-80", n, put(p + ["cells", i, "y", 0], add(Q(1, 2 ** 80))), *cont)
-        mutant(lab + "cell deleted", n, drop(p + ["cells", i]), "tube-continuity", "tube-step")
-        mutant(lab + "cell duplicated", n, at(p, lambda t, i=i: t["cells"].insert(i, copy.deepcopy(t["cells"][i]))), *(cont + ("tube-step",)))
+        mutant(lab + "interior y bump with matching endpoint rates", n, at(p + ["cells", i], interior_only), UP)
+        mutant(lab + "coefficient off by 2^-80", n, put(p + ["cells", i, "y", 0], add(Q(1, 2 ** 80))), "tube-continuity")
+        mutant(lab + "cell deleted", n, drop(p + ["cells", i]), "tube-continuity")
+        mutant(lab + "cell duplicated", n, at(p, lambda t, i=i: t["cells"].insert(i, copy.deepcopy(t["cells"][i]))), "tube-continuity")
         cut = len(cells) - 70 if p[-2] == "survive" else 1       # survivors may stop early, but not before the peak
-        mutant(lab + "%d last cells deleted" % cut, n, at(p, lambda t, cut=cut: t["cells"].__delitem__(slice(-cut, None))), "tube-step", "trip-window", "lfl-window",
-               "peak-claim", "survive-forever", "vent-forever", "vent-breach", "lfl-after-trip", "grace-window")
+        mutant(lab + "%d last cells deleted" % cut, n, at(p, lambda t, cut=cut: t["cells"].__delitem__(slice(-cut, None))), truncated)
         mutant(lab + "negative step", n, put(p + ["cells", i, "h"], times(-1)), "tube-step")
         mutant(lab + "zero step", n, put(p + ["cells", i, "h"], const("0")), "tube-step")
-        mutant(lab + "stretched step", n, put(p + ["cells", i, "h"], times("11/10")), "tube-step", *ODE)
+        # The middle cell precedes the vent in both LFL tests. Pressure is constant there.
+        stretched = "ode-pressure" if thermal or p[-2].endswith("_trip") else UP
+        mutant(lab + "stretched step", n, put(p + ["cells", i, "h"], times("11/10")), stretched)
         mutant(lab + "zero width", n, put(p + ["eps_y"], const("0")), "tube-eps")
         mutant(lab + "negative width", n, put(p + ["eps_y"], times(-1)), "tube-eps")
-        mutant(lab + "width shrunk 10^4", n, put(p + ["eps_y"], times("1/10000")), "tube-initial", *ODE)
+        mutant(lab + "width shrunk 10^4", n, put(p + ["eps_y"], times("1/10000")),
+               "tube-initial" if thermal and not big else UP)
         if p[-1] != "no_action":            # there p is constant and zero width is a valid proof
-            mutant(lab + "pressure width shrunk 10^6", n, put(p + ["eps_p"], times(Q(1, 10 ** 15))), "tube-initial", *ODE)
-        mutant(lab + "fraction scaled by 0.99", n, at(p, shift_all("y", Q(99, 100))), "tube-initial", *ODE)
-        mutant(lab + "pressure scaled by 0.99", n, at(p, shift_all("p", Q(99, 100))), "tube-initial", *ODE)
+            mutant(lab + "pressure width shrunk 10^15", n, put(p + ["eps_p"], times(Q(1, 10 ** 15))), "tube-initial" if big else "ode-pressure")
+        mutant(lab + "fraction scaled by 0.99", n, at(p, shift_all("y", Q(99, 100))), UP if big else "tube-initial")
+        mutant(lab + "pressure scaled by 0.99", n, at(p, shift_all("p", Q(99, 100))), "tube-initial")
         mutant(lab + "width inflated to 1", n, put(p + ["eps_y"], const("1")), "tube-range")
         mutant(lab + "pressure width inflated to 50 bar", n, put(p + ["eps_p"], const("50")), "tube-range")
         mutant(lab + "empty tube", n, put(p + ["cells"], const([])), "schema")
@@ -234,6 +267,8 @@ def build_mutants():
         else:
             mutant(lab + "hidden temperature width", n, put(p + ["eps_T"], const("1")), "tube-eps")
 
+    # The center fits this narrower tube, but the equilibrium bracket does not.
+    mutant("initial root interval clipped", C1, put(["proof", "tube", "eps_y"], const(Q(1, 2 ** 41))), "tube-initial")
     # claims of certificate 1
     k = ["claims"]
     mutant("static curve claimed lower than it is", C1, put(k + ["static_max"], const("39/5000")), "static-claim")
@@ -259,13 +294,13 @@ def build_mutants():
         a = ["proof", ax]
         mutant(ax + " survive bound at 2%", C2, put(a + ["survive", "peak_bound"], const("1/50")), "survive-bound")
         mutant(ax + " survive bound under the peak", C2, put(a + ["survive", "peak_bound"], const("199/10000")), "survive-bound")
-        mutant(ax + " both sides are the breach", C2, at(a, lambda d: d.update(survive=dict(d["survive"], delta=d["breach"]["delta"], coolant=d["breach"]["coolant"], tube=d["breach"]["tube"], y0=d["breach"]["y0"]))), "survive-bound", "survive-forever")
-        mutant(ax + " tubes swapped", C2, at(a, swap_tubes), "tube-initial", *ODE)
-        mutant(ax + " breach thickness forged thinner", C2, put(a + ["breach", "delta"], add("-1/10000000")), "initial-equilibrium", "tube-initial", *ODE)
-        mutant(ax + " survivor thickness forged", C2, put(a + ["survive", "delta"], add("1/10000000")), "initial-equilibrium", "tube-initial", *ODE)
+        mutant(ax + " both sides are the breach", C2, at(a, lambda d: d.update(survive=dict(d["survive"], delta=d["breach"]["delta"], coolant=d["breach"]["coolant"], tube=d["breach"]["tube"], y0=d["breach"]["y0"]))), "survive-bound")
+        mutant(ax + " tubes swapped", C2, at(a, swap_tubes), "tube-initial")
+        mutant(ax + " breach thickness forged thinner", C2, put(a + ["breach", "delta"], add("-1/10000000")), "initial-equilibrium")
+        mutant(ax + " survivor thickness forged", C2, put(a + ["survive", "delta"], add("1/10000000")), "initial-equilibrium")
         mutant(ax + " aged beyond the box", C2, put(a + ["breach", "delta"], const("7/500")), "plant")
         mutant(ax + " absurd coolant", C2, put(a + ["survive", "coolant"], const("300")), "plant")
-        mutant(ax + " coolant forged", C2, put(a + ["breach", "coolant"], add("1/1000")), "initial-equilibrium", "tube-initial", *ODE)
+        mutant(ax + " coolant forged", C2, put(a + ["breach", "coolant"], add("1/1000")), "initial-equilibrium")
         mutant(ax + " LFL time earlier", C2, put(a + ["breach", "lfl_after_trip_s"], add(-5)), "lfl-after-trip")
         mutant(ax + " purge halved", C2, put(a + ["breach", "purge_that_would_hold"], times("1/2")), "purge-claim")
         mutant(ax + " trip window moved", C2, put(a + ["breach", "trip_window", 1], add("1/10")), "trip-window")
@@ -280,10 +315,10 @@ def build_mutants():
     mutant("cert 2 static claim useless", C2, put(k + ["static_max"], const("1/50")), "static-claim")
 
     # certificate 3
-    mutant("j_min cut 10%", C3, put(k + ["j_min"], times("9/10")), "floor-law", "full-pressure", "no-import")
-    mutant("j_min cut with consistent knee", C3, many(put(k + ["j_min"], const("9/50")), put(k + ["full_pressure_above_j"], const("83/100"))), "no-import", "floor-law")
+    mutant("j_min cut 10%", C3, put(k + ["j_min"], times("9/10")), "floor-law")
+    mutant("j_min cut with consistent knee", C3, many(put(k + ["j_min"], const("9/50")), put(k + ["full_pressure_above_j"], const("83/100"))), "floor-law")
     mutant("j_min negative", C3, put(k + ["j_min"], times(-1)), "floor-law")
-    mutant("j_min below the safe floor and slower decay", C3, many(put(k + ["j_min"], const("1/20")), put(k + ["decay_rate"], const("1/1000")), put(k + ["full_pressure_above_j"], const("7/10"))), "floor-law", "no-import")
+    mutant("j_min below the safe floor and slower decay", C3, many(put(k + ["j_min"], const("1/20")), put(k + ["decay_rate"], const("1/1000")), put(k + ["full_pressure_above_j"], const("7/10"))), "no-import")
     mutant("reduction inflated", C3, put(k + ["reduction"], add("1/1000")), "reduction")
     mutant("reduction under 40%", C3, put(k + ["reduction"], const("39/100")), "reduction")
     mutant("naive floor inflated", C3, at(k, lambda d: d.update(naive_floor=["7/10", "700001/1000000"])), "naive-floor")
@@ -294,7 +329,7 @@ def build_mutants():
     mutant("floor slope cut 2%", C3, put(["controller", "floor_c1"], times("98/100")), "floor-law")
     mutant("floor slope negative", C3, put(["controller", "floor_c1"], times(-1)), "floor-law")
     mutant("floor offset cut", C3, put(["controller", "floor_c0"], add("-1/1000")), "floor-law")
-    mutant("floor offset raised", C3, put(["controller", "floor_c0"], add("1/50")), "no-import", "floor-law")
+    mutant("floor offset raised", C3, put(["controller", "floor_c0"], add("1/50")), "no-import")
     mutant("tracking bound without ramp", C3, put(["proof", "tracking_bound"], const("1/2")), "tracking-bound")
     mutant("no slack", C3, put(["proof", "entry_slack"], const("0")), "tracking-bound")
     mutant("slack too large", C3, put(["proof", "entry_slack"], const("2")), "no-import")
@@ -311,7 +346,10 @@ def build_mutants():
         mutant("corner lower bound raised by 1e-20", n, put(["proof", "X_low"], times(1 + Q(1, 10 ** 20))), "arrhenius-bound")
         mutant("corner evaluated at nominal temperature", n, put(["proof", "X_high"], times("96/100")), "arrhenius-bound")
 
+    mutant("rated current exceeded", C3, put(["controller", "floor_c1"], const("1/10")), "floor-law")
     # certificate 4
+    mutant("corner bound cannot establish healthy initial cap", C4, put(["proof", "X_high"], times("101/100")), "pre-failure")
+    mutant("corner bound permits backflow before loss", C4, put(["proof", "X_high"], times(100)), "backflow")
     for w in ("grace_to_trip", "grace_to_lfl"):
         mutant(w + " overstated", C4, at(k + [w], lambda d: d.__setitem__(slice(None), [str(Q(v) + 1) for v in d])), "grace-window")
         mutant(w + " understated", C4, at(k + [w], lambda d: d.__setitem__(slice(None), [str(Q(v) - 1) for v in d])), "grace-window")
@@ -324,48 +362,51 @@ def build_mutants():
         mutant("late vent %s passed off as in time" % w, C4, at(["proof"], lambda d, w=w: d.update({"vent_in_time_" + w: dict(d["vent_late_" + w] and {"delay": d["vent_late_" + w]["delay"], "bound": d["vent_in_time_" + w]["bound"], "tube": d["vent_late_" + w]["tube"]})})), "critical-delay")
         mutant("vent bound %s at the limit" % w, C4, put(g + ["bound"], const("1/25" if w == "lfl" else "1/50")), "vent-bound")
         mutant("vent bound %s under the peak" % w, C4, put(g + ["bound"], times("99/100")), "vent-bound")
-        mutant("later delay %s with the old tube" % w, C4, many(put(g + ["delay"], add("1/100")), put(c + [0], add("1/100")), put(c + [1], add("1/100")), put(late + ["delay"], add("1/100"))), "tube-step", *ODE)
+        mutant("later delay %s with the old tube" % w, C4, many(put(g + ["delay"], add("1/100")), put(c + [0], add("1/100")), put(c + [1], add("1/100")), put(late + ["delay"], add("1/100"))), "tube-step")
         mutant("breach time %s earlier" % w, C4, put(late + ["breach_time"], add(-1)), "vent-breach")
-        mutant("earlier breach %s forged with the safe tube" % w, C4, at(["proof"], lambda d, w=w: d["vent_late_" + w].update(tube=d["vent_in_time_" + w]["tube"])), "tube-step", "vent-breach", *ODE)
+        mutant("earlier breach %s forged with the safe tube" % w, C4, at(["proof"], lambda d, w=w: d["vent_late_" + w].update(tube=d["vent_in_time_" + w]["tube"])), "tube-step")
 
 
 # ---------------------------------------------------------------- sabotaged engines
 WORST = 'C3["delta_nominal"] * BOX["delta_min_ratio"]'
 R = True        # recompute the critical values with the sabotaged model, so the forgery is self-consistent
 HOLDUP = [("return Q(GAS_R * 10,", "return Q(GAS_R * Q(99, 10),")]
+DOUBLE = [("return Q(GAS_R * 10,", "return Q(GAS_R * 5,")]
 LAG = [("Q(h, ph.tau * (n + 1))", "Q(h, ph.tau * Q(99, 100) * (n + 1))")]
 DARCY = [("+ CONV_K * (p[n] - pl.pa * one)", "+ Q(9, 10) * CONV_K * (p[n] - pl.pa * one)")]
 OXYGEN = [("n), 4 * FARADAY))", "n), Q(399, 100) * FARADAY))")]
+# A single code applies to each listed certificate, or a tuple gives one per certificate.
 SABOTAGE = [
-    ("Euler steps instead of the Taylor barrier", [("DEG = 6 ", "DEG = 1 ")], (C1, C4), ODE, False),
-    ("recombination eats no oxygen", [("+ pl.eta * y[n] * Q(1, 2))", ")"), ("+ pl.eta * y * Q(1, 2)) - y", ") - y")], (C1,), ("initial-equilibrium",) + ODE, False),
-    ("oxygen yield 0.25% too high", OXYGEN, (C1, C2, C4), ODE, R),
-    ("permeability frozen during the transient", [("dlog.append(g *", "dlog.append(0 * g *")], (C1, C2), ODE, R),
-    ("activation energy lowered inside the integrator", [("g = Q(PERM_EA, GAS_R)", "g = Q(PERM_EA - 3000, GAS_R)")], (C1, C2), ODE, R),
-    ("Arrhenius sandwich reversed", [("return floor_to(Q(1, hi), g) - g, ceil_to(Q(1, lo), g) + g", "return ceil_to(Q(1, lo), g) + g, floor_to(Q(1, hi), g) - g")], (C1, C2, C3, C4), ("arrhenius-bound",), False),
-    ("low-order Pade with reversed parity", [("u), 10)\n    hi", "u), 5)\n    hi"), ("u), 11)\n    for", "u), 4)\n    for")], (C1, C2, C3, C4), ("arrhenius-bound", "initial-equilibrium"), False),
-    ("membrane aging dropped", [(WORST, 'C3["delta_nominal"]')], (C3,), ("naive-floor", "floor-law"), False),
-    ("membrane aging 18% instead of 20%", [(WORST, 'C3["delta_nominal"] * Q(82, 100)')], (C3, C4), ("naive-floor", "floor-law") + ODE, R),
-    ("permeability uncertainty dropped", [('mult=BOX["perm_high"]', "mult=Q(1)")], (C3,), ("naive-floor", "floor-law"), False),
-    ("permeability uncertainty 14% instead of 15%", [('mult=BOX["perm_high"]', "mult=Q(114, 100)")], (C3, C4), ("naive-floor", "floor-law") + ODE, R),
-    ("recombiner assumed 99% effective", [('eta=BOX["eta_min"]', 'eta=Q(99, 100)')], (C3,), ("naive-floor", "floor-law"), False),
-    ("temperature uncertainty dropped", [('Th = BOX["T_nominal"] + BOX["T_half_width"]\n    Tl', 'Th = BOX["T_nominal"]\n    Tl')], (C3,), ("arrhenius-bound",), False),
-    ("pressure disturbance dropped", [('D, K = BOX["p_disturbance"], K3', "D, K = Q(0), K3")], (C3,), ("naive-floor", "tracking-bound", "floor-law"), False),
-    ("ramp lag dropped from tracking", [('E = D + K["tau_p"] * K["slope"] * K["ramp_max"]', "E = D")], (C3,), ("tracking-bound", "floor-law"), False),
-    ("decay at the hottest instead of coldest stack", [("pl.kappa() * Tl * a", "pl.kappa() * Th * a")], (C3,), ("floor-law",), False),
-    ("floor designed at the trip level", [('K["y_design"]) for p in', "TRIP) for p in")], (C3,), ("floor-law",), False),
-    ("pressure lag 1% short", LAG, (C1, C2, C4), ODE, R),
-    ("thermal inertia halved", [('Q(h, th["tau"] * (n + 1))', 'Q(2 * h, th["tau"] * (n + 1))')], (C1, C2), ODE, R),
-    ("gas holdup 1% too large", HOLDUP, (C1, C2, C4), ODE, R),
-    ("Darcy term 10% low", DARCY, (C1, C2, C4), ODE, R),
-    ("LFL set to 5% in the engine", [("LFL = Q(1, 25)", "LFL = Q(1, 20)")], (C1, C3), ("limits",), False),
-    ("survivor picked one nanometre too thin", [("CRIT_DELTA_NM = 163269", "CRIT_DELTA_NM = 163268")], (C2,), ("survive-bound",), False),
-    ("survivor one millikelvin too hot", [("CRIT_COOLANT = (165000, 333700)", "CRIT_COOLANT = (165000, 333701)")], (C2,), ("survive-bound",), False),
-    ("trip delay overstated by 10 ms", [('"trip": 2780', '"trip": 2790')], (C4,), ("vent-bound",), False),
-    ("LFL delay overstated by 10 ms", [('"lfl": 85680', '"lfl": 85690')], (C4,), ("vent-bound",), False),
-    ("recombiner still 1% effective after failure", [("pl.eta = Q(0)", "pl.eta = Q(1, 100)")], (C4,), ODE, R),
-    ("vent 5% faster than specified", [('S4["p_vent"] + D, Q(0), S4["tau_vent"])', 'S4["p_vent"] + D, Q(0), 19)')], (C4,), ODE, R),
-    ("vent target without disturbance", [('S4["p_vent"] + D', 'S4["p_vent"]')], (C4,), ODE, R),
+    ("Euler steps instead of the Taylor barrier", [("DEG = 6 ", "DEG = 1 ")], (C1, C4), ("ode-pressure", DOWN), False),
+    ("recombination eats no oxygen", [("+ pl.eta * y[n] * Q(1, 2))", ")"), ("+ pl.eta * y * Q(1, 2)) - y", ") - y")], (C1,), "initial-equilibrium", False),
+    ("oxygen yield multiplied by 400/399", OXYGEN, (C1, C2, C4), UP, R),
+    ("permeability frozen within each step", [("dlog.append(g *", "dlog.append(0 * g *")], (C1, C2), DOWN, R),
+    ("activation energy lowered inside the integrator", [("g = Q(PERM_EA, GAS_R)", "g = Q(PERM_EA - 3000, GAS_R)")], (C1, C2), DOWN, R),
+    ("Arrhenius sandwich reversed", [("return floor_to(Q(1, hi), g) - g, ceil_to(Q(1, lo), g) + g", "return ceil_to(Q(1, lo), g) + g, floor_to(Q(1, hi), g) - g")], (C1, C2, C3, C4), "arrhenius-bound", False),
+    ("low-order Pade with reversed parity", [("u), 10)\n    hi", "u), 5)\n    hi"), ("u), 11)\n    for", "u), 4)\n    for")], (C1, C2, C3, C4), ("initial-equilibrium", "initial-equilibrium", "arrhenius-bound", "arrhenius-bound"), False),
+    ("membrane aging dropped", [(WORST, 'C3["delta_nominal"]')], (C3,), "naive-floor", False),
+    ("membrane aging 18% instead of 20%", [(WORST, 'C3["delta_nominal"] * Q(82, 100)')], (C3, C4), ("naive-floor", UP), R),
+    ("permeability uncertainty dropped", [('mult=BOX["perm_high"]', "mult=Q(1)")], (C3,), "naive-floor", False),
+    ("permeability uncertainty 14% instead of 15%", [('mult=BOX["perm_high"]', "mult=Q(114, 100)")], (C3, C4), ("naive-floor", UP), R),
+    ("recombiner assumed 99% effective", [('eta=BOX["eta_min"]', 'eta=Q(99, 100)')], (C3,), "naive-floor", False),
+    ("temperature uncertainty dropped", [('Th = BOX["T_nominal"] + BOX["T_half_width"]\n    Tl', 'Th = BOX["T_nominal"]\n    Tl')], (C3,), "arrhenius-bound", False),
+    ("pressure disturbance dropped", [('D, K = BOX["p_disturbance"], K3', "D, K = Q(0), K3")], (C3,), "naive-floor", False),
+    ("ramp lag dropped from tracking", [('E = D + K["tau_p"] * K["slope"] * K["ramp_max"]', "E = D")], (C3,), "tracking-bound", False),
+    ("decay at the hottest instead of coldest stack", [("pl.kappa() * Tl * a", "pl.kappa() * Th * a")], (C3,), "floor-law", False),
+    ("floor designed at the trip level", [('K["y_design"]) for p in', "TRIP) for p in")], (C3,), "floor-law", False),
+    ("pressure lag 1% short", LAG, (C1, C2, C4), "ode-pressure", R),
+    ("thermal inertia halved", [('Q(h, th["tau"] * (n + 1))', 'Q(2 * h, th["tau"] * (n + 1))')], (C1, C2), "ode-temperature", R),
+    ("gas inventory rate factor 1% low", HOLDUP, (C1, C2, C4), UP, R),
+    ("gas holdup doubled", DOUBLE, (C1, C2, C4), UP, R),
+    ("Darcy term 10% low", DARCY, (C1, C2, C4), UP, R),
+    ("LFL set to 5% in the engine", [("LFL = Q(1, 25)", "LFL = Q(1, 20)")], (C1, C3), "limits", False),
+    ("survivor picked one nanometre too thin", [("CRIT_DELTA_NM = 163269", "CRIT_DELTA_NM = 163268")], (C2,), "survive-bound", False),
+    ("survivor one millikelvin too hot", [("CRIT_COOLANT = (165000, 333700)", "CRIT_COOLANT = (165000, 333701)")], (C2,), "survive-bound", False),
+    ("trip delay overstated by 10 ms", [('"trip": 2780', '"trip": 2790')], (C4,), "vent-bound", False),
+    ("LFL delay overstated by 10 ms", [('"lfl": 85680', '"lfl": 85690')], (C4,), "vent-bound", False),
+    ("recombiner still 1% effective after failure", [("pl.eta = Q(0)", "pl.eta = Q(1, 100)")], (C4,), UP, R),
+    ("vent 5% faster than specified", [('S4["p_vent"] + D, Q(0), S4["tau_vent"])', 'S4["p_vent"] + D, Q(0), 19)')], (C4,), "ode-pressure", R),
+    ("vent target without disturbance", [('S4["p_vent"] + D', 'S4["p_vent"]')], (C4,), "ode-pressure", R),
 ]
 # different but correct proofs: these must be accepted with pins off
 VARIANTS = [
@@ -384,14 +425,14 @@ def rebuild(job):
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
     for old, new in subs:
-        if old not in src:
-            raise AssertionError("sabotage target missing: " + label + ": " + old)
+        if src.count(old) != 1:
+            raise AssertionError("expected exactly one sabotage target: " + label + ": " + old)
         src = src.replace(old, new)
     space = {"__name__": "sabotaged_engine"}
     exec(compile(src, "<%s>" % label, "exec"), space)
     if research and name in (C2, C4):
         space.update(space["search2" if name == C2 else "search4"]())
-    return (json.dumps(space["enc"](space[BUILDERS[name]]()), indent=0, sort_keys=True) + "\n").encode("ascii")
+    return dump(space["enc"](space[BUILDERS[name]]()))
 
 
 def controls():
@@ -442,10 +483,16 @@ def cli_cases():
             if change == "x.json":
                 with open(os.path.join(tmp, change), "wb") as fh:
                     fh.write(b"{}")
-            buf = io.StringIO()
-            with contextlib.redirect_stdout(buf):
-                code = CHECK.main([tmp])
-            res.append((label, code, 0 if change is None else 1, "file-set" in buf.getvalue()))
+            for flags in ([], ["--unpinned"]):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    code = CHECK.main(flags + [tmp])
+                result = buf.getvalue()
+                valid = (code == 0 and result.count("ACCEPT ") == len(RAW)) if change is None else (
+                    code == 1 and result.startswith("REJECT file-set: "))
+                if not valid:
+                    raise AssertionError("unexpected directory result for " + label + repr(flags))
+            res.append((label, code))
     return res
 
 
@@ -455,7 +502,12 @@ def main(argv):
         return 2
     build_mutants()
     jobs = [(lab, subs, n, again) for lab, subs, names, _, again in SABOTAGE for n in names]
-    codes = [c for _, _, names, c, _ in SABOTAGE for _ in names]
+    codes = []
+    for label, _, names, expected, _ in SABOTAGE:
+        per_file = (expected,) * len(names) if isinstance(expected, str) else expected
+        if len(per_file) != len(names):
+            raise AssertionError("missing expected code for " + label)
+        codes.extend(per_file)
     vjobs = [(lab, subs, n, False) for lab, subs, names in VARIANTS for n in names]
     workers = max(1, int(argv[1]) if argv else min(12, (os.cpu_count() or 2) - 2))
     with multiprocessing.get_context("fork").Pool(workers) as pool:
@@ -465,25 +517,29 @@ def main(argv):
                 raise AssertionError("sabotage had no effect: " + lab)
             M.append(("sabotaged engine: " + lab, n, raw, c))
         ctl = controls() + [("variant engine: " + lab, n, raw) for (lab, _, n, _), raw in zip(vjobs, built[len(jobs):])]
+        cases = [(n, raw) for _, n, raw, _ in M] + [(n, raw) for _, n, raw in ctl]
+        if len(set(cases)) != len(cases):
+            raise AssertionError("duplicate case or mutation with no effect")
+        if any(want not in CODES for _, _, _, want in M):
+            raise AssertionError("missing or invalid rejection expectation")
         loose = pool.map(judge, [(n, raw, False) for _, n, raw, _ in M], chunksize=2)
         tight = pool.map(judge, [(n, raw, True) for _, n, raw, _ in M], chunksize=16)
         cloose = pool.map(judge, [(n, raw, False) for _, n, raw in ctl], chunksize=1)
         ctight = pool.map(judge, [(n, raw, True) for _, n, raw in ctl], chunksize=1)
     bad, seen, lines = 0, set(), []
     for (lab, n, _, want), a, b in zip(M, loose, tight):
-        good = a in want and b == "pin"
+        good = a == want and b == "pin"
         seen.add(a)
         bad += not good
         lines.append("%s %s | %s | unpinned: %s | pinned: %s" % ("killed  " if good else "PROBLEM ", n[:5], lab, a, b))
     cbad = 0
     for (lab, n, raw), a, b in zip(ctl, cloose, ctight):
-        good = a == "ACCEPT" and b == ("ACCEPT" if raw == RAW[n] else "pin")
+        good = a == "ACCEPT" and b == ("ACCEPT" if lab == "genuine" else "pin")
         cbad += not good
         lines.append("%s %s | control: %s | unpinned: %s | pinned: %s" % ("ok      " if good else "PROBLEM ", n[:5], lab, a, b))
-    for lab, code, want, named in cli_cases():
-        good = code == want and named == (want == 1)
-        cbad += not good
-        lines.append("%s cli   | %s | exit %d" % ("ok      " if good else "PROBLEM ", lab, code))
+    directory_cases = cli_cases()
+    for lab, code in directory_cases:
+        lines.append("ok       cli   | %s | both modes exit %d" % (lab, code))
     with open(os.path.join(HERE, "verify_electro_certs.py"), encoding="utf-8") as fh:
         src = fh.read()
     missing = sorted(c for c in CODES if '"%s"' % c not in src)
@@ -494,7 +550,8 @@ def main(argv):
     print(text)
     print("guards no mutant reached: " + (", ".join(unused) or "none"))
     print("MUTANTS killed %d/%d unpinned and pinned (%d from sabotaged engines)" % (len(M) - bad, len(M), len(jobs)))
-    print("CONTROLS ok %d/%d" % (len(ctl) + 3 - cbad, len(ctl) + 3))
+    total = len(ctl) + len(directory_cases)
+    print("CONTROLS ok %d/%d" % (total - cbad, total))
     print("DIGEST " + hashlib.sha256(text.encode("ascii")).hexdigest())
     return 0 if bad == 0 and cbad == 0 else 1
 

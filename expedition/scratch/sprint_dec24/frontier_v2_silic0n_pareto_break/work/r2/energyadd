@@ -1,0 +1,44 @@
+def traces(exe, leaf):
+    """One shared 100-token row. Count raw transitions, including transport glitches.
+    The serial rail MAC sees the same 800 operand pairs with a 16-bit accumulator.
+    """
+    rng = Random(SEED)
+    a, b = (random_words(rng, 100) for _ in range(2))
+    rank = rng.sample(range(100), 100)
+    configs = {"clocked": ("sync_tile_clockgated", 2, "C 80000"),
+               "bundled": ("reference_nrz", 1, "R 1 1 0"),
+               "dual rail": ("di_mac8", 3, "D"),
+               "unchecked": ("proof_tile", 0, "R 1 1 0"),
+               "batch": ("proof_tile", 0, "R 3 1 0"),
+               "exact": ("proof_tile", 0, "R 67 1 0")}
+    benches = {k: Bench(exe, load(n), kind) for k, (n, kind, _) in configs.items()}
+    meters = {k: Meter(b) for k,b in benches.items()}
+
+    def point(job):
+        name, density = job
+        bench, cmd = benches[name], configs[name][2]
+        masked = lambda v: [x if rank[i] >= density else 0 for i,x in enumerate(v)]
+        lines = ["Q 12000000", batch_line([masked(a)], masked(b), 4, SEED), "U", cmd, "N"]
+        out = bench.run(lines)
+        d = dict(zip(FIELDS, map(int, out[0].split()), strict=True))
+        need(not any(d[k] for k in ("hang","wrong","broken","digit_errors","violations")), f"trace {job}: {d}")
+        need(d["verdict"] == (1 if name in ("batch","exact") else -1), f"verdict {job}")
+        sides = meters[name].read(list(map(int,out[1].split())), [], glitches=True)
+        data, sinks = [sum(x) for x in zip(*sides)]
+        return data, sinks, d["t_datapath"] + d["t_verify"]
+
+    jobs = [(name, q) for name in configs for q in DENS]
+    with ThreadPoolExecutor(JOBS) as pool:
+        points = dict(zip(jobs, pool.map(point, jobs)))
+    rows = {}
+    for r in TREES:
+        cost = {}
+        for name in configs:
+            cost[name] = [(data + sinks * (1 + F(r,100)*leaf)) / 800
+                          for data,sinks,_ in (points[name,q] for q in DENS)]
+        rows[r] = {"units_per_mac": cost,
+                   "ratio_to_clocked": {k:[x/y for x,y in zip(v,cost["clocked"])] for k,v in cost.items()}}
+    return {"slots": 100, "MACs": 800, "loads": rows,
+            "raw_data_sink_ticks": {n:[points[n,q] for q in DENS] for n in configs}}
+
+

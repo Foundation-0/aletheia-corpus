@@ -1,0 +1,36 @@
+# Frontier Breakthrough V1 — Solving the Open 100% Inverter-Based Renewable Grid Global Synchronization & Current-Limited Fault-Ride-Through Problem (Opus 5.6)
+
+You are attacking one of the hardest open scientific and engineering bottlenecks blocking global decarbonization: **making a 100% inverter-based (zero physical rotating inertia) AC electric power grid provably globally/regionally stable under severe $N-1$/$N-2$ transmission faults AND hard semiconductor current limits ($I_k \le I_{k,\max}$), without fossil spinning reserve and without central communication.**
+
+Do NOT write a routine textbook verification wrapper. Use your deepest first-principles mathematical, dynamical-systems, and power-engineering creativity to **INVENT a genuinely new decentralized control law and PROVE a general multi-bus stability + current-invariance theorem** that outperforms existing IEEE-style droop GFM and Dispatchable Virtual Oscillator Control (dVOC), then test and stress-test it adversarially!
+
+## The Open Physical & Mathematical Problem
+Real renewable grids fail to reach 100% wind/solar/battery because:
+1. Synchronous generators have steel inertia and can deliver `5x–7x` short-circuit current for seconds; power-electronic inverters have **zero physical inertia** and destroy their IGBTs/SiC MOSFETs in microseconds if current exceeds **`1.1–1.25 p.u.`**!
+2. When a major transmission line trips or a bolted short-circuit fault strikes:
+   - **Standard Droop / Virtual Synchronous Machine (VSM)** controllers either blow semiconductor current limits OR, when hard current clipping is added, suffer **integrator/angle windup and Loss of Synchronism (LOS)** — unable to recover after fault clearing!
+   - **Standard dVOC (Dispatchable Virtual Oscillator Control)** has elegant global synchronization proofs ONLY on unconstrained current / uniform $R/X$ networks; under **hard current saturation** + **heterogeneous lossy $R/X$ transmission lines** + **severe step faults**, standard dVOC loses its Lyapunov certificate and can lock into spurious fault-induced equilibria or voltage collapse!
+3. **Open Research Question:** Can we invent a **strictly decentralized, communication-free, current-limited Grid-Forming (GFM) inverter control law** — combining e.g. **Port-Hamiltonian / Brayton-Moser mixed-potential shaping + smooth nonlinear current-limiting virtual admittance / angle-retraction anti-windup (preserving passivity/dissipativity INSIDE the saturation regime!)** — together with an **exact analytical Lyapunov / Input-to-State Stability (ISS) theorem for ARBITRARY meshed $N$-bus networks** (in terms of graph algebraic connectivity $\lambda_2(L)$, network $R/X$ bounds, and local $I_{k,\max}$)?
+
+## Deliverable & Rigor Requirements
+Work inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/frontier_v1_gfm_grid_theorem/deliverable/`.
+Produce:
+1. **`THEOREM_AND_CONTROL_LAW.md` (Deep First-Principles Mathematical Invention & Proof):**
+   - Formulate the exact coupled nonlinear $N$-bus AC network dynamics (explicitly modeling heterogeneous lossy lines $G_{ij} + j B_{ij}$, dynamic line/filter states or algebraic network + inverter internal dynamics, AND hard per-inverter current limit $\|I_k(t)\|_2 \le I_{k,\max}$).
+   - Derive your **NEW decentralized current-limited GFM control law** from first principles — explain *why* standard droop+clipping and standard dVOC break under saturation (exact mechanism of passivity loss / saddle-node equilibrium trap!) and *how* your new geometric/Port-Hamiltonian/barrier mechanism preserves a **strict Lyapunov / Storage Function $V(x)$ even while inverters are actively current-saturated**!
+   - Prove explicit, rigorous, checkable **General $N$-Bus Theorems**:
+     - **Theorem 1 (Strict Forward-Invariance of Semiconductor Current Limits):** Exact algebraic condition guaranteeing $\|I_k(t)\|_2 \le I_{k,\max}$ for ALL $t \ge 0$, ALL inverters $k \in \{1,\dots,N\}$, and ALL admissible faults / load steps (zero overshoot!).
+     - **Theorem 2 (Post-Fault Synchronization & Region-of-Attraction Theorem for Arbitrary $N$-Bus Meshed Graphs):** Explicit graph-theoretic / algebraic sufficient condition (e.g. via Fiedler value / effective resistance / passivity index) guaranteeing elimination of spurious saturated lock-up equilibria and exponential convergence to a synchronized voltage/frequency equilibrium across arbitrary $N$-bus networks!
+     - **Theorem 3 (Tight Necessary Physical Feasibility Obstruction):** Prove the exact necessary power-transfer / current-capacity cutset condition that NO decentralized controller (yours or any other) can beat, and quantify how close your new control law gets to the fundamental physical limit!
+   - Also write a **Lean 4 Formalization Blueprint (`LEAN4_BLUEPRINT.md`)** listing the exact algebraic lemmas (cutset bound, storage-function Lie derivative negativity $\dot{V} \le -\alpha W$, current-ball forward invariance) so our Round 2 partner can immediately formalize the core theorems in Lean 4 (`leanchecker --fresh`)!
+2. **`verify_gfm_invention.py` (Independent Exact Symbolic + Multi-Topology Adversarial Benchmark & Falsification Suite):**
+   - **Part A — Exact Symbolic / Exact-$\mathbb{Q}$ Verification of Core Theorem Inequalities:** Independently verify the exact algebraic Lyapunov negativity, strict current-ball invariance, and cutset obstruction inequalities symbolically / in exact `fractions.Fraction` (zero circularity!).
+   - **Part B — Head-to-Head Multi-Topology Dynamic Stress Tests (including Standard 3-Bus, IEEE 9-Bus, IEEE 14-Bus, and 39-Bus-scale meshed lossy heterogeneous $R/X$ networks under bolted 3-phase faults, $N-1$/$N-2$ line trips, and 100% zero-inertia black-start/step loads!):**
+     - Implement **three real controllers on the exact same physical ODE/DAE plant**:
+       1. Baseline 1: Standard Droop / VSM with standard circular current limiter,
+       2. Baseline 2: Standard dVOC with standard current limiter,
+       3. **Invention:** Your new decentralized current-limited Port-Hamiltonian / barrier GFM controller.
+     - Run a systematic adversarial fault sweep (varying fault duration $t_{\text{clear}}$, line $R/X$ heterogeneity, load stress up to `95%` of physical cutset capacity, and $N-1$/$N-2$ line outages):
+       - Prove concrete quantitative wins: **Critical Clearing Time (CCT) expansion**, **% of stress scenarios surviving without Loss of Synchronism or current violation**, **maximum survivable loading fraction vs exact physical cutset ceiling**, and **recovery settling time**!
+       - **HONESTY RULE (`Law 2 & 4`):** Actively TRY TO BREAK your own new control law! Find its exact sharpest failure boundary (where it DOES fail — e.g. beyond the Theorem 3 cutset, or extreme $R/X > \dots$, or extreme fault duration) and report those exact limits transparently!
+3. **`FINDINGS.md` (`<= 40` lines):** Exact theorems proved, exact head-to-head quantitative numbers across topologies (Droop vs dVOC vs New Law), exact boundary where the new law breaks, and exact `SHA256SUMS` for all generated code, data, and receipts. Keep all scripts clean (`python3 -I -B`, zero `__pycache__`, zero `/home/` paths in public docs, zero internal IDs).

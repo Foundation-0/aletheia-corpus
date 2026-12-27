@@ -1,0 +1,57 @@
+{
+  "schema": "universal-cert-ir/1",
+  "title": "Droop-controlled inverter swing and voltage collapse with a current-limit latch",
+  "notes": [
+    "Quantities are per unit on the inverter base. Angles are in radians. Time is in seconds.",
+    "The mechanical state is y = angle rate + (5/2) angle, which is the filtered frequency deviation in shifted coordinates.",
+    "When line current first reaches 1.6 the inverter latches into current-limited mode and loses 35 percent of its transfer capability."
+  ],
+  "states": [
+    {"name": "delta", "unit": "rad", "initial": "1/2",
+     "lower": {"value": "-1/20", "role": "invariant"}, "upper": {"value": "13/10", "role": "safety"}},
+    {"name": "y", "unit": "rad/s", "initial": "5/4",
+     "lower": {"value": "-1/8", "role": "invariant"}, "upper": {"value": "5", "role": "invariant"}},
+    {"name": "E", "unit": "per unit", "initial": "1",
+     "lower": {"value": "4/5", "role": "safety"}, "upper": {"value": "6/5", "role": "invariant"}}
+  ],
+  "parameters": [
+    {"name": "X", "unit": "line reactance, per unit", "nominal": "1/2", "box": ["47/100", "53/100"]},
+    {"name": "V", "unit": "grid voltage, per unit", "nominal": "1", "box": ["49/50", "51/50"]}
+  ],
+  "controls": [
+    {"name": "p", "unit": "power order, per unit", "range": ["0", "8/5"]},
+    {"name": "e", "unit": "voltage order, per unit", "range": ["1", "23/20"]}
+  ],
+  "latches": [
+    {"name": "limited",
+     "guard": ["-", ["/", ["-", ["+", ["pow", "E", 2], ["pow", "V", 2]], ["*", "2", "E", "V", ["cos", "delta"]]], ["pow", "X", 2]], "64/25"],
+     "delay": "0"}
+  ],
+  "definitions": {
+    "transfer": ["/", ["*", ["-", "1", ["*", "7/20", "limited"]], "E", "V", ["sin", "delta"]], "X"]
+  },
+  "dynamics": {
+    "delta": ["-", "y", ["*", "5/2", "delta"]],
+    "y": ["+", ["*", "25/4", "delta"], ["neg", ["*", "5/2", "y"]], ["*", "5/2", ["-", "p", "transfer"]]],
+    "E": ["*", "2", ["-", ["-", "e", "E"], ["/", ["*", "1/4", "E", ["-", "E", ["*", "V", ["cos", "delta"]]]], "X"]]]
+  },
+  "naive_dynamics": {
+    "delta": ["-", "y", ["*", "5/2", "delta"]],
+    "y": ["+", ["*", "25/4", "delta"], ["neg", ["*", "5/2", "y"]], ["*", "5/2", ["-", "p", ["/", ["*", "11/10", "V", ["sin", "delta"]], "X"]]]],
+    "E": ["*", "2", ["-", "11/10", "E"]]
+  },
+  "safety": [],
+  "objective": {"running": "transfer", "terminal": "0"},
+  "laws": {
+    "fixed_orders": {"p": "7/5", "e": "11/10"},
+    "derated": {"p": "23/20", "e": "21/20"},
+    "raised_voltage": {"p": ["+", "7/5", ["*", "1/2", ["-", "4/5", "delta"]]], "e": "57/50"}
+  },
+  "horizon": "12",
+  "tasks": {
+    "screen": {"law": "fixed_orders"},
+    "cliff": {"law": "fixed_orders", "parameter": "X", "range": ["1/2", "7/10"], "max_relative_width": "1/256", "sweep_gap": "1/16"},
+    "envelope": {"candidate": "raised_voltage", "baseline": "derated", "min_gain": "1/10", "grid": [2, 2]},
+    "ceiling": {"template": [[], ["delta"], ["y"], ["E"]], "segments": 10, "min_ratio": "4/5"}
+  }
+}

@@ -1,0 +1,20 @@
+set -eu
+source ../work/env
+export CUDA_VISIBLE_DEVICES="" ASYNCTILE_JOBS=4
+for mode in 1 2 3; do
+ case $mode in
+ 1) set -- -I -B ;;
+ 2) set -- -I -O -B ;;
+ 3) set -- -I -B -W error ;;
+ esac
+ for py in tile_common timed formal energy stress; do
+   echo "$mode $py start $(date -u +%T)"
+   path=../work/mode.$mode.$py
+   python3 "$@" $py.py > "$path"
+   if [ "$py" = tile_common ]; then sha256sum netlists/*.json >> "$path"; fi
+   if [ "$mode" = 1 ]; then
+     case $py in formal|energy|stress) cp "$path" "${py^^}.json";; esac
+   else cmp "$path" ../work/mode.1.$py; fi
+   echo "$mode $py ok $(date -u +%T)"
+ done
+done

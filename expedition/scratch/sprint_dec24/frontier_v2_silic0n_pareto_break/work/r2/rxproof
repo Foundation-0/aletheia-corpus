@@ -1,0 +1,80 @@
+def receipt_proof():
+    """Prove every receipt group on the mapped receiver network, by depth induction."""
+    nl = load("di_mac8_rx")
+    drv = {o:c for c in nl["cells"] for o in c[3]}
+    signed = {"cells": [["AND" if t=="C2" else t, inst, pins, outs] for t,inst,pins,outs in nl["cells"]]}
+    root = drv[nl["ports"]["done"][1][0]]
+    need(root[0]=="C2" and root[2][0]==nl["names"]["n98"][0], "local completion input")
+
+    def leaves(b, gate):
+        c = drv.get(b)
+        if c and c[0] == gate and (gate=="OR" or re.fullmatch("c[0-9]+",c[1]) and int(c[1][1:])>=3372):
+            return [x for pin in c[2] for x in leaves(pin,gate)]
+        return [b]
+
+    taps = set()
+    def group(out):
+        rails = []
+        for b in leaves(out,"OR"):
+            aliases = set()
+            for pin in leaves(b,"C2"):
+                if pin in drv and drv[pin][0]=="BUF":
+                    taps.add(pin)
+                    aliases.add(drv[pin][2][0])
+                else:
+                    aliases.add(pin)
+            need(len(aliases)==1, "receipt combines different rails")
+            rails.append(aliases.pop())
+        return rails
+
+    required = leaves(root[2][1],"C2")
+    last = drv[required.pop()]
+    need(last[0]=="OR", "conditional receipts")
+    active, skip = last[2]
+    always = [group(y) for y in required]
+    enabled = [group(y) for y in leaves(active,"C2")]
+    need(taps == {b for b,c in drv.items() if c[0]=="BUF"}, "unaccounted receipt")
+    go, = [b for g in always if skip in g for b in g if b!=skip]
+    depth = {}
+    def level(b):
+        if b not in depth:
+            depth[b] = 1+max(map(level,drv[b][2])) if b in drv else 0
+        return depth[b]
+
+    # Each group is driven by an independent selector. Cutting a proven code
+    # this way enlarges the set of possible inputs, even across correlated groups.
+    primary = [v[i:i+4] for d,v in nl["ports"].values() if d=="input" for i in range(0,len(v),4)]
+    def proof(cuts, targets, active):
+        cut = {go:"1'b1",skip:"1'b0"} if active else {}
+        sel = 0
+        for g in cuts:
+            if set(cut).isdisjoint(g):
+                for i,b in enumerate(g):
+                    op = ">=" if i==len(g)-1 else "=="
+                    cut[b] = f"(choice[{sel} +: 2] {op} 2'd{i})"
+                sel += 2
+        text, vals = cone(signed, sum(targets,[]), cut)
+        goals = []
+        for g in targets:
+            need(1<len(g)<=4,"receipt width")
+            v = cat(vals[:len(g)])
+            vals = vals[len(g):]
+            goals.append("(" + " | ".join(f"({v} == {len(g)}'d{1<<j})" for j in range(len(g))) + ")")
+        return text, goals, sel
+
+    bodies, checks, width = [], [], 0
+    earlier = list(primary)
+    ordered = sorted(enabled, key=lambda g:max(map(level,g)))
+    for j,targets in enumerate([always]+[[g] for g in ordered]):
+        body, goals, w = proof(earlier, targets, j>0)
+        rename = lambda s: re.sub(r"\bk(\d+)\b", f"p{j}k"+r"\1", s)
+        bodies.append(rename(body))
+        checks.extend(map(rename,goals))
+        width=max(width,w)
+        if j:
+            earlier.extend(targets)
+    text = f"module receipts(input [{width-1}:0] choice, output ok,hit);\n" + "\n".join(bodies)
+    text += "\nassign ok = " + " &\n".join(checks) + ";\nassign hit = ok & (&choice);\nendmodule\n"
+    return text, [(f"{len(checks)} receiver groups", "receipts","","ok","hit")]
+
+

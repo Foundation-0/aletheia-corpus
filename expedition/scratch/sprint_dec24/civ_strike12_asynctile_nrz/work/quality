@@ -1,0 +1,39 @@
+from pathlib import Path
+p=Path("verify_asynctile.py")
+s=p.read_text().replace('def margins(c):','''def arithmetic(c):
+    """Exercise every multiplier input pair in every mapped lane, rotating the pairs by lane."""
+    vectors = tuple(range(65536))
+    def planes(vals, width):
+        buf = b"".join(x.to_bytes(width,"little") for x in vals)
+        return [int(buf[j//8::width].translate(PLANES[j%8]),2) for j in range(8*width)]
+    bits = planes(vectors,2)
+    products = planes(((x&255)*(x>>8) for x in vectors),2)
+    full = (1<<65536)-1
+    state = {"0":0, "1":full}
+    want = []
+    for j in range(c.k):
+        shift = j*719
+        def rotate(x):
+            return ((x<<shift)&full) | (x>>(65536-shift))
+        pins = [rotate(v) for v in bits]
+        state.update(zip(c.n["ar"][8*j:8*j+8],pins[:8]))
+        state.update(zip(c.n["br"][8*j:8*j+8],pins[8:]))
+        want.extend(rotate(v) for v in products)
+    for t,p,y in c.order:
+        if all(x in state for x in p):
+            state[y] = logic(t,[state[x] for x in p],full)
+    check([state[x] for x in c.n["p"]]==want,"exhaustive multiplier check")
+
+
+def margins(c):''')
+s=s.replace('    verify_formal(chips,formal)','    for c in chips:\n        arithmetic(c)\n    verify_formal(chips,formal)')
+s=s.replace('cwd=temp, check=True, timeout=180','cwd=temp, check=True, timeout=180, stderr=subprocess.PIPE')
+s=s.replace('    check(len(ref)==4', '    check(len(ref)==4')
+s=s.replace('    if pinned:\n', '''    expected = {"ENERGY.md","METHODS.md","FINDINGS.md","dualrail.json","ENERGY.json","FORMAL.json","STRESS.json",
+                "verify.sh","asynctile_nrz.sv","tile_datapath.sv","sync_tile_baseline.sv","sync_tile_clockgated.sv",
+                "energy.py","formal.py","events.cpp","stress.py","timed.py","tile_common.py","verify_asynctile.py"}
+    if pinned:
+        check(set(files)==expected | {"netlists/"+t+".json" for t in NAMES},"file inventory")
+''')
+s=s.replace('    check(set(st)==', '    check(set(st)==')
+p.write_text(s)

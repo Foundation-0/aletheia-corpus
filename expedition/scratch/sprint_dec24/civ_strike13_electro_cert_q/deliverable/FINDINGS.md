@@ -1,27 +1,32 @@
 # ElectroCert-Q findings
 
-Four theorems about hydrogen building up in the oxygen side of a PEM electrolyzer, proved for a lumped continuous-time model with exact rational arithmetic, and re-proved by a checker that shares no code with the generator. `y` is the H2 mole fraction in the anode gas, the safety trip is 2% (1/50), the lower flammability limit (LFL) is 4% (1/25). Currents are in A/cm2, rated current is 2.
+Four certificates bound hydrogen in the oxygen compartment of a proton exchange membrane (PEM) electrolyzer. The model uses a well-mixed gas volume. It sets the trip at 2% (1/50) and the lower flammability limit (LFL) at 4% (1/25). Here `y` is the hydrogen mole fraction. Current densities are in A/cm², with 2 at rated load.
 
-| # | Situation | Certified result |
+| Certificate | Conditions | What the checker proves |
 |---|---|---|
-| 1 | Cloud front: 2.0 to 0.1 in 60 s, 30 bar stack, 10% thinned membrane, pressure loop lag 600 s | Static curve says at most 0.85% along the whole path, the linearized model at most 0.81%. The nonlinear system passes 2% at 73.727 to 73.728 s and 4% at 135.006 to 135.007 s, and peaks between 5.551% and 5.553%. |
-| 2 | Drop to 0.4, 9 bar stack without recombiner, gas trip that opens the circuit | Membrane 163.269 um: `y` stays under 2% forever. Membrane 163.268 um: trips at about 108.3 s and passes 4% within 50 s of the trip. Same flip for coolant at 333.700 K against 333.701 K (165 um membrane). |
-| 3 | Whole uncertainty box, controlled pressure bleed plus current floor | Safe minimum current 0.185 instead of 0.594906: 68.9% deeper turndown, `y` never above 2%. |
-| 4 | Recombiner dies at 0.2, worst case over the same box | With no action: 2% no earlier than 17.308 s, 4% no earlier than 88.733 s. Emergency venting keeps `y` under 2% if started by 2.78 s (2.79 s is too late) and under 4% if started by 85.68 s (85.69 s is too late). |
+| 1. Ramp without shutdown | 2 to 0.1 in 60 s, then hold. Initially 30 bar, membrane 10% thinner than nominal, pressure lag 600 s. | The steady curve stays at or below 0.85% and the linear model at or below 0.81%. The nonlinear model reaches 2% in 73.727–73.728 s and 4% in 135.006–135.007 s. Its peak lies between 5.5514% and 5.553%. |
+| 2. Trip opens the circuit | 2 to 0.4 in 60 s, initially 9 bar, no recombiner. | At 333.15 K coolant, 163.269 µm keeps `y` below 2% forever. At 163.268 µm the trip occurs in 108.300–108.306 s. At 165 µm, 333.700 K stays below 2% and 333.701 K trips in 108.288–108.295 s. Both trips lead to 4% within another 50 s. |
+| 3. Pressure bleed and current floor | All parameter combinations below, with the recombiner working. | A minimum request of 0.185 is feasible under the stated ramp conditions. The minimum at full pressure is above 0.594906 and at most 0.594909. The reduction is at least 68.9%. |
+| 4. Recombiner loss | Current fixed at 0.2, initial pressure up to 5.5 bar, initial `y` up to 1.05%. | Without action the earliest crossings lie in 17.308–17.309 s for 2% and 88.733–88.734 s for 4%. Starting the vent by 2.78 s keeps `y` below 2%. A delay of 2.79 s can fail. For 4% the corresponding delays are 85.68 and 85.69 s. |
 
-**What surprised us**
-- Certificate 2 is a cliff only because of the interlock. The one-nanometre change moves the untripped peak by about 0.00001 percentage points. Cutting the current stops oxygen production while hydrogen keeps crossing, so the trip itself carries `y` to 4%. A nitrogen purge of 1.039e-6 mol/(cm2 s) at the trip is certified to hold 2%.
-- In certificate 4 the time to reach 2% (17.3 s) is not the time available to prevent it (2.78 s). An operator who waits for the 2% alarm can still avoid 4%, but not 2%.
+## Why the trip matters
 
-**Certificate 3 in detail.** Box: membrane thickness -20% to 0%, permeability +-15%, stack temperature 353.15 +-5 K (any measurable signal), pressure disturbance +-0.5 bar (any measurable signal), recombiner at least 80% effective. For any load signal the current floor alone keeps `y` at or under 2%. If the load also changes no faster than 10% of rated per minute and stays above 0.185, then after at most 140 s the floor never acts, so no power is imported. From 2%, `y` falls to 1.95% within 55 s; from 3%, within 230 s. An instant drop to 0.185 borrows at most 16.37 C/cm2 (8.2 s of rated current).
+In certificate 2, opening the circuit stops oxygen production while hydrogen keeps crossing. The abrupt change in outcome comes from the interlock. A continuous nitrogen purge of 1.039e-6 mol/(cm² s) starting at the trip holds `y` at or below 2% in both cases. The 1 nm and 1 mK differences describe the model's sensitivity. They give no manufacturing or control tolerances.
 
-**Checking.** 51,652 exact checks in about 1 s. 636 of 636 mutants rejected, each for an expected reason, with hash pins off and again with pins on; 50 come from sabotaged engines. 31 of 31 controls behave. Identical output in all three interpreter modes; checker digest `e75918bb475734ed3ab0917f2f1808034c217601cc8b9fbf0906d490ad726c14`.
+In certificate 4, the vent takes time to reduce pressure. Waiting for the 2% alarm loses the guarantee of staying below 2%. In the worst initial state the alarm occurs well before the last certified delay for avoiding 4%.
 
-## Limitations
-- One well-mixed anode volume. No 2D or 3D concentration gradients, local hotspots, pinholes, dead zones or bubble dynamics; local `y` can exceed the average. No pressure-swing adsorption or downstream gas cleaning.
-- Material constants, holdup volume, lags and heat coefficients are representative round values chosen by us, not fitted to a named stack. The theorems hold for these numbers only.
-- Not modelled: hydrogen supersaturation at the cathode, oxygen crossing the other way, water vapour, sensor delay, pressure dependence of the LFL.
-- Certificate 1 refutes the nominal static curve and the linearization about full load. A static floor computed at full pressure and worst case (0.594909, certificate 3) would have forbidden that drop.
-- The gain in certificate 3 is paid for in pressure: the 30 bar setpoint is held only above 0.835, and gas made below that needs more compression. A plant run permanently at low pressure would also reach low currents.
-- One nanometre and one millikelvin show how sharp the model's threshold is. They are not manufacturing or control tolerances.
-- Not a substitute for a process hazard analysis or a certified safety system.
+## Conditions for certificate 3
+
+Thickness ranges from 80% to 100% of 178 µm. The transport multiplier is 1 ± 15%, temperature is 353.15 ± 5 K and pressure disturbance is ±0.5 bar. The recombiner consumes 80% to 100% of the crossing hydrogen. Temperature and disturbance can be any measurable signals in range. Certificate 4 uses the same ranges until the recombiner fails.
+
+From 1 to 30.5 bar and `0 <= y <= 2%`, the controller keeps `y` at or below 2% for any measurable request from zero to rated load, provided extra current is available. From 2%, `y` falls to 1.95% within 55 s. A separate recovery bound from 3% gives 230 s.
+
+If demand stays at or above 0.185 and changes at most 10% of rated load per minute, the controller needs no extra current after 140 s. A sudden drop to a sustained 0.185 uses at most 16.37 C/cm² extra, about 8.2 s at rated load. The pressure target reaches 30 bar at 0.835. Gas produced below that target may need further compression.
+
+## Scope and checks
+
+The model omits 2D and 3D gradients, local hotspots, dead zones, pinholes, bubbles, water vapour, reverse oxygen crossover, cathode supersaturation and pressure-swing adsorption. Local concentrations may exceed the average. The model assumes ideal pressure control with specified lags, immediate sensing and fixed thresholds.
+
+The parameters are illustrative. These proofs cover the equations in `METHODS.md` and do not validate a plant or prescribe emergency procedures.
+
+The checker makes 52,373 checks with hash pins and 52,369 without. All 690 distinct mutants, including 53 from sabotaged engines, fail for the expected reason in each setting. All 31 controls pass. The pinned report digest in all three Python modes is `1340b89e5d76da85c48a57428b7180315eb87edf95da82128a37817e4a9881f9`.

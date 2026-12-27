@@ -1,0 +1,21 @@
+def sync_contract(nl):
+    """80 nominal arcs per cycle. Launch external inputs 8 nominal arcs after the clock."""
+    nm = nl["names"]
+    gated = "v" in nm
+    d = [pins[0] for t, _, pins, b in nl["cells"] if b in nm["acc"]]
+    hi, lo = arrival(nl, {b:0 for r in ("ar", "br", "v", "acc") for b in nm.get(r, [])})
+    clk = 3 if gated else 1
+    rows = [("clocked sum setup", None, 80 + clk, clk + max(hi[b] for b in d) + 2),
+            ("clocked sum hold", None, clk + min(lo[b] for b in d) + 1, clk + HOLD),
+            ("external input hold", None, 8 + 1, clk + HOLD),
+            ("external input setup", None, 80 + 1, 8 + 7 + 3)]
+    if gated:
+        e = nm["en"][0]
+        b = next(c for c in nl["cells"] if c[1].endswith("u_hold_en"))
+        g = next(c for c in nl["cells"] if c[1].endswith("u_acc"))
+        need(b[0] == "BUF" and b[2] == [e] and g[0] == "ICG" and g[2][1] == b[3], "ICG hold path")
+        rows += [("leaf ICG hold", None, 3, 1 + HOLD), ("root ICG hold", None, 4, 1 + HOLD),
+                 ("ICG enable setup", None, 80 + 1, 5)]
+    return rows
+
+

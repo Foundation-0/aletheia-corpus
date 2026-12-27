@@ -1,0 +1,29 @@
+def rail_polarity(nl):
+    """Every gate must be monotone in departures from its spacer value.
+    Thus starting at the spacer a C can only rise, and settles to AND.
+    """
+    from itertools import product
+    from graphlib import TopologicalSorter
+    drv = {y[0]:(t,x) for t,_,x,y in nl["cells"]}
+    levels = {b:0 for d,bits in nl["ports"].values() if d=="input" for b in bits}
+    levels.update({"0":0, "1":1})
+    order = TopologicalSorter({b:[p for p in x if p in drv] for b,(_,x) in drv.items()})
+    for b in order.static_order():
+        t,x = drv[b]
+        if t=="C2":
+            need(all(levels[p]==0 for p in x), "C input high at spacer")
+        def value(mask):
+            v = [levels[p] ^ m for p,m in zip(x,mask)]
+            if t in ("C2","AND","NAND"):
+                return int(all(v)) ^ (t=="NAND")
+            need(t in ("OR","NOR","NOT","BUF"), "unsupported rail gate")
+            return int(any(v)) ^ (t in ("NOR","NOT"))
+        idle = levels[b] = value([0]*len(x))
+        for mask in product(*[(0,) if isinstance(p,str) else (0,1) for p in x]):
+            if value(mask) != idle:
+                for k,p in enumerate(x):
+                    if not isinstance(p,str):
+                        need(value(mask[:k]+(1,)+mask[k+1:])!=idle, "nonmonotone rail gate")
+    need(all(levels[b]==0 for d,v in nl["ports"].values() if d=="output" for b in v), "output spacer")
+
+
