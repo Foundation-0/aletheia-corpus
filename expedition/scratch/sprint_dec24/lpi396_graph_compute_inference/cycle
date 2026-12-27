@@ -1,0 +1,41 @@
+-- A walk in a metric fibre. The successor carries a transported section value.
+inductive Walk {X : Type} (d : X → X → R) : X → X → (X → X) → Nat → R → Prop where
+  | nil (x : X) : Walk d x x id 0 0
+  | snoc {x y z : X} {F : X → X} {m : Nat} {e : R} (A : X → X)
+      (iso : ∀ u v, d (A u) (A v) = d u v)
+      (tail : Walk d x y F m e) :
+      Walk d x z (A ∘ F) (m+1) (e+d z (A y))
+
+theorem walkBound {X : Type} (d : X → X → R) (zero : ∀ x, d x x = 0)
+    (pos : ∀ x y, 0 ≤ d x y) (tri : ∀ a b c, d a c ≤ 2*(d a b+d b c))
+    {x y : X} {F : X → X} {n : Nat} {e : R} (w : Walk d x y F n e) :
+    d y (F x) ≤ 2^n*e := by
+  induction w with
+  | nil x => simp [zero]; grind
+  | @snoc x y z F n e A iso _ ih =>
+    have step := tri z (A y) (A (F x))
+    rw [iso] at step
+    have big : (1:R) ≤ 2^n := by
+      clear * - n R
+      induction n with
+      | zero => grind
+      | succ n i => rw [Semiring.pow_succ]; grind
+    have := OrderedRing.mul_le_mul_of_nonneg_right big (pos z (A y))
+    simp only [Function.comp_apply,Semiring.pow_succ]
+    grind
+
+theorem cycleCoercive {X : Type} (d : X → X → R) (zero : ∀ x, d x x = 0)
+    (pos : ∀ x y, 0 ≤ d x y) (tri : ∀ a b c, d a c ≤ 2*(d a b+d b c))
+    (norm : X → R) (g : R) (hg : 0 < g) (n : Nat) (e : R) (xs : List X)
+    (loops : ∀ x ∈ xs, ∃ F, Walk d x x F n e ∧ g*norm x ≤ d x (F x)) :
+    0 < g ∧ g*(xs.map norm).sum ≤ (xs.map (fun _ => 2^n*e)).sum := by
+  refine ⟨hg,?_⟩
+  induction xs with
+  | nil => simp; grind
+  | cons x xs ih =>
+    obtain ⟨F,w,h⟩ := loops x (by simp)
+    have := walkBound d zero pos tri w
+    have := ih (by grind)
+    simp only [List.map_cons,List.sum_cons]
+    grind
+

@@ -1,0 +1,907 @@
+                                            HoPE: Hyperbolic Rotary Positional Encoding for Stable Long-Range
+                                                    Dependency Modeling in Large Language Models
+
+                                                          Chang Dai1      Hongyu Shan2 Mingyang Song3 Di liang4
+                                                                       1
+                                                                         Peking University 2 Tianjin University
+                                                                             3
+                                                                               Tencent 4 Fudan University
+                                                                    daichang@pku.edu.cn, shhy@tju.edu.cn,
+                                                                 nickmysong@tencent.com, dliang@fudan.edu.cn
+
+
+                                                              Abstract
+
+                                            Positional encoding mechanisms enable Trans-
+
+
+
+
+arXiv:2509.05218v2 [cs.CL] 8 Sep 2025
+                                            formers to model sequential structure and long-
+                                            range dependencies in text. While absolute
+                                            positional encodings struggle with extrapola-
+                                            tion to longer sequences due to fixed positional
+                                            representations, and relative approaches like
+                                            Alibi exhibit performance degradation on ex-
+                                            tremely long contexts, the widely-used Rotary
+                                            Positional Encoding (RoPE) introduces oscilla-
+                                            tory attention patterns that hinder stable long-
+                                            distance dependency modelling. We address
+                                            these limitations through a geometric reformu-
+                                            lation of positional encoding. Drawing inspi-      Figure 1: Illustration of attention scores. For the same
+                                            ration from Lorentz transformations in hyper-      embedding, when using the RoPE, alibi, and HoPE
+                                            bolic geometry, we propose Hyperbolic Rotary       methods to represent positional information, this shows
+                                            Positional Encoding (HoPE), which leverages        the corresponding changing trends of the Attention
+                                            hyperbolic functions to implement Lorentz ro-      scores as the distance varies.
+                                            tations on token representations. Theoretical
+                                            analysis demonstrates that RoPE is a special
+                                            case of our generalized formulation. HoPE fun-     text(Wang and Chen, 2020). Without such posi-
+                                            damentally resolves RoPE’s slation issues by
+                                            enforcing monotonic decay of attention weights
+                                                                                               tional signals, Transformers can struggle to fully
+                                            with increasing token distances. Extensive ex-     delineate word-order information and effectively
+                                            perimental results, including perplexity evalua-   leverage long-range context(Haviv et al., 2022). A
+                                            tions under several extended sequence bench-       variety of strategies (Ruoss et al., 2023; Kazemne-
+                                            marks, show that HoPE consistently exceeds         jad et al., 2023; Li et al., 2024; Chen et al., 2023;
+                                            existing positional encoding methods. These        Xiong et al., 2023) have been proposed to incorpo-
+                                            findings underscore HoPE’s enhanced capacity       rate positional knowledge in large language mod-
+                                            for representing and generalizing long-range
+                                                                                               els (LLMs), aiming to ensure reliable and gener-
+                                            dependencies. Data and code will be available.
+                                                                                               alizable sequence representations(Chowdhury and
+                                                                                               Caragea, 2023; Sun et al., 2022).
+                                        1   Introduction
+                                                                                                  Absolute positional encodings (Devlin et al.,
+                                        Positional encoding mechanisms strive to provide       2019), which typically employ sinusoidal signals or
+                                        Transformers (Vaswani et al., 2023) with stable and    learnable embeddings indexed by token positions,
+                                        expressive representations of the sequential struc-    are straightforward to implement but often struggle
+                                        ture, thereby addressing the order-agnostic nature     with length extrapolation, as their fixed position
+                                        of the multi-head attention module (Raffel et al.,     representations do not naturally extend to unseen
+                                        2023; Anil et al., 2022). By encoding information      sequence lengths. In contrast, some approaches
+                                        about the relative(Shaw et al., 2018) or absolute      (Press et al., 2022; Chi et al., 2022a, 2023), which
+                                        positions of tokens, positional encodings enable       introduce a distance-based attention bias, demon-
+                                        models to capture the intricacies of syntactic and     strate improved performance over absolute encod-
+                                        semantic dependencies across different spans of        ings but can still degrade when sequences become
+very long, revealing limitations in capturing stable          proaches in Transformers and highlight chal-
+correlations at distant positions. More recently, Ro-         lenges in length extrapolation, distance-based
+tary Positional Encoding (RoPE) (Su et al., 2023)             attention biases, and oscillatory position rep-
+has gained substantial traction by rotating query             resentations.
+and key vectors at various frequencies as a func-
+tion of token positions(Barbero et al., 2024). How-         • We propose a novel Lorentz rotation frame-
+ever, RoPE exhibits an oscillatory attention pat-             work based on hyperbolic sine and cosine
+tern, in which attention weights fluctuate rather             functions, yielding the Hyperbolic Rotary Po-
+than decrease smoothly as the token distance in-              sitional Encoding (HoPE) that addresses the
+creases, making it difficult to reliably represent            oscillatory limitation of RoPE.
+long-distance dependencies, as shown in figure 1.
+                                                            • Through extensive experiments on perplex-
+   Recent applications demonstrate that RoPE is
+                                                              ity metrics and long-sequence benchmarks,
+widely adopted in many state-of-the-art large-scale
+                                                              we empirically demonstrate the superiority
+models, such as Llama, Gemini, and DeepSeek
+                                                              of HoPE in short-to-long generalization and
+(()). Moreover, numerous efforts have been made
+                                                              overall positional representation quality.
+to address the inherent limitations of RoPE (()).
+However, these approaches often rely on augment-        2     Preliminaries
+ing the original RoPE formulation with additional
+components or interpolation strategies to mitigate      2.1    Relative position encoding
+issues related to length extrapolation and represen-    Let SN = {wi }N    i=1 be a sequence of N input
+tation learning, rather than revisiting and revising    tokens with wi being the ith element. The cor-
+the core kernel design of RoPE itself. To directly      responding word embedding of SN is indicated
+tackle the distance noise problem illustrated in fig-   as EN = {xi }N                          d
+                                                                          i=1 , where xi ∈ R is the d-
+ure 1, we draw inspiration from Lorentz transforma-     dimensional word embedding vector of token wi
+tions (Hall, 2000). Building on the observation that    without position information.
+RoPE can be viewed as a specific case within the           Relative position encoding aims to represent the
+broader family of Lorentz transformations, we pro-      relative positional relationships between pairs of
+pose a novel positional encoding scheme. Specifi-       tokens. In the context of the attention mechanism,
+cally, we introduce Hyperbolic Rotary Positional        this can be expressed as:
+Encoding (HoPE), which leverages hyperbolic sine
+and cosine functions to rotate query and key vec-             ⟨fq (xm , m), fk (xn , n)⟩ = g(xm , xn , m − n),   (1)
+tors. The resulting formulation ensures that atten-
+tion weights decay monotonically with increasing        where fq and fk denote the linear transformations
+token distance, thereby providing a more stable and     in the attention mechanism, and ⟨·, ·⟩ represents
+robust representation for long-range dependencies.      the inner product operation. The core objective of
+   To validate the effectiveness of HoPE, we con-       relative positional encoding is to model the relative
+ducted extensive experiments in various tasks and       positional information between tokens at different
+datasets. We perform "train short, test extended"       positions as accurately as possible while satisfying
+perplexity evaluations to assess the model’s abil-      the given formulation.
+ity to generalize to sequences longer than those
+seen during training. Additionally, we evaluated
+                                                        2.2    Lorentz Group and Lorentz
+our model on long-text benchmarks to test its per-
+                                                               Transformations
+formance on tasks requiring the processing of ex-
+tended sequences. The results demonstrate that          The Lorentz group is a fundamental concept in
+HoPE outperforms existing positional encoding           theoretical physics, representing the Minkowski
+methods, achieving lower perplexity and better per-     spacetime symmetry group in special relativity. It
+formance on long-text tasks, thereby confirming         encompasses all linear transformations that pre-
+the superiority of our approach.                        serve the spacetime interval between events, ensur-
+   The main contributions of this work can be sum-      ing that the laws of physics remain invariant across
+marized as follows.                                     different inertial frames. The group is continuous
+                                                        and non-compact, characterized by six parameters
+   • We revisit classical positional encoding ap-       corresponding to its generators.
+   The generators of the Lorentz group can be cate-       transformation. Similarly, boosts along the y and z
+gorized into two types: rotations and boosts. Rota-       axes are represented by corresponding matrices:
+tions correspond to transformations that change the
+spatial orientation of a reference frame without al-
+                                                                            cosh η    0   − sinh η   0
+                                                                                                      
+tering its state of motion. At the same time, boosts                          0       1      0       0
+                                                                 By (η) =                               ,
+                                                                          
+relate to changes in the inertial frame’s velocity                         − sinh η   0    cosh η    0
+                                                                              0       0      0       1
+along a particular spatial direction.                                                                        (4)
+                                                                            cosh η    0   0   − sinh η
+                                                                                                      
+
+2.2.1   Finite Rotations in Minkowski Space                                   0       1   0      0
+                                                                 Bz (η) =                             .
+                                                                                                      
+                                                                              0       0   1      0
+Finite rotations around the principal axes in                              − sinh η   0   0    cosh η
+Minkowski spacetime can be represented using spe-
+cific rotation matrices. These rotations are analo-       3     HoPE
+gous to those in three-dimensional Euclidean space        In this section, we introduce Hyperbolic Rotary
+but are extended to four-dimensional spacetime,           Position Encoding (HoPE), a positional encoding
+preserving the spacetime interval. The rotation ma-       method formulated from a new perspective. HoPE
+trices for finite rotations about the x, y, and z axes    extends RoPE into hyperbolic space by utilizing
+are given by:                                             Lorentz transformations. This approach leverages
+                    
+                     1   0     0       0
+                                                         the mathematical properties of the Lorentz group
+                   0    1     0       0                 to capture complex relative positional relationships
+          Rx (θ) =                          ,
+                     0   0   cos θ  − sin θ              within sequences more effectively.
+                     0   0   sin θ   cos θ
+                     1      0     0     0                 3.1   Hyperbolic Rotary Position Encoding
+                                          
+                   0     cos θ   0 sin θ 
+          Ry (ψ) =                          ,      (2)   From the perspective of Lorentz group theory, we
+                     0      0     1     0 
+                     0   − sin θ 0 cos θ                  draw upon the concept of the boost generator in
+                     1     0       0      0
+                                          
+                                                          Lorentz transformations to introduce a method of
+                   0    cos θ − sin θ 0
+          Rz (θ) = 
+                     0   sin θ   cos θ    0
+                                             .            hyperbolic rotation based on hyperbolic trigono-
+                     0     0       0      1               metric functions. This approach addresses issues
+                                                          arising from the periodicity inherent in conven-
+   These matrices act on four-dimensional vectors
+                                                          tional trigonometric functions, such as potential
+(ct, x, y, z)⊤ and represent rotations in the spatial
+                                                          noise due to their cyclic nature. We define the
+components while leaving the temporal component
+                                                          hyperbolic rotation matrix as follows:
+unchanged. Here, θ is the rotation angles about the
+x, y, and z axes, respectively.                                              
+                                                                               cosh mθ sinh mθ
+                                                                                                  
+                                                                  B(θ, m) =                             (5)
+2.2.2   Lorentz Boosts                                                         sinh mθ cosh mθ
+In addition to rotations, the Lorentz group includes         Where sinh(·) and cosh(·) represent the hyper-
+boosts, which are transformations between refer-          bolic sine and cosine functions, respectively. The
+ence frames moving at constant velocities relative        parameter θ denotes the rotation angle, while it is
+to each other. Boosts alter both spatial and tempo-       a scaling factor that adjusts the transformation’s
+ral components of vectors to preserve the spacetime       magnitude.
+interval. A standard boost in the x− direction is            Like RoPE, we apply rotations of mθ and −mθ
+represented by:                                           to the query (q) and key (k) vectors at position
+                                                          m, respectively. Although RoPE may appear to
+                                                          apply identical transformations to both q and k,
+                   cosh η    − sinh η   0   0
+                                             
+                 − sinh η    cosh η    0   0            the practical effect, due to the matrix transposition
+        Bx (η) =                               ,   (3)   that occurs during the computation of the attention
+                     0          0       1   0
+                     0          0       0   1             mechanism, results in distinct effective rotations
+                                                          of mθ for q and −mθ for k. Building upon this
+   where η is the rapidity parameter, related to the
+                                                          concept, we define the rotation matrix for the keys
+relative velocity v between frames by tanh η =
+                                                          as follows:
+v/c , with c denoting the speed of light. The hy-
+                                                                                                      
+perbolic functions cosh η and sinh η ensure that                               cosh mθ − sinh mθ
+the spacetime interval remains invariant under the            B ′ (θ, m) =                                   (6)
+                                                                              − sinh mθ cosh mθ
+                                    1)RoPE                           2)HoPE
+                      Constant
+
+
+                       (X1,X2)
+                       Query/Key
+                                                 RoPE -> HoPE                      Position Encoded Q/K
+           d=2         postion
+
+
+
+
+           Enhanced
+
+         Transformer
+
+              with
+
+             Rotary
+
+            Position
+
+           Embedding
+                            Query/Key        Position                  Position Encoded Q/K
+
+
+                       Figure 2: Implementation of Hyperbolic Rotary Position Embedding.
+
+
+Based on the above equation, the representations         This contradicts the assumption of positional encod-
+of queries and keys along two specific dimensions        ing, which posits that tokens closer to each other
+in self-attention can be expressed as:                   should be assigned higher attention weights.
+                               q                            To address this issue, we introduce a penalty
+         fq (xm , m) = B(θ, m)Wproj xm            (7)                       ′
+                                                         coefficient e±mθ , where θ′ is a learnable or prede-
+                                                         fined parameter, to modulate the positional impact
+        fk (xm , m) = B ′ (θ, m)Wproj
+                                 k
+                                      xm          (8)    on the dot product. Specifically, the penalty ensures
+          q            k
+                                                         that as the positional difference m−n increases, the
+Here, Wproj     and Wproj  represent the projection      dot product of q and k decreases, thereby enforcing
+layer weights for queries and keys, respectively,        the intended behaviour of the attention mechanism.
+and xm denotes the original token embedding at           This design ensures that tokens closer in position
+position m. This formalism ensures that the learned      are prioritized with higher attention weights, en-
+positional representations are distinctly handled for    hancing the model’s ability to capture local context
+queries and keys, leveraging the unique properties       and long-range dependencies accurately.
+of rotational transformations in capturing positional       The modified query and key representations,
+information.                                             which incorporate this penalty coefficient, are de-
+   As a result of the action of the attention mecha-     fined as follows:
+nism, the final form of the dot product is obtained                                      ′q
+as follows:                                                    fq (xm , m) = e−mθ B(θ, m)Wproj xm ,             (10)
+                                                                                     ′
+                                                               fk (xm , m) = emθ B ′ (θ, m)Wproj
+                                                                                            k
+                                                                                                 xm ,           (11)
+ g(xm , xn , n − m) = ⟨fq (xm , m), fk (xn , n)⟩
+                                                                           ′
+                                           (1)
+                                               !            Using e±mθ ensures a decaying or amplifying
+            ′                          kn
+= e−(m−n)θ qm   (1)  (2)
+                    qm B(θ, m−n)           (2)           effect on the positional encoding component, coun-
+                                         kn              tering the undesired monotonic increase and align-
+                                                (9)      ing the attention mechanism with the theoretical
+   However, we find that such transformations            assumptions of positional encodings.
+alone do not satisfy the assumptions of positional       3.2    Theoretical Analysis
+encoding. This is because, unlike RoPE, the Boost
+                                                         3.2.1 Long-range Decay Property
+generator is not an orthogonal matrix. Furthermore,
+due to the monotonicity of hyperbolic trigonomet-        For dimension-pair (2i, 2i+1), consider the asymp-
+ric functions, the difference m − n increases the        totic behavior:
+                                                                               ′                            ′
+dot product of q and k. As m − n increases, the cal-           lim    e−|m−n|θ cosh(|m − n|θi ) ∝ e−|m−n|(θ −θi )
+                                                          |m−n|→∞
+culated attention weight of q and k also increases.                                                             (12)
+  When θ′ > θi , ∀i, the attention weights exhibit      does not always correlate directly with perplex-
+exponential decay concerning positional distance.       ity. Consequently, we have chosen to use the
+This satisfies the locality prior while maintaining     SCROLLS(Shaham et al., 2022) benchmark to eval-
+controlled long-range interaction capability.           uate the impact of various positional encodings on
+                                                        the performance of the downstream task.
+3.2.2 Positional Information Capacity
+HoPE preserves RoPE’s theoretical advantages in         4.2   Perplexity Experiment (PPL)
+positional discrimination:                              We test the length extrapolation capability of
+Positional Discrimination Capacity. For any rel-        Transformer-based language models with vari-
+ative position r ∈ Z and query vector q, ∃ key          ous positional encoding methods. Following the
+vector k such that:                                     methodology of (Chi et al., 2022b), we use the Pile
+                                                        dataset (Gao et al., 2020)as the pre-training corpus
+       argmax(⟨fq (m), fk (m + s)⟩) = r         (13)
+          s                                             and evaluate the log perplexity of pre-trained lan-
+                                                        guage models in the test sets of PG19 (Rae et al.,
+ The hyperbolic rotation creates position-dependent     2019) and arXiv. We conduct non-overlapping eval-
+orientation in the embedding space. For target po-      uations when computing the perplexity score.
+sition r, construct k such that Wk xn aligns with          The pre-training sequence length is set to
+    ′
+erθ R′ (−θ, r)Wq xm in the rotated space. This at-      1024, and we evaluate zero-shot perplexity on se-
+tribute ensures that HoPE maintains the capability      quence lengths [1024, 2048, 3072, 4096, 5120,
+to focus on tokens at significant positions while       6144]. We choose the standard decoder-only Trans-
+introducing a controllable distance decay.              former(Touvron et al., 2023) as the base model and
+3.2.3 Generalization to Higher Dimensions               compare our HoPE method against other positional
+For d-dimensional embeddings ( d even), we im-          encoding methods: RoPE and Alibi For general
+plement block-diagonal transformations:                 segmentation purposes, and full stops determine
+                                                        the boundaries ""."" and newline characters "\n"
+                       d/2−1
+                        M                               The Transformer-based language model configura-
+               d
+              RΘ,m =           R(θi , m)        (14)    tion includes 12 layers, a hidden dimension of 768,
+                        i=0                             and 12 attention heads, resulting in approximately
+                                                        155M parameters.
+Each 2D subspace receives independent rotation
+                                                           The results, illustrated in Table 1 and Ta-
+parameters θi , with global damping controlled by
+                                                        ble 2(Best performing results are highlighted in
+θ′ > maxi θi . The parameterization enables hierar-
+                                                        bold), show that our HoPE method consistently
+chical capture of positional relationships. These re-
+                                                        outperforms RoPE on sequences longer than the
+finements maintain the original contributions while
+                                                        training length. While Alibi achieves the lowest
+improving mathematical rigor, clarifying causal
+                                                        perplexity on the arXiv dataset, as noted in (Chen
+relationships between components, and emphasiz-
+                                                        et al., 2024; Peng et al., 2023), this phenomenon
+ing the approach’s theoretical underpinnings. The
+                                                        can be attributed to two main factors:
+narrative flows better, connecting motivation, im-
+                                                           1) The nature of the training corpus: Most texts
+plementation, and theoretical analysis.
+                                                        in our pre-training datasets predominantly exhibit
+4     Experiments                                       short-distance dependencies, meaning that accu-
+                                                        rate token prediction primarily relies on informa-
+4.1    Experimental Setup                               tion from nearby contexts rather than long-range
+We evaluate the HoPE’s positional encoding capa-        dependencies.
+bility using two primary metrics: perplexity for           2) Alibi’s architectural advantage in this sce-
+pre-training and performance on downstream tasks        nario: Its linear attention decay mechanism nat-
+with the SCROLLS benchmark.                             urally emphasizes local context while attenuat-
+   Perplexity: This metric quantifies the ability of    ing long-distance information. This characteris-
+a language model to predict a sequence of words         tic aligns well with the short-distance dependency
+or tokens, with lower perplexity indicating greater     pattern in our training data, resulting in stable per-
+confidence and accuracy in its predictions.             plexity scores even as sequence length increases.
+   Downstream Task Performance: In natural lan-         Integrating Hope with interpolation strategies.
+guage processing tasks, downstream performance          Recent advancements in the extrapolation of con-
+            Method            1024       2048           3072      4096         5120         6144
+            RoPE              12.82      25.80          56.28     88.59       116.63       144.13
+            Alibi             11.95      25.11          52.54     79.04       107.59       132.80
+            HoPE              13.35      16.46          35.07     60.03        85.94       110.02
+            Bipe-RoPE         13.74      14.49          25.05     40.50        54.47        66.64
+            Bipe-Alibi        11.95      29.06          63.19     91.86       118.54       142.05
+            Bipe-HoPE         13.71      14.47          24.00     38.78        52.84        65.34
+
+                            Table 1: Perplexity Performance Comparison on PG19
+
+             Method            1024       2048          3072      4096        5120         6144
+             RoPE              4.81       12.11         36.84     62.78       98.21       132.63
+             Alibi             4.82        4.89          4.93      4.98        4.95         5.01
+             HoPE              4.78       8.90          22.28     40.10       60.48        82.04
+             Bipe-RoPE         4.74        5.73         12.84     20.05       30.84        40.58
+             Bipe-Alibi        4.82        4.88          4.94      4.97        4.92         4.98
+             Bipe-HoPE         4.83       5.12          12.20     20.01       28.85        38.34
+
+                            Table 2: Perplexity Performance Comparison on arXiv
+
+
+text length involve interpolating language models         a sequence length of 8192 for downstream tasks.
+based on relative positional encoding, utilizing seg-     Specifically, HOPE outperformed other positional
+mented position encoding techniques (Golovneva            encodings in four out of seven tasks. In the Nar-
+et al., 2024). To investigate further the performance     rativeQA task, HOPE scored 1.57 points higher in
+differences between our HoPE method and other             Rouge-L compared to RoPE, and in the QMSum
+relative positional encodings post-fine-tuning, we        task, it scored 2.33 points higher than Alibi.
+employ BiPE (He et al., 2024) to fine-tune lan-
+guage models pre-trained on the PG19 and arXiv            4.4   Ablation Studies
+datasets. We then evaluated their performance on
+                                                          To further analyze HoPE’s effectiveness, we con-
+downstream tasks. The results are presented in Ta-
+                                                          duct ablation studies that examine the impact of in-
+ble 1 and Table 2. Similarly to the observations
+                                                          dividual components. These studies provide deeper
+before fine-tuning, BiPE-HoPE outperforms BiPE-
+                                                          insight into the aspects of HoPE that contribute sig-
+RoPE on longer sequences after fine-tuning.
+                                                          nificantly to its overall performance. The relevant
+                                                          sections of this paper provide Detailed results and
+4.3   Fine-Tuning Experiment                              discussions of these ablation studies.
+To evaluate the model’s performance in understand-        Scaling factor is important: We investigated the
+ing extended contexts, following (Ainslie et al.,         impact of scaling factors on overall positional en-
+2023), we further fine-tune the pre-trained check-        coding within perplexity experiments conducted
+points on the SCROLLS benchmark SCROLLS                   on arXiv. Specifically, we fixed the hyperbolic ro-
+consists of seven distinct datasets covering vari-        tation angle and observed the effects of different
+ous tasks We employ three evaluation metrics for          scaling factors on the perplexity of the model.
+different tasks: RGL score (ROUGE-L), unigram                In these experiments, the scaling factor was de-
+overlap (F1), and exact match (EM) We fine-tune           fined as the proportion used to adjust the magnitude
+pre-trained models using a sequence length of 8192        of positional encodings. Our experimental results
+and select the last model checkpoint on the valida-       indicate that different scaling factors significantly
+tion set for final evaluation.                            affect the model’s perplexity with the rotation angle
+   As shown in Table 3, although Alibi achieved           held constant. As shown in Figure 3:
+the best extrapolation performance on the PPL task        Smaller Scaling Factors: When the scaling factor
+using the arXiv dataset, HOPE emerged as the su-          is small, the amplitude of positional encodings de-
+perior positional encoding when fine-tuning with          creases, making it difficult for the model to capture
+                              QAS        CNLI        QMS        NQA         SumS        GovR        QuAL
+      Metric                   F1         EM          RGL         F1        RGL         RGL          EM
+      Median length           5472       2148        14197      57829       9046        8841        7171
+      Sinusoidal               9.2        58.9       16.89       6.08       12.74       14.47        1.9
+      Randomized RoPE         13.02      69.37       16.31       6.89       13.45       16.94        12.8
+      RoPE                    12.98      69.43       16.03       7.57       13.69       15.55        0.68
+      Alibi                   14.17      65.41       14.75       6.73       13.04       18.83        0.87
+      HoPE                    14.52      68.91       17.08       9.14       13.35       19.34        0.45
+
+Table 3: Performance comparison on SCROLLS benchmark. Abbreviations for dataset names: Qasper (Qas),
+ContractNLI (CNLI), QMSum (QMS), NarrativeQA (NQA), SummScreenFD (SumS), GovReport (GovR), and
+QuALITY (QuAL).Best performing results are highlighted in bold.
+
+
+
+
+           Figure 3: Ablation Experiment
+
+
+long-range dependencies within sequences, result-
+ing in higher perplexity.
+Moderate Scaling Factors: Moderate scaling fac-
+tors strike a balance by maintaining positional in-
+formation while avoiding noise amplification or           Figure 4: Attention Weight Values under Different Posi-
+unnecessary details, typically leading to lower per-      tional Encodings
+plexity.
+Larger Scaling Factors: Substantial scaling fac-
+tors can amplify noise or other non-ideal character-      creasing relative distance. However, during this
+istics in positional encodings, deteriorating model       decay process, Rope demonstrates fluctuation is-
+performance and resulting in higher perplexity.           sues due to the periodic nature of trigonometric
+                                                          functions, leading to localized decreases in higher
+4.5   Further Analysis from the Attention                 frequency dimensions. In contrast, the decline ob-
+      Weight Perspective                                  served in Alibi is not smooth, suggesting that it
+To further analyze the capabilities of various posi-      could be more accurately described as an attention
+tional encodings, we investigated their impact on         bias rather than a positional encoding. In particu-
+attention weights before activation functions are ap-     lar, the Hope was meticulously designed to over-
+plied. Specifically, we initialized two fixed vectors,    come these challenges, resulting in smoother and
+q and k, to simulate the effect of different positional   more stable performance across different relative
+encodings on computing attention weights when             distances.
+these vectors are placed at varying positions. The          Furthermore, instead of assigning fixed values
+results are illustrated in Figure 4. All positional       to these vectors, each q and k vector was inde-
+encodings exhibit a decay characteristic with in-         pendently initialized using a Gaussian distribution,
+                                                          2023) using fixed sinusoidal patterns or learnable
+                                                          embeddings, are simple but struggle with length
+                                                          extrapolation due to their reliance on predefined
+                                                          positional indices (Devlin et al., 2019). Studies
+                                                          (Wang and Chen, 2020) have shown that while
+                                                          sinusoidal embeddings can implicitly capture po-
+                                                          sitional relationships, they fail to generalize effec-
+                                                          tively beyond training sequence lengths. Relative
+                                                          Positional Encodings, introduced by (Shaw et al.,
+                                                          2018), model pairwise token distances through ad-
+                                                          ditive biases in attention scores, offering greater
+                                                          flexibility but encountering scalability challenges
+                                                          with long-range dependencies. Alibi (Press et al.,
+                                                          2022) enhanced extrapolation capability through
+                                                          a distance-decaying linear attention bias, but its
+                                                          heuristic design lacks guarantees for monotonic
+                                                          decay, leading to suboptimal performance on ex-
+Figure 5: Attention Weight Values under Different Posi-   tremely long sequences. Rotary Positional En-
+tional Encodings                                          codings (RoPE) (Su et al., 2023), implementing
+                                                          rotation-based positional encoding through trigono-
+                                                          metric transformations, theoretically maintains rel-
+which was more reflective of real-world scenar-
+                                                          ative positional relationships across different se-
+ios. The resulting attention weights, derived from
+                                                          quence lengths. However, RoPE exhibits oscil-
+the inner product of q and k, were plotted in Fig.
+                                                          latory attention patterns due to its trigonometric
+5. Our findings reveal that RoPE modifies the in-
+                                                          periodicity, which can destabilize long-distance de-
+ner product between q and k vectors by adjusting
+                                                          pendency modeling (Barbero et al., 2024).
+their angular relationships Although RoPE effec-
+tively captures long-range dependencies when q               Hyperbolic space, regarded as the continuous
+and k vectors are aligned in a fixed direction, this      analogue of discrete trees (Krioukov et al., 2010),
+alignment does not consistently apply across all          offers inherent advantages for modeling data with
+dimensions of high-dimensional vectors when q             implicit or explicit tree-like structures, including
+and k are randomly initialized Specifically, RoPE’s       hierarchical organizations and power-law distri-
+ability to preserve locality among closely related        butions (Adcock et al., 2013; Zhou et al., 2022).
+dimensions appears limited; random initialization         Recent advances in representation learning have
+of q and k (implying random angles between them)          extensively demonstrated the superiority of hyper-
+diminishes RoPE’s capacity to maintain local rel-         bolic geometry through multiple perspectives: low-
+evance, resembling situations without positional          distortion embeddings (Sarkar, 2011), reduced gen-
+encoding (NoPE) Furthermore, initializing vectors         eralization error (Suzuki et al., 2021a,b), and su-
+with a Gaussian distribution suggests that specific       perior empirical performance (Chami et al., 2019;
+tokens should attract more attention than others,         Yang et al., 2022). These advantages have been
+with attention decreasing as distance increases a         successfully leveraged across diverse research do-
+behavior consistent with our expectations However,        mains and downstream applications (Peng et al.,
+one drawback observed with AliBi is that distant          2021; Song et al., 2023c, 2022a, 2023b; Mettes
+but relevant tokens sometimes receive less attention      et al., 2023; Song et al., 2023a, 2022b; Yang et al.,
+than closer, irrelevant ones.                             2021), encompassing graph learning, computer vi-
+                                                          sion, and natural language processing.
+5   Related work
+                                                          6   Conclusion
+Existing positional encoding mechanisms can be
+classified into absolute and relative positional en-      We propose HoPE to address the oscillatory atten-
+codings, each having different trade-offs in length       tion patterns in RoPE that limit long-range depen-
+extrapolation and dependency modeling. Absolute           dency modeling. Based on Lorentz transforma-
+Positional Encodings, pioneered by (Vaswani et al.,       tions, HoPE replaces trigonometric rotations with
+hyperbolic functions to ensure monotonic attention       Ines Chami, Zhitao Ying, Christopher Ré, and Jure
+decay with increasing token distances. Theoretical          Leskovec. 2019. Hyperbolic graph convolutional
+                                                            neural networks. In Advances in Neural Information
+analysis validates that HoPE’s geometric design
+                                                           Processing Systems, pages 4868–4879.
+naturally achieves distance-aware attention. Exten-
+sive experiments demonstrate HoPE’s advantages           Guanzheng Chen, Xin Li, Zaiqiao Meng, Shangsong
+over existing methods. It exhibits superior length         Liang, and Lidong Bing. 2024. Clex: Continu-
+                                                           ous length extrapolation for large language models.
+extrapolation capabilities in "train short, test long"     Preprint, arXiv:2310.16450.
+scenarios and achieves state-of-the-art performance
+on long-text tasks. These results verify that HoPE       Mingda Chen, Zewei Chu, Sam Wiseman, and Kevin
+effectively maintains stable positional representa-        Gimpel. 2022.      Summscreen: A dataset for
+                                                           abstractive screenplay summarization. Preprint,
+tions while preserving the essential rotational in-        arXiv:2104.07091.
+variance of Transformer attention.
+                                                         Shouyuan Chen, Sherman Wong, Liangjian Chen, and
+7   Limitations                                            Yuandong Tian. 2023. Extending context window of
+                                                           large language models via positional interpolation.
+In this paper, we propose HoPE to address limita-          Preprint, arXiv:2306.15595.
+tions in current positional encoding methods. By         Ta-Chung Chi, Ting-Han Fan, Peter J Ramadge, and
+leveraging Lorentz transformations and hyperbolic          Alexander Rudnicky. 2022a. Kerple: Kernelized rel-
+functions, HoPE yields more stable position repre-         ative positional embedding for length extrapolation.
+sentations. Theoretical analysis and extensive ex-         Advances in Neural Information Processing Systems,
+                                                           35:8386–8399.
+periments demonstrate its advantages in capturing
+long-range dependencies and enabling length ex-          Ta-Chung Chi, Ting-Han Fan, Peter J. Ramadge, and
+trapolation. However, HoPE still faces challenges.         Alexander I. Rudnicky. 2022b. Kerple: Kernelized
+                                                           relative positional embedding for length extrapola-
+First, while it excels in text-only tasks, its perfor-
+                                                           tion. Preprint, arXiv:2205.09921.
+mance in multimodal scenarios (where text, au-
+dio, and visual inputs must be jointly modelled)         Ta-Chung Chi, Ting-Han Fan, Peter J Ramadge, et al.
+remains unverified. Second, the method’s effec-            2023. Dissecting transformer length extrapolation
+                                                           via the lens of receptive field analysis. In The 61st An-
+tiveness hinges on careful tuning of the damping           nual Meeting Of The Association For Computational
+coefficient θ′ . Suboptimal choices can degrade            Linguistics.
+performance, especially for tasks with varying po-
+                                                         Jishnu Ray Chowdhury and Cornelia Caragea. 2023.
+sitional sensitivity requirements.
+                                                            Monotonic location attention for length generaliza-
+                                                            tion. Preprint, arXiv:2305.20019.
+
+References                                               Pradeep Dasigi, Kyle Lo, Iz Beltagy, Arman Cohan,
+                                                           Noah A. Smith, and Matt Gardner. 2021. A dataset of
+Aaron B Adcock, Blair D Sullivan, and Michael W            information-seeking questions and answers anchored
+  Mahoney. 2013. Tree-like structure in large social       in research papers. Preprint, arXiv:2105.03011.
+  and information networks. In IEEE International
+  Conference on Data Mining, pages 1–10. IEEE.           Jacob Devlin, Ming-Wei Chang, Kenton Lee, and
+                                                            Kristina Toutanova. 2019. Bert: Pre-training of deep
+Joshua Ainslie, Tao Lei, Michiel de Jong, Santiago On-      bidirectional transformers for language understand-
+   tañón, Siddhartha Brahma, Yury Zemlyanskiy, David        ing. Preprint, arXiv:1810.04805.
+   Uthus, Mandy Guo, James Lee-Thorp, Yi Tay, Yun-
+   Hsuan Sung, and Sumit Sanghai. 2023. Colt5: Faster    Leo Gao, Stella Biderman, Sid Black, Laurence Gold-
+   long-range transformers with conditional computa-       ing, Travis Hoppe, Charles Foster, Jason Phang,
+   tion. Preprint, arXiv:2303.09752.                       Horace He, Anish Thite, Noa Nabeshima, Shawn
+                                                           Presser, and Connor Leahy. 2020. The pile: An
+Cem Anil, Yuhuai Wu, Anders Andreassen, Aitor              800gb dataset of diverse text for language modeling.
+  Lewkowycz, Vedant Misra, Vinay Ramasesh, Am-             Preprint, arXiv:2101.00027.
+  brose Slone, Guy Gur-Ari, Ethan Dyer, and Behnam
+  Neyshabur. 2022. Exploring length generalization in    Olga Golovneva, Tianlu Wang, Jason Weston, and Sain-
+  large language models. Preprint, arXiv:2207.04901.       bayar Sukhbaatar. 2024. Contextual position encod-
+                                                           ing: Learning to count what’s important. Preprint,
+Federico Barbero, Alex Vitvitskyi, Christos                arXiv:2405.18719.
+  Perivolaropoulos, Razvan Pascanu, and Petar
+  Veličković. 2024. Round and round we go! what        Brian C. Hall. 2000. An elementary introduction to
+  makes rotary positional encodings useful? Preprint,      groups and representations. Preprint, arXiv:math-
+  arXiv:2410.06205.                                        ph/0005032.
+Adi Haviv, Ori Ram, Ofir Press, Peter Izsak, and Omer        Ofir Press, Noah A. Smith, and Mike Lewis. 2022.
+  Levy. 2022. Transformer language models without              Train short, test long: Attention with linear bi-
+  positional encodings still learn positional information.     ases enables input length extrapolation. Preprint,
+  Preprint, arXiv:2203.16634.                                  arXiv:2108.12409.
+
+Zhenyu He, Guhao Feng, Shengjie Luo, Kai Yang, Li-           Jack W. Rae, Anna Potapenko, Siddhant M. Jayakumar,
+  wei Wang, Jingjing Xu, Zhi Zhang, Hongxia Yang,               and Timothy P. Lillicrap. 2019. Compressive trans-
+  and Di He. 2024. Two stones hit one bird: Bilevel             formers for long-range sequence modelling. Preprint,
+  positional encoding for better length extrapolation.          arXiv:1911.05507.
+  Preprint, arXiv:2401.16421.
+                                                             Colin Raffel, Noam Shazeer, Adam Roberts, Katherine
+Luyang Huang, Shuyang Cao, Nikolaus Parulian,                  Lee, Sharan Narang, Michael Matena, Yanqi Zhou,
+  Heng Ji, and Lu Wang. 2021. Efficient atten-                 Wei Li, and Peter J. Liu. 2023. Exploring the limits
+  tions for long document summarization. Preprint,             of transfer learning with a unified text-to-text trans-
+  arXiv:2104.02112.                                            former. Preprint, arXiv:1910.10683.
+
+Amirhossein      Kazemnejad,       Inkit     Padhi,          Anian Ruoss, Grégoire Delétang, Tim Genewein, Jordi
+ Karthikeyan Natesan Ramamurthy, Payel Das,                    Grau-Moya, Róbert Csordás, Mehdi Bennani, Shane
+ and Siva Reddy. 2023. The impact of positional                Legg, and Joel Veness. 2023. Randomized positional
+ encoding on length generalization in transformers.            encodings boost length generalization of transform-
+ Preprint, arXiv:2305.19466.                                   ers. Preprint, arXiv:2305.16843.
+
+Yuta Koreeda and Christopher D. Manning. 2021.               Rik Sarkar. 2011. Low distortion delaunay embedding
+  Contractnli: A dataset for document-level natu-              of trees in hyperbolic plane. In International Sympo-
+  ral language inference for contracts. Preprint,              sium on Graph Drawing, pages 355–366. Springer.
+  arXiv:2110.01799.
+                                                             Uri Shaham, Elad Segal, Maor Ivgi, Avia Efrat, Ori
+Tomáš Kočiský, Jonathan Schwarz, Phil Blunsom,                Yoran, Adi Haviv, Ankit Gupta, Wenhan Xiong,
+  Chris Dyer, Karl Moritz Hermann, Gábor Melis,                Mor Geva, Jonathan Berant, and Omer Levy. 2022.
+  and Edward Grefenstette. 2017.       The narra-              Scrolls: Standardized comparison over long language
+  tiveqa reading comprehension challenge. Preprint,            sequences. Preprint, arXiv:2201.03533.
+  arXiv:1712.07040.
+                                                             Peter Shaw, Jakob Uszkoreit, and Ashish Vaswani. 2018.
+Dmitri Krioukov, Fragkiskos Papadopoulos, Maksim               Self-attention with relative position representations.
+ Kitsak, Amin Vahdat, and Marián Boguná. 2010. Hy-             Preprint, arXiv:1803.02155.
+ perbolic geometry of complex networks. Physical
+ Review E, 82(3):036106.                                     Mingyang Song, Yi Feng, and Liping Jing. 2022a. Hy-
+                                                               perbolic relevance matching for neural keyphrase
+Shanda Li, Chong You, Guru Guruganesh, Joshua                  extraction. In Proceedings of the 2022 Conference of
+  Ainslie, Santiago Ontanon, Manzil Zaheer, Sumit              the North American Chapter of the Association for
+  Sanghai, Yiming Yang, Sanjiv Kumar, and Srinadh              Computational Linguistics: Human Language Tech-
+  Bhojanapalli. 2024. Functional interpolation for rel-        nologies, NAACL 2022, Seattle, WA, United States,
+  ative positions improves long context transformers.          July 10-15, 2022, pages 5710–5720. Association for
+  Preprint, arXiv:2310.04418.                                  Computational Linguistics.
+
+Pascal Mettes, Mina Ghadimi Atigh, Martin Keller-            Mingyang Song, Yi Feng, and Liping Jing. 2022b. A
+  Ressel, Jeffrey Gu, and Serena Yeung. 2023. Hy-              preliminary exploration of extractive multi-document
+  perbolic deep learning in computer vision: A survey.         summarization in hyperbolic space. In Proceedings
+  arXiv preprint arXiv:2305.06611.                             of the 31st ACM International Conference on In-
+                                                               formation & Knowledge Management, Atlanta, GA,
+Richard Yuanzhe Pang, Alicia Parrish, Nitish Joshi,            USA, October 17-21, 2022, pages 4505–4509. ACM.
+  Nikita Nangia, Jason Phang, Angelica Chen, Vishakh
+  Padmakumar, Johnny Ma, Jana Thompson, He He,               Mingyang Song, Yi Feng, and Liping Jing. 2023a.
+  and Samuel R. Bowman. 2022. Quality: Question                Hisum: Hyperbolic interaction model for extractive
+  answering with long input texts, yes! Preprint,              multi-document summarization. In Proceedings of
+  arXiv:2112.08608.                                            the ACM Web Conference 2023, WWW 2023, Austin,
+                                                              TX, USA, 30 April 2023 - 4 May 2023, pages 1427–
+Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and En-            1436. ACM.
+  rico Shippole. 2023. Yarn: Efficient context win-
+  dow extension of large language models. Preprint,          Mingyang Song, Huafeng Liu, Yi Feng, and Liping Jing.
+  arXiv:2309.00071.                                            2023b. Improving embedding-based unsupervised
+                                                               keyphrase extraction by incorporating structural in-
+Wei Peng, Tuomas Varanka, Abdelrahman Mostafa,                 formation. In Findings of the Association for Com-
+ Henglin Shi, and Guoying Zhao. 2021. Hyperbolic               putational Linguistics: ACL 2023, Toronto, Canada,
+ deep neural networks: A survey. IEEE Transactions             July 9-14, 2023, pages 1041–1048. Association for
+ on Pattern Analysis and Machine Intelligence.                 Computational Linguistics.
+Mingyang Song, Huafeng Liu, and Liping Jing. 2023c.           Rungta, Karthik Abinav Sankararaman, Barlas Oguz,
+  Hyperrank: Hyperbolic ranking model for unsuper-            Madian Khabsa, Han Fang, Yashar Mehdad, Sharan
+  vised keyphrase extraction. In Proceedings of the           Narang, Kshitiz Malik, Angela Fan, Shruti Bhosale,
+  2023 Conference on Empirical Methods in Natural             Sergey Edunov, Mike Lewis, Sinong Wang, and Hao
+  Language Processing, EMNLP 2023, Singapore, De-             Ma. 2023. Effective long-context scaling of founda-
+  cember 6-10, 2023, pages 16070–16080. Association           tion models. Preprint, arXiv:2309.16039.
+  for Computational Linguistics.
+                                                         Haoran Yang, Hongxu Chen, Lin Li, Philip S Yu, and
+Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha,          Guandong Xu. 2021. Hyper meta-path contrastive
+   Bo Wen, and Yunfeng Liu. 2023. Roformer: En-            learning for multi-behavior recommendation. arXiv
+   hanced transformer with rotary position embedding.      preprint arXiv:2109.02859.
+   Preprint, arXiv:2104.09864.
+                                                         Menglin Yang, Zhihao Li, Min Zhou, Jiahong Liu, and
+Yutao Sun, Li Dong, Barun Patra, Shuming Ma, Shao-        Irwin King. 2022. HICF: Hyperbolic informative
+  han Huang, Alon Benhaim, Vishrav Chaudhary, Xia         collaborative filtering. In Proceedings of the 28th
+  Song, and Furu Wei. 2022. A length-extrapolatable       ACM SIGKDD Conference on Knowledge Discovery
+  transformer. Preprint, arXiv:2212.10554.                and Data Mining, pages 2212–2221.
+Atsushi Suzuki, Atsushi Nitanda, Jing Wang, Linchuan     Ming Zhong, Da Yin, Tao Yu, Ahmad Zaidi, Mutethia
+  Xu, Kenji Yamanishi, and Marc Cavazza. 2021a.            Mutuma, Rahul Jha, Ahmed Hassan Awadallah, Asli
+  Generalization error bound for hyperbolic ordinal        Celikyilmaz, Yang Liu, Xipeng Qiu, and Dragomir
+  embedding. In International Conference on Machine        Radev. 2021. Qmsum: A new benchmark for
+  Learning, pages 10011–10021. PMLR.                       query-based multi-domain meeting summarization.
+                                                           Preprint, arXiv:2104.05938.
+Atsushi Suzuki, Atsushi Nitanda, Linchuan Xu, Kenji
+  Yamanishi, Marc Cavazza, et al. 2021b. General-        Min Zhou, Bisheng Li, Menglin Yang, and Lujia Pan.
+  ization bounds for graph embedding using negative        2022. Telegraph: A benchmark dataset for hierarchi-
+  sampling: Linear vs hyperbolic. Advances in Neural       cal link prediction. arXiv preprint arXiv:2204.07703.
+  Information Processing Systems, 34:1243–1255.
+Hugo Touvron, Louis Martin, Kevin Stone, Peter Al-       8     Appendix
+  bert, Amjad Almahairi, Yasmine Babaei, Nikolay
+                                                         8.1     Proof
+  Bashlykov, Soumya Batra, Prajjwal Bhargava, Shruti
+  Bhosale, Dan Bikel, Lukas Blecher, Cristian Canton     Theorem 3.2.2 (Positional Discrimination Capac-
+  Ferrer, Moya Chen, Guillem Cucurull, David Esiobu,     ity) For any relative position r ∈ Z and query
+  Jude Fernandes, Jeremy Fu, Wenyin Fu, Brian Fuller,
+  Cynthia Gao, Vedanuj Goswami, Naman Goyal, An-
+                                                         vector q, ∃ key vector k such that:
+  thony Hartshorn, Saghar Hosseini, Rui Hou, Hakan
+  Inan, Marcin Kardas, Viktor Kerkez, Madian Khabsa,             argmax(⟨fq (m), fk (m + s)⟩) = r           (15)
+                                                                      s
+  Isabel Kloumann, Artem Korenev, Punit Singh Koura,
+  Marie-Anne Lachaux, Thibaut Lavril, Jenya Lee, Di-        Frist, considering the 2-dimensional case, the
+  ana Liskovich, Yinghai Lu, Yuning Mao, Xavier Mar-
+  tinet, Todor Mihaylov, Pushkar Mishra, Igor Moly-      attention weight can be calculated as:
+  bog, Yixin Nie, Andrew Poulton, Jeremy Reizen-
+  stein, Rashi Rungta, Kalyan Saladi, Alan Schelten,            V (qm , kn ) = q Tm B(θ, m)B ′ (θ, n)kn     (16)
+  Ruan Silva, Eric Michael Smith, Ranjan Subrama-
+  nian, Xiaoqing Ellen Tan, Binh Tang, Ross Tay-         if
+  lor, Adina Williams, Jian Xiang Kuan, Puxin Xu,
+  Zheng Yan, Iliyan Zarov, Yuchen Zhang, Angela Fan,           argmax(⟨fq (m), fk (m + s)⟩) = t ̸= r        (17)
+  Melanie Kambadur, Sharan Narang, Aurelien Ro-                   s
+  driguez, Robert Stojnic, Sergey Edunov, and Thomas
+  Scialom. 2023. Llama 2: Open foundation and fine-      which means
+  tuned chat models. Preprint, arXiv:2307.09288.
+                                                                          V (qm , kt ) > V (qm , kr )       (18)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob
+  Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz         such that
+  Kaiser, and Illia Polosukhin. 2023. Attention is all
+  you need. Preprint, arXiv:1706.03762.
+                                                          q Tm B(θ, m)B ′ (θ, t)kt > q Tm B(θ, m)B ′ (θ, r)kr
+Yu-An Wang and Yun-Nung Chen. 2020. What do                                                                (19)
+  position embeddings learn? an empirical study
+  of pre-trained language model positional encoding.     We only need to reconstruct kr so that
+  Preprint, arXiv:2010.04903.
+                                                                                    B ′ (θ, t)
+Wenhan Xiong, Jingyu Liu, Igor Molybog, Hejia Zhang,                         kr >              kt           (20)
+  Prajjwal Bhargava, Rui Hou, Louis Martin, Rashi                                   B ′ (θ, r)
+So,in 2-dimension case,∃ key vector k such that:
+
+      argmax(⟨fq (m), fk (m + s)⟩) = r            (21)   kRoPE (qi , kj ) = (Ri qi )⊤ (Rj kj )
+          s
+
+When generalized to 2-n dimensions, the theorem                          = q⊤
+                                                                            i R
+                                                                               j−i
+                                                                                   kj
+                                                                              X  (k) ⊤
+maintains its original properties. By constructing                       =            qi
+                                                                                                    (k)
+                                                                                         ρ(gk )j−i kj
+k in this way for every 2-dimensional subspace, it                         k=1,...,d/2
+ensures that                                                                                               (24)
+                                                                                                 ⊤
+              n 
+              X            ⊤                            where we use the fact that ρ(gk )i ρ(gk )j =
+   argmax           q(k)
+                     m          ρ(gk )m−n k(k)
+                                           n =r   (22)   ρ(gk )−i ρ(gk )j = ρ(gk )j−i . We highlight how the
+      s
+              k=1                                        block diagonal structure of R allows one to decom-
+                                                         pose the dot product into the sum of dot products of
+8.2   Analysis of RoPE and HoPE
+                                                         2-dimensional chunks, with each key vector chunk
+8.2.1 RoPE                                               rotated at a frequency dictated by gk .
+For simplicity of notation in this work, we fol-         Considering the smallest and largest values of θ in
+low the assumption (Barbero et al., 2024) that           RoPE , denoted as θmin and θmax , respectively, and
+queries and keys are d dimensional vectors with          their corresponding wavelengths, λmax and λmin .
+d ≥ 2 being an even number. We decompose                 When a sequence is input into the model, it essen-
+queries and keys into 2-dimensional chunks qi =          tially performs an uneven positional encoding on
+L               [k,k+1]     L               (k)
+Lk=1,...,d/2 qi          =     k=1,...,d/2 qi , where    the sequence.
+    denotes direct sum (concatenation). In other            When the sequence length begins to exceed λmin ,
+                             (k)
+words, we denote by qi           ∈ R2 the k-th 2-        dimensions start completing one cycle of rotation.
+dimensional chunk of the query vector of the i-th        As the sequence length continues to increase, more
+token, using analogous notation for the key vectors.     dimensions reach their rotational cycles. This phe-
+   RoPE considers a sequence of angles G =               nomenon endows RoPE with the ability to extrap-
+                                        2
+ gk = θ−2(k−1)/d : k = 1, . . . , d/2 , where g1 =       olate. When the sequence length increases, some
+1 is the fastest rotating component at 1 radian per      dimensions’ rotational values have been seen dur-
+token and gd/2 = θ−(d−2)/d ≈ θ−1 the slowest             ing the model’s previous training, providing famil-
+rotating component at approximately 1/θ rotations        iarity for longer sequences. However, this also
+per token. The parameter θ is called the base wave-      introduces noise into the training process. As the
+length, which by default is 10,000. We denote by         sequence length increases, the attention weights
+ρ(gk ) the matrix form of gk :                           (attn_weight) on these dimensions may become
+                                                       larger than those for shorter relative positions, con-
+                      cos(gk ) − sin(gk )                fusing the model. This issue is difficult to mitigate
+          ρ(gk ) =                            ,  (23)
+                      sin(gk ) cos(gk )                  by merely adjusting the frequency. The extrapo-
+                                                         lation capability of RoPE arises from this charac-
+highlighting that ρ(gk ) is a 2-dimensional orthogo-
+                                                         teristic. In extreme cases, if the sequence length
+nal transformation (rotation). One can view ρ(gk )
+                                                         exceeds the lowest frequency, i.e., the longest wave-
+as a ‘unit rotation’ by gk radians. The RoPE
+                                                         length λmax , RoPE degenerates into no position en-
+technique amounts to L  the construction of a block-
+                                                         coding, failing to provide positional information to
+diagonal matrix Ri = k=1,...,d/2 ρ(gk )i ∈ Rd×d ,
+                                                         the model anymore.
+where each 2 × 2 block on the diagonal is a rota-
+tion by a different frequency of RoPE. The Ri
+                                                         8.2.2   HoPE
+denotes in fact matrix exponentiation by an in-
+teger i, which is the position of xi . We can ex-        By substituting the rotation matrix of the RoPE
+ploit a nice property of rotation matrices, i.e., that   (Rotary Position Embedding) with a hyperbolic
+ρ(gk )i = ρ(igk ) to avoid the computation of the        rotation matrix, we characterize the relative infor-
+matrix power. As this matrix is block diagonal,          mation by rotating q by mθ and k by −mθ. This
+computing Ri qi means that the rotations act only        approach employs hyperbolic matrices to encode
+on 2-dimensional chunks of the query (or key), i.e.,     the positional information differently, capturing the
+          L                     (k)
+Ri qi = k=1,...,d/2 ρ(igk )qi . This leads to the        relative positions between tokens effectively. Con-
+final formulation of kRoPE :                             sistent with the matrix form mentioned above, we
+                                                       To find the relationship between A and B, we got
+                                                       B divided by A
+                                                                  s
+                                                             B                   2q1 q2 sinh(2θ)
+                                                                = cosh(2θ) +                       (30)
+                                                             A                       q12 + q22
+
+                                                       According to the inequality related to the binomial
+                                                       theorem: a2 + b2 ≥ 2ab.
+                                                                            B √ 2θ
+                                                                              ≤ e
+                                                                            A                            (31)
+                                                                              = eθ
+
+                                                       Therefore, to account for the corresponding multi-
+                                                       plication of the modulus change, we premultiply
+                                                       the hyperbolic rotation matrix by a penalty coeffi-
+                                                       cient.                              
+                                                                     −θ cosh(θ) sinh(θ)
+                                                                    e                                (32)
+  Figure 6: Attention weight decay trend with rope                        sinh(θ) cosh(θ)
+                                                       This approach not only reduces the noise during
+can derive the following matrix.                       training but also preserves the assumptions of posi-
+                                                       tional encoding.
+                                    
+                 cosh(gk ) sinh(gk )                   8.3   Experimental Details
+        ρ(gk ) =                       ,        (25)
+                 sinh(gk ) cosh(gk )
+                                                       8.3.1 Perplexity Experiment
+However, the rotation matrix of RoPE is an orthog-     Model configurations. In this experiment, we
+onal matrix, which means it will not change the        train decoder-only Transformer language models
+modulus of any vector:                                 with different positional encoding techniques while
+                                                   keeping all the other configurations the same. For
+            cos(θ) − sin(θ) q1                         RoPE, we follow (Su et al., 2023) to set the hyper-
+             sin(θ) cos(θ)        q2                   parameters in the rotary matrix, respectively. For
+                                              (26)   ALiBi, we follow (Press et al., 2022) to set the
+                q cos(θ) − q2 sin(θ)
+           = 1                                         slope values in each attention head. For the intra-
+                q1 sin(θ) + q2 cos(θ)
+                                                       segment encoding of BiPE, we use the learnable
+The length after rotation remains unchanged.           absolute positional encoding. For the inter-segment
+However, our hyperbolic rotation is not an             encoding of BiPE-RoPE, the hyperparameters are
+orthogonal matrix, and it will change the modulus      kept the same as the original setting. For the inter-
+of the vector.                                         segment encoding of our BiPE-ALiBi, the slope
+                                                   values are set to 96 times of the original ALiBi’s
+             cosh(θ) sinh(θ) q1                        setting. Other model configurations are provided
+             sinh(θ) cosh(θ) q2                        in Table 4.
+                                           (27)
+                 q1 cosh(θ) + q2 sinh(θ)               Table 4: Model configurations for length extrapolation.
+           =
+                 q1 sinh(θ) + q2 cosh(θ)
+                                                                       Layers                12
+Original length:                                                   Attention heads           12
+                   q                                               Head dimensions          64
+                       q12 + q22 = A            (28)              Hidden dimensions         768
+                                                                   FFN dimensions          3072
+Rotated length:                                                   Model parameters         155M
+  q
+   (q12 + q22 ) cosh(2θ) + 2q1 q2 sinh(2θ) = B         Training recipes. The next token prediction ob-
+                                             (29)      jective is adopted for language model training. All
+models are trained on the Pile dataset with a total        Algorithm 1: HoPE
+sequence length of 1024. The training recipes are           Input: q, k: [batch, head, seq, dim]; theta:
+shown in Table 5.                                                    [dim//2] (per-dimension angle);
+  Table 5: Training recipes for length extrapolation.                theta_prime
+                                                            Output: Modified q and k
+               Batch size           256                     for i ← 0 to dim − 2 step 2 do
+          Total training epochs       1                         angle ← pos · θ[i/2];
+                 Dropout             0.0                        c, s ← cosh(angle), sinh(angle);
+             Weight decay           0.01                        rot_q ← [c · q[..., i] + s · q[..., i + 1], s ·
+                Optimizer          AdamW                          q[..., i] + c · q[..., i + 1]];
+             Learning rate         1e − 4                       rot_k ← [c · k[..., i] − s · k[..., i +
+                                                                  1], −s · k[..., i] + c · k[..., i + 1]];
+                                                                q[..., i : i + 2] ←
+8.3.2    Fine-Tuning Experiment                                   exp(−pos · θprime ) · rot_q;
+Fine-tuning on SCROLLS. We fine-tune pre-                       k[..., i : i+2] ← exp(pos·θprime )·rot_k;
+trained language models with different positional
+encoding methods on SCROLLS(Shaham et al.,                  end
+2022). It is a long context benchmark that con-
+sists of seven distinct datasets covering different
+tasks, e.g, Question-Answering (Qasper(Dasigi             with ηµν being the Minkowski metric:
+et al., 2021), NarrativeQA(Kočiský et al., 2017),
+                                                                      ηµν = diag(1, −1, −1, −1)
+and QuALITY(Pang et al., 2022)), Natural Lan-
+guage Inference (ContractNLI(Koreeda and Man-               For a specific case of a boost along the x-axis,
+ning, 2021)) and Summarization (QMSum(Zhong               the transformations are given by:
+et al., 2021), SummScreenFD(Chen et al., 2022),
+and GovReport(Huang et al., 2021)). All the model
+                                                                                      vx 
+                                                                           t′ = γ t − 2
+configurations are the same as those in Table 4.                                        c
+                                                                          x′ = γ(x − vt)
+Table 6: Finetuning recipes for long context benchmark.                     y′ = y
+           Batch size               64                                      z′ = z
+           Total training steps    5000
+                                                          where γ = q 1 v2 is the Lorentz factor.
+           Dropout                  0.0                                  1− 2
+                                                                            c
+           Weight decay            0.01                      The set of all such transformations forms the
+           Optimizer              AdamW                   Lorentz group, denoted as O(1, 3), which is de-
+           Learning rate          1e − 5                  fined as:
+
+Fine-tuning recipes. We fine-tune models using            O(1, 3) ≡ {Λ | Λ ∈ GL(4, R), gµν Λµ ρ Λν σ = gρσ }
+                                                          |                    {z                          }
+the next token prediction objective on each task                                dim O(1,3)=6
+with a sequence length of 8192. The fine-tuning
+recipes are provided in Table 6                              This group includes rotations and boosts (veloc-
+                                                          ity transformations) and has six degrees of freedom:
+8.4     Lorentz Transformation And Lorentz                three for rotations and three for boosts. It repre-
+        Group                                             sents the fundamental symmetry group of special
+                                                          relativity, ensuring the invariance of physical laws
+The general form of the Lorentz transformation can
+                                                          across different inertial frames.
+be written as:
+                                                             Essentially, O(1, 3) is the group of linear trans-
+                  x′µ = Λµν xν
+                                                          formations on Minkowski spacetime that preserve
+where Λµν is the Lorentz transformation matrix            the metric. For more details on metric spaces and
+satisfying the condition:                                 index notation, refer to Masaki Notation.
+
+                 ηρσ Λρµ Λσν = ηµν
+

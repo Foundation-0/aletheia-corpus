@@ -1,3 +1,5 @@
+> **[ARCHIVED / SUPERSEDED LOCAL DRAFT — DO NOT RE-USE]:** The live PR (`[REDACTED_SECRET:private_org_ref]#22`, commit `62d11aed`) corrected and withdrew the `112.13x` Hurwitz-floor claim below. Kept for provenance only.
+
 Adds `studies/wick-bernoulli-phi-continuum/`, a pure Python exact-rational interval verifier (`fractions.Fraction`, zero floats, zero GPU, zero Lean build) unifying elliptic Steklov and hyperbolic bounded-queue dispersion ratios, proving the equilibrium clock-rate decay law, and auditing golden-ratio (`phi`) vs `pi` discretizations.
 
 ## Summary

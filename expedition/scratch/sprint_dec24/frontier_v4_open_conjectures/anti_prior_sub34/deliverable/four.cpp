@@ -38,7 +38,7 @@ struct Linear{
         }
     }
 };
-U pairs,systems,candidates,budget,horiz,all,spans;
+U pairs,systems,candidates,horiz,all,spans;
 map<int,U> dimensions;
 int X[64],Y[64];
 U tr[8][64];
@@ -106,8 +106,6 @@ bool spanning(U m){
 void test(U a,U b,U c,U d){
     candidates++;
     U m=a|(b<<M)|(c<<(2*M))|(d<<(3*M));
-    if(popcount(m)>32)return;
-    budget++;
     if(horizontal[a]^horizontal[b]^horizontal[c]^horizontal[d])return;
     horiz++;
     for(auto &t:dirs)if(!t.pass(m))return;
@@ -171,6 +169,6 @@ int main(int argc,char **argv){
     cout<<W<<"x"<<H<<" heights 0 1 "<<J<<" "<<G<<" outer="<<count<<" pairs="<<pairs
         <<" canonical="<<systems<<"\nfree:";
     for(auto [k,n]:dimensions)cout<<" "<<k<<"x"<<n;
-    cout<<"\ncandidates="<<candidates<<" budget="<<budget<<" horizontal="<<horiz
+    cout<<"\ncandidates="<<candidates<<" horizontal="<<horiz
         <<" all="<<all<<" spanning="<<spans<<"\n";
 }

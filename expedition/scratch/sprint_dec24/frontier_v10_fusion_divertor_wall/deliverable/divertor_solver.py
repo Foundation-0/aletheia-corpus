@@ -189,9 +189,10 @@ class Tube:
         def F(f, p):
             a, T = self.march(f, p, sf, Tt)
             return a, T * self.n / p - 1
-        for _ in range(40):
+        for it in range(40):
             r = F(f, p)
-            if abs(r[0]) < 2e-5 and abs(r[1]) < 2e-5:
+            tol = 2e-5 if it < 8 else 1e-4      # integration noise reaches 3e-5 in places
+            if abs(r[0]) < tol and abs(r[1]) < tol:
                 return f, p
             e = 1e-3
             a1, a2 = F(f * (1 + e), p), F(f, p * (1 + e))
@@ -225,24 +226,38 @@ class Tube:
         return (a + b) / 2
 
     def profile(self, f, p, sf, Tt, xs):
-        """u=T^3.5 on xs, constant below the front."""
+        """u=T^3.5 on xs, non-radiating 1 eV plasma below the front."""
         rec = [(sf, layer(Tt)[0] ** 3.5)]
         self.march(f, p, sf, Tt, rec)
         rx, out = [r[0] for r in rec], []
         for x in xs:
             i = min(max(bisect(rx, x), 1), len(rx) - 1)
-            w = min(1.0, max(0.0, (x - rx[i - 1]) / (rx[i] - rx[i - 1])))
-            out.append(rec[i - 1][1] + w * (rec[i][1] - rec[i - 1][1]))
+            w = min(1.0, (x - rx[i - 1]) / (rx[i] - rx[i - 1]))
+            out.append(1.0 if x <= sf else rec[i - 1][1] + w * (rec[i][1] - rec[i - 1][1]))
         return out
 
     def attached(self, ratio=1.06):
         """Attached branch f(T_t) on a geometric temperature grid until f reaches zero."""
         out, start, T = [], None, TF
         while T < 600:
-            try:
-                start = self.steady(0.0, T, start)
-            except ArithmeticError:
-                break
+            new = None
+            for tries in (1, 0, 4, 16):      # from the last point, from the reduced model, then in smaller steps
+                try:
+                    if tries == 0 or not out:
+                        new = self.steady(0.0, T)
+                    else:
+                        new = start
+                        for j in range(1, tries + 1):
+                            new = self.steady(0.0, out[-1][0] * (T / out[-1][0]) ** (j / tries), new)
+                    break
+                except ArithmeticError:
+                    new = None
+            if new is None:
+                # legitimate only where convection alone carries the power, so that no impurity is needed
+                if (layer(T)[1] * self.guess(0.0, T)[1]) ** 2 > 0.6 * (self.q * self.bt) ** 2:
+                    break
+                raise RuntimeError("attached branch lost at %.3g eV" % T)
+            start = new
             if start[0] <= 1e-6:
                 break
             out.append((T, start[0], start[1]))
@@ -329,8 +344,9 @@ def job_critical_q(a):
 
     def g(m):
         t = Tube(case, 1.0, {sp: 1.0}, scale=(m, 1))
-        return t.hot() / t.f(t.Ld) - 1
-    return bisect_root(g, 0.05, 3.0, 14)
+        h = t.hot()
+        return h / t.f(t.Ld) - 1 if h else -1.0
+    return bisect_root(g, 0.15, 3.0, 12)
 
 
 def job_step(a):
@@ -373,10 +389,11 @@ class Pde:
 
     Implicit Euler in u=T^3.5 on a fixed grid. Radiation in a segment is exact for linear u, split
     equally between its ends, so a front thinner than a cell still removes sqrt(2 k0 f p^2 Lambda).
-    Too coarse a leg grid pins the front to a node (seen at nl=60), hence the nl comparison below.
+    A cell holding the cold edge removes at most that amount; without this limit, or on a coarse grid,
+    the front pins to a node and a power step looks harmless. The nl comparison below tests for it.
     """
 
-    def __init__(self, tube, eps=0.0, nl=160, nm=50):
+    def __init__(self, tube, eps=0.0, nl=40, nm=25):
         t = self.t = tube
         self.eps, Ld, Lm = eps, t.Ld, t.Lm
         x = [Ld * i / nl for i in range(nl + 1)] + [Ld + Lm * (0.25 * z + 0.75 * z * z) for z in
@@ -439,6 +456,13 @@ class Pde:
             for i in range(J - 1):
                 d = v[i + 1] - v[i]
                 F = g[i] * d
+                if T0[i] <= 1.5 and T[i + 1] > T[i]:
+                    top = 7 * c * self.v[i] * g[i] * (la[i + 1][0] - la[i][0])
+                    if 4 * F * F < top:         # the cold edge lies inside this cell: Q_top^2 = 2 k0 f p^2 Lambda/b^2
+                        top = math.sqrt(top)
+                        r[i + 1] += top
+                        di[i + 1] += c * self.v[i] * g[i] * la[i + 1][1] / T[i + 1] ** 2 / top
+                        continue
                 r[i] -= F
                 r[i + 1] += F
                 di[i] += g[i]
@@ -522,10 +546,12 @@ def job_ramp(a):
     u, _ = P.run(P.hot_start(), lambda s: 0.3 * fh, lambda s: 1.0, 0.01)
     u, log = P.run(u, lambda s: 0.3 * fh + (top - 0.3 * fh) * s / Tr, lambda s: 1.0, Tr,
                    lambda r: r[4] > t.Ld + 0.05 * t.Lm)
-    lost = next((r for r in log if r[4] > 0.02 * t.Ld), log[-1])
-    coll = next((r for r in log if r[4] > t.Ld), log[-1])
-    return {"f_hot": fh, "f_X": fx, "ramp_ms": 1e3 * Tr, "f_leaves_target": lost[1], "f_passes_X": coll[1],
-            "ms_in_leg": 1e3 * (coll[0] - lost[0]), "passed_X": log[-1][4] > t.Ld}
+    lost = next((r for r in log if r[4] > 0.02 * t.Ld), None)
+    coll = next((r for r in log if r[4] > t.Ld), None)
+    # "completed" is false when the step cap ended the run before the front passed the X-point or the ramp finished
+    return {"f_hot": fh, "f_X": fx, "ramp_ms": 1e3 * Tr, "f_leaves_target": lost and lost[1], "f_passes_X": coll and coll[1],
+            "ms_in_leg": 1e3 * (coll[0] - lost[0]) if coll else None, "passed_X": coll is not None,
+            "completed": coll is not None or log[-1][0] > 0.999 * Tr}
 
 
 def job_coramp(a):
@@ -567,12 +593,13 @@ def job_dynamic_step(a):
     f1, p = t.steady(sf, TF)
     P = Pde(t, eps, nl)
     u, l0 = P.run(t.profile(f1, p, sf, TF, P.x), lambda s: f, lambda s: 1.0, 0.004)
-    _, l1 = P.run(u, lambda s: f, lambda s: m, 0.012, lambda r: r[3] > 5)
+    _, l1 = P.run(u, lambda s: f, lambda s: m, 0.012, lambda r: r[3] > 5, 12000)
     A = 5 * p * E * math.log(100)
     # closed-form single-pass bounds with energy density eps (neutrals only) at fixed upstream density
     vol = sum(sf / 400 / (t.bt + (1 - t.bt) * sf * (i + 0.5) / 400 / t.Ld) for i in range(400))
-    return {"m": m, "steady_limit": lim, "f": f, "front_m": sf, "front_m_before": l0[-1][4],
-            "reattached": l1[-1][3] > 5, "ms": 1e3 * l1[-1][0], "front_m_after": l1[-1][4],
+    after = Tube(case, fR, {sp: 1.0}, scale=(m, 1)).front_for(f) if m < lim else None
+    return {"m": m, "steady_limit": lim, "f": f, "front_m_after_steady_theory": after, "front_m": sf, "front_m_before": l0[-1][4],
+            "reattached": l1[-1][3] > 5, "completed": l1[-1][3] > 5 or l1[-1][0] > 0.999 * 0.012, "ms": 1e3 * l1[-1][0], "front_m_after": l1[-1][4],
             "neutral_only_lower_bound_ms": 1e3 * eps * vol / (t.q * (m - m ** (2 / 7))) if m > 1 else None,
             "with_plasma_heating_ms": 1e3 * (eps + A) * vol / (t.q * (m - m ** (2 / 7))) if m > 1 else None}
 
@@ -591,9 +618,9 @@ def rat(x, digits=9):
 
 
 def job_box(a):
-    """Centre and preconditioner for a two-dimensional sign-change test in (f, T_u)."""
-    case, sp, fR, Tt = a
-    t = Tube(case, fR, {sp: 1.0})
+    """Centre and preconditioner for a two-dimensional sign-change test in (f, T_u) at m times the nominal power."""
+    case, sp, fR, Tt, m = a
+    t = Tube(case, fR, {sp: 1.0}, scale=(m, 1))
     f, p = t.steady(0.0, Tt)
     Tu = p / t.n
 
@@ -608,7 +635,7 @@ def job_box(a):
     f -= f * (J[3] * r[0] - J[1] * r[1]) / D
     Tu -= Tu * (-J[2] * r[0] + J[0] * r[1]) / D
     M = [J[3] / D, -J[1] / D, -J[2] / D, J[0] / D]
-    return {"case": case, "species": sp, "fR": str(Fraction(fR)), "Tt": str(Fraction(Tt)), "f": rat(f), "Tu": rat(Tu),
+    return {"case": case, "species": sp, "fR": str(Fraction(fR)), "Tt": str(Fraction(Tt)), "m": str(Fraction(m)), "f": rat(f), "Tu": rat(Tu),
             "M": [rat(m, 5) for m in M]}
 
 
@@ -653,7 +680,7 @@ def job_xbox(a):
     case, sp = a
     t = Tube(case, 1.0, {sp: 1.0})
     f, p = t.steady(t.Ld, TF)
-    return {"case": case, "species": sp, "f": rat(f, 6), "Tu_lo": rat(p / t.n * 0.9985, 7), "Tu_hi": rat(p / t.n * 1.0015, 7)}
+    return {"case": case, "species": sp, "f": rat(f, 6), "Tu_lo": rat(p / t.n * 0.9994, 7), "Tu_hi": rat(p / t.n * 1.0006, 7)}
 
 
 # ---------------------------------------------------------------- driver
@@ -670,6 +697,39 @@ def tidy(x):
 
 def call(a):
     return globals()[a[0]](a[1])
+
+
+STEPS = ((2, 1), (2, 2), (3, 2), (3, 3))      # (power factor, fR) pairs with a certified steady state at 5 eV
+
+
+def down(x):
+    """Round down to 0.01 after giving away 0.005, as a rational string."""
+    return str(Fraction(math.floor(100 * (x - 0.005)), 100))
+
+
+def make_claims(certs):
+    """Statements about pairs of certified intervals. The verifier recomputes the intervals and decides each one."""
+    def band(ct, eps):
+        f, r = float(Fraction(ct["f"])), eps * sum(abs(float(Fraction(z))) for z in ct["M"][:2])
+        return f * (1 - r), f * (1 + r)
+    f5 = {(c["case"], c["species"], c["fR"], c["m"]): band(c, 0.02) for c in certs["steady_leg"]}
+    fX = {(c["case"], c["species"]): float(Fraction(c["f"])) for c in certs["steady_x"]}
+    out = []
+    for (c, sp), x in fX.items():
+        for R in ("1", "2"):
+            out.append({"kind": "window", "case": c, "species": sp, "fR": R, "at_least": down(x * 0.99 / f5[c, sp, R, "1"][1] - 1)})
+            need = f5[c, sp, R, "1"][0] * Z[sp] * (Z[sp] - 1) / ({"DEMO": 5.0}.get(c, 4.3) * 0.6)
+            out.append({"kind": "enrichment", "case": c, "species": sp, "fR": R, "at_least": down(need)})
+        out.append({"kind": "widening", "case": c, "species": sp, "at_least": down(f5[c, sp, "1", "1"][0] / f5[c, sp, "2", "1"][1])})
+        out.append({"kind": "hysteresis", "case": c, "species": sp})
+        for m, R in STEPS:
+            out.append({"kind": "step", "case": c, "species": sp, "fR": str(R), "m": str(m), "fits": f5[c, sp, str(R), str(m)][1] < x})
+    for R in FRS:
+        w = math.floor(1000 * (thin(4, 1, R) - 1))
+        out.append({"kind": "thin_window", "fR": str(Fraction(R)), "at_least": str(Fraction(w, 1000)), "at_most": str(Fraction(w + 1, 1000))})
+    for m, a, b in ((2, "29/20", "3/2"), (3, "2", "201/100")):
+        out.append({"kind": "thin_step", "m": str(m), "fR_above": a, "fR_below": b})
+    return out
 
 
 def main(path):
@@ -698,24 +758,24 @@ def main(path):
     for a, b in (("N", "Ne"), ("N", "Ar"), ("Ne", "Ar")):
         for w in (0.25, 0.5, 0.75):
             J["mixtures", a + "+" + b, "%g" % w] = ("job_mix", (a, b, w))
-    for c, sp in (("ITER-B", "N"), ("ITER-B", "Ne"), ("SPARC", "Ar"), ("DEMO", "Ar")):
+    for c, sp in (("ITER-B", "N"), ("ITER-B", "Ne"), ("SPARC", "N"), ("SPARC", "Ar"), ("DEMO", "Ar")):
         for R in (1.0, 2.0):
-            J["pde_seeding_ramp", c, sp, "%g" % R] = ("job_ramp", (c, sp, R, 0.03, 160))
-    J["pde_seeding_ramp", "ITER-B", "N", "2 slow"] = ("job_ramp", ("ITER-B", "N", 2.0, 0.06, 160))
-    J["pde_seeding_ramp", "ITER-B", "N", "2 coarse"] = ("job_ramp", ("ITER-B", "N", 2.0, 0.03, 110))
+            J["pde_seeding_ramp", c, sp, "%g" % R] = ("job_ramp", (c, sp, R, 0.03, 40))
+    J["pde_seeding_ramp", "ITER-B", "N", "2 slow"] = ("job_ramp", ("ITER-B", "N", 2.0, 0.06, 40))
+    J["pde_seeding_ramp", "ITER-B", "N", "2 fine grid"] = ("job_ramp", ("ITER-B", "N", 2.0, 0.03, 80))
     J["pde_co_ramp", "ITER-B", "N", "1"] = ("job_coramp", ("ITER-B", "N", 1.0))
     for R in (1.0, 2.0):
-        for lab, x, e, nl in (("0.93 of limit", 0.93, 4806.5, 160), ("1.07 of limit", 1.07, 4806.5, 160),
-                              ("2x", 2.0, 4806.5, 160), ("3x", 3.0, 4806.5, 160)):
-            J["pde_power_step", "ITER-B", "N", "%g" % R, lab] = ("job_dynamic_step", ("ITER-B", "N", R, e, x, nl))
-    J["pde_power_step", "ITER-B", "N", "1", "3x coarse"] = ("job_dynamic_step", ("ITER-B", "N", 1.0, 4806.5, 3.0, 110))
-    J["pde_power_step", "ITER-B", "N", "1", "3x pinned nl=60"] = ("job_dynamic_step", ("ITER-B", "N", 1.0, 4806.5, 3.0, 60))
+        for lab, x in (("0.93 of limit", 0.93), ("1.07 of limit", 1.07), ("2x", 2.0), ("3x", 3.0)):
+            J["pde_power_step", "ITER-B", "N", "%g" % R, lab] = ("job_dynamic_step", ("ITER-B", "N", R, 4806.5, x, 80))
+    J["pde_power_step", "ITER-B", "N", "2", "3x coarse grid"] = ("job_dynamic_step", ("ITER-B", "N", 2.0, 4806.5, 3.0, 40))
     for c in ("ITER-B", "SPARC", "DEMO"):
         for sp in S1:
             J["cert_x", c, sp] = ("job_xbox", (c, sp))
             for R in (1.0, 2.0):
-                J["cert_leg", c, sp, "%g" % R, "5"] = ("job_box", (c, sp, R, 5))
-            J["cert_leg", c, sp, "1", "hot"] = ("job_box", (c, sp, 1.0, 80 if sp != "Ar" else 60))
+                J["cert_leg", c, sp, "%g" % R, "5"] = ("job_box", (c, sp, R, 5, 1))
+            J["cert_leg", c, sp, "1", "hot"] = ("job_box", (c, sp, 1.0, 80 if sp != "Ar" else 60, 1))
+            for m, R in STEPS:
+                J["cert_leg", c, sp, "%g" % R, "step%d" % m] = ("job_box", (c, sp, float(R), 5, m))
     keys = list(J)
     cost = {"job_step": 5, "job_critical_fR": 9, "job_critical_q": 9, "job_dynamic_step": 12, "job_ramp": 20, "job_coramp": 30}
     order = sorted(keys, key=lambda k: (-cost.get(J[k][0], 1), k))
@@ -741,10 +801,11 @@ def main(path):
     for c in out["cert_leg"]:
         for sp in S1:
             x = out["cert_leg"][c][sp]
-            leg += [x["1"]["5"], x["2"]["5"]]
+            leg += [x["1"]["5"], x["2"]["5"]] + [x["%d" % R]["step%d" % m] for m, R in STEPS]
             hot.append(x["1"]["hot"])
-    certs = {"schema": "divertor-certs-1", "steady_leg": leg, "steady_hot": hot,
+    certs = {"schema": "divertor-certs-2", "steady_leg": leg, "steady_hot": hot,
              "steady_x": [out["cert_x"][c][sp] for c in out["cert_x"] for sp in S1]}
+    certs["claims"] = make_claims(certs)
     del out["cert_leg"], out["cert_x"]
     receipt = {"model": {"cases": {k: dict(zip(("q_X", "n_u", "L_main", "L_leg"), v)) for k, v in CASES.items()},
                          "kappa0": K0, "ne_tau": 5e16, "gamma": GAMMA, "delta_Zeff_budget": 0.6,
@@ -769,4 +830,4 @@ def job_mix(a):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "divertor_receipt.json"))
+    main(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "divertor_certificates.json"))

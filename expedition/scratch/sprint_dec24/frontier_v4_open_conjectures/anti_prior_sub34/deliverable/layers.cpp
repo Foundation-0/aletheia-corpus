@@ -87,7 +87,7 @@ bool planar(const V &a,const V &b,const V &c){
     for(const V *layer:{&a,&b,&c}){
         const V &v=*layer;
         for(int i=1;i<int(v.size());i++){
-            P buf[40];int n=0;
+            P buf[64];int n=0;
             for(int j=0;j<i;j++){
                 int x=v[i].first-v[j].first,y=v[i].second-v[j].second;
                 int g=gcd(x,y);
@@ -133,7 +133,10 @@ template<int N>struct Elim{
     Row rows[side],pivot[N];
     int used[side],index[side],count=0;
     Row& touch(int k){
-        if(rows[k].none())used[count++]=k;
+        if(rows[k].none()){
+            if(count>=side)throw runtime_error("too many rows");
+            used[count++]=k;
+        }
         return rows[k];
     }
     void solve(const V &a,const V &c,const V &sites,Stats &stats){
@@ -184,7 +187,7 @@ template<int N>struct Elim{
         if(!fail){
             ++stats.consistent;
             stats.dims[free]++;
-            if(free>60){cerr<<"free "<<free<<" m "<<m<<" caps ";for(auto [x,y]:a)cerr<<x<<","<<y<<" ";cerr<<" ~ ";for(auto [x,y]:c)cerr<<x<<","<<y<<" ";cerr<<endl;throw runtime_error("dimension");}
+            if(free>60)throw runtime_error("dimension");
             Row basis[N],b;
             for(int i=m;i>=0;i--)if(pivot[i].none()){
                 Row v;v.set(i);
@@ -301,6 +304,7 @@ void unequal(const map<vector<int>,vector<Cap>>& groups){
         <<" singleton_parity="<<singleton<<" lineparity="<<lineparity<<"\n";
     diffstats.report();
 }
+#ifndef FIXED_BOX
 int main(int argc,char**argv){
     if(argc!=6)return 2;
     W=atoi(argv[1]);H=atoi(argv[2]);ht=atoi(argv[3]);margin=atoi(argv[4]);cut=atoi(argv[5]);
@@ -343,3 +347,20 @@ int main(int argc,char**argv){
         <<" reflection="<<reflect<<" collinear="<<flat<<" singleton="<<singleton<<" lineparity="<<lineparity<<"\ndifferent ";
     diffstats.report();cout<<"same ";samestats.report();
 }
+#else
+// Direct control: every ordered pair of nonempty cap masks, no pruning.
+int main(){
+    W=4;H=3;ht=2;cut=88;
+    V sites;
+    for(int y=-1;y<=5;y++)for(int x=-1;x<=7;x++)sites.emplace_back(x,y);
+    vector<V> caps(4096);
+    for(int i=1;i<=4095;i++)caps[i]=points(i,2);
+    for(int i=1;i<=4095;i++)for(int j=1;j<=4095;j++){
+        Stats &stats=(i==j)?samestats:diffstats;
+        stats.pairs++;
+        e1.solve(caps[i],caps[j],sites,stats);
+    }
+    cout<<"unequal masks ";diffstats.report();
+    cout<<"equal masks ";samestats.report();
+}
+#endif

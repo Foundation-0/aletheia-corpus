@@ -1,0 +1,915 @@
+                                                            Numerical Methods for the Stray-Field Calculation:
+                                                             A Comparison of recently developed Algorithms
+                                                                                         Claas Abert∗
+                                                                        Fachbereich Mathematik, Universität Hamburg,
+                                                                           Bundesstr. 55, 20146 Hamburg, Germany
+                                                                          email: cabert@physnet.uni-hamburg.de,
+
+
+
+
+arXiv:1204.4302v1 [physics.comp-ph] 19 Apr 2012
+                                                                                          Lukas Exl†
+                                                                  University of Applied Sciences, Department of Technology
+                                                                                 A-3100 St.Poelten, Austria
+                                                                               email: lukas.exl@fhstp.ac.at
+                                                                                                   –♦–
+                                                                                        Gunnar Selke‡
+                                                             Arbeitbereich Technische Informatiksysteme, Universität Hamburg,
+                                                                       Vogt-Kölln-Str. 30, 22572 Hamburg, Germany
+                                                                                        André Drews§
+                                                             Arbeitbereich Technische Informatiksysteme, Universität Hamburg,
+                                                                       Vogt-Kölln-Str. 30, 22572 Hamburg, Germany
+                                                                                       Thomas Schrefl
+                                                                 University of Applied Sciences, Department of Technology
+                                                                                 A-3100 St.Poelten, Austria
+
+                                                                                          November 27, 2024
+
+
+
+                                                                                                Abstract
+                                                           Different numerical approaches for the stray-field calculation in the context of micromag-
+                                                       netic simulations are investigated. We compare finite difference based fast Fourier trans-
+                                                       form methods, tensor grid methods and the finite-element method with shell transformation
+                                                       in terms of computational complexity, storage requirements and accuracy tested on several
+                                                       benchmark problems. These methods can be subdivided into integral methods (fast Fourier
+                                                       transform methods, tensor-grid method) which solve the stray field directly and in differen-
+                                                       tial equation methods (finite-element method), which compute the stray field as the solution
+                                                       of a partial differential equation. It turns out that for cuboid structures the integral meth-
+                                                       ods, which work on cuboid grids (fast Fourier transform methods and tensor grid methods)
+                                                       outperform the finite-element method in terms of the ratio of computational effort to accu-
+                                                       racy. Among these three methods the tensor grid method is the fastest. However, the use
+                                                    ∗
+                                                      Funded by the Deutsche Forschungsgemeinschaft via the Graduiertenkolleg 1286 “Functional Metal-
+                                                  Semiconductor Hybrid Systems”
+                                                    †
+                                                      Funded by the Austrian Science Fund (FWF, project SFB F4112-N13)
+                                                    ‡
+                                                      Funded by the Deutsche Forschungsgemeinschaft via the Graduiertenkolleg 1286 “Functional Metal-
+                                                  Semiconductor Hybrid Systems”
+                                                    §
+                                                      Funded by the Sonderforschungsbereich 668 “Magnetism from the single atom to the nanostructure”
+
+
+                                                                                                     1
+     of the tensor grid method in the context of full micromagnetic codes is not well investigated
+     yet. The finite-element method performs best for computations on curved structures.
+
+     Keywords: micromagnetics, stray-field, fast Fourier transform, tensor grid methods, low-
+     rank magnetization, finite-element method
+
+
+1    Introduction
+Micromagnetic simulations nowadays are highly important for the investigation of ferromagnetic
+materials which are used in storage systems and electric motors and generators. In these
+simulations the magnetic state of the ferromagnet is represented by a classical magnetization
+vector field.
+    The computation of the non-local magnetostatic interactions is thereby the most time-
+consuming part. Naive implementation of the superposition-based integral operators (5) or
+solvers for the underlying differential equation (Poisson equation (3)) yield computational costs
+proportional to the square of the number of grid points, i.e. O(N 2 ). Several methods have been
+introduced in literature in order to reduce these costs.
+    The magnetic scalar potential can be computed by solving the Poisson equation. The solu-
+tion of the Poisson equation with the finite-element method (FEM) has a complexity of O(N ) if
+boundary conditions are given at the boundary of the sample and a multigrid preconditioner is
+used [28]. However, the stray-field problem has open boundary conditions, where the potential
+is known at infinity. Two possible solutions for the open boundary problem are the coupling of
+the boundary element method (BEM) with the finite-element method [16] and the application of
+a shell transformation [6]. BEM gives an additional complexity of O(M 2 ) where M is the num-
+ber of boundary nodes. This complexity can be reduced to O(M log M ) by application of the
+H-matrix approximation for the dense and unstructured boundary element matrices [7, 21, 27].
+The storage requirements and computational complexity of the FEM with shell transformation
+will be described in the forthcoming text.
+    Another class of methods rely on the evaluation of volume and/or surface integrals for the
+direct computation of the magnetostatic potential or the field, e.g. fast multipole methods [4, 5],
+nonuniform grid methods [23] and fast Fourier transform (FFT) methods [2, 25], scaling from
+O(N ) to O(N log N ). The more recent tensor grid method (TG), which also belongs to this
+class scales even better under certain assumptions.
+    In this paper we compare recently developed algorithms, namely the FFT-based methods for
+the computation of the field via the scalar potential (SP) and directly (DM) [1, 2, 11], a recently
+developed approach from numerical tensor-structered methods (TG) [13], and the finite-element
+method with shell transformation (FES), which is a FEM method that does not rely on BEM
+approaches and thus only introduces sparse matrices.
+
+
+2    Stray-Field Problem
+Consider a magnetization configuration M that is defined on a finite region Ω = {r : M (r) 6=
+0}. In order to perform minimization of the full micromagnetic energy functional or solve the
+Landau-Lifshitz-Gilbert (LLG) equation it is necessary to compute the stray field within the
+finite region Ω. The stray-field energy is given by
+                                                Z
+                                              1
+                                   ed = −Ms       M · H d3 r.                             (1)
+                                              2 Ω
+
+
+
+
+                                                  2
+The Landau-Lifshitz-Gilbert equation reads
+                            γ                   αγ
+                 Mt = −         M × H eff +              M × (M × H eff ),                    (2)
+                         1 + α2             Ms (1 + α2 )
+where α is the Gilbert damping constant and H eff is the effective field given by the negative
+variational derivative of the energy density. In both cases the stray field is only required to be
+known within Ω. The stray field H has a scalar potential φ, which is the solution of a Poisson
+equation [19]
+                                           H = −∇φ                                            (3)
+                                          ∆φ = ∇ · M                                          (4)
+The stray field H and thus also the scalar potential φ are required to vanish at infinity. This
+boundary condition is often referred to as open boundary condition [15].
+
+
+3     Methods
+3.1   FFT Methods (SP and DM)
+One way to reduce the computational complexity is to employ the fast Fourier transform (FFT).
+FFT methods solve an integral solution of the Poisson equation by applying the convolution
+theorem. The solution to the Poisson equation (3) is given by the integral, see [19],
+                                  ∇0 · M (r 0 ) 3 0         n0 · M (r 0 ) 0
+                               Z                        Z
+                             1                        1
+                  φ(r) = −                0    d r +                     dA               (5)
+                            4π Ω |r − r |            4π ∂Ω |r − r 0 |
+which directly fulfills the required open boundary condition. Performing integration by parts
+yields
+                                         Z
+                                       1                      1
+                               φ(r) =       M (r 0 ) · ∇0             d3 r 0              (6)
+                                      4π Ω                 |r − r 0 |
+                                    = S(r − r 0 ) ∗ M (r 0 ).                             (7)
+By employing the convolution theorem
+                                                          
+                              φ = S ∗ M = F −1 F(S) · F(M ) ,                                 (8)
+this convolution can be discretized and solved with the fast Fourier transform. A prerequisite for
+this procedure is the usage of an equidistant grid, which is required for a discrete convolution.
+The stray field
+                                       H(r) = −∇ φ(r),                                        (9)
+can be obtained by applying finite differences. This method is referred to as the scalar-potential
+method (SP) in the following. It is described in detail in [2].
+   It is also possible to compute the stray field H directly as a result of a matrix–vector
+convolution.
+                                         Z 
+                                       1              1 
+                          H(r) = −           ∇∇0             M (r 0 )d3 r 0                  (10)
+                                     4π           |r − r 0 |
+                                = N (r − r 0 ) ∗ M (r 0 ).                                   (11)
+Here N denotes the demagnetization tensor. Similar to (8) the convolution can be solved as an
+element-wise matrix–vector multiplication in Fourier space. This method is referred to as the
+demagnetization-tensor method (DM) in the following and is implemented by different finite-
+difference codes [10, 11, 29]. For the numerical experiments we use MicroMagnum [1, 11] which
+implements both the SP and the DM method.
+
+                                                3
+                                          grid spacing
+
+
+
+                          midpoint spacing
+
+                 Figure 1: Grid spacing and midpoint spacing in TG Methods
+
+
+3.2     Tensor Grid Methods (TG)
+Tensor grid methods (TG) for micromagnetic stray-field computation were recently introduced
+in [13] and [17]. They were developed for the purpose of handling so called low-rank tensor or
+compressed tensor magnetization, see [22] for a survey, in order to accelerate the computations
+and relieve storage requirements, see [12]. In the following we give a brief introduction into the
+ideas behind this method, also see [13] for a detailed description.
+
+3.2.1    Analytical preparations
+The computation of the stray field within the magnetic body is based on the explicit integral
+formula for the scalar potential (6). The main idea is the usage of a representation for the
+integral kernel in (6) as an integral of a Gaussian function by the formula
+                                               Z
+                                    1        2           2    0 2
+                                      0  3
+                                           =√     τ 2 e−τ |r−r | dτ,                     (12)
+                                |r − r |      π R
+
+which leads from (6) to
+                                     Z            Z
+                             1                            2       0 2
+                   φ(r) =        3        τ   2
+                                                      e−τ |r−r | M (r 0 ) · (r − r 0 ) d 3 r 0 dτ.   (13)
+                            2π   2    R           Ω
+
+Equation (13) reduces the computation to independent spatial integrals along each principal
+direction (the part of the Ω integral without the magnetization is now a product of independent
+1–D integrals). This analytical preparation directly results in a reduction of the computa-
+tional effort from O(N 2 ) to O(N 4/3 ) if discretized on a tensor product grid before even using
+compressed/low-rank tensor formats for the discretized magnetization components. A similar
+method was introduced for the computation of the electrostatic scalar potential, [20].
+The additional τ -integration is carried out by the exponentially convergent Sinc quadrature [18],
+the spatial integrals are computed by Gauss-Legendre quadrature, both resulting in a numerical
+error of about the machine epsilon.
+
+
+3.2.2    Discretization on a tensor product grid
+The magnetic body Ω is discretized on a tensor product grid arising from the tensor outer
+product of three vectors hp ∈ RNp , p = 1 . . . 3 related to the grid spacings along each axis (see
+Fig. 1). This results in a not necessarily uniform Cartesian grid but in contrast to methods like
+DM/SP described before, tensor grid methods make use of the tensor-product interpretation of
+such grids.
+The magnetization on the center points of the cells is given as a 3-tensor [22] for each component,
+i.e.
+
+                                     M(p) ∈ RN1 ×N2 ×N3 ,               p = 1...3                    (14)
+
+
+                                                              4
+where N1 , N2 , N3 are the number of cells in the principal directions. Thereby it is possible to use
+low-rank representation for the magnetization like Canonical/Parallel Factors Decomposition
+(CP) or Tucker formats, see the Appendix A or [22]. We obtain the potential on the center
+points of the computational cells, as the discrete analogue of (13), by a so-called block-CP tensor
+[13]
+                                        3   R
+                N1 ×N2 ×N3          1 XX
+            R                3 Φ = 3/2         ωl sinh(τl )2 M(p) ×1 D 1l ×2 D 2l ×3 D 3l .                      (15)
+                                  2π   p=1 l=1
+
+Here (τl , ωl ) are the nodes and weights arising from the Sinc-quadrature with R terms. The
+Gaussian matrices D ql ∈ RNq ×Nq come from
+                                             Z
+                                    l
+                                  diq ,jq :=    g(xciq , x0 , τl ) dx0 ,                 (16)
+                                                    Ωjq
+
+                                          D ql := dilq jq
+                                                            
+                                                                .                                                (17)
+
+where Ωjq denotes the j-th interval on the (partitioned) q-th axis with length (hq )j and xciq is
+the midpoint of the i-th interval on the q-th axis. The Gaussian integrands are given by
+                                 (
+                 (q)     0          exp(− sinh(τ )2 (α − α0 )2 )       q 6= p,
+                g (α, α , τ ) :=           0               2      0 2
+                                                                                           (18)
+                                    (α − α ) exp(− sinh(τ ) (α − α ) ) q = p,
+
+and are approximated using Gauss-Legendre quadrature, as mentioned above. The field within
+Ω is derived from (9) by finite-difference operators of second order.
+
+3.2.3   Low-Rank Magnetization
+Equation (15) allows the treatment of specially structured magnetization tensors, like CP or
+Tucker tensors [22] that have a reduced number of degrees of freedom, see Tab. 1, and accelerate
+the computation up to sub-linear effort (below the volume size N 3 ), see Tab. 2. As a conse-
+quence TG methods using low-rank magnetization allow larger models with finer discretization
+density than conventional methods.
+
+    We now show by means of numerical experiments that typical single domain states [26] have
+highly accurate low-rank representations. Fig. 2 shows the approximation properties of a flower
+and a vortex state as described in Sec. 5 via the CP format and the Tucker format using an
+alternating least squares algorithm (ALS) [22] for the approximations. The plots 2a and 2b are
+computed independently from random initial guesses used in the ALS algorithm. We set the
+parameters in (27) as a = c = 0.5, b = 1 and in (28) as rc = 1/2. Fig. 2a shows the dependence
+of the relative error (19) w.r.t. the rank for fixed discretization density, where Fig. 2b indicates
+the dependence w.r.t. the discretization density N for fixed rank.
+The relative errors are measured in the Frobenius norm, i.e.
+                          X
+                                         (p)          (p)           2  12        X
+                                                                                             (p)    2  12
+             relerr =                  Mdense − Mlow-rank                    /             Mdense            .   (19)
+                                                                    F                               F
+                             p=x,y,z                                             p=x,y,z
+
+The Tucker format generally leads to a better approximation, where Fig. 2b essentially shows
+no loss of accuracy while increasing the mesh density.
+
+
+
+                                                            5
+      (a)                                                                       (b)
+                         0.01                                                                     0.001
+                                                     Flower/CP                                                               Flower/CP
+                        0.001                     Flower/Tucker                                                           Flower/Tucker
+                                                     Vortex/CP                                   0.0001                      Vortex/CP
+                       0.0001                     Vortex/Tucker                                                           Vortex/Tucker
+                                                                                                  1e-05
+
+
+      relative error                                                            relative error
+                        1e-05
+                                                                                                  1e-06
+                        1e-06
+                                                                                                  1e-07
+                        1e-07
+
+                        1e-08                                                                     1e-08
+
+                        1e-09                                                                     1e-09
+                                2    3    4   5     6      7   8   9   10                                 0   1   2   3   4      5       6   7   8   9   10
+                                                  Rank r                                                                      N [105 ]
+
+Figure 2: Low-rank approximation of flower and vortex state via Tucker and CP decomposi-
+tion. (a) Relative error w.r.t. approximation rank r. N = 1e+06. (b) Relative error w.r.t.
+discretization density N . Rank r = 5.
+
+
+                                    (a)                                         (b)
+
+
+
+
+Figure 3: Parallelepipedic shell surrounding the cuboid sample. (a) The transformation is
+carried out along the blue line. The origin of the transformation moves along the yellow middle
+plane. (b) Since the area of interest is the sample, the mesh is coarsened in the shell.
+
+
+3.3     FEM Methods (FES)
+Within the finite-element framework the Poisson equation (3) is solved by the weak formulation
+                        Z                Z
+                                    3
+                           ∇φ · ∇v d x =    M · ∇v d3 x ∀ v, φ ∈ V                        (20)
+                                              Ω                         Ω
+
+where Dirichlet boundary conditions are embedded in the trial function space V , i.e. the function
+space of the solution φ. In the case of the stray-field problem the boundary conditions at the
+sample boundary ∂Ω are unknown. They are defined as zero at infinity. The treatment of these
+open boundary conditions is the main difficulty for finite-element stray-field calculations.
+    We present the results for a transformation technique. The sample is surrounded by a finite
+shell which is also meshed. A bijective transformation from the finite shell to the complete
+exteriour of the sample is applied by introducing a metric tensor to the weak formulation. The
+particular transformation we use is known as “parallelepipedic shell transformation” [6]. The
+sample is put into a cuboid volume and a shell consisting of six parallelepipeds is created (see
+Fig. 3a).
+
+                                                                            6
+                                                                X
+                                                    R2
+                                                            x
+                                                R1
+                                                     O
+
+
+
+Figure 4: Sketch of the shell transformation in two dimensions. Within each shell patch the
+shell points are transformed in a radial sense. In order to achieve continuity between the patches
+the origin O of the one-dimensional transformation has to be continuous between the patches.
+We choose the origin O to move on the middle plane of the sample. The third dimension is
+treated in the same manner.
+
+    The transformation is chosen such that points located at the inner boundary of the shell are
+mapped to themselves. Points on the outer boundary of the shell are mapped to infinity. The
+Jacobian of the transformation is requested to be 1 on the inner boundary of the shell in order
+to be continuous across the sample boundary.
+    These conditions still leave some space for the choice of transformation. The most important
+aspect of this method is the distortion of the test and trial functions in the transformed area.
+In order to get a good result, the test and trial functions must be distorted such that they
+are able to model the natural decay of the magnetic potential. This obviously also depends on
+the choice of test and trial functions. From (6) it is seen that the potential decays with 1/r2 .
+We choose our test and trial function φh , vh ∈ Vh to be continuous and piecewise third-order
+polynomial (P3 )
+                                 n                                      o
+                           Vh = vh ∈ H 1 (Ω) : vh |T ∈ P3 (T ) ∀ T ∈ Th                     (21)
+
+where H 1 is a Sobolev space and Th is a tetrehedron tesselation (see Fig. 3b). The transformation
+per shell patch is carried out in a radial sense as sketched in Fig. 4. The scalar transformation
+is given by
+                                                 R2 − R1
+                                        X = R1                                                (22)
+                                                 R2 − |x|
+with R1 , R2 , x, and X as shown in Fig. 4. This transforms the third order polynomial test and
+trial functions as
+                                                       1        1        1
+                         a + bx + cx2 + dx3 → a0 + b0 + c0 2 + d0 3 .                      (23)
+                                                      X        X        X
+The discretized weak formulation then reads
+                     Z                     Z
+                              T       3
+                        (∇φh ) g∇vh d x =     M · ∇vh d3 x ∀ vh ∈ Vh                       (24)
+                      Ω
+                                           (Ω
+                                              1                  if x ∈ Ωsample
+                                        g=      −1 T        −1                             (25)
+                                              J      |J | J      if x ∈ Ωshell
+where Ωsample and Ωshell denote the disjoint regions of the sample and the transformed shell
+with Ωsample ∪ Ωshell = Ω and J is the Jacobian matrix of the transformation. This directly
+translates to a linear system of equations, where the solution vector contains the coefficients in
+terms of the discrete function basis. The size of this solution vector is referred to as degrees of
+freedom (DoF). The implementation of this method is done with FEniCS [24].
+
+                                                7
+       Method          Setup     Magnetization        Potential             Field
+       DM               48N           3N                  –                  3N
+       SP               24N           3N                  N                  3N
+       TG (dense)     6RN 2/3         3N                  N                  3N
+       TG (Tucker)    6RN 2/3    3(r + 3rN 1/3 )
+                                    3              9R(r + 3rN 1/3 )
+                                                       3              27R(r + 3rN 1/3 )
+                                                                           3
+
+       TG (CP)        6RN 2/3    3(r + 3rN 2/3 )   9(r + 3rRN 1/3 )   27(r + 3rRN 1/3 )
+       FES            ≈ 48N           3N                  N                  3N
+
+Table 1: Storage in number of floating point values w.r.t. number of computational cells/degrees
+of freedom N . In TG methods r denotes the tensor rank and R denotes the number of Sinc-
+quadrature nodes.
+
+
+4    Storage Requirements and Computational Complexity
+The costs of the different methods are compared in terms of storage requirements and com-
+putational complexity. Table 1 and 2 show the results. We choose N to be the number of
+computational cells in the case of DM, SP and TG methods. In the case of finite-element
+methods (FES) N refers to the number of degrees of freedom.
+    Besides the memory needed for the storage of the magnetization configuration and the
+stray field, all methods require a certain amount of extra storage for auxiliary constants. In
+case of the DM and SP methods this includes the convolutions kernels, TG needs the one
+dimensional Gaussian matrices, and finite-element methods (FES) require the stiffness matrix
+as an auxiliary constant. These constants depend on the geometry and discretization only.
+This means that the computation of auxiliary constants has to be done only once for different
+magnetization configurations. Thus their complexity is almost irrelevant in the context of LLG
+computations and energy minimization. The storage requirements for these constants as well as
+the computational complexity of their calculation is summarized in the setup column in both
+tables.
+    Storage requirements for TG methods depend on the rank r used for the low-rank tensor
+representation of the magnetization components. Often the rank is much smaller than N 1/3 ,
+the discretization size in one spatial dimension. This makes the storage requirements for the
+magnetization, potential and field proportional to rN 1/3 . For the setup the (N 1/3 × N 1/3 )
+Gaussian matrices need to be computed and stored, thereby R in Tab. 1 and 2 denotes the
+number of Sinc-quadrature nodes. The computational effort in TG methods also depends on the
+tensor format used for the representation of the magnetization, see Tab. 2. If the magnetization
+has a low-rank representation, TG methods usually reduce this complexity below the number
+of computational cells (sub-linear ), making this methods the fastest available nowadays.
+    The storage requirements for the other three methods are proportional to N , which is a
+result of the dense representation of the magnetization, see Tab. 1. A well-known result is the
+N log N complexity of the convolution in FFT methods (DM/SP), likewise this is the asymptotic
+operation count for those methods, Tab. 2. In the FES method sparse linear systems have to
+be solved for the computation of the scalar potential. We used a conjugate gradient solver
+(CG) with an algebraic multigrid preconditioner (AMG) and measured the complexity w.r.t. N
+(DoF) experimentally, finding a linear dependence on the system size (with a small logarithmic
+scaling factor).
+
+
+
+
+                                               8
+      Method            Setup           Potential            Field          Energy
+      DM              O(N log N )             –            O(N log N )        O(N )
+      SP              O(N log N )      O(N log N )           O(N )            O(N )
+      TG (dense)       O(N 2/3 )         O(N 4/3 )           O(N )            O(N )
+      TG (Tucker)      O(N 2/3 )        O(rN 2/3 )          O(rN 1/3 )   O(r2 N 1/3 + r4 )
+      TG (CP)          O(N 2/3 )        O(rN 2/3 )          O(rN 1/3 )     O(r2 N 1/3 )
+      FES               O(N )       O(N log α N ), α  1     O(N )            O(N )
+
+Table 2: Computational complexity w.r.t. number of computational cells/degrees of freedom
+N . In TG methods r denotes the tensor rank. Every column depends on its left neighbor, e.g.
+the calculation of the field requires the previous calculation of the potential etc.
+
+
+
+
+    (a)                         (b)                           (c)
+
+
+
+
+Figure 5: Magnetization configurations in a 1 × 1 × 1 cube used for numerical experiments. The
+magnetization is normalized, its direction is color coded. (a) homogeneous magnetization (b)
+fower state (c) vortex state.
+
+
+
+
+                  (a)                          (b)
+
+
+
+
+Figure 6: Magnetization configurations in a 1 × 1 × 0.1 cuboid used for numerical experiments.
+The magnetization is normalized, its direction is color coded. (a) homogeneous magnetization
+(b) vortex state.
+
+
+
+
+                                              9
+      (a)                                                                        (b)
+                          0.167                                                                      0.154
+                                                                                                     0.153
+                          0.166                                                                      0.152
+
+
+
+      Energy [µ0 Ms2 ]                                                           Energy [µ0 Ms2 ]
+                                                                                                     0.151
+                          0.165
+                                                                                                      0.15
+                          0.164                    analytical                                        0.149
+                                                         DM                                          0.148                       DM
+                          0.163                          PT                                          0.147                        PT
+                                                         TG                                                                       TG
+                                                        FES                                          0.146
+                                                                                                                                 FES
+                          0.162                                                                      0.145
+                               1e3    1e4    1e5      1e6       1e7   1e8                                 1e3     1e4    1e5     1e6         1e7
+                                     Number of cells/DoF (FES)                                                  Number of cells/DoF (FES)
+
+      (c)                                                                        (d)
+                         0.032                                                                       0.093
+                                                        DM                                                                 analytical
+                         0.030                           PT                                          0.092                       DM
+                                                         TG                                          0.091                       PT
+
+
+
+      Energy [µ0 Ms2 ]                                                            Energy [µ0 Ms2 ]
+                         0.028                          FES                                                                      TG
+                                                                                                     0.090                      FES
+                         0.026
+                                                                                                     0.089
+                         0.024
+                                                                                                     0.088
+                         0.022                                                                       0.087
+                         0.020                                                                       0.086
+                         0.018                                                                       0.085
+                              1e3      1e4     1e5          1e6       1e7                                 1e3     1e4      1e5         1e6
+                                     Number of cells/DoF (FES)                                                  Number of cells/DoF (FES)
+
+Figure 7: Convergence of the calculated stray-field energy for different geometries and magneti-
+zation configurations. Like in Tab. 1 and 2, N is the number of cells for the tensor grid methods
+(DM, SP and TG) and the number of degrees of freedom in the case of finite elements (FES).
+(a) homogeneously magnetized 1 × 1 × 1 cube (b) flower state in 1 × 1 × 1 cube (c) vortex state
+in 1 × 1 × 1 state (c) homogeneously magnetized sphere with radius 0.5.
+
+
+
+
+                                                                            10
+      Method               N            relerr e     relerr h   av. relerr h [◦ ]   max. err h [◦ ]
+      DM              40 × 40 × 40     2.9e − 09        −              −                 −
+      SP              40 × 40 × 40     1.1e − 03    1.1e − 03      2.3e − 05         5.0e + 00
+      TG (CP r = 1)   40 × 40 × 40     3.8e − 04    2.3e − 03      6.9e − 06         2.5e + 00
+      FES              7.2e + 04       8.6e − 04    2.2e − 03      3.2e − 05         5.2e + 00
+
+Table 3: Homogeneously magnetized unit cube, relative error in the energy, the average relative
+error in the field/field-angle (w.r.t. DM).
+
+
+5     Numerical Experiments
+5.1    Homogeneously Magnetized Cube
+As a first benchmark we take a homogeneously magnetized unit cube and compute the magne-
+tostatic energy for varying grid-size N , where the exact value is ed = 1/6 [µ0 Ms2 ]. Tab. 3 shows
+for each of the described methods the relative errors in the energy w.r.t. the exact value and
+the relative error in the field computed by (26), as well as the angular deviation (error in the
+field-angle) to the field computed by the FD-Demag method, see (10). We take the relative l2 −
+error as a measurement for the field-error, i.e.
+
+                                     1 X         (p)       (p)    2 1/2
+                        relerr =               H demag − H method        .                            (26)
+                                     N p=x,y,z                    F
+
+
+    The errors in the field-angle in Tab. 3 mostly occure at the edges of the cube.
+
+    Fig. 7a shows magnetostatic energy calculations for different spatial discretizations. The
+DM method is almost exact and does not depend on spatial discretization. The reason is
+that the discretized demagnetization tensor is computed assuming homogeneously magnetized
+computational cells. Also the resulting stray field is analytically averaged per cell. Since the
+energy calculation is bilinear in the magnetization M and the stray field H, the error is a pure
+rounding error.
+    The FES method is the slowest converging method for this problem. A possible reason is the
+large external stray field of this setup. The numerical integration of the diverging metric tensor
+g leads to an underestimation of the external space and consequently to an underestimation of
+the magnetic potential in the sample. Thus the FES method is particularly sensitive to setups
+with large external stray fields.
+    SP and TG methods are also based on the computation of the scalar potential, whereby
+the field is obtained by finite differences. In [13] it is shown that the TG method essentially
+computes the scalar potential exactly for piecewise constant magnetization. The error in the
+energy in both methods (SP and TG) is mostly caused by numerical approximation of the gra-
+dient in the field computation, whereas TG shows the better approximation properties for this
+problem. In addition to it, TG uses an exact rank−1 representation for the uniform magnetiza-
+tion which makes the computation sub-linear (namely O(N 2/3 )) with small scaling factor and
+allows computations for dozens of millions cells without any problems related to storage and
+computational cost.
+
+
+
+
+                                                   11
+  Method                  N               e             relerr h      av. relerr h [◦ ]   max. err h [◦ ]
+  DM                 40 × 40 × 40    1.528e − 01           −                 −                 −
+  SP                 40 × 40 × 40    1.526e − 01       1.8e − 03         5.0e − 05         7.2e + 00
+  TG (CP, r = 6)     40 × 40 × 40    1.529e − 01       1.8e − 03         7.8e − 06         2.6e + 00
+  FES                 7.2e + 04      1.526e − 01       2.5e − 03         6.0e − 05         6.8e + 00
+
+Table 4: Flower state for magnetization in the unit cube, energy, the average relative error in
+the field/field-angle (w.r.t. DM).
+
+
+5.2   Flower and Vortex State in a Cube
+We do the same comparison as in Sec. 5.1 for the flower state, see (27) and Fig. 5b, and Tab. 4
+for the results. The main magnetization direction is taken to be along the z - axis, and the flower
+is obtained through an in-plane perturbation along the y - axis and an out-of-plane perturbation
+along the x - axis. Assuming polynomial expressions for the perturbations, as in [8], our flower
+is the normalized version of
+                                     mx (r) = a1 xz,
+                                     my (r) = 1c yz + b13 y 3 z 3 ,                                    (27)
+                                     mz (r) = 1,
+where the center of the cube is located at (0, 0, 0). We choose a = c = 1 and b = 2.
+The results are similar to those of the homogeneously magnetized sample. In contrast the results
+of the DM method are not exact in this case, but Fig. 7b shows that the DM method converges
+faster than all other methods.
+    The next comparison is for a vortex state in a unit cube, see Fig. 5c, described by the model
+in [14], i.e.
+                                           y               r2  1
+                               mx (r) = −     1 − exp − 4 2 2 ,
+                                           r               rc
+                                         x               2
+                                                        r  1
+                               my (r) =     1 − exp − 4 2 2 ,                                          (28)
+                                         r              rc
+                                                   2
+                                                  r 
+                               mz (r) = exp − 2 2 ,
+                                                  rc
+            p
+where r = x2 + y 2 , and we choose the radius of the vortex core as rc = 0.14. The vortex
+center coincides with the center of the cube, and the magnetization is assumed to be rotationally
+symmetric about the x/y - axis and translationally invariant along the z - axis. The results can
+be found in Tab. 5.
+    The most notable difference to the previous tests is the large field error in the FES method.
+It shows that the error occurs in the center of the vortex, where the gradient of the magnetization
+peaks. A possible solution for this problem would be an adaptive meshing, which is currenty
+not implemented in our FES code.
+
+5.3   Thin Film
+We first take a homogeneously magnetized 1 × 1 × 0.1 thin film (magnetization out of plane),
+see Tab. 6 for the results. Tab. 7 shows the results for the vortex state (out of plane) in the
+same thin film geometry.
+
+
+                                                  12
+ Method                       N               e          relerr h    av. relerr h [◦ ]   max. err h [◦ ]
+ DM                      40 × 40 × 40    2.189e − 02        −               −                 −
+ SP                      40 × 40 × 40    2.163e − 02    2.4e − 03       3.4e − 04         1.2e + 01
+ TG (Tucker, r = 10)     40 × 40 × 40    2.193e − 02    4.0e − 03       3.2e − 04         1.1e + 01
+ FES                      7.2e + 04      2.160e − 02    2.1e − 02       6.1e − 02         1.7e + 02
+
+Table 5: Vortex state for magnetization in the unit cube, energy, the average relative error in
+the field/field-angle (w.r.t. DM).
+
+   Method                  N              e           relerr h   av. relerr h [◦ ]   max. err h [◦ ]
+   DM                 80 × 80 × 8    4.025e − 02         −              −                 −
+   SP                 80 × 80 × 8    4.021e − 02     1.7e − 03      2.6e − 05         4.5e + 00
+   TG (CP, r = 1)     80 × 80 × 8    4.025e − 02     3.7e − 03      6.4e − 06         2.1e + 00
+   FES                 4.9e + 04     3.983e − 02     5.5e − 03      1.9e − 05         5.0e + 00
+
+Table 6: Homogeneously magnetized 1 × 1 × 0.1 thin film (magnetization out of plane), energy,
+the average relative error in the field/field-angle (w.r.t. DM).
+
+
+   The results for methods that do not rely on spatial discretization outside the sample perform
+equally well on this geometry. FES, instead, shows a deterioration of performance due to the
+worse ratio of shell and sample elements while leaving the number of DoF unchanged.
+
+5.4   Sphere
+As the last test a homogeneously magnetized sphere with radius R = 0.5 is simulated. The
+spatial discretization in case of cuboid grids is done by setting the magnetization M = (0, 0, Mz )
+in cells whose center lies within the sphere. This leads to staircase artifacts as shown in Fig. 8a.
+For the FES method the sphere is discretized such that the volume of the discretized sphere
+matches the anaytical volume.
+    The magnetostatic energy for different spatial discretizations is displayed in Fig. 7d. The
+FES method shows the fastest convergence, which is obviously a consequence of the better
+approximation of the curved surface, see Fig. 8b. Also the field computation benefits from this
+better approximation, see Fig. 8c and 8d.
+    Work was done on the treatment of curved surfaces within cartesian grid methods [9].
+Still the use of irregular grids is a more natural way of describing curved surfaces and is thus
+preferable.
+
+   Method                  N              e           relerr h   av. relerr h [◦ ]   max. err h [◦ ]
+   DM                 80 × 80 × 8    1.569e − 03         −              −                 −
+   SP                 80 × 80 × 8    1.555e − 03     2.4e − 03      4.6e − 05         3.6e + 00
+   TG (CP, r = 1)     80 × 80 × 8    1.569e − 03     2.9e − 03      1.8e − 05         4.0e + 00
+   FES                 4.9e + 04     1.496e − 03     6.0e − 03      6.4e − 04         2.1e + 01
+
+Table 7: Vortex magnetization in 1 × 1 × 0.1 thin film (magnetization out of plane), energy, the
+average relative error in the field/field-angle (w.r.t. DM).
+
+
+
+
+                                                13
+                   (a)                         (b)
+
+
+
+
+                   (c)                         (d)
+
+
+
+
+Figure 8: Spatial discretization and stray field of a homogeneously, in z-direction magnetized
+sphere in the middle xz-plane (a) Finite difference approximation of the spherical sample with
+50 × 50 × 50 cells (b) Finite element approximation of the spherical sample with 9429 tetrahedra
+(including the shell elements) (c) z component of the stray field, calculated with DM method
+(d) z component of the stray field, calcualted with FES method
+
+
+
+
+                                              14
+6    Conclusion
+We investigated several test magnetization configurations with different methods for the stray-
+field computation and compared the results. There is no clear winner in this comparison of
+numerical methods for the stray-field calculation. Computations on cuboid structures are best
+done with methods that compute on cuboid grids, namely the DM, SP and TG methods. The
+TG method is not only the fastest choice, it is also able to handle very large grids due to low-
+rank tensor approximation or representation of the magnetization. However the TG method is
+not yet well investigated in the context of full micromagnetic simulations. In order to preserve
+the sublinear complexity and storage requirement features further research on the behaviour of
+low-rank magnetization during energy minimization or LLG integration has to be done.
+    The SP method is faster than the DM method by a factor of 1.5 and needs about 30% less
+memory. This speedup comes at the expense of accuracy. Among the Cartesian grid methods,
+the DM method is most accurate since the stray field is computed directly. Both the SP and
+the TG method show an additional error due to the finite-difference gradient computation.
+    For curved structures FES is a good choice. The obvious reason for this is the use of irregular
+meshes, which are able to model the curvature much better than cuboid grids. In contrast to
+FEM/BEM methods FES can be implemented using sparse matrices only, since the presence of
+the dense boundary element matrix is overcome with the shell transformation.
+
+
+Acknowledgements
+The authors want to thank Michael Hinze and Winfried Auzinger for fruitful discussions.
+Financial support by the Deutsche Forschungsgemeinschaft via the Graduiertenkolleg 1286
+‘ ‘Functional Metal-Semiconductor Hybrid Systems”, the Austrian Science Fund (FWF) SFB
+ViCoM (F4112-N13), and the Sonderforschungsbereich 668 “Magnetism from the single atom
+to the nanostructure” is gratefully acknowledged.
+
+
+A     Low-Rank Tensor Formats
+A tensor A ∈ RN1 ×N2 ×N3 is said to be in canonical format (CANDECOMP/PARAFAC (CP)
+decomposition) with tensor product rank r, if
+                                           r
+                                                        (1)         (2)        (3)
+                                           X
+                                     A=          λl ul           ◦ ul     ◦ ul                      (29)
+                                           l=1
+
+                          (j)
+with λl ∈ R, vectors ul ∈ RNj , and ◦ is the vector outer product. A particular entry of a
+canonical tensor is given by
+                                          r
+                                                    (1)           (2)         (3) 
+                                          X
+                                 aijk =         λl ul        i
+                                                                  ul       j
+                                                                               ul       k
+                                                                                            .       (30)
+                                          l=1
+
+    Abbreviating notation as in [22], a tensor A ∈ RN1 ×N2 ×N3 in CP format can be written as
+
+                                      A = Jλ; U (1) , U (2) , U (3) K,                              (31)
+                                                                           (j)          (j) 
+with weight vector λ = [λ1 , . . . , λr ] ∈ Rr and factor matrices U (j) = u1 | . . . | ur     ∈ RNj ×r .
+From P(31) it can be seen that
+                             Q the number of degrees of freedom (DoF) of a CP tensor is
+r + r j Nj (compare with j Nj for a dense tensor), also see Tab. 1.
+
+                                                        15
+   A tensor A ∈ RN1 ×N2 ×N3 is said to be in Tucker format (Tucker tensor) if it can be
+represented in the form
+                                  A = C ×1 U 1 ×2 U 2 ×3 U 3 ,                              (32)
+with the so-called core tensor C ∈ Rr1 ×r2 ×r3 and factor matrices U j ∈ RNj ×rj .
+Hereby the key-operation is the n-mode (matrix) multiplication of a tensor A ∈ RN1 ×N2 ×N3
+with a matrix U ∈ RM ×Nn , which is the multiplication of each mode-n fiber of A by the matrix
+U , i.e.
+                                                        
+                                        ×3j=1 Mj           Nj , j 6= n
+                           A ×n U ∈ R            , Mj =                                   (33)
+                                                           M, j = n.
+    In contrast to CP tensors, the ranks in the Tucker representation can be different in each
+mode (dimension). In the discussions of Sec. 4 and the experiments in Sec. 5 we used the same
+rank r for each mode, i.e. r ≡Qrj .  P
+For a tensor in Tucker format j rj + j rj Nj entries have to be stored, which is a compression
+for rj  Nj , also see Tab. 1.
+
+   For a sum of Tucker tensors one can only store the factor matrices and core tensors of the
+summands, which is called block-CP format.
+
+
+    Linear algebra operations for low-rank tensors, like the inner product, tensor–matrix product
+etc., can be performed without forming the dense tensors [3], which makes this operations faster
+than their conventional counterparts.
+
+
+References
+ [1] MicroMagnum. URL http://micromagnum-tis.informatik.uni-hamburg.de/.
+ [2] C. Abert, G. Selke, B. Krüger, and A. Drews. A fast finite-difference method for micro-
+     magnetics using the magnetic scalar potential. IEEE Trans. Magn., 48(3):1105 –1109, mar
+     2012. ISSN 0018-9464. doi: 10.1109/TMAG.2011.2172806.
+ [3] Brett W. Bader and Tamara G. Kolda. Efficient MATLAB computations with sparse and
+     factored tensors. SIAM J. Sci. Comput., 30(1):205, 2008. ISSN 10648275. doi: 10.1137/
+     060676489. URL http://link.aip.org/link/SJOCE3/v30/i1/p205/s1&Agg=doi.
+ [4] R. Beatson and L. Greengard. A short course on fast multipole methods. Wavlets, Multilevel
+     Methods and Elliptic PDEs, pages 1–37, 1997.
+ [5] J.L. Blue and M.R. Scheinfein. Using multipoles decreases computation time for magneto-
+     static self-energy. IEEE Trans. Magn., 27(6):4778 –4780, nov 1991. ISSN 0018-9464. doi:
+     10.1109/20.278944.
+ [6] X. Brunotte, G. Meunier, and J.F. Imhoff. Finite element modeling of unbounded problems
+     using transformations: a rigorous, powerful and easy solution. IEEE Trans. Magn., 28(2):
+     1663 –1666, mar 1992.
+ [7] A. Buchau, W.M. Rucker, O. Rain, V. Rischmuller, S. Kurz, and S. Rjasanow. Comparison
+     between different approaches for fast and efficient 3-d bem computations. IEEE Trans.
+     Magn., 39(3):1107 – 1110, may 2003. ISSN 0018-9464. doi: 10.1109/TMAG.2003.810167.
+
+                                               16
+ [8] R. P. Cowburn and M. E. Welland. Micromagnetics of the single-domain state of square
+     ferromagnetic nanostructures. Phys. Rev. B, 58:9217–9226, Oct 1998. doi: 10.1103/
+     PhysRevB.58.9217. URL http://link.aps.org/doi/10.1103/PhysRevB.58.9217.
+
+ [9] M. J. Donahue and R. D. McMichael. Micromagnetics on curved geometries using rectan-
+     gular cells: Error correction and analysis. IEEE Trans. Magn., 43(6):2878 – 2880, June
+     2007. doi: 10.1109/TMAG.2007.892865.
+
+[10] M.J. Donahue and D.G Porter. OOMMF user’s guido, version 1.0. Interagency Report,
+     NISTIR 6376, sep 1999.
+
+[11] A. Drews, G. Selke, and B. Krüger. MicroMagnum: A novel simulation tool for fast physical
+     simulations on CPU and GPU. in preparation, 2012.
+
+[12] L. Exl. Micromagnetic energy minimization for low-rank tensor magnetization. in prepa-
+     ration, (2012).
+
+[13] L. Exl, W. Auzinger, S. Bance, M. Gusenbauer, F. Reichel, and T. Schrefl. Fast stray field
+     computation on tensor grids. J. Comput. Phys., 231(7):2840–2850, April 2012. ISSN 0021-
+     9991. doi: 10.1016/j.jcp.2011.12.030. URL http://www.sciencedirect.com/science/
+     article/pii/S0021999111007510.
+
+[14] Ernst Feldtkeller and Harry Thomas. Struktur und Energie von Blochlinien in dünnen
+     ferromagnetischen Schichten. Zeitschrift für Physik B Condensed Matter, 4:8–14, 1965.
+     ISSN 0722-3277. URL http://dx.doi.org/10.1007/BF02423256. 10.1007/BF02423256.
+
+[15] Josef Fidler and Thomas Schrefl. Micromagnetic modelling - the current state of the art.
+     J. Phys. D: Appl. Phys., 33(15):R135, 2000. URL http://stacks.iop.org/0022-3727/
+     33/i=15/a=201.
+
+[16] D.R. Fredkin and T.R. Koehler. Hybrid method for computing demagnetizing fields. IEEE
+     Trans. Magn., 26(2):415 –417, mar 1990. ISSN 0018-9464. doi: 10.1109/20.106342.
+
+[17] A.V. Goncharov, G. Hrkac, J.S. Dean, and T. Schrefl.       Kronecker product ap-
+     proximation of demagnetizing tensors for micromagnetics. Journal of Computational
+     Physics, 229(7):2544–2549, April 2010. ISSN 0021-9991. doi: 10.1016/j.jcp.2009.
+     12.004. URL http://www.sciencedirect.com/science/article/B6WHY-4XX1606-3/2/
+     29863d27f2c27f31627061a6cc252899.
+
+[18] W. Hackbusch and B. N. Khoromskij. Low-rank kronecker-product approximation to multi-
+     dimensional nonlocal operators. part I. separable approximation of multi-variate functions.
+     Computing, 76(3-4):177–202, 2006. ISSN 0010-485X. doi: 10.1007/s00607-005-0144-0.
+     URL http://www.springerlink.com/content/74v20851143034q1/.
+
+[19] J. D. Jackson. Classical electrodynamics, 3rd ed. Am. J. Phys, 67(9):841, 1999. ISSN
+     00029505. doi: 10.1119/1.19136. URL http://link.aip.org/link/?AJP/67/841/2&Agg=
+     doi.
+
+[20] Jonas Jusélius and Dage Sundholm. Parallel implementation of a direct method for calcu-
+     lating electrostatic potentials. The Journal of Chemical Physics, 126(9):094101, 2007. ISSN
+     00219606. doi: 10.1063/1.2436880. URL http://link.aip.org/link/JCPSA6/v126/i9/
+     p094101/s1&Agg=doi.
+
+
+
+                                              17
+[21] A. Knittel, M. Franchin, G. Bordignon, T. Fischbacher, S. Bending, and H. Fangohr.
+     Compression of boundary element matrix in micromagnetic simulations. J. Appl. Phys.,
+     105(7):07D542, 2009. doi: 10.1063/1.3072032. URL http://link.aip.org/link/?JAP/
+     105/07D542/1.
+
+[22] Tamara G Kolda and Brett W Bader. Tensor decompositions and applications. SIAM
+     Rev., 51:455–500, August 2009. ISSN 0036-1445. doi: 10.1137/07070111X. URL http:
+     //portal.acm.org/citation.cfm?id=1655228.1655230.
+
+[23] Boris Livshitz, Amir Boag, H. Neal Bertram, and Vitaliy Lomakin. Nonuniform grid
+     algorithm for fast calculation of magnetostatic interactions in micromagnetics. J. Appl.
+     Phys., 105(7):07D541, 2009. doi: 10.1063/1.3076048. URL http://link.aip.org/link/
+     ?JAP/105/07D541/1.
+
+[24] Anders Logg, Kent-Andre Mardal, Garth N. Wells, et al. Automated Solution of Differential
+     Equations by the Finite Element Method. Springer, 2012. ISBN 978-3-642-23098-1.
+
+[25] H.H. Long, E.T. Ong, Z.J. Liu, and E.P. Li. Fast fourier transform on multipoles for rapid
+     calculation of magnetostatic fields. IEEE Trans. Magn., 42(2):295 – 300, feb. 2006. ISSN
+     0018-9464. doi: 10.1109/TMAG.2005.861505.
+
+[26] R.D. McMichael. Standard problem number 3, problem specification and reported solu-
+     tions. Micromagnetic Modeling Activity Group, 1998. URL http://www.ctcms.nist.gov/
+     ~rdm/mumag.html.
+[27] N. Popović and D. Praetorius. Applications of H-matrix techniques in micromagnetics.
+     Computing, 74:177–204, 2005. ISSN 0010-485X. URL http://dx.doi.org/10.1007/
+     s00607-004-0098-7. 10.1007/s00607-004-0098-7.
+
+[28] Igor Tsukerman, Alexander Plaks, and H. Neal Bertram. Multigrid methods for computa-
+     tion of magnetostatic fields in magnetic recording problems. J. Appl. Phys., 83(11):6344–
+     6346, 1998. doi: 10.1063/1.367730. URL http://link.aip.org/link/?JAP/83/6344/1.
+
+[29] Arne Vansteenkiste and Ben Van De Wiele. MuMax: a new high-performance mi-
+     cromagnetic simulation tool. J. Magn. Magn. Mater., 323(21):2585–2591, 2011. URL
+     http://arxiv.org/abs/1102.3069.
+
+
+
+
+                                              18
+

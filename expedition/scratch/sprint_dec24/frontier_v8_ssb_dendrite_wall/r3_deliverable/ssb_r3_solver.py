@@ -84,10 +84,10 @@ def dot(u, v):
 KRULE = tuple((a + (b - a)*x, (b - a)*w) for a, b in ((0, 1), (1, 4), (4, 10), (10, 22), (22, 45)) for x, w in gauss(16))
 
 
-def image(X, T, back, rule=KRULE, normal=False):
+def image(X, T, back, rule=KRULE, normal=None):
     """Stress at X from the far-face correction of a unit edge dislocation at T, strip width 1, crack plane.
     The Airy function of the dislocation is -(x-T) exp(-k|x-T|)/k per wave number.  The near face is
-    already free.  normal=True returns the stress across the far face instead (X is ignored)."""
+    already free.  A number for normal returns the stress across the far face at that distance along it."""
     s = 0.
     for k, w in rule:
         e0, e1, e = exp(-k*T), exp(-k*(1 - T)), exp(-k)
@@ -103,8 +103,8 @@ def image(X, T, back, rule=KRULE, normal=False):
         c, d = -k*k*S, k*(S + k*C)
         det = a*d - b*c
         p, q = (r*d + fp*b)/det, (-a*fp - r*c)/det
-        if normal:
-            s -= w*k*k*(f + p*(S - k*C) + q*k*S)
+        if normal is not None:
+            s -= w*k*k*(f + p*(S - k*C) + q*k*S)*cos(k*normal)
         else:
             v = k*X
             s += w*k*k*(p*(-sinh(v) - v*cosh(v)) + q*(2*cosh(v) + v*sinh(v)))
@@ -168,6 +168,12 @@ def weight(alpha, back):
     m0 = moment(G[0])
     M = [((k + .5)*G[k] if k < n else 0.) + (G[k - 1]*(1.5 - k) + alpha*D[k - 1] if k else 0.) for k in range(n + 1)]
     return [c/m0 for c in M], m0
+
+
+@lru_cache(None)
+def half_plane_weight(n=14):
+    g = [r[0] for r in opening(0., n, [lambda s: 1.], 'free')]
+    return [((k + .5)*g[k] if k < n else 0.) + (g[k - 1]*(1.5 - k) if k else 0.) for k in range(n + 1)], moment(g[0])
 
 
 def compress(M):
@@ -235,10 +241,11 @@ def buried_factor(h, lo, hi, full, n=24):
 
 
 def back_traction(alpha, load, n=14):
-    """Largest tensile stress the crack would need across the far face to stay flat, at the crack plane."""
+    """Largest pull (tension) across the far face needed to keep it flat, over distances up to 3 h."""
     g = [r[0] for r in opening(alpha, n, [load], 'flat')]
-    return -sum(w*sum((2*k + 1)*c*t**(2*k) for k, c in enumerate(g))*alpha*image(0., alpha*(1 - t*t), 'flat', normal=True)
-                for t, w in gauss(24))/(2*pi)
+    slope = [(t, w*sum((2*k + 1)*c*t**(2*k) for k, c in enumerate(g))) for t, w in gauss(16)]
+    return max(-sum(q*alpha*image(0., alpha*(1 - t*t), 'flat', normal=y) for t, q in slope)/(2*pi)
+               for y in (0., .25, .5, .75, 1., 1.25, 1.5, 2., 3.))
 
 
 # ------------------------------------------------------------------ stripping and load line
@@ -293,9 +300,10 @@ CONFIG = {'mirrored': ('free', lambda h: h/2), 'mirrored, held flat': ('flat', l
 class Design:
     """Work arrays for one thickness and skin layout.  Nothing here depends on current or material."""
 
-    def __init__(self, tables, h, config, knots=36, cells=72):
+    def __init__(self, tables, h, config, fade=0., knots=36, cells=72):
         back, budget = CONFIG[config]
-        self.h, self.config, self.back, self.half = h, config, back, budget(h)
+        self.h, self.config, self.back, self.half, self.fade = h, config, back, budget(h), fade
+        self.sides = 2 if config.startswith('mirrored') else 1
         self.k = k = Kernel(tables[back], h)
         self.x = [round(DEEP/PM*(i/knots)**2) for i in range(knots + 1)]
         x = [v*PM for v in self.x]
@@ -321,7 +329,7 @@ class Design:
         return sum((v - u)*PM*(p + q)/2 for u, v, p, q in zip(self.x, self.x[1:], c, c[1:]))
 
     def skin(self, P, G, limit):
-        """Smallest compression with K at every sampled depth at most limit, by marching inwards."""
+        """Compression with K at every sampled depth at most limit, by marching inwards."""
         m, loc = len(self.x), [limit]*len(self.x)
         for _ in range(6):
             c = [0.]*m
@@ -340,8 +348,8 @@ class Design:
         return c, max(net)
 
     def tension(self, c):
-        S = self.impulse(c)
-        return 2*S/(self.h - 2*DEEP) if self.config.startswith('mirrored') else S/(self.h - DEEP)
+        """Core tension that balances the compression, which fades linearly to it over self.fade."""
+        return (self.impulse(c) + c[-1]*self.fade/2)/(self.h/self.sides - DEEP - self.fade/2)
 
     def dual(self, onset):
         """Weight over crack depths whose shielding integral is one across the skin (transposed system)."""
@@ -384,24 +392,29 @@ def cap(se, h, config, buried):
 
 def certify(job):
     """Best certified current and matching upper bounds for one membrane."""
-    tables, h, config, buried = job
-    d, rows = Design(tables, h, config), []
+    tables, h, config, buried, fade = job
+    d, rows = Design(tables, h, config, fade), []
     duals = {}
     for se in MAT:
         for contact in (False, True):
             K, Tcap = MAT[se]['KIc'], cap(se, h, config, buried)
             lim = K*(1 - MARGIN)
-            aim = lim - 1.0e-3*K                  # room for interval widths and the kernel allowance
-            need_T = lambda j: d.tension(d.skin(*line(se, contact, j, stack_for(j)), aim - 2*EPS*K*4)[0])
-            j = bisect(lambda q: need_T(q) - Tcap, .5, 600., 22)
+
+            def aim(P, G):                        # room for interval widths and for the kernel allowance on load plus shielding
+                return lim - 1.0e-3*K - EPS*max(8*K, 2*(P*d.k.A(DEEP) + G*d.k.B(0., DEEP)))
+
+            def pull(q):
+                P, G = line(se, contact, q, stack_for(q))
+                return d.tension(d.skin(P, G, aim(P, G))[0]) - Tcap
+            j = bisect(pull, .5, 600., 24)
             j = math.floor(j*.9985*100)/100       # A/m2
             s = math.ceil(stack_for(j)/100 + 1)*100
             P, G = line(se, contact, j, s)
-            c, top = d.skin(P, G, aim - 8*EPS*K)
+            c, top = d.skin(P, G, aim(P, G))
             c = [round(v) for v in c]
             onset = next((u*PM for u, v in zip(d.x, c[1:]) if v > 0), DEEP/2)
             best = None
-            for lo in {max(round(onset*1e6, 1), 1.)*1e-6, 2.5e-6, 3e-6, 3.5e-6, 4.5e-6}:
+            for lo in sorted({max(round(onset*1e6, 1), 1.)*1e-6, 2.5e-6, 3e-6, 3.5e-6, 4.5e-6, 6e-6, 8e-6, 10e-6, 12e-6}):
                 if lo not in duals:
                     e, m, psi = d.dual(lo)
                     scale = max(m)/1e9
@@ -425,9 +438,20 @@ def certify(job):
                              back=d.back, j_A_m2=round(j, 2), stack_Pa=s, knots_pm=d.x, compression_Pa=c, cap_Pa=round(Tcap),
                              upper_A_m2=math.ceil(tight*1.0002*100)/100, upper_no_margin_no_stack_A_m2=math.ceil(loose*1.0002*100)/100,
                              dual=q, tension_Pa=T, peak_Pa=max(c), impulse_N_m=d.impulse(c), top=top/K,
-                             covered_um=reach(d, P, G, c, T, K)*1e6, far_face_pull_Pa=back,
-                             runout_5um_A_m2=runout(d, se, contact, Tcap, aim)))
+                             beyond_skin_nm=(reach(d, P, G, c, T, K) - DEEP)*1e9, far_face_pull_Pa=back, fade_pm=round(fade/PM), edge_lift_um=lift(d, c, T, s)))
     return rows
+
+
+def lift(d, c, T, stack):
+    """Width of the rim that the stack cannot press flat: moment of a one-sided skin about mid-plane."""
+    if d.sides == 2:
+        return 0.
+    x = [v*PM for v in d.x] + [DEEP + d.fade, d.h]
+    y = list(c) + [-T, -T]
+    if not d.fade:
+        x[-2:], y[-2:] = [DEEP, d.h], [-T, -T]
+    M = sum((v - u)*w*(p + (q - p)*t)*(d.h/2 - u - (v - u)*t) for u, v, p, q in zip(x, x[1:], y, y[1:]) for t, w in gauss(3))
+    return sqrt(2*M/stack)*1e6
 
 
 def interp(x, knots, c):
@@ -443,19 +467,11 @@ def reach(d, P, G, c, T, K):
         k, x = d.k, [v*PM for v in d.x]
         slope = [(q - p)/(v - u) for u, v, p, q in zip(x, x[1:], c, c[1:])]
         shield = c[0]*k.A(a) + sum((s - r)*k.B(u, a) for u, s, r in zip(x, slope, [0.] + slope))
-        # below the skin: remove the extension of the last slope and the last level, add the tension
-        return P*k.A(a) + G*k.B(0., a) - shield + slope[-1]*k.B(x[-1], a) + (c[-1] + T)*k.W(x[-1], a)
+        # below the skin: cancel the last slope, then fall to the core tension over the fade
+        end, drop = x[-1], c[-1] + T
+        fall = drop*k.W(end, a) if not d.fade else drop/d.fade*(k.B(end, a) - k.B(end + d.fade, a))
+        return P*k.A(a) + G*k.B(0., a) - shield + slope[-1]*k.B(end, a) + fall
     return bisect(lambda a: net(a) - K, DEEP, min(2*DEEP, .5*d.h), 40)
-
-
-def runout(d, se, contact, Tcap, aim, r=5e-6):
-    """Current when compression fades linearly over r below the skin instead of stopping at once."""
-    def T(j):
-        c = d.skin(*line(se, contact, j, stack_for(j)), aim - 8*EPS*MAT[se]['KIc'])[0]
-        S = d.impulse(c) + c[-1]*r/2
-        core = d.h - 2*(DEEP + r/2) if d.config.startswith('mirrored') else d.h - DEEP - r/2
-        return (2 if d.config.startswith('mirrored') else 1)*S/core
-    return bisect(lambda j: T(j) - Tcap, .5, 600., 16)
 
 
 # ------------------------------------------------------------------ pulses: one storage mode
@@ -504,12 +520,14 @@ def one_mode(xb, D, r, share, n, z=0., z2=0., linear=False):
     return out
 
 
-def rule(xb, D, r, share, z, z2):
-    """Small-signal sign rule: positive means a fast pulse lowers the peak."""
-    q = (1 + z)/(1 + z2)
-    x1, x2 = xb*(1 - (1 - D)*r)/D, xb*r
-    dc = q*xb*(1 - share)
-    return 3*(xb - q*q*dc) - (q**3 - 1)*(x1 + x2 - 2*xb)
+def rule(zeta, D, r):
+    """Small-signal sign rule for a blocked crack: a fast square wave lowers the peak when this is below 3."""
+    return ((1 + zeta)**3 - 1)*(1 - r)*(1 - 2*D)/D
+
+
+def moved(D, r):
+    """Charge moved in both directions over charge stored."""
+    return 1 - (1 - D)*r + (1 - D)*abs(r)
 
 
 # ------------------------------------------------------------------ pulses: the whole crack
@@ -521,7 +539,8 @@ class Crack:
         self.lin, self.T, self.sig, self.asr = linear, T, 5., mat['asr']
         a = self.a = um*1e-6
         cE = a*1e6*(1 - mat['nu']**2)/mat['E']
-        M = weight(0., 'free')[0]
+        M, m0 = half_plane_weight()
+        M = [c/m0 for c in M]
         W = lambda t: 2*sum(c*t**(2*k + 1)/(2*k + 1) for k, c in enumerate(M))
         H = lambda t: sum(c*t**(2*k - 1) for k, c in enumerate(M))
         s = self.s = [1 - (1 - (i/n)**2)**2 for i in range(n + 1)]
@@ -636,7 +655,7 @@ class Crack:
         return self.settle([self.sig + 1 + .1*i for i in range(self.n)], [(1., j)])
 
     def cycle(self, p, phases, period, steps):
-        """Peak K in the periodic state, implicit Euler with Anderson mixing between cycles."""
+        """Peak K and pressure in the periodic state, implicit Euler with Anderson mixing between cycles."""
         hist = []
         for _ in range(90):
             start, peak = p, -1e9
@@ -645,8 +664,8 @@ class Crack:
                     p = self.settle(p, [(1., j)], part*period/steps)
                     peak = max(peak, self.K(p))
             gap = [u - v for u, v in zip(p, start)]
-            if max(map(abs, gap)) < 3e-7*max(map(abs, p)):
-                return peak
+            if max(map(abs, gap)) < 1e-6*max(map(abs, p)):
+                return peak, p
             end = p
             if hist:
                 D = [[u - v for u, v in zip(g, gap)] for g, _ in hist]
@@ -664,7 +683,8 @@ def phases(j, D, r):
 
 
 SPECIMEN = {'LPSCl': (7.5, 1.), 'LLZO': (53.97, 10.)}      # mean current A/m2 and flow-stress multiplier
-WAVES = ((.1, -.5), (.1, 0.), (.2, -1.), (.5, 0.), (.5, -1.), (.8, -3.), (.9, 0.), (.9, -1.), (.9, -3.), (.9, -5.), (.95, -4.))
+WAVES = ((.1, -.5), (.1, 0.), (.2, -1.), (.5, 0.), (.5, -1.), (.8, -3.), (.9, 0.), (.9, -1.), (.9, -3.), (.9, -5.), (.95, -4.), (.95, -10.))
+DEPTH_WEIGHT = .60887                             # m1/m0, load-weighted depth over crack depth
 
 
 def field_job(job):
@@ -676,7 +696,8 @@ def field_job(job):
         dc = {k: c.steady(j) for k, c in cr.items()}
         for D, r in arg:
             v = {k: c.K(c.settle(dc[k], phases(j, D, r)))/c.K(dc[k]) for k, c in cr.items()}
-            out.append(dict(material=se, duty=D, reverse=r, K_dc=cr[16, False].K(dc[16, False]),
+            zeta = DEPTH_WEIGHT*cr[16, False].ohm/cr[16, False].asr
+            out.append(dict(material=se, duty=D, reverse=r, zeta=zeta, rule=rule(zeta, D, r), charge_moved=moved(D, r), K_dc=cr[16, False].K(dc[16, False]),
                             ratio_10=v[10, False], ratio=v[16, False], linear=v[16, True]))
         return out
     if kind == 'period':                          # finite period, implicit steps
@@ -685,18 +706,41 @@ def field_job(job):
         dc = c.steady(j)
         ph = phases(j, D, r)
         return dict(material=se, duty=D, reverse=r, period_s=period, linear=lin, cells=n, steps=steps,
-                    peak=c.cycle(c.settle(dc, ph), ph, period, steps)/c.K(dc))
+                    peak=c.cycle(c.settle(dc, ph), ph, period, steps)[0]/c.K(dc))
+    if kind == 'critical':                        # period at which the peak equals DC
+        D, r = arg
+        c = Crack(se, 10, hard=hard)
+        dc = c.steady(j)
+        ph = phases(j, D, r)
+        p = c.settle(dc, ph)
+        lo = 0., c.K(p)/c.K(dc) - 1               # false position from the zero-period limit
+        t = .12
+        for _ in range(8):
+            peak, p = c.cycle(p, ph, t, 10)
+            f = peak/c.K(dc) - 1
+            if abs(f) < 1e-4:
+                break
+            if f < 0:
+                lo, t = (t, f), (2*t if lo[0] == 0. else t - f*(t - lo[0])/(f - lo[1]))
+            else:
+                t = lo[0] - lo[1]*(t - lo[0])/(f - lo[1])
+        need(abs(f) < 1e-3, 'critical period')
+        xb = 7.5*5e-4*F/(2*R*298.15)
+        return dict(material=se, duty=D, reverse=r, period_s=t, one_mode=one_mode(xb, D, r, .9, NCR)['period'])
     D, r = arg                                    # mean current that restores the DC intensity
     c = Crack(se, 12, hard=hard)
     dc = c.steady(j)
     want = c.K(dc)
     lift = bisect(lambda q: c.K(c.settle(dc, phases(j*q, D, r))) - want, .7, 1.6, 26)
-    return dict(material=se, duty=D, reverse=r, current_gain=lift - 1, charge_moved=D*abs(phases(j, D, r)[0][1])/j + (1 - D)*abs(r))
+    return dict(material=se, duty=D, reverse=r, current_gain=lift - 1, charge_moved=moved(D, r))
 
 
 PERIODS = [('LPSCl', (.1, -.5, T, lin, 10, 12)) for T in (.01, .1, .3, 1.) for lin in (False, True)] + \
           [('LPSCl', (.1, -.5, .1, False, 16, 24))] + [('LLZO', (.9, -5., T, False, 10, 12)) for T in (.001, .01, .1)] + \
           [('LLZO', (.1, -.5, .001, False, 10, 12))]
+
+
+CRITICAL = ((.1, -.5), (.1, 0.), (.2, -1.), (.9, -5.))
 
 
 def one_mode_table():
@@ -793,7 +837,8 @@ def bare_limits():
     return out
 
 
-CASES = [(h, c) for c in ('mirrored', 'one-sided, held flat') for h in (50e-6, 100e-6, 200e-6)] + [(100e-6, 'mirrored, held flat')]
+CASES = [(h, c, 0.) for h in (100e-6, 50e-6, 200e-6) for c in ('mirrored', 'one-sided, held flat')] + \
+        [(100e-6, 'mirrored, held flat', 0.)] + [(100e-6, c, 5e-6) for c in CONFIG]
 
 
 def task(job):
@@ -828,11 +873,12 @@ def main():
         first = [('table', 'free'), ('table', 'flat')] + [('buried', h) for h in (50e-6, 100e-6, 200e-6)]
         rest = [(k, None) for k in ('one_mode', 'ceilings', 'stripping', 'thickness', 'bare')]
         fields = [('fast', se, WAVES) for se in SPECIMEN] + [('period', se, a) for se, a in PERIODS] + \
-                 [('gain', se, w) for se, w in (('LPSCl', (.1, -.5)), ('LPSCl', (.2, -1.)), ('LLZO', (.9, -5.)), ('LLZO', (.95, -4.)))]
+                 [('gain', se, w) for se, w in (('LPSCl', (.1, -.5)), ('LPSCl', (.2, -1.)), ('LLZO', (.9, -5.)), ('LLZO', (.95, -4.)), ('LLZO', (.95, -10.)))] + \
+                 [('critical', 'LPSCl', w) for w in CRITICAL]
         slow = pool.map_async(task, [('field', f) for f in fields] + rest, chunksize=1)
         head = pool.map(task, first, chunksize=1)
         tables, buried = dict(free=head[0], flat=head[1]), dict(zip((50, 100, 200), head[2:]))
-        jobs = [('certify', (tables, h, c, buried[round(h*1e6)])) for h, c in CASES]
+        jobs = [('certify', (tables, h, c, buried[round(h*1e6)], fade)) for h, c, fade in CASES]
         designs = [r for rows in pool.map(task, jobs, chunksize=1) for r in rows]
         slow = slow.get()
     n = len(fields)
@@ -840,12 +886,13 @@ def main():
     out = dict(constants=dict(margin='1/10', kernel_allowance='3/10000', depth_pm=round(DEEP/PM), table_scale=10**12,
                               knots_per_unit=200, calibration=CAL),
                kernel=tables, buried_factor=buried, designs=designs,
-               fast=field[0] + field[1], periods=field[2:2 + len(PERIODS)], current_gain=field[2 + len(PERIODS):],
+               fast=field[0] + field[1], periods=field[2:2 + len(PERIODS)],
+               current_gain=field[2 + len(PERIODS):-len(CRITICAL)], critical=field[-len(CRITICAL):],
                **dict(zip(('one_mode', 'ceilings', 'stripping', 'thickness', 'bare_limits'), slow[n:])))
     (HERE/'r3_certificates.json').write_text(json.dumps(clean(out), separators=(',', ':')) + '\n')
     for d in designs:
-        print('%3d um %-21s %-5s %-9s  %6.2f .. %6.2f mA/cm2 (no margin, no stack %6.2f)  core %5.1f/%5.1f  peak %4.0f MPa' % (
-            d['h_um'], d['layout'], d['material'], d['contact'], d['j_A_m2']/10, d['upper_A_m2']/10,
+        print('%3d um %-21s fade %d %-5s %-9s  %6.2f .. %6.2f mA/cm2 (no margin, no stack %6.2f)  core %5.1f/%5.1f  peak %4.0f MPa' % (
+            d['h_um'], d['layout'], d['fade_pm']/1e6, d['material'], d['contact'], d['j_A_m2']/10, d['upper_A_m2']/10,
             d['upper_no_margin_no_stack_A_m2']/10, d['tension_Pa']/1e6, d['cap_Pa']/1e6, d['peak_Pa']/1e6))
     return 0
 

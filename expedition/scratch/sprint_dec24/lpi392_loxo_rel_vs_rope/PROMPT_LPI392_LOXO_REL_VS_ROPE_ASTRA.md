@@ -1,0 +1,59 @@
+You are conducting a frontier mathematical, formal-verification, and empirical ML systems investigation for **LPI-392**:
+> *"peer told me that loxo-rel > rope and positional encoding."*
+
+Work strictly inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi392_loxo_rel_vs_rope/` and write all final artifacts into `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi392_loxo_rel_vs_rope/deliverable/`.
+
+### First-Step Context Checks
+1. Read `interpose.json` in your current working directory (the SOP-19 domain-stripped interposition hits against our local expedition corpus).
+2. Check whether `PRIOR_ART_LOXO_REL.md` exists in your cwd (a parallel scout is writing it; check again before finalizing your report, and if needed also run a quick read-only arXiv/GitHub API query yourself so Law 4 novelty is 100% verified from primary sources — never guess!).
+3. You are on a CPU-only worker (`CUDA_VISIBLE_DEVICES=""`). Use `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` for PyTorch/NumPy/SciPy experiments and `$HOME/.local/bin/leanchecker` + Lean 4 (`lake`) for formal proofs. Cap multiprocessing/threads (`OMP_NUM_THREADS=4`, `MKL_NUM_THREADS=4`, `torch.set_num_threads(4)`).
+
+### Scientific Core — Stage A -> B -> Formal Proof -> Empirical Falsification -> SOP-27 Why-Peel
+Do NOT accept `"loxo-rel > RoPE"` on faith, and do NOT dismiss it lightly. Steelman the strongest exact mathematical forms of **Loxodromic Relative Positional Encoding** (`loxo-rel`), test BOTH where it strictly dominates RoPE/ALiBi/YaRN/NoPE AND where it hits sharp algebraic/numerical/statistical obstructions!
+
+Investigate systematically:
+1. **Exact Operator Taxonomy (Strip labels -> bare operators):**
+   - **RoPE (Elliptic subgroup $SO(2) \subset \mathrm{GL}(2,\mathbb{R})$):** Pure phase rotation $R_m = \exp(m\theta J)$, norm-preserving, exact relative inner product $\langle R_m q, R_n k \rangle = \langle q, R_{n-m} k \rangle$, purely oscillatory with zero radial selectivity (aliasing/long-range interference).
+   - **Linear Conformal Loxodromic Semigroup (`Loxo-Linear` / complex screw-motion $\mathbb{R}_{>0} \times SO(2) \cong \mathbb{C}^\times$):** $L_m = \exp(m(\alpha I + \theta J)) = e^{m\alpha} R(m\theta)$ with paired dual action on $(q_m, k_n)$:
+     - Variant A (Symmetric causal contractive / xPos-RetNet-type): $q'_m = e^{m\alpha} R_m q_m$, $k'_n = e^{-n\alpha} R_n k_n \implies \langle q'_m, k'_n \rangle = e^{(m-n)\alpha} \langle q_m, R_{n-m} k_n \rangle$ (exact relative law for $m \ge n$ when $\alpha \le 0$! Wait: inspect what happens to floating-point overflow/underflow of $e^{\pm m\alpha}$ at $m = 10^4$ vs chunked/log-space/recurrent factorizations!).
+     - Variant B (Log-linear / multi-scale spectrum $(\alpha_j, \theta_j)$): Analyze why RoPE is the measure-zero boundary $\alpha_j = 0$, ALiBi is the scalar non-rotational degenerate slice $\theta_j = 0$ additive in log-space, and loxodromic linear encoding couples radial decay rate $\alpha_j$ to angular frequency $\theta_j$ (spiral pitch $\kappa_j = \alpha_j / \theta_j$, hyperbolic-elliptic normal form).
+     - Variant C (Exact **Projective / Möbius Loxodromic** action in $\mathrm{PSL}(2,\mathbb{C})$ on $\widehat{\mathbb{C}} \cong S^2$ and $\mathbb{H}^3$): $g(z) = \lambda z$ with $|\lambda| \ne 1$, $\lambda = e^{\alpha + i\theta}$, acting on $\mathbb{CP}^1$ or by hyperbolic isometries on $\mathbb{H}^3$ (preserving the hyperbolic metric $ds^2 = (dx^2+dy^2+dt^2)/t^2$ and cross-ratio!). **Test the exact obstruction:** Does projective Möbius action preserve a bilinear inner product $\langle g_m q, g_n k \rangle = f(m-n, q, k)$? Prove the exact theorem! Show that on the **Lorentzian / Minkowski quadratic form** $\mathrm{SO}^+(1,3) \cong \mathrm{PSL}(2,\mathbb{C})$ (spinor/Hermitian $2\times 2$ representation $X \mapsto A X A^\dagger$ with $\det(A)=1$), a loxodromic element $A = \operatorname{diag}(e^{(\alpha+i\theta)/2}, e^{-(\alpha+i\theta)/2})$ acts as an **EXACT Lorentz boost + spatial rotation** preserving $\det(X) = t^2 - x^2 - y^2 - z^2$ AND giving an exact relative bilinear pairing $\langle L_m q, L_n k \rangle_{\eta} = \langle q, L_{n-m} k \rangle_{\eta}$ WITHOUT needing $q$ and $k$ to scale oppositely via non-isometric $e^{\pm m\alpha}$ — while simultaneously diagnosing the **indefinite-signature / Cauchy-Schwarz & $\cosh(m\alpha)$ growth wall**!
+     - Variant D (Cayley-bounded / Stereographic-sphere / Normalized Loxodromic Relative Encoding): If we pull a loxodromic flow back onto the unit sphere $S^2$ (conformal Möbius flow toward an attracting fixed point) or normalize per-head by $\operatorname{sech}$/hyperbolic norm, what breaks (relative group homomorphism vs boundedness) and what survives?
+2. **Formal Verification in Lean 4 (`deliverable/lean/LoxoRelVsRope.lean`):**
+   - Build a clean standalone Lean 4 file (zero `sorry`, zero `axiom`, zero `native_decide`, zero `admit`) compiling cleanly and passing `leanchecker --fresh`!
+   - Formally prove a rich suite of **exact structural theorems** (exact algebra over commutative rings / `ℚ` / `ℝ`, plus certified finite rational witnesses):
+     1. Exact relative-composition identity for linear conformal loxodromic operators $L_m^* L_n = L_{n-m}$ on dual $(\alpha, -\alpha)$ pairs and exact reduction to RoPE at $\alpha = 0$.
+     2. Exact $\mathrm{SO}^+(1,3)$ / Hermitian $2\times 2$ spinor loxodromic boost-rotation invariance: $\det(A X A^\dagger) = \det(X)$ and exact relative Minkowski inner product $\eta(g_m q, g_n k) = \eta(q, g_{n-m} k)$ with exact hyperbolic-trigonometric formula ($\cosh(\Delta\alpha)$, $\cos(\Delta\theta)$).
+     3. Exact **Overflow / Conditioning Obstruction Theorem** for naive unchunked dual scaling $e^{m\alpha}, e^{-m\alpha}$: dynamic range ratio $\exp(2 L |\alpha|)$ grows exponentially in sequence length $L$, forcing either chunked/log-space re-centering or bounded relative bias.
+     4. Exact **Bilinear Projective Obstruction Theorem** (no non-trivial linear representation of $\mathrm{PSL}(2,\mathbb{C})$ on $\mathbb{R}^2$ or $\mathbb{C}^2$ preserves a positive-definite Hermitian inner product when $|\lambda| \ne 1$, proving why EVERY loxodromic relative attention MUST choose between: (i) non-isometric dual scaling $e^{\pm m\alpha}$ with causal half-plane $\alpha \le 0$, (ii) indefinite Minkowski pairing $\eta$ in $\mathrm{SO}^+(1,3)$, or (iii) non-linear/non-associative normalization breaking exact $O(1)$ linear-attention state factorization!).
+     5. Exact **Spectral Aliasing vs Decay Resolution Theorem**: compare Fourier resolution / sidelobe floor of pure elliptic RoPE ($\alpha = 0$) vs damped loxodromic kernel ($e^{-|\alpha|\Delta}\cos(\theta\Delta)$) and prove the exact tradeoff (sharp recency localization & anti-aliasing vs long-range signal attenuation wall $e^{-|\alpha|\Delta}$!).
+     6. Exact **Multi-Head Spectral Mixture Theorem**: how a spectrum of loxodromic pairs $\{(\alpha_j, \theta_j)\}$ with $\alpha_0 = 0$ (RoPE-preserving zero-decay heads) + $\alpha_j < 0$ (multi-scale loxodromic decay-rotation heads) strictly contains RoPE, ALiBi-type decay, and xPos as exact special cases, and characterize when this beats pure RoPE strictly.
+3. **Rigorous Controlled Empirical ML Benchmark on CPU (`deliverable/run_benchmark.py`):**
+   - Use `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` (`CUDA_VISIBLE_DEVICES=""`, `torch.set_num_threads(4)`).
+   - Compare **5 matched-parameter, matched-FLOP small causal Transformer models** (exact same depth, width, heads, optimizer, learning-rate schedule, data, seed set; at least **8 independent random seeds** per model on fast synthetic diagnostic tasks where length extrapolation is crystal clear):
+     1. **NoPE** (no positional encoding)
+     2. **RoPE** (standard elliptic $SO(2)$)
+     3. **RoPE + ALiBi** (elliptic rotation + scalar additive linear bias)
+     4. **YaRN-RoPE** (frequency-scaled RoPE for extrapolation)
+     5. **Loxo-Rel (Multi-Scale Conformal Loxodromic)** — BOTH:
+        - `Loxo-Rel-Pure` (all heads have $\alpha_j < 0, \theta_j \ne 0$, implemented cleanly & numerically stably via relative log-decay bias + RoPE rotation OR chunk-stable dual scaling — prove mathematical equivalence!), AND
+        - `Loxo-Rel-Hybrid` (zero-decay $\alpha=0$ anchor heads + multi-scale loxodromic $(\alpha_j < 0, \theta_j)$ spiral heads + optional Lorentzian $\mathrm{SO}^+(1,3)$ variant tested explicitly!).
+   - Evaluate on a **multi-regime stress suite** trained at short context $L_{\text{train}}$ and tested in-distribution ($1\times$) AND out-of-distribution length extrapolation ($2\times, 4\times, 6\times$):
+     - **Task 1 (Local-to-Medium Induction / Copy-Offset & Relative-Shift Retrieval):** where sharp relative phase + decay should shine.
+     - **Task 2 (Long-Range Needle / First-Token Associative Recall at $4\times$–$6\times$ extrapolation):** adversarial stress test designed to EXPOSE the loxodromic decay wall if $\alpha < 0$ on all heads!
+     - **Task 3 (Mixed Local Syntax + Long-Range Retrieval / Multi-Scale Algorithmic Sequence Task):** tests whether hybrid multi-scale loxodromic strictly dominates RoPE, YaRN, and ALiBi simultaneously!
+   - Report per-seed accuracies/losses, exact paired differences, and **Holm-Bonferroni corrected exact sign / Wilcoxon p-values** (`results.json`). NO cherry-picking: report every regime where `loxo-rel` WINS and every regime where `loxo-rel` LOSES!
+4. **Full SOP-27 Why-Peel + Cross-Pillar Braid Check (`LPI-392` x `LPI-393` & Corpus):**
+   - Run the full SOP-27 4-stage Why-Peel with T1–T4 false-bedrock sieve: *Why* did the field default to pure elliptic RoPE ($SO(2)$)? What hidden assumption (norm-preserving unitarity of positional transport = $\alpha = 0$ degenerate locus of $\mathrm{PSL}(2,\mathbb{C})$) was baked in? Where is the certified mathematical bedrock (positive-definite inner-product obstruction on non-compact semigroups)?
+   - Check `interpose.json` hits from our corpus (e.g., `HoloSphere` / `SphereMap`, `Weft`, `continuum`, `Bronze Dial`, `LPI-360` GENERIC/LLG) and check the exact Law-5 bare-operator relationship to **Avian ISM $S^2$ spin-wave transport (`LPI-393`)**: is there a genuine exact morphism between $\mathrm{PSL}(2,\mathbb{C})$ conformal/loxodromic flows on $S^2/\mathbb{H}^3$ and $S^2$ spin-wave propagation, or an exact structural obstruction? State honestly!
+
+### Deliverable Requirements (Audit-Ready & Public-Safe!)
+Write into `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/lpi392_loxo_rel_vs_rope/deliverable/`:
+- `FINDINGS.md` (`<= 30` lines executive summary with exact claims, verbatim equations, numbers, falsifiers, Law-4 tag, file paths)
+- `LOXO_REL_VS_ROPE_REPORT.md` (complete technical monograph, SOP-27 Why-Peel, exact obstructions, benchmark tables, prior-art citation; clean external prose: ZERO em-dashes U+2014, ZERO `/home/` paths, ZERO internal IDs like `LPI-`, `SOP-`, `Track S`, `CS-`, `EXP-Q`, `AUDIT-`, British/Raz-clean prose passing `verify_apros_gate.py --dupes --strict`)
+- `lean/LoxoRelVsRope.lean` + `lean/lakefile.lean` / `lean/lean-toolchain` (verified with `lake build` AND `$HOME/.local/bin/leanchecker --fresh` with exit code 0)
+- `run_benchmark.py` and `verify_exact_oracle.py` (ZERO bare `assert` statements — use explicit `if not cond: raise AssertionError(...)` or `require(...)`; verified identical across 3 Python modes: `-I -B`, `-I -O -B`, `-I -B -W error`!)
+- `results.json`
+- `SHA256SUMS` (covering every deliverable file, verified with `sha256sum -c SHA256SUMS`)
+
+Do NOT leave stray processes behind (`pkill` nothing outside your own run; ensure clean exit). When finished, verify `SHA256SUMS`, 3-mode Python parity, `leanchecker --fresh`, zero bare asserts, and `verify_apros_gate.py` (if accessible at `$HOME/.agents/skills/apros/scripts/verify_apros_gate.py`).

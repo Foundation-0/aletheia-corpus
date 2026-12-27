@@ -1,0 +1,656 @@
+                                              HySPE: Positional Encoding via Symplectic Dual Shears
+
+                                                                                                  Zhongping Ji
+
+                                                                                                      Abstract
+                                                   We introduce Hyperbolic Symplectic Positional Encoding (HySPE), grounding positional attention in non-
+                                              compact symplectic transformations. While canonical Rotary Position Embedding (RoPE) parameterizes the compact,
+
+
+
+
+arXiv:2610.10154v1 [cs.CL] 7 Oct 2026
+                                              elliptic branch of Sp(2, R) via rotations, HySPE operationalizes its hyperbolic branch via a damped symmetric
+                                              composition of dual shears, yielding a conformally symplectic contraction with two spectral decay rates per channel pair.
+                                              To eliminate the exponential representation drift inherent to naive absolute factorizations, we diagonalize the operator in
+                                              its invariant eigenbasis and introduce blockwise coordinate rebasing with adaptive centered execution. This guarantees
+                                              length-independent numerical bounds while matching cached RoPE forward latency (7.21 ms on an RTX 4090). On
+                                              TinyShakespeare, HySPE-UltraLong maintains an invariant perplexity of 4.810 up to 16× zero-shot extrapolation
+                                              (𝐿 = 4096), whereas RoPE degrades to 131.198. Scaled to a 51M-parameter subword Transformer on WikiText-103
+                                              (𝐿 train = 512), HySPE closely matches RoPE in-domain while robustly extrapolating to length 8192, reducing tail
+                                              perplexity by 83.9% over RoPE. While these controlled experiments establish HySPE’s extrapolation robustness and
+                                              numerical stability, evaluating its scaling behavior on large-scale foundation models remains an important direction for
+                                              future investigation.
+
+
+
+                                        1    Introduction
+                                        Positional encodings dictate how self-attention mechanisms in Transformers [1] represent relative token displacements.
+                                        Rotary Position Embedding (RoPE) [2] establishes relative-position dependence through pairwise orthogonal rotations
+                                        of query and key projections. In two dimensions, these rotations correspond to the elliptic subgroup of the real
+                                        symplectic group Sp(2, R)  SL(2, R). While volume-preserving and isometric, elliptic orbits are bounded and
+                                        non-dissipative; consequently, extending sequence length beyond the pretraining horizon exposes unobserved phase
+                                        domains, precipitating phase aliasing and attention entropy collapse [3, 4].
+                                        In this work, we propose Hyperbolic Symplectic Positional Encoding (HySPE), exploring the complementary hyperbolic
+                                        branch of Sp(2, R). Motivated by dissipative dynamical systems and hyperbolic geometric flows [5, 6], HySPE constructs
+                                        relative position operators via symmetric dual shears. The composition of two transverse elementary shears generates a
+                                        symmetric hyperbolic operator with reciprocal positive real eigenvalues. When modulated by an exponential decay
+                                        envelope, the relative attention kernel becomes contractive and conformally symplectic, satisfying 𝑇Δ⊤ 𝐽𝑇Δ = 𝑒 −2𝛾Δ 𝐽 for
+                                        the standard symplectic form 𝐽. This endows each channel pair with two distinct spectral attenuation rates, providing
+                                        anisotropic distance filtering directly within the representation space.
+                                        Crucially, we uncover and resolve a fundamental tension between the continuum algebraic kernel and its finite-precision
+                                        realization. Although the relative operator 𝑇Δ is strictly bounded, expressing it via separated absolute query and
+                                        key matrices forces the key operator to diverge exponentially as 𝑒 (2𝜒+ 𝛿 )𝑛 , causing severe numerical overflow in float
+                                        precision and corrupting KV-cache representation scales.
+                                        We overcome this representation divergence without modifying the mathematical kernel. By diagonalizing the dual-shear
+                                        operator into its invariant eigenbasis, we factorize the bilinear interaction into decoupled decay modes and introduce
+                                        spectral block rebasing. This local gauge transformation anchors intermediate scales to query-block origins, bounding
+                                        maximum positive exponents to small constants regardless of sequence length. To eliminate kernel dispatch overhead,
+                                        we design an adaptive centered blocking scheme that executes long-sequence attention in few kernel calls.
+                                        Across rigorous, multi-seed experiments on a byte-level Transformer trained on TinyShakespeare at length 256, HySPE
+                                        achieves marked in-domain perplexity gains and zero-shot extrapolation up to 4096 tokens (16× extension) with zero
+
+
+                                                                                                          1
+quality degradation. Identical-checkpoint interventions verify that the stable spectral formulation completely recovers
+the predictive capacity lost to floating-point truncation in naive factorization. Furthermore, optimized HySPE forward
+latency reaches 7.21 ms at length 4096, matching cached RoPE (7.20 ms) on an RTX 4090. HySPE demonstrates
+that hyperbolic symplectic geometry provides an expressive, numerically robust alternative to canonical rotations for
+foundation sequence models.
+
+
+2     Related Work
+Rotary, scaled, and multi-rate position representations. In Transformer self-attention [1], relative position
+mechanisms modulate query-key dot products through relative displacement Δ = 𝑚 − 𝑛. RoPE [2] enforces this via 2D
+orthogonal rotations, corresponding to the elliptic subgroup of Sp(2, R), which preserves vector 𝐿 2 norms but lacks
+intrinsic distance damping and exhibits periodic phase oscillation under context extension. xPos [7] augments rotary
+transformations with empirical exponential damping 𝜁 Δ R (Δ𝜃) to facilitate length extrapolation. However, xPos applies
+an isotropic scalar decay that uniformly contracts circular orbits. HySPE fundamentally departs from the elliptic branch:
+it parameterizes the hyperbolic branch of Sp(2, R) via symmetric dual shears, producing a contractive spectrum with
+two unequal real decay rates per channel pair.
+
+
+Attractor dynamics, hyperbolic geometry, and Lorentz boosts. The formulation of HySPE is motivated by recent
+advances in non-Euclidean representation learning, notably contractive torus attractors in Ananke [5] and closed-form
+hyperbolic flows in Minkowski Attractor Networks [6]. In language modeling, HoPE [8] recently explored continuous
+Lorentz rotations in hyperbolic geometry to enforce monotonic attention decay. However, parameterizing continuous
+Lorentz boosts in Euclidean attention without coordinate stabilization introduces severe representation divergence
+(exponential key-norm explosion) over long contexts. In contrast, HySPE establishes an exact, discrete relative positional
+kernel via dual shears that preserves conformal symplectic invariants, analytically resolving representation drift through
+invariant eigenbasis rebasing and centered block execution.
+
+
+Decayed and recurrent attention. RetNet [9] and ALiBi [10] introduce scalar distance penalties into linear retention
+and softmax attention, respectively. In contrast to scalar attention biases that penalize all channels indiscriminately,
+HySPE operates directly on 2D feature subspaces via hyperbolic shears, providing content-dependent, anisotropic decay.
+Moreover, HySPE retains exact quadratic causal attention rather than relying on linear-attention approximations.
+
+
+Exact attention and memory-efficient execution. FlashAttention [11] highlights the primacy of tiling and IO
+awareness in Transformer efficiency. Our stable implementations operate within standard scaled dot-product attention
+(SDPA), optimizing positional coordinate scales and block scheduling to match native rotary efficiency on modern
+hardware.
+
+
+3     Symplectic Dual-Shear Attention
+
+3.1    Symplectic Group Perspective and Dual-Shear Construction
+                                                                                                                          
+                                                                                                                    0 1
+Linear transformations on two-dimensional phase space preserving the canonical symplectic form 𝐽 =
+                                                                                                                    −1 0
+constitute the real symplectic group:
+                                  Sp(2, R) = 𝑀 ∈ R2×2 𝑀 ⊤ 𝐽 𝑀 = 𝐽  SL(2, R).
+                                            
+                                                                                                                       (1)
+Elements of Sp(2, R) fall into three conjugacy classes based on their trace Tr(𝑀):
+
+ 1. Elliptic (|Tr(𝑀)| < 2): Conjugate to standard Euclidean rotations SO(2). The eigenvalues reside on the unit circle
+    𝑒 ±𝑖 𝜃 . This class underpins RoPE [2]. Its bounded orbits lack geometric dissipation.
+
+
+                                                            2
+                                                                                 
+                                                                          1     ℎ
+ 2. Parabolic (|Tr(𝑀)| = 2): Unipotent shears of the form                           . They represent degenerate, shear-like transitions
+                                                                          0     1
+    without spectral separation.
+ 3. Hyperbolic (|Tr(𝑀)| > 2): Real reciprocal eigenvalues 𝑒 ±𝜒 . They induce distinct expansive and contractive axes,
+    defining hyperbolic boosts.
+
+HySPE investigates the hyperbolic symplectic branch. For a parameter 𝜒 ≥ 0, let ℎ = 2 sinh( 𝜒/2). We construct the
+fundamental operator 𝐻 via a symmetric composition of two elementary parabolic shears:
+
+                                                              1 + ℎ2 ℎ
+                                                                   
+                                             1 ℎ 1 0
+                                      𝐻=                   =              .                                     (2)
+                                             0 1 ℎ 1            ℎ     1
+
+Direct calculation verifies that det(𝐻) = (1 + ℎ2 ) − ℎ2 = 1, and consequently:
+
+                                             𝐻 ⊤ 𝐽𝐻 = 𝐽 =⇒ 𝐻 ∈ Sp(2, R).                                                            (3)
+
+The matrix 𝐻 is symmetric positive definite with Tr(𝐻) = 2 + ℎ2 = 2 cosh 𝜒 ≥ 2. Its eigenvalues are precisely 𝑒 −𝜒 and
+𝑒𝜒.
+
+
+3.2    Conformally Symplectic Attention Kernel
+
+To ensure contractive attention over arbitrary distances, we introduce dissipation rate 𝛾 = 𝜒 + 𝛿, where 𝛿 ≥ 0. We
+modulate row-vector query and key representations 𝑞 𝑚 , 𝑘 𝑛 ∈ R1×2 at positions 𝑚 and 𝑛 through dual contragredient
+actions:
+                                    𝑞e𝑚 = 𝑒 −𝛾𝑚 𝑞 𝑚 𝐻 𝑚 ,   𝑘 𝑛 = 𝑒 𝛾𝑛 𝑘 𝑛 (𝐻 −𝑛 ) ⊤ .
+                                                            e                                                   (4)
+
+For causal displacement Δ = 𝑚 − 𝑛 ≥ 0, their bilinear inner product satisfies:
+                                             e𝑛⊤ = 𝑞 𝑚𝑇Δ 𝑘 𝑛⊤ ,
+                                          𝑞e𝑚 𝑘                               𝑇Δ = 𝑒 −𝛾Δ 𝐻 Δ .                                      (5)
+
+
+Design dichotomy: Absolute vs. relative shear modulations. An appealing computational property of elementary
+shears is that their action (𝑥, 𝑦) ↦→ (𝑥 + ℎ𝑦, 𝑦) involves only a single fused multiply-add (FMA) instruction, bypassing
+transcendental evaluations (cos, sin, cosh, sinh) entirely. A natural aspiration is to directly substitute RoPE’s orthogonal
+rotations with such unipotent
+                                shears.
+                                           However, direct symmetric application fails to produce a relative kernel. For an
+                            1 𝑚ℎ
+elementary shear 𝑆 𝑚 =                , its non-orthogonality (𝑆 ⊤     −1
+                                                                 𝑚 ≠ 𝑆 𝑚 ) implies that the symmetric bilinear form couples
+                            0 1
+absolute coordinates:                                                              
+                                                     1 0 1 𝑛ℎ            1       𝑛ℎ
+                                        𝑆⊤  𝑆   =                   =                     ,                              (6)
+                                          𝑚   𝑛
+                                                    𝑚ℎ 1 0 1            𝑚ℎ 1 + 𝑚𝑛ℎ2
+which explicitly depends on 𝑚 · 𝑛 rather than 𝑚 − 𝑛.
+This distinction leads to two divergent architectural strategies: (1) absolute shear modulation, which exploits ultra-cheap
+FMA operators while accepting coordinate cross-coupling, and (2) relative dual-shear modulation, which restores exact
+shift invariance Δ = 𝑚 − 𝑛 by pairing a composed symmetric shear 𝐻 with its contragredient dual (𝐻 −𝑛 ) ⊤ . In this
+paper, we focus strictly on the latter, developing HySPE as a principled relative positional framework.
+Proposition 1 (Conformal Symplectic Property and Contractive Spectrum). The relative positional transfer operator
+𝑇Δ satisfies the conformal symplectic identity:
+
+                                                     𝑇Δ⊤ 𝐽𝑇Δ = 𝑒 −2𝛾Δ 𝐽.                                                            (7)
+
+Furthermore, let 𝐻 = 𝑈 diag(𝑒 − 𝜒 , 𝑒 𝜒 )𝑈 ⊤ denote the orthogonal eigendecomposition of 𝐻. Then:
+                                                            
+                           𝑇Δ = 𝑈 diag 𝑒 − (2𝜒+ 𝛿)Δ , 𝑒 − 𝛿Δ 𝑈 ⊤ ,      ∥𝑇Δ ∥ 2 = 𝑒 − 𝛿Δ ≤ 1.                                       (8)
+
+
+                                                                  3
+Proof. Since 𝐻 ∈ Sp(2, R), 𝐻 ⊤ 𝐽𝐻 = 𝐽, by induction (𝐻 Δ ) ⊤ 𝐽𝐻 Δ = 𝐽. Thus:
+                                          ⊤             
+                        𝑇Δ⊤ 𝐽𝑇Δ = 𝑒 −𝛾Δ 𝐻 Δ 𝐽 𝑒 −𝛾Δ 𝐻 Δ = 𝑒 −2𝛾Δ (𝐻 Δ ) ⊤ 𝐽𝐻 Δ = 𝑒 −2𝛾Δ 𝐽.
+
+Substituting 𝐻 Δ = 𝑈 diag(𝑒 − 𝜒Δ , 𝑒 𝜒Δ )𝑈 ⊤ and 𝛾 = 𝜒 + 𝛿 into Eq. (5) directly yields Eq. (8). The operator norm is given
+by the dominant eigenvalue 𝑒 − 𝛿Δ ≤ 1.                                                                                    □
+
+For head dimension 𝑑 ℎ with 𝐾 = 𝑑 ℎ /2 pairs, the complete attention score evaluates as:
+                                          𝐾 −1
+                                     1 ∑︁                     ⊤
+                                                                              ∑︁          𝑒 ℓ𝑚𝑛
+                              ℓ𝑚𝑛 = √          𝑞 𝑚, 𝑗 𝑇Δ, 𝑗 𝑘 𝑛, 𝑗,    𝑜𝑚 =         Í              𝑣 .
+                                                                                                ℓ𝑚𝑡 𝑛
+                                                                                                                           (9)
+                                      𝑑 ℎ 𝑗=0                                 𝑛≤𝑚       𝑡 ≤𝑚 𝑒
+
+
+HySPE introduces zero additional learned parameters; the values, projections, and causal softmax retain standard
+Transformer forms.
+
+
+3.3    The Representation Divergence Dilemma
+
+Proposition 1 reveals a critical numerical dichotomy. While the composite operator 𝑇Δ is contractive (∥𝑇Δ ∥ 2 ≤ 1), the naive
+absolute key factors in Eq. (4) diverge exponentially. Specifically, the key transformation matrix 𝑇𝐾 (𝑛) = 𝑒 𝛾𝑛 (𝐻 −𝑛 ) ⊤
+possesses eigenvalues:
+                                    𝜆(𝑇𝐾 (𝑛)) ∈ 𝑒 (𝛾+𝜒)𝑛 , 𝑒 (𝛾−𝜒)𝑛 = 𝑒 (2𝜒+ 𝛿 )𝑛 , 𝑒 𝛿𝑛 .
+                                                                     
+                                                                                                                         (10)
+Its spectral radius grows as 𝜌(𝑇𝐾 (𝑛)) = 𝑒 (2𝜒+ 𝛿 )𝑛 and its condition number scales as 𝜅(𝑇𝐾 (𝑛)) = 𝑒 2𝜒𝑛 . At 𝑛 = 4096,
+intermediate activations blow up beyond 1030 , triggering immediate exponent overflow in standard 16-bit floating-point
+formats and severe rounding truncation in FP32. Computing relative scores through separated absolute matrices destroys
+precision, obscuring the true performance of the underlying mathematical kernel.
+
+
+4     Numerically Stable Evaluation of HySPE
+
+4.1    Exact Spectral Rebasing
+
+We resolve representation divergence by eliminating absolute coordinate scaling entirely. Let 𝑟 = (𝑟 (1) , 𝑟 (2) ) = (2𝜒+𝛿, 𝛿)
+denote the paired spectral decay rates, and let 𝑐 ∈ R represent an arbitrary coordinate anchor. For each channel pair, we
+project queries and keys into the invariant eigenbasis 𝑈 and rebase them to 𝑐:
+                                (𝑐)
+                               𝑄𝑚   = (𝑞 𝑚𝑈) ⊙ 𝑒 −𝑟 (𝑚−𝑐) ,           𝐾𝑛(𝑐) = (𝑘 𝑛𝑈) ⊙ 𝑒𝑟 (𝑛−𝑐) .                        (11)
+
+Because 𝑒 −𝑟 (𝑚−𝑐) ⊙ 𝑒𝑟 (𝑛−𝑐) = 𝑒 −𝑟 (𝑚−𝑛) , their inner product in the rotated frame satisfies:
+                                ⊤                  (1)             (2)
+                                                                              
+                      (𝑐)
+                    𝑄𝑚      𝐾𝑛(𝑐) = (𝑞 𝑚𝑈) diag 𝑒 −𝑟 (𝑚−𝑛) , 𝑒 −𝑟 (𝑚−𝑛) (𝑘 𝑛𝑈) ⊤ = 𝑞 𝑚𝑇𝑚−𝑛 𝑘 𝑛⊤ .                        (12)
+
+This algebraic equivalence holds identically for any choice of 𝑐 in real arithmetic.
+In our stable reference implementation (𝑆), queries are partitioned into contiguous blocks [𝑎, 𝑏) of length at most 128,
+and we set 𝑐 = 𝑎. Each block attends to the full causal key history [0, 𝑏). The maximum positive exponent evaluated
+anywhere in keys is strictly bounded by 𝑟 max (𝑏 − 𝑎 − 1) ≤ 127𝑟 max ≈ 2.54, completely independent of absolute sequence
+position 𝑚 or 𝑛. Non-initial rectangular blocks enforce causality via explicit offset masks.
+
+
+
+
+                                                                  4
+4.2    Adaptive Centered Block Evaluation
+
+While reference 𝑆 provides numerical stability, invoking SDPA over 128-token blocks induces high kernel dispatch
+overhead for long sequences. We design an optimized fast path (𝐹) by combining centered coordinate anchoring with
+adaptive block sizing:                          
+                                             𝐸                 𝑎+𝑏−1
+                                  𝐵max =           + 1,    𝑐=             ,     𝐸 = 40.                           (13)
+                                           𝑟 max                    2
+By setting the anchor 𝑐 at the block midpoint, positive exponents in both queries and keys are bounded by 𝐸/2 = 20. At
+FP32, 𝑒 20 ≈ 4.85 × 108 , which resides well within the normal float range without underflow or overflow.
+Positional geometry and masks are precomputed and cached per sequence length. At context length 4096, HySPE-
+UltraLong requires only a single SDPA dispatch per layer, while HySPE-v1 requires two, compared to 32 calls in
+reference 𝑆. The fast path retains exact quadratic causal attention, maintaining mathematical equivalence to 𝑆 while
+matching RoPE execution speed.
+
+
+5     Length Extrapolation on TinyShakespeare
+Model architecture and data. We evaluate HySPE on an autoregressive byte-level Transformer (𝑉 = 256, 4.8M
+parameters) featuring 6 layers, hidden dimension 𝑑 = 256, 4 attention heads (𝑑 ℎ = 64), SwiGLU FFN dimension
+𝑑ffn = 688, and pre-RMSNorm with tied embeddings. Models are trained on the 90/10 contiguous byte split of the
+TinyShakespeare benchmark [12]. No artificial QK-normalization or external attention biases are applied.
+
+
+Training configuration. All configurations are trained at context length 𝐿 train = 256 for 2,400 steps using AdamW
+with batch size 32, weight decay 0.01, gradient clipping at 1.0, and cosine learning-rate decay from 1.5 × 10−3 to
+10−4 . Experiments are replicated across seeds 42, 43, and 44, sharing initial weights and training sequence samplers.
+Computations use FP32 with TF32 disabled on an NVIDIA RTX 4090.
+The frequency spectrum derives from 𝑓 𝑗 = 10000− 𝑗/32 and 𝜒 𝑗 = 𝜒max tanh( 𝑓 𝑗 ) for 𝑗 ∈ {0, . . . , 31}. We examine three
+spectral configurations:
+
+ • HySPE-v1: ( 𝜒max , 𝛿) = (0.008, 0.0010), balanced attenuation;
+ • HySPE-v2: ( 𝜒max , 𝛿) = (0.012, 0.0008), aggressive shear deformation;
+ • HySPE-UltraLong: ( 𝜒max , 𝛿) = (0.005, 0.0005), conservative long-range spectrum.
+
+Configurations are trained under the original matrix factorization (𝑀); HySPE-v1 and HySPE-UltraLong are additionally
+trained directly with stable spectral rebasing (𝑆), yielding 18 trained checkpoints.
+
+
+Evaluation metrics. Validation perplexity (PPL) is evaluated across 120 shared endpoints at context lengths
+𝐿 ∈ {256, 512, 1024, 2048, 4096}. We report both full-context PPL (mean NLL over all tokens) and matched-tail PPL
+(evaluated strictly over the final 256 tokens at each endpoint to isolate long-range context benefit). Reported metrics
+denote mean and sample standard deviation over three seeds.
+
+
+Benchmarking and diagnostics. Latency is measured via synchronized PyTorch CUDA events on the RTX 4090
+(PyTorch 2.6.0, CUDA 12.4). Measurements record median group latency across 30 iterations following 3 warmup
+passes. High-precision numerical audits compare FP32 implementations (𝑀, 𝑆, 𝐹) against an independent FP64
+double-precision reference (𝐷) evaluated on promoted model parameters.
+
+
+5.1    In-Domain Quality and Zero-Shot Length Extrapolation
+
+As illustrated in Figure 1(a), every evaluated HySPE variant improves in-domain predictive quality over the matched
+RoPE baseline at 𝐿 = 256. The zero-shot context extension trajectory across 1× → 16× extrapolation horizons is
+
+
+                                                            5
+                                       (a) In-domain prediction                                                                     (b) Zero-shot length extrapolation
+                                                                                                                    200
+                                                                                                                                RoPE
+                                                 5.015 +/- 0.153
+
+
+
+
+                                                                                     Full-context PPL (log scale)
+                                                                                                                                HySPE-v1                                        131.20
+                       RoPE                                                                                         100         HySPE-UltraLong
+
+
+
+                               4.688 +/- 0.061
+                   HySPE-v1                                        -6.52%                                           30
+
+
+
+                                    4.810 +/- 0.044                                                                 10
+             HySPE-UltraLong                                       -4.09%                                                                                                       5.20
+                                                                                                                     5
+                                                                                                                                                                                4.81
+                                 4.6       4.8        5.0     5.2       5.4                                               256          512         1024         2048         4096
+                               PPL at length 256 (lower is better)                                                         1x           2x          4x           8x           16x
+                                                                                                                                       Evaluation length / training length
+
+
+
+Figure 1: Prediction quality and zero-shot context extrapolation on TinyShakespeare. All models are trained at 𝐿 train = 256
+for 2,400 steps; HySPE configurations are trained and evaluated using the stable spectral formulation (𝑆). Points and error bars
+indicate mean and sample standard deviation across seeds 42, 43, and 44 over 120 shared validation endpoints. (a) In-domain
+perplexity at length 256; percentage annotations denote relative PPL reductions over standard RoPE. (b) Full-context PPL across
+context lengths up to 16× (𝐿 = 4096) on a logarithmic vertical axis. While RoPE diverges past 102 , HySPE-v1 exhibits stable scaling
+and HySPE-UltraLong maintains a flat trajectory near 4.81 throughout. Numerical details are in Table 1.
+
+
+visualized in Figure 1(b). Standard RoPE experiences immediate, catastrophic phase confusion once the sequence length
+exceeds the pretraining window, climbing steeply from 5.015 to 131.198 at 𝐿 = 4096. In sharp contrast, HySPE variants
+maintain remarkably flat scaling curves. Notably, stable-trained HySPE-UltraLong preserves an invariant perplexity of
+4.810 across all evaluation lengths from 256 to 4096, demonstrating that hyperbolic symplectic transformations provide
+an intrinsic inductive bias against long-range attention entropy explosion.
+
+Table 1: Zero-shot context extrapolation perplexity up to 16× training length (𝐿 train = 256). All HySPE evaluations use the stable
+reference implementation (𝑆); the training column denotes the training factorization. Values denote mean ± sample standard deviation
+across three random seeds.
+
+        Method                 Training                 256 (1×)                512 (2×)                                        1024 (4×)             2048 (8×)              4096 (16×)
+        RoPE                   Standard              5.015 ± 0.149            11.567 ± 0.949                                33.125 ± 5.311         71.650 ± 15.399       131.198 ± 34.882
+        HySPE-v1               Matrix (𝑀)            4.680 ± 0.113             4.767 ± 0.101                                 4.746 ± 0.091          4.741 ± 0.100          5.241 ± 0.387
+        HySPE-v1               Stable (𝑆)            4.688 ± 0.063             4.778 ± 0.071                                 4.761 ± 0.070          4.757 ± 0.072          5.201 ± 0.276
+        HySPE-v2               Matrix (𝑀)            4.726 ± 0.093             4.832 ± 0.091                                 4.787 ± 0.078          4.808 ± 0.027          5.015 ± 0.154
+        HySPE-UltraLong        Matrix (𝑀)            4.762 ± 0.033             4.843 ± 0.026                                 4.810 ± 0.035          4.782 ± 0.041          4.761 ± 0.056
+        HySPE-UltraLong        Stable (𝑆)            4.810 ± 0.039             4.891 ± 0.039                                 4.850 ± 0.034          4.831 ± 0.032          4.810 ± 0.032
+
+
+As shown in Table 1, every HySPE variant outperforms the baseline RoPE model in-domain (𝐿 = 256). Stable-trained
+HySPE-v1 reduces perplexity from 5.015 to 4.688, representing a 6.52% relative reduction (paired seed improvements:
+5.68%, 4.64%, and 9.11%). Under length extrapolation, standard RoPE exhibits severe degradation, escalating from
+5.015 at 𝐿 = 256 to 131.198 at 𝐿 = 4096. In contrast, HySPE models remain completely stable. HySPE-UltraLong
+exhibits an entirely flat perplexity curve, recording precisely 4.810 at both length 256 and length 4096. At 𝐿 = 4096, its
+tail perplexity evaluates to 4.809 ± 0.048, compared to 297.630 ± 94.689 for RoPE. Stable training confirms that this
+scale invariance is an intrinsic property of the hyperbolic symplectic operator, persisting when representation divergence
+is eliminated throughout training.
+
+
+5.2    Identical-Checkpoint Interventions
+
+To isolate algorithmic formulation from training dynamics, we conduct implementation interventions on fixed checkpoints
+(Table 2). Switching the evaluation kernel of matrix-trained HySPE-v1 from naive (𝑀) to stable (𝑆) drops length-4096
+perplexity from 105.96 to 5.24, and tail perplexity from 436.82 to 7.68. Conversely, evaluating stable-trained HySPE-v1
+with naive matrix factorization degrades perplexity from 5.20 to 111.42.
+
+
+                                                                                                     6
+Table 2: Identical-checkpoint implementation intervention at length 4096. Evaluated on the exact same trained weights. Values
+denote mean ± sample standard deviation across three seeds.
+
+                                                                                                 Full-context PPL (𝐿 = 4096)                                         Matched-Tail PPL (𝐿 = 4096)
+                                              Method                     Training             Naive (𝑀) Eval          Stable (𝑆) Eval                               Naive (𝑀) Eval      Stable (𝑆) Eval
+                                              HySPE-v1                   Matrix (𝑀)            105.96 ± 13.30          5.24 ± 0.39                                  436.82 ± 73.80       7.68 ± 2.51
+                                              HySPE-v1                   Stable (𝑆)            111.42 ± 15.61          5.20 ± 0.28                                 512.55 ± 102.56       7.89 ± 3.17
+                                              HySPE-v2                   Matrix (𝑀)            165.84 ± 23.67          5.02 ± 0.15                                 418.40 ± 101.89       5.96 ± 0.55
+                                              HySPE-UltraLong            Matrix (𝑀)             44.77 ± 9.91           4.76 ± 0.06                                 427.39 ± 136.66       4.76 ± 0.09
+
+
+
+An operator-level numerical audit measuring dot products at position 4096 against double-precision ground truth reveals
+a maximum absolute error of 7.04 × 1013 for naive 𝑀, compared to 1.90 × 10−7 for stable 𝑆. In double precision,
+the output of 𝑆 agrees with the exact operator to within 2.3 × 10−15 . This establishes that the observed extrapolation
+degradation in naive implementations is purely a numerical artifact of representation divergence, fully cured by spectral
+rebasing.
+The catastrophic degradation observed in naive dual implementations is purely an artifact of representation divergence
+rather than a deficiency of the mathematical kernel. As shown in Figure 2(a) and Table 2, switching solely the evaluation
+path from the naive absolute factorization (𝑀) to the stable spectral rebased kernel (𝑆) on the exact same checkpoint
+drops length-4096 perplexity from 105.96 to 5.24 for HySPE-v1, and from 44.77 to 4.76 for HySPE-UltraLong.
+Conversely, running naive evaluation (𝑀) on weights trained with the stable kernel (𝑆) degrades performance to PPL
+111.42, confirming that spectral rebasing is indispensable at inference time regardless of training trajectory.
+
+                                                       (a) Same weights, stable evaluation                                                                              (b) Optimized full-model forward
+
+                                        500     Original matrix (M)     Stable spectral (S)
+
+
+
+
+       PPL at length 4096 (log scale)                                                                                         Latency (ms; lower is better)
+                                                                                                                                                              70                                 8.50x faster
+                                                                                 165.84
+                                                               111.42
+                                                                                                                                                                     61.32                   than reference S
+                                              105.96                                                                                                          60
+                                        100
+                                                                                                   44.77
+                                                                                                                                                              50
+                                        50
+                                                                                                                                                              40
+
+                                                                                                                                                              30
+                                        10
+                                                    5.24              5.20              5.02               4.76
+                                         5                                                                                                                    20
+
+                                                                                                                                                              10                      7.21                7.20
+
+                                         1                                                                                                                    0
+                                              HySPE-v1          HySPE-v1         HySPE-v2           UltraLong                                                       UltraLong        UltraLong          RoPE
+                                              M-trained         S-trained        M-trained          M-trained                                                      Reference S         Fast F          Cached
+                                                                                                                                                                     RTX 4090 | FP32 | L = 4096 | batch = 1
+
+
+Figure 2: Numerical factorization recovery and forward execution latency. Values report mean ± sample standard deviation
+across three seeds. (a) Same-checkpoint intervention at context length 4096: evaluating identical trained weights with the stable
+spectral kernel (𝑆, blue) entirely recovers low perplexity compared to the naive absolute matrix factorization (𝑀, grey; vertical axis on
+log scale). Training modes are indicated below each model. (b) Full-model forward pass latency on an RTX 4090 (𝐿 = 4096, 𝐵 = 1,
+FP32): centered adaptive evaluation (𝐹) achieves an 8.50× speedup over the reference implementation (𝑆), reaching 7.21 ms and
+matching cached RoPE at 7.20 ms. Detailed timing protocols and precision diagnostics are reported in Section 5 and Table 4.
+
+
+
+5.3    Execution Latency and Benchmarking
+
+Figure 2(b) benchmarks full-model forward pass latency at context length 4096 on an NVIDIA RTX 4090. While
+the reference implementation (𝑆) incurs dispatch overhead due to its fine-grained 128-token query tiling (evaluating
+at 61.322 ms), the centered adaptive implementation (𝐹) reduces latency to 7.212 ms. This corresponds to an 8.50×
+speedup, placing HySPE within 0.22% of cached RoPE (7.197 ms). As summarized in Table 3, training throughput
+(forward plus backward at 𝐿 = 256, 𝐵 = 32) is similarly on par, with HySPE-UltraLong (17.558 ms) matching RoPE
+(17.394 ms) within 0.9%. Centered block scheduling thus effectively closes the efficiency gap between hyperbolic
+symplectic operators and standard rotary embeddings.
+
+
+                                                                                                                  7
+Table 3: Full-model execution latency on NVIDIA RTX 4090 in milliseconds (mean ± standard deviation across three checkpoints).
+Forward-backward excludes optimizer overhead.
+
+Method / Kernel                       Forward (𝐿 = 256, 𝐵 = 1)       Forward (𝐿 = 4096, 𝐵 = 1)               Fwd+Bwd (𝐿 = 256, 𝐵 = 32)
+RoPE (Standard)                             2.826 ± 0.029                    7.192 ± 0.158                         17.473 ± 0.037
+RoPE (Cached)                               2.572 ± 0.130                    7.197 ± 0.021                         17.394 ± 0.030
+HySPE-v1 / Reference (𝑆)                    4.528 ± 0.096                   61.211 ± 0.174                         18.818 ± 0.027
+HySPE-v1 / Centered (𝐹)                     2.905 ± 0.037                   8.529 ± 0.111                          17.583 ± 0.020
+HySPE-UltraLong / Reference (𝑆)             4.482 ± 0.035                   61.322 ± 0.049                         18.742 ± 0.024
+HySPE-UltraLong / Centered (𝐹)              2.884 ± 0.041                    7.212 ± 0.082                         17.558 ± 0.009
+
+
+Table 3 presents runtime benchmarks on the RTX 4090. For HySPE-UltraLong at length 4096, centered adaptive
+evaluation (𝐹) reduces forward latency from 61.322 ms to 7.212 ms (an 8.50× speedup over reference 𝑆), closely
+matching cached RoPE (7.197 ms). Training throughput (Forward+Backward at 𝐿 = 256, 𝐵 = 32) reaches 17.558 ms
+for HySPE-UltraLong, within 0.9% of cached RoPE (17.394 ms). Thus, HySPE introduces negligible runtime overhead
+while conferring robust length extrapolation.
+
+
+5.4    Numerical Precision Diagnostics
+
+Table 4: Precision diagnostics at length 4096 using stable-trained weights. 𝐷 denotes FP64 double-precision reference. TV denotes
+token Total Variation; KL denotes Kullback-Leibler divergence. Top-1 changes evaluate across 36,864 tokens.
+
+ Method                Candidate / Reference        Max Logit Error          Mean TV             Mean KL            Top-1 Discrepancies
+ HySPE-v1              Fast (𝐹) / Reference (𝑆)      1.181 × 10−3          5.657 × 10−6        3.134 × 10−10              0 / 36, 864
+ HySPE-UltraLong       Fast (𝐹) / Reference (𝑆)      1.881 × 10−3          9.064 × 10−6        7.319 × 10−10              2 / 36, 864
+ HySPE-UltraLong       Reference (𝑆) / FP64 (𝐷)      8.761 × 10−4          5.679 × 10−6        2.691 × 10−10              0 / 36, 864
+ HySPE-UltraLong       Fast (𝐹) / FP64 (𝐷)           2.048 × 10−3          8.488 × 10−6        6.625 × 10−10              2 / 36, 864
+
+Full-dataset validation confirms that across all 45 evaluated checkpoints and context lengths, the mean NLL difference
+between fast path 𝐹 and reference 𝑆 never exceeds 2.198 × 10−7 . Fine-grained diagnostics at length 4096 (Table 4)
+confirm high fidelity: for HySPE-UltraLong, mean KL divergence between 𝐹 and 𝑆 is 7.319 × 10−10 , and top-1
+predictions agree on 36,862 of 36,864 tokens (99.995% agreement), with a maximum logit discrepancy of 5.91 × 10−5
+at the two disagreeing positions. Reference 𝑆 provides maximal numerical fidelity, while centered 𝐹 achieves near-RoPE
+runtime efficiency with indistinguishable validation loss.
+
+
+6     Length Extrapolation on WikiText-103
+
+6.1    Experimental Setup
+
+We evaluate on WikiText-103 [13] (wikitext-103-raw-v1) using its standard splits. Text is tokenized with the
+GPT-2 byte-pair encoding (50,257 tokens). All models share a 51M-parameter decoder-only Transformer: 8 layers,
+hidden dimension 512, 8 attention heads (𝑑 ℎ = 64), SwiGLU intermediate dimension 1,376, pre-RMSNorm, and tied
+embeddings. Models are trained at context length 512 for 15,000 steps using AdamW (𝛽1 = 0.9, 𝛽2 = 0.95, weight
+decay 0.1). The learning rate peaks at 10−3 after a 100-step linear warmup and decays via a cosine schedule to 10−4 .
+Computations use BF16 autocast with torch.compile on an NVIDIA RTX 4090, while positional operations are
+executed in FP32.
+We compare RoPE against two HySPE configurations: default HySPE with ( 𝜒max , 𝛿) = (0.005, 0.0005) and HySPE-v2
+with (0.012, 0.0008). Channel pairs derive spectral rates via Eq. (14).
+           𝜔 𝑗 = 10000− 𝑗/32 ,       𝜒 𝑗 = 𝜒max tanh(𝜔 𝑗 ),        (𝑟 𝑗,fast , 𝑟 𝑗,slow ) = (2𝜒 𝑗 + 𝛿, 𝛿),     𝑗 = 0, . . . , 31.       (14)
+
+
+                                                               8
+For zero-shot length extrapolation (𝐿 ∈ {512, 1024, 2048, 4096}), we evaluate the same checkpoints across 64 fixed
+endpoints without position interpolation. We report both Full PPL (averaged over all 𝐿 tokens) and Tail PPL (evaluated
+strictly on the final 512 targets to isolate the effect of extended context on identical tokens).
+
+
+6.2    Results and Extrapolation Analysis
+
+Table 5: In-domain results on WikiText-103 (𝐿 = 512, 15,000 steps). Validation PPL uses native BF16; standard test PPL uses FP32
+stable evaluation.
+
+                                 Method           𝜒max            𝛿     Validation PPL     Test PPL
+                                 RoPE               —          —                 26.87          29.95
+                                 HySPE           0.005     0.0005                28.19          31.23
+                                 HySPE-v2        0.012     0.0008                27.73          30.78
+
+
+Table 5 presents in-domain performance at context length 512. RoPE achieves a test PPL of 29.95, while default HySPE
+reaches 31.23 (a 4.28% gap). Increasing the shear magnitude in HySPE-v2 reduces test PPL to 30.78, narrowing the
+gap to 2.79%.
+
+
+In-domain dynamics: Character vs. subword modeling. Unlike character-level modeling where metric dissipation
+acts as an immediate regularizer against high-frequency token repetition, subword modeling over dense BPE vocabularies
+relies heavily on RoPE’s unattenuated orthogonal phases for short-range syntactic coordinate distinction. Strengthening
+the shear deformation in HySPE-v2 partially recovers this local discriminability, substantially closing the in-domain gap.
+
+Table 6: Zero-shot length extrapolation on WikiText-103 (𝐿 train = 512). Full PPL scores the entire context; Tail PPL scores the final
+512 targets across all context lengths.
+
+                                                         RoPE            HySPE           HySPE-v2
+                                    𝐿    Scale      Full        Tail    Full    Tail     Full    Tail
+                                  512      1×     28.10     28.10      29.10   29.10   28.81    28.81
+                                 1024      2×     53.55     97.68      28.00   26.00   27.84    25.82
+                                 2048      4×    111.15    247.33      27.02   26.21   27.10    26.58
+                                 4096      8×    187.83    361.59      27.15   28.07   31.01    52.97
+
+
+
+Extrapolation up to 8× length. As context extends beyond the training horizon, the relative performance inverts
+decisively (Table 6). While RoPE experiences immediate phase breakdown—its Tail PPL surging to 97.68 at 2× and
+361.59 at 8×—HySPE exhibits strong contractive stability.
+Crucially, expanding context actively improves prediction quality for HySPE: default HySPE’s Tail PPL drops from
+29.10 at 𝐿 = 512 to 26.00 at 𝐿 = 1024 (a 10.66% improvement on identical targets), remaining at 28.07 at 𝐿 = 4096.
+At 8× extrapolation, default HySPE reduces Full and Tail PPL by 85.54% and 92.24% relative to RoPE. HySPE-v2
+performs best up to 2× context, while default HySPE provides superior stability at 4× and 8×, reflecting the trade-off
+governed by the dissipation rates.
+
+
+Stress test at 16× length (𝐿 = 8192). To probe the operational limits, we evaluate models on a long-document cohort
+up to length 8192 without position interpolation (Table 7).
+At 16× extrapolation, RoPE diverges entirely (Tail PPL 502.51). In contrast, default HySPE retains strong coherence,
+achieving Full PPL 36.49 and Tail PPL 80.83 (an 83.91% reduction over RoPE). Although attenuation across 8,000
+steps introduces moderate tail degradation, HySPE preserves predictive utility where rotary mechanisms experience
+catastrophic failure.
+
+
+                                                                   9
+Table 7: Matched 16× stress test (𝐿 = 8192) on long document segments. Full PPL scores the complete context; Tail PPL scores the
+final 512 tokens.
+
+                                                   RoPE              HySPE           HySPE-v2
+                                  𝐿   Scale      Full      Tail     Full    Tail    Full     Tail
+                                512     1×     28.72     28.72     29.99   29.99   29.63    29.63
+                               1024     2×     51.51     96.28     27.89   27.07   27.61    26.83
+                               2048     4×    112.24    243.21     28.20   27.33   28.21    27.59
+                               4096     8×    181.14    340.75     28.38   29.27   32.22    53.29
+                               8192    16×    292.87    502.51     36.49   80.83   69.94   186.72
+
+
+7    Discussion and Future Directions
+HySPE demonstrates that positional attention benefits substantially from the rich geometric structure of non-compact
+symplectic groups. By deriving the contractive conformal symplectic kernel and resolving representation divergence via
+spectral rebasing, HySPE simultaneously achieves in-domain improvements or approximations and length extrapolation
+up to 16× pretraining context without learned decay parameters or heuristic windowing.
+The symplectic framing provides a clear roadmap for architectural scaling:
+
+ 1. Symplectic Hybrids and Complexification: In this work, the pure hyperbolic branch of Sp(2, R) demonstrates
+    strong length extrapolation. To bridge periodic phase discrimination with monotonic dissipation, one natural pro-
+    gression is to compose elliptic (rotational) and hyperbolic (shear) generators within Sp(2, R). Beyond real subgroup
+    composition, extending the framework to its complexification Sp(2, C)  SL(2, C) systematically incorporates
+    continuous oscillatory phases into contractive shear orbits, unifying high-frequency local discriminability with
+    invariant long-context stability.
+ 2. Hardware-Fused Kernels: The centered adaptive block formulation maps directly onto modern tiled attention
+    algorithms. Developing dedicated FlashAttention-style CUDA/Triton kernels that fuse the spectral basis rotation
+    and coordinate rebasing into online SRAM loading will enable sub-quadratic KV-cache decoding.
+ 3. Retrieval Dynamics at Scale: While perplexity remains invariant up to 4096 tokens, factual retrieval across
+    long contexts involves distinct attention dynamics. Scaling HySPE to billion-parameter models and evaluating
+    on extensive retrieval suites (e.g., Needle-In-A-Haystack, LongBench) will further clarify the interplay between
+    contractive spectral rates and long-range associative recall.
+
+
+8    Conclusion
+We have presented HySPE (Hyperbolic Symplectic Positional Encoding), a principled positional encoding scheme
+grounded in symplectic dual shears and contractive conformal dynamics. By identifying and resolving the representation
+divergence inherent in naive factorizations through invariant spectral rebasing and centered block attention, HySPE
+reconciles non-compact geometric transformations with strict floating-point stability and hardware efficiency. Empirical
+evaluations demonstrate marked in-domain perplexity reductions or approximations and invariant 16× context extrapo-
+lation at forward latencies matching standard RoPE. HySPE provides an expressive, mathematically rigorous foundation
+for long-context sequence modeling in modern Transformer architectures.
+
+
+References
+ [1] Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and
+     Illia Polosukhin. Attention is all you need. In Advances in Neural Information Processing Systems (NeurIPS),
+     volume 30, 2017.
+
+
+
+                                                              10
+ [2] Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen, and Yunfeng Liu. RoFormer: Enhanced Transformer
+     with Rotary Position Embedding. arXiv:2104.09864, 2021. https://arxiv.org/abs/2104.09864.
+ [3] Amirhossein Kazemnejad, Inkit Padhi, Karthikeyan Natesan Ramamurthy, Payel Das, and Siva Reddy. The Impact
+     of Positional Encoding on Length Generalization in Transformers. In Advances in Neural Information Processing
+     Systems (NeurIPS), 2023. Also available as arXiv:2305.19466. https://arxiv.org/abs/2305.19466.
+
+ [4] Shouyuan Chen, Sherman Wong, Liangjian Chen, and Yuandong Tian. Extending Context Window of Large
+     Language Models via Positional Interpolation. arXiv:2306.15595, 2023. https://arxiv.org/abs/2306.
+     15595.
+ [5] Zhongping Ji. Ananke: Contractive Torus Attractor Networks. arXiv:2609.24737, 2026. https://arxiv.org/
+     abs/2609.24737.
+
+ [6] Zhongping Ji. Minkowski Attractor Networks: Closed-Form Hyperbolic Flows for Visual Representations.
+     arXiv:2609.37817, 2026. https://arxiv.org/abs/2609.37817.
+ [7] Yutao Sun, Li Dong, Barun Patra, Shuming Ma, Shaohan Huang, Alon Benhaim, Vishrav Chaudhary, Xia
+     Song, and Furu Wei. A length-extrapolatable transformer. In Proceedings of the 61st Annual Meeting of
+     the Association for Computational Linguistics (Volume 1: Long Papers), pages 14590–14604, 2023. https:
+     //aclanthology.org/2023.acl-long.816/.
+ [8] Chang Dai, Hongyu Shan, Mingyang Song, and Di Liang. HoPE: Hyperbolic Rotary Positional Encoding
+     for Stable Long-Range Dependency Modeling in Large Language Models. arXiv:2509.05218, 2025. https:
+     //arxiv.org/abs/2509.05218.
+
+ [9] Yutao Sun, Li Dong, Shaohan Huang, Shuming Ma, Yuqing Xia, Jilong Xue, Jianyong Wang, and Furu
+     Wei. Retentive Network: A Successor to Transformer for Large Language Models. arXiv:2307.08621, 2023.
+     https://arxiv.org/abs/2307.08621.
+[10] Ofir Press, Noah A. Smith, and Mike Lewis. Train Short, Test Long: Attention with Linear Biases Enables Input
+     Length Extrapolation. arXiv:2108.12409, 2021. https://arxiv.org/abs/2108.12409.
+
+[11] Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christopher Ré. FlashAttention: Fast and Memory-Efficient
+     Exact Attention with IO-Awareness. arXiv:2205.14135, 2022. https://arxiv.org/abs/2205.14135.
+[12] Andrej Karpathy. Tiny Shakespeare corpus, char-rnn repository. https://github.com/karpathy/char-rnn/
+     tree/master/data/tinyshakespeare.
+
+[13] Stephen Merity, Caiming Xiong, James Bradbury, and Richard Socher. Pointer Sentinel Mixture Mod-
+     els.arXiv:1609.07843, 2016. https://arxiv.org/abs/1609.07843.
+
+
+
+
+                                                        11
+

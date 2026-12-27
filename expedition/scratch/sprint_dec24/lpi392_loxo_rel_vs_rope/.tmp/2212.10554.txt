@@ -1,0 +1,610 @@
+                                                                    A Length-Extrapolatable Transformer
+
+                                                             Yutao Sun, Li Dong, Barun Patra, Shuming Ma
+                                                   Shaohan Huang, Alon Benhaim, Vishrav Chaudhary, Xia Song, Furu Wei
+                                                                               Microsoft
+                                                              https://github.com/microsoft/torchscale
+
+
+
+                                                               Abstract                          2021; Press et al., 2021). Among many relative po-
+                                                                                                 sition embeddings, RO PE (Su et al., 2021) shows
+                                             Position modeling plays a critical role in Trans-   better performance and is used to many PLMs such
+                                             formers. In this paper, we focus on length ex-
+                                                                                                 as PaLM (Chowdhery et al., 2022). However, it
+
+
+
+
+arXiv:2212.10554v1 [cs.CL] 20 Dec 2022
+                                             trapolation, i.e., training on short texts while
+                                             evaluating longer sequences. We define atten-
+                                                                                                 can’t deal with sequences with exceed length. Al-
+                                             tion resolution as an indicator of extrapolation.   ibi (Press et al., 2021) mitigates the extrapolation
+                                             Then we propose two designs to improve the          problem but sacrifices the general performance.
+                                             above metric of Transformers. Specifically, we         Since different strategies concentrate on some
+                                             introduce a relative position embedding to ex-      part of the position feature, it is essential to build a
+                                             plicitly maximize attention resolution. More-       comprehensive view and guide the Transformer’s
+                                             over, we use blockwise causal attention dur-
+                                                                                                 design systematically. First, a Transformer should
+                                             ing inference for better resolution. We eval-
+                                             uate different Transformer variants with lan-       be sensitive to order. Otherwise, it will degener-
+                                             guage modeling. Experimental results show           ate into a bag-of-word model which confuses the
+                                             that our model achieves strong performance in       whole meaning. Then, position translation can’t
+                                             both interpolation and extrapolation settings.      hurt the representation a lot especially combing
+                                             The code will be available at https://aka.          with the proper attention-mask operations. After
+                                             ms/LeX-Transformer.                                 that, a good sequence model needs to deal with any
+                                                                                                 input length. As illustrated before, the length prob-
+                                         1   Introduction                                        lem is not universal but special for Transformer. Es-
+                                         Transformer (Vaswani et al., 2017) shows a strong       pecially, when a Transformer is pre-trained under a
+                                         performance in NLP and becomes a universal              maximal length, it is not affordable to re-train for
+                                         choice nowadays (Dosovitskiy et al., 2020; Rad-         applying to tasks with longer sequences. Finally,
+                                         ford et al., 2021; Wang et al., 2022). However, most    when a Transformer satisfies the principles above,
+                                         of them have a crucial shortcoming: they can only       we will evaluate the performance, which requires
+                                         deal with the in-distribution size of inputs. It is     thorough experiments and empirical analysis.
+                                         usually infeasible to train a model with all possible      Considering all the properties above, we propose
+                                         input lengths. Therefore, a length-extrapolatable       Extrapolatable Position Embedding (X P OS), which
+                                         Transformer is essential for wider usage.               is a universal-good design for Transformers. Based
+                                            In sequence modeling, position information           on RO PE’s design, we propose attention resolu-
+                                         plays a crucial role in building the correct repre-     tion as a metric to measure position monotonicity
+                                         sentation and understanding of the latent mean-         accurately. Then, we generalize its mathematical
+                                         ing. For Recurrent Neural Networks such as              form, where an exponential decay is added to the
+                                         LSTM (Hochreiter and Schmidhuber, 1997), the            rotation matrix. X P OS preserves the advantage
+                                         calculation is done along the sequence order in         of RO PE, and behaves stably at long-term depen-
+                                         O(n) time. However, the parallel attention module       dency. Besides, we use blockwise causal attention
+                                         makes it hard to encode position effectively. First,    to increase attention resolution, which improves the
+                                         Vaswani et al. (2017) propose absolute sinusoidal       performance of length extrapolation for language
+                                         position embedding, and Devlin et al. (2019) ad-        modeling.
+                                         just it to a learnable one. The absolute design is         We train different Transformers from scratch.
+                                         computation-efficient, but not comparable with sub-     On the pre-training corpus, L E X Transformer
+                                         sequent relative ones (Shaw et al., 2018; Su et al.,    reaches minimal perplexity on the validation set.
+            Models                         Translation Invariance        Length Extrapolation
+             Absolute Position Modeling
+            Transformer (Sinusoidal)                   8                            88
+            GPT-2 (Learnable)                          8                            88
+             Relative Position Modeling
+            PaLM / Roformer (RO PE)                    4                            8
+            T5                                         4                            8
+            BLOOM / Alibi                              4                           4
+            L E X Transformer (Ours)                   4                           44
+
+            Table 1: Position modeling capabilities of Transformer variants for language modeling.
+
+
+We use the arXiv dataset (above 6k length) to eval-        for sequence modeling. Almost every position mod-
+uate the model’s ability for extrapolation length.         eling strategy satisfies this goal (Vaswani et al.,
+Our methods can continue decreasing the perplex-           2017; Devlin et al., 2019; Shaw et al., 2018; Wang
+ity while other methods either can’t extrapolate or        et al., 2020a; Raffel et al., 2020; Su et al., 2021).
+increase the perplexity when the input length is
+very long.                                                 2.2   Translation Invariance
+   We summarize our contributions as follows:            The representation of a sequence should be robust
+                                                         with the position’s translation. For instance, in fact,
+    • We summarize the design principles of Trans-       a sentence’s meaning is variant with padding before
+      formers for position modeling.                     or after the whole sentence. We give a general form
+                                                         for translation invariance similar with (Wang et al.,
+    • We define attention resolution to indicate
+                                                         2020a): for a Transformer model f (input, mask),
+      length extrapolation.
+                                                         any input sequence X = [x0 , x1 , ..., xn ] with mask
+    • We propose an extrapolatable position embed-       M = [m0 , m1 , ..., mn ], the output should be same
+      ding and use blockwise causal attention to         with the padding one:
+      improve length extrapolation.                                   Xpad = [0]i ⊕ X ⊕ [0]j
+    • We conduct experiments on language model-                       Mpad = [0]i ⊕ M ⊕ [0]j                (2)
+      ing and show that the proposed L E X Trans-                f (X, M ) = f (Xpad , Mpad )[i : i + n]
+      former achieves strong performance on both
+                                                              Obviously, relative positions (Shaw et al., 2018;
+      short and long texts.
+                                                           Raffel et al., 2020; Wang et al., 2020a; Su et al.,
+2     Design Principles of Transformers for                2021) have this property instead of absolute
+      Position Modeling                                    ones (Vaswani et al., 2017; Devlin et al., 2019).
+                                                           Even though absolute sinusoidal embedding has a
+2.1    Order Variance                                      similar property (Vaswani et al., 2017): P Epos+k
+Transformer aims to capture long-term dependency           can be represented as a linear function of P Epos ,
+efficiently (Vaswani et al., 2017), so the distance        the addition operation in the initial word embed-
+between every two tokens is 1. Transformer with-           ding messes the attention weight, where the spread
+out position information is actually a bag-of-word         form of QK T has 4 components whose geometric
+model. With effective position information, Trans-         connection with position is unclear.
+former models should be variant with permuting
+                                                           2.3   Length Extrapolation
+the order (Dufter et al., 2022):
+                                                         As the cost of pre-training is getting bigger due to
+             f (Pπ (X)) 6= Pπ (f (X))            (1)     the larger model size and corpus, we do not hope
+                                                         to retrain a model just because of the longer length
+  Although for some tasks, bag-of-words models           of downstream tasks. A Transformer model with a
+can achieve comparable performance (Wang et al.,         suitable design should be capable of dealing with
+2020a), position information is essential generally      any input length.
+   First, learnable absolute position embedding (De-    tion to simulate the attention probability. To miti-
+vlin et al., 2019) is not able to extrapolate at all    gate the influence of long-tail distribution, the fac-
+because it does not have any pre-defined position       tor es[i] is multiplied. We can estimate s[n] and
+knowledge. With the evaluation of perplexity on         R(s) quantitatively when we design Transformers.
+different length (Press et al., 2021), almost every
+position embedding’s performance drops signifi-         3.2   Improve Resolution by Position Encoding
+cantly (Vaswani et al., 2017; Raffel et al., 2020;      Su et al. (2021) propose that by adding absolute
+Su et al., 2021). Alibi (Press et al., 2021) solves     position embedding on query and key, the attention
+this problem by adding an exponential decay on the      matrix is actually encoded with relative position
+attention matrix, which lower the influence of out-     information. We use a similar but generalized strat-
+of-distribution position like a soft sliding window.    egy. First,
+                                                                  Pa pseudo ∗inner product is defined as
+However, the absence of long-term dependency            hx, yi =     Re(xi · yi ), which is consistent with
+contributes to a performance drop compared with         the exact inner product’s definition when we map
+other relative strategies. Table 2 shows that Alibi’s   Cd/2 → Rd . Formally, the encoding must satisfy:
+perplexity is larger than RO PE about 0.2 ∼ 0.3.
+                                                          hfq (q, n + r), fk (k, n)i = hfq (q, r), fk (k, 0)i
+   However, the extrapolation ability needs a sys-
+                                                                                                            (4)
+tematic design where position embedding is a cru-
+                                                          A simple solution is as follows:
+cial but not only component. With the proper atten-
+tion map, the relative position can deal with long                          fq (q, n) = Aq qeλn
+text, where the perplexity does not explode but does                                                         (5)
+                                                                            fk (k, n) = Ak ke−λn
+not decrease at the same time. The ideal situation
+is to use the long context in the right way, in that      The scaling factor Aq , Ak is unnecessary be-
+case, the model should perform better instead of        cause q, k is obtained by a linear transformation.
+saturation.                                             λ = k + iθ ∈ Cd/2 where k, θ ∈ Rd/2 :
+
+3     A Length-Extrapolatable Transformer                                  fq (q, n) = qeξn+iθn
+                                                                                                             (6)
+                                                                           fk (k, n) = ke−ξn−iθn
+We define attention resolution as the indicator of
+length extrapolation in Section 3.1. Then we pro-          If ξ = 0, the form is the same as RO PE (Su
+pose two ways to maximize the resolution metric,        et al., 2021). Geometrically, the transformation
+i.e., improve the length extrapolation of Transform-    provides a rotation on vectors. If the relative an-
+ers. First, we introduce a relative position encod-     gle between q and k is larger, the inner product is
+ing method (Section 3.2) to explicitly maximize         smaller. However, the cosine value is not monotony
+attention resolution. Second, we propose to use         if the rotating angle is large than π, which causes
+blockwise causal masking (Section 3.3) during in-       an unstable phenomenon that the expectation of
+ference for improved resolution. The proposed ar-       the inner product oscillates dramatically with the
+chitecture is named Length-Extrapolatable (L E X)       growth of relative distance. Following the pa-
+Transformer.                                            rameters (Vaswani et al., 2017; Su et al., 2021)
+                                                        θ = {θi = 10000−2i/d , i ∈ [0, 1, ..., d/2]}, we
+3.1    Attention Resolution                             will calculate the expectation as follows. For gener-
+The monotonicity of attention scores is essential to    ate models, we assume E(∠q) ≤ E(∠k) to ensure
+represent distance in language models. We denote        the monotony:
+s[n] as the score expectation when the distance of
+                                                              E[hqemξ+imθ , kenξ+inθ i]
+two tokens is n. We define attention resolution
+                                                                  d/2
+R(s) as a metric to evaluate attention’s ability to               X
+recognize position:                                           =         E[Re(qi ki e(m−n)ξi +i(m−n)θi )]
+                                                                  i=0
+                  N                                               d/2
+                  X es[i] (es[i] − es[i+1] )                      X                                          (7)
+         R(s) =                                  (3)          ≤         Re(E[|qi ki |]e(m−n)ξi +i(m−n)θi )
+                        ( N        s[i] )2
+                          P
+                i=0          i=0 e                                i=0
+                                                                  d/2
+  First, s[i] > s[i + 1] is preferred to ensure mono-
+                                                                  X
+                                                              ∝         cos(m − n)θi e(m−n)ξi
+tonicity. Besides, we implement softmax opera-                    i=0
+   The inference here is different from (Su et al.,                             1.0                              RoPE
+2021) because of two reasons: 1) there is an ad-
+                                                                                0.8                              xPos (Ours)
+
+
+
+
+                                                        Attention Expectation
+ditional assumption brought by language models;
+2) the inequality scaling of (Su et al., 2021) is too                           0.6
+strong to lose generality. We calculate expectation
+instead of the upper bound.                                                     0.4
+   Now we define a function to represent the prop-                              0.2
+erty of relative position:
+                                                                                0.0
+                         d/2
+                         X                                                      0.2
+              gζ [n] =         cos nθi ζin       (8)                                  0       1000 2000 3000              4000
+                         i=0                                                                     Relative Distance
+                                                             Figure 1: The long dependency curve of attention ex-
+   Stabilizing the curve of g[n] is an intuitive way.        pectation. RO PE’s dramatic oscillation confuses the at-
+Even though attention bias can achieve this goal,            tention resolution at long distances. In contrast, X P OS
+we do not hope additional position calculation. In-          provides stable and accurate position modeling.
+stead, we can achieve this goal by selecting a good
+ζ to maximize R(gζ ).
+                                                                   Algorithm 1: Attention with X P OS
+   Obviously, the oscillation mainly comes from
+                                                                    def rot(x):
+large θi . Manually setting ζ can achieve this goal:
+                                                                      return [−x1 , x0 , −x3 , x2 , ...]
+                                                                    Initialization:
+                  i/(d/2) + γ                                       θi = 1/100002i/d , θ ∈ Rd/2
+            ζei =             ∈ [0, 1]           (9)
+                     1+γ                                            ζ̂i = (i/(d/2) + γ)/(1 + γ), ζ̂ ∈ Rd/2
+                                                                    Input: Q, K, V ∈ Rh×l×d , M ∈ Rd×d
+where ζei becomes smaller when θi is larger. In this                Cmn = cos mθn , C ∈ Rl×d/2
+way, we punish the oscillation of unstable dimen-                   Smn = sin mθn , S ∈ Rl×d/2
+sions and keep the distribution of stable ones.                     Tmn = ζ̂nm , T ∈ Rl×d/2
+   Numerical optimization methods are tried to find                 Q = (Q × C + rot(Q) × S) × T
+optimal values for ζ. However, the results rely on                  K = (K × C + rot(K) × S) × T −1
+                                                                                              T
+the initial value and lack control when the hidden                  output = softmax( QK   √
+                                                                                             d
+                                                                                                · M )V
+dimension changes. Besides, the numerical preci-                    return output
+sion should be considered because of fp16’s range.
+Finally, we find a sub-optimal solution by manually
+setting γ to both satisfy the resolution is recogniz-        ding (X P OS):
+able (R(gζ ) is partially optimized) and ζin can be
+represented by fp16 when n is big (8192 in our
+                                                                                                                              
+                                                                                         q1 cos nθ1 ζ̂1n − q2 sin nθ1 ζ̂1n
+setting). The optimized value ζ̂ will be used as the                              
+                                                                                        q2 cos nθ1 ζ̂1n + q1 sin nθ1 ζ̂1n     
+                                                                                                                               
+final value in L E X Transformer.
+                                                                                                        .
+                                                                                                         .
+                                                                                                                               
+                                                                      fq (q, n) = 
+                                                                                  
+                                                                                                         .
+                                                                                                                               
+                                                                                                                               
+                                                                                                      n                     n 
+   The curves of ζ = 1, ζ̂ are shown in Figure 1.                                 qn−1 cos nθd/2 ζ̂d/2 − qn sin nθd/2 ζ̂d/2 
+                                                                                  
+                                                                                                   n                        n
+The default rotary embedding contributes to a dra-                                  qn cos nθd/2 ζ̂d/2  + qn−1 sin nθd/2 ζ̂d/2
+matic oscillation, especially in the large relative                                     k1 cosnθ1 ζ̂1−n − k2 sin nθ1 ζ̂1−n
+                                                                                                                              
+                                                                                                     −n                  −n
+distance, which causes bad extrapolation perfor-                                  
+                                                                                       k2 cos nθ1 ζ̂1 + k1 sin nθ1 ζ̂1        
+                                                                                                                               
+mance and restricts the model’s convergence speed.
+                                                                                                        .
+                                                                                                         ..
+                                                                                                                               
+                                                                      fk (k, n) = 
+                                                                                  
+                                                                                                                               
+                                                                                                                               
+After adding a decay, the curve is almost stable, es-                                                 −n                    −n 
+                                                                                  kn−1 cos nθd/2 ζ̂d/2 − kn sin nθd/2 ζ̂d/2 
+                                                                                  
+pecially on long-term dependency. What’s more, it                                                  −n
+                                                                                    kn cos nθd/2 ζ̂d/2                      −n
+                                                                                                        + kn−1 sin nθd/2 ζ̂d/2
+does not hurt pure rotation’s fitting ability because                                                     (10)
+ζin ≈ 1 when i is large or n is small. In that way,             In the implementation, the transformation for
+short-term and long-term dependencies are divided            key and value can be easily calculated by paral-
+continuously.                                                lel addition and multiplication as shown in Algo-
+   Finally, we have Extrapolatable Position Embed-           rithm 1.
+                                                           stracts, Wikipedia, Gutenberg (PG-19), BookCor-
+                                                           pus2, NIH ExPorter, and Pile-CC datasets. The
+                                                           training procedure is implemented on 16×V100
+                                                           GPUs. Maximal length is 1024 for saving memory
+                                                           and extrapolation evaluation. The learning rate is
+                                                           3 × 10−4 and polynomial decay is used to adjust
+                                                           learning rate. The global batch size is 512 to follow
+                                                           GPT-3(Brown et al., 2020), i.e., 0.5M token size.
+                                                           We use Adam (Kingma and Ba, 2015) optimizer
+Training Phase               Inference Phase               with β1 = 0.9, β2 = 0.98,  = 10−6 . The code is
+                                                           based on TorchScale (Ma et al., 2022a).
+Figure 2: Our language model is trained on shorter
+texts in the same way as vanilla Transformers, i.e., us-   4.2   Language Modeling
+ing causal masking. During inference, we use block-
+wise causal attention for longer sequences, which recur-   We first measure perplexity on arXiv, where the
+rently reuses the overlapped parts (i.e., key and value    document length is usually larger than 6k, which
+vectors).                                                  can show the model’s ability for long-dependency
+                                                           modeling. We care about the performance on dif-
+                                                           ferent input lengths to evaluate the model’s inter-
+3.3    Blockwise Causal Attention
+                                                           polation and extrapolation capability. For every
+Another way to improve attention resolution (Sec-          document, we select its first 4k tokens and divide
+tion 3.1) is using windowed attention. During infer-       them into the target length to fairly compare the per-
+ence, we use blockwise masking (Dai et al., 2019;          plexity of different lengths. The results are shown
+Zaheer et al., 2020; Xiong et al., 2021) for self-         in Table 2.
+attention. Notice that other window strategies, such          For interpolation capability, we analyze the re-
+as sliding window (Child et al., 2019), also work.         sults where the length is no more than 1024. All
+We use blockwise causal attention because it is            Transformers converge to similar perplexity. X P OS
+cache-friendly and easy to implement.                      have a stable advantage on others with 1∼3 per-
+   As shown in Figure 2, if the pre-training length        plexity drop.
+is l, we divide the query as blocks with l/2 length,
+                                                              For lengths 2048 and 4096, we use BCA in all
+and each query interacts with its own block and the
+                                                           position embeddings, and the following ablation
+last block. In this way, the context information can
+                                                           study will discuss the performance without that.
+be delivered by the reuse of key and value. The
+                                                           Press et al. (2021)’s experiment shows that most of
+window constraint helps models to encode longer
+                                                           the position strategies can’t deal with input length
+input with improved resolution.
+                                                           longer than pre-training directly. In our experiment,
+   Different from training a long-sequence model
+                                                           with the improvement brought by BCA, RO PE gets
+with stop-gradient, we use vanilla attention in the
+                                                           a better performance while Absolute still can’t ex-
+training phase, because the pre-training corpus is
+                                                           trapolate. X P OS shows a stable decrease when the
+not very long on average. However, during the
+                                                           sequence length increases, which satisfies the as-
+inference phase, when dealing with long sequences,
+                                                           sumption that a longer context makes the prediction
+we directly implement BCA to help the model to
+                                                           better. While others’ perplexity increases when the
+be more position-recognizable.
+                                                           input length is 4096.
+4     Experiments                                             Here, X P OS’s advantage towards RO PE is worth
+                                                           analyzing. With BCA, the position embedding does
+4.1    Pre-training                                        not extrapolate, so RO PE also has the potential to
+To fairly evaluate different Transformer variants,         encode long documents. However, with the for-
+we pre-train the Transformer from scratch. We use          ward layer by layer, the distribution of hidden states
+1024 hidden dimension, 16 heads, and 24 layers,            is different from pre-training. Then, the resolution
+i.e., comparable to medium-size GPT-3 (Brown               matters to building a recurrent-similar encoding.
+et al., 2020). The training corpus includes a                 The experiment shows that X P OS gets better per-
+subset of the Pile (Gao et al., 2020): Books3,             formance on language modeling. With the stable
+OpenWebText2, Stack Exchange, PubMed Ab-                   advantage of any length, users can input any sen-
+                                                  256        512    1024       2048     4096
+                  Length
+                                                        Interpolation           Extrapolation
+                  Transformer                     46.34    36.39    29.94     132.63      1283.79
+                  Alibi                           37.66    29.92    24.99     23.14        24.26
+                  Roformer                        38.09    30.38    25.52      73.6       294.45
+                  L E X Transformer (Ours)        34.3     27.55    23.31      21.6        20.73
+
+Table 2: Results of perplexity with different lengths. The language models are trained with a length of 1024 and
+then evaluated on various lengths. L E X obtains better performance not only on shorter texts (i.e., interpolation)
+but also on longer texts (i.e., extrapolation). The red color indicates that the perplexity begins increasing compared
+with the shorter length. L E X is the only method that has lower perplexity along with increased evaluation length.
+
+
+                        1024              2048                            Methods            Perplexity
+   Length
+                    Interpolation     Extrapolation
+                                                                          RO PE              17.74
+   Transformer           0.87              0.28                           X P OS (Ours)      17.54
+   Alibi                 0.81              0.88                            − Rotation        33.68
+   Roformer              0.91              0.08
+   L E X (Ours)          0.98              1.08              Table 4: Ablation results on the validation set show that
+     − BCA               0.98              0.54              rotation of X P OS is necessary for strong performance.
+
+Table 3: Results of resolution with different Trans-         stable resolution comes from explicit decay, but
+former variants. Higher resolution indicates that the        it prevents the model from learning position de-
+architecture tends to better distinguish context tokens.
+                                                             pendency itself. Besides, we run an ablation on
+“BCA” is short for blockwise causal attention.
+                                                             BCA. In length 2048, we measure the resolution
+                                                             with/without block. The result supports that BCA
+tence freely without the concern of position. Be-            helps model distinguish positions better.
+sides, results also indicate that is not essential to
+build an explicit decay on the attention matrix, In-         4.4   Ablation Studies
+stead, a proper design for an attention mask is actu-        4.4.1 Rotation Computation
+ally better to deal with long-context tasks.                 In this part, we discuss the necessity of the com-
+                                                             bination of vector rotation and exponential decay.
+4.3   Measuring Resolution
+                                                             X P OS without rotation means Equation 10 degen-
+In the previous section, we claim that resolution is a       erates to θi = 0:
+crucial index for building an effective Transformer.
+                                                                              q1 ζ̂1n                      k1 ζ̂1−n
+                                                                                                                     
+To verify the claim, we evaluate the resolution of
+                                                                           q ζ̂ n                      k ζ̂ −n 
+different Transformer variants empirically. Equa-                          2 1                         2 1 
+                                                                                 .                             ..
+                                                             f˙q (q, n) =       ..       f˙k (k, n) = 
+                                                                                                                     
+tion 8 estimates the expectation of attention score                                                          .       
+                                                                                                                        
+for L E X. Denote attention score of query i and key                      q        ζ̂
+                                                                           n−1 d/2 
+                                                                                       n               k        ζ̂
+                                                                                                         n−1 d/2 
+                                                                                                                     −n 
+j (before softmax) as eij , the expectation of s[n]                                 n                             −n
+                                                                             qn ζ̂d/2                     kn ζ̂d/2
+is as follows:
+                                  N −1                          After pre-training, we test the perplexity on the
+                       1     X
+                                                             valid split of training corpus with 1k length. The
+   ŝ[n] = E[s[n]] =      E[   ei(i−n) ]            (11)
+                     N −n                                    result in Table 4 shows that simple scaling opera-
+                                    i=n
+                                                             tion can’t perform as well as L E X. Therefore, the
+   The resolution can be calculated by combining             combination of rotation and decay means the com-
+Equation 3 and 11. The final expectation is the              bination of in-distribution and out-of-distribution
+average of different input text. Resolution is cal-          ability.
+culated in every layer, and the average resolution
+is shown in Table 3. The results show that X P OS            4.4.2 Blockwise Causal Attention
+makes the position more recognizable in training             To fairly compare different methods, we run the
+length (1024). For Alibi (Press et al., 2021), the           evaluation using different position embeddings (i.e.,
+                                2048 4096                  inference. So the training efficiency (which is typi-
+       Methods                                             cally expensive for large-scale language models) is
+                                 Extrapolation
+                                                           not affected compared with previous work. More-
+       RO PE                    73.6     294.45            over, the performance on regular length is perfectly
+       RO PE + BCA              25.57    25.65             retained, without trade-offs for long-sequence mod-
+       Alibi                    23.14    24.26             eling.
+       Alibi + BCA              24.6     25.37
+       X P OS (Ours)            22.56    28.43             5.2     Position Modeling
+       X P OS + BCA (Ours)      21.6     20.73             5.2.1 Absolute Position Embedding
+Table 5: Results of perplexity on arXiv dataset. “BCA”
+                                                           Absolute sinusoidal position embedding is pro-
+is short for blockwise causal attention.                   posed by Vaswani et al. (2017). For each dimen-
+                                                           sion, different frequencies are encoded from 2π to
+                                                           10000 × 2π:
+Alibi, RO PE, and X P OS) with or without blockwise
+causal attention. The results are shown in Table 5.                PE(pos,2i) = cos(pos/100002i/dmodel )
+                                                                                                            (12)
+   First, Blockwise Causal Attention works for                   PE(pos,2i+1) = sin(pos/100002i/dmodel )
+RO PE whose perplexity will explode without that.
+                                                           where PEpos+k is represented as a linear function
+Alibi performs well without windowed attention
+                                                           of PEpos to restore a relative-position property.
+because its “soft window” is broader than a hard
+block window. X P OS’s perplexity without BCA              5.2.2 Relative Position Embedding
+increases by about 1 in 2048, and 8 in 4096. How-          Shaw et al. (2018) propose relative position em-
+ever, with its high resolution, X P OS can recognize       bedding as an alternative approach. Denote eij as
+position with BCA’s constraint.                            attention weight, αij = softmax(eij ), oi as output,
+                                                           we have:
+5     Related Work
+                                                                        qi · kj    qi · (kj + aK ij )
+5.1    Long-Sequence Transformers                                  eij = √      =⇒        √
+                                                                            d                d              (13)
+Long-sequence Transformers aim to solve two key
+                                                                       X           X
+                                                                 oi =    αij vj =⇒      αij (vj + aVij )
+problems. First, the computation or memory con-                          j             j
+sumption is not efficient enough for long sequences.
+Second, there is a trade-off between performance           where aK          K            V      V
+                                                                     ij = ωclip(i−j,k) , aij = ωclip(i−j,k) , and
+and efficiency.                                            ω K and ω V are learnable parameters. The clipping
+   One popular solution (Wang et al., 2020b;               strategy helps length generalization but cannot dis-
+Katharopoulos et al., 2020; Choromanski et al.,            tinguish the positions that are larger than k. Yang
+2020) is linear attention, i.e., using a kernel-based      et al. (2019) and He et al. (2020) further reparam-
+or low-rank approximation to replace vanilla atten-        eterize the relative position vectors for better per-
+tion. The methods typically target efficiency while        formance. T5 (Raffel et al., 2020) uses a simpler
+underperforming vanilla Transformers for regular           strategy to encode relative position:
+length. Another strand is sparse attention (Child
+                                                                                 qi · kj
+et al., 2019; Beltagy et al., 2020; Zaheer et al., 2020;                 eij =    √ + abucket(i−j)          (14)
+Xiong et al., 2021), which usually leverages struc-                                  d
+tured sparsity to reduce computation. For causal se-       where log-bucket scalars are added to attention
+quence modeling, the recurrent-style designs (Dai          scores. Recently, pre-defined position embedding
+et al., 2019; Hutchins et al., 2022; Ma et al., 2022b)     is brought back by RO PE (Su et al., 2021). Al-
+are also competitive.                                      ibi (Press et al., 2021) proposes to explicitly build
+   In comparison, we focus on the extrapolation is-        an exponential decay on the attention matrix, which
+sue (Press et al., 2021) for language modeling, i.e.,      contributes to length extrapolation:
+training on short texts while evaluating long texts.
+                                                                         qi · kj
+The training process is kept the same as vanilla                 eij =    √ − m(i − j),       m(·) > 0      (15)
+Transformers, i.e., training on short sequences, and                         d
+using dense attention computation. The capability          where the values of m(·) are manually defined.
+of long-sequence modeling is given for free during         However, Alibi (Press et al., 2021)’s performance
+tends to be inferior to RO PE for the context whose         García, Vedant Misra, Kevin Robinson, Liam Fe-
+length is shorter than the pre-training length. In this     dus, Denny Zhou, Daphne Ippolito, David Luan,
+                                                            Hyeontaek Lim, Barret Zoph, Alexander Spiridonov,
+work, we propose a theoretically derived relative
+                                                            Ryan Sepassi, David Dohan, Shivani Agrawal, Mark
+position embedding X P OS that optimizes the atten-         Omernick, Andrew M. Dai, Thanumalayan Sankara-
+tion resolution between tokens. The X P OS method           narayana Pillai, Marie Pellat, Aitor Lewkowycz, Er-
+not only has the nice property of length extrapola-         ica Oliveira Moreira, Rewon Child, Oleksandr Polo-
+tion but also achieves strong performance.                  zov, Katherine Lee, Zongwei Zhou, Xuezhi Wang,
+                                                            Brennan Saeta, Mark Díaz, Orhan Firat, Michele
+                                                            Catasta, Jason Wei, Kathleen S. Meier-Hellstern,
+Limitations                                                 Douglas Eck, Jeff Dean, Slav Petrov, and Noah
+                                                            Fiedel. 2022. PaLM: Scaling language modeling
+In this work, we focus on causal language mod-
+                                                            with pathways. ArXiv, abs/2204.02311.
+eling. It needs additional efforts to integrate the
+proposed methods into bidirectional attention, such       Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Car-
+as masked language modeling (Devlin et al., 2019).          bonell, Quoc V Le, and Ruslan Salakhutdinov.
+                                                            2019. Transformer-xl: Attentive language mod-
+Moreover, X P OS introduces about 6% inference              els beyond a fixed-length context. arXiv preprint
+cost compared with absolute position embeddings,            arXiv:1901.02860.
+although it accelerates training convergence.
+                                                          Jacob Devlin, Ming-Wei Chang, Kenton Lee, and
+                                                             Kristina Toutanova. 2019. BERT: Pre-training of
+References                                                   deep bidirectional transformers for language under-
+                                                             standing. In Proceedings of the 2019 Conference
+Iz Beltagy, Matthew E Peters, and Arman Cohan.               of the North American Chapter of the Association
+   2020. Longformer: The long-document transformer.          for Computational Linguistics: Human Language
+   arXiv preprint arXiv:2004.05150.                         Technologies, Volume 1 (Long and Short Papers),
+                                                             pages 4171–4186, Minneapolis, Minnesota. Associ-
+Tom Brown, Benjamin Mann, Nick Ryder, Melanie                ation for Computational Linguistics.
+  Subbiah, Jared D Kaplan, Prafulla Dhariwal,
+  Arvind Neelakantan, Pranav Shyam, Girish Sastry,        Alexey Dosovitskiy, Lucas Beyer, Alexander
+  Amanda Askell, Sandhini Agarwal, Ariel Herbert-           Kolesnikov, Dirk Weissenborn, Xiaohua Zhai,
+  Voss, Gretchen Krueger, Tom Henighan, Rewon               Thomas Unterthiner, Mostafa Dehghani, Matthias
+  Child, Aditya Ramesh, Daniel Ziegler, Jeffrey Wu,         Minderer, Georg Heigold, Sylvain Gelly, et al. 2020.
+  Clemens Winter, Chris Hesse, Mark Chen, Eric              An image is worth 16x16 words: Transformers
+  Sigler, Mateusz Litwin, Scott Gray, Benjamin Chess,       for image recognition at scale. arXiv preprint
+  Jack Clark, Christopher Berner, Sam McCandlish,           arXiv:2010.11929.
+  Alec Radford, Ilya Sutskever, and Dario Amodei.
+  2020. Language models are few-shot learners. In         Philipp Dufter, Martin Schmitt, and Hinrich Schütze.
+  Advances in Neural Information Processing Systems,        2022. Position information in transformers: An
+  volume 33, pages 1877–1901. Curran Associates,            overview. Computational Linguistics, 48(3):733–
+  Inc.                                                      763.
+
+Rewon Child, Scott Gray, Alec Radford, and                Leo Gao, Stella Biderman, Sid Black, Laurence Gold-
+  Ilya Sutskever. 2019.        Generating long se-          ing, Travis Hoppe, Charles Foster, Jason Phang, Ho-
+  quences with sparse transformers.            URL          race He, Anish Thite, Noa Nabeshima, et al. 2020.
+  https://openai.com/blog/sparse-transformers.              The pile: An 800gb dataset of diverse text for lan-
+                                                            guage modeling. arXiv preprint arXiv:2101.00027.
+Krzysztof Choromanski, Valerii Likhosherstov, David
+  Dohan, Xingyou Song, Andreea Gane, Tamas Sar-           Pengcheng He, Xiaodong Liu, Jianfeng Gao, and
+  los, Peter Hawkins, Jared Davis, Afroz Mohiuddin,         Weizhu Chen. 2020. Deberta: Decoding-enhanced
+  Lukasz Kaiser, et al. 2020. Rethinking attention          bert with disentangled attention. arXiv preprint
+  with performers. arXiv preprint arXiv:2009.14794.         arXiv:2006.03654.
+Aakanksha Chowdhery, Sharan Narang, Jacob Devlin,         Sepp Hochreiter and Jürgen Schmidhuber. 1997. Long
+  Maarten Bosma, Gaurav Mishra, Adam Roberts,               short-term memory. Neural Computation, 9:1735–
+  Paul Barham, Hyung Won Chung, Charles Sutton,             1780.
+  Sebastian Gehrmann, Parker Schuh, Kensen Shi,
+  Sasha Tsvyashchenko, Joshua Maynez, Abhishek B          DeLesley Hutchins, Imanol Schlag, Yuhuai Wu, Ethan
+  Rao, Parker Barnes, Yi Tay, Noam M. Shazeer, Vin-         Dyer, and Behnam Neyshabur. 2022.         Block-
+  odkumar Prabhakaran, Emily Reif, Nan Du, Ben-             recurrent Transformers. In Advances in Neural In-
+  ton C. Hutchinson, Reiner Pope, James Bradbury, Ja-       formation Processing Systems.
+  cob Austin, Michael Isard, Guy Gur-Ari, Pengcheng
+  Yin, Toju Duke, Anselm Levskaya, Sanjay Ghe-            Angelos Katharopoulos, Apoorv Vyas, Nikolaos Pap-
+  mawat, Sunipa Dev, Henryk Michalewski, Xavier             pas, and François Fleuret. 2020. Transformers are
+  rnns: Fast autoregressive transformers with linear        Sinong Wang, Belinda Z Li, Madian Khabsa, Han
+  attention. In International Conference on Machine            Fang, and Hao Ma. 2020b. Linformer: Self-
+  Learning, pages 5156–5165. PMLR.                             attention with linear complexity. arXiv preprint
+                                                               arXiv:2006.04768.
+Diederik P. Kingma and Jimmy Ba. 2015. Adam: A
+  method for stochastic optimization. In 3rd Interna-       Wenhui Wang, Hangbo Bao, Li Dong, Johan
+  tional Conference on Learning Representations, San          Bjorck, Zhiliang Peng, Qiang Liu, Kriti Aggarwal,
+  Diego, CA.                                                  Owais Khan Mohammed, Saksham Singhal, Subho-
+                                                              jit Som, et al. 2022. Image as a foreign language:
+Shuming Ma, Hongyu Wang, Shaohan Huang, Wenhui                BEiT pretraining for all vision and vision-language
+  Wang, Zewen Chi, Li Dong, Alon Benhaim, Barun               tasks. arXiv preprint arXiv:2208.10442.
+  Patra, Vishrav Chaudhary, Xia Song, and Furu Wei.
+                                                            Wenhan Xiong, Barlas Oğuz, Anchit Gupta, Xilun
+  2022a. TorchScale: Transformers at scale. CoRR,
+                                                              Chen, Diana Liskovich, Omer Levy, Wen-tau Yih,
+  abs/2211.13184.
+                                                              and Yashar Mehdad. 2021. Simple local attentions
+                                                              remain competitive for long-context tasks. arXiv
+Xuezhe Ma, Chunting Zhou, Xiang Kong, Junxian                 preprint arXiv:2112.07210.
+  He, Liangke Gui, Graham Neubig, Jonathan May,
+  and Luke Zettlemoyer. 2022b. Mega: Moving                 Zhilin Yang, Zihang Dai, Yiming Yang, Jaime Car-
+  average equipped gated attention. arXiv preprint            bonell, Russ R Salakhutdinov, and Quoc V Le. 2019.
+  arXiv:2209.10655.                                           XLNet: Generalized autoregressive pretraining for
+                                                              language understanding. In Advances in Neural In-
+Ofir Press, Noah A Smith, and Mike Lewis. 2021.               formation Processing Systems, volume 32. Curran
+  Train short, test long: Attention with linear biases        Associates, Inc.
+  enables input length extrapolation. arXiv preprint
+  arXiv:2108.12409.                                         Manzil Zaheer, Guru Guruganesh, Kumar Avinava
+                                                             Dubey, Joshua Ainslie, Chris Alberti, Santiago On-
+Alec Radford, Jong Wook Kim, Chris Hallacy, Aditya           tanon, Philip Pham, Anirudh Ravula, Qifan Wang,
+  Ramesh, Gabriel Goh, Sandhini Agarwal, Girish              Li Yang, et al. 2020. Big bird: Transformers for
+  Sastry, Amanda Askell, Pamela Mishkin, Jack Clark,         longer sequences. Advances in Neural Information
+  et al. 2021. Learning transferable visual models           Processing Systems, 33:17283–17297.
+  from natural language supervision. In International
+  Conference on Machine Learning, pages 8748–8763.
+  PMLR.
+
+Colin Raffel, Noam Shazeer, Adam Roberts, Kather-
+  ine Lee, Sharan Narang, Michael Matena, Yanqi
+  Zhou, Wei Li, and Peter J. Liu. 2020. Exploring
+  the limits of transfer learning with a unified text-to-
+  text transformer. Journal of Machine Learning Re-
+  search, 21(140):1–67.
+
+Peter Shaw, Jakob Uszkoreit, and Ashish Vaswani.
+  2018. Self-attention with relative position represen-
+  tations. arXiv preprint arXiv:1803.02155.
+
+Jianlin Su, Yu Lu, Shengfeng Pan, Bo Wen, and Yun-
+   feng Liu. 2021. Roformer: Enhanced transformer
+   with rotary position embedding. arXiv preprint
+   arXiv:2104.09864.
+
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob
+  Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz
+  Kaiser, and Illia Polosukhin. 2017. Attention is all
+  you need. In Advances in Neural Information Pro-
+  cessing Systems 30: Annual Conference on Neural
+  Information Processing Systems 2017, 4-9 Decem-
+  ber 2017, Long Beach, CA, USA, pages 6000–6010.
+
+Benyou Wang, Lifeng Shang, Christina Lioma, Xin
+  Jiang, Hao Yang, Qun Liu, and Jakob Grue Simon-
+  sen. 2020a. On position embeddings in bert. In
+  International Conference on Learning Representa-
+  tions.
+

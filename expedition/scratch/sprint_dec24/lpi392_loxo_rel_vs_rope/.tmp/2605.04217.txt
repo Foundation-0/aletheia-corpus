@@ -1,0 +1,1054 @@
+                                         Jordan-RoPE: Non-Semisimple Relative Positional Encoding via Complex
+                                                                  Jordan Blocks
+                                                                                                  Yaobo Zhang
+                                                                                      School of Physics, Ningxia University
+                                                                                           Yinchuan, 750021, China
+                                                                                         yaobozhang@zju.edu.cn
+
+
+                                                                                                          Abstract
+
+
+
+
+arXiv:2605.04217v2 [cs.LG] 21 May 2026
+                                          Relative positional encodings determine the primitive functions of query-key lag that are available to attention. We study a non-semisimple
+                                         rotary extension in which a complex RoPE eigenvalue and a nilpotent response live in the same defective Jordan block. The resulting exact
+                                         one-parameter representation turns RoPE into a finite frequency-jet basis: the order-two block supplies the first tangent mode d eiωd , while
+                                         order-m chains supply modes dr eiωd for r = 0, . . . , m − 1. Geometrically, complex Jordan blocks turn rotary frequencies into infinitesimal
+                                         frequency jets rather than adding an independent distance axis. Because these blocks are non-orthogonal, we spell out the contragredient query
+                                         action required to recover a pure relative score, and we separate Exact/raw and Scaled-exact Jordan-RoPE representations from Stabilized
+                                         Jordan-RoPE approximations. Fixed-kernel probes and a Jordan-friendly synthetic language-model task confirm that the coupled basis is useful
+                                         when the target contains distance-modulated phase interactions. High-order probes verify the finite-jet hierarchy, while MusicNet and WikiText
+                                         experiments are treated as task-selective and boundary evidence rather than broad performance claims: MusicNet gives a natural positive case
+                                         for a Scaled-exact order-three variant, and small WikiText runs suggest that weak jet corrections help mainly when composed with a recency
+                                         bias such as ALiBi.
+
+                                         1     Introduction                                                        matrix exponential contains nilpotent polynomial factors. For
+                                                                                                                   real eigenvalues this gives linear or higher-order shear. For
+                                         Attention uses inner products to decide which previous repre-             complex eigenvalues it gives something more structured: a
+                                         sentations should influence the current token (Vaswani et al.,            rotary phase coupled to a polynomial response.
+                                         2017). Without positional modification, however, this inner
+                                         product has no intrinsic notion of order. A relative positional           Motivating observation. The starting point of this note is a
+                                         encoding therefore does more than label tokens: it specifies              small but suggestive gap in the group-theoretic view of posi-
+                                         which functions of the query-key lag can enter the primitive              tional encoding. A recent group-theoretic discussion observed
+                                         attention logit (Shaw et al., 2018; Dai et al., 2019). This point         that, under linearity, translation invariance, and continuity,
+                                         becomes especially important in long-context modeling, where              relative positional encodings are naturally organized by one-
+                                         the same positional rule is evaluated far outside the range of            parameter matrix groups (Puranik, 2026). In that classification,
+                                         lags seen during training.                                                diagonalizable generators lead to familiar exponential, damp-
+                                             Many successful mechanisms can be understood from this                ing, and rotary mechanisms, while defective generators lead to
+                                         perspective. Relative position representations make attention             polynomial factors through Jordan blocks. The real defective
+                                         depend explicitly on pairwise displacement. RoPE turns ab-                case already gives a linear-in-time shear and can be related
+                                         solute rotations of queries and keys into a relative phase (Su            to ALiBi after augmenting the bilinear form. The complex
+                                         et al., 2021). ALiBi adds a monotone distance penalty directly            defective case, however, is less developed: the simplest real
+                                         to the logits (Press et al., 2022). A later line of work modi-            realization involves a doubled conjugate pair and a nontrivial
+                                         fies, interpolates, or rescales rotary phases to improve length           Jordan chain.
+                                         extrapolation (Sun et al., 2022; Chen et al., 2023; Peng et al.,              This observation suggests a different interpretation of de-
+                                         2023; Ding et al., 2024). Although these methods differ opera-            fective positional encoding. Rather than treating it as a patho-
+                                         tionally, they all make a choice about the analytic form of the           logical matrix case, we view it as a non-normal linear dynam-
+                                         relative-position kernel.                                                 ical system inserted into the attention kernel. The nilpotent
+                                             A complementary viewpoint is algebraic (Kogkalidis et al.,            part of a Jordan block does not merely add a distance feature;
+                                         2024; Ostmeier et al., 2025; Puranik, 2026; Zhang et al., 2025).          when coupled to a complex rotary eigenvalue, it generates the
+                                         If the positional modification is linear, translation-invariant,          tangent mode d eiωd . The question studied here is therefore de-
+                                         and continuous, then the relative operator is naturally a one-            liberately narrow: what new primitive relative-position features
+                                         parameter matrix action. This observation explains why rota-              arise from the simplest complex Jordan block, and can a Trans-
+                                         tions, exponential decays, and additive distance biases appear            former use them when the task rewards distance-modulated
+                                         so persistently. It also exposes a less explored possibility: the         phase structure?
+                                         generator need not be diagonalizable. In a defective block, the               This note follows that non-semisimple corner. We place
+
+
+                                                                                                               1
+the rotary complex eigenvalue and a nilpotent response in the               • We formulate Exact Jordan-RoPE as a one-parameter
+same defective Jordan block. The resulting relative operator                  relative representation and give its real block implemen-
+contains primitive oscillatory-polynomial features such as                    tation. Because the block is non-orthogonal, we spell
+                                                                              out the contragredient query action needed to recover a
+            d e−γd cos(ωd),         d e−γd sin(ωd),                           pure relative attention score.
+
+which realize a distance-modulated phase basis at the pre-                  • We separate the exact representation from Stabilized
+softmax bilinear-kernel level. Equivalently, the nilpotent chan-              Jordan-RoPE. The bounded-τ implementation preserves
+nel supplies the frequency-tangent feature                                    the local Jordan response but breaks the group law, while
+                                                                              Scaled-exact Jordan-RoPE preserves the one-parameter
+                                 1
+                      d eiωd =     ∂ω eiωd .                                  structure with controlled damping.
+                                 i
+                                                                            • We test the induced basis on fixed kernel probes, struc-
+The order-two construction is therefore the first nontrivial mem-             tured sequence probes, a synthetic language-model task
+ber of a finite frequency-jet hierarchy: higher-order complex                 with teacher kernel K(d) = (d/L) cos(ωd), and a small
+Jordan chains provide primitive modes dr eiωd .                               WikiText-103 byte language model.
+
+Geometric intuition: infinitesimal thickening of rotary fre-                • We add a high-order frequency-jet diagnostic showing
+quencies. RoPE can be viewed as sampling points on the                        that order-m complex Jordan blocks realize the finite jet
+Fourier-character curve                                                       basis {dr eiωd }m−1
+                                                                                              r=0 . Beyond fixed-basis and synthetic
+                                                                              high-jet probes, a small music-token transfer sweep
+                ω 7→ χω ,        χω (d) = eiωd .                              identifies MusicNet as a task-selective natural positive
+                                                                              case for a Scaled-exact order-three variant, and auxil-
+A complex Jordan block does not attach an independent dis-                    iary WikiText runs show that normalized high-jet spectra
+tance coordinate to this curve. Instead, it replaces a reduced                help mainly as weak corrections composed with ALiBi
+frequency point by a nilpotent thickening. Formally, if εm = 0,               rather than as standalone replacements for recency bias.
+then evaluating the Fourier character at an infinitesimal neigh-
+borhood of ω gives                                                          The evidence should be read structurally rather than as
+                                                                        a broad performance claim. At the representation level, Ex-
+                                  m−1
+                                  X   (iηd)r                            act Jordan-RoPE is a non-semisimple one-parameter relative
+               ei(ω+ηε)d = eiωd                 εr .                    positional representation when implemented with the contra-
+                                  r=0
+                                           r!
+                                                                        gredient query action. At the basis level, it directly provides
+Up to a harmless rescaling of the nilpotent coordinate, this is         the primitive tangent feature d eiωd , instead of separating phase
+the same finite chain as the undamped Jordan operator                   and distance into independent channels. At the task level, when
+                                                                        the teacher kernel contains (d/L) cos(ωd), Stabilized Jordan-
+                                  m−1                                   RoPE extrapolates better than RoPE and direct-sum baselines.
+                                  X    (ηd)r r
+              G(γ=0)
+               m     (d) = eiωd             Nm .                        Natural language modeling is treated as a boundary test rather
+                                   r=0
+                                         r!
+                                                                        than the main evidence.
+Thus order-m Jordan-RoPE realizes the (m − 1)-jet of the
+Fourier character at ω. In this sense, RoPE samples reduced             2    Related Work and Positioning
+spectral points, while Jordan-RoPE samples non-reduced in-
+finitesimal neighborhoods. The direct-sum baseline adds an              Let i be a query position and j ≤ i a key position in causal
+external distance axis; the Jordan block instead thickens the           attention. We write the causal lag as
+rotary frequency itself.
+    We do not introduce group-theoretic positional encoding                                     d = i − j ≥ 0.
+as a new paradigm, nor do we claim that nilpotent positional
+mechanisms are new. Instead, we ask what happens when                   This convention is important: damping terms are written as
+the rotary complex eigenvalue and the nilpotent response are            e−γd , so reversing the sign would make distant past tokens
+coupled inside one defective block. This distinction matters:           grow rather than decay. The sign of the oscillatory phase can
+a large downstream network may learn products of separate               be absorbed by ω 7→ −ω, but the damping sign cannot.
+channels, but the positional encoding itself supplies a different
+primitive logit basis.                                                  Relative positional encoding. Relative positional represen-
+    Our contributions are structural and experimental:                  tations make attention scores depend on pairwise displace-
+                                                                        ment rather than only absolute token index (Shaw et al., 2018).
+    • We identify the order-two complex Jordan block as the
+                                                                        Transformer-XL (Dai et al., 2019) combines segment-level
+      minimal non-semisimple extension of rotary relative po-
+                                                                        recurrence with relative positional terms to model dependen-
+      sitional encoding in which phase and nilpotent response
+                                                                        cies beyond a fixed segment. RoPE applies orthogonal block
+      are coupled rather than placed in separate subspaces.
+                                                                        rotations to queries and keys so that Ri⊤ Rj = Rj−i , turning
+
+
+                                                                    2
+                         Geometric intuition of Jordan-RoPE
+        RoPE samples reduced points on the Fourier phase curve; Jordan-RoPE thickens each frequency point into a local frequency jet.
+
+
+    1     RoPE                        2    Direct-sum                                            3      Jordan-RoPE                4     High-order
+                                           baseline                                                     (order-2)                        Jordan-RoPE
+                       ω 7→ eiωd                        ω 7→ eiωd                                                 ω 7→ eiωd                 ω 7→ ω + ηε, εm = 0
+                                                                                                              d eiωd = 1 ∂ω eiωd
+                                                               d                                                       i
+
+
+
+
+                                                                    external distance axis
+      Fourier                           Fourier                                                Fourier                               Fourier         dm−1 eiωd
+    phase curve                       phase curve                                            phase curve                           phase curve
+                                                                                                                                                      .
+                      reduced point                                                                                                                   . 2 iωd
+                                                                                                 fat point                                            . d e
+                                                                                                                                                      d eiωd
+
+
+
+
+                  ω                                 ω                                                         ω                                  ω
+
+
+
+            basis: eiωd                    eiωd ⊕ (I + dN )                                       point + tangent vector               non-reduced fat point
+                                          product geometry                                              tangent mode in                     finite jet /
+        point on phase curve
+                                      phase curve × distance line                                     frequency direction                osculating frame
+
+
+        Complex Jordan blocks turn rotary frequencies into infinitesimal frequency jets.
+                      RoPE: reduced spectral point        |   Jordan-RoPE: non-reduced infinitesimal neighborhood
+
+
+
+Figure 1: Geometric intuition of Jordan-RoPE. RoPE samples reduced points on the Fourier-character curve. A direct-sum
+baseline adds an external distance coordinate. A complex Jordan block instead replaces a rotary frequency by a non-reduced
+infinitesimal neighborhood, producing the tangent mode d eiωd and, at order m, the finite jet basis {dr eiωd }m−1
+                                                                                                              r=0 .
+
+
+
+absolute rotations into a relative phase (Su et al., 2021). ALiBi                                    Algebraic and group-action views. Algebraic Positional
+adds a head-dependent linear penalty, typically −mh d, directly                                      Encodings map algebraic structure into orthogonal operators
+to the logits (Press et al., 2022).                                                                  (Kogkalidis et al., 2024). LieRE generalizes RoPE by learning
+                                                                                                     higher-dimensional skew-symmetric generators and exponen-
+Length extrapolation and context extension. Long-context                                             tiating them to rotations (Ostmeier et al., 2025). Jane Street’s
+evaluation asks positional kernels to operate at lags larger than                                    group-theoretic treatment emphasizes one-parameter matrix
+those seen during training. XPos modifies rotary attention with                                      actions for linear, translation-invariant positional mechanisms
+a decay structure for length extrapolation (Sun et al., 2022).                                       and notes that defective generators produce polynomial terms
+Position Interpolation rescales positions into the pretraining                                       (Puranik, 2026). GRAPE gives a broad group-action frame-
+range for RoPE-based LLMs (Chen et al., 2023), and YaRN                                              work that recovers RoPE from rotational actions and ALiBi-
+improves the efficiency of such RoPE context extension (Peng                                         style biases from unipotent additive lifts (Zhang et al., 2025).
+et al., 2023). LongRoPE further uses non-uniform interpolation
+and progressive extension to reach much larger context win-                                       From semisimple positional geometry to non-semisimple
+dows (Ding et al., 2024). These methods differ operationally,                                     blocks. Most algebraic or group-theoretic positional encod-
+but share the concern that unseen-distance behavior is shaped                                     ings used in attention are built from well-conditioned actions
+by the analytic form of the positional kernel.                                                    such as rotations, orthogonal maps, or direct sums of indepen-
+     There is also a kernel/function-design view of relative posi-                                dently acting subspaces. Our object is narrower but different.
+tion encodings. KERPLE treats relative positional embedding                                       We do not introduce group-theoretic positional encoding as a
+as a kernelization of positional differences, while FIRE param-                                   new paradigm. Instead, we study what happens when the ro-
+eterizes relative position as a learned function and interpolates                                 tary complex eigenvalue is placed in a defective block, so that
+it for long contexts (Chi et al., 2022; Li et al., 2024). Empirical                               the phase factor and the nilpotent response are coupled in the
+studies such as NoPE further show that length generalization is                                   same non-semisimple representation. This produces primitive
+highly sensitive to the way positional information is supplied                                    bilinear features of the form d eiωd , rather than separate access
+or omitted (Kazemnejad et al., 2023). Our construction fits this                                  to eiωd and d. We therefore do not claim novelty at the level
+line at the primitive-basis level: the lag functions are fixed by                                 of group-theoretic positional encoding, nilpotent positional
+a non-semisimple one-parameter representation.                                                    mechanisms, or long-context extrapolation in general. The
+                                                                                                  specific contribution is the coupled complex Jordan block and
+
+
+                                                                                             3
+the induced primitive basis d eiωd for relative attention logits.       This makes phase and distance available, but not as a coupled
+Recent theory on linear recurrences and structured state-space          primitive bilinear feature.
+models also suggests that complex eigenvalues are not merely a              The non-semisimple rotary object studied here instead
+notational convenience: they can improve information storage            places the complex rotary eigenvalue and the nilpotent response
+and yield formal expressivity or learnability gaps relative to          in the same indecomposable block:
+real parameterizations (Orvieto et al., 2024; Ran-Milo et al.,                                                           m
+                                                                                  Jm = (−γ + iω)I + ηNm ,               Nm = 0.
+2024). Jordan-RoPE asks a complementary question: what
+happens when the complex rotary eigenvalue is made defective            The phase and polynomial response are therefore coupled be-
+rather than diagonal? Figure 1 summarizes this basis compared           fore the attention softmax. Several baselines arise by constrain-
+with RoPE and a direct-sum construction.                                ing this object. If η = 0, it becomes damped RoPE. If ω = 0,
+                                                                        it becomes a real unipotent/Jordan distance block. If γ = 0, it
+                                                                        is an undamped complex Jordan block.
+3 Non-semisimple Relative Representa-                                       For the ALiBi-like row, “augmentation” means that a linear
+  tions                                                                 d term can be realized after adding a constant channel to the
+                                                                        bilinear form, for example through the unipotent lift
+3.1 Relative scoring for non-orthogonal actions
+                                                                                                         
+                                                                                                      1 d
+                                                                                                             ,
+                                                                                                      0 1
+We use the causal-lag convention d = i − j ≥ 0. The
+representation-level object in this paper is an exact one-              rather than claiming that the usual ALiBi implementation is
+parameter relative operator                                             itself a query/key linear action.
+
+     G(d) = exp(dJ),         G(d1 + d2 ) = G(d1 )G(d2 ).
+                                                                        3.3 Complex Jordan blocks and finite frequency
+For orthogonal rotary actions, applying the same absolute map               jets
+to queries and keys is enough. For non-orthogonal actions,
+                                                                        The order-m complex Jordan relative operator is
+this is no longer true: in general G(i)⊤ G(j) ̸= G(i − j). The
+relative score is recovered by using the dual action on queries.                                                 m−1
+                                                                                                                 X   (ηd)r r
+                                                                                 Gm (d) = edJm = e(−γ+iω)d                Nm .
+Proposition 1 (Relative scoring for non-orthogonal actions).                                                     r=0
+                                                                                                                       r!
+Let G : R → GL(D) be a one-parameter representation, and
+                                                                        This is the standard matrix-function behavior of a Jordan block:
+let A(t) = G(−t). Define transformed queries and keys by
+                                                                        applying an analytic function to a nontrivial Jordan chain ex-
+             qei = A(i)−⊤ qi ,      kj = A(j)kj .
+                                    e                                   poses derivatives of that function along the nilpotent direction
+                                                                        (Higham, 2008). For fω (d) = eiωd ,
+Then the attention score is a function of the causal lag:                                     ∂ωr eiωd = (id)r eiωd .
+       ⟨e    ej ⟩ = q ⊤ A(i)−1 A(j)kj = q ⊤ G(i − j)kj .
+        qi , k                                                          Theorem 1 (Finite rotary frequency-jet basis). An order-m
+                     i                   i
+                                                                        complex Jordan block generates primitive relative-position
+Proof. Since A(t) = G(−t), the one-parameter law gives                  features
+A(i)−1 A(j) = G(−i)−1 G(−j) = G(i)G(−j) = G(i − j).                     dr e−γd cos(ωd),        dr e−γd sin(ωd),         r = 0, . . . , m−1.
+Substituting this into the bilinear score gives the claim.              Equivalently, up to constants, it realizes the finite frequency-jet
+                                                                        span
+    This contragredient query action is the main implementa-                                  span{∂ωr eiωd }m−1
+                                                                                                              r=0 .
+tion distinction from ordinary RoPE. It is the convention used
+by the Transformer experiments in this repository: the module           Proof. Expanding the matrix exponential gives
+applies a position-wise transform with t = −position, using                                                        m−1
+                                                                                                                   X   (ηd)r r
+the inverse transpose on queries and the primal transform on                   ed((−γ+iω)I+ηNm ) = e(−γ+iω)d                Nm ,
+                                                                                                                   r=0
+                                                                                                                         r!
+keys.
+                                                                                   m
+                                                                        because Nm    = 0. Realifying the complex coordinates splits
+3.2 Semisimple, direct-sum, and defective gen-                          each complex feature into cosine and sine components, yield-
+                                                                        ing the displayed basis.
+    erators
+                                                                            Thus an order-three block supplies phase, first-jet, and
+RoPE is the semisimple complex case: for one rotary frequency,
+                                                                        second-jet channels, while an order-four block also supplies a
+the generator is JRoPE = iωI, giving the phase basis eiωd . A
+                                                                        third-jet channel. The hierarchy is nested: an order-m chain
+direct-sum phase/distance baseline keeps these ingredients in
+                                                                        contains all lower-order jets in the same frequency family. This
+separate invariant subspaces, schematically
+                                                                        is why a higher-order basis can fit a lower-jet target on a finite
+                   
+           iωI 0                                                        grid without implying that the higher order is theoretically
+  Jds =               ,    exp(dJds ) = eiωd ⊕ (I + dN ).               necessary.
+            0     N
+
+                                                                    4
+Table 1: Mechanism taxonomy at the primitive pre-softmax bilinear-kernel level. Complex Jordan blocks are the non-semisimple
+exact case: they thicken the rotary frequency itself rather than adding a separate distance axis.
+ Class                 Method                           Primitive basis                              Representation status
+ Semisimple            RoPE                             cos(ωd), sin(ωd)                             E XACT
+ Augmented             ALiBi-like lift                  1, d after a constant-channel lift           AUGMENTED EXACT
+ Direct sum            RoPE ⊕ distance                  separate phase and distance channels         E XACT
+ Non-semisimple        Complex Jordan                   coupled jets dr eiωd                         E XACT
+ Non-semisimple        Scaled-exact Jordan-RoPE         scaled coupled jets (d/L)r e−cd/L eiωd       E XACT
+ Stabilized            Bounded-τ shear                  bounded local first-jet response             A PPROX .
+ Composition           Jordan + ALiBi                   jets plus additive recency bias              auxiliary
+
+
+3.4 The order-two block as the first rotary tan-                              The reported comparisons keep the same total head dimension
+    gent                                                                      and attention-head budget across methods. They are therefore
+                                                                              dimension-matched, but not exactly frequency-count matched
+The minimal nontrivial member is m = 2. Let                                   to standard RoPE, whose two-dimensional rotary blocks can
+                    
+                       0 1
+                                                                             use dh /2 frequencies. A frequency-grid ablation, for example
+              N=            ,     N 2 = 0,                                    using ωk = θ−4k/dh to span the same endpoint range with
+                       0 0
+                                                                              dh /4 Jordan frequencies or restricting RoPE to the same num-
+and                                                                           ber of frequencies, is a natural follow-up and is not included in
+                   J2 = (−γ + iω)I + ηN.                                      the present runs.
+Then
+                                                         
+                                                             1   ηd
+                                                                             4     Implementation Regimes
+               (−γ+iω)d                       (−γ+iω)d
+  G2 (d) = e              (I + ηdN ) = e                              .
+                                                             0    1
+                                                                              4.1    Raw exact Jordan-RoPE
+The resulting real primitive features are                                     The Exact/raw order-m object is
+                 −γd                   −γd                                                                          m−1
+             e         cos(ωd),    e         sin(ωd),                                                               X   (ηd)r r
+                  −γd                       −γd                                          Gm,raw (d) = e(−γ+iω)d              Nm .
+             de         cos(ωd),       de         sin(ωd).                                                                r!
+                                                                                                                    r=0
+
+Order-two Jordan-RoPE is therefore the first rotary frequency                 For m = 2, this reduces to
+tangent:
+                               1                                                            G2,raw (d) = e(−γ+iω)d (I + ηdN ).
+                     d eiωd = ∂ω eiωd .
+                                i                                             It is a strict one-parameter representation, so the contragredient
+It should not be read as merely adding a separate distance                    position-wise implementation recovers a pure relative score. Its
+channel to RoPE; the nilpotent response is coupled to the                     drawback is scale: the nilpotent channels grow polynomially
+rotary phase inside one defective block.                                      with d, which is useful for unbounded synthetic targets but can
+                                                                              be numerically or statistically awkward at long context.
+3.5      Real block form and channel budget
+Writing
+                                                                              4.2    Scaled-exact Jordan-RoPE
+                                                  
+                               cos ϕ    − sin ϕ                               The scaled-exact family keeps the representation law while
+                   Rϕ =                         ,
+                               sin ϕ     cos ϕ                                normalizing damping and shear by the training length L:
+the realified order-two block acts on four real coordinates:                                          c              η
+                                                                                         Jm,scaled = − + iω I + Nm ,
+                                                                                                      L              L
+                               Rωd ηd Rωd
+               G2 (d) = e−γd                     .                            and therefore
+                                 0      Rωd
+                                                                                                                    m−1
+An order-m complex Jordan block realifies to 2m real coor-
+                                                                                                                    X   (ηd/L)r
+                                                                                      Gm,scaled (d) = e−cd/L eiωd                   r
+                                                                                                                                   Nm .
+dinates per frequency. Thus an order-two block uses dh /4                                                           r=0
+                                                                                                                             r!
+frequencies in a head of dimension dh , an order-three block
+                                                                              This is not an approximation to a group action; it is an exact
+uses dh /6, and an order-four block uses dh /8, assuming di-
+                                                                              one-parameter representation with a different generator. Writ-
+visibility. The implementation repeats such blocks across a
+                                                                              ing x = d/L, the real primitive span contains, up to constant
+RoPE-style frequency grid; for order two, the default is
+                                                                              coefficients,
+                          ωk = θ−2k/dh .                                      xr e−cx cos(ωd),       xr e−cx sin(ωd),        r = 0, . . . , m−1.
+
+
+                                                                          5
+This is the origin of the scaled high-jet targets used in the ex-       damping and bounded η. The experimental names follow the
+periments: the factors x2 e−0.1x cos(ωd) and x3 e−0.1x cos(ωd)          hierarchy above: Exact/raw Jordan-RoPE disables bounded
+are the second and third real frequency jets of the scaled order-       τ , Scaled-exact Jordan-RoPE uses the d/L-normalized gener-
+m relative operator. In the experiments, scaled-exact variants          ator and preserves the group law, and Stabilized Jordan-RoPE
+are important because they preserve the representation-level            refers to the bounded-τ implementation. The ALiBi-composed
+theory while controlling long-lag growth.                               variants add the usual additive recency bias to the attention
+                                                                        logits; they are auxiliary compositions, not new one-parameter
+4.3    Stabilized Jordan-RoPE                                           representations.
+                                                                             For mix-order jet experiments, we also use normalized jet
+Stabilized Jordan-RoPE replaces the linear shear coordinate by          spectra. There the nonnegative coefficients αr sum to one
+the bounded-τ coordinate                                                and specify the distribution of mass across the base phase and
+                                                                        higher jet orders. This separates coefficient distribution from
+                                   d
+                      τ (d) =           .                               overall gain: a spectrum such as (.70, .20, .10) means that most
+                                1 + d/L
+                                                                        mass remains on the base rotary phase, with weaker first- and
+The corresponding explicit relative-kernel diagnostic is                second-jet corrections.
+                                                                           The high-jet construction is adjacent to polynomial-basis
+                              Rωd ητ (d)Rωd                             memory models: HiPPO represents sequence history through
+          Gstab (d) = e−γd                        .
+                                0       Rωd                             online projections onto polynomial bases, and later work inter-
+                                                                        prets S4 through exponentially warped orthogonal bases (Gu
+This keeps the same first-order response near d = 0, since              et al., 2020, 2023). Our mechanism is different. The polyno-
+τ (d) = d + O(d2 /L), while preventing the nilpotent channel            mial factors are not used to compress history into a recurrent
+from growing without bound. However,                                    state; they are inserted directly into the relative attention logit
+                                                                        basis as polynomially weighted Fourier modes. In this sense,
+                τ (d1 + d2 ) ̸= τ (d1 ) + τ (d2 ),                      high-order Jordan-RoPE asks whether a Transformer benefits
+so Stabilized Jordan-RoPE is not a strict one-parameter repre-          when the pre-softmax positional bilinear form itself contains a
+sentation. It is a representation-inspired engineering approxi-         finite frequency-jet hierarchy.
+mation.
+                                                                        5     Experiments
+4.4 Position-wise q/k factorization versus ex-
+    plicit relative kernels                                             5.1    Experimental setup
+The basis-level experiments can evaluate an explicit pairwise           Unless otherwise noted, reported means and standard devia-
+kernel G(d) directly. Transformer attention is implemented              tions use three seeds. The main order-two synthetic query-
+more efficiently by position-wise query/key maps. For exact             LM trains at length 1024 and evaluates at 1024, 2048, 4096,
+one-parameter representations, Proposition 1 shows that the             and 8192. The high-order synthetic and music-token transfer
+two views coincide. For nonlinear bounded-τ coordinates, they           runs are smaller auxiliary matrices trained at length 256, and
+generally do not.                                                       the auxiliary high-jet WikiText run is trained at length 512.
+    To see the obstruction, isolate the unipotent coordinate and        The natural language experiment is a byte-level WikiText-103
+write                                                                   (Merity et al., 2017) language model. The plots and tables
+                    Bσ (t) = I + ησ(t)N.                                in the experimental sections are generated from local CSV
+                                                                        logs produced by the released scripts and configs, including
+Then                                                                    supplemental exact-scaled runs. The reported experimental
+       Bσ (−i)−1 Bσ (−j) = I + η σ(−j) − σ(−i) N.
+                                                                       names follow the convention above: Stabilized Jordan-RoPE
+                                                                        is the bounded-τ default, Exact/raw Jordan-RoPE disables
+If σ(t) = t, this coefficient is η(i − j), a pure function of           bounded τ , and Scaled-exact Jordan-RoPE denotes the d/L-
+the lag. If σ is nonlinear, such as the bounded-τ coordinate,           normalized exact variant. All Transformer baselines use the
+the coefficient generally depends on the absolute pair (i, j),          same total head dimension dh . RoPE can therefore use dh /2
+not only on i − j. This is why Exact/raw and Scaled-exact               two-dimensional rotary frequencies, while the order-two com-
+Jordan-RoPE variants are exact relative representations, while          plex Jordan variants use dh /4 four-dimensional blocks; the
+Stabilized Jordan-RoPE should be understood as an engineer-             direct-sum baseline splits the same dh between a RoPE sub-
+ing approximation with the same local Jordan response.                  space and a real unipotent/Jordan distance subspace. Damped
+                                                                        RoPE in these comparisons is implemented as the same order-
+                                                                        two Jordan block with η = 0, so it also uses dh /4 frequencies;
+4.5 Practical parameterization and auxiliary                            a full-frequency damped RoPE baseline is left to a separate
+    compositions                                                        ablation. Thus the comparisons are dimension-matched un-
+The implementation parameterizes damping and nilpotent am-              der the implemented attention budget, while frequency-count
+plitude with constrained learnable variables, using nonnegative         matching is left as a separate ablation.
+
+
+                                                                    6
+Table 2: Experiment roadmap. The evidence chain moves from primitive basis checks, to trainable synthetic tasks, to high-order
+jets, to task-selective natural transfer and natural-language boundary tests.
+ Claim tested                         Experiment group                    Lengths         Main takeaway
+ Primitive basis            Fixed kernel and structured probes         1024 → 8192        Jordan features directly fit mixed distance-phase tar-
+                                                                                          gets.
+ Usable inductive bias               Synthetic query LM                1024 → 8192        A trained Transformer can exploit the coupled first-jet
+                                                                                          mode.
+ Finite jet hierarchy         High-order fixed-basis probes            1024 → 8192        Order-m blocks fit frequency jets up to order m − 1.
+ Trainable high jets          High-jet synthetic query-LM               256 → 1024        Exact order-three/four variants help when the teacher
+                                                                                          contains higher jets.
+ Natural positive case              Music-token transfer                256 → 2048        MusicNet gives a task-selective Scaled-exact m = 3
+                                                                                          positive case.
+ Boundary                          WikiText boundary tests            512/1024 → 8192     ALiBi remains strong; Jordan/jet terms help mainly
+                                                                                          as weak corrections.
+
+
+
+5.2    Basis-level mixed target                                               5.3    Structured sequence probes
+The first diagnostic is a linear readout over fixed relative-                 We also evaluate fixed relative bases on structured targets de-
+position features. This is deliberately a kernel-level test, not a            signed to contain phase drift, seasonal trends, damped waves,
+general neural approximation test. The mixed target is                        rhythm envelopes, and motif spacing. These are still basis-
+                                d                                             level probes, but they test a broader set of distance-modulated
+                          y(d) =   cos(ωd),                                   oscillatory patterns.
+                                L
+                                                                                  The structured probes support the same mechanism-level
+fit on d < L = 1024 and evaluated out to 8192. At this                        picture. When the target contains a persistent product of dis-
+primitive logit-basis level, additive or direct-sum combinations              tance and phase, Jordan modes are favored. When the target
+provide separate phase and distance channels, whereas the                     is pure phase, RoPE or Jordan (γ = 0) variants can match it
+Jordan block directly provides d cos(ωd) and d sin(ωd)-type                   more cleanly. Full per-method probe scores are reported in
+modes.                                                                        Appendix C.
+     Table 3 shows the expected specialization. RoPE solves the
+phase target, ALiBi/direct distance solves the linear target, and
+the Jordan-family features are strongest on the mixed target.                 Table 4: Structured fixed-basis probes confirm the same
+The large Linear MSE of the Jordan variants is expected: the                  mechanism-level pattern: when the target contains persistent
+complex Jordan block is not a pure distance basis unless an ω =               distance-modulated oscillation, Exact/raw Jordan modes are
+0 block is included. Its advantage is on distance-modulated                   favored.
+phase targets, not isolated linear-distance targets. The strongest              Benchmark           Best method            MSE@8192
+gains in this diagnostic come from the Exact/raw Jordan and
+                                                                                Phase drift           Jordan (γ = 0)                 0.003
+Scaled-exact c = 0.1 bases. Exact/raw Jordan has the lowest
+                                                                                Seasonal trend        Exact/raw Jordan               1.686
+mixed MSE because the target itself grows linearly. The Scaled-
+                                                                                Damped wave           Exact/raw Jordan               0.000
+exact basis with c = 0.1 nearly matches Exact/raw Jordan on                     Rhythm envelope       Exact/raw Jordan               0.835
+the mixed target, while c = 1 is over-damped for this growing                   Motif spacing         Exact/raw Jordan               0.229
+synthetic target. Stabilized Jordan-RoPE gives a smaller but
+consistent improvement, reflecting the tradeoff introduced by
+τ (d).
+                                                                              5.4    Jordan-friendly synthetic LM
+Table 3: Basis-level MSE at evaluation length 8192. The mixed                 The strongest discrete sequence evidence comes from a syn-
+target isolates the coupled frequency-tangent feature; it does                thetic query language-model task. Each sequence contains
+not test arbitrary downstream multiplication by an MLP.                       random bits followed by a query token. The next-token label
+ Method                     Phase MSE      Linear MSE      Mixed MSE          is determined by the sign of a weighted sum of previous bits
+ RoPE                         0.000          17.618           8.791           using the teacher kernel
+ Damped RoPE                  0.054          17.583           9.510
+ RoPE+ALiBi                   0.000           0.000           8.791                                          d
+ ALiBi                        0.505           0.000          10.666                                K(d) =      cos(ωd),
+ Direct-sum                   0.000           0.000           8.819
+                                                                                                             L
+ Stabilized Jordan-RoPE       0.039          50.463           7.414
+ Exact/raw Jordan             0.004         462.392           1.975
+                                                                              with L = 1024. The model must learn a distance-modulated
+ Scaled-exact c=.1            0.011         541.274           2.011           phase rule and extrapolate it beyond the training length.
+ Scaled-exact c=1             0.309          20.485          10.254              At length 8192, Stabilized Jordan-RoPE reaches 0.906 ±
+                                                                              0.054 accuracy, compared with 0.865 ± 0.048 for damped
+
+
+                                                                          7
+           MSE on mixed target (lower is better)
+                                                    101
+                                                                 near-exact fit with
+                                                                 controlled growth
+                                                    100
+
+                                                   10−1
+                                                                                                             best for growing
+                                                                                                             target
+                                                   10−2
+
+                                                   10−3
+
+                                                   10−4
+
+
+                                                          1024                             2048                           4096                         8192
+                                                                                            Evaluation context length
+
+                                                          RoPE                              Damped RoPE                RoPE+ALiBi                 Direct-sum
+                                                          Stabilized Jordan-RoPE            Exact/raw Jordan           Scaled-exact c=.1          Scaled-exact c=1
+
+
+
+
+Figure 2: Jordan features directly fit mixed distance-phase targets. On y(d) = (d/L) cos(ωd), Exact/raw Jordan and Scaled-exact
+c = .1 extrapolate substantially better than RoPE, RoPE+ALiBi, and direct-sum baselines at the primitive fixed-basis level.
+
+
+Table 5: Synthetic query-LM endpoint summary after 1200 training steps. The 8192-context endpoint is the main extrapolation
+test.
+ Method                                                        Acc@1024                Acc@8192    Interpretation
+ RoPE                                                        0.969 ± 0.031        0.781 ± 0.083    phase-only baseline
+ Damped RoPE                                                 0.938 ± 0.031        0.865 ± 0.048    strong damping baseline
+ RoPE+ALiBi                                                  0.927 ± 0.048        0.531 ± 0.094    recency composition baseline
+ Direct-sum                                                  0.594 ± 0.062        0.500 ± 0.083    fails coupled rule
+ Stabilized Jordan-RoPE                                      0.969 ± 0.000        0.906 ± 0.054    best long-context
+ Scaled-exact c=.1                                           0.958 ± 0.036        0.865 ± 0.079    controlled exact variant
+ Scaled-exact c=1                                            0.958 ± 0.036        0.521 ± 0.110    over-damped for this target
+
+
+
+RoPE, 0.781 ± 0.083 for RoPE, and 0.500 ± 0.083 for direct-                                                    The scaled targets are
+sum. The Scaled-exact variant with c = 0.1 reaches 0.865 ±
+0.079, roughly matching damped RoPE but below Stabilized                                                                          yr (d) = xr e−0.1x cos(ωd),
+Jordan-RoPE on this task. With c = 1, accuracy drops to
+0.521 ± 0.110, indicating that the teacher kernel is too growth-                                               fit on d < L and evaluated at length 8192. The compari-
+dependent for strong damping. This is the main evidence that                                                   son includes frequency-count matched RoPE controls, direct-
+Stabilized Jordan-RoPE can be useful in a trainable sequence                                                   sum polynomial controls, ordinary order-two Jordan-RoPE,
+model when the task actually rewards the coupled mode. These                                                   order-three and order-four Stabilized Jordan-RoPE variants,
+sequence results should be interpreted as an inductive-bias                                                    and Scaled-exact high-jet bases. Table 6 also reports the theo-
+comparison under a fixed architecture and training budget, not                                                 retical minimal Jordan order for each jet target and an explicit
+as an approximation lower bound. Direct-sum and additive                                                       scaled m = 2 R2 check. The control column reports the best
+baselines may form coupled products through deeper nonlin-                                                     R2 among the matched RoPE and direct-sum controls.
+ear computation; the point is that the Jordan block provides                                                        The fixed-basis results cleanly support the jet interpretation.
+the coupled distance-phase feature directly at the pre-softmax                                                 Matched RoPE and direct-sum controls have low R2 on the
+positional-bilinear level.                                                                                     scaled second- and third-jet targets, while the Scaled-exact
+                                                                                                               order-three and order-four Jordan bases fit them almost exactly.
+                                                                                                               The selection of an order-four basis on the first-jet target should
+5.5    High-order fixed-basis probes                                                                           not be read as evidence that a fourth-order chain is necessary
+We test the frequency-jet hierarchy from Section 3.3 with fixed-                                               for the first jet. The minimal order for a first jet is two. Here the
+basis high-jet probes. Let x = d/L, with L the training length.                                                first target is the undamped x cos(ωd), while the scaled bases
+                                                                                                               include the damping factor e−0.1x ; the higher-order scaled
+
+
+                                                                                                         8
+                      1.0
+                                                                           8192: 0.906 ± 0.054
+                      0.9
+
+                      0.8
+
+
+           Accuracy
+                      0.7
+
+                      0.6
+
+                               chance
+                      0.5
+
+                      0.4
+                            1024                        2048                           4096                       8192
+                                                           Evaluation context length
+
+                               RoPE                          Damped RoPE               RoPE+ALiBi             Direct-sum
+                               Stabilized Jordan-RoPE        Scaled-exact c=.1         Scaled-exact c=1
+
+
+
+
+Figure 3: A Transformer can use the coupled Jordan mode when the teacher kernel requires it. On the synthetic query-LM
+task with K(d) = (d/L) cos(ωd), Stabilized Jordan-RoPE preserves the highest long-context accuracy, while direct-sum and
+RoPE+ALiBi fail to reliably recover the coupled rule under the same training budget.
+
+
+Table 6: High-order fixed-basis probes verify the finite-jet hierarchy. A target with jet order r requires a Jordan chain of order
+m ≥ r + 1; the control column shows that matched RoPE and direct-sum polynomial controls do not supply the same local
+frequency jet. The first row uses an undamped first-jet target; Appendix E gives the damping-matched control where m = 2 fits
+the first jet essentially exactly.
+ Target at length 8192         Min. order    Scaled m = 2 R2     Best high-jet basis               MSE          R2       Best control R2
+ x cos(ωd) (undamped)          2                  0.8387         Scaled-exact m = 4, c = .1      8.14×10−3    0.9992         0.1757
+ x2 e−.1x cos(ωd)              3                  0.2908         Scaled-exact m = 3, c = .1      3.14×10−6    1.0000         0.0326
+ x3 e−.1x cos(ωd)              4                  0.0396         Scaled-exact m = 4, c = .1         1.61      0.9997         0.0033
+
+
+bases can use their nested lower jets and extra polynomial terms              These results should be read as a controlled extension of
+to compensate this finite-grid damping mismatch. Appendix E               the main order-two claim. They do not imply that higher-order
+reports the matched scaled target xe−0.1x cos(ωd), where the              Jordan blocks are broadly better positional encodings. Rather,
+expected m = 2 basis fits the first jet essentially exactly. This         they show that when the teacher actually contains a higher
+is a basis-level result: it shows that the intended functions             frequency jet, the corresponding nilpotent chain can provide a
+are present in the positional feature family, not that a trained          usable inductive bias. The detailed high-jet synthetic matrix is
+Transformer will necessarily learn to use every higher jet.               reported in Appendix B.
+
+5.6    High-jet synthetic query-LM                                        5.7 Task-selective music-token transfer: a Mu-
+We therefore also run a high-jet synthetic query-LM task. As in               sicNet positive case
+the first-jet synthetic LM, each sequence contains random bits            Music is a natural stress test for relative-position mechanisms
+followed by a query token, and the label is determined by the             because repetition, motif return, phrase-level timing, and long-
+sign of a teacher-kernel weighted sum. Here the teacher kernels           range self-reference occur on multiple timescales. This moti-
+are the scaled second- and third-jet targets y2 (d) and y3 (d).           vation also underlies Music Transformer, where relative atten-
+Appendix B reports the long-context results most relevant to the          tion was used to model long-term musical structure (Huang
+high-order claim. The second-jet task favors the order-three              et al., 2019). We therefore include a small music-token trans-
+exact variant. For the third-jet task, allowing the nilpotent             fer sweep using byte-level streams derived from MAESTRO
+amplitude to reach order-one scale makes the order-four exact             MIDI, FMA-small mel features, MusicNet mel features, and a
+variant the best mean-loss method at contexts 512 and 1024,               mixed audio/MIDI corpus (Hawthorne et al., 2019; Defferrard
+and the best accuracy method at 1024.                                     et al., 2017; Thickstun et al., 2017). Models are trained at
+
+
+                                                                      9
+length 256 for 800 steps and evaluated up to length 2048 with             hurts long-length loss, and the strongest gains appear to come
+five seeds. Table 7 reports the 2048-context validation loss.             from controlled damping with a compatible weak Jordan-RoPE
+     The result is not uniformly positive across datasets, but            channel. Thus the WikiText result is best interpreted as evi-
+it reveals a clear natural positive case. On MusicNet mel-                dence that a Scaled-exact Jordan-RoPE parameterization can
+byte tokens, the Scaled-exact order-three variant (m = 3, c =             coexist with useful damping, rather than as evidence for strong
+0.5, η0 = 0.1) is the best method at contexts 512, 1024, and              oscillatory-polynomial shear in natural language.
+2048, reaching 3.5901 ± 0.1201 validation loss at length 2048.
+This compares with 4.1211 ± 0.3638 for damped RoPE and                    5.9    High-jet WikiText auxiliary run
+4.7015 ± 0.2265 for the direct-sum phase/distance baseline.
+By contrast, the mixed audio/MIDI corpus continues to favor               We additionally test whether the high-order exact variants that
+direct-sum, FMA-small favors damped RoPE, and MAESTRO                     helped in the synthetic probes and in selected music-token
+gives only a weaker Scaled-exact m = 3 signal. Thus the                   tasks transfer to WikiText. Because order-three and order-
+MusicNet result should be read as evidence for task-selective             four Jordan blocks require head dimensions divisible by 6
+transfer of the high-jet inductive bias, not as a broad claim that        and 8, respectively, the auxiliary high-jet runs use a separate
+higher-order Jordan blocks are uniformly better for audio.                dmodel = 192, three-layer, four-head byte LM trained at length
+     We further inspected the MusicNet checkpoints by mea-                512 on a WikiText-103 subset. It should therefore be read as
+suring the positioned query/key norm profiles. For the win-               an internal comparison within the auxiliary matrix, not as a
+ning m = 3, c = 0.5, η0 = 0.1 model, the positioned-key                   direct numerical replacement for Table 8.
+norm grows by roughly 206× from position 0 to 2047, while                     Table 9 summarizes the auxiliary matrix. Without ALiBi,
+the positioned-query norm shrinks to roughly 1% of its ini-               the best standalone method remains an order-two exact con-
+tial value. The learned parameters have mean γ ≈ 0.0024                   trol, and the best normalized order-three spectrum is close
+and mean |η| ≈ 0.104. This norm profile is not merely a                   but strongly base-heavy, approximately (.84, .11, .05). When
+numerical artifact: it is the expected signature of an exact non-         the same ALiBi bias is added to tuned Jordan candidates, a
+orthogonal Jordan factorization, where the key side stores a              learned normalized order-three jet spectrum, approximately
+position-amplified high-jet basis and the contragredient query            α = (.69, .21, .10), reaches 1.9759 ± 0.0138, slightly lower
+side compensates it in the bilinear score. It also marks a practi-        than the RoPE+ALiBi baseline in the same auxiliary setup.
+cal caveat for cache compression, because the same steep K-               The full no-ALiBi and ALiBi-composed tables are reported in
+cache norm profile may make low-bit key quantization harder.              Appendix D. Together these results support a narrow conclu-
+Overall, the music-token results reinforce the task-selective in-         sion: on this WikiText subset, high-order jets are most useful
+terpretation: high-order Jordan modes are useful when the data            as weak corrections on top of a strong recency prior, not as
+rewards higher-order distance-modulated phase structure, but              standalone replacements for that prior.
+they are not a uniform replacement for damping or direct-sum
+biases.
+                                                                          6     Discussion and Limitations
+5.8    WikiText boundary tests                                            The purpose of the experiments is to isolate the induced
+Finally, we train a small causal Transformer byte language                relative-position basis, not to establish a new state-of-the-art
+model on WikiText-103. The run uses dmodel = 384, six                     positional encoding. The fixed-basis probes verify that the
+layers, six heads, training length 1024, and evaluation lengths           complex Jordan block supplies coupled oscillatory-polynomial
+up to 8192. This is a small natural-language test case, not               modes directly. The synthetic LM shows that a Transformer
+a claim that the Jordan family dominates established long-                can use the Stabilized Jordan-RoPE channel when the task
+context biases.                                                           requires that mode. The WikiText runs show partial transfer to
+    Table 8 shows the boundary of the claim. Stabilized Jordan-           natural language length extrapolation: Scaled-exact variants
+RoPE improves substantially over RoPE and direct-sum in                   give the best mean losses within the Jordan family in the base
+long-context loss. The Scaled-exact Jordan-RoPE variant with              comparison, and focused auxiliary runs show that normalized
+c = 1 gives the lowest Jordan-family mean loss, reaching                  high-jet spectra do not replace ALiBi by themselves but can
+1.869 ± 0.020 at length 8192, compared with 1.903 ± 0.027                 improve when composed with it. The high-order experiments
+for Stabilized Jordan-RoPE and 1.884 ± 0.022 for damped                   extend this picture from the first tangent mode d eiωd to a
+RoPE. The difference from damped RoPE is small at three                   finite frequency-jet hierarchy. The Scaled-exact order-three
+seeds and should be read as a mean trend rather than a statis-            MusicNet result suggests that such higher jets can be useful
+tically decisive separation. However, RoPE+ALiBi remains                  beyond teacher-designed synthetic kernels, but the mixed
+strongest at 1.796 ± 0.042. The learned default shear stays               audio/MIDI, FMA-small, and no-ALiBi WikiText results also
+small, and larger η0 initializations for Stabilized Jordan-RoPE           show that this benefit is task-selective.
+worsen long-length loss. The natural-LM results should there-
+fore not be read as evidence that large learned shear is broadly          Defective generators as non-normal attention dynamics.
+beneficial. In this small byte-level setting, the learned shear           The original puzzle behind this construction was the status of
+remains small, larger forced η0 in Stabilized Jordan-RoPE                 defective generators in positional encoding. Diagonalizable
+
+
+
+                                                                     10
+Table 7: Music/audio transfer gives a selective natural positive case, not a universal win. MusicNet is the strongest case for
+Scaled-exact m = 3; other datasets honestly favor damping or direct-sum structure.
+ Dataset                                                     Winner at 2048                               Scaled-exact m = 3 status        Interpretation
+ Mixed audio/MIDI                                            Direct-sum, 4.1369 ± 0.1200                  close, 4.2336 ± 0.0552           separate channels suffice
+ MAESTRO                                                     Scaled-exact m = 3, c = .1, η0 = .2,         best                             weak high-jet signal
+                                                             3.6857 ± 0.2822
+ FMA-small                                                   Damped RoPE, 3.8711 ± 0.0297                 not best, 4.0991 ± 0.2103        damping dominates
+ MusicNet                                                    Scaled-exact m = 3, c = .5, η0 = .1,         best                             strongest natural positive case
+                                                             3.5901 ± 0.1201
+
+
+
+
+           Byte LM validation loss (lower is better)
+                                                       2.6
+
+
+                                                       2.4
+
+
+                                                       2.2
+
+
+                                                       2.0                                              best Jordan-family mean
+
+                                                                    strongest overall
+
+                                                       1.8
+
+                                                             1024                            2048                            4096                            8192
+                                                                                               Evaluation context length
+
+                                                                                RoPE                Damped RoPE                     RoPE+ALiBi
+                                                                                Direct-sum          Stabilized Jordan-RoPE          Scaled-exact c=1
+
+
+
+
+Figure 4: WikiText is a boundary test rather than a broad win. RoPE+ALiBi remains strongest overall, while Scaled-exact
+Jordan-RoPE with c = 1 gives the best mean loss within the Jordan family and stays competitive with damped RoPE.
+
+
+generators have a clear interpretation: real eigenvalues give ex-                                             explicit distance-modulated phase structure can benefit from
+ponential decay or growth, and complex conjugate eigenvalues                                                  the Jordan channel, while natural byte-level language modeling
+give rotations. Defective generators are less transparent be-                                                 in our small setting mostly rewards damping and recency bias.
+cause their exponentials contain polynomial terms. The experi-
+ments here suggest one useful interpretation. In the complex                                                  Linear dynamical kernels. The oscillatory-polynomial func-
+case, the nilpotent direction should not be viewed as an isolated                                             tions produced by a Jordan block are also familiar from linear
+polynomial bias; it is a tangent direction attached to the rotary                                             dynamical systems: matrix exponentials of defective genera-
+phase. This is why the natural primitive mode is d eiωd , not                                                 tors contain polynomial factors multiplying exponentials. This
+merely d. Equivalently, Jordan-RoPE is a non-reduced Fourier                                                  connects Jordan-RoPE conceptually to the broader use of linear
+positional encoding: ordinary RoPE samples reduced points                                                     state-space dynamics and long convolutional sequence oper-
+on the Fourier phase curve, while a complex Jordan block re-                                                  ators in long-range sequence modeling, including S4, DSS,
+places each point by a finite infinitesimal neighborhood. The                                                 and Hyena (Gu et al., 2022; Gupta et al., 2022; Poli et al.,
+high-order variants then supply the corresponding osculating                                                  2023). However, our construction is not a state-space layer.
+jet rather than simply adding more Fourier frequencies.                                                       It uses the same exponential-polynomial algebra inside the
+     From this angle, Jordan-RoPE is a small attention-kernel                                                 relative attention logit kernel, thereby changing the primitive
+instance of non-normal linear dynamics, where stable eigenval-                                                pairwise positional basis rather than replacing attention by a
+ues need not preclude large transient responses (Trefethen et al.,                                            convolutional or recurrent operator.
+1993; Trefethen and Embree, 2005). Stabilized Jordan-RoPE                                                         There are several limitations. First, bounded τ sacrifices
+and Scaled-exact Jordan-RoPE are practical ways of retaining                                                  the exact one-parameter law. Second, the current Transformer
+this transient response while controlling long-lag growth. This                                               implementation is a position-wise stabilized factorization; it is
+interpretation also explains the empirical boundary: tasks with                                               not the same object as an explicit pairwise Gstab (d) relative
+
+
+                                                                                                         11
+Table 8: WikiText-103 byte LM boundary summary at length 8192. ∆ loss is relative to each method’s loss at length 1024; the
+larger-η0 sweep is moved to Appendix D.
+ Method                      Loss@8192          ∆ loss           |η| mean            Role
+ RoPE                       2.322 ± 0.069   0.460 ± 0.056            –               phase-only baseline
+ Damped RoPE                1.884 ± 0.022   0.051 ± 0.010         0.0000             damping baseline
+ RoPE+ALiBi                 1.796 ± 0.042   0.028 ± 0.007            –               best overall
+ ALiBi                      1.932 ± 0.028   0.017 ± 0.002            –               additive recency
+ Direct-sum                 2.578 ± 0.238   0.694 ± 0.206    0.0013 ± 0.0000         weak baseline
+ Stabilized Jordan-RoPE     1.903 ± 0.027   0.059 ± 0.003    0.0013 ± 0.0000         bounded-τ default
+ Scaled-exact c=1           1.869 ± 0.020   0.031 ± 0.009    0.0014 ± 0.0001         best Jordan family
+ Scaled-exact c=.1          1.907 ± 0.027   0.047 ± 0.010    0.0021 ± 0.0001         weaker damping
+
+
+Table 9: Auxiliary high-jet WikiText summary. High-order jets do not replace recency bias by themselves, but weak normalized
+jet corrections can help when composed with ALiBi.
+ Setting      Best method                                                   Loss@8192         Takeaway
+ No ALiBi     Exact m = 2, c = 1.5, η0 = .010                             2.0482 ± 0.0040     High jets alone do not replace recency; normal-
+                                                                                              ized m = 3 is close but base-heavy.
+ +ALiBi       Norm-jet m = 3, c = 1.5, α ≈ (.69, .21, .10)+ALiBi          1.9759 ± 0.0138     Weak jet corrections can improve on top of a
+                                                                                              strong recency prior.
+ Baseline     RoPE+ALiBi                                                  2.0037 ± 0.0167     Strong additive-bias baseline.
+
+
+
+kernel once τ is nonlinear. Third, although the relative kernel           parameters use ωm = θ−2m/dh , γ = softplus(a) + 10−4 , η =
+is damped, the non-orthogonal position-wise contragredient                0.1 tanh(b), and L = 1024. The default Stabilized Jordan-
+factorization can introduce compensating absolute rescalings              RoPE path uses bounded τ ; the jordan_raw_tau ablation
+in queries and keys. In our small-scale experiments this is               disables bounded τ . Although the relative kernel is damped, the
+numerically stable, but exact pairwise relative-kernel imple-             position-wise contragredient factorization uses compensating
+mentations or centered factorizations may be preferable for               absolute query/key rescalings. For example, the Scaled-exact
+very long contexts. Fourth, the natural-LM runs are small,                variant with c = 1, L = 1024, and T = 8192 can introduce
+byte-level, and undertrained relative to modern long-context              factors on the order of e8 before cancellation in the bilinear
+language-model practice. Fifth, direct-sum and additive base-             score. This did not cause numerical failures in our runs, but
+lines might produce coupled products through deeper nonlinear             it is a practical reason to consider centered factorizations or
+computation, so our expressivity statement is intentionally re-           explicit pairwise relative kernels for much longer contexts. A
+stricted to the primitive pre-softmax bilinear positional basis.          simple mitigation is to use a centered factorization over a finite
+Sixth, retrieval-style tasks require separate training and tuning,        evaluation window. For an exact one-parameter representation,
+and are not reported here.
+    Future work should test broader c, η, frequency-grid                                A(i − c0 )−1 A(j − c0 ) = G(i − j)
+choices, and exact relative-kernel implementations, as well
+as tasks where distance-modulated phase structure occurs                  for any center c0 . Choosing c0 near the middle of the current
+naturally.                                                                window reduces the largest absolute query/key rescaling while
+                                                                          preserving the exact relative score. For nonlinear bounded τ ,
+                                                                          this no longer restores a pure lag law, but it can still reduce the
+Code and data availability. The implementation, configura-
+                                                                          numerical range.
+tion files, smoke tests, and lightweight reproducibility bundle
+are available at https://github.com/ybzhang-nxu
+/jordan_rope. The repro/ directory contains the CSV                       B High-Jet Synthetic Query-LM De-
+logs and scripts used to regenerate the reported tables and fig-
+ures. Large checkpoints, downloaded datasets, and processed                 tails
+corpora are not included because they can be regenerated from
+the released scripts and configurations.                                  Table 10 reports the detailed high-jet synthetic query-LM ma-
+                                                                          trix. The second-jet run uses three seeds; the third-jet η0 -range
+                                                                          confirmation uses five seeds. Methods are trained at length 256
+A     Implementation Notes                                                and evaluated at longer contexts.
+
+The experimental module exposes JordanRoPE.apply(q,
+k, positions) with tensors shaped B × H × T × dh and
+dh divisible by four for the order-two realified block. Default
+
+
+                                                                     12
+Table 10: Trainable models can exploit higher frequency jets
+when the teacher kernel contains them. The second-jet task
+favors exact m = 3, while the third-jet task benefits from exact
+m = 4 once the nilpotent amplitude is allowed to be large
+enough.                                                                                                                                        Table 13: Auxiliary high-jet WikiText-103 subset run at length
+ Teacher kernel      Context        Best accuracy method               Accuracy            Best loss method                  Loss
+ Scaled second jet   512       Exact m = 3, c = .1, η0 = .01     0.9097 ± 0.0335    Exact m = 3, c = .1, η0 = .01       0.2697 ± 0.1507        8192, without adding ALiBi to the Jordan variants. Exact
+ Scaled second jet   1024      Exact m = 3, c = .1, η0 = .01     0.9410 ± 0.0318    Exact m = 3, c = .1, η0 = .01       0.2280 ± 0.1652
+ Scaled third jet    512        Exact m = 3, c = .1, η0 = .1     0.9333 ± 0.0380     Exact m = 4, c = .1, η0 = .1       0.1713 ± 0.0747        high-jet variants with c = 1 form a strong second tier, but
+ Scaled third jet    1024       Exact m = 4, c = .1, η0 = .1     0.9083 ± 0.0298     Exact m = 4, c = .1, η0 = .1       0.2328 ± 0.0652
+                                                                                                                                               RoPE+ALiBi remains best in this no-composition comparison.
+                                                                                                                                                Method                                            Loss@8192                      ∆ loss
+
+C             Full Structured Probe Scores                                                                                                      RoPE+ALiBi
+                                                                                                                                                Exact m = 3, c = 1, η0 = .1
+                                                                                                                                                                                              2.1316 ± 0.0126
+                                                                                                                                                                                              2.1734 ± 0.0106
+                                                                                                                                                                                                                           −0.1631 ± 0.0274
+                                                                                                                                                                                                                           −0.1725 ± 0.0122
+                                                                                                                                                Exact m = 2, c = 1, η0 = .002                 2.1740 ± 0.0145              −0.1845 ± 0.0174
+Table 11 reports all fixed-basis structured probe scores at evalu-                                                                              Exact m = 4, c = 1, η0 = .1                   2.1933 ± 0.0046              −0.1663 ± 0.0144
+                                                                                                                                                Exact m = 3, c = .1, η0 = .1                  2.1945 ± 0.0082              −0.1586 ± 0.0359
+ation length 8192. In this appendix, “Jordan (γ = 0)” denotes                                                                                   Exact m = 4, c = .1, η0 = .1                  2.1994 ± 0.0142              −0.1659 ± 0.0164
+the same Jordan basis with damping disabled, while “Jordan                                                                                      Damped RoPE                                   2.3659 ± 0.0244              −0.0118 ± 0.0417
+                                                                                                                                                Stabilized Jordan-RoPE m = 3                  2.3799 ± 0.0255               0.0132 ± 0.0450
+(m = 3)” uses an order-three nilpotent chain. In the kernel and                                                                                 Stabilized Jordan-RoPE                        2.3876 ± 0.0127               0.0354 ± 0.0417
+WikiText tables, “large η0 init” denotes the larger initial-shear                                                                               RoPE                                          2.5184 ± 0.0674               0.1589 ± 0.0810
+                                                                                                                                                Direct-sum                                    2.5204 ± 0.0156               0.1595 ± 0.0425
+variant used in the η0 initialization sweep.                                                                                                    Stabilized Jordan-RoPE m = 4                  2.5226 ± 0.0682               0.1709 ± 0.0523
+
+
+
+          Table 11: Full structured probe MSE at length 8192.
+ Method                           Phase drift      Seasonal trend         Damped wave       Rhythm envelope             Motif spacing
+ RoPE                                   0.004                  7.120               1.345                      3.449              0.693
+ ALiBi                                  0.505                  9.996               2.103                      4.671              1.093
+ RoPE+ALiBi                             0.004                  7.121               1.346                      3.450              0.696
+ Damped RoPE                            0.056                  8.164               1.493                      3.901              0.829
+ Direct-sum                             0.004                  7.145               1.345                      3.457              0.711
+ Stabilized Jordan-RoPE                 0.041                  6.395               0.935                      3.034              0.511
+ Jordan (γ = 0)                         0.003                  4.632               0.608                      2.226              0.265
+ Exact/raw Jordan                       0.005                  1.686               0.000                      0.835              0.229
+ Jordan (m = 3)                         0.028                  4.832               0.543                      2.302              0.259
+
+
+
+
+                                                                                                                                               Table 14: Auxiliary normalized jet-spectrum WikiText-103
+D WikiText Initialization and High-Jet                                                                                                         subset run at length 8192, without ALiBi. Normalization
+                                                                                                                                               makes the coefficients a spectrum over jet orders rather than
+  Details                                                                                                                                      an unnormalized gain.
+                                                                                                                                                Method                                                     Loss@8192                 Notes
+Table 12 reports the Stabilized Jordan-RoPE η0 initialization
+                                                                                                                                                Exact m = 2, c = 1.5, η0 = .010                      2.0482 ± 0.0040                best mean
+sweep omitted from the main WikiText boundary table. Larger                                                                                     Norm-jet m = 3, α ≈ (.84, .11, .05)                  2.0535 ± 0.0091          learned, base-heavy
+                                                                                                                                                Norm-jet m = 3, α ≈ (.69, .21, .10)                  2.0590 ± 0.0076                 learned
+forced η0 increases |η| and worsens long-context loss, support-                                                                                 Jetmix m = 3, α = (1, .10, .05)                      2.0605 ± 0.0029             unnormalized
+ing the main text’s weak-shear interpretation.                                                                                                  Norm-jet fixed m = 3, α = (.70, .20, .10)            2.0607 ± 0.0035              fixed simplex
+                                                                                                                                                Norm-jet fixed m = 3, α = (.50, .30, .20)            2.0622 ± 0.0079          larger high-jet mass
+                                                                                                                                                Norm-jet m = 4, α ≈ (.38, .31, .20, .10)             2.0827 ± 0.0056           learned order-four
+                                                                                                                                                RoPE                                                 2.6392 ± 0.1091                no ALiBi
+Table 12: WikiText Stabilized Jordan-RoPE η0 initialization
+sweep at length 8192. Larger forced η0 hurts this natural-LM
+setting.
+  Initialization                                           Loss@8192                   ∆ loss                         |η| mean
+  Stabilized Jordan-RoPE η0 = .005                     1.945 ± 0.055               0.074 ± 0.002               0.0040 ± 0.0000
+  Stabilized Jordan-RoPE η0 = .010                     1.970 ± 0.012               0.097 ± 0.019               0.0081 ± 0.0000
+  Stabilized Jordan-RoPE η0 = .020                     2.131 ± 0.049               0.177 ± 0.050               0.0176 ± 0.0001
+  Stabilized Jordan-RoPE η0 = .050                     2.275 ± 0.044               0.219 ± 0.035               0.0476 ± 0.0001
+
+
+
+   Tables 13, 14, and 15 give the auxiliary high-jet WikiText
+matrices summarized in Table 9.
+                                                                                                                                               Table 15: ALiBi-composed auxiliary WikiText run at length
+                                                                                                                                               8192. All rows use the same ALiBi bias.
+E             Matched High-Jet Basis Control                                                                                                    Method                                                         Loss@8192                Notes
+                                                                                                                                                Norm-jet m = 3, c = 1.5, α ≈ (.69, .21, .10)+ALiBi          1.9759 ± 0.0138            best mean
+                                                                                                                                                Jetmix m = 3, c = 1.5, α = (1, .10, .05)+ALiBi              1.9805 ± 0.0222         unnormalized
+Table 16 repeats the fixed-basis high-jet check with damping                                                                                    Exact m = 2, c = 1.5, η0 = .010+ALiBi
+                                                                                                                                                Norm-jet fixed m = 3, c = 1.5, α = (.50, .30, .20)+ALiBi
+                                                                                                                                                                                                            1.9812 ± 0.0170
+                                                                                                                                                                                                            1.9822 ± 0.0141
+                                                                                                                                                                                                                                  order-two control
+                                                                                                                                                                                                                                     fixed simplex
+matched across all targets:                                                                                                                     Jetmixfull m = 4, c = 1.5, α = (1, .50, .30, .20)+ALiBi
+                                                                                                                                                RoPE+ALiBi
+                                                                                                                                                                                                            1.9877 ± 0.0174
+                                                                                                                                                                                                            2.0037 ± 0.0167
+                                                                                                                                                                                                                                  larger high-jet tail
+                                                                                                                                                                                                                                additive-bias baseline
+
+
+                               xr e−0.1x cos(ωd),                                  r = 1, 2, 3.
+
+This removes the finite-grid damping mismatch in the first row
+of Table 6. With the matched first-jet target, the scaled m = 2
+
+
+                                                                                                                                          13
+basis fits essentially exactly, while the second and third targets                                                 Yiran Ding, Li Lyna Zhang, Chengruidong Zhang, Yuanyuan
+are fit by the expected m = 3 and m = 4 bases.                                                                       Xu, Ning Shang, Jiahang Xu, Fan Yang, and Mao Yang. Lon-
+                                                                                                                     grope: Extending LLM context window beyond 2 million
+                                                                                                                     tokens. arXiv preprint arXiv:2402.13753, 2024.
+Table 16: Matched scaled high-jet fixed-basis controls at eval-
+uation length 8192. The control column is the best R2 among                                                        Albert Gu, Tri Dao, Stefano Ermon, Atri Rudra, and Christo-
+matched RoPE and direct-sum polynomial controls.                                                                     pher Ré. HiPPO: Recurrent memory with optimal poly-
+                                      Scaled m = 2 R2   Scaled m = 3 R2   Scaled m = 4 R2   Best control R2
+ Matched scaled target   Min. order
+                                                                                                                     nomial projections. In Advances in Neural Information
+ xe−.1x cos(ωd)              2            1.0000            1.0000            0.9989            0.2979
+ x2 e−.1x cos(ωd)            3            0.2908            1.0000            0.9995            0.0326               Processing Systems, 2020.
+ x3 e−.1x cos(ωd)            4            0.0396            0.3740            0.9997            0.0033
+
+
+                                                                                                                   Albert Gu, Karan Goel, and Christopher Ré. Efficiently mod-
+                                                                                                                     eling long sequences with structured state spaces. In Inter-
+                                                                                                                     national Conference on Learning Representations, 2022.
+F         Scope of Claims
+                                                                                                                   Albert Gu, Isys Johnson, Aman Timalsina, Atri Rudra, and
+The paper makes four deliberately narrow claims. First,                                                              Christopher Ré. How to train your HiPPO: State space
+exact complex Jordan blocks are valid non-semisimple one-                                                            models with generalized orthogonal basis projections. In In-
+parameter positional representations when implemented with                                                           ternational Conference on Learning Representations, 2023.
+the contragredient query action. Second, their primitive
+logit basis contains coupled modes d cos(ωd) and d sin(ωd).                                                        Ankit Gupta, Albert Gu, and Jonathan Berant. Diagonal state
+Third, Stabilized Jordan-RoPE can help when a sequence                                                               spaces are as effective as structured state spaces. In Advances
+task rewards those modes. Fourth, order-m complex Jordan                                                             in Neural Information Processing Systems, 2022.
+chains realize a finite frequency-jet basis {dr eiωd }m−1
+                                                      r=0 , and                                                    Curtis Hawthorne, Andriy Stasyuk, Adam Roberts, Ian Simon,
+controlled high-jet probes show that the corresponding higher
+                                                                                                                     Cheng-Zhi Anna Huang, Sander Dieleman, Erich Elsen,
+nilpotent chains can be useful when the target actually contains
+                                                                                                                     Jesse Engel, and Douglas Eck. Enabling factorized piano
+higher distance-modulated phase structure. The MusicNet
+                                                                                                                     music modeling and generation with the MAESTRO dataset.
+result and the ALiBi-composed WikiText jet-spectrum run
+                                                                                                                     In International Conference on Learning Representations,
+are reported only as task-selective transfer evidence. The
+                                                                                                                     2019.
+normalized no-ALiBi WikiText ablation is a negative control:
+it shows that high-order jet spectra alone do not replace                                                          Nicholas J. Higham. Functions of Matrices: Theory and Com-
+additive recency biases in this setting. The composed result                                                         putation. SIAM, 2008.
+instead shows a small positive case for weak Jordan/jet
+corrections added on top of such a bias. The paper does not                                                        Cheng-Zhi Anna Huang, Ashish Vaswani, Jakob Uszkoreit,
+claim that Stabilized Jordan-RoPE is an exact representation,                                                        Noam Shazeer, Ian Simon, Curtis Hawthorne, Andrew M.
+that nilpotent positional encodings are new, or that the Jordan                                                      Dai, Matthew D. Hoffman, Monica Dinculescu, and Douglas
+family dominates all existing positional encodings on natural                                                        Eck. Music transformer: Generating music with long-term
+language modeling.                                                                                                   structure. In International Conference on Learning Repre-
+                                                                                                                     sentations, 2019.
+
+References                                                                                                         Amirhossein Kazemnejad, Inkit Padhi, Karthikeyan Nate-
+                                                                                                                    san Ramamurthy, Payel Das, and Siva Reddy. The impact of
+Shouyuan Chen, Sherman Wong, Liangjian Chen, and Yuan-                                                              positional encoding on length generalization in transform-
+  dong Tian. Extending context window of large lan-                                                                 ers. In Advances in Neural Information Processing Systems,
+  guage models via positional interpolation. arXiv preprint                                                         2023.
+  arXiv:2306.15595, 2023.
+                                                                                                                   Konstantinos Kogkalidis, Jean-Philippe Bernardy, and Vikas
+Ta-Chung Chi, Ting-Han Fan, Peter J. Ramadge, and Alexan-                                                            Garg. Algebraic positional encodings. In Advances in Neural
+  der I. Rudnicky. KERPLE: Kernelized relative positional                                                            Information Processing Systems, 2024.
+  embedding for length extrapolation. In Advances in Neural
+                                                                                                                   Shanda Li, Chong You, Guru Guruganesh, Joshua Ainslie,
+  Information Processing Systems, 2022.
+                                                                                                                     Santiago Ontanon, Manzil Zaheer, Sumit Sanghai, Yiming
+Zihang Dai, Zhilin Yang, Yiming Yang, Jaime Carbonell,                                                               Yang, Sanjiv Kumar, and Srinadh Bhojanapalli. Functional
+  Quoc V. Le, and Ruslan Salakhutdinov. Transformer-XL:                                                              interpolation for relative positions improves long context
+  Attentive language models beyond a fixed-length context. In                                                        transformers. In International Conference on Learning Rep-
+  Proceedings of ACL, 2019.                                                                                          resentations, 2024.
+
+Michaël Defferrard, Kirell Benzi, Pierre Vandergheynst, and                                                        Stephen Merity, Caiming Xiong, James Bradbury, and Richard
+ Xavier Bresson. FMA: A dataset for music analysis. In                                                               Socher. Pointer sentinel mixture models. In International
+ International Society for Music Information Retrieval Con-                                                          Conference on Learning Representations, 2017.
+ ference, 2017.
+
+
+                                                                                                              14
+Antonio Orvieto, Soham De, Caglar Gulcehre, Razvan Pascanu,            Lloyd N. Trefethen, Anne E. Trefethen, Satish C. Reddy, and
+  and Samuel L. Smith. Universality of linear recurrences fol-           Tobin A. Driscoll. Hydrodynamic stability without eigenval-
+  lowed by non-linear projections: Finite-width guarantees               ues. Science, 261(5121):578–584, 1993.
+  and benefits of complex eigenvalues. In International Con-
+  ference on Machine Learning, 2024.                                   Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit,
+                                                                         Llion Jones, Aidan N. Gomez, Lukasz Kaiser, and Illia
+Sophie Ostmeier, Brian Axelrod, Maya Varma, Michael Mose-                Polosukhin. Attention is all you need. In Advances in
+  ley, Akshay S. Chaudhari, and Curtis Langlotz. LieRE: Lie              Neural Information Processing Systems, 2017.
+  rotational positional encodings. In Proceedings of the 42nd
+  International Conference on Machine Learning, 2025.                  Yifan Zhang, Zixiang Chen, Yifeng Liu, Zhen Qin, Huizhuo
+                                                                         Yuan, Kangping Xu, Yang Yuan, Quanquan Gu, and Andrew
+Bowen Peng, Jeffrey Quesnelle, Honglu Fan, and Enrico Ship-              Chi-Chih Yao. Group representational position encoding.
+  pole. YaRN: Efficient context window extension of large                arXiv preprint arXiv:2512.07805, 2025.
+  language models. arXiv preprint arXiv:2309.00071, 2023.
+Michael Poli, Stefano Massaroli, Eric Nguyen, Daniel Y. Fu,
+ Tri Dao, Stephen Baccus, Yoshua Bengio, Stefano Ermon,
+ and Christopher Ré. Hyena hierarchy: Towards larger con-
+ volutional language models. In International Conference on
+ Machine Learning, 2023.
+Ofir Press, Noah A. Smith, and Mike Lewis. Train short,
+  test long: Attention with linear biases enables input length
+  extrapolation. In International Conference on Learning
+  Representations, 2022.
+Alok Puranik. Using group theory to explore the space of
+  positional encodings for attention. Jane Street Blog, Apr
+  2026. Available at https://blog.janestreet.co
+  m/using-group-theory-to-explore-posit
+  ional-encodings-attention/; accessed 2026-05-
+  06.
+Yuval Ran-Milo, Eden Lumbroso, Edo Cohen-Karlik, Raja
+  Giryes, Amir Globerson, and Nadav Cohen. Provable bene-
+  fits of complex parameterizations for structured state space
+  models. In Advances in Neural Information Processing
+  Systems, 2024.
+Peter Shaw, Jakob Uszkoreit, and Ashish Vaswani. Self-
+  attention with relative position representations. In Proceed-
+  ings of NAACL-HLT, 2018.
+
+Jianlin Su, Yu Lu, Shengfeng Pan, Ahmed Murtadha, Bo Wen,
+   and Yunfeng Liu. Roformer: Enhanced transformer with ro-
+   tary position embedding. arXiv preprint arXiv:2104.09864,
+   2021.
+Yutao Sun, Li Dong, Barun Patra, Shuming Ma, Shaohan
+  Huang, Alon Benhaim, Vishrav Chaudhary, Xia Song, and
+  Furu Wei. A length-extrapolatable transformer. arXiv
+  preprint arXiv:2212.10554, 2022.
+John Thickstun, Zaid Harchaoui, and Sham M. Kakade. Learn-
+  ing features of music from scratch. In International Confer-
+  ence on Learning Representations, 2017.
+
+Lloyd N. Trefethen and Mark Embree. Spectra and Pseu-
+  dospectra: The Behavior of Nonnormal Matrices and Oper-
+  ators. Princeton University Press, 2005.
+
+
+
+                                                                  15
+

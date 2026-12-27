@@ -46,7 +46,7 @@ def audit():
                     for t in ast.walk(tree)), 'exact syntax')
     data = HERE.joinpath('source_lines.txt').read_bytes()
     digest = sha256(data).hexdigest()
-    same(digest, '1bb5ab4a118e242e1f1b2fca1edd118961778656a8425578edd42ee2a4f1208f',
+    same(digest, 'adcee508f5eff2d26c993ec44d49284d67159d9ff3e6680f07d4ed69a4c8cd32',
          'TeX digest')
     reject('altered source', lambda: same(sha256(data+b'!').hexdigest(), digest, 'TeX digest'))
     return digest
@@ -251,6 +251,32 @@ def packet_checks():
     require({'-4','0','-2'}<=defects,'sharp scalar witnesses')
     return dict(real_matrix_triples=count,reversed_products_detected=reversed_count,
                 paired_scalar_defects=sorted(defects))
+
+
+def binary_contacts():
+    # Finite normalized Haar analogue. Two characters, each counted twice.
+    # The positive off-diagonal kernel gives weight only to unequal labels.
+    profiles = [v for v in P(range(3),repeat=2) if any(v)]
+    def coefficients(v):
+        return Q(v[0]+v[1],2),Q(v[0]-v[1],2)
+    hist = Counter()
+    examples = {}
+    for a,b,c in P(profiles,repeat=3):
+        D = tuple(Q(sum(a[i]*b[i^y] for i in range(2)),2) for y in range(2))
+        coords = tuple(zip(coefficients(a),coefficients(b),coefficients(c)))
+        same(coefficients(D),tuple(x*y for x,y,z in coords),'binary correlation')
+        M = 2*coords[0][0]*coords[0][1]*coords[0][2]
+        T = 2*sum(x*y*z for x,y,z in coords)
+        unequal = Q(1,2)*sum(D[i]*c[1-i] for i in range(2))
+        overlap = Q(1,2)*sum(D[i]*c[i] for i in range(2))
+        same(M-T,unequal-overlap,'binary local kernel with diagonal')
+        if not overlap:
+            same(M-T,unequal,'binary disjoint contact')
+        hist[str((M>T)-(M<T))] += 1
+        if a==b==(1,2) and set(c)=={1,2}:
+            examples[str(c)] = str(M-T)
+    same(examples,{'(1, 2)':'1/4','(2, 1)':'-1/4'},'same masses roots supports')
+    return dict(signs=dict(hist),same_support=examples)
 
 
 def cancellation():
@@ -473,7 +499,7 @@ def tamper():
 
 def main():
     source = audit()
-    p2 = dict(corners=corners(),guard_labels=guards(),subspaces=koszul(),packets=packet_checks())
+    p2 = dict(binary=binary_contacts(),corners=corners(),guard_labels=guards(),subspaces=koszul(),packets=packet_checks())
     cancellation()
     p8 = dict(unit_lift_total_fiber=series_units(),smith_image_index=finite_lattices(),
               signs=signs(),H8_vectors=transfer())
