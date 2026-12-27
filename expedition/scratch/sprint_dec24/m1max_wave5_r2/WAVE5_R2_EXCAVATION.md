@@ -1,0 +1,10 @@
+# Wave 5 R2 Excavation (`orda-aska`: `kernels#53` + `kernels#51` `d97657e` + `#49`/`#52`)
+
+- **Scope:** CPU-only read-only audit (`0` GPU, `0` Lean, `0` GitHub writes). All 4 target threads (`#53`, `#51`, `#49`, `#52`) already carry `Automated posting` = 1 in their bodies, so all 4 `REPLY_*.md` drafts omit duplicate footers per `apros` once-per-thread rule and pass `verify_apros_gate.py --dupes --strict` `0/0`.
+
+| Target | Head / Comment | Offline Verification | Concrete Catches & Verdict | Draft |
+|---|---|---|---|---|
+| `Moissanite-Labs/kernels#53` | `0a933f7194e9` (`10` files) + `#8102818179` | `9/9` `SHA256SUMS`; `verify_householder_wy.py` 3-mode PASS (`83a8d574e641`); indep FP64 matches `dory_beta01` (`4.585e-8`/`3.239e-8`) & `double_hh_lip075` (`5.472e-7`/`3.288e-8`); `0` leaks | 3 catches: broken `src/Makefile` `SENSE_DIR` (`../../../04_sensors_physical_world/...`); PR body/comment `21,100x` vs CSV max `1.509e+03` (`G31=-85`); `README.md` L34-35 hex typos (`0x14331d52` vs `0x142d70c9`, `0x109128d1` vs `0x109595c7`) -> **REVISE** | `REPLY_KERNELS_53.md` |
+| `Moissanite-Labs/kernels#51` | `d97657e9e0da` + `#8103133399` | `6/6` inspected files match `SHA256SUMS` (`24` entries); `verify_wdcsd_v5.py` 3-mode PASS (`2777cad52eaa`, `26/26` `P6`, `5/5` FP64, `0` viol/`186,424` clusters); `0` leaks | 3 doc notes: `23/23` comment vs `24` entries; `2.387 mJ` GPU-only gather (excludes `474.04 us` `2P-AMX` screen); `README.md` omits `wdcsd_v5_certificates.json`/`verify_wdcsd_v5.py` -> **ACCEPT W/ DOC NOTES** | `REPLY_KERNELS_51_R2.md` |
+| `Moissanite-Labs/kernels#49` | `#8103133732` | Cross-checked vs RTX 3080 `WD-CSD v5.1` (`GPU_BENCH_RESULTS_V5_1.json` `c664c66c47d2`: `178.4 us` `8.51x`, `Dory L5` `75.8 us` `1.63x`, `0` viol) | Note GPU-only `2.387 mJ` vs `44.22 mJ`; `48 MB` SLC flips `Dory L5` to `perhead`; scalar `i8k/i4v` unpack hits `0.77x` (`2056.25 us`) | `REPLY_KERNELS_49_R2.md` |
+| `Moissanite-Labs/kernels#52` | `#8102818179` + `#8103134057` | Unified R2 status across Priority 3 (`#53`) & Priority 1A (`#51` `d97657e`) | Summarizes 3 catches on `#53`, 3 notes on `#51`, and `v5.1` `sm_86` parity reference | `REPLY_KERNELS_52_R2.md` |

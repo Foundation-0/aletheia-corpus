@@ -1,0 +1,14 @@
+You are continuing directly from your R1 build in `$HOME/Projects/expedition/scratch/sprint_dec24/opus56_blood_ir_continuum_verifier/deliverable/` (where `blood_continuum_ir.py`, `abstract_domains.py`, `check_certificate.py`, `verify_continuum_suite.py`, and all 18 certificates `T01..T18` in `certificates/` are already written on disk!).
+
+### Goal — Complete & Seal the Deliverable Cleanly (DO NOT rewrite from scratch!)
+1. Inspect the current state of `deliverable/` (`blood_continuum_ir.py`, `abstract_domains.py`, `check_certificate.py`, `verify_continuum_suite.py`, `certificates/T01..T18`) and check what R1 was finishing (`verify_continuum_suite.py` false controls, `check_certificate.py` independent zero-shared-code validation, mutation tests, and any upstream `anomalyco/blood` IR verifier audit notes).
+2. Complete any unfinished checks cleanly:
+   - Run `verify_continuum_suite.py` and `check_certificate.py` end-to-end across ALL 18 targets (`T01..T18`), ALL false-control refutations (confirming both interval/affine soundness AND that every false target fails!), and mutation tests (`0` excused mutants!).
+   - Verify `3x R4` parity (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`) with byte-identical stdout SHA-256 and ZERO bare `assert`s (`rg -n '^\s*assert\b'`).
+   - Verify ZERO shared imports between `check_certificate.py` and `abstract_domains.py` / `blood_continuum_ir.py` (true zero-shared-code independent rational certificate checker using only Python stdlib `fractions.Fraction`, `json`, `hashlib`, etc.!).
+   - Document clearly the exact architectural inspiration from `anomalyco/blood`'s IR/MIR verification passes (citing exact files/patterns observed in your local checkout if present, plus any real bug or sound-improvement finding in `anomalyco/blood` if you verified one!).
+3. Write clean, concise, publication-grade docs inside `deliverable/` (ZERO internal IDs like `Track S*`/`EXP-*`/`SOP-*`/`LPI-*`/`CS-*`, ZERO `/home/` host paths, ZERO em-dashes):
+   - `README.md` (clear architecture, IR grammar, exact-rational abstract domains, certificate format, reproduction commands, scope limits).
+   - `THEOREMS.md` (soundness theorems for exact-rational Interval + Affine/Zonotope + Lyapunov/Barrier transfer functions, exact comparison against Lean/interval-only limits, honest scope boundaries).
+   - `FINDINGS.md` (`<= 35` lines: exact table of `T01..T18` verdicts, false-control refutation counts, mutation kill counts, `3x R4` SHA-256, `SHA256SUMS` count, and any verified `anomalyco/blood` upstream finding).
+4. Generate sorted `SHA256SUMS` inside `deliverable/` covering every file (including `certificates/*.json`) except `SHA256SUMS` itself; confirm `sha256sum -c SHA256SUMS` passes 100%, ZERO `__pycache__`, ZERO temporary files left behind.

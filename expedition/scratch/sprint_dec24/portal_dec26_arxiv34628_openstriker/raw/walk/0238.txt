@@ -1,0 +1,344 @@
+OpenStriker/supervisor.py at main · Toolbloxindex/OpenStriker · GitHub
+Skip to content
+Navigation Menu
+Sign in
+Products
+Platform
+GitHubRepository hosting, code review, and collaboration
+CopilotAI coding agent for tasks, projects, and automated work
+Build & Ship
+ActionsCI/CD and automation
+Code QualityQuality analysis, fixes, and enforcement
+CodespacesCloud development environments
+Secure
+Code SecurityVulnerability detection and remediation
+Secret ProtectionSecret scanning and leak prevention
+All Features
+Developers
+Learn
+Documentation
+Training
+Certifications
+Build
+Build with Copilot
+Customize Copilot
+Integrations
+Explore
+Trending repos
+GitHub Sponsors
+Developer articles
+Changelog
+ChangelogYour source for the latest features, improvements, and fixes across GitHub products, all in one place.
+Businesses
+By Stage
+Enterprises
+Small and medium teams
+Startups
+Nonprofits
+By Industry
+Healthcare
+Financial services
+Manufacturing
+Government
+See all industries
+Evaluate GitHub
+Why GitHub
+Customer Stories
+Business insights
+Trust Center
+Add-ons
+GitHub Advanced SecurityEnterprise-grade code security
+Copilot for businessEnterprise-grade AI features
+Premium SupportEnterprise-grade 24/7 support
+Resources
+Learn & Connect
+Documentation
+Resource center
+Blog
+Events & webinars
+Community Forum
+Customer Stories
+Integrations
+Support
+Customer support
+Training
+GitHub Status
+Company
+About
+Partners
+Changelog
+GitHub Universe
+GitHub UniverseThe event for developers, by developers — talks, workshops, and what’s next for GitHub.
+Pricing
+Search/
+Sign inSign up
+Appearance settings
+You signed in with another tab or window. Reload to refresh your session.
+You signed out in another tab or window. Reload to refresh your session.
+You switched accounts on another tab or window. Reload to refresh your session.
+Dismiss alert
+{{ message }}
+Toolbloxindex
+OpenStriker
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Projects
+Security and quality
+Insights
+More items
+FilesExpand file tree
+main
+Breadcrumbs
+OpenStriker
+/
+supervisor.pyCopy path
+Blame
+More file actions
+Blame
+More file actions
+Latest commit
+HistoryHistory
+History
+111 lines (101 loc) · 5.32 KB
+main
+Breadcrumbs
+OpenStriker
+/
+supervisor.pyCopy pathTop
+File metadata and controls
+Code
+Blame
+111 lines (101 loc) · 5.32 KB
+Raw
+Copy raw file
+Download raw file
+Open symbols panel
+Edit and raw actions
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+44
+45
+46
+47
+48
+49
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+60
+61
+62
+63
+64
+65
+66
+67
+68
+69
+70
+71
+72
+73
+74
+75
+76
+77
+78
+79
+80
+81
+82
+83
+84
+85
+86
+87
+88
+89
+90
+91
+92
+93
+94
+95
+96
+97
+98
+99
+100
+101
+102
+103
+104
+105
+106
+107
+108
+109
+110
+111
+"""Schedule one bounded research workspace from a trusted JSON configuration."""
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+from current import write_current
+ROOT = Path(__file__).resolve().parent
+def command(config, key):
+value = config[key]
+if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
+raise ValueError(f"{key} needs an array of command arguments")
+return value
+def record_verification(state, number, status, exit_code=None):
+receipt = {"round": number, "status": status, "exit_code": exit_code,
+"at": datetime.now(timezone.utc).isoformat()}
+pending = state / "verification.tmp"
+pending.write_text(json.dumps(receipt) + "\n")
+pending.replace(state / "verification.json")
+def supervise(config, base):
+missing = sorted({"question", "workspace", "agent", "max_rounds"} - set(config))
+if missing:
+raise ValueError(f"Configuration is missing: {', '.join(missing)}")
+workspace = (base / config["workspace"]).resolve()
+question = (base / config["question"]).resolve()
+state = workspace / ".research"
+state.mkdir(parents=True, exist_ok=True)
+limit = config["max_rounds"]
+seconds = config.get("seconds", 300)
+interval = config.get("interval_seconds", 60)
+if any(type(x) is not int or x < 1 for x in (limit, seconds, interval)):
+raise ValueError("Round, timeout and interval limits must be positive integers")
+agent = command(config, "agent")
+with (state / "supervisor.lock").open("a") as lock:
+try:
+fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+raise ValueError(f"Another supervisor already holds {state / 'supervisor.lock'}") from None
+failures = 0
+retry_feedback = ""
+while True:
+rounds = sorted(state.glob("round-*.json"))
+if rounds:
+report = json.loads(rounds[-1].read_text())
+number = int(rounds[-1].stem.split("-")[1])
+write_current(workspace, (state / "question.txt").read_text(), number, report)
+if report["status"] == "candidate" and "verify" in config:
+# Recheck on restart: artifacts may have changed since the last run.
+checker = command(config, "verify")
+record_verification(state, number, "check_started")
+try:
+with (state / "verification.log").open("w") as log:
+result = subprocess.run(checker, cwd=workspace,
+stdout=log, stderr=subprocess.STDOUT, timeout=seconds)
+except (OSError, subprocess.TimeoutExpired):
+record_verification(state, number, "check_error")
+raise
+record_verification(state, number, "passed" if result.returncode == 0 else "failed",
+result.returncode)
+print(f"Candidate verifier exit {result.returncode}. See verification.log.")
+if result.returncode == 0 or len(rounds) >= limit:
+return result.returncode
+tail_lines = (state / "verification.log").read_text(encoding="utf-8", errors="replace").splitlines()[-10:]
+retry_feedback = "\n".join(tail_lines)[-600:] or f"Verifier exited with code {result.returncode}."
+elif report["status"] != "continue":
+return 0
+if len(rounds) >= limit:
+print("Workspace round limit reached.")
+return 0
+if "admit" in config:
+decision = subprocess.run(command(config, "admit"), cwd=workspace, timeout=30)
+if decision.returncode == 75:
+time.sleep(interval)
+continue
+if decision.returncode:
+print(f"Admission guard exit {decision.returncode}. Not starting another round.", file=sys.stderr)
+return 1
+harness_cmd = [sys.executable, str(ROOT / "harness.py"), "--question",
+str(question), "--workspace", str(workspace), "--seconds", str(seconds)]
+if retry_feedback:
+harness_cmd.extend(["--retry-feedback", retry_feedback])
+retry_feedback = ""
+harness_cmd.extend(["--", *agent])
+result = subprocess.run(harness_cmd, cwd=base)
+failures = failures + 1 if result.returncode else 0
+if failures >= 3:
+print("Three consecutive failed attempts. Inspect round stderr.", file=sys.stderr)
+return 1
+if result.returncode or len(rounds) + 1 < limit:
+time.sleep(min(3600, interval * 2 ** failures))
+if __name__ == "__main__":
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("config", type=Path, help="JSON lane configuration (see examples/supervisor.json)")
+path = parser.parse_args().config.resolve()
+try:
+sys.exit(supervise(json.loads(path.read_text()), path.parent))
+except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+sys.exit(f"{path.name}: {exc}")
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+Terms
+Privacy
+Security
+Status
+Community
+Docs
+Contact
+Manage cookies
+Do not share my personal information
+You can’t perform that action at this time.

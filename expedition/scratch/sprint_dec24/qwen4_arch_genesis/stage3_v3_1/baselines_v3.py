@@ -790,11 +790,6 @@ class Qwen4Mini(nn.Module):
         self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
         self._init_weights()
 
-    def set_sdpa_backend(self, mode: str) -> None:
-        require(mode in ("auto", "flash", "math"), f"Unsupported Llama SDPA backend mode: {mode}")
-        for blk in self.layers:
-            blk.sdpa_backend_mode = mode
-
     def _init_weights(self) -> None:
         nn.init.normal_(self.embed.weight, std=0.02)
         nn.init.normal_(self.lm_head.weight, std=1.0 / math.sqrt(self.cfg.d_model))

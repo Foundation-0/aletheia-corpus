@@ -1,0 +1,3 @@
+Verified commit `58d5d60` in `studies/m1max-ane-spheremap-braid/`: `SHA256SUMS` matches `25/25`, `./r4.sh` passes byte-identically across all three isolated Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`), and static checks find zero host paths, bare `assert`s, em dashes, or CRLF.
+
+All requested boundaries are reflected in `README.md`: `exp_c` (`323.17 -> 137.19 ms`, `2.36x`) is labeled prepared-input three-engine overlap across `64` repeated stage calls, `19.92 TFLOPS` / `63.31 W` `PSVR` / `77.92 W` `PSTR` prefill power is kept separate, and the `10.071 ms` all-Metal SLC core baseline sits beside `22.169 ms` hybrid `lut4_g64`. Merge-ready.

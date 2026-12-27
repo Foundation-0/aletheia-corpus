@@ -1,0 +1,46 @@
+name: build-superintelligence-windows
+
+on:
+  push:
+    branches: [superintelligence-win-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ollama-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Ollama (superintelligence)
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go unit tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go test -v ./model/renderers -run "TestSuperintelligence|TestThinkingForRenderer"
+          go test -v ./model/parsers -run "TestSuperintelligence"
+
+      - name: Build ollama.exe
+        shell: pwsh
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:RUNNER_TEMP "ollama-exe"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          go build -trimpath -ldflags "-s -w -X=github.com/ollama/ollama/version.Version=0.40.26-superintelligence -X=github.com/ollama/ollama/server.mode=release" -o "$out\ollama.exe" .
+          & "$out\ollama.exe" --version
+
+      - name: Upload ollama.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: ollama-exe-windows-amd64
+          path: ${{ runner.temp }}/ollama-exe/ollama.exe
+          compression-level: 6

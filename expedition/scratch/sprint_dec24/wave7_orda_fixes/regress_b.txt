@@ -1,0 +1,64 @@
+def verify_checker_regressions(specs, cert, scaling_ops):
+    """Wave 7 negative controls. These checks must also run with python -O."""
+    q = Fraction
+    invalid = ZonoCertErr.INVALID_SPEC
+
+    def reject(stack, expected):
+        ok, err, detail = verify_dory_52_layer_stack(stack)
+        require(not ok and err is expected, f"stack expected {expected}, got {err} {detail}")
+
+    def altered(i, **fields):
+        copy = list(specs)
+        copy[i] = replace(copy[i], **fields)
+        return copy
+
+    for k, value in ((-131072, 32768), (-(1 << 32), 64364), (1, 32767), (0, 32767)):
+        reject(altered(1, k_acc_dim=k, ane_dot_bound_q=q(value)), invalid)
+    for stack in ([], specs[:-1], specs[1:], specs + [specs[0]], specs[::-1],
+                  [specs[1], specs[0]] + specs[2:]):
+        reject(stack, ZonoCertErr.INVALID_STACK)
+    reject(altered(14, in_recurrent_loop=False), invalid)
+    reject(altered(1, is_mlp_down=False), invalid)
+    reject(altered(0, ane_dot_bound_q=q(124041, 100)), invalid)
+    for i in (11, 14, 37, 51):
+        reject(altered(i, pass0_leak_coeff_q=q(2121, 10000)), ZonoCertErr.PASS0_LEAKAGE_DETECTED)
+    for bad in (math.inf, math.nan):
+        reject(altered(0, claimed_diff_bound_q=bad), invalid)
+        try:
+            zono_check_diff_edge(zono_const(1), zono_const(0), bad)
+        except TypeError:
+            pass
+        else:
+            raise RuntimeError("non-rational bound accepted")
+
+    terms = [[1, q(1)]]
+    frozen = ExactQZonotope(q(0), terms)
+    streamed = ExactQZonotope(q(0), iter(terms))
+    terms[0][1] = q(0)
+    terms.clear()
+    for z in (frozen, streamed):
+        require(zono_radius(z) == zono_radius(z) == 1, "lost generator")
+        try:
+            zono_chebyshev_square(z, fresh_sym=1)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError("symmetric interval hid symbol reuse")
+
+    spans = [QInterval(q(-10000), q(10000))] * 3
+    cycle = [DiffEdge(0, 1, q(-1)), DiffEdge(1, 0, q(0))]
+    for edges in (cycle, iter(cycle), [DiffEdge(1, 1, q(-1))],
+                  [DiffEdge(0, 1, math.nan)], [DiffEdge(0, 1, math.inf)]):
+        require(bounded_relax_diff_edges(spans, edges, 1)[0] == "CONFLICT", "edge escaped")
+    chain = [DiffEdge(0, 1, q(0)), DiffEdge(1, 2, q(-1))]
+    status, _ = bounded_relax_diff_edges(spans, chain, 1)
+    require(status == "BUDGET_EXHAUSTED_SOUND_OUTER", "feasible budget misclassified")
+    status, tighter = bounded_relax_diff_edges(spans, iter(chain))
+    require(status == "FIXEDPOINT" and tighter[0].hi == 9999, "iterator lost second pass")
+    require(scaling_ops == {8: 88, 52: 880, 128: 2248, 256: 4552}, "operation counts")
+    require(cert["max_ane_q15_16_acc_exact"] == "88135552387/8192000", "L3 drift")
+    require(fmt_dec(specs[36].ane_dot_bound_q + q(12286, 1 << 17), 2) == "7984.58", "L36 drift")
+    require(specs[0].ane_dot_bound_q > q(640143, 100) and specs[5].ane_dot_bound_q > q(538897, 100),
+            "missing attention output envelopes")
+
+

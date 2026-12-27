@@ -125,12 +125,18 @@ if HAS_TRITON:
                 bias = -slope * dist_i64.to(tl.float32)
                 scores = tl.where(valid, scores + bias, float("-inf"))
 
+                any_nan_s = tl.sum((scores != scores).to(tl.int32), axis=0) > 0
                 blk_max = tl.max(scores, axis=0)
-                has_any = blk_max > float("-inf")
-                m_new = tl.maximum(m_i, blk_max)
-                safe_m_new = tl.where(m_new > float("-inf"), m_new, 0.0)
-                alpha = tl.where((m_i > float("-inf")) & has_any, tl.exp(m_i - safe_m_new), tl.where(has_any, 0.0, 1.0))
-                p = tl.where(valid & has_any, tl.exp(scores - safe_m_new), 0.0)
+                has_any = (blk_max > float("-inf")) | any_nan_s
+                m_new = tl.where(any_nan_s | (m_i != m_i), float("nan"), tl.maximum(m_i, blk_max))
+                safe_m_new = tl.where((m_new > float("-inf")) & (m_new == m_new), m_new, 0.0)
+                alpha = tl.where(
+                    any_nan_s | (m_i != m_i),
+                    float("nan"),
+                    tl.where((m_i > float("-inf")) & has_any, tl.exp(m_i - safe_m_new), tl.where(has_any, 0.0, 1.0)),
+                )
+                p = tl.where(valid, tl.exp(scores - safe_m_new), 0.0)
+                p = tl.where(any_nan_s, float("nan"), p)
 
                 v_ptrs = V_ptr + pid_h * stride_vh + s_offs[:, None] * stride_vs + d_offs[None, :] * stride_vd
                 v_blk = tl.load(v_ptrs, mask=valid[:, None], other=0.0).to(tl.float32)
@@ -227,7 +233,7 @@ def fused_bf16_alibi_decode(
     out: torch.Tensor | None = None,
     backend: str = "auto",
     num_splits: int = 16,
-    block_s: int = 64,
+    block_s: int = 32,
 ) -> torch.Tensor:
     """Zero-host-sync, CUDA-Graph-safe BF16-read / FP32-accum ALiBi+NoPE decode."""
     global _LAST_ALIBI_DECODE_BACKEND
@@ -325,7 +331,30 @@ def fused_bf16_alibi_decode(
     return out
 
 
-def compile_sm86_ptx_gate(D: int = 32, num_splits: int = 16, block_s: int = 64, S_max: int = 4227) -> dict[str, Any]:
+def _ptxas_sm86_stats(ptx: str) -> tuple[int, int, int]:
+    """Assemble PTX for sm_86 using Triton's bundled ptxas -v (ZERO GPU required!)."""
+    import pathlib
+    import re
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ptx_path = pathlib.Path(tmpdir) / "alibi_decode.ptx"
+        cubin_path = ptx_path.with_suffix(".cubin")
+        ptx_path.write_text(ptx, encoding="utf-8")
+        res = subprocess.run(
+            [triton.knobs.nvidia.ptxas.path, "-v", "-arch=sm_86", str(ptx_path), "-o", str(cubin_path)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    m_sp = re.search(r"(\d+) bytes spill stores, (\d+) bytes spill loads", res.stderr)
+    m_rg = re.search(r"Used (\d+) registers", res.stderr)
+    _require(bool(m_sp and m_rg), f"Unrecognized ptxas -v stderr: {res.stderr[:200]}")
+    return int(m_rg.group(1)), int(m_sp.group(1)), int(m_sp.group(2))
+
+
+def compile_sm86_ptx_gate(D: int = 32, num_splits: int = 16, block_s: int = 32, S_max: int = 4227) -> dict[str, Any]:
     """Offline CPU-only sm_86 PTX/cubin verification gate (ZERO GPU initialization!)."""
     _require(HAS_TRITON, "Triton required for offline sm_86 PTX verification")
     from triton.backends.compiler import GPUTarget
@@ -366,7 +395,7 @@ def compile_sm86_ptx_gate(D: int = 32, num_splits: int = 16, block_s: int = 64, 
         "TOKENS_PER_SPLIT": tps,
     }
     src_s = ASTSource(fn=_alibi_decode_split_kernel, signature=split_sig, constexprs=split_consts)
-    comp_s = triton_compile(src_s, target=target, options={"num_warps": 4, "num_stages": 2})
+    comp_s = triton_compile(src_s, target=target, options={"num_warps": 4, "num_stages": 2, "enable_fp_fusion": True})
 
     red_sig = {
         "PartM_ptr": "*fp32",
@@ -383,23 +412,24 @@ def compile_sm86_ptx_gate(D: int = 32, num_splits: int = 16, block_s: int = 64, 
     }
     red_consts = {"D": D, "NUM_SPLITS": num_splits}
     src_r = ASTSource(fn=_alibi_decode_reduce_kernel, signature=red_sig, constexprs=red_consts)
-    comp_r = triton_compile(src_r, target=target, options={"num_warps": 2})
+    comp_r = triton_compile(src_r, target=target, options={"num_warps": 2, "enable_fp_fusion": True})
 
     out: dict[str, Any] = {}
     for name, comp in (("split", comp_s), ("reduce", comp_r)):
         ptx = comp.asm.get("ptx", "")
-        n_regs = int(getattr(comp, "n_regs", -1))
-        n_spills = int(getattr(comp, "n_spills", -1))
+        _require(bool(comp.asm.get("cubin")) and ".target sm_86" in ptx, f"{name} sm_86 emission failed")
+        n_regs, sp_st, sp_ld = _ptxas_sm86_stats(ptx)
         n_b8 = ptx.count("ld.global.b8") + ptx.count("ld.global.u8")
         has_assertfail = "__assertfail" in ptx
         has_bf16_ld = ("ld.global" in ptx) and ((".b16" in ptx) or (".v2.b32" in ptx) or (".v4.b32" in ptx) or (".b32" in ptx) or ("cvt.f32.bf16" in ptx))
-        _require(n_spills == 0, f"{name} kernel spilled registers: {n_spills}")
+        _require(sp_st == 0 and sp_ld == 0, f"{name} kernel spilled registers: st={sp_st}, ld={sp_ld}")
         _require(not has_assertfail, f"{name} kernel emitted __assertfail")
         _require(n_b8 == 0, f"{name} kernel emitted scalar ld.global.b8: {n_b8}")
         _require(0 < n_regs <= 64, f"{name} kernel regs out of budget: {n_regs}")
         out[name] = {
             "n_regs": n_regs,
-            "n_spills": n_spills,
+            "spill_bytes": sp_st + sp_ld,
+            "shared_bytes": int(comp.metadata.shared),
             "ld_global_b8": n_b8,
             "has_assertfail": has_assertfail,
             "has_bf16_or_vec_load": has_bf16_ld,

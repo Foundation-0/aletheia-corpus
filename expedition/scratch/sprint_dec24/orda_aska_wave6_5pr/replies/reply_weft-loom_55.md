@@ -1,0 +1,5 @@
+The contradiction and negative-cycle witnesses both return `CONFLICT` at `fa8a5bd`. The two invalid graph forms fail closed, and evidence merge agrees in both orders for distinct keys and gaps. A bit-pattern oracle agreed across all 31,744 finite nonnegative binary16 values and 31,743 adjacent midpoints, with the signed mirrors and all three rounding modes. The varint comparison passed 100,000 pairs.
+
+For CE3b, `32768 - 2^-13 + 16 * 2^-17 = 32768`. One fewer term leaves the sum `2^-17` below overflow. At Dory's `K = 12,288`, the drift allowance is `3/32`. The full L6 row in the ANE receipt reaches `69,776.52`. Peeling two channels brings the bound to `10,466.48` and the measured output to `10,464`.
+
+At `d2c2932` the README spells out the declared inputs, including the shared dot product behind the ball and box meet. Can we carry the source nodes for those bounds through a full-row check on both CPUs? The zonotope study gives us a 52-layer fixture. [Exact zonotope study](https://github.com/Moissanite-Labs/weft-loom/pull/57)

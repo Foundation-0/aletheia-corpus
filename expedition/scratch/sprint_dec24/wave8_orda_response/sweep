@@ -1,0 +1,110 @@
+def train_arm(model, batches):
+    opt = torch.optim.AdamW(model.parameters(), lr=4.2e-3, weight_decay=0.01)
+    for kb, vb, tb in batches:
+        loss = F.cross_entropy(model(kb, vb)[0], tb)
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+    model.eval()
+    return float(loss.item())
+
+
+@torch.no_grad()
+def compare_partitions(model, batches, length):
+    generator = torch.Generator().manual_seed(9000 + length)
+    correct = dense = examples = 0
+    totals = {}
+    for kb, vb, tb in batches:
+        logits, stats = model(kb, vb, sparse_v6=True, control_gen=generator)
+        correct += int((logits.argmax(1) == tb).sum())
+        dense += int((model(kb, vb, last_only=True)[0].argmax(1) == tb).sum())
+        examples += len(tb)
+        for name, counts in stats.items():
+            totals.setdefault(name, Counter()).update(counts)
+    _require(len(totals) == 5 and examples == 48, "missing matched controls")
+    for counts in totals.values():
+        _require(counts["entries"] == examples * model.h * (length - 1), "incorrect entry denominator")
+        counts["entry_skip"] = counts["skipped_entries"] / counts["entries"]
+        counts["cluster_skip"] = counts["skipped_clusters"] / counts["clusters"]
+    return {"screens": totals, "sparse_correct": correct, "dense_correct": dense, "examples": examples}
+
+
+@torch.no_grad()
+def paired_quantization(model, batches):
+    weights = [m.weight for m in model.modules() if isinstance(m, nn.Linear)]
+    originals = [w.clone() for w in weights]
+    results = {}
+    try:
+        for mode in ("W4", "W4-H64"):
+            for w, src in zip(weights, originals):
+                w.copy_(quant4_group64(src, rotate=(mode == "W4-H64")))
+            results[mode] = {
+                n: sum(int((model(k, v, last_only=True)[0].argmax(1) == t).sum()) for k, v, t in data)
+                for n, data in batches.items()
+            }
+    finally:
+        for w, src in zip(weights, originals):
+            w.copy_(src)
+    return results
+
+
+def checkpoint_study(reference, training):
+    # Hold training data and queries fixed. Only the initialisation changes.
+    batches = {}
+    for length, distinct in ((32, 8), (64, 16), (128, 24), (256, 32), (512, 32), (1024, 32)):
+        gen = torch.Generator().manual_seed(5000 + length)
+        batch = sample_direct_kv_batch(48, length, gen, distinct)
+        size = min(24, 4096 // length)
+        batches[length] = list(zip(*(x.split(size) for x in batch)))
+
+    checkpoints = []
+    for seed in range(20261226, 20261235):
+        model = reference
+        if seed != 20261226:
+            model = DirectKVModel("v4", torch.Generator().manual_seed(seed))
+            train_arm(model, training)
+        peaks = []
+        def measure_norm(module, inputs, output):
+            peaks.append(float(output.norm(dim=-1).max()))
+
+        hook = model.norm2.register_forward_hook(measure_norm)
+        try:
+            routing = {n: compare_partitions(model, batches[n], n) for n in (256, 512)}
+        finally:
+            hook.remove()
+        _require(max(peaks) <= 16, "feed-forward input exceeded ceiling")
+        checkpoints.append({
+            "seed": seed, "routing": routing, "peak_u": max(peaks),
+            "quantized_correct": paired_quantization(model, batches),
+            "fp16_at_16": check_half(model, 16), "fp16_at_436": check_half(model, 436),
+            "q15_16": certify_rows(model),
+        })
+
+    summary = {}
+    for n in (256, 512):
+        # The original seed is a separate replication of the audit case.
+        runs = [c["routing"][n] for c in checkpoints[1:]]
+        rates = [r["screens"]["pca"]["entry_skip"] for r in runs]
+        legacy = [r["screens"]["legacy_id"]["entry_skip"] for r in runs]
+        wins = sum(a > b for a, b in zip(rates, legacy))
+        _require(wins == len(runs) == 8 and sum(rates) / len(rates) > 0.55,
+                 f"PCA entry skip at {n}: {rates} vs {legacy}")
+        total = sum(r["examples"] for r in runs)
+        sparse = sum(r["sparse_correct"] for r in runs)
+        dense = sum(r["dense_correct"] for r in runs)
+        _require(min(dense, sparse) >= 0.92 * total and abs(sparse - dense) <= 0.025 * total,
+                 f"paired recall at {n}: {sparse} vs {dense} of {total}")
+        summary[n] = {"pca_mean": sum(rates)/8, "legacy_mean": sum(legacy)/8,
+                      "paired_wins": wins, "examples": total, "sparse": sparse, "dense": dense}
+
+    accuracy = {}
+    for n in batches:
+        counts = {mode: sum(c["quantized_correct"][mode][n] for c in checkpoints)
+                  for mode in ("W4", "W4-H64")}
+        denom = len(checkpoints) * 48
+        _require(min(counts.values()) / denom > 0.90 and abs(counts["W4"] - counts["W4-H64"]) <= 0.03 * denom,
+                 f"paired four-bit recall at {n}: {counts} of {denom}")
+        accuracy[n] = {**counts, "examples": denom}
+    return {"checkpoints": checkpoints, "eight_seed_routing": summary, "quantized_correct": accuracy}
+
+

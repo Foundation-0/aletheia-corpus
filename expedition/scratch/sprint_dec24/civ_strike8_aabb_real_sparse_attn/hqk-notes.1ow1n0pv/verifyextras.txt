@@ -1,0 +1,56 @@
+def gpu_audit():
+    raw = json.loads(Path("hqk_timing.json").read_text())
+    table = pd.read_csv("hqk_timing.csv").set_index(["model", "T", "mode"])
+    cases = set(itertools.product(("1.5B", "3B"), (16384, 32768)))
+    check(len(raw) == 4 and {(r["model"], r["T"]) for r in raw} == cases, "GPU cases")
+    check(len(table) == 16, "timing rows")
+    counts = hits = 0
+    for row in raw:
+        check(set(row["arms"]) == {"flash", "dense", "hqk", "sorted"}
+              and row["backend"] == "FLASH_ATTENTION", "arms")
+        model, t = row["model"], row["T"]
+        heads, _, g = MODELS[model]
+        check(row["layers"]*row["heads"] == heads, "GPU heads")
+        for mode, arm in row["arms"].items():
+            record = table.loc[(model, t, mode)]
+            checks = arm["audit"]
+            n = row["layers"] if mode in ("hqk", "sorted") else 0
+            check(len(checks) == n, "GPU layers")
+            for a in checks:
+                check(a["blocks"] == row["heads"]*t//16 and a["violations"] == 0
+                      and min(a["min_upper"], a["min_cost"], a["min_witness"]) >= 0
+                      and 0 <= a["max_ratio"] <= a["max_certificate"] <= .01, "GPU checks")
+                counts += a["blocks"]
+                hits += a["violations"]
+            check(np.isclose(record.pruned_pct, sum(a["drops"] for a in checks)*1600/(heads*t))
+                  and np.isclose(record.shared_pct, sum(a["shared_drops"] for a in checks)*1600*g/(heads*t)),
+                  "GPU pruning")
+            data = np.array(arm["nvml_samples_s_w"])
+            dt = arm["seconds"]
+            stamps = data[:, 0]
+            check(stamps[0] <= 0 and stamps[-1] >= dt and np.all(np.diff(stamps) > 0), "NVML")
+            points = np.r_[0, stamps[(stamps > 0) & (stamps < dt)], dt]
+            watts = np.interp(points, stamps, data[:, 1])
+            energy = np.trapezoid(watts, points)
+            check(np.isclose(record.watts, energy/dt, rtol=1e-5)
+                  and np.isclose(record.mJ, 1000*energy/arm["steps"], rtol=1e-5)
+                  and np.isclose(record.ms, 1000*dt/arm["steps"]), "power integration")
+    return dict(gpu_peak_checks=counts, gpu_violations=hits)
+
+
+def baseline_check(ref):
+    ids = ["model", "T"]
+    geometry = pd.read_csv("hqk_baselines.csv").set_index(ids).sort_index()
+    replay = ref[ref.case == "real"].set_index(ids).sort_index()
+    check(len(geometry) == 12, "geometry coverage")
+    for metric in ("peak_drops", "mass_drops", "heads", "blocks"):
+        check((geometry[metric] == replay[metric]).all(), metric)
+    prior = pd.read_csv("heads.csv").query("layout == 'time' and B == 16")
+    for method in ("ball", "box", "half", "peak", "mass"):
+        counts = prior.groupby(ids)[method+"_h0"].sum()
+        check((geometry.loc[counts.index, method+"_drops"] == counts).all(), method+" counts")
+        if method in ("ball", "box", "half"):
+            slack = prior.groupby(ids)[method+"_slack"].mean()
+            check(np.allclose(geometry.loc[slack.index, method+"_slack"], slack), method+" slack")
+
+

@@ -1,0 +1,45 @@
+def check_receipts():
+    # Replay the entire one-edge sweep, then bypass four actual return routes
+    # per protected core. Each faulty echo takes its value before the long wire.
+    c=Circuit("di_cca8")
+    src=c.port["a"][0]
+    peer=c.port["b"][1]
+    z, = [z for z,(k,ins) in c.gate.items() if k=="c2" and all(b in c.taps for b in ins)
+          and [c.gate[b][1][0] for b in ins]==[src,peer]]
+    tap=c.gate[z][1][0]
+    for delay in range(1,101):
+        c.override[src,tap,1]=delay
+        c.cycle(0,0,0,0,0)
+        c.cycle(1,1,0,0,0)
+    witnesses={}
+    for key in ("di_cca8","di_cca16","di_mac8"):
+        c=Circuit(key)
+        x,_=c.vector(0,0,0)
+        c.cycle(0,0,0,0,0)
+        c.drive(x)
+        c.run(phase=1)
+        sites=[]
+        for b in sorted(c.taps):
+            z, = [v for v,p,e in c.fan[b] if not e]
+            if c.state[b] and not c.state[z]:
+                sites.append(b)
+        if len(sites)<4:
+            raise ValueError("insufficient inactive readers")
+        for tap in sites[:4]:
+            m=Circuit(key)
+            src=m.gate[tap][1][0]
+            ack, = [edge for edge in m.fan[tap] if edge[2]]
+            m.fan[tap].remove(ack)
+            m.fan[src].append(ack)
+            m.override[src,tap,1]=100
+            try:
+                m.cycle(0,0,0,0,0)
+            except Fault as exc:
+                if str(exc)!="early DATA":
+                    raise
+                witnesses[key+"/"+m.ids[tap]]=str(exc)
+            else:
+                raise ValueError("bypass escaped detection")
+    return witnesses
+
+

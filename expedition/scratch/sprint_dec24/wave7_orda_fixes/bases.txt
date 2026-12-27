@@ -1,0 +1,19 @@
+    # For M2, adding 1024 words rotates all banks by the same amount.
+    # Exercise a full 32768-word period, including carries on nonzero bases.
+    sweep = {}
+    for stride in (32, 64, 128, 256, 512, 1024):
+        one = 0
+        worst = 0
+        for base in range(32768):
+            ways = bank_ways(m2_skew, range(base, base + 32 * stride, stride))
+            require((ways == 1) == (base % 1024 < stride), f"stride={stride} base={base}")
+            one += int(ways == 1)
+            worst = max(worst, ways)
+        sweep[str(stride)] = {"one_way": one, "worst": worst}
+    require(bank_ways(m2_skew, range(64, 64 * 33, 64)) == 2, "s=64 b=64 witness")
+    for label, fn in (("raw", low_bits), ("xor2", xor_2d), ("xor3", xor_3d), ("m2", m2_skew)):
+        ways = [bank_ways(fn, range(base, base + 66 * 32, 66)) for base in range(32768)]
+        require((min(ways) == max(ways) == 2) if label == "raw" else min(ways) > 2, "AoS baseline")
+        sweep["66_" + label] = {"best": min(ways), "worst": max(ways)}
+    results["base_sweep"] = sweep
+    return results

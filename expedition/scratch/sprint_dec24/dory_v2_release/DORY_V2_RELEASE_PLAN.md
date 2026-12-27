@@ -1,0 +1,27 @@
+# Dory 2.0 4B Unified Cross-Silicon Release Plan (`dory_v2_release/`, `H4=0`, `WEIGHTS=0`)
+
+## 1. Lineage Anchor (`LPI-61`), Staging Root, & Upstream License Inheritance (`SOP-13`)
+- **Base Snapshot (Local Offline Cache):** `nvidia/NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16` (`rev d6a003a0790b`, `774` tensors, `4,116,202,816` params, `8,232,405,632 B` BF16; `100%` of `466` 2D projections have `K % 64 == 0`, `non_div64 = 0`).
+- **Lineage Anchor:** `ahrazzle/Dory-2.0-4B-CrystalSpec-v2` (`3,266,815,232 B` = `3.042 GiB`, `WT2=10.298`, `C4=19.142`, `Math=2.184`, `WT2-1024=8.189`, `geomean=7.551`, `KL=0.0558`, `Top1=88.50%`, `GEN=12/12`, `8K passkey=hit/hit`, `5.65 tok/s`, `79.79 W` / `14.28 J/tok`).
+- **Staging & License Lock:** ALL release binaries/weights stage strictly under **`$HOME/hf-releases/dory-2.0-4b-spheremap-v2/`** (`validate_staging_dir` fails closed on any path inside `expedition/`). Retains **OpenMDW-1.1** (`LICENSE`), **Apache-2.0** (`LICENSE-APACHE-2.0.txt` for `modeling_dory2.py`/`configuration_dory2.py`), `NOTICE_UPSTREAM_LICENSE.txt`, valid root `config.json` (`trackDownloads=true`), and `apros` `0/0` `README.md` before `SHA256SUMS`.
+
+## 2. Two-Tier Unified Cross-Silicon Architecture (`2.639 GiB`, `-413.04 MiB` vs `CrystalSpec-v2`)
+- **Shared Allocation (`g=64`):** `embed_tokens` + `lm_head` (`805.3M` params) at `W8` (`8.25 bpw`); `541` small loop-conditioning/adapter/norm/conv1d tensors (`166.3M`) in `BF16`; all **`231` mixer projections (`3,144.5M`)** at **`4.25 bpw`** (`2,833,709,728 B` = **`2.639 GiB`**; optional `--pin-loop-out-w8` for 14 recurrent `o/out_proj` -> `2.701 GiB`).
+- **Tier 1 (Unified M1 Max ANE + RTX 3080 `sm_86`, `tier1_ane_sm86`):** `H_64 + SphereMap-S63 LUT4-g64` (`quant#219` 16-entry FP16 LUT, bit-exact low-nibble-first `uint8` zero-repack CoreML `constexpr_lut_to_dense` <-> `sm_86` `shfl.sync` register-LUT) on all `208` non-`down_proj` mixer projections + **`exact-16` 2-spike peel + `S63-4b`** on all `23` MLP `down_proj` layers (native `relu^2` space avoids `H_64` DC amplification on nonnegative activations and zeroes bulk weight shrinkage!).
+- **Tier 2 (Max-Quality CUDA/Metal `int8`, `tier2_cuda_metal_ih4`):** `H_64 + TFP6 IH-4` (`4.00 bpw` zero-LUT pure-ALU trellis `coarse_u8`+`fine_u8` + `0.25 bpw` FP16 scale, `beam_w=8`) decoding directly to `int8` `[-75, +75] ⊂ [-125, +125]` across all `231` mixer projections (`+1.64..+2.25 dB` over `H_64+S63-4b`).
+
+## 3. Full 52-Layer Exact-Q ANE `Q15.16` Certificate & Real Cached `Dory` CPU Slice Results (`3x R4`)
+- **52-Layer ANE `Q15.16` Audit (`fractions.Fraction`, `0/52` overflow):** All `202/202` post-RMSNorm projections pass exact-Q `S_l2 <= 1,240.40 << 32,768` (worst = `L35.out_proj`, `max|gamma|=54.50`); all `6/6` `o_proj` pass (`max_row_L1<=224.54`). **ALL `23/23` MLP `down_proj` layers exceed `S_l1 > 30,000`** at `A_spike=160` (`35,507.1–71,724.36`, worst = `L3.down_proj` `71,724.36`, `L6=69,776.6`); **`exact-16` 2-spike peel (`A_bulk=24.0`) drops ALL `23/23` to `5,326.1–10,758.73`** (`0/23` overflow, `min margin = 22,009.27`, `6.67x` headroom; `L3` forward parity `3.05e-5`).
+
+| Real Cached `Dory 2.0 4B` (`8x512`, `g=64`) | `INT4-g64` | `S63 raw` | `Tier 1 (H64+S63 / Peel2)` | `Tier 2 (H64+TFP6 IH-4)` | `T2 - H64+S63` | `IH-4 int8` |
+|---|---:|---:|---:|---:|---:|---|
+| `L5.k_proj` / `L5.q_proj` (full-attn) | `18.19`/`15.91` | `4.80`/`7.70` | **`20.92`/`21.01`** | **`22.96`/`22.64`** | `+2.04`/`+1.64` | `[-45,55]`/`[-57,57]` |
+| `L0.out_proj` / `L5.o_proj` / `L19.k_proj` | `19.02`/`18.10`/`17.98` | `20.11`/`18.80`/`17.73` | **`20.24`/`20.28`/`20.43`** | **`22.37`/`22.44`/`22.46`** | `+2.13`/`+2.17`/`+2.03` | `[-63,67]` |
+| `L6.up_proj` | `19.47` | `20.49` | **`20.75`** | **`22.47`** | `+1.72` | `[-71,57]` |
+| `L3`/`L6`/`L36`/`L51.down_proj` (`Peel2`) | `19.29`/`18.98`/`19.20`/`18.88` | `20.45`/`20.05`/`20.09`/`19.30` | **`20.45`/`20.05`/`20.09`/`19.30`** | **`22.58`/`22.22`/`22.28`/`22.19`** | `+2.25`/`+1.77`/`+1.86`/`+1.95` | `[-65,69]` |
+| `uniform_null` (`Law-4` neg ctrl) | **`23.22`** | — | `20.49` (`H64+S63`) | `22.48` | `+1.99` | `[-65,67]` |
+
+## 4. Fused Triton `TFP6 IH-4` Kernel, GPU Build Time (`RTX 3080`), & `SOP-13` Release Gates
+- **Fused Triton `TFP6 IH-4` Beam Kernel (`fused_tfp6_ih4_beam.py`, `--triton-beam`):** Pure 32-bit `mul.lo.s32` ALU + 4×`uint64` register beam histories + 32-bit word stores (`sm_86` `ptxas -v`: **`beam_w=4` `56` regs / `0` spills**, **`beam_w=8` `64` regs / `0` spills**, **`0` `ld/st.global.b8`**, **`0` `__assertfail`**); `TRITON_INTERPRET=1` **bit-exact (`0/1536` diffs)** vs scalar & stable-sorted PyTorch across `beam_w={4,8}` on synth+zero & real `Dory L5.k/L3.down`, fail-closed (`0` silent fallback).
+- **Est. RTX 3080 GPU Build + Full `SOP-13` Eval:** Tier 1 (`tier1_ane_sm86`): **`~5–7 min`** (`~40s` quant + `~5 min` PPL/KL/`GEN_12`/`8K`/NVML); Tier 2 (`tier2_cuda_metal_ih4` w/ `--triton-beam`): **`~3–5 min` quant** (down from `25–38 min` eager PyTorch!) + `~5 min` full `SOP-13` eval -> **`~8–10 min`** total.
+- **Release Gates (`run_dory_v2_release_gpu.sh`):** CPU `3x R4` preflight (`test_dory_v2_release_cpu.py`, Gates 1–6), `0/52` ANE `Q15.16` overflow, PPL/KL/Top-1 head-to-head vs `CrystalSpec-v2`, `100 Hz` NVML (`UNCONTROLLED_LAPTOP_NOT_CLAIMED` + verbatim disclaimer, `unknown_bits=0`), `POST_EXIT_VRAM_MIB < 50`, `apros 0/0` card, and `publish_hf_artifact.sh --dry-run` PASS.

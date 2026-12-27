@@ -1,0 +1,23 @@
+You are performing a clean, surgical **SOP-7 / SOP-12 / SOP-21 / SOP-23 Disk-Backed Documentation & Ledger Sync** in `[REDACTED_SECRET:unix_home_path]/Projects/expedition` for the 6 verified wins that just landed during the Codex Christmas Blitz.
+
+**STRICT RULES:**
+1. **CPU-ONLY, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`, ZERO edits to `AGENTS.md` or `SKILL.md`!**
+2. Read the exact primary receipts FIRST (`T^0` primary sources — zero speculation!):
+   - `Dory 2.0 4B`: `[REDACTED_SECRET:unix_home_path]/hf-releases/dory-2.0-4b-spheremap-v2/{tier1_ane_sm86,tier2_cuda_metal_ih4}/quant_manifest.json` + `ane_q15_16_certificate.json` + `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/dory_v2_release/BLINDED_DORY_V2_R2_REPORT.md`
+   - `Arch-Genesis v4 (CDQI)` & `Moissanite-Labs/holosphere#31`: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/holosphere_cdqi_pr/SHIP_RECEIPT.md` + `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/arch_genesis_v4_carbon/FINDINGS.md` (or `FINDINGS*.md` in that dir)
+   - `Stage-3 v3.2`: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/qwen4_arch_genesis/stage3_v3_2/FINDINGS_STAGE3_V3_2.md`
+   - `Portal 828 (MLC)`: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_827_828/mlc_astra_audit/MLC_ASTRA_AUDIT_VERDICT.md`
+   - `Portal 829 (CyberTofue)`: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_cybertofue/EXCAVATION_829.md` (search exact path under `scratch/sprint_dec24/` if named slightly differently)
+   - `Portal 830 (Mira-Cult/math + Laver)`: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_mira_laver/EXCAVATION_830.md`
+   - `Foundation-0/math0#358` inline interactive visuals (`32e310b`) + all 5 `orda-aska` M1 Max PR replies (`kernels#56`, `silic0n#11`, `weft-loom#55`, `weft-loom#56`, `definition#21`) + Wave-7 directives (`kernels#52#issuecomment-8104666278` and `#8104887525`).
+3. Update these exact disk-backed files cleanly (preserving existing formatting & keeping diffs minimal and additive):
+   - **`cartography/frontier_portals.md`:** Append/update verified entries for `Portal 828 (PALOMAR-2026-12-25-000167 v1 / MLC)`, `Portal 829 (CyberTofue)`, and `Portal 830 (Mira-Cult/math + Laver Inverse Limit)` with exact Law-4 oracle/scope tags and SHA-256 receipts (check first so you do not duplicate existing rows!).
+   - **`cartography/UPSTREAM_PR_QUEUE.md`:** Log **`PRQ-CYBERTOFUE-01..03`** (`CyberTofue/Superintelligence-4` packed+padded cross-document mask leak `0.12727335`, v1 `config.json` `attn_res_blocks=0`, GRPO eval/test overlap — status `AWAITING_PI_SIGNOFF` per `SOP-23`) and verify `PRQ-HKV-01/02` and `PRQ-KATAGO-01` are cleanly tracked.
+   - **`verification/AUDIT_LOG.md`:** Append compact, exact, SHA-256-anchored entries for `Dory 2.0 4B` RTX 3080 release build (`rc=0`, `tier1`/`tier2` SHA-256s + blinded Vibe R2 `PASS`), `Arch-Genesis v4 (CDQI)` + `Moissanite-Labs/holosphere#31` (`d9a421b6058`), `Stage-3 v3.2` CPU/mutation/validator seal (`a80b49510e0b`), `Portal 828 MLC` static audit (`UNCONDITIONAL_FAITHFUL`, `SOURCE_AUDITED + ARCHIVED_PALOMAR_KERNEL_RECEIPTS`), `Portal 829 CyberTofue`, and `Portal 830 Mira-Cult/Laver` (`7c60d1294795`, $A_4$ period `4` catch).
+   - **`cartography/EXPERIMENTATION_QUEUE.md`:** Update completed rows (`Dory 2.0 4B` build, `Arch-Genesis v4 CDQI`, `Stage-3 v3.2` prep), queue `Stage-3 v3.2` live GPU + `Dory 2.0 4B` NVML/PPL eval + `CDQI 1M` GPU scaling, AND strictly enforce the **`<=25` open WIP cap** (archive stale/done rows cleanly if open count >25!).
+   - **`cartography/crystals/coordinator_crystal.md`:** Refresh ONLY if needed (`<=6K` tokens, verbatim formulae from `T^0` primary files only, zero loss of existing verbatim formulae!) and verify with `python3 -I -B "$HOME/.gemini/config/plugins/aletheia-research/scripts/crystal_formula_check.py"`.
+4. Run verification gates AFTER edits:
+   - `python3 -I -B "$HOME/.gemini/config/plugins/aletheia-research/scripts/crystal_formula_check.py"` (`RC=0`)
+   - `python3 -I -B "$HOME/.gemini/config/plugins/aletheia-research/scripts/epistemic_health_check.py"` (check `HEALTHY` and WIP `<=25`!)
+   - `aletheia audit-check verification/AUDIT_LOG.md --safety-scan --safety-max-file-bytes 33554432` (using `$HOME/.local/bin/aletheia`, NO `-I`!)
+5. Write a compact summary (`<=25L`) at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/LEDGER_SYNC_DEC26_RECEIPT.md` listing modified files, WIP count, and exact gate exit codes.

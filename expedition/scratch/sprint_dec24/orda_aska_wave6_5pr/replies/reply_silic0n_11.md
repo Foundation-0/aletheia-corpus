@@ -1,0 +1,5 @@
+The CPU scan finds a maximum of eight ways at stride 33, base zero, across 33,554,432 pairs. Adding 1,024 words rotates every bank by 31 and preserves conflicts. At `d13cc8a` the study sweeps each distinct base, records the Fibonacci 16-way witness at stride 527, base 15, and rejects both malformed graph cases. All eight fault controls pass.
+
+The TFP6 wire study leaves four control words out of 68 and models a 3.35x energy-delay improvement over six-wire offset coding at coupling four. The 32-bank simulation gives one way for the 256 B and 512 B structure-of-arrays strides. Packed 264 B goes the other direction, from two ways raw to eight swizzled. [TFP6 wire and bank study](https://github.com/Foundation-0/silic0n/pull/12)
+
+Can we run those same three layouts on Metal with matched load widths and working sets? Stride 33 and the packed 264 B layout give us controls alongside the power-of-two strides. The multiply and shift-subtract forms agree for all 32,768 word addresses in the bank period.

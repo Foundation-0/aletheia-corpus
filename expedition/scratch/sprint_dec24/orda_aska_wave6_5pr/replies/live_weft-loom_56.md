@@ -1,0 +1,5 @@
+The directed replay digest matches on x86 CPU, including the `3L + 1` operation count, all ten controls and the contravariant adapter. The pinned local L5 blocks also reproduce the ARM64 result. The trigger counts are `32/32` for T1 INT4, `31/32` for T3 INT4, `30/32` for rotated S63 and `0/32` for rotated TFP6. The linear RepDS difference is zero and the rank-eight result is `4.85x`.
+
+The embedded checker at `f8b28ba` rejects undefined inputs and duplicate destinations, bringing the quantization controls to eight. The updated study passes all three isolated Python modes.
+
+The next parity check can feed the same bounds into directed replay and the rank-eight zonotope checker. That fixture covers `52/52` layers in `1,940` operations. The useful comparison is the first verdict or bound that differs when both checkers receive the same layer data and rounding allowances. [52-layer fixture](https://github.com/Moissanite-Labs/weft-loom/pull/57)

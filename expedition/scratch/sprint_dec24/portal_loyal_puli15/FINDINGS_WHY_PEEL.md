@@ -1,0 +1,13 @@
+# FINDINGS — Why-Peel (SOP-27) — Loyal Puli 1.5
+
+1. **3× R4 parity:** `python3 -I -B` / `-I -O -B` / `-I -B -W error` → all exit 0, zero stderr, 9006-byte stdout, identical SHA-256 `a7540e71f9c063a20e147119ff0ca7c919e66d915ed52080feb5c29b1c7becfb`. 92 checks passed.
+2. **Bit budget verified (exact Fraction):** 27,854,780,928 total params; 24,986,517,504 ternary; BF16 expansion 55,709,561,856 B and 627 tensors — both EXACT matches to published `unpack.py` asserts. Block-local rate 143/80 = 1.7875 b/w; all-in 1.791234 b/w. Best-fit aux (`.r`=2B, `.d`=2B, s4=2B, s3=2B) → grand total 6,953,701,768 B; residual vs `pack.json` +200,176 B (0.0029%, open). Ratio 8.0113×.
+3. **Correction 1:** excavation claim "1.7875 b/w reproduces 5.59 GB" is FALSE — block-local actual = 5.58 GB; 5.59 GB requires 2-byte `.r`/`.d` auxiliaries.
+4. **Correction 2:** published "95% of log₂3 bound" is arithmetically WRONG — true packing efficiency >99% (bound 105/106 at k=53).
+5. **Correction 3:** MuSR computable kept = 82.4937% (rounds to 82) vs published 83% — BORDERLINE, achievable only at extreme corner of 1dp rounding intervals [82.38, 82.61]%.
+6. **OP-3 low-rank residual `B@A` is EMPTY in shipped weights** — `puli_mlx.py` asserts no `.A`/`.B` tensors in release layers. Format supports it; weights don't use it.
+7. **FP16 bit-slip verified:** mask `0xC000C000` → {+0.0, −0.0, +2.0, −2.0}, kernel ×½ → {0, −0.0, +1, −1}. Quirks: code-11 silent alias to +0.0, −0.0 negative zero, ×2 magnitude (×0.5 load-bearing). No NaN/Inf reachable.
+8. **FP16 ≠ FP32 LUT:** Metal {635/1024, 1761/2048, 1147/1024, 379/256} ≠ Triton FP32 ≠ nominal decimals. Packed paths NOT bit-identical across platforms.
+9. **Surprise A T1–T4:** T1 PASS (90.12% mean verified). T2 PARTIAL (codec sound, but residual empty). T3 FALSE_BEDROCK_SUSPECT (Terminal-Bench ran unpacked at 16-bit on vLLM; packed-path evidence = 2 prompts). T4 FALSE_BEDROCK_SUSPECT (no training recipe disclosed; `sustain_0006` implies private QAT pipeline — dominant confound).
+10. **Surprise B T1–T4:** T1 BORDERLINE (MuSR 82.49% vs 83%). T2 PASS (reasoning chains compound ternary error; tool-call routing is single-pass, protected by 4-bit K/V). T3 FALSE_BEDROCK_SUSPECT (Underdog Bench self-built; first Puli scored 149% of own base). T4 PARTIAL (R-D certifies codec, not recipe).
+11. **Top-2 testable experiments:** (1) M1 Max Metal bit-slip + 5-trits/byte + FWHT-512 with **mandatory 100-prompt packed-vs-unpacked parity gate** (Loyal omitted this); (2) RTX 3080 Stage-1 kill gate: 8×2b gain LUT + `B@A` residual under pure PTQ on Spark-X2.6-4B — kill if gain-LUT MSE reduction <10% or residual recovery <5%.

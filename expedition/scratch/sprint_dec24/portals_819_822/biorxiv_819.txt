@@ -1,0 +1,1946 @@
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                    Explainable universal approximation through
+                               networks of manifolds
+                       Joseph Park1 , Cameron Smith2 , Andrei V. Semenov3 ,
+                    Shih-Yi Tseng5 , Jennifer A. Guidera4 , Stanislav Smirnov6,3 ,
+                               Loren M. Frank5,7 , Gerald M. Pao1*
+               1 Biological Nonlinear Dynamics Data Science Unit, Okinawa Institute of
+
+                  Science and Technology Graduate University, 1919-1 Tancha, Onna,
+                                         Okinawa 904-0495, Japan.
+                 2 Department of Computer Science, University of Southern California,
+
+                                           Los Angeles, CA, USA.
+                  3 Department of Mathematics and Computer Science / Markov Lab,
+
+                       Saint Petersburg State University, Saint Petersburg, Russia.
+               4 UCSF-UC Berkeley Graduate Program in Bioengineering, University of
+
+                            California San Francisco, San Francisco, CA, USA.
+               5 Kavli Institute for Fundamental Neuroscience, Howard Hughes Medical
+
+                                    Institute, San Francisco, CA, USA.
+               6 Section de mathématiques, University of Geneva, Geneva, Switzerland.
+                    7 University of California San Francisco, San Francisco, CA, USA.
+
+
+
+
+                         *Corresponding author(s). E-mail(s): Gerald.Pao@oist.jp;
+
+
+                  Keywords: Universal function approximator, Generative dynamics, nonlinear
+                  dynamics, Guaranteed explainability, Machine learning
+
+
+
+
+                                                               1
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Abstract
+                  The capacity for universal approximation is the foundation for much of modern
+                  machine learning yet popular architectures such as neural networks, transformers,
+                  and reservoir systems typically rely on high-dimensional latent state representations
+                  making explainability challenging. To address this, we introduce generative manifold
+                  networks (GMNs), a simple computational architecture implementing the manifold
+                  hypothesis as a network of interconnected, low-dimensional, data-driven dynamical
+                  systems. Manifolds are constructed from measured variables and time-delayed obser-
+                  vations so every internal state is identifiable in observation space and is inherently
+                  explainable. We establish conditional universal approximation: given a prediction-
+                  sufficient adjacency-and-delay structure a GMN uniformly approximates the global
+                  update operator on the reconstructed attractor representing complex dynamics with
+                  substantially fewer states than echo-state networks or transformers. By replacing a
+                  monolithic latent representation with interacting observable manifolds GMNs pro-
+                  vide a compact, generative, and mechanistically traceable architecture for universal
+                  representation and machine intelligence.
+
+                  Significance Statement
+                  Universal approximators are a special class of mathematical models that can repre-
+                  sent any any continuous function to an arbitrary level of precision. Without it, there
+                  is no guarantee the model can represent an arbitrary relationship. Deep neural net-
+                  works have the universal approximation property but they and many other universal
+                  classes represent model variables as mathematical abstractions known as latent vari-
+                  ables instead of directly observed variables motivating explainability as a fundamental
+                  goal in machine learning. We introduce generative manifold networks (GMN) sat-
+                  isfying both constraints: universal representation with fully explainable mapping of
+                  observed inputs to model internal states and output. The architecture manifests the
+                  manifold hypothesis as an interacting network of low-dimensional manifolds reflecting
+                  nonlinear dynamical structure observed throughout complex systems.
+
+                  Introduction
+                  Universal approximation ensures a model class can represent an arbitrary continuous
+                  function to a desired degree of precision. Contemporary learned generative models, in
+                  particular neural networks and reservoir systems have this property (1, 2) but typ-
+                  ically represent states in extremely high-dimensional latent mappings that may not
+                  provide mechanistic connection to observations. Since these and other leading machine
+                  learning algorithms (3) employ latent representations explainability and interpretabil-
+                  ity have become important objectives in machine intelligence (4, 5). To address this
+                  we introduce a new universal approximation architecture modeling nonlinear dynam-
+                  ical systems in low-dimensional observable state coordinates without latent variables:
+                  every internal state is explainable in terms of observed variables. The architecture
+
+
+
+
+                                                                      2
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           is a network of interconnected low-dimensional manifolds termed generative mani-
+           fold networks (GMN) which are proven to be universal in the presence of sufficiently
+           informative observations and network structure.
+
+           Universal approximation and state representation
+           Kolmogorov’s 1957 representation theorem revealed arbitrary multivariate continuous
+           functions can be represented through compositions and sums of univariate continuous
+           functions, an exact representation forerunner of universal approximation models (6).
+           Three decades later the theorem was adopted to neural networks establishing them as
+           universal approximators theoretically (7, 8) and practically (8–10) recognizing nonlin-
+           ear activation as key (11). Pertinent to dynamical systems it was shown trajectories of
+           a d-dimensional dynamical system can be approximated by a continuous-time recur-
+           rent neural network by embedding the original dynamics in a higher-dimensional latent
+           representation of hidden units (12).
+               Broadly, universal approximation architectures fall into two classes: 1. Maps
+           between finite-dimensional spaces such as multilayer perceptrons/artificial neural
+           networks (ANN), radial basis function networks (13), fuzzy systems (14) and trans-
+           formers (15); and 2. Operators between infinite-dimensional function spaces such as
+           Volterra-series approximations (16), neural operators (17), reservoir computers/echo-
+           state networks (ESN), and DeepONet (18) (Supplementary information SI 2: Maps
+           and Operators).
+               Despite architectural differences universal approximation schemes can be viewed
+           as constructing a finite collection of nonlinear responses and combining them to form
+           a finite approximant. The architectural distinction lies primarily in how the nonlinear
+           responses are generated: learned hidden activations in ANN, membership/rule acti-
+           vations in fuzzy systems, dynamically generated latent states in reservoir computing,
+           polynomial functionals in Volterra constructions, or learned function-space transfor-
+           mations in neural operators. This suggests apparently distinct universal approximation
+           architectures may be manifestations of a common principle: construct a sufficiently
+           rich finite set of nonlinear responses and combine them so the resulting family is dense
+           in the target space of maps or operators, however, this does not require traceable
+           identifiability from input to output.
+
+           Observable universal approximation
+           Can universal approximation be retained while requiring all internal state variables to
+           be identifiable observables? This question is distinct from interpretability as it seeks
+           structural identifiability of approximation coordinates, not merely the ability to assign
+           post-hoc explanations. Further, can this be done in an architecture consistent with the
+           manifold hypothesis (19) and low-dimensional representations as abundantly evidenced
+           in complex systems (20, 21)?
+               Since complex systems often express dimensional compaction through network
+           structure (22–24) it is not surprising that manifolds and networks have become cen-
+           tral organizing themes in machine learning. Indeed, one can view success of machine
+           learning as arising from their synthesis expressed in the unreasonable effectiveness
+
+
+                                                               3
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  of deep learning (25). GMN follows this synthesis with a network of low-dimensional
+                  manifolds.
+
+                  Observable states
+                  A purely observable embedding consists of coordinates directly mappable to obser-
+                  vations as realized by Packard et al. (26). Takens’ theorem validated time-delay
+                  embeddings as a practical and powerful representational tool (27) guaranteeing a
+                  diffeomorphic mapping preserving topological and dynamical properties of the under-
+                  lying system under suitable conditions. Sauer et al. extended and generalized Takens
+                  embedding showing that if embedding dimension E satisfies E > 2d where d is the
+                  attractor dimension, almost every delay-coordinate map is a one-to-one embedding of
+                  the attractor (28). A capstone was provided by Deyle and Sugihara with their general-
+                  ized embedding theorems establishing the mathematical basis for mixed multivariate
+                  representations (29). GMN leverages this lineage by utilizing generalized observable
+                  embeddings as the core of each local manifold.
+                      Although many architectures rely on internal latent states notable observation–
+                  based methods include sparse identification of nonlinear dynamics (SINDy) (30),
+                  dynamic mode decomposition (DMD) (31) and deep Koopman methods (32). However,
+                  SINDy is restricted by a fixed candidate dictionary and sparsity constraints; dynamic
+                  mode decomposition is not a universal approximation class; and extended and deep
+                  Koopman methods lift observations through a specified dictionary or learned autoen-
+                  coder coordinates addressing a different approximation target than the one considered
+                  here (SI 2.1: Other observable-based methods).
+
+                  GMN architecture
+                  The GMN architecture is simple: a network of nodes, each node a dynamical system
+                  generating values from generalized embedding of observations. Here, we use the state
+                  space simplex generator defined by Sugihara (33) however, other generators can be
+                  used. The generalized embedding contains multivariate inputs from other nodes with
+                  optional time delays to represent unobserved dynamics via Takens theorem. Manifolds
+                  are entirely data-driven and observable.
+                      The network ensures sufficiently informative embeddings operate at each node
+                  simultaneously enabling a low-dimensional representation. Network discovery is data-
+                  driven by application of an interaction metric of interest to the M observables defining
+                  an M ×M adjacency matrix. Starting at a target node the network graph is discovered
+                  by walking adjacency matrix predecessors. Different interaction functions can address
+                  different aspects of the dynamics, here we use use mutual information, a nonlinearity
+                  measure, and convergent cross mapping (34) (SI 1.1: Interaction matrix). Once estab-
+                  lished the network can be run in forecast mode where short term forecasts are made
+                  at each node at a specificied prediction horizon Tp , or in generative mode where node
+                  outputs are fed back defining the state for the next generative update, and the recur-
+                  sion repeated, see Fig. 1. The network can also be manipulated to examine influence
+                  of specific interactions (SI 4.2: Network manipulation).
+
+
+
+                                                                      4
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. 1 GMN construction illustrated with the Lorenz ’63 system. (A) The Lorenz ’63
+           attractor projects three coordinates (V1 ,V2 ,V3 ) producing multivariate time series. (B) An interaction
+           function applied to pairs of observables yields the interaction/adjacency matrix A. (C) Network
+           discovery from target observable V3 in terms of ranked interactions are traversed to construct the
+           directed GMN graph. (D) Each node contains a mixed multivariate embedding composed entirely
+           of current and delayed observations from the node and its network inputs. Thus all GMN state
+           coordinates remain identifiable in observation space, without latent variables. (E) A local state-space
+           generator projects the current embedded state using neighboring states in the observation library
+           to estimate the node’s next value. (F) Predictions from all nodes form the global next-output map
+           G(zt ). A fixed shift-and-append operation Sγ updates the joint observable state; predictions may be
+           returned directly in forecast mode or recursively fed back in generative mode.
+
+
+           GMN are universal
+           Given a prediction-sufficient network structure, in which each node’s true next value is
+           a continuous function of the information routed to that node, generators that uniformly
+           approximate continuous functions on their local reconstructed attractors combine into
+           a global next-output map that uniformly approximates the global update operator and
+           bounds finite-horizon trajectory error. Here we outline the proof with the full proof
+           given in SI 3: Generative manifold network universal hypothesis and proof.
+
+           Proof outline
+           Given a network adjacency matrix A with mixed multivariate embedding parameters
+           θ the GMN architecture is denoted γ = (A, θ), and presuming the network structure
+           is prediction-sufficient: each node’s true next value Fi∗ (z) is a continuous function of
+           the information routed to that node
+
+                                        Fi∗ (z) = fi∗ (πγ,i z),       fi∗ ∈ C(Kγ,i , R)
+
+           where Kγ,i ⊂ Rd is the local node embedding, z the state and πγ,i the coordinate
+           projection onto node i’s local inputs.
+               If each node-generator class can uniformly approximate any continuous function
+           on its local reconstructed attractor, which holds for simplex under the library-coverage
+
+
+
+
+                                                                  5
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  assumptions stated in SI 3: H3, then generators gi can be chosen so that
+
+                                                        sup |gi (zi ) − fi∗ (zi )| < η.
+                                                      zi ∈Kγ,i
+
+
+                  Combining nodes gives a global next-output map G that uniformly approximates F ∗ .
+                  Since both the true and modeled GMN updates use the same fixed shift-and-append
+                  operator Sγ , the global update Uγ∗ (z) and approximation are
+
+                                         Uγ∗ (z) = Sγ (z, F ∗ (z)),       U
+                                                                          ˆ︁γ,G (z) = Sγ (z, G(z))
+
+                  and since Sγ is Lipschitz in the generated values, usually with constant 1,
+
+                                                ˆ︁γ,G − Uγ∗ ∥∞,Kγ ≤ LS ∥G − F ∗ ∥∞,Kγ .
+                                               ∥U
+
+                  Thus, arbitrarily accurate node approximation yields arbitrarily accurate uniform
+                  approximation of the GMN global update operator.
+
+                  For finite trajectories, if Uγ∗ is L-Lipschitz on a region containing both trajectories and
+                  the one-step error is at most η, then
+
+                                                                             t−1
+                                                                             ∑︂
+                                                         ∥zˆ︁t − zt ∥∞ ≤ η         Lj .
+                                                                             j=0
+
+
+                  Therefore, a prescribed finite-horizon accuracy can be obtained by making the one-step
+                  approximation sufficiently accurate provided the finite-horizon corollary hypotheses
+                  stated below are satisfied.
+                      We note GMN is not universal over all continuous dynamical maps, but universal
+                  within the class of network sufficient, shift-and-append operators. The network sup-
+                  plies the necessary state information and factorization, node generators supply the
+                  approximation capacity.
+
+                  Results
+                  Chaotic dynamics: Lorenz ’63
+                  The Lorenz’63 atmospheric convection model defines a 3-dimensional manifold accord-
+                                          dy
+                  ing to dx                                   dz
+                          dt = a(y − x), dt = x(b − z) − y, dt = xy − cz and with parameters a = 10,
+                  b = 28, c = 8/3 generates chaotic dynamics. We generate a test set of V1 = x, V2 =
+                  y, V3 = z of 4,000 points starting at time 10.0 with ∆t = 0.02 as shown in Fig. 1A.
+                  With a mutual information interaction matrix (Fig. 1B) the resultant GMN network
+                  is shown in Fig. 1C. Network construction details are described in SI 1.2.
+                      With embedding parameters E = 3, τ = −5 selected from a grid search (SI 1.3:
+                  Nodes) we compare short and long term GMN dynamics with echo state networks con-
+                  sisting of 500, 1,000 and 2,000 reservoir nodes. Both generators are trained on the first
+
+
+                                                                      6
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. 2 GMN and ESN generation of Lorenz ’63 dynamics. Generated dynamics of the
+           Lorenz’63 system by the 3 node GMN and ESN with 500, 1,000 and 2,000 nodes. (A) Short term
+           generation of the 1,000 node ESN. (B) Short term generation of the 3 node GMN. Generative mode
+           begins at Time = 50. (C) Long term generation of GMN and ESN with 500, 1,000 and 2,000 nodes.
+           (D) Power spectrum of long term generated dynamics.
+
+
+           2,000 points of data with free-running generation starting at Time = 50 (index 2,001)
+           with results shown in Fig. 2A and 2B where both achieve good generative accuracy for
+           nearly 3 seconds before trajectory divergence demonstrating short term accuracy in
+           generation of chaotic dynamics. Notably, GMN achieves this at a remarkably reduced
+           number of free parameters/dimensions, quantified below.
+                Next we examine long term generation by training both GMN and ESN on the
+           first 2,000 points then generating 1,000 points as shown in Fig. 2C. The 3 node GMN
+           generates dynamical behavior consistent with the known dynamics while the ESN
+           requires 2,000 reservoir nodes to achieve similar results. To compare properties of the
+           generated time series we calculated the power spectrum of the generated time series
+           indicating the ESN creates unnatural high frequency components. The power of these
+           components decrease with reservoir size but still depart significantly from the spectrum
+           of GMN which is closest to the original Lorenz dynamics (Fig. 2D).
+           ∑︁ In terms of dimensional reduction the N = 3 node GMN contains SNGM N =
+              i dgi · E = 3 · 3 = 9 internal states where dgi is node in-degree, while the N = 2, 000
+           node ESN with dgi = 3, NI = 3 network inputs and NO = 3 outputs comprises
+           SNESN = N · dg + N · NI + (N + 1) · NO = 18, 003 internal states, a factor of α =
+           SNESN /SNGM N = 2, 000 times more states than GMN.
+
+
+
+
+                                                               7
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Fig. 3 GMN generation and explainability for Drosophila neural-behavioral data. (A)
+                  Neural and behavioral measurements of Drosophila walking on a Styrofoam ball. (B) Nonlinear
+                  interaction matrix used to create the GMN network. (C) GMN network. (D) Comparison of forward
+                  motion (FWD) observations (top), GMN generated dynamics (middle) and 3,000 node ESN generated
+                  dynamics (bottom). (E) Terminal GMN layers informing FWD.
+
+
+                  Drosophila melanogaster
+                  Brain neuronal dynamics exemplify complex systems and here we examine neural
+                  activity of a fly expressing the calcium indicator GCaMP6f as a measure of neuronal
+                  activity. The fly was imaged walking on a freely rotating Styrofoam ball record-
+                  ing forward (FWD) and left/right turning speed (Left Right) as shown in Fig. 3A.
+                  Anatomically, 80 brain regions were monitored for a total of 82 observables. Details are
+                  provided in reference (35). The network is created from an interaction matrix based on
+                  nonlinearity ρ∆ (x, y) (SI 1.1: Interaction matrix). Starting from the forward motion
+                  observable (FWD) the network is grown according to the interaction/adjacency matrix
+                  resulting in a 67 node network shown in Fig. 3C.
+                      GMN and ESN results are shown in Fig. 3D where training data span index 1–
+                  6,000, generative dynamics start at index 6,001. GMN is run with E = 7, τ = −8
+                  for all nodes with E, τ selected by a grid search for optimal FWD predictability. The
+                  training set exhibits six bouts of forward motion separated by small time intervals
+                  and does not include the protracted pause in forward motion between the sixth and
+                  seventh forward movements. Remarkably, GMN generated dynamics reproduce the
+                  pause behavior that is not explicitly present in the training set indicating GMN fully
+                  encapsulates the system dynamics. This is possible from interactions of multivariate,
+                  multiscale generalized embeddings that capture system dynamics across scales and
+                  multiple variables. Removal of either of these features, node interactions or multiscale
+                  embedding precludes this ability as verified with autonomous generation of dynamics
+
+
+
+                                                                      8
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           from a univariate time delay embedding (no network interactions) and from multivari-
+           ate embeddings with E = 1 (no multiscale dynamics), neither of which generate the
+           observed pause (SI 4.3: Multiscale interactions).
+               We therefore infer GMN are capable of learning the complete dynamics of a sys-
+           tem as long as the observations are sufficiently informative, the network structure
+           sufficiently connected, and time delays appropriate. This inference is supported by the
+           GMN universal approximation theorem proving GMN are capable of predicting any
+           global network state provided the network and embeddings are sufficient (SI 3: Gener-
+           ative manifold network universal hypothesis and proof). In contrast, ESN generation
+           of Drosophila forward motion fails to reproduce characteristics of the observed time
+           series in the withheld data. The ESN generated time series start immediately with a
+           fast bout followed by small negative forward motion (not in the observed data) then
+           generates multiple bouts in quick succession (Fig. 3D).
+               Regarding explainability, Fig. 3E shows the last two GMN layers informing forward
+           motion consisting of four terminal nodes (TS30, TS48, TS58, TS78), located respec-
+           tively in the optic lobe, mushroom body, central complex and lateral complex that
+           directly inform FWD dynamics while integrating information from second-tier nodes
+           located in the optic lobe and superior neuropil (SI 5: Drosophila generated time series
+           and anatomy). Thus GMN has plausibly identified neural pathways associated with
+           integration of sensory and motor functions of forward movement, setting the stage for
+           experimental manipulation to validate the role of upstream nodes, an effort beyond
+           the current scope.                                                         ∑︁
+               In terms of dimensional reduction the GMN global state has SNGM N = i dgi ·E =
+           165·7 = 1, 155 internal states while the N = 3, 000 node ESN with node degree dg = 5,
+           NI = 80 inputs and NO = 80 outputs comprises SNESN = 495, 080 internal states, an
+           overfactor of α = 428 times more states in the ESN.
+
+           Rattus norvegicus
+           Next we examine neural data of a rat freely moving in a fork-maze after learning
+           a spatial recognition task in which the rat was rewarded only if it alternated visits
+           from a central arm to the left and right arms (36). The brain was implanted with
+           electrodes yielding 468 neural signals recorded simultaneously from the hippocampus
+           (CA1), dorso-medial prefrontal cortex (mPFC) and orbitofrontal cortex (OFC). Ani-
+           mal position was recorded by an overhead camera yielding X and Y coordinates with
+           the track oriented such that X relates to which track segment the animal is in while
+           Y relates to where in that segment the animal is located as shown in Fig. 4A.
+               The interaction matrix (Fig. 4B) is computed from convergent cross mapping
+           (CCM) (34) ensuring linked observables contribute to node dynamics. The GMN net-
+           work for position X contains 70 nodes while the ESN network has 50,000 reservoir
+           nodes. Generated dynamics are shown in Fig. 4D indicating good representational
+           fidelity for GMN. The ESN initially generates plausible dynamics but then loses
+           essential characteristics of the observed dynamics. The representational overfactor is
+           α = 7, 250, 070/749 = 9, 680.
+
+
+
+
+                                                               9
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Fig. 4 GMN generation and explainability for Rattus neural-behavioral data. (A)
+                  Schematic of maze with reward wells at the terminus of each segment. (B) Convergent cross map-
+                  ping (CCM) interaction matrix of neural and behavioral data. Non diagonal empty (white) matrix
+                  cells correspond to CCM interactions that failed to converge. (C) GMN created from CCM inter-
+                  action matrix. (D) Observed position X (top), GMN generated positions, ESN generated positions
+                  (bottom). (E) Terminal GMN layers informing position X dominated by CA1 hippocampal cells.
+
+
+                      The last two layers of the GMN network informing position X are shown in Fig. 4E
+                  revealing hippocampal (CA1) domination consistent with well known spatial navi-
+                  gation function and “place” cells. The identified regions offer principled candidates
+                  for experimental manipulation to explore the importance of these neurons in the
+                  representation of animal position during the task.
+
+                  Crossformer
+                  Deep neural networks continue to undergo significant advancement as machine learning
+                  leverages the transformer architecture where positional encodings encapsulate long
+                  range correlations and where recurrence and convolution are replaced with stacked
+                  self-attention and feed-forward layers facilitating parallelizable sequence modeling.
+                  Transformer applications have recently focused on multivariate time series of which
+                  the crossformer is a top benchmark performer by adding cross-dimension dependency
+                  (relationships across variables) to the usual cross-time dependency (37).
+                      Here we compare GMN with crossformer on the standard Electricity Transformer
+                  Dataset (38) with results shown in Fig. 5 where we find crossformer predictions are less
+                  accurate. Transformer architectures are often specifically tailored to benchmark per-
+                  formance and it has been shown a significant portion of benchmark success can derive
+
+
+
+
+                                                                      10
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. 5 GMN and crossformer predictions of electricity transformer data. (A) Convergent
+           cross mapping (CCM) interaction matrix of electrical transformer data. (B) GMN created from CCM
+           interaction matrix. (C) Crossformer predictions of variables OT (Oil Temperature), MUFL (Middle
+           UseFul Load), HULL (High UseLess Load). (D) GMN predictions of OT, MUFL, HULL. Error
+           metrics are Pearson correlation between predictions and observations (rho), Root mean square error
+           (RMSE), Maximum absolute error (MAE) and Cumulative absolute error (CAE).
+
+
+           from Z-score normalization (39). In the comparison of Fig. 5 one can note the cross-
+           former variables have been transformed from observation space to normalized values,
+           while GMN values are mappings to true observed variables (SI 6: Crossformer ETTh).
+           Regarding dimensional reduction, the crossformer encapsulates roughly 11.65 × 106
+           parameters (SI 6) while GMN operates on ∑︁  7 nodes with 16 links and node embedding
+           dimension E = 5 for a total of SNGM N = i dgi · E = 16 · 5 = 80 parameters and a
+           representation overfactor of α = 145, 750 times more states in the ESN.
+
+           Discussion
+           Universal approximation architectures admit two broad classes: maps and opera-
+           tors. Maps include ANN, RBF, fuzzy systems and transformers, while operators
+           include Volterra-series, neural operators, reservoir computers/ESN and DeepONet.
+           Both classes realize universality through a sufficiently rich set of nonlinear approxi-
+           mators combined to approximate the target, with many implementations relying on
+           latent internal state representations. Generative manifold networks demonstrate that
+           high-dimensional latent representations are not intrinsically required for universal
+           approximation when sufficiently informative observable coordinates and interaction
+           structure are available. Special cases of network sufficiency are explored in SI 4: GMN
+           network considerations.
+
+
+                                                               11
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                      The architecture is conceptually and operationally simple: a network of interacting
+                  dynamical systems generating time series at each node of the network. GMN is data-
+                  driven: the network is discovered from an interaction function applied to observables
+                  providing an adjacency matrix, while node generation is based on nonlinear state-space
+                  projection of a generalized embedding of observations. GMN can therefore be com-
+                  pletely configured with the choice of interaction, generator functions and embedding
+                  parameters. The network enables a low-dimensional representation by distributing
+                  information among manifolds rather than constructing a massively overparameterized
+                  global latent state and we find the number of internal states required to generate
+                  dynamics is significantly lower than those of a comparable echo state network or
+                  crossformer with equitable performance.
+                      When dealing with incomplete observations multiscale temporal structure can be
+                  important. In application to Drosophila neural data we found removing delay coor-
+                  dinates prevented GMN from reproducing key behaviors. This implies relevant state
+                  information is distributed across timescales and may not be fully present in recorded
+                  observations. GMN addresses this by leveraging generalized state-space reconstruc-
+                  tion: delays act as surrogates for unobserved or multiscale variables allowing local
+                  manifolds to represent dynamics that are only partially measured (29). We also empir-
+                  ically validated importance of the GMN network: a single manifold run autonomously
+                  fails to reproduce observed behavior whereas a network of interacting manifolds gen-
+                  erates plausible free-running dynamics. Thus generation of complex system dynamics
+                  can require both multiscale embedding and explicit interactions.
+                      GMN motivates a different way to think about low-dimensional structure in com-
+                  plex systems. Instead of asking how to compress data into a single latent manifold,
+                  GMN asks how low-dimensional manifolds of observed variables interact to generate
+                  collective dynamics. This perspective reframes latent dimensionality reduction into
+                  a generative and experimentally actionable paradigm. In systems where explanation
+                  and experimental verification matter as much as prediction, this may be a useful
+                  organizing principle. GMN may also find broad applicability as a surrogate model
+                  in coupled/hybrid model applications where surrogate (embedded) models replace
+                  computationally intensive numerical model components (40).
+                      Regarding implementation constraints, GMN currently generates dynamics using
+                  manifolds constructed from fixed training data that remain static during generation.
+                  Allowing real time manifold updates or adaptive generator rules to enable continual
+                  learning in nonstationary settings is an ongoing area of investigation.
+
+                  Materials and Methods
+                  Generative manifold networks
+                  Given an N row by M column observation matrix ON M where M corresponds to
+                  observables and N to number of observations an M × M interaction matrix IM M is
+                  computed. The interaction function can be any suitable metric appropriate to classifi-
+                  cation of the dynamics such as CCM, mutual information, nonlinearity or correlation,
+                  details are given in SI 1.1: Interaction matrix. With the interaction matrix IM M the
+
+
+
+                                                                      12
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           associated GMN is implemented in two steps:
+
+              1. Create Network. Starting at a desired target node selected from the M observ-
+                 ables, add up to ND driver nodes from immediately upstream nodes as defined
+                 in the interaction/adjacency matrix. Nodes are added in order of ranked inter-
+                 action strength. Repeat at each connected node until no more connections. ND
+                 is the node in-degree which can be fixed or estimated as the dimension of the
+                 node output dynamics where the node observable is time delay embedded into
+                 a state space and simplex predictive skill assessed as a function of embedding
+                 dimension. The embedding dimension with optimal predictability can be selected
+                 as the node in-degree ND .
+
+              2. Generate Dynamics. The GMN state space manifold M consisting of the ensem-
+                 ble of node embeddings is created from a specified time range of observations. A
+                 forward prediction is made at each node in M constituting the global network
+                 output at that time step, the one-step ahead manifold M  ˆ︁ . In generative mode
+                 forward predictions are repeated for a defined number of steps where the previ-
+                 ous network output ˆ︁
+                                     M defines the state from which the next time step prediction
+                 is made.
+
+           SI 1: Algorithm, lists algorithm pseudocode. Network creation is described in detail
+           in SI 1.2.
+
+           Code and reproducability
+           Results are computed with the python GMN package gmn (41) and EDM pack-
+           age pyEDM (42). Code and data to reproduce the results are available online at
+           github.com/pao-unit/GMN ESN Examples.
+
+           Data
+           Curated data to reproduce the results are available online at github.com/pao-
+           unit/GMN ESN Examples.
+
+           Lorenz’63
+                                                                             dy
+           The Lorenz’63 data are computed by integration of dx
+                                                              dt = a(y − x), dt = x(b − z) − y,
+           dz
+           dt = xy − cz with parameters a = 10, b = 28, c = 8/3 at ∆t = 0.02.
+
+           Drosophila melanogaster
+           Drosophila melanogaster data provided by Sophie Aimon as described in Aimon et al.
+           (35).
+
+           Rattus norvegicus
+           Rattus norvegicus data provided by Jennifer A. Guidera as described in Guidera et
+           al. (36).
+
+
+                                                               13
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Crossformer
+                  The electricity transformer data are from Zhou et al. (38) available online at https:
+                  //github.com/zhouhaoyi/ETDataset.
+
+                  Acknowledgments
+                  We thank Sophie Aimon for providing lightfield microscopy data of walking Drosophila
+                  melanogaster (35).
+
+                  Funding
+                  This work was supported by the Okinawa Institute of Science and Technology internal
+                  core funding and a grant from the W.M. Keck Foundation. The funders had no role in
+                  study design, data collection and analysis, decision to publish, or preparation of the
+                  manuscript.
+
+                  Author contributions
+                  Gerald M. Pao conceived and designed GMN. Joseph Park and Cameron Smith
+                  designed and implemented GMN. Gerald M. Pao, Joseph Park, and Cameron Smith
+                  applied and evaluated GMN and contributed to the manuscript. Joseph Park created
+                  the GMN universality proof, and Andrei V. Semenov and Stanislav Smirnov revised
+                  it. Jennifer Guidera generated the rat data, which Shih-Yi Tseng processed under the
+                  supervision of Loren M. Frank.
+
+                  Competing interests
+                  Gerald M. Pao and Cameron Smith have a submitted patent application for the algo-
+                  rithm described in this work. https://patents.google.com/patent/US20230260662A1/
+                  en
+
+                  References
+                    [1] Tikk, D., Kóczy, L. T. & Gedeon, T. D. A survey on universal approximation and
+                        its limits in soft computing techniques. International Journal of Approximate Rea-
+                        soning 33, 185–202 (2003). URL https://www.sciencedirect.com/science/article/
+                        pii/S0888613X03000215.
+
+                    [2] Grigoryeva, L. & Ortega, J.-P. Echo state networks are universal. Neural Networks
+                        108, 495–508 (2018). URL https://doi.org/10.1016/j.neunet.2018.08.025.
+
+                    [3] Wikipedia. Nonlinear dimensionality reduction (2026).                         URL https://en.
+                        wikipedia.org/wiki/Nonlinear dimensionality reduction.
+
+                    [4] Mechanistic interpretability workshop (2026). URL https://mechinterpworkshop.
+                        com/.
+
+
+                                                                      14
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+             [5] NeurIPS. Causcien workshop 2025: Uncovering causality in science (2025). URL
+                 https://sites.google.com/view/causcien.
+
+             [6] Kolmogorov, A. N. On the representation of continuous functions of many vari-
+                 ables by superposition of continuous functions of one variable and addition. Dokl.
+                 Akad. Nauk SSSR 114, 953–956 (1957).
+
+             [7] Hecht-Nielsen, R. (ed.) Kolmogorov’s mapping neural network existence theorem.
+                 (ed.) Proceedings of International Conference on Neural Networks, Vol. 3, 11–13
+                 (1987). URL https://api.semanticscholar.org/CorpusID:118526925.
+
+             [8] Funahashi, K. On the approximate realization of continuous mappings by neural
+                 networks. Neural Networks 2, 183–192 (1989).
+
+             [9] Cybenko, G. Approximation by superpositions of a sigmoidal function. Mathe-
+                 matics of Control, Signals, and Systems 2, 303–314 (1989).
+
+           [10] Hornik, K., Stinchcombe, M. & White, H. Multilayer feedforward networks are
+                universal approximators. Neural Networks 2, 359–366 (1989). URL https://www.
+                sciencedirect.com/science/article/pii/0893608089900208.
+
+           [11] Leshno, M., Lin, V. Y., Pinkus, A. & Schocken, S. Multilayer feedforward net-
+                works with a nonpolynomial activation function can approximate any function.
+                Neural Networks 6, 861–867 (1993).
+
+           [12] Funahashi, K. & Nakamura, Y. Approximation of dynamical systems by
+                continuous time recurrent neural networks. Neural Networks 6, 801–806 (1993).
+
+           [13] Park, J. & Sandberg, I. W. Universal approximation using radial-basis-function
+                networks. Neural Computation 3, 246–257 (1991).
+
+           [14] Castro, J. Fuzzy logic controllers are universal approximators. IEEE Transactions
+                on Systems, Man, and Cybernetics 25, 629–635 (1995). URL https://ieeexplore.
+                ieee.org/document/370193.
+
+           [15] Yun, C., Bhojanapalli, S., Rawat, A. S., Reddi, S. & Kumar, S. (ed.) Are
+                transformers universal approximators of sequence-to-sequence functions? (ed.)
+                ICLR (2020).
+
+           [16] Boyd, S. & Chua, L. O. Fading memory and the problem of approximating
+                nonlinear operators with volterra series. IEEE Transactions on Circuits and
+                Systems 32, 1150–1171 (1985).
+
+           [17] Chen, T. & Chen, H. Universal approximation to nonlinear operators by neural
+                networks with arbitrary activation functions and its application to dynamical
+                systems. IEEE Transactions on Neural Networks 6, 911–917 (1995).
+
+
+
+
+                                                               15
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  [18] Lu, L., Jin, P., Pang, G., Zhang, Z. & Karniadakis, G. E. Learning nonlinear oper-
+                       ators via deeponet based on the universal approximation theorem of operators.
+                       Nature Machine Intelligence 3, 218–229 (2021).
+
+                  [19] Thibeault, V., Allard, A. & Desrosiers, P. The low-rank hypothesis of complex
+                       systems. Nature Physics 20, 294–302 (2024). URL https://doi.org/10.1038/
+                       s41567-023-02303-0.
+
+                  [20] Eckmann, J.-P. & Tlusty, T. Dimensional reduction in complex living systems:
+                       Where, why, and how. BioEssays 43, 2100062 (2021). URL https://onlinelibrary.
+                       wiley.com/doi/abs/10.1002/bies.202100062.
+
+                  [21] Langdon, C., Genkin, M. & Engel, T. A. A unifying perspective on neural mani-
+                       folds and circuits for cognition. Nature Reviews Neuroscience 24, 363–377 (2023).
+                       URL https://doi.org/10.1038/s41583-023-00693-x.
+
+                  [22] Bae, J. A., Baptiste, M. & et al., M. R. B. Functional connectomics spanning
+                       multiple areas of mouse visual cortex. Nature 640, 435 (2025). URL https:
+                       //doi.org/10.1038/s41586-025-08790-w.
+
+                  [23] Assaf, Y., Bouznach, A., Zomet, O., Marom, A. & Yovel, Y. Conservation of
+                       brain connectivity and wiring across the mammalian class. Nature Neuroscience
+                       23, 805–808 (2020). URL https://doi.org/10.1038/s41593-020-0641-7.
+
+                  [24] Wilcox, R., Hemmatian, B., Varshney, L. & Barbry, A. The network architecture
+                       of general intelligence in the human connectome. Nature Communications 17
+                       (2026). URL https://doi.org/10.1038/s41467-026-68698-5.
+
+                  [25] Sejnowski, T. J. The unreasonable effectiveness of deep learning in artificial
+                       intelligence. PNAS 117, 30033–30038 (2020). URL https://doi.org/10.1073/
+                       pnas.1907373117.
+
+                  [26] Packard, N. H., Crutchfield, J. P., Farmer, J. D. & Shaw, R. S. Geometry from a
+                       time series. Phys. Rev. Lett. 45, 712–716 (1980). URL https://link.aps.org/doi/
+                       10.1103/PhysRevLett.45.712.
+
+                  [27] Takens, F. in Detecting strange attractors in turbulence (eds Rand, D. A. &
+                       Young, L. S.) Dynamical Systems and Turbulence, Lecture Notes in Mathematics,
+                       Vol. 8 366–381 (Springer-Verlag, 1981).
+
+                  [28] Sauer, T., Yorke, J. & Casdagli, M. Embedology. Journal of Statistical Physics
+                       65, 579–616 (1991). URL http://dx.doi.org/10.1007/BF01053745.
+
+                  [29] Deyle, E. R. & Sugihara, G. Generalized theorems for nonlinear state space
+                       reconstruction. PLoS One 6, e18295 (2011). URL https://www.ncbi.nlm.nih.
+                       gov/pubmed/21483839.
+
+
+
+
+                                                                      16
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           [30] Brunton, S. L., Proctor, J. L. & Kutz, J. N. Discovering governing equations
+                from data by sparse identification of nonlinear dynamical systems. PNAS 113,
+                3932–3937 (2016).
+
+           [31] Korda, M. & Mezić, I. On convergence of extended dynamic mode decomposition
+                to the koopman operator. Journal of Nonlinear Science 28, 687–710 (2018). URL
+                https://doi.org/10.1007/s00332-017-9423-0.
+
+           [32] Lusch, B., Kutz, J. & Brunton, S. Deep learning for universal linear embeddings
+                of nonlinear dynamics. Nat Commun 9, 4950 (2018).
+
+           [33] Sugihara, G. & May, R. Nonlinear forecasting as a way of distinguishing chaos
+                from measurement error in time series. Nature 344, 734–741 (1990). URL https:
+                //www.nature.com/articles/344734a0.
+
+           [34] Sugihara, G., May, R. & Ye, H. Detecting causality in complex ecosystems. Sci-
+                ence 338, 496–500 (2012). URL https://www.science.org/doi/10.1126/science.
+                1227079.
+
+           [35] Aimon, S. et al. Fast near-whole–brain imaging in adult drosophila during
+                responses to stimuli and behavior. PLOS Biology 17, 1–31 (2019). URL
+                https://doi.org/10.1371/journal.pbio.2006732.
+
+           [36] Guidera, J. A. et al. Regional specialization manifests in the reliability of neu-
+                ral population codes (2024). URL https://www.biorxiv.org/content/early/2024/
+                01/26/2024.01.25.576941. https://www.biorxiv.org/content/early/2024/01/26/
+                2024.01.25.576941.full.pdf.
+
+           [37] Zhang, Y. & Yan, J. (ed.) Crossformer: Transformer utilizing cross-dimension
+                dependency for multivariate time series forecasting. (ed.) The Eleventh Inter-
+                national Conference on Learning Representations (ICLR, 2023). URL https:
+                //openreview.net/forum?id=vSVLM2j9eie.
+
+           [38] Zhou, H. et al. (ed.) Informer: Beyond efficient transformer for long sequence
+                time-series forecasting. (ed.) The Thirty-Fifth AAAI Conference on Artificial
+                Intelligence, AAAI 2021, Virtual Conference, Vol. 35, 11106–11115 (AAAI Press,
+                2021). URL https://github.com/zhouhaoyi/ETDataset.
+
+           [39] Chen, Y., Cespedes, N. & Barnaghi, P. (ed.) A closer look at transformers for
+                time series forecasting: Understanding why they work and where they struggle.
+                (ed.) Forty-second International Conference on Machine Learning (2025). URL
+                https://openreview.net/forum?id=kHEVCfES4Q.
+
+           [40] Pestourie, R., Mroueh, Y., Rackauckas, C., Das, P. & Johnson, S. G. Physics-
+                enhanced deep surrogates for partial differential equations. Nature Machine Intel-
+                ligence 5, 1458–1465 (2023). URL https://doi.org/10.1038/s42256-023-00761-y.
+
+
+
+                                                               17
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  [41] Biological Nonlinear Dynamics Data Science Unit, OIST. Generative Manifold
+                       Networks (GMN). Python Package Index (2026). URL https://pypi.org/project/
+                       gmn/. Computer Software.
+
+                  [42] Sugihara Lab, Scripps Institution of Oceanography. Empirical Dynamic Modeling
+                       (EDM). Python Package Index (2026). URL https://pypi.org/project/pyEDM/.
+                       Computer Software.
+
+
+
+
+                                                                      18
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                   Supplemental information (SI) for Explainable
+                    universal approximation through networks of
+                                     manifolds
+                       Joseph Park1 , Cameron Smith2 , Andrei V. Semenov3 ,
+                    Shih-Yi Tseng5 , Jennifer A. Guidera4 , Stanislav Smirnov6,3 ,
+                               Loren M. Frank5,7 , Gerald M. Pao1*
+
+
+                         *Corresponding author(s). E-mail(s): Gerald.Pao@oist.jp;
+
+
+
+           Contents
+           1 Algorithm                                                                                           S2
+             1.1 Interaction matrix . . . . . . . . . . . . . . . . . . . . . . . . . . . . .                    S3
+             1.2 Building the network . . . . . . . . . . . . . . . . . . . . . . . . . . . .                    S3
+             1.3 Nodes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .                   S4
+
+           2 Maps and operators                                                                                  S6
+             2.1 Other observable-based methods . . . . . . . . . . . . . . . . . . . . .                        S6
+
+           3 Generative manifold network universal hypothesis and proof                                          S7
+
+           4 GMN network considerations                                                     S13
+             4.1 Comparison protocols . . . . . . . . . . . . . . . . . . . . . . . . . . . S14
+             4.2 Network manipulation . . . . . . . . . . . . . . . . . . . . . . . . . . . S15
+             4.3 GMN multiscale interactions . . . . . . . . . . . . . . . . . . . . . . . S15
+
+           5 Drosophila generated time series and anatomy                                                       S16
+
+           6 Crossformer ETTh                                                                                   S18
+
+           7 Reservoir computers                                                                                S19
+
+
+
+
+                                                               S1
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  1 Algorithm
+                  1. Create Network
+                  Given an interaction matrix IM M , target observation node, node functions and num-
+                  ber of node drivers (inputs) create network graph G.
+                  Require: I_MM, F_N(), N_D     # Interaction matrix, node function(s), N drivers
+                  nodes <- I_MM.columns         # List of nodes, target first
+                  G <- DiGraph()                # Instantiate directed graph
+
+                  while nodes:
+                      node <- nodes.pop                       # Remove node from nodes
+                      topDrivers <- I_MM[node].sort[:N_D]     # Top N_D drivers for node
+                      addedDrivers <- []                      # Empty list
+                      for driver in topDrivers:
+                          if G.acyclic( node ):               # node does not add cycle
+                              G.add_node( node )              # add to G
+                              addedDrivers.append( node )
+                      for driver in addedDrivers:
+                          nodes.append( driver )              # Explore driver’s upstream nodes
+                  return G
+
+
+                  2. Generate
+                  Given a GMN graph G, observation matrix ON M and training indices, generate
+                  dynamics for N steps.
+                  Require: G, O_NM, train, N    # GMN, observations, training indices,
+                                                # N generated steps
+                  M <- E( O_NM, train )         # Manifold library from observations
+                  Mhat <- empty                 # Generated manifold, init empty
+
+                  for t in 1:N:                              # For all time steps
+                      nodeOut <- []                          # Array for node outputs
+                      for node in G.nodes.TopologicalSorted:
+                          nodeOut[node] <- G[node].Generate( M, Mhat )
+                      Mhat[t+1] <- nodeOut                   # State for next generation
+                  return Mhat
+
+
+
+
+                                                                      S2
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                         Table S1 GMN network interaction functions.
+
+                          Purpose                  Functions
+                          Nonlinearity             ρ∆ , MINL (1), S-map (2)
+                          Shared information       Simplex cross map (3), Mutual information (MI)
+                          Shared dynamics          Convergent cross mapping (CCM) (4)
+                          Separable dynamics       CCM with minimum MI
+                          Separability             Clustering, PCA
+                          Linear dependence        Correlation
+
+
+           1.1 Interaction matrix
+           A GMN is characterized by the interaction matrix from which the network is discovered
+           allowing one to tailor GMN to address specific aspects of a system. For example, if tem-
+           poral synchrony is the dynamic of interest correlation can be appropriate. Candidate
+           interaction functions are listed in table S1.
+           We demonstrate three different interaction functions focusing on specific aspects of
+           each system:
+                                                                     (︂        )︂
+                                                   ∑︁ ∑︁                p(x,y)
+           1. Mutual information I(X; Y ) = x y p(x, y) log p(x)p(y)              is a metric of shared
+              information. In the Lorenz’63 system we know variables defining the system are
+              causally related, there is no need to seek dynamical relationships focusing on shared
+              dynamics so we use mutual information to recover system interactions based on
+              shared information.
+           2. Nonlinearity ρ∆ (x, y) assesses nonlinear interactions that are uncorrelated but
+              nonetheless contribute to shared dynamics: ρ∆ (x, y) = max [ρCM (x, y), 0] −
+              |ρP (x, y)| where ρP (x, y) is linear correlation between observables x, y and ρCM (x, y)
+              the nonlinear cross map correlation representing shared dynamics. Specifically,
+              given x and y a time delay embedding state space of x is used to predict observed
+              values of y with the simplex predictor (3). Pearson correlation between predicted
+              and observed values quantify the degree to which states of x predict states of y
+              indicating shared dynamical information. We use ρ∆ (x, y) in the Drosophila exam-
+              ple to highlight uncorrelated nonlinear neural interaction, an essential ingredient
+              of neural integration.
+           3. Convergent cross mapping (CCM) (4) infers causal relationships ensuring two vari-
+              ables are components of the same dynamical system. In the Rattus and electricity
+              transformer examples we use CCM to identify causally shared dynamics, in the
+              Rattus case because we have only partial measurements of whole brain activity.
+
+           1.2 Building the network
+           Consider the Lorenz’63 system with three observables V1,V2,V3 shown in Fig. 1. We
+           designate observable V3 as the network terminus (target). Nodes are denoted MVx
+           indicating the generalized embedding M of nodes linked to MVx . Network discovery
+           proceeds by ranking interaction matrix row V3 (Fig. 1B bottom row). Starting at the
+           highest ranked node, nodes driving MV3 are added as long as no network cycles are
+           introduced, here, nodes MV2 and MV1 are added as drivers of node MV3 . Although
+           the current implementation disallows network cycles for simplicity it is not required
+
+
+                                                               S3
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                                 Table S2 GMN node generator functions. Candidate generator
+                                 functions currently available in the gmn package. The universal
+                                 approximation guarantee applies only to generator families satisfying
+                                 hypothesis H3.
+
+                                   Function                       Reference
+                                   Simplex                        pyEDM Simplex
+                                   S-map                          pyEDM SMap
+                                   k-nearest neighbors            sklearn neighbors.KNeighborsRegressor
+                                   Support Vector Regression      sklearn.svm.SVR
+                                   Linear                         sklearn.linear model.LinearRegression
+
+
+                  since the global update operates on previous node output. Nodes that were added are
+                  then recursively explored in the same fashion, the row for V2 is explored adding MV1
+                  as a driver of MV2 . When row V1 is explored there are no new links to be added. The
+                  corresponding 3 node GMN created from the mutual information interaction matrix
+                  is shown in Fig. 1C.
+                      Let us consider fixed node embedding parameters E = 3 and τ = −1. Node MV1
+                  has no external inputs and will consist of a 3-dimensional time-delay embedding of
+                  variable V1. Node MV2 has one input from MV1 and will consist of a 3-dimensional
+                  time-delay embedding of variable V1 as well as a 3-dimensional time-delay embed-
+                  ding of V2. Such a generalized embedding is termed a mixed-multivariate embedding,
+                  multivariate indicating more than one observable, mixed referring to a combination of
+                  multivariates with time delays. Node MV3 receives inputs from MV1 and MV2 result-
+                  ing in a generalized embedding with three, 3-dimensional components: a 3-dimensional
+                  time-delay embedding of variables V1, V2 and V3.
+                      In generative mode each node produces a prediction of its variable (node MV1
+                  predicts V1) at a desired time horizon, here Tp = 1 step ahead. The output of each
+                  node is recorded and set as the starting point for the next generative time step. This
+                  is repeated for a defined number of time steps.
+
+                  1.3 Nodes
+                  In the present work nodes consist of generalized embeddings (5) with a simplex state
+                  space generator (3) characterized with two parameters, embedding dimension E and
+                  time delay τ . Each node can have a distinct generator with node-specific parameters
+                  (table S2), and, a node may have embedding dimension E = 1 resulting in no delays,
+                  or may have no external inputs incorporating only past observations.
+                      Values of E and τ can be determined by assessing optimal simplex predictive skill
+                  of the target variable over ranges of E and τ ; for example fig. S1 plots a grid search
+                  over E, τ for the Lorenz’63 GMN, where enclosed cells show candidate embedding
+                  parameters that produce Pearson correlation (rho) between generated and observed
+                  dynamics greater than 0.94.
+
+
+
+
+                                                                      S4
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. S1 Embedding parameter selection. Pearson correlation (rho) between generated and
+           observed dynamics of the Lorenz’63 GMN as a function of embedding parameters E,τ .
+
+
+
+
+                                                               S5
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  2 Maps and operators
+                  Collectively, multilayer perceptrons / artificial neural networks, radial basis function
+                  networks (6), fuzzy systems (7) and transformers (8) can be viewed as a functional
+                  mapping
+                                                       f : Rn → Rm
+                  between finite-dimensional spaces encapsulating finite-dimensional dynamical systems
+
+                                                 xt+1 = F (xt , ut ),         yt = G(xt , ut ),
+
+                  where xt is the state vector at time t, ut exogenous inputs, parameters or controls, F
+                  the state-transition map, yt the output vector and G the output map.
+                      Alternatively, infinite-dimensional operators such as Volterra-series approximations
+                  (9), neural operators (10), reservoir computers / echo-state networks (11), DeepONet
+                  (12) formulate neural architecture as compositions of linear integral operators and non-
+                  linear responses between infinite-dimensional function spaces where the approximation
+                  target is an operator
+                                                         G:X→Y
+                  between infinite-dimensional spaces X, Y , such as spaces of functions, trajectories,
+                  histories, or sequences. For example causal history-dependent transformations such as
+
+                                                        (. . . , ut−2 , ut−1 , ut ) ↦→ yt .
+
+                  2.1 Other observable-based methods
+                  While many machine learning architectures rely on latent embeddings a notable excep-
+                  tion is sparse identification of non-linear dynamics (SINDy) (13) predicated on a
+                  low-dimensional library of observation functions consisting of possibly convolved obser-
+                  vations reminiscent of Packard et al. (14). However, the fixed candidate dictionary
+                  and sparsity constraints restrict the dynamics represented by SINDy; its objectives
+                  and approximation assumptions differ from those of the networked local predictors
+                  considered here.
+                      Koopman methods also start with observed state variables, for example dynamic
+                  mode decomposition (DMD) uses observation vectors directly, but is not a universal
+                  approximation class. Extended Koopman methods such as extended DMD (EDMD)
+                  approximate the infinite-dimensional linear evolution of nonlinear systems by lift-
+                  ing data into a finite-dimensional subspace using a specified dictionary of nonlinear
+                  observation functions intended to approximate the linear operator matrix via least-
+                  squares regression. Exact closure of a fixed dictionary is distinct from convergence with
+                  increasing dictionary and sample sizes, for which EDMD results are available under
+                  suitable assumptions (15). These guarantees concern a different approximation target
+                  and topology from our networked uniform node-update result. Further, modern deep
+                  Koopman approaches learn nonlinear coordinate transformations with autoencoders
+                  (16), again introducing learned intrinsic/encoded coordinates.
+
+
+
+
+                                                                        S6
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           3 Generative manifold network universal hypothesis
+             and proof
+           Here we state a universality theorem for a global network update operator on a
+           joint reconstructed attractor in terms of the adjacency matrix and mixed embedding
+           operator. The proof is based on a supremum norm of GMN error over the attractor.
+
+           Problem and definitions
+           Consider a discrete-time observed dynamical system
+
+                                                xt+1 = T (xt ),          xt ∈ A,
+
+           where A is a compact invariant attractor. Let
+
+                                             yi (t) = hi (xt ),        i = 1, . . . , n,
+
+           be the observables represented by the nodes of a generative manifold network. Assume
+           that A is a compact metric space, T : A → A is a homeomorphism, and the observables
+           hi are continuous such that delayed coordinates satisfy hj (T −ℓ x) and the system is
+           invertible.
+           Fix a GMN architecture
+                                                 γ = (A, θ),
+           where A is the adjacency matrix and θ specifies the multivariate inputs, delays, and
+           coordinate ordering used at each node.
+           For node i, let                   (︁                             )︁
+                                 Eγ,i (xt ) = yj (t − ℓ) : Aij = 1, ℓ ∈ Λij
+           denote its adjacency-defined mixed embedding, and let
+
+                                                       Kγ,i = Eγ,i (A)
+
+           be its compact local reconstructed attractor. Let
+
+                                                   Eγ : A → Kγ ⊂ RDγ
+
+           collect the node embeddings and all delay coordinates needed to update the GMN
+           state. Diagonal entries Aii = 1 encode each node’s own selected history. Throughout
+           the proof, Tp and lags are non negative integers. If Lj is the largest lag used for variable
+           j, the joint state contains every coordinate yj (t − ℓ) for 0 ≤ ℓ ≤ Lj .
+           Let
+                                               πγ,i : Kγ → Kγ,i
+           extract node i’s local embedding from the joint GMN state.
+           The approximation problem is not to approximate an arbitrary element of
+
+                                                         C(Kγ , Kγ ).
+
+
+
+                                                                  S7
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Instead, it is to approximate the fixed global update operator of the observed system
+                  that is compatible with the adjacency-defined node factorization and the GMN shift-
+                  and-append structure.
+
+                  H1: Compact reconstructed state.
+                  The joint reconstructed attractor
+
+                                                                  Kγ = Eγ (A)
+
+                  and the local reconstructed attractors Kγ,i are compact.
+
+                  H2: Sufficient adjacency-defined node factorization.
+                  For every node i, there exists a continuous function
+
+                                                               fi∗ : Kγ,i → R
+
+                  such that
+                                       hi (T x) = fi∗ (Eγ,i (x))  for every x ∈ A.
+                  Equivalently, the next value of node i depends on the joint state only through the
+                  multivariate inputs and delays supplied to that node by A and θ:
+
+                                                    Fi∗ (z) = fi∗ (πγ,i z) ,      z ∈ Kγ .
+
+                  This is the central network-sufficiency hypothesis. The network structure provides
+                  enough observable information for each node’s next value to be a single-valued
+                  continuous function of its local embedding.
+                  Define the true next-node output map by
+                                                                   ⎛ ∗           ⎞
+                                                                     f1 (πγ,1 z)
+                                                         F ∗ (z) = ⎝      ..
+                                                                                 ⎠.
+                                                                   ⎜             ⎟
+                                                                           .
+                                                                       fn∗ (πγ,n z)
+
+                  H3: Universal node generators.
+                  For each node i, let Gγ,i be its admissible generator class, such as simplex projection
+                  over finite libraries. Assume that for every continuous function
+
+                                                                  f : Kγ,i → R
+
+                  and every η > 0, there exists gi ∈ Gγ,i such that
+
+                                                         sup |gi (u) − f (u)| < η.
+                                                        u∈Kγ,i
+
+
+                  Equivalently,
+                                                         inf ∥gi − f ∥∞,Kγ,i = 0.
+                                                       gi ∈Gγ,i
+
+
+
+                                                                      S8
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           This does not require individual simplex predictors themselves to be continuous.
+              The generator class ranges over finite libraries of unbounded size. Let K be compact
+           and f ∈ C(K). For the simplex case, let
+                                                            ∑︂
+                                               gN (q) =              wr (q)f (ur ),
+                                                          r∈Nk (q)
+
+                                                                                         ∑︁
+           where Nk (q) selects the k nearest library inputs, wr (q) ≥ 0, and               r wr (q) = 1. Assume
+           exact target values and a uniform kth-neighbor radius
+
+                                                  rN = sup d(u, u(k) (u))
+                                                          u∈K
+
+
+           tending to zero. Then
+                                              ∥gN − f ∥∞,K ≤ ωf (rN ) → 0,
+           where ωf is the modulus of continuity of f . This follows directly by bounding each
+           weighted target difference by ωf (rN ). The result is a noiseless, increasing-library
+           approximation statement.
+
+           H4: Fixed shift-and-append update.
+           Let
+                                                  Sγ : Kγ × Rn −→ RDγ
+           be the fixed operation that shifts the delay coordinates and appends the newly
+           generated node values.
+           Assume that, in the sup norm,
+
+                                        ∥Sγ (z, v) − Sγ (z, w)∥∞ ≤ LS ∥v − w∥∞
+
+           for some finite LS > 0. For the ordinary GMN coordinate-copying shift-and-append
+           operation,
+                                                 LS = 1.
+           The true global update operator is
+
+                                                  Uγ∗ (z) = Sγ (z, F ∗ (z)) .
+
+           A GMN with node generators g1 , . . . , gn has next-output map
+                                                             ⎛          ⎞
+                                                            g1 (πγ,1 z)
+                                                   G(z) = ⎝
+                                                          ⎜      ..     ⎟
+                                                                  .     ⎠
+                                                                gn (πγ,n z)
+
+           and global update operator
+
+                                                  U
+                                                  ˆ︁γ,G (z) = Sγ (z, G(z)) .
+
+
+
+                                                                S9
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  The fixed-architecture GMN hypothesis class is therefore the set of operators
+                                                   {︂                                     }︂
+                                               Hγ = U ˆ︁γ,G : gi ∈ Gγ,i , i = 1, . . . , n .
+
+                  Theorem.
+                  Under H1–H4, for every ε > 0, there exist node generators
+
+                                                       gi ∈ Gγ,i ,        i = 1, . . . , n,
+
+                  such that                              ⃦                    ⃦
+                                                                         ∗
+                                                     sup ⃦U      (z) − U   (z)          < ε.
+                                                         ⃦ ˆ︁                 ⃦
+                                                             γ,G         γ    ⃦
+                                                    z∈Kγ                            ∞
+
+                  Thus, given a fixed prediction-sufficient adjacency matrix and mixed embedding
+                  specification, the GMN uniformly approximates the corresponding compatible global
+                  update operator on the joint reconstructed attractor. Thus Uγ∗ can be approximated
+                  by operators in Hγ .
+
+                  Proof.
+                  Fix ε > 0 and set
+                                                              ε
+                                                                . η=
+                                                             LS
+                  By H3, for every node i, choose gi ∈ Gγ,i such that
+
+                                                         sup |gi (u) − fi∗ (u)| < η.
+                                                       u∈Kγ,i
+
+
+                  For every z ∈ Kγ ,
+
+                                      ∥G(z) − F ∗ (z)∥∞ = max |gi (πγ,i z) − fi∗ (πγ,i z)| < η.
+                                                                 1≤i≤n
+
+
+                  Using the Lipschitz property of the fixed shift-and-append map,
+                                 ⃦                  ⃦
+                                 ⃦Uγ,G (z) − Uγ∗ (z)⃦ = ∥Sγ (z, G(z)) − Sγ (z, F ∗ (z))∥∞
+                                 ⃦ ˆ︁               ⃦
+                                                             ∞
+                                                                 ≤ LS ∥G(z) − F ∗ (z)∥∞
+                                                                 < LS η
+                                                                 = ε.
+
+                  Taking the supremum over Kγ gives
+                                                         ⃦                   ⃦
+                                                                        ∗
+                                                     sup ⃦U  γ,G (z) − Uγ (z)⃦          < ε.
+                                                         ⃦ ˆ︁                ⃦
+                                                    z∈Kγ                            ∞
+
+
+                  □
+
+
+
+                                                                     S10
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           The network-sufficiency hypothesis is essential.
+           Suppose H2 fails for node i. Then there may exist two system states x, x′ ∈ A having
+           identical adjacency-defined node inputs,
+
+                                                     Eγ,i (x) = Eγ,i (x′ ),
+
+           but different next-node values,
+
+                                                     hi (T x) ̸= hi (T x′ ).
+
+           Any deterministic node generator must produce the same prediction for both identical
+           inputs. Therefore, its uniform error is bounded below by
+
+                                                 1
+                                                   |hi (T x) − hi (T x′ )| > 0.
+                                                 2
+           No increase in library size and no improvement in the local approximation method can
+           eliminate this error. The missing information must instead be supplied by changing
+           the adjacency matrix, the selected inputs, the delay coordinates, or some combination
+           of these.
+           The network does not itself create the node generator’s universal approximation prop-
+           erty. Rather, it makes the true node-update function well defined on the node’s input
+           domain, thereby allowing the universal approximation property to be realized.
+
+           Corollary: finite-horizon error bound under additional hypotheses
+           Let
+                                               zt+1 = Uγ∗ (zt )
+           be the true reconstructed trajectory and
+
+                                                      zˆ︁t+1 = U
+                                                               ˆ︁γ,G (zˆ︁t )
+
+           the GMN-generated trajectory, with the same initial condition
+
+                                                           zˆ︁0 = z0 .
+
+           Fix a finite horizon T . Assume there is a compact set
+
+                                                           B ⊇ Kγ
+
+           such that:
+           1. Uγ∗ is L-Lipschitz on B:
+
+                                             ∥Uγ∗ (z) − Uγ∗ (z ′ )∥∞ ≤ L∥z − z ′ ∥∞ ,
+
+           2. both operators are defined on B, with Uγ∗ denoting a specified extension of the true
+              update from Kγ ,
+
+
+                                                              S11
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  3. the true and GMN trajectories remain in B through time T ,
+                  4. and the one-step approximation bound holds on B:
+                                                  ⃦                   ⃦
+                                                                 ∗
+                                              sup ⃦U  γ,G (z) − Uγ (z)⃦ ≤ η.
+                                                  ⃦ ˆ︁                ⃦
+                                                       z∈B                            ∞
+
+
+                  Then, for 1 ≤ t ≤ T ,
+                                                                              t−1
+                                                                              ∑︂
+                                                         ∥zˆ︁t − zt ∥∞ ≤ η           Lj .
+                                                                               j=0
+
+                  Equivalently,                                   ⎧ t
+                                                                  ⎨η L − 1 , L ̸= 1,
+                                                                  ⎪
+                                                  ∥zˆ︁t − zt ∥∞ ≤    L−1
+                                                                  ⎪
+                                                                   tη,       L = 1.
+                                                                  ⎩
+
+                  Proof. Let
+                                                             et = ∥zˆ︁t − zt ∥∞ .
+                  Then                        ⃦                           ⃦
+                                       et+1 = ⃦U  γ,G (zˆ︁t ) − Uγ∗ (zt )⃦
+                                              ⃦ ˆ︁                        ⃦
+                                              ⃦                           ⃦∞ ⃦
+                                                                  ∗
+                                                                            + ⃦Uγ∗ (zˆ︁t ) − Uγ∗ (zt )⃦∞
+                                                                                                      ⃦
+                                            ≤ ⃦U      ( z   ) − U   ( z  )
+                                              ⃦ ˆ︁                        ⃦
+                                                  γ,G t ˆ︁        γ t ⃦
+                                                                      ˆ︁
+                                                                         ∞
+                                        ≤ η + Let .
+                  Since e0 = 0, iteration gives
+                                                                        t−1
+                                                                        ∑︂
+                                                               et ≤ η         Lj .
+                                                                        j=0
+                  □
+                  Consequently, for any prescribed finite horizon T and trajectory tolerance δ > 0, it is
+                  sufficient to choose the one-step approximation error so that
+
+                                                                       δ
+                                                                η < T −1         .
+                                                                    ∑︂
+                                                                            Lj
+                                                                      j=0
+
+
+                  If both the true and approximate operators leave Kγ invariant, one may take B = Kγ .
+                  Otherwise, the factorization and approximation assumptions must hold on a compact
+                  neighborhood containing the approximate trajectories.
+                  Under the stated additional hypotheses, the bound controls error over a fixed finite
+                  horizon. Hypothesis 3 alone does not establish the required uniform approximation on
+                  B.
+
+                  Conclusion.
+                  GMN universality is established such that:
+
+
+
+                                                                     S12
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+              Given a fixed adjacency matrix and mixed embedding operator that provide a sufficient
+              continuous node factorization of the observed dynamics, universal approximation by the
+              node generators implies uniform approximation of the corresponding GMN-compatible
+              shift-and-append global update operator on the joint reconstructed attractor. Subject
+              to local Lipschitz and trajectory-containment conditions, the one-step result also yields
+              arbitrarily accurate trajectory approximation over any prescribed finite horizon.
+
+           The network structure is therefore a necessary information-sufficiency component
+           whenever individual node histories alone do not determine their next values. The node
+           generators supply approximation capacity; the adjacency-defined mixed embeddings
+           supply the information that makes that capacity applicable. Finite-horizon guarantees
+           additionally require the hypotheses of the corollary above.
+
+           4 GMN network considerations
+           A GMN is uniformly universal on the observed system’s attractor whenever its
+           adjacency-and-delay structure is prediction-sufficient at every node and its node gen-
+           erators are uniformly universal on the resulting local embedded attractors. Here we
+           consider aspects of network sufficiency. There are several important special cases.
+            I. A nontrivial network is not always necessary.
+               a. Each node reconstructs the dynamics from its own delays. Suppose every observ-
+                  able hi , together with sufficiently many of its own delays, is a valid embedding of
+                  the attractor. Then A = I may be sufficient: every node can predict itself without
+                  cross-node connections. This is essentially a collection of univariate delay models
+                  rather than a meaningfully connected network. It can nevertheless approximate
+                  the global update by combining the node outputs. Takens-type univariate recon-
+                  struction is a special case of the generalized multivariate embedding framework,
+                  although it requires a sufficiently informative, generic observation function.
+               b. One centralized joint embedding is available. A single global embedding
+
+                                            E(x) = (y1 (t), . . . , yn (t), y1 (t − 1), . . .)
+
+                   could feed a vector-valued universal predictor
+
+                                                         g(E(x)) ≈ h(T x).
+
+                  That centralized model would not require a graph decomposition. It could
+                  approximate the same global operator, although it would lose the sparse, local,
+                  experimentally interpretable structure characteristic of GMN.
+           II. Some observables are individually insufficient. Failure to reconstruct the full attrac-
+               tor does not imply failure to predict a particular observable. Predictive insufficiency
+               requires identical local inputs with different next-node values. Additional inputs
+               can repair this insufficiency when they distinguish the relevant states. Additionally,
+               it may be that a univariate node’s own delays can not reconstruct the information
+               needed for its future. Deyle and Sugihara give a particularly relevant illustration:
+
+
+
+                                                              S13
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                      a delay reconstruction using the Lorenz z-coordinate alone fails because of symme-
+                      try, whereas a mixed embedding using y and z resolves the attractor. Cross-node
+                      inputs then become necessary illustrating that multivariate inputs can repair a non
+                      generic or incomplete univariate observation. Thus the network is not universally
+                      mandatory across all possible systems, but it may be indispensable for a particular
+                      observed system and particular set of observables.
+                 III. The exact “true network” is not required. The universality condition does not
+                      require the adjacency matrix to be the unique physical, anatomical, or causal graph.
+                      It only requires an adjacency matrix that makes all node-update maps well defined
+                      and continuous. Several graphs may satisfy that condition:
+
+                                                     Aminimal ⊆ Asufficient ⊆ Acomplete .
+
+                     A fully connected graph with enough delays may be sufficient even when it contains
+                     many irrelevant edges. A sparse graph may also be sufficient and will generally be
+                     preferable for interpretability, computational cost, and sample efficiency.
+                 IV. The consequences of structural errors are asymmetric. Extra edges generally do not
+                     destroy existence-level universality. The target remains a continuous function of the
+                     enlarged input, although nearest-neighbor estimation may require much more data
+                     because of the increased dimension. Missing necessary edges or delays can destroy
+                     universality completely by violating condition H2. Therefore, the appropriate theo-
+                     retical object is not necessarily the “true causal network,” but a prediction-sufficient
+                     network. A causal interaction function may identify a particularly meaningful and
+                     sparse sufficient graph, but causal correctness and approximation sufficiency are
+                     distinct properties.
+                  We conclude a nontrivial network is not an absolute mathematical requirement for uni-
+                  versal approximation. What is required is an adjacency-and-delay representation that
+                  is prediction-sufficient for every node. In systems where no individual observable and
+                  its delays contain that information, cross-node network connections become necessary.
+                  The network is therefore a representation requirement for many specific observed sys-
+                  tems, but it is not the intrinsic source of universal approximation. Its principal role is
+                  to distribute enough observable state information to each local generator while pre-
+                  serving the system-specific factorization, sparsity, and interpretability that distinguish
+                  GMN from a single global approximator.
+
+                  4.1 Comparison protocols
+                  For Lorenz ’63, both the GMN and the echo state networks use the first 2,000 samples
+                  for training. We compare their free-running trajectories after the training boundary
+                  and compare the reconstructed trajectories and power spectra over the 1,000-step
+                  generation. For the fly data, training uses samples 1–6,000 and free-running generation
+                  begins at sample 6,001. We also compare the full fly GMN with a version using no
+                  delay coordinates and with a univariate delay model for forward motion (SI Appendix,
+                  Fig. S3). For the rat data, we compare the generated lateral position with the observed
+                  trajectory. The electricity transformer data reports Pearson correlations and absolute
+                  error measures for the three displayed variables.
+
+
+                                                                     S14
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. S2 Network manipulation. (A) A complete network generates full dynamics. (B) An incom-
+           plete network fails to generate high fidelity dynamics.
+
+
+           4.2 Network manipulation
+           Given an interaction function, network discovery proceeds by traversing the adja-
+           cency matrix from the target node adding input nodes according to interaction rank
+           while avoiding cycles. Each added node is then recursively explored until no further
+           nodes can be processed. This algorithm explores the interaction structure resulting in
+           a directed graph of information flow. To assess contribution of specific nodes/links,
+           network ablation can be performed.
+              For example, in fig. S2A the network discovered from mutual information of
+           the Lorenz’63 system is shown with its generated dynamics faithfully reproducing
+           the known dynamics. Removal of the V1 to V2 interaction is shown in fig. S2B
+           demonstrating loss of crucial dynamical information.
+
+           4.3 GMN multiscale interactions
+           The Drosophila system revealed that both network interaction and multiscale dynam-
+           ics were required to generate realistic dynamics of fly forward motion. Here we
+           demonstrate those results corroborating that both network structure and multi-
+           scale dynamics are essential when modeling complex dynamics from incomplete
+           observations.
+               The top six panels of fig. S3 compare observed time series (left column) with time
+           series generated by GMN lacking multiscale information. Here, all GMN nodes have
+           an embedding dimension E = 1 preventing any multiscale temporal information in
+           a time delay embedding. In all cases the generated dynamics fail to reproduce the
+           observed dynamics.
+               The bottom panel of fig. S3 shows fly FWD motion generated from a single manifold
+           (no network) with embedding dimension E = 7 and embedding delay τ = −1. Here
+           we find the single manifold provides poor fidelity to the observed behavior eventually
+           becoming trapped in a limit cycle.
+
+
+
+
+                                                              S15
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  Fig. S3 Multiscale and network requirements for generating Drosophila dynamics. Gen-
+                  erated time series of fly FWD motion without multiscale information (E = 1, right column), and
+                  without network structure (single manifold, bottom panel). (A) Fly forward motion (FWD). (B)
+                  Forward motion generated dynamics without multiscale information starting at index 6000. (C) Fly
+                  TS2 region neural activation. (D) TS2 generated dynamics without multiscale information starting
+                  at index 6000. (E) Fly TS33 region neural activation. (F) TS33 generated dynamics starting at index
+                  6000. (G) Fly forward generated time series from a single manifold (no network).
+
+
+                  5 Drosophila generated time series and anatomy
+                  Figure S4 demonstrates good fidelity of GMN generated neural activity of arbitrary
+                  nodes in the network to observed time series substantiating holistic, multivariate time
+                  series simulation of GMN.
+                      Regarding explainability, Fig. 3E shows the last two GMN layers informing for-
+                  ward motion where nodes TS30, TS48, TS58, TS78 directly inform FWD dynamics
+                  while integrating information from multiple nodes in the second layer. Specifically,
+                  TS30 is located in the Optic Lobe (OL), a key region of sensory integration, TS48 the
+
+
+                                                                     S16
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           Fig. S4 GMN generated Drosophila neural activity. Left column: observed neural activations
+           of Drosophila. Right column: GMN generated time series.
+
+
+           Mushroom Body (MB) affecting sensory integration, TS58 the Central Complex (CX)
+           engaged in motor control and spatial navigation, and TS78 in the Lateral Complex
+           (LX) connecting sensory inputs with motor functions. Second-tier regions informing
+           these integrative functions include TS26, TS33, TS41, TS53, TS60, TS72, all located
+           in the Optic Lobe, and TS69 in the Superior Neuropil (SNP) integrating sensory
+           and motor processing. Thus GMN has plausibly identified neural pathways associated
+           with integration of sensory and motor functions of forward movement. Identifica-
+           tion of actual brain regions driving observed behavior sets the stage for experimental
+           manipulation to validate the role of upstream nodes, an effort beyond the current
+           scope.
+
+
+
+
+                                                              S17
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                                      Table S3 Crossformer free parameters. Free
+                                      parameters: 11,651,424 (all trainable).
+
+                                        Component                                         # Params
+                                        Embedding / positional                               114,432
+                                         DSW Linear(6→256)                                     6,400
+                                         enc pos embedding (1,7,16,256)                       53,760
+                                         dec pos embedding (1,7,4,256)                        53,760
+                                         pre norm LayerNorm                                      512
+                                        Encoder, 3 scale blocks                            4,352,512
+                                         block 0 (16 segs, no merge)                       1,394,176
+                                         block 1 (8 segs, + SegMerging 132,352)            1,488,128
+                                         block 2 (4 segs, + SegMerging 132,352)            1,470,208
+                                        Decoder, 4 layers (e layers+1)                     7,184,480
+                                         each layer identical                              1,796,120
+                                        Total                                             11,651,424
+
+
+                  6 Crossformer ETTh
+                  Differences between GMN and crossformer predictions may reflect that on long hori-
+                  zons transformers rely mainly on trends/periodicity rather than characterization of
+                  temporal dynamics and are prone to overfitting noisy/aperiodic data, but at high com-
+                  putational cost (17). Crossformer architecture parameters are listed below, with the
+                  parameter count in table S3.
+                  720 : input MTS length (T)
+                  720 : output MTS length (tau)
+                  24 : segment length (L_seg)
+                  2   : window size for segment merge
+                  10 : number of routers in Cross-Dimension Stage of TSA (c)
+                  7   : number of dimensions of the MTS data (D)
+                  256 : dimension of hidden states (d_model)
+                  512 : dimension of MLP in transformer
+                  4   : num of heads
+                  3   : num of encoder layers (N)
+
+
+
+
+                                                                     S18
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           7 Reservoir computers
+           Reservoir computing (RC) is a vibrant field with recent reviews provided in references
+           (18, 19). Recognition of the echo state property (20) gave rise to echo state networks
+           (ESN) which were celebrated for their ability to accurately generate short term chaotic
+           dynamics (21) as well as generating long term dynamics consistent with the underlying
+           manifold. The reservoir represents a high-dimensional random embedding and as such
+           there is an affinity to Koopman operators. A central tenet of Koopmanism is that
+           within an infinite dimensional space a linear approximation to any nonlinear dynamic
+           may be found, and RC have been shown to be Koopman operator approximators (22).
+               However, as demonstrated in reference (21) the output is highly sensitive to the
+           reservoir structure and parameters. Thus one trades ease of construction without
+           reservoir training with optimization of reservoir internal structure and parameters.
+           Nonetheless, the ease with which an ESN can be configured and trained (convention-
+           ally, only the output layer is trained) coupled with recognition that they are universal
+           approximators (11) has fueled their application.
+               Recent developments focus on expanding the capability and information content
+           of the trainable output layer to better represent nonlinear dynamics (23, 24) or reduce
+           reservoir dimensionality (25). While these approaches are demonstrated to improve
+           performance under specific conditions, conceptually one can question why a universal
+           approximator needs nonlinear output modulation or storage of dynamical information
+           in the output layer. This is likely to introduce fragility and it is perhaps better to
+           represent dynamics in the reservoir. Indeed, it is recognized that RC require substantial
+           warmup (training) to capture attractor dynamics, and even though next generation
+           reservoir computers (NGRC) address this by adding output nonlinearities, they are
+           critically sensitive to the choice of readout nonlinearity (23).
+               The ESN implemented here are not claimed to be optimal but demonstrate the
+           large difference in number of internal states to achieve similar representational per-
+           formance. ESN performance might be improved with larger reservoirs (although this
+           was not evidenced in a 30,000 node reservoir for Drosophila), deep ESN, or next gen-
+           eration ESN adding explicit nonlinear outputs or internal states (18), however, one is
+           then engaged in a protracted optimization exercise with a reservoir that may be finely
+           tuned to the specific behavior (23), and one has still not recovered mechanistic insight
+           derived from observables.
+
+
+
+
+                                                              S19
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                  References
+                    [1] Smith, R. A mutual information approach to calculating nonlinearity. Stat 4,
+                        291–303 (2015). URL https://onlinelibrary.wiley.com/doi/abs/10.1002/sta4.96.
+
+                    [2] Sugihara, G. Nonlinear forecasting for the classification of natural time series.
+                        Philosophical Transactions of the Royal Society of London. Series A: Physical and
+                        Engineering Sciences 348, 477–495 (1994). URL https://royalsocietypublishing.
+                        org/doi/10.1098/rsta.1994.0106.
+
+                    [3] Sugihara, G. & May, R. Nonlinear forecasting as a way of distinguishing chaos
+                        from measurement error in time series. Nature 344, 734–741 (1990). URL https:
+                        //www.nature.com/articles/344734a0.
+
+                    [4] Sugihara, G., May, R. & Ye, H. Detecting causality in complex ecosystems. Sci-
+                        ence 338, 496–500 (2012). URL https://www.science.org/doi/10.1126/science.
+                        1227079.
+
+                    [5] Deyle, E. R. & Sugihara, G. Generalized theorems for nonlinear state space
+                        reconstruction. PLoS One 6, e18295 (2011). URL https://www.ncbi.nlm.nih.
+                        gov/pubmed/21483839.
+
+                    [6] Park, J. & Sandberg, I. W. Universal approximation using radial-basis-function
+                        networks. Neural Computation 3, 246–257 (1991).
+
+                    [7] Castro, J. Fuzzy logic controllers are universal approximators. IEEE Transactions
+                        on Systems, Man, and Cybernetics 25, 629–635 (1995). URL https://ieeexplore.
+                        ieee.org/document/370193.
+
+                    [8] Yun, C., Bhojanapalli, S., Rawat, A. S., Reddi, S. & Kumar, S. (ed.) Are
+                        transformers universal approximators of sequence-to-sequence functions? (ed.)
+                        ICLR (2020).
+
+                    [9] Boyd, S. & Chua, L. O. Fading memory and the problem of approximating
+                        nonlinear operators with volterra series. IEEE Transactions on Circuits and
+                        Systems 32, 1150–1171 (1985).
+
+                  [10] Chen, T. & Chen, H. Universal approximation to nonlinear operators by neural
+                       networks with arbitrary activation functions and its application to dynamical
+                       systems. IEEE Transactions on Neural Networks 6, 911–917 (1995).
+
+                  [11] Grigoryeva, L. & Ortega, J.-P. Echo state networks are universal. Neural Networks
+                       108, 495–508 (2018). URL https://doi.org/10.1016/j.neunet.2018.08.025.
+
+                  [12] Lu, L., Jin, P., Pang, G., Zhang, Z. & Karniadakis, G. E. Learning nonlinear oper-
+                       ators via deeponet based on the universal approximation theorem of operators.
+                       Nature Machine Intelligence 3, 218–229 (2021).
+
+
+
+                                                                     S20
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+           [13] Brunton, S. L., Proctor, J. L. & Kutz, J. N. Discovering governing equations
+                from data by sparse identification of nonlinear dynamical systems. PNAS 113,
+                3932–3937 (2016).
+
+           [14] Packard, N. H., Crutchfield, J. P., Farmer, J. D. & Shaw, R. S. Geometry from a
+                time series. Phys. Rev. Lett. 45, 712–716 (1980). URL https://link.aps.org/doi/
+                10.1103/PhysRevLett.45.712.
+
+           [15] Korda, M. & Mezić, I. On convergence of extended dynamic mode decomposition
+                to the koopman operator. Journal of Nonlinear Science 28, 687–710 (2018). URL
+                https://doi.org/10.1007/s00332-017-9423-0.
+
+           [16] Lusch, B., Kutz, J. & Brunton, S. Deep learning for universal linear embeddings
+                of nonlinear dynamics. Nat Commun 9, 4950 (2018).
+
+           [17] Zeng, A., Chen, M., Zhang, L. & Xu, Q. Are transformers effective for time series
+                forecasting? Proceedings of the AAAI Conference on Artificial Intelligence 37,
+                11121–11128 (2023). URL https://ojs.aaai.org/index.php/AAAI/article/view/
+                26317.
+
+           [18] Zhang, H. & Vargas, D. V. A survey on reservoir computing and its interdis-
+                ciplinary applications beyond traditional machine learning. IEEE Access 11,
+                81033–81070 (2023). URL https://ieeexplore.ieee.org/document/10196105.
+
+           [19] Yan, M. et al. Emerging opportunities and challenges for the future of reservoir
+                computing. Nature Communications 15, 2056 (2024). URL https://doi.org/10.
+                1038/s41467-024-45187-1.
+
+           [20] Jaeger, H. & Haas, H. Harnessing nonlinearity: Predicting chaotic systems and
+                saving energy in wireless communication. Science 304, 78–80 (2004). URL https:
+                //www.science.org/doi/10.1126/science.1091277.
+
+           [21] Pathak, J., Lu, Z., Hunt, B. R., Girvan, M. & Ott, E. Using machine learning to
+                replicate chaotic attractors and calculate lyapunov exponents from data. Chaos
+                27, 121102–1 (2017). URL https://pubs.aip.org/aip/cha/article/27/12/121102/
+                135382/Using-machine-learning-to-replicate-chaotic.
+
+           [22] Gulina, M. & Mauroy, A. Two methods to approximate the koopman operator
+                with a reservoir computer. Chaos 31, 023116 (2021). URL https://doi.org/10.
+                1063/5.0026380.
+
+           [23] Zhang, Y. & Cornelius, S. P. Catch-22s of reservoir computing. Phys. Rev.
+                Res. 5, 033213 (2023). URL https://link.aps.org/doi/10.1103/PhysRevResearch.
+                5.033213.
+
+           [24] Ohkubo, A. & Inubushi, M. Reservoir computing with generalized readout based
+                on generalized synchronization. Scientific Reports 14, 30918 (2024). URL https:
+
+
+                                                              S21
+bioRxiv preprint doi: https://doi.org/10.64898/2026.05.12.724527; this version posted December 24, 2026. The copyright holder for this
+   preprint (which was not certified by peer review) is the author/funder, who has granted bioRxiv a license to display the preprint in
+                                perpetuity. It is made available under a CC-BY-NC 4.0 International license.
+
+
+
+
+                        //doi.org/10.1038/s41598-024-81880-3.
+
+                  [25] Duan, X.-Y. et al. Embedding theory of reservoir computing and reducing reser-
+                       voir network using time delays. Phys. Rev. Res. 5, L022041 (2023). URL
+                       https://link.aps.org/doi/10.1103/PhysRevResearch.5.L022041.
+
+
+
+
+                                                                     S22
+

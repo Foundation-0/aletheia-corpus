@@ -1,0 +1,93 @@
+diff --git a/src/meridian/_incremental.py b/src/meridian/_incremental.py
+index 8ce9f20..11a3890 100644
+--- a/src/meridian/_incremental.py
++++ b/src/meridian/_incremental.py
+@@ -11,7 +11,7 @@ from ._metrics import preprocess_fit, preprocess_transform, validate_metric
+ from ._place import FinishedMap
+ from ._ranks import join
+ from ._relax import at_rest, relax
+-from .ood import fit_ood_state
++from .ood import _shell_weights, fit_ood_state
+ from .primitives import (
+     robust_quantile_bounds,
+     build_soft_barycenter_weights,
+@@ -91,7 +91,7 @@ def _merge_ood_state_append(
+         listed += xp.bincount(idx.reshape(-1), minlength=len(listed))
+         listed[n_old:] += ((idx < n_old) & (new_knn_dists < d_far_all[idx])).sum(dim=1)
+ 
+-        scale_new = d_ref_all[idx].mean(dim=1).clamp_min(1e-12)
++        scale_new = (d_ref_all[idx] * _shell_weights(new_knn_dists)).sum(dim=1).clamp_min(1e-12)
+         st_s, st_i = ood_state["st_s"], ood_state["st_i"]
+         nov_new = (xp.log(scale_new) - st_s[0]) / st_s[1] + (xp.log(d_ref_new / scale_new) - st_i[0]) / st_i[1]
+         null_all = xp.cat([ood_state["null"].to(dev), nov_new], dim=0).sort().values
+diff --git a/src/meridian/ood.py b/src/meridian/ood.py
+index 0bb6103..6ae618d 100644
+--- a/src/meridian/ood.py
++++ b/src/meridian/ood.py
+@@ -62,6 +62,10 @@ def fit_ood_state(
+     For the places of new rows the state also holds how many rows have each row among their k nearest (listed), and how far its own k nearest reach (d_far).
+     """
+     with xp.no_grad():
++        if valid is not None:
++            # Mask before arithmetic or indexing. Zero weight cannot cancel a NaN.
++            ref_knn_dists = xp.where(valid, ref_knn_dists, xp.zeros_like(ref_knn_dists))
++            ref_knn_idx = xp.where(valid, ref_knn_idx, xp.zeros_like(ref_knn_idx))
+         w_sh = _shell_weights(ref_knn_dists, valid)
+         if valid is None:
+             d_ref = ref_knn_dists.mean(dim=1).clamp_min(1e-12)
+@@ -118,6 +122,8 @@ def score_ood(
+             scale = (ood_dev_state["d_ref"][q_idx] * _shell_weights(q_dists)).sum(dim=1).clamp_min(1e-12)
+             k_pow: int | xp.Tensor = q_idx.shape[1]
+         else:
++            q_dists = xp.where(valid, q_dists, xp.zeros_like(q_dists))
++            q_idx = xp.where(valid, q_idx, xp.zeros_like(q_idx))
+             vf = valid.to(q_dists.dtype)
+             cnt = vf.sum(dim=1)
+             has = cnt > 0
+@@ -145,8 +151,8 @@ def score_ood(
+         novelty = (log_scale - st_s[0]) / st_s[1] + (log_iso - st_i[0]) / st_i[1]
+ 
+         # Chance a score larger than k independent reference scores
+-        # would be at least this surprising. Averaged over a continuous
+-        # null, the unsupported fraction is 1/(k+1). Use a strict rank
++        # would be at least this surprising. For a population CDF this fraction averages
++        # 1/(k+1) under a continuous null. Here we use a finite empirical rank
+         # for ties: a score equal to every reference is unexceptional.
+         null = ood_dev_state["null"]
+         denom = null.new_full((), len(null), dtype=xp.float64)
+diff --git a/tests/test_ood_append.py b/tests/test_ood_append.py
+new file mode 100644
+index 0000000..94e7602
+--- /dev/null
++++ b/tests/test_ood_append.py
+@@ -0,0 +1,30 @@
++"""Append uses the same statistic as a query, including the taper."""
++import pytest
++import torch
++
++from meridian._incremental import _merge_ood_state_append
++from meridian.ood import fit_ood_state, score_ood
++
++
++def test_append_extends_null_with_query_score():
++    ids = torch.tensor([[1, 2], [0, 2], [1, 0], [2, 1], [3, 2]])
++    d = torch.tensor([[1., 4.], [1., 3.], [3., 4.], [5., 8.], [11., 16.]])
++    state = fit_ood_state(ids, d)
++    q, dist = torch.tensor([[0, 1]]), torch.tensor([[2., 3.]])
++    novelty, _ = score_ood(q, dist, state)
++    updated = _merge_ood_state_append(state, q, dist)
++    torch.testing.assert_close(updated["null"], torch.cat([state["null"], novelty]).sort().values)
++
++
++@pytest.mark.parametrize("pad", [float("nan"), float("inf")])
++def test_masked_padding_is_ignored(pad):
++    ids = torch.tensor([[1, 0], [0, 1], [1, 0]])
++    d = torch.tensor([[1., 0.], [2., 0.], [3., 0.]])
++    valid = torch.tensor([[True, False]] * 3)
++    state = fit_ood_state(ids, d, valid)
++    expected = score_ood(ids, d, state, valid)
++    d[:, 1] = pad
++    torch.testing.assert_close(fit_ood_state(ids, d, valid), state)
++    ids[:, 1] = 999
++    torch.testing.assert_close(fit_ood_state(ids, d, valid), state)
++    torch.testing.assert_close(score_ood(ids, d, state, valid), expected)

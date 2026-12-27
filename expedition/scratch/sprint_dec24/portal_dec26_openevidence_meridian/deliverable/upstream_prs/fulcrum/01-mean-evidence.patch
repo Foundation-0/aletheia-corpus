@@ -1,0 +1,166 @@
+diff --git a/docs/DEPTH_AND_EXPRESSION.md b/docs/DEPTH_AND_EXPRESSION.md
+index 823c4a5..fec2032 100644
+--- a/docs/DEPTH_AND_EXPRESSION.md
++++ b/docs/DEPTH_AND_EXPRESSION.md
+@@ -49,12 +49,20 @@ reports the populations that changed and the genes that did it.
+ ## 1b. Several looks (`looks.py`)
+ 
+ Leaves react to every small change of the places, and thinning throws information away, so what one look finds depends on chance: in 12 real studies with a depth gap, two seeds disagreed on 39 % of the called cells. A
+-study in which molecules or cells have to be left out is therefore looked at four times, each time without others, from the leaves over the alignment to the p-values of both tests. Each look's p-values are exact by
+-themselves. As evidence a p-value is worth the average over all power calibrators (Vovk and Sellke), whose mean is 1 if nothing changed; so is the mean over looks, however they depend on each other. Every cell gets the
+-mean over the looks of the evidence for the populations in which they have it, reported as the p-value that alone would be as much evidence. This last step is right if the looks agree and too careful if chance makes
+-them differ, but it rests on looks not contradicting each other. They are looks at the same donors and cells, each without other molecules, so what is found in one is more likely in the others. In simulations with
++study in which molecules or cells have to be left out is therefore looked at four times, each time without others, from the leaves over the alignment to the p-values of both tests. For a fixed cell with valid p-values in each look, the average over the power calibrators
++(Vovk and Sellke) has expectation at most one under the null. Averaging that evidence across looks preserves this bound under any dependence.
++Each cell gets the p-value worth the same evidence as this average. The calibration of that last step depends on how the looks vary together.
++In simulations with
+ correlations between the looks from 0 to 1, any number of relabellings and two to eight looks, 0 to 5.1 % of null studies are called at the level of 5 %; four looks that exclude each other would give 8.9 %.
+ 
++High correlation alone cannot guarantee the nominal rate. On 100 equally likely outcomes, take ranks 1 through 100 divided by 100 for the first
++look. Reverse the first eight ranks for the second. Both have valid p-values and their correlation exceeds .998. On those eight outcomes their
++average p-value is .045. Convexity of the calibrator implies that the inverse of their average evidence is at most .045.
++The other ranks agree, so eight outcomes cross .05. This example tests the aggregation rule independently of how the study was sampled.
++
++`looks.under_any_dependence` returns the mean evidence and its reciprocal capped at one. Markov's inequality gives the second quantity a valid
++per-cell interpretation for fixed looks and valid inputs. The helper leaves the reported results unchanged.
++
+ What is reported as populations, communities and genes are those of the last look, each population with the average over its cells. In the same 12 studies recall rose from .66 to .76, and two seeds now disagree on
+ 16 % of the called cells: every seed finds the change, its border can differ.
+ 
+diff --git a/src/fulcrum/looks.py b/src/fulcrum/looks.py
+index ed67ac6..f559cc1 100644
+--- a/src/fulcrum/looks.py
++++ b/src/fulcrum/looks.py
+@@ -15,11 +15,10 @@ from .expression import calibrated
+ def together(looks: list, what: str) -> tuple[np.ndarray, np.ndarray]:
+     """What the looks found, for every cell and for every leaf of the last one. looks: (leaf of every cell, what was found about the leaves).
+ 
+-    A p-value is as much evidence as the average over all power calibrators says (expression.calibrated). If nothing changed, that has mean 1 in every look, and so has its average over the
+-    looks, however they depend on each other. Reported is the p-value that alone would be as much evidence. It is right if all looks agree, and too large if chance makes them differ (for four
+-    looks that have nothing in common .037 instead of .05). It would be too small for looks that contradict each other (up to .09); this rests on looks at the same donors and cells, each
+-    without other molecules, not doing so: what is found in one is more likely in the others. (To compare averages with those of the reference sets would not do: donors that leave no
+-    molecules out are the same in every look, so for some reference sets less is averaged out than for the study.)"""
++    For p-values, return the p-equivalent of the mean evidence. With valid marginal p-values the mean evidence
++    has expectation at most one under the null. Inverting the calibrator preserves the input for identical looks
++    in exact arithmetic, but need not give a valid p-value even at high positive correlation. See
++    under_any_dependence for a conservative per-cell alternative and tests/test_looks.py for a finite example."""
+     leaf, own = looks[-1][0], looks[-1][1][what]
+     if len(looks) == 1:
+         return own[leaf], own
+@@ -30,6 +29,29 @@ def together(looks: list, what: str) -> tuple[np.ndarray, np.ndarray]:
+     return (worth(cells), np.where(n > 0, worth(np.where(n > 0, leaves, 1.0)), own)) if p else (cells, np.where(n > 0, leaves, own))
+ 
+ 
++def under_any_dependence(looks: list, what: str) -> tuple[np.ndarray, np.ndarray]:
++    """Return per-cell mean evidence and its reciprocal capped at one.
++
++    For prespecified looks with valid p-values for the same cell under the same null, the latter is a
++    conservative p-value by Markov's inequality. This does not adjust for testing many cells or selection.
++    As in together, calibrated uses the lower limit 1/2 near p = 1. Round subnormal inputs up to
++    the smallest normal float to keep the evidence finite. Both approximations reduce evidence.
++    """
++    if not looks or not what.endswith("p"):
++        raise ValueError("expected at least one look and a p-value field")
++    total = np.zeros(len(looks[0][0]))
++    for at, found in looks:
++        p = np.asarray(found[what], dtype=float)
++        at = np.asarray(at)
++        if (at.shape != total.shape or at.dtype.kind not in "iu" or p.ndim != 1
++                or np.any(at < 0) or np.any(at >= len(p))):
++            raise ValueError("expected one valid leaf index per cell in each look")
++        if not np.all((0 < p) & (p <= 1)):
++            raise ValueError("expected p-values in (0, 1]")
++        total += np.exp(calibrated(np.log(np.maximum(p, np.finfo(float).tiny))))[at] / len(looks)
++    return total, np.minimum(1.0, 1.0 / total)
++
++
+ def worth(evidence: np.ndarray) -> np.ndarray:
+     """The p-value that is that much evidence."""
+     evidence, at = np.unique(np.log(evidence), return_inverse=True)
+diff --git a/tests/test_looks.py b/tests/test_looks.py
+index 15d0e62..1181d4f 100644
+--- a/tests/test_looks.py
++++ b/tests/test_looks.py
+@@ -1,4 +1,6 @@
+ """Several looks at one study: what is said about its cells is averaged, p-values by the evidence that they are."""
++from fractions import Fraction
++
+ import numpy as np
+ import pytest
+ from scipy.special import ndtr
+@@ -32,7 +34,7 @@ def test_p_values_of_looks_that_agree_stay_what_they_are():
+ 
+ @pytest.mark.parametrize("alike", [0.0, 0.3, 0.6, 0.9])
+ @pytest.mark.parametrize("looks", [2, 4, 8])
+-def test_p_values_put_together_are_right_however_much_the_looks_have_in_common(alike, looks):
++def test_p_values_for_rounded_gaussian_looks(alike, looks):
+     rng = np.random.default_rng(1)
+     z = np.sqrt(alike) * rng.normal(size=(1, 100_000)) + np.sqrt(1 - alike) * rng.normal(size=(looks, 100_000))
+     p, at = np.ceil(ndtr(-z) * 476) / 476, np.arange(100_000)            # as from 475 reference sets
+@@ -40,3 +42,66 @@ def test_p_values_put_together_are_right_however_much_the_looks_have_in_common(a
+     assert np.mean(mixed <= 0.05) < 0.052 and np.mean(mixed <= 0.01) < 0.0105
+     if alike == 0.9:
+         assert np.mean(mixed <= 0.05) > 0.046
++
++
++def crossed(last):
++    """Reverse only the first ranks of a uniform grid."""
++    one = np.arange(1, 101)
++    return one / 100, np.where(one <= last, last + 1 - one, one) / 100
++
++
++def test_high_correlation_does_not_guarantee_calibration():
++    # E is convex. On each reversed pair the inverse of mean E is at most the mean p.
++    at = np.arange(100)
++    for last, called in ((0, 5), (8, 8), (9, 9)):
++        p, q = crossed(last)
++        assert np.array_equal(np.sort(q), p)
++        assert Fraction(last + 1, 200) <= Fraction(1, 20)
++        looks = [(at, {"p": p}), (at, {"p": q})]
++        assert np.sum(together(looks, "p")[0] <= 0.05) == called
++    assert np.corrcoef(*crossed(8))[0, 1] == pytest.approx(0.998991899189919)
++
++
++def test_mean_evidence_and_reciprocal_on_the_same_grid():
++    from fulcrum.looks import under_any_dependence
++
++    def analytic(x):
++        # The last entry is 1 in both columns. Use the limiting value there.
++        u = -np.log(x[:-1])
++        return np.r_[(1 / x[:-1] - 1 - u) / u**2, 0.5]
++
++    p, q = crossed(8)
++    e, bound = under_any_dependence([(np.arange(100), {"p": x}) for x in (p, q)], "p")
++    np.testing.assert_allclose(e, (analytic(p) + analytic(q)) / 2, rtol=1e-10)
++    assert e.mean() <= 1 and np.array_equal(bound, np.minimum(1, 1 / e))
++    assert all(np.mean(bound <= alpha) <= alpha for alpha in (0.01, 0.05, 0.1, 0.5))
++
++
++def test_conditionally_independent_looks_can_also_inflate():
++    """Each look draws independently from the same pair given the study."""
++    from fulcrum.looks import under_any_dependence
++
++    n, a = 1000, 50
++    low, coin = np.meshgrid(np.arange(1, n + 1), np.arange(4), indexing="ij")          # 4 equally likely coins for two looks, in worlds i and 2a - i alike
++    pair = np.where(low < 2 * a, 2 * a - low, low)
++    p, q = (np.where(coin >> k & 1, low, pair).ravel() / n for k in (0, 1))
++    at = np.arange(4 * n)
++    for look in (p, q):
++        assert np.array_equal(np.sort(look), np.repeat(np.arange(1, n + 1), 4) / n)    # each look is right by itself
++    looks = [(at, {"p": p}), (at, {"p": q})]
++    assert np.corrcoef(p, q)[0, 1] > 0.998
++    assert np.mean(together(looks, "p")[0] <= 0.05) == pytest.approx(0.0745)           # -> 3/2 alpha as the grid gets finer
++    assert np.mean(under_any_dependence(looks, "p")[1] <= 0.05) <= 0.05
++
++
++def test_bound_uses_cell_membership_and_rejects_invalid_inputs():
++    from fulcrum.looks import under_any_dependence
++
++    at = np.array([1, 0, 1])
++    e, _ = under_any_dependence([(at, {"p": np.array([1., 0.5])})], "p")
++    np.testing.assert_allclose(e, np.array([(1 - np.log(2)) / np.log(2)**2, 0.5, e[0]]))
++    e, bound = under_any_dependence([(at, {"p": [1., np.nextafter(0., 1.)]})], "p")
++    assert np.all(np.isfinite(e)) and np.all(bound > 0)
++    for bad in (0., np.nan, np.inf, 1.01):
++        with pytest.raises(ValueError, match="p-values"):
++            under_any_dependence([(at, {"p": np.array([1., bad])})], "p")

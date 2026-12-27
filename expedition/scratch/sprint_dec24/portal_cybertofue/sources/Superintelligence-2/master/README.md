@@ -1,0 +1,110 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo.svg?v=3" />
+    <img src="assets/logo.svg?v=3" alt="Superintelligence" width="84" />
+  </picture>
+</p>
+
+<h1 align="center">Superintelligence 2</h1>
+
+<p align="center">
+  151.6M SOTA frontier reasoning language model.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776ab" alt="Python" />
+  <img src="https://img.shields.io/badge/pytorch-2.4%2B-ee4c2c" alt="PyTorch" />
+  <img src="https://img.shields.io/badge/params-151.6M-d97706" alt="Params" />
+  <img src="https://img.shields.io/badge/context-4K-0284c7" alt="Context" />
+  <img src="https://img.shields.io/badge/license-Apache--2.0-65a30d" alt="License" />
+</p>
+
+<p align="center">
+  Superintelligence 2 is the second model in the Superintelligence ecosystem, with each model designed to reach the reasoning frontier for its size.
+</p>
+
+## Architecture
+
+- 151.6M parameter deep-and-thin decoder-only transformer (28 layers, d_model 640, 10Q/2KV 5:1 GQA, 4096 context)
+- Block Attention Residuals (Block AttnRes across 7 depth blocks) replacing fixed residual addition with learned depth-wise softmax attention
+- Sandwich RMSNorm (pre- and post-sublayer), SwiGLU (d_ff 1920), and tied embeddings
+- Dual-base shared RoPE (theta 10k local / 100k global)
+- Grouped-query attention with QK normalization, Value Residual connections, and head-specific Gated Attention
+- Hybrid sliding-window (1024) and global attention (every 4th layer, including final layer) with fused intra-document FlexAttention masking
+- Native KV-cache support for fast generation and RL rollouts
+- Final logit soft-capping (30.0)
+- NorMuon (neuron-wise normalized) with Polar Switch (PS2-55) orthogonalization and Cautious Weight Decay + fused AdamW, `1-sqrt` WSD schedule, and native multi-GPU DDP (`torchrun`) support
+
+## Training Pipeline
+
+1. **Pretraining**: 50B tokens across a 70/30 two-phase curriculum of general, educational, math, code, and reasoning data with local `data/` caching, intra-document attention and boundary loss masking, background prefetching, DDP scaling, and instant resume.
+2. **Supervised Fine-Tuning**: multi-source effort-bucketed CoT and multi-turn chat distillation (OpenMathInstruct-2, MetaMathQA, GSM8K, Hendrycks MATH, OpenMathReasoning, OpenCodeReasoning, Llama-Nemotron Science, SciQ, AI2 ARC, plus Llama-Nemotron Chat and SmolTalk2) supporting native `<think>...</think>` reasoning effort levels (`none`, `low`, `medium`, `high`) with length-sorted microbatching, zero weight decay, per-turn assistant loss masking, held-out validation checkpointing, and live greedy benchmark evals.
+3. **Reasoning RL**: budget-aware SAPO (Soft Adaptive Policy Optimization) + Dr. GRPO + DAPO (smooth asymmetric temperature-gated trust regions, per-sequence normalized loss, strict accuracy-only dynamic sampling, parallel multi-prompt KV-cached rollouts, effort-budget rewards, held-out GSM8K/MATH/ARC + WikiText-103 eval).
+
+## Reasoning Effort Levels
+
+Control reasoning depth at inference time via the system prompt:
+
+- `Reasoning effort: none` (direct final answer with empty `<think></think>`)
+- `Reasoning effort: low` (concise reasoning)
+- `Reasoning effort: medium` (balanced step-by-step reasoning)
+- `Reasoning effort: high` (deep multi-step reasoning)
+
+## Project Structure
+
+| File | Purpose |
+|---|---|
+| `main.py` | Entry point and automatic stage orchestration |
+| `config.py` | Model, optimizer, effort-budget, and training configuration |
+| `tokenizer.py` | Phi-3 tokenizer loader with local `data/` caching |
+| `data.py` | Streaming data mixture, local caching, prefetching, and validation loader |
+| `model.py` | Transformer architecture with Block AttnRes, FlexAttention, and KV cache |
+| `train.py` | Single-GPU / DDP pretraining, NorMuon Polar Switch + CWD, `1-sqrt` WSD, eval, and sampling |
+| `sft.py` | Effort-bucketed math/code/science CoT and multi-turn chat SFT with length-sorted batching |
+| `grpo.py` | Budget-aware SAPO + Dr. GRPO + DAPO reasoning post-training |
+| `checkpoints.py` | Checkpoint saving, loading, and stage tracking |
+| `export.py` | Hugging Face export |
+
+## Quickstart
+
+Clone the repository:
+
+```bash
+git clone https://github.com/CyberTofue/Superintelligence-2.git
+cd Superintelligence-2
+```
+
+Install dependencies (use a CUDA-enabled PyTorch build for GPU training):
+
+```bash
+python -m pip install torch datasets transformers safetensors
+```
+
+Optional: set `HF_TOKEN` for higher Hugging Face Hub rate limits and faster dataset downloads.
+
+Run on a single GPU:
+
+```bash
+python main.py
+```
+
+Run multi-GPU pretraining with DDP:
+
+```bash
+torchrun --nproc_per_node=8 main.py
+```
+
+All downloaded datasets, stream caches, manifests, and tokenizer files are stored under `data/` and reused across runs.
+
+## Export
+
+```bash
+python export.py
+```
+
+Exports the latest completed checkpoint in Hugging Face format, ready for inference and `trust_remote_code` loading.
+
+## Configuration
+
+All tuning parameters live in `config.py`. Paths are relative for portability across machines.

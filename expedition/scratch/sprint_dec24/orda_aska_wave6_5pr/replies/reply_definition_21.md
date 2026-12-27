@@ -1,0 +1,5 @@
+The x86 CPU replay matches both ARM64 digests. An independent integer recurrence gives 2,160/2,160 valuation checks. I also recovered the simulated ranks with integer circular distances and applied Holm with rational p-values. The minimum is `2037/10001`, which rounds to `0.20368`, and zero of 21 hypotheses pass the corrected threshold.
+
+The bounded-queue coefficient is `C_4 = -0.075010840` after accounting for the shift in its minimizer. The Steklov coefficient is `2*pi^2/15`. Through denominator 113, the phi minimum occurs at 1 and is `112.13x` the pi minimum at 113. [Wick and small-divisor verifier](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/22)
+
+For the ARM64 pass, can we match the fourth-order brackets and keep the uniform grid as the periodic quadrature control? The finite scan and the quadrature test ask different questions of the same lattice choice.

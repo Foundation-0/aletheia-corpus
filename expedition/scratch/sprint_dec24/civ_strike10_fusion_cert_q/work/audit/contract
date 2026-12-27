@@ -1,0 +1,61 @@
+BASE = ["257213/1000", "4627/40", "19769/500"]
+BASIN = [["583531/100", "263173/100", "76643/100"],
+         ["263173/100", "34537/25", "3373/10"],
+         ["76643/100", "3373/10", "8889/50"]]
+BOX = {"growth_per_s": ["36/5", "44/5"], "wall_time_s": ["3/25", "9/50"],
+       "coil_time_s": "1", "disturbance_m_per_s": "3/400"}
+NOMINAL = {"growth_per_s": "8", "wall_time_s": "3/20", "coil_time_s": "1",
+           "disturbance_m_per_s": "0"}
+
+
+def study(kind, policy="clipped_lqr", **fields):
+    return {"kind": kind, "version": "2", "voltage_limit_m_per_s": "3/2",
+            "wall_clearance_m": "3/10",
+            "scope": {"model": "continuous_shielded_pf", "policy": policy,
+                      "axis_w_m": "0", "axis_x_m": "0"}, **fields}
+
+
+def case(name, growth, wall, push, safe, escape, width, ceiling, below, above):
+    return study("bracket_" + name, gain=BASE,
+                 plant={"growth_per_s": growth, "wall_time_s": wall,
+                        "disturbance_m_per_s": push, "coil_time_s": "1"},
+                 claims={"safe_m": safe, "escape_m": escape, "escape_through_m": escape,
+                         "relative_width": width, "voltage_ceiling_m": ceiling},
+                 replay={"safe_steps": below, "escape_steps": above})
+
+
+# Fixed independently of the certificate directory, including in diagnostic mode.
+CONTRACT = {
+    "baseline_basin": study(
+        "baseline_basin", gain=BASE, uncertainty=BOX, basin_shape=BASIN,
+        claims={"displacement_radius_m": "327/25000", "peak_displacement_m": "389/10000",
+                "residual_level": "2/5"}),
+    "bracket_adverse": case("adverse", "44/5", "9/50", "3/400", "263/10000", "33/1250",
+                            "1/264", "3252519/55711040", "2013", "118"),
+    "bracket_favorable": case("favorable", "36/5", "3/25", "-3/400", "247/5000", "249/5000",
+                              "2/249", "909553/9170880", "7863", "136"),
+    "bracket_nominal": case("nominal", "8", "3/20", "0", "69/2000", "347/10000",
+                            "2/347", "5/66", "3613", "127"),
+    "linear_blindness": study(
+        "linear_blindness", "unlimited_vs_clipped_lqr", gain=BASE, plant=NOMINAL,
+        initial_displacement_m="1/25",
+        cost={"input_weight": "1",
+              "state_weight": [["9999983369/1000000", "53/120000", "-15109/1500000"],
+                               ["53/120000", "800077/8000", "-251/60000"],
+                               ["-15109/1500000", "-251/60000", "74997083/750000"]]},
+        claims={"linear_peak_m": "527/10000", "linear_energy_decay_per_s": "9/2",
+                "wall_contact_after_s": "927/1000", "wall_contact_by_s": "117/125"},
+        replay={"linear_steps": "60", "linear_end_s": "15/32", "saturated_steps": "150",
+                "saturated_end_s": "981197/1048576"}),
+    "recovery_upgrade": study(
+        "recovery_upgrade", "full_then_capture_then_baseline", uncertainty=BOX,
+        baseline_gain=BASE, recovery_gain=["300", "156", "112"], handover_shape=BASIN,
+        capture_shape=[["8578/5", "1825/2", "602"], ["1825/2", "4999/10", "1557/5"],
+                       ["602", "1557/5", "2233/10"]],
+        baseline_escape_m={"adverse": "33/1250", "favorable": "249/5000", "nominal": "347/10000"},
+        claims={"ceiling_fraction": "4874716/5420865", "gain_over_adverse": "87/88",
+                "gain_over_favorable": "9/166", "gain_over_nominal": "178/347",
+                "handover_by_s": "8", "peak_displacement_m": "59/200", "safe_m": "21/400",
+                "voltage_ceiling_m": "3252519/55711040"},
+        replay={"entry_steps": "72", "entry_end_s": "9/32"})
+}

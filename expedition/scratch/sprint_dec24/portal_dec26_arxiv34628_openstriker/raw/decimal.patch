@@ -1,0 +1,50 @@
+--- a/examples/worked_lp_dual_certificate/verify_dual.py
++++ b/examples/worked_lp_dual_certificate/verify_dual.py
+@@ -24,8 +24,16 @@
+     return [Fraction(str(item)) for item in raw]
+ 
+ 
++def reject_inexact_token(token: str):
++    raise ValueError(f"Unexpected numeric token {token!r}, use a rational string")
++
++
+ def verify_certificate(cert_path: Path) -> Fraction:
+-    data = json.loads(cert_path.read_text(encoding="utf-8"))
++    data = json.loads(
++        cert_path.read_text(encoding="utf-8"),
++        parse_float=reject_inexact_token,
++        parse_constant=reject_inexact_token,
++    )
+     A_raw = data["A"]
+     b = parse_vec(data["b"], "b")
+     c = parse_vec(data["c"], "c")
+--- a/tests/test_scientist_toolkit.py
++++ b/tests/test_scientist_toolkit.py
+@@ -93,6 +93,27 @@
+             with self.assertRaises(ValueError):
+                 blind_ab_judge.decode_verdict(judge_dir, bad_verdict)
+ 
++    def test_lp_rejects_rounded_json_numbers(self):
++        worked = ROOT / "examples" / "worked_lp_dual_certificate"
++        source = (worked / "certificate.json").read_text(encoding="utf-8")
++        with tempfile.TemporaryDirectory() as tmp:
++            path = Path(tmp) / "certificate.json"
++            for before, after in [
++                ('"31/2"', "15.5000000000000001"),
++                ('"7"', "7.0000000000000001"),
++                ('"1/2"', "0.50000000000000001"),
++                ('"31/2"', "NaN"),
++            ]:
++                with self.subTest(token=after):
++                    self.assertIn(before, source)
++                    path.write_text(source.replace(before, after, 1), encoding="utf-8")
++                    proc = subprocess.run(
++                        [sys.executable, "-I", "-B", str(worked / "verify_dual.py"), str(path)],
++                        capture_output=True, text=True,
++                    )
++                    self.assertEqual(proc.returncode, 1)
++                    self.assertIn("use a rational string", proc.stderr)
++
+     def test_worked_lp_dual_certificate_passes_preflight_and_mutations(self):
+         worked = ROOT / "examples" / "worked_lp_dual_certificate"
+         report = preflight_release.run_preflight(worked)

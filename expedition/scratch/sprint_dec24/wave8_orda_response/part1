@@ -1,0 +1,74 @@
+def pca_groups(keys: torch.Tensor) -> torch.Tensor:
+    """Median splits along each node's leading principal axis. Input is [N, d]."""
+    groups = torch.empty(len(keys), dtype=torch.long)
+    pending = [torch.arange(len(keys)).unsqueeze(0)]
+    count = 0
+    while pending:
+        # Batch all nodes of the same width at this level, including uneven splits.
+        nodes = pending.pop()
+        if nodes.size(1) <= 5:
+            groups[nodes] = torch.arange(count, count + len(nodes))[:, None]
+            count += len(nodes)
+            continue
+        x = keys[nodes]
+        x = x - x.mean(1, keepdim=True)
+        _, basis = torch.linalg.eigh(x.transpose(1, 2) @ x)
+        axis = basis[:, :, -1]
+        # Fix the arbitrary sign before splitting odd-sized nodes.
+        axis = axis * axis.gather(1, axis.abs().argmax(1, keepdim=True)).sign()
+        order = (x * axis[:, None]).sum(-1).argsort(dim=1, stable=True)
+        left, right = nodes.gather(1, order).tensor_split(2, dim=1)
+        if left.size(1) == right.size(1):
+            pending.append(torch.cat((left, right)))
+        else:
+            pending.extend((left, right))
+    _require(torch.bincount(groups).max() <= 5, "oversized PCA leaf")
+    return groups
+
+
+def control_groups(ids, occ, generator):
+    """Original overwrite/ID buckets and a permutation with identical occupancies."""
+    labels = (occ < -3).long() * 64 + ids
+    order = labels.argsort(stable=True)
+    _, counts = labels[order].unique_consecutive(return_counts=True)
+    starts = counts.cumsum(0) - counts
+    within = torch.arange(len(ids)) - starts.repeat_interleave(counts)
+    legacy = torch.empty_like(ids)
+    legacy[order] = (within % 16 == 0).long().cumsum(0) - 1
+    shuffled = legacy[torch.randperm(len(ids), generator=generator)]
+    _require(torch.equal(torch.bincount(legacy), torch.bincount(shuffled)), "unmatched ID null")
+    return {"time16": torch.arange(len(ids)) // 16, "legacy_id": legacy, "shuffled_id": shuffled}
+
+
+def screen(groups, k, q, occ, lag, gamma, sink, margin):
+    """One FP64 box/ball test per group. Check every member against its bound."""
+    sizes = torch.bincount(groups)
+    _require(sizes.min() > 0 and sizes.sum() == len(k), "invalid partition")
+
+    def reduce(x, op="amax"):
+        target = x.new_empty((len(sizes), *x.shape[1:]))
+        index = groups if x.ndim == 1 else groups[:, None].expand_as(x)
+        return target.scatter_reduce_(0, index, x, op, include_self=False)
+
+    scale = (reduce(k.abs().amax(1))[:, None] / 127).clamp_min(1e-8) * (1 + 1e-6)
+    lo = (reduce(k, "amin") / scale).floor().clamp(-127, 127) * scale
+    hi = (reduce(k) / scale).ceil().clamp(-127, 127) * scale
+    mid = (lo + hi) / 2
+    radius = reduce((k - mid[groups]).norm(dim=1)) * (1 + 1e-6)
+    half = torch.minimum(q.norm() * radius, ((hi - lo) / 2) @ q.abs())
+    center = gamma * (mid @ q) + reduce(occ) + reduce(lag)
+    upper = center + gamma * half
+    scores = gamma * (k @ q) + occ + lag
+    maxima = reduce(scores)
+    violations = int((~(maxima <= upper)).sum())
+    _require(violations == 0, f"{violations} cluster bound violations")
+    pivot = center.argmax()
+    cutoff = torch.maximum(sink, maxima[pivot]) - margin
+    skip = upper < cutoff
+    keep = ~skip[groups]
+    _require((scores[~keep] < cutoff).all(), "discarded score reaches cutoff")
+    counts = Counter(clusters=len(sizes), skipped_clusters=int(skip.sum()), entries=len(k),
+                     skipped_entries=int((~keep).sum()), violations=violations)
+    return keep, scores, counts
+
+

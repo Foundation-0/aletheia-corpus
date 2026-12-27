@@ -1,0 +1,43 @@
+@triton.jit
+def _anchors(Q, K, Cost, Anchor, LogA, T: tl.constexpr, G: tl.constexpr):
+    # Select 32 disjoint witnesses from interleaved eligible block lists.
+    h, r = tl.program_id(0), tl.program_id(1)
+    j = r + 32*tl.arange(0, T//512)
+    prices = tl.load(Cost + h*(T//16) + j)
+    i = tl.argmax(tl.where((j > 0) & (j < T//16-8), prices, -float("inf")), 0)
+    block = r + i*32
+    tl.store(Anchor + h*32 + r, block)
+    d = tl.arange(0, 128)
+    t = (h//G)*T + block*16 + tl.arange(0, 16)
+    q = tl.load(Q + h*128 + d).to(tl.float32)
+    k = tl.load(K + t[:, None]*128 + d[None, :]).to(tl.float32)
+    terms = k*q[None, :]*0.08838834764831845
+    score = tl.sum(terms, 1) - 0.00005*(1 + tl.sum(tl.abs(terms), 1))
+    p = tl.max(score, 0)
+    z = p + tl.log(tl.sum(tl.exp(score - p), 0))
+    tl.store(LogA + h*32 + r, z - 0.000005*(1 + tl.abs(p)))
+
+
+@triton.jit
+def _sorted(Cost, Lower, Anchor, LogA, Mask, Index, Count, M: tl.constexpr):
+    h = tl.program_id(0)
+    j = tl.arange(0, M)
+    a = tl.load(LogA + h*32 + tl.arange(0, 32))
+    prev = tl.load(Lower + h)
+    p = tl.maximum(prev, tl.max(a, 0))
+    lb = p + tl.log(tl.exp(prev-p) + tl.sum(tl.exp(a-p), 0)) - 0.000005*(1+tl.abs(p))
+    tl.store(Lower + h, lb)
+    anchor = tl.load(Anchor + h*32 + j%32)
+    allow = (j != anchor) & (j > 0) & (j < M-8)
+    logcost = tl.load(Cost + h*M + j)
+    cost = tl.where(allow, tl.exp(tl.maximum(logcost-lb, -70.)), float("inf"))
+    order = tl.sort(cost)
+    cutoff = tl.min(tl.where(tl.cumsum(order, 0) > 0.0099, order, float("inf")), 0)
+    proposed = cost < cutoff
+    drop = proposed & (tl.sum(tl.where(proposed, cost, 0.), 0) <= 0.0099)
+    tl.store(Mask + h*M + j, drop)
+    pos = tl.cumsum((~drop).to(tl.int32), 0)-1
+    tl.store(Index + h*M + pos, j, ~drop)
+    tl.store(Count + h, tl.sum((~drop).to(tl.int32), 0))
+
+

@@ -1,0 +1,214 @@
+OpenStriker/portfolio.py at main · Toolbloxindex/OpenStriker · GitHub
+Skip to content
+Navigation Menu
+Sign in
+Products
+Platform
+GitHubRepository hosting, code review, and collaboration
+CopilotAI coding agent for tasks, projects, and automated work
+Build & Ship
+ActionsCI/CD and automation
+Code QualityQuality analysis, fixes, and enforcement
+CodespacesCloud development environments
+Secure
+Code SecurityVulnerability detection and remediation
+Secret ProtectionSecret scanning and leak prevention
+All Features
+Developers
+Learn
+Documentation
+Training
+Certifications
+Build
+Build with Copilot
+Customize Copilot
+Integrations
+Explore
+Trending repos
+GitHub Sponsors
+Developer articles
+Changelog
+ChangelogYour source for the latest features, improvements, and fixes across GitHub products, all in one place.
+Businesses
+By Stage
+Enterprises
+Small and medium teams
+Startups
+Nonprofits
+By Industry
+Healthcare
+Financial services
+Manufacturing
+Government
+See all industries
+Evaluate GitHub
+Why GitHub
+Customer Stories
+Business insights
+Trust Center
+Add-ons
+GitHub Advanced SecurityEnterprise-grade code security
+Copilot for businessEnterprise-grade AI features
+Premium SupportEnterprise-grade 24/7 support
+Resources
+Learn & Connect
+Documentation
+Resource center
+Blog
+Events & webinars
+Community Forum
+Customer Stories
+Integrations
+Support
+Customer support
+Training
+GitHub Status
+Company
+About
+Partners
+Changelog
+GitHub Universe
+GitHub UniverseThe event for developers, by developers — talks, workshops, and what’s next for GitHub.
+Pricing
+Search/
+Sign inSign up
+Appearance settings
+You signed in with another tab or window. Reload to refresh your session.
+You signed out in another tab or window. Reload to refresh your session.
+You switched accounts on another tab or window. Reload to refresh your session.
+Dismiss alert
+{{ message }}
+Toolbloxindex
+OpenStriker
+Repository navigation
+Code
+Issues
+Pull requests
+Actions
+Projects
+Security and quality
+Insights
+More items
+FilesExpand file tree
+main
+Breadcrumbs
+OpenStriker
+/
+portfolio.pyCopy path
+Blame
+More file actions
+Blame
+More file actions
+Latest commit
+HistoryHistory
+History
+43 lines (39 loc) · 1.83 KB
+main
+Breadcrumbs
+OpenStriker
+/
+portfolio.pyCopy pathTop
+File metadata and controls
+Code
+Blame
+43 lines (39 loc) · 1.83 KB
+Raw
+Copy raw file
+Download raw file
+Open symbols panel
+Edit and raw actions
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+16
+17
+18
+19
+20
+21
+22
+23
+24
+25
+26
+27
+28
+29
+30
+31
+32
+33
+34
+35
+36
+37
+38
+39
+40
+41
+42
+43
+"""Print a portable status report from the deep and short supervisors' checkpoints."""
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+def lane_status(config_path):
+config = json.loads(config_path.read_text())
+workspace = (config_path.parent / config["workspace"]).resolve()
+state = workspace / ".research"
+rounds = sorted(state.glob("round-*.json"))
+if not rounds:
+return workspace, {"round": 0, "status": "awaiting_first_checkpoint"}
+latest = rounds[-1]
+number = int(latest.stem.split("-")[1])
+status = json.loads(latest.read_text())["status"]
+result = {"round": number, "status": status}
+if status == "candidate":
+result["verification"] = "awaiting_check" if "verify" in config else "unconfigured"
+receipt = state / "verification.json"
+if receipt.is_file():
+check = json.loads(receipt.read_text())
+if check["round"] == number:
+result["verification"] = check["status"]
+return workspace, result
+if __name__ == "__main__":
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--deep", required=True, type=Path, help="Deep supervisor configuration")
+parser.add_argument("--short", required=True, type=Path, help="Short supervisor configuration")
+args = parser.parse_args()
+try:
+deep_workspace, deep = lane_status(args.deep.resolve())
+short_workspace, short = lane_status(args.short.resolve())
+except (OSError, ValueError, KeyError) as exc:
+sys.exit(f"Could not read lane state: {exc!r}")
+if deep_workspace == short_workspace:
+parser.error("Deep and short need separate workspaces")
+print(json.dumps({"sampled_at": datetime.now(timezone.utc).isoformat(),
+"deep": deep, "short": short}, indent=2))
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+Terms
+Privacy
+Security
+Status
+Community
+Docs
+Contact
+Manage cookies
+Do not share my personal information
+You can’t perform that action at this time.

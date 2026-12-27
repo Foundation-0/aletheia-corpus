@@ -1,0 +1,182 @@
+diff --git a/docs/design-constants.md b/docs/design-constants.md
+index 9fdb7e4..cd391a1 100644
+--- a/docs/design-constants.md
++++ b/docs/design-constants.md
+@@ -27,7 +27,7 @@ MERIDIAN has **zero dataset-specific tuning knobs** (every dataset runs the same
+ ## 4. Particle-Mesh FFT & Hardware Scaling Controls (`primitives.py`, `_nd.py`, `megascale.py`)
+ - Robust quantile FFT box `[q_0.001, q_0.999]` (`N >= 16`; exact `min/max` for `N < 16`) via exact `torch.kthvalue` linear interpolation (`robust_quantile_bounds`), with `14%` (2D) / `10%` (3D) padding, smooth `C^0` `(1 + d_out^2)^(-3/2)` far-field decay, box refresh every `8` epochs after `n_early + 60`, cached kernel spectra (`ker_fft` on CUDA, DCT-I/DST-I quadrants/octants on CPU) across non-refresh epochs, and exact per-particle Bernoulli `2 f (1 - f)` CIC diagonal self-energy subtraction from `Z` in `float64` (`v0.17.1`; replaces the former uniform-phase average `s_cic(h)`). On CUDA, steady-state non-refresh Phase-B epochs (`out_dim in {2, 3}`, `compression == 0`, connected graphs) are captured in a single `CUDAGraph` backed by a thread-local, per-device anchored `graph_pool_handle()` and `Stream` (keeping pool `use_count >= 1` for flat reserved VRAM across repeated fits), with in-place `box_cache` refreshes and fused `bary_reduce_cuda`.
+ - Exact CUDA `O(N^2)` repulsion for `N <= 16,384` (2D tiled shared-memory kernel; PyTorch GEMM fallback `<= 3,072`) / `2,048` (3D); when `grid_size=None` (default), 2D mesh resolution is `G = 1024` on CUDA and `G = 256` (`N <= 16,384`) / `512` (`N > 16,384`) on CPU (explicit `grid_size=K` is always honored; `INFRA/TILE` runtime scaling switch because CPU has no tiled exact kernel); `64^3` (3D, with near-field k-NN Cauchy P3M correction in Phase B), Phase-A `128^2` / `32^3`; `n_samples = 512` (`exact <= 1,024`) for `d > 3`.
+-- Megascale atlas (`N > atlas_size`, default `200,000`): bounded codebook fit (`cb_cap <= 200,000`, `n_cb = min(2048, isqrt(min(N, 1.5M)))`, `subsample_cap <= 65,536`), followed by full-corpus streaming assignment across all `N` rows with exact Chan/Welford parallel mean/scale (Euclidean, computed in bounded `<= 64 MB` float64 sub-chunks) and post-stratified Horvitz-Thompson (Hájek-normalized) atlas weights `w_tilde` summing to `atlas_size`. The atlas optimizes the `w_tilde`-weighted Student-t KL objective with exact Wasserstein-2 (`1 / w_tilde`) natural-gradient preconditioning on the local KL force before frozen-atlas `project_atlas` and all-row Morton chart refinement.
++- Megascale atlas (`N > atlas_size`, default `200,000`): bounded codebook fit (`cb_cap <= 200,000`, `n_cb = min(2048, isqrt(min(N, 1.5M)))`, `subsample_cap <= 65,536`), followed by full-corpus streaming assignment across all `N` rows with exact Chan/Welford parallel mean/scale (Euclidean, computed in bounded `<= 64 MB` float64 sub-chunks) and post-stratified atlas weights `w_tilde` summing to `atlas_size`. Every nonempty codebook cell keeps at least one row (`_cover_cells`) when `atlas_size` allows it, so cell shares are exact; `w_tilde` are not inverse inclusion probabilities. The atlas optimizes the `w_tilde`-weighted Student-t KL objective with exact Wasserstein-2 (`1 / w_tilde`) natural-gradient preconditioning on the local KL force before frozen-atlas `project_atlas` and all-row Morton chart refinement.
+ 
+ ## 5. Per-Chart Local Intrinsic-Dimension Refinement (`_charts.py`, `_charts_cuda.py`, `_cpu.py`)
+ - Chart width `512`, Morton quantile box `[q_0.002, q_0.998]`, 4 orientations (`0°, 45°, ±22.5°` in 2D; 3 axis rotations in 3D; deterministic QR orthogonal frames in `d > 3`), deterministic `16`-chart CPU batching (bounded dynamically by `D`).
+diff --git a/src/meridian/megascale.py b/src/meridian/megascale.py
+index 91bf427..4f35528 100644
+--- a/src/meridian/megascale.py
++++ b/src/meridian/megascale.py
+@@ -9,6 +9,7 @@ from __future__ import annotations
+ import copy
+ import math
+ import time
++import warnings
+ 
+ import numpy as np
+ from . import _arrays as xp
+@@ -18,14 +19,38 @@ from ._metrics import normalize_chunk_torch, normalize_rows_float32, preprocess_
+ from .primitives import density_tempered_seeding, get_device
+ 
+ 
++def _cover_cells(times, ids, cells, first_times, first_ids):
++    """Give every nonempty cell a place in the sample, if there are enough places.
++
++    times, ids, cells: arrivals already picked. first_times, first_ids: earliest arrival of every cell (inf if empty).
++    A missing cell gets its earliest arrival, in place of the latest arrival of a cell that has several. Each cell
++    keeps its own earliest arrivals, so within a cell the sample stays uniform.
++    """
++    held = np.bincount(cells, minlength=len(first_times))
++    missing = np.flatnonzero(np.isfinite(first_times) & (held == 0))
++    if len(missing) == 0 or np.count_nonzero(np.isfinite(first_times)) > len(ids):
++        return ids, cells
++    ids, cells = ids.copy(), cells.copy()
++    places = iter(np.argsort(-times, kind="stable"))
++    for c in missing:
++        at = next(i for i in places if held[cells[i]] > 1)
++        held[cells[at]] -= 1
++        ids[at], cells[at] = first_ids[c], c
++    return ids, cells
++
++
+ def _choose_atlas_weighted(x, size, device, seed, metric="euclidean"):
+-    """Full-corpus streaming density-tempered sample with exact Horvitz-Thompson weights.
++    """Full-corpus streaming density-tempered sample with post-stratified weights.
+ 
+     Fits a sqrt-codebook on a bounded sample, streams ALL N rows in memory-bounded chunks to
+     compute exact global cell populations (and exact full-corpus Chan/Welford mean/scale for
+-    Euclidean inputs), selects the top `size` arrivals under exponential clocks weighted by
+-    sqrt(n_cell), and computes exact post-stratified Horvitz-Thompson weights
+-    w_tilde_i = (size / N) * (n_{c(i)} / m_{c(i)}) summing to `size`.
++    Euclidean inputs), starts with the first `size` arrivals under exponential clocks weighted by
++    sqrt(n_cell), and computes post-stratified weights
++    proportional to n_cell / selected_in_cell, summing to `size`.
++
++    These are not inverse inclusion probabilities. They give every cell its exact share n_c / N provided
++    every nonempty cell is in the sample, which _cover_cells ensures whenever `size` allows it. With fewer
++    places than nonempty cells the shares are those among the cells that were drawn.
+     """
+     from scipy import sparse
+     n = int(x.shape[0])
+@@ -109,13 +134,23 @@ def _choose_atlas_weighted(x, size, device, seed, metric="euclidean"):
+         del cell_chunks
+         times = rng.standard_exponential(n) * sqrt_counts[all_cells]
+         pick = np.argpartition(times, size - 1)[:size]
+-        pick.sort()
+         pick_cells = all_cells[pick].astype(np.int64, copy=False)
++        if np.count_nonzero(np.bincount(pick_cells, minlength=len(counts))) < np.count_nonzero(counts):
++            first_times = np.full(len(counts), np.inf)
++            np.minimum.at(first_times, all_cells, times)
++            first_ids = np.full(len(counts), -1, dtype=np.int64)
++            at = np.flatnonzero(times == first_times[all_cells])
++            first_ids[all_cells[at]] = at
++            pick, pick_cells = _cover_cells(times[pick], pick, pick_cells, first_times, first_ids)
++        order = np.argsort(pick)
++        pick, pick_cells = pick[order], pick_cells[order]
+         del all_cells
+     else:
+         best_times = np.empty(0, dtype=np.float64)
+         best_ids = np.empty(0, dtype=np.int64)
+         best_cells = np.empty(0, dtype=np.int64)
++        first_times = np.full(len(counts), np.inf)
++        first_ids = np.full(len(counts), -1, dtype=np.int64)
+         for a in range(0, n, chunk):
+             b = min(a + chunk, n)
+             part = x_src[a:b].toarray() if is_sp else np.ascontiguousarray(x_src[a:b])
+@@ -124,6 +159,10 @@ def _choose_atlas_weighted(x, size, device, seed, metric="euclidean"):
+             t_blk = rng.standard_exponential(b - a) * sqrt_counts[c_ids]
+             id_blk = np.arange(a, b, dtype=np.int64)
+             c_blk = c_ids.astype(np.int64, copy=False)
++            blk_first = np.full(len(counts), np.inf)
++            np.minimum.at(blk_first, c_blk, t_blk)
++            at = np.flatnonzero((t_blk == blk_first[c_blk]) & (t_blk < first_times[c_blk]))
++            first_times[c_blk[at]], first_ids[c_blk[at]] = t_blk[at], id_blk[at]
+             if len(best_times) == 0:
+                 if len(t_blk) <= size:
+                     best_times, best_ids, best_cells = t_blk, id_blk, c_blk
+@@ -139,11 +178,16 @@ def _choose_atlas_weighted(x, size, device, seed, metric="euclidean"):
+                 else:
+                     sel = np.argpartition(comb_t, size - 1)[:size]
+                     best_times, best_ids, best_cells = comb_t[sel], comb_i[sel], comb_c[sel]
++        best_ids, best_cells = _cover_cells(best_times, best_ids, best_cells, first_times, first_ids)
+         ord_id = np.argsort(best_ids)
+         pick = best_ids[ord_id]
+         pick_cells = best_cells[ord_id]
+ 
+     m_c = np.bincount(pick_cells, minlength=len(counts))
++    missing = int(counts[m_c == 0].sum())
++    if missing:
++        warnings.warn(f"Atlas omits cells containing {missing} of {n} rows. Weights cover represented cells only.",
++                      RuntimeWarning, stacklevel=2)
+     w_raw = counts[pick_cells].astype(np.float64) / np.maximum(m_c[pick_cells], 1).astype(np.float64)
+     w_sum = float(w_raw.sum())
+     w_tilde = (w_raw * (float(size) / max(w_sum, 1e-12))).astype(np.float32)
+diff --git a/tests/test_atlas_shares.py b/tests/test_atlas_shares.py
+new file mode 100644
+index 0000000..e39bccc
+--- /dev/null
++++ b/tests/test_atlas_shares.py
+@@ -0,0 +1,43 @@
++"""Coverage under post-stratification."""
++from fractions import Fraction
++
++import numpy as np
++import pytest
++import torch
++
++from meridian.megascale import _choose_atlas_weighted
++
++
++def test_atlas_keeps_the_share_of_a_single_row_cell():
++    """Cells of 4 and 1 rows, 4 places. Drawn freely, the single row is missed with probability
++    (4/6)(3/5)(2/4)(1/3) = 1/15, and its expected share is 14/75 instead of 1/5."""
++    miss = Fraction(1)
++    for left in range(4, 0, -1):
++        miss *= Fraction(left, left + 2)  # rates 1/2 per common row, 1 for the singleton
++    assert 1 / (1 - miss) == Fraction(15, 14)
++    assert (1 - miss) / 5 - Fraction(1, 5) == Fraction(-1, 75)
++    X = np.array([[0.0], [0.0], [0.0], [0.0], [10.0]], dtype=np.float32)
++    for seed in range(40):
++        _, rows, w, *_ = _choose_atlas_weighted(X, 4, torch.device("cpu"), seed)
++        assert len(np.unique(rows)) == 4
++        assert w[rows == 4].sum() / w.sum() == pytest.approx(1 / 5), seed
++
++
++def test_atlas_shares_are_exact_and_choice_within_a_cell_is_even():
++    sizes = np.array([400, 60, 3, 1, 1])
++    label = np.repeat(np.arange(5), sizes)
++    X = (label[:, None] * 100.0 + np.random.default_rng(0).normal(0, 1e-3, (len(label), 3))).astype(np.float32)
++    drawn = np.zeros(len(label))
++    for seed in range(60):
++        _, rows, w, *_ = _choose_atlas_weighted(X, 40, torch.device("cpu"), seed)
++        assert len(rows) == 40 and np.all(np.diff(rows) > 0)
++        np.testing.assert_allclose(np.bincount(label[rows], w, 5) / w.sum(), sizes / sizes.sum(), rtol=1e-5)
++        drawn[rows] += 1
++    first, second = drawn[:200].sum(), drawn[200:400].sum()
++    assert abs(first - second) < 5 * np.sqrt(first + second)
++
++
++def test_atlas_reports_population_outside_the_sample():
++    x = np.arange(32, dtype=np.float32)[:, None]
++    with pytest.warns(RuntimeWarning, match="Atlas omits cells containing"):
++        _choose_atlas_weighted(x, 4, torch.device("cpu"), 0)
+diff --git a/src/meridian/meridian.py b/src/meridian/meridian.py
+--- a/src/meridian/meridian.py
++++ b/src/meridian/meridian.py
+@@ -1937,7 +1937,7 @@ class MERIDIAN:
+         """Reduce a reference of every row to atlas_size landmarks.
+ 
+         Rows are drawn without replacement with weight 1 / sqrt(rows in their inverted list), as on the landmark
+-        route; the inverse inclusion probabilities weight the Sinkhorn marginals. The last n_new rows of the data came
++        route; the population per selected row in each represented list weights the Sinkhorn marginals. The last n_new rows of the data came
+         as a batch: they and the older rows share the landmarks in proportion to the roots of their numbers, so that a
+         few cells of a new kind are not lost among many old ones.
+         """

@@ -28,9 +28,10 @@ import random
 from typing import Any
 
 IGNORE_INDEX = -100
-WIKITEXT_DIR = pathlib.Path(
-    "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/"
-    "snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1"
+WIKITEXT_DIR = (
+    pathlib.Path.home()
+    / ".cache/huggingface/hub/datasets--Salesforce--wikitext"
+    / "snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1"
 )
 WIKITEXT_TRAIN_SHA = "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7"
 WIKITEXT_VAL_SHA = "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c"
@@ -259,6 +260,7 @@ def make_mixed_batch(
     batch_size: int,
     length: int,
     device: Any,
+    stratified_tasks: bool = True,
 ):
     import torch
 
@@ -270,10 +272,21 @@ def make_mixed_batch(
         inps.append(x)
         tgts.append(y)
     gens = list(get_task_generators().values())
-    for _ in range(batch_size - n_lm):
-        x, y = rng.choice(gens)(rng, length)
-        inps.append(x)
-        tgts.append(y)
+    n_syn = batch_size - n_lm
+    if stratified_tasks and n_syn > 0:
+        order = list(gens)
+        rng.shuffle(order)
+        for i in range(n_syn):
+            if i > 0 and (i % len(order)) == 0:
+                rng.shuffle(order)
+            x, y = order[i % len(order)](rng, length)
+            inps.append(x)
+            tgts.append(y)
+    else:
+        for _ in range(n_syn):
+            x, y = rng.choice(gens)(rng, length)
+            inps.append(x)
+            tgts.append(y)
     return (
         torch.tensor(inps, dtype=torch.long, device=device),
         torch.tensor(tgts, dtype=torch.long, device=device),

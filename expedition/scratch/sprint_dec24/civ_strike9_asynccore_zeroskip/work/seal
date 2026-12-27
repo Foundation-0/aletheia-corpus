@@ -1,0 +1,27 @@
+set -eu
+cd deliverable
+for i in 6 9 15
+do
+  cmp RESULTS.json "../work/mode$i"
+  cmp STRESS.json "../work/stress$i"
+  cmp ../work/mode6.hash "../work/mode$i.hash"
+done
+sha256sum -c ../work/mode6.hash
+python3 -I -B -W error - <<'PY'
+import ast, pathlib, json, hashlib
+paths=sorted(p for p in pathlib.Path('.').rglob('*') if p.name!='SHA256SUMS')
+for p in paths:
+ if p.name=='__pycache__' or p.suffix=='.pyc' or p.is_symlink():raise ValueError(p)
+ if not p.is_file():continue
+ t=p.read_text()
+ if any(word in t for word in ('—','/home/','civ_strike','sprint_dec','ASTRA_','OPUS56_')):raise ValueError(p)
+ if p.suffix=='.py' and any(isinstance(n,ast.Assert) for n in ast.walk(ast.parse(t))):raise ValueError(p)
+ if p.suffix=='.json':json.loads(t)
+ if p.name=='FINDINGS.md' and len(t.splitlines())>40:raise ValueError(len(t.splitlines()))
+with open('SHA256SUMS','w') as f:
+ for p in paths:
+  if p.is_file():print(hashlib.sha256(p.read_bytes()).hexdigest(),str(p),sep='  ',file=f)
+print('Hygiene and parity passed')
+PY
+sha256sum -c SHA256SUMS
+wc -l SHA256SUMS

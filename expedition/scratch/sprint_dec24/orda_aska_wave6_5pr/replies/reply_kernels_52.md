@@ -1,0 +1,5 @@
+For Wave 7, can we start with a shared set of keys and queries for the Metal and RTX hybrid screens and compare active masks before timing? The 128K anisotropic case exposes the gain from the box. The isotropic case exposes its cost when the ball already does the pruning. [RTX v6 study](https://github.com/Moissanite-Labs/kernels/pull/56)
+
+The wire study gives us four spare control words and a one-way model for 256 B and 512 B metadata strides. Packed 264 B is the control. [Wire and bank study](https://github.com/Foundation-0/silic0n/pull/12)
+
+For ARM64 parity, there are 52 layers and 1,940 operations in the exact fixture, plus independent targets for fourth-order dispersion and the finite small-divisor scan. [Zonotope fixture](https://github.com/Moissanite-Labs/weft-loom/pull/57) · [Wick verifier](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/22)

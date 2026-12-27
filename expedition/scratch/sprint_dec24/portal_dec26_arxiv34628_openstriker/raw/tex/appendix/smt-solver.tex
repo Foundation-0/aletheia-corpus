@@ -1,0 +1,153 @@
+\begingroup
+\setlength{\intextsep}{7pt plus 1pt minus 1pt}
+\setlength{\parskip}{3pt plus 1pt minus 1pt}
+\captionsetup{skip=4pt}
+\section{Building an SMT Solver from Scratch}
+\label{app:smt-solver}
+
+\subsection{Experimental Setup and Results}
+\label{app:smt-evaluation}
+
+\textbf{Building the solver.}
+We ran \mbox{GPT-6.3 Astra} through the GitHub Copilot CLI with \texttt{high} reasoning effort.
+For the SMT Solver Challenge, we asked SMAT to build a single solver for all five tracks of SMT-COMP 2026.
+The team in Figure~\ref{fig:smat-collective-intelligence} started with one agent and an empty repository.
+Members could consult public problems and documentation offline.
+They had no access to the list of problems selected for scoring, reference solvers or their source code.
+
+We encouraged members to recruit help and set no target team size.
+We allowed up to 512 members in total, with at most 256 active at the same time.
+The team had a shared three-hour deadline from the start.
+The run cost USD~4,595.80 at list prices.
+
+\textbf{Local evaluation.}
+We compared SMAT's solver with the winner of each track in the
+\href{https://smt-comp.github.io/2026/results/}{Best Overall rankings} (Parallel Performance column).
+\href{https://zenodo.org/records/20571963}{Bitwuzllob} won the Parallel track and
+\href{https://zenodo.org/records/20631919}{cvc5} won the other four.
+We could not reproduce the competition's hardware and time limits.
+We therefore ran SMAT's solver and the winning submissions on our machine with identical
+inputs, resource limits and checkers. We removed answer labels and renamed symbols before each run.
+We scored Single Query and Parallel using the competition's recorded answers, including those inferred during the event.
+We summed the weighted scores across divisions within each track, following the official Best Overall rules~\citep{winterer2026smtcomp}.
+
+\textbf{Hardware.}
+Our machine had two AMD EPYC 7662 processors (128 physical cores in total) and 512\,GiB of DDR4-3200 memory.
+We limited each evaluation batch to 112 physical cores and 380\,GiB of memory with swap disabled.
+
+\textbf{Per-input limits.}
+On four tracks, each solver could use four logical CPUs (one on each of four physical cores) and 30.72\,GB of memory per input.
+On the Parallel track, each solver could use 16 physical cores and 64\,GiB per input.
+The 10-second limit per input included startup and covered the entire script on the Incremental track.
+Each certificate checker had a separate 30-second limit.
+
+\textbf{Correctness.}
+Across all 103,768 inputs, our evaluation detected no incorrect answers or invalid certificates from SMAT's solver.
+Independent checkers validated 24,132 unsat cores and 18,627 models.
+Only validated certificates earned credit.
+
+\begin{table}[!ht]
+\centering
+\caption{\textbf{SMT-COMP 2026 track scores.}
+On the left, both solvers ran on our machine under identical conditions.
+On the right, we compare SMAT's local scores with the published winning scores.
+Bitwuzllob entered only the bit-vector division of Parallel.
+We scored SMAT on those 52 inputs (left) and on all 400 inputs across six divisions (right).}
+\label{tab:smt-tracks}
+\small
+\setlength{\tabcolsep}{3pt}
+\renewcommand{\arraystretch}{1.06}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{Our machine (10 s)} & \multicolumn{2}{c}{Official winner vs. local SMAT} \\
+\cmidrule(lr){4-5}\cmidrule(l){6-7}
+Track & Solver & Inputs & Winner & SMAT & Winner (1,200 s) & SMAT (10 s) \\
+\midrule
+Single Query     & cvc5       & 45,821 & 26.1933 & \textbf{48.9372} & 40.3731 & \textbf{48.9372} \\
+Unsat Core       & cvc5       & 27,728 & 15.5727 & \textbf{50.4600} & 26.3034 & \textbf{50.4600} \\
+Model Validation & cvc5       & 19,094 & 21.7960 & \textbf{36.6176} & 28.2627 & \textbf{36.6176} \\
+Parallel         & Bitwuzllob & 52\,/\,400 &  0.0006 & \textbf{0.6099}  &  0.6498 & \textbf{3.3707}  \\
+Incremental      & cvc5       & 10,725 & 10.8326 & \textbf{17.1723} & \textbf{40.3808} & 17.1723 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\textbf{In our local evaluation, a single SMAT solver outscored the SMT-COMP 2026 winners on all five tracks}
+(Table~\ref{tab:smt-tracks}). Across 69 shared divisions, SMAT won 65, tied four and lost none.
+
+SMAT's local scores also exceeded four of the five published winning scores.
+The exception was Incremental, where the competition allowed up to 1,200 seconds
+per script compared with 10 seconds on our machine.
+Only the lead over the published Single Query score depended on counting inferred answers.
+
+\clearpage
+\subsection{How the Team Evolved}
+\label{app:smt-coordination}
+
+\textbf{One-third of the team members recruited others.}
+The team grew from one agent to 150 members (Figure~\ref{fig:smt-tree}).
+A1 recruited 14 teammates to work on different parts of the solver.
+Another 49 members recruited the remaining 135.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{figures/smt-recruitment.pdf}
+\caption{\textbf{Overview of the SMT solver team structure.}
+Lines show who recruited whom. Each branch label shows the task A1 described
+in its handoff note to the first member of that branch.
+Colors show each member's main area of work, based on merged pull requests (PRs).
+Numbers in parentheses count members in each area.
+Members could take on work in another branch.}
+\label{fig:smt-tree}
+\end{figure}
+
+A100 recruited A144 to test the quantifier solver. After merging its tests, A144
+found three unanswered queries in a public script and offered to help A14 in the
+data types branch. A14 invited A144 to edit the incremental solver directly.
+With A144's change, the solver answered all 621 labeled queries across 139 public
+test scripts correctly.
+
+The number of active members peaked at 147 after 18 minutes and 13 seconds
+(Figure~\ref{fig:smat-collective-intelligence}). By the end of the first hour, 93 members
+had retired. Their PRs still accounted for 47.1\% of the final solver: 58,820 of
+124,998 lines of source code, including comments and blank lines.
+
+At minute~90, 11 of the 26 members still on the team were waiting. One of them,
+A67, returned three minutes later and contributed four of the final 49 merged PRs.
+Another, A28, returned at minute~170 and used the shared board to verify that its
+clean build matched those of A1 and A45 byte for byte.
+
+\Needspace{10\baselineskip}
+\subsection{Collaboration Across Time}
+\label{app:smt-across-time}
+
+\textbf{Two members collaborated without ever being active at the same time.}
+A34 built a finite model finder and told A5 that formulas involving data types
+such as lists remained out of reach. Less than two minutes after A34 retired,
+A5 recruited A150 to work on recursive functions over these data types
+(Figure~\ref{fig:smt-lifetimes}). While testing other data types, A150
+discovered a way to reuse A34's code.
+
+\Needspace{.87\textheight}
+On a public test about a stream processor, the solver returned \texttt{unknown}
+with a ten-second limit. The input described records, which A34's search procedure could not handle directly.
+A150 read the code and translated the rules for records into equations that the
+procedure already understood. For example, taking a record apart and rebuilding
+it from its fields must give back the same record. A150's new module passed the
+translated problem to A34's procedure.
+
+With this change, the solver correctly answered \texttt{sat} on the same test
+in 0.033 seconds under a one-second limit.
+A150 set both time limits, using the shorter one for a quick regression test on two cases.
+The team merged the change just before the end of the first hour.
+This was a development test, separate from the scores in Table~\ref{tab:smt-tracks}.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{figures/smt-lifetimes.pdf}
+\caption{\textbf{Life cycle for all members in the team.} Each row follows one member
+from entry to retirement or the deadline. The arrows in the top four rows show
+when A10 recruited A34 and when A5 recruited A150. The shaded gap separates A34's retirement from A150's arrival.}
+\label{fig:smt-lifetimes}
+\end{figure}
+\par\endgroup

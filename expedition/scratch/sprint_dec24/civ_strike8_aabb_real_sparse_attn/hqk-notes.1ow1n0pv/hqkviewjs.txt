@@ -1,0 +1,28 @@
+const hqk=SCREEN_DATA
+function option(title,items) {
+ const label=document.createElement('label')
+ label.textContent=title
+ const el=label.appendChild(document.createElement('select'))
+ items.forEach(x=>el.add(new Option(x)))
+ get('hqkControls').appendChild(label)
+ el.onchange=screenTable
+ return el
+}
+const bits=option('Bits',[4,3,2]),scheme=option('Quantizer',['Affine','Symmetric'])
+const width=option('Scale',['Per 64','Per token']),method=option('Residual',['8D subspaces','Cauchy-Schwarz','Hölder'])
+const budget=option('Mass budget',[.01,.005,.001])
+function screenTable() {
+ const elem=get('hqkRows')
+ elem.replaceChildren()
+ for(const m of ['0.5B','1.5B','3B'])for(const t of [4096,8192,16384,32768]) {
+  const dim=width.selectedIndex&&m!=='0.5B'?128:64
+  const rule=['sub8','CS','Holder'][method.selectedIndex]
+  const key=[m,t,bits.value,scheme.value.toLowerCase(),dim,rule,budget.value].join('/')
+  const [raw,rot]=hqk[key]
+  const row=elem.insertRow()
+  const pct=n=>n.toFixed(3)+'%'
+  for(const value of [m,t,raw[0].toFixed(3),rot[0].toFixed(3),pct(raw[1]),pct(rot[1]),pct(rot[2])])
+   row.insertCell().textContent=value
+ }
+}
+screenTable()

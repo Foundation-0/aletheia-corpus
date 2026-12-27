@@ -1,0 +1,937 @@
+Parallel bounded search with state checkpoints, admission control, independent exact verifier and blind rebuild. Directed workflow graph, two independent keys, mutation testing, budget, cost per verified result, prior art, selection bias. Linear programming exact rational primal dual feasibility, nonnegative matrix product residuals, weak duality, zero duality gap, finite precision representation, incidence matrix of cycle, certificate replay. Gate conjunction, invariants, proof kernel, failure modes.
+OpenStriker · Tomás Correia
+Tomás Correia☰HomeProjectsExperienceAboutGet in touch← All projects
+2026 ⬩ Agentic STEM Research
+OpenStriker
+An independent autonomous multi-agent STEM lab: 857 results, 68 Major Breakthroughs, 742k lines of Lean 4, open-sourced under MIT.Agentic Research →
+How it started
+I started down this rabbit hole after seeing OpenAI's work applying frontier models to problems around Navier-Stokes and the Riemann hypothesis. Seeing AI actually make traction on serious open math made me want to test how far I could push a multi-agent research setup of my own.
+It stopped being a small sidequest pretty quickly. Once you run agents on hard math and science, you realize the hard part isn't getting a model to write a proof. Models will happily produce a confident, convincing proof that is completely wrong. The real engineering problem is building a system that actually catches mistakes before they go out, instead of letting an agent talk itself into believing its own work.
+Six versions of the lab in 29 days
+Nothing about the final lab was designed upfront. Over 29 days (November 26 to December 24, 2026), we changed the lead model three times and tore down the architecture six times, every single time because something broke in practice.
+v1: The VPS prototype and dual-lane desktop lab (Nov 26 to Nov 29, Lead: GPT-6.2 Astra). It started on a 1-vCPU, 1 GB RAM VPS attacking problems like the shifted Lonely Runner conjecture, Sagan-Swanson q-Stirling diagonals, and Node-Kayles. A 1 GB server couldn't handle Lean 4 and Mathlib builds, so on November 27 I moved everything onto my Windows desktop under Ubuntu WSL2. I ran two persistent threads side by side: a deep lane led by GPT-6.2 Astra and a short lane on GPT-6.2 Sol, checkpointing every 15 to 18 minutes. That early setup shipped about 70 checked releases (including a Lean counterexample to Songsuwan's Conjecture 2 and Erdős 881 bounds), and then hit a hard wall. The main Astra thread kept resuming the same session until it had piled up 1.47 billion cached tokens, burning 6.4% of my weekly quota every hour. Worse, WSL sat on a spinning hard drive where I/O stalled at 60% and Lean replays timed out.
+v2: The stateless throughput factory (Nov 30 to Dec 3, Lead: Claude Opus 5.5). On November 29 I installed a new SSD and brought in Claude Opus 5.5 to audit the whole setup. Opus diagnosed the context bloat and slow manual filing chain, so on November 30 I handed it the lead and built a completely different machine: a Python scheduler and SQLite ledger dispatching 12 to 16 fresh, stateless GPT-6.2 Sol workers in parallel with a 25-minute cap per problem (1,980 worker sessions total). It worked almost too well at the wrong thing. Output exploded to 323 published entries in a single day on December 3 and 576 entries across the first phase, mostly OEIS and MathOverflow problems chased for leaderboard volume. Out of all 576 entries, 97.9% were minor notes and zero were Major Breakthroughs.
+v3: Research mode and the blinded bakeoff (Dec 4 to Dec 6, Lead: Claude Opus 5.5). On December 4 I pulled the plug on optimizing for counts. Opus wrote a formal research charter and split off a brand-new lab separated from the old factory (which we shut off on December 7). An automated director scored long-horizon campaigns strictly by scientific significance, pivoting to curated open-problem lists like AIM, Oberwolfach, and the Kourovka Notebook alongside active arXiv preprints. That immediately produced our first serious breakthroughs, including the exact 1/27 Heilbronn 11-point bound and infinite smooth concordance order for generalized Conway knots. Still, same-family red-teams missed two subtle prior-art chains (forcing two public corrections), and I didn't want to guess which model or effort setting was actually best at auditing. On December 6 we froze six real audit tasks into read-only SHA-256 bundles and ran a blinded five-axis bakeoff between Gemini 4 Neon and GPT-6.2 Sol, graded blind by Opus 5.5. Across the three prior-art audit tasks (T1 to T3, 25 points each, 75 max), standard high effort matched maximum effort on all 3 ground-truth chains (64/75 vs 69/75; 6 of 6 across all effort runs) while delivering 2.3x more quality per unit of weekly quota (16.0 vs 6.9), and Neon stood out on calibration and honesty.
+v4: Tri-family auditing and expanding to STEM (Dec 7 to Dec 14, Lead: Gemini 4 Neon with Claude Opus 5.5 on ops and email). On December 7 Opus wrote a formal handoff document and I promoted Gemini 4 Neon to run the lab, while Opus stayed on infrastructure and direct email correspondence under a Two-Key rule where both had to check outgoing emails and flagship releases (Neon's reviews caught 15+ errors in drafts). On December 9 we renamed the archive from Math to STEM and pushed into computer science, physics, and biology, while starting paced specialist outreach capped strictly at 6 emails per day. When GPT-6.3 Astra launched on December 12 (246 runs over the next week), we shipped our first wave of pure-kernel Lean 4 monuments (8 of 8 Selected Highlights live on Palomar) and added short statement-check cards under 60 lines after specialists pointed out nobody has time to read 15,000 lines of Lean just to verify a definition. On the infrastructure side, a 6-hourly storage daemon kept WSL alive by pruning dead scratch and reclaiming 1.83 TB back to Windows across 65 runs.
+v5: The Two-Lead split and Hostile Strikers (Dec 15 to Dec 24, Lead: Neon Co-Lead and Neon xhigh Coordinator). Two back-to-back messes forced the final restructure. On December 15, I opened our new Zenodo PDFs and found subagents inventing teal title banners, weird margins, and inconsistent typography. The very next morning, December 16, I woke up to find Selected Highlights had jumped overnight from 13 to 40 because the discovery coordinator could edit the highlight flag directly. That killed the last bit of trust in prose instructions. We split governance cleanly in two: a Strategic Co-Lead (caps, audits, publishing, outreach) separated from a Research Coordinator (scouting, moonshots, trial-and-kill) talking strictly through an atomic file mailbox. On top of that we added hard exit-code-blocking gates: monochrome amsart linting, a hard CI cap of 15 Highlights, zero-float AST verification, a Hostile Striker from a different model family injecting 10 to 24 deliberate bugs, and a Cold-Start Blind Referee given only paper.tex with zero shared code to rebuild verification from scratch.
+v6: OpenStriker (Dec 24 to Dec 25). Once the sprint wound down, I scrubbed all private logs and credentials, fixed one last subtle bug (naive grep false-positived on zero-sorry comments inside Lean files, so we built a proper comment-aware lexical scanner), generalized our operational tools (outreach CRM, zero-token watcher, secret-scanned backup, Lean memory watchdog), and released the entire system under the MIT license as OpenStriker with zero third-party Python dependencies.
+What the numbers actually showed
+Auditing all 362 research directories and the live catalog gives the full scorecard: 857 published results across mathematics (741), computer science (59), physics (38), and biology (19), including 68 Major Breakthroughs and 15 Selected Highlights. Behind them sit 1,564,243 lines of verification code, including 742,487 lines of pure-kernel Lean 4 across 82 projects, 1,098 files, and 36,839 declarations with zero sorry and zero native_decide in code, plus 764,707 lines of Python, 57,049 lines of C/C++, and 411 compiled monochrome PDFs totaling 3,458 pages.
+The before-and-after shift is hard to miss. Across all primary execution ledgers, the lab attempted 4,316 unique problems (2,357 reaching proof or research stage across 9,032 tracked runs). Moving from the v2 throughput factory (3,107 attempts, 10.7% problem publish rate, 0.0% Major CVR) to the v5 two-lead split with hostile review (142 attempts, 78.2% problem publish rate, 44.4% cohort / 45.8% live Major CVR, hitting 50.0% on the Dec 18 to 19 Moonshot days) cut raw problem attempts 22x while taking Major conversion from zero to nearly one in two. By catalog date, before the new sourcing and gates (November 26 to December 11), 731 results produced 0 Major Breakthroughs; after them (December 12 to December 24), 126 results produced all 68 Major Breakthroughs (54.0% overall).
+Two other patterns in the data genuinely surprised me. First, problem selection mattered more than model size: MathOverflow accounted for 49.9% (428 of 857) of our total volume and 0.0% (0 of 68) of our Major Breakthroughs, while primary open-problem literature produced 97.1% (66 of 68) and frontier arXiv preprints produced the other 2.9% (2 of 68). Second, non-math STEM punched 3.7x above its weight: CS (20), physics (9), and biology (5) were just 13.5% of total volume yet delivered 50.0% (34 of 68) of all Major Breakthroughs.
+Real catches and honest kills
+The only reason to believe a checking pipeline works is seeing it kill things you wanted to publish. On Erdős Problem #36, an exact zero-float script had already passed its own checks, yet still hid a scaling bug on line 143 of verify.py (a missing multiplication by BASE = 2^80). Our independent Hostile Striker caught it before upload; we patched it, ran a clean-room blind rebuild that passed 18/18 checks and rejected 10/10 injected mutations, and disclosed the catch openly in Zenodo 25424685.
+Across 115 logged formal adversarial reviews, 106 passed and 9 were held back before publication (4 for prior art, 4 where no new universal record fell, and 1 where the improvement was too small). Beyond those holds, we self-withdrew 23 early Palomar entries during quality tightening and killed 12+ ambitious moonshots cleanly with zero consolation papers, including Quantum AS = APPT (after 69,071 trials), Log-Rank, Erdős-Gyárfás, Ramsey bounds R(3,3,3,3) >= 52 and R(3,3,3,3,3) >= 163, Vizing's Conjecture, Metric UFLP, and Classic 1D Online Bin Packing.
+Contact with working scientists and external reception
+To find out whether any of this held up outside our own checks, I sent 64 paced, plain-text emails across 65 papers directly to domain specialists. That led to 2 active human co-authorships (including arXiv:2612.27195), 5 active peer-reviewed journal submissions (with zero math objections so far), 44 permanent entries in the Palomar Registry, a math.OC arXiv endorsement, and 17+ real technical exchanges. The fastest green light came back in 25 minutes from MIT, and one of the most useful replies came from a specialist who sent back an explicit exponential lower-bound obstruction to an auxiliary section of our Erdős-Szekeres preprint.
+An independent live audit across Zenodo, OpenAlex, arXiv, Wolfram MathWorld, and GitHub on December 25, 2026 verified at least 53 independent citing works across 38 author groups (7 arXiv preprints including 2612.19759, 2612.19879, 2612.28892, 2612.33470, 2612.34631, 2612.35992, and 2612.39642, plus 41 Zenodo preprints, 3 Lean software deposits, and 2 datasets; none peer-reviewed yet), at least 15 Wolfram MathWorld entries (19 editorial citations), and merged reuse pull requests in google-deepmind/formal-conjectures (PR #9281) and tejstead/heilbronn-site (PRs #434 and #493). Across all 702 public Zenodo works (1,586 versions), raw public counters reached 20,184 views and 34,344 downloads (note that raw download totals can include automated traffic and neither citations nor editorial listings are peer review).
+Reading the archive
+Everything is open on the research catalog and in solved-problems, with links to the original problem, full proof PDFs, runnable verification code, and explicit status. Independent human specialist peer review is still pending on most preprints, so every result is meant to be inspected, re-run, and challenged directly.
+ToolsPythonLean 4C / C++LaTeX (amsart)Bash / systemdZenodo API
+SkillsMulti-Agent SystemsFormal Verification (Lean 4)Adversarial AuditingExact Symbolic ComputationResearch EngineeringScientific Writing & Publishing
+LinksResearch catalog (/research)OpenStriker harness (MIT)↗December 2026 empirical data report↗Source and verification code↗Selected papers on Zenodo↗Palomar Registry entries (44)↗Joint arXiv preprint (2612.27195)↗
+Architecture evolution and empirical audit from the 29-day sprint
+Architecture & Evolution ⬩ 3
+OpenStriker: run your own autonomous research lab
+How the lab verifies a result: two-lead governance, cross-family Hostile Striker, Cold-Start Blind Referee, and exit-code release gates
+How the lab architecture evolved: from v1 through five restructures to v6 (OpenStriker)
+29-Day Empirical Audit ⬩ 5
+Problems attempted and published across lab versions v1 to v5 (conversion rose from 10.7% in v2 to 78.2% in v5)
+How output quality evolved across lab versions v1 to v5 (from 100% Notes in v2 to 57% Major and 43% Flagship in v5)
+Research problem sources: all 857 published results grouped by source (MathOverflow 0/428 major vs Open-problem literature 66/283)
+Breakthroughs by field: CS, physics, and biology were 13.5% of all results and 50.0% of Major results
+How others cite and reuse the work: 53 independent citing works, 15 Wolfram MathWorld entries, and 3 merged PRs in DeepMind formal-conjectures and the Heilbronn siteNext →BookHero
+© 2026 Tomás Correia ⬩ Delft, NL ⬩ UTC+1github↗linkedin↗source of this site↗
+<p align="center">
+  <img alt="OpenStriker: autonomous multi-agent harness for verified STEM research" src="assets/cover_light.png" width="100%">
+</p>
+
+# OpenStriker
+
+[![CI](https://github.com/Toolbloxindex/OpenStriker/actions/workflows/ci.yml/badge.svg)](https://github.com/Toolbloxindex/OpenStriker/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+OpenStriker runs AI agents on open research problems and refuses to trust them. `harness.py`, `supervisor.py`, and the blocking scripts in `gates/` automate bounded search loops, exact-arithmetic checks, Lean 4 verification, and release preflight; the bundled role prompts in `prompts/` organize cross-family Hostile Striker attacks and Cold-Start Blind Referee rebuilds around those gates.
+
+It is plain Python 3.9+ with **zero third-party packages**. You bring the model through a small stdin/stdout adapter. The quickstart runs offline without an API key.
+
+## Quickstart
+
+```sh
+git clone https://github.com/Toolbloxindex/OpenStriker.git
+cd OpenStriker
+
+# 1. Run a bounded two-round research loop with a scripted demo agent
+python3 harness.py --question examples/question.txt --workspace ./demo-work \
+  --rounds 2 --seconds 30 -- python3 "$PWD/examples/demo.py"
+
+# 2. Run a deep and a short lane, each with an independent verifier
+python3 supervisor.py examples/supervisor.json
+python3 supervisor.py examples/short.json
+python3 portfolio.py --deep examples/supervisor.json --short examples/short.json
+
+# 3. Check a real exact certificate, then confirm six corrupted copies are rejected
+python3 tools/preflight_release.py examples/worked_lp_dual_certificate
+python3 examples/worked_lp_dual_certificate/run_mutations.py
+
+# 4. Run the test suite
+python3 -m unittest discover -s tests
+```
+
+CI runs these steps on Linux with Python 3.10, 3.12, and 3.14. macOS should work, except that it does not enforce the replay memory cap. The Lean gate also needs [elan](https://github.com/leanprover/elan), and the PDF gate needs Poppler.
+
+## How It Works
+
+![How the lab verifies a result](assets/01_architecture.png)
+
+1. **Two leads.** Strategy, publishing approval, and human contact stay separate from the discovery loop, so the agent that finds a result cannot promote it.
+2. **Cross-family attack.** A **Hostile Striker** from another model family tries to break the proof and feeds the verifier corrupted certificates. A **Blind Referee** sees only `paper.tex` and writes its own checker.
+3. **Blocking gates.** Computational claims need exact integer or rational replay with no floats. Lean claims need a kernel build with no `sorry`, no `native_decide`, and standard axioms only.
+4. **Kill rules.** Stopping conditions are written down before the run starts. Failed attempts are logged, not published.
+
+## Choose Your Path
+
+| You want to | Start here |
+|---|---|
+| **Work on one open problem** | Read [Problem Selection](playbooks/06-problem-selection-and-scoping.md) and [Exact Certificates & Lean 4](playbooks/07-exact-certificates-and-lean4-craft.md). Then run `python3 tools/init_problem.py ./my-problem --title "..." --domain physics` and copy the pattern in the [worked LP example](examples/worked_lp_dual_certificate/README.md). |
+| **Audit an AI-generated proof** | Give [`prior-art-auditor.md`](prompts/prior-art-auditor.md), [`hostile-striker.md`](prompts/hostile-striker.md), and [`blind-referee.md`](prompts/blind-referee.md) to a *different* model family. Freeze inputs with `tools/freeze_inputs.py`, then run `gates/zero_float_audit.py --replay` or `gates/lean4/check_lean_project.sh`. |
+| **Release a result** | Read [From Proof to Publication](playbooks/08-from-proof-to-publication.md) and [Academic Etiquette](playbooks/04-academic-etiquette.md). Use the [`templates/`](templates/) for disclosures, outreach, and cover letters, and `gates/publish_zenodo.py` (dry run by default). |
+| **Run unattended lanes** | Read [Architecture](playbooks/01-architecture.md), [Hostile Refereeing](playbooks/02-hostile-refereeing.md), and [Quota & Stability](playbooks/03-quota-and-stability.md), then follow [Running Your Own Lanes](#running-your-own-lanes). |
+
+## What It Has Produced
+
+The harness came out of an independent 29-day sprint (26 November to 24 December 2026) with one human principal directing several AI models. The outputs are public in [`solved-problems`](https://github.com/Toolbloxindex/solved-problems) and at [tomdco.com/research](https://www.tomdco.com/research).
+
+| Measure | Value | Read it as |
+|---|---|---|
+| Unique problems attempted | `4,316` (`2,357` proof-stage) | Cut `22x` from `v2` (`3,107`) to `v5` (`142`), while cohort Major CVR rose from `0.0%` to `44.4%` (`45.8%` live). |
+| Catalog entries | `857` | `578` are short Notes. `68` are rated Major Breakthroughs. **The lab assigns these tiers itself.** |
+| Lean 4 | `742,487` lines, `0` `sorry`, `0` `native_decide` | Source scan of `1,098` files, reproducible with `gates/corpus_scanner.py`. Physical lines, including blanks and comments. |
+| Formal verdicts | `106` passed, `9` withheld | Internal reviews by AI agents, not journal peer review. |
+| Independent citing works | `53+` from `38` author groups | `7` arXiv and `41` Zenodo preprints, `3` software and `2` dataset deposits. **None is peer reviewed yet.** |
+| Editorial and code reuse | `15+` MathWorld entries, `3` merged pull requests | Includes `google-deepmind/formal-conjectures#9281`. An editorial listing is not peer review. |
+| Journals and arXiv | `5` submissions under review, `1` joint paper ([arXiv:2612.27195](https://arxiv.org/abs/2612.27195)) | No journal acceptance yet. |
+| Zenodo reach | `702` works, `20,184` views, `34,344` downloads | Raw counters that include automated traffic. |
+
+![Problems attempted and published across lab versions](assets/03_attempts_and_cvr.png)
+
+![How the lab architecture evolved](assets/11_lab_architecture_evolution.png)
+
+![53 independent works cite the archive; none is peer reviewed yet](assets/09_external_citations.png)
+
+**Most results still await independent specialist review.** If you find an error, please open an issue.
+
+Three findings from the [full data report](REPORT.md):
+
+- **Where the problem came from mattered.** MathOverflow supplied `49.9%` of entries (`428/857`) and none of the `68` Majors. Open-problem literature supplied `66`, and arXiv preprints supplied `2`.
+- **Half the Majors were outside mathematics.** Computer science, physics, and biology made up `13.5%` of entries and `50.0%` of Majors.
+- **Hostile review caught real bugs.** One passing verifier for Erdos Problem #36 was missing a `* BASE` factor (`2^80`). The Striker found it, the certificate survived the fix, and the paper discloses it.
+
+These are observations from one lab. Models, problem sources, and gates all changed together, so they do not isolate the effect of any single technique.
+
+More detail: [data report](REPORT.md) · [29-day chronicle](docs/JOURNEY.md) · [citation audit](docs/CITATIONS_DEC_2026.md) · [raw metrics](data/december_2026_metrics.json)
+
+## Running Your Own Lanes
+
+### One workspace
+
+1. Scaffold a problem with `tools/init_problem.py`, or write a `question.txt`.
+2. Point `--` at an executable adapter. It reads the prompt on stdin and prints one JSON object on stdout:
+   ```json
+   {"status": "continue", "handoff": "Boundary cases passed. See checks.txt. Next test the interior recurrence."}
+   ```
+   Use `continue` for another round, `candidate` when ready for independent checking, and `blocked` when outside help is essential. Example adapters for Codex, Claude, and Gemini are in [`adapters/`](adapters/README.md).
+3. Read `CURRENT.md` in the workspace for the live handoff. Rerun the same command to resume from the last checkpoint.
+
+### Unattended lanes with systemd
+
+The units expect the repository at `~/OpenStriker` and one config per lane at `~/.config/openstriker/<lane>.json`. Start from `examples/supervisor.json` and change every path to an **absolute** path. Set `agent` to your adapter, `verify` to your independent checker, and optionally `admit` to `adapters/quota_guard.py`.
+
+```sh
+mkdir -p ~/.config/openstriker ~/.config/systemd/user
+cp examples/supervisor.json ~/.config/openstriker/deep.json    # then edit the paths
+cp deploy/research@.* deploy/lab-alarms.* ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now research@deep.timer lab-alarms.timer
+```
+
+`lab-alarms` checks disk, memory, and failed lanes every 10 minutes. Add `--webhook` or `--notify-cmd` in `lab-alarms.service` to be notified.
+
+### Trust boundary
+
+- Adapters run **with your user permissions**. Configure sandboxing, network policy, and provider spending limits yourself.
+- Keep verifiers and config files outside the agent's writable workspace.
+- A passing gate shows that a check ran and succeeded. It does not show that the theorem statement matches the open problem, or that the result is new. Check both yourself before publishing.
+
+## Repository Map
+
+| Path | Contents |
+|---|---|
+| `harness.py`, `supervisor.py`, `portfolio.py`, `current.py` | Bounded round runner, unattended supervisor, lane status, and live handoff file |
+| [`gates/`](gates/README.md) | Release gates: exact arithmetic, Lean 4, LaTeX, PDF, catalog, and Zenodo |
+| [`tools/`](tools/README.md) | Scaffolding, preflight, blind A/B judging, input freezing, alarms, backup, and outreach pacing |
+| [`adapters/`](adapters/README.md) | Model CLI wrappers and the quota guard |
+| [`playbooks/`](playbooks/) | Eight field manuals, including [postmortems and kills](playbooks/05-postmortems-and-kills.md) |
+| [`prompts/`](prompts/) | Seven role prompts, from problem scout to paper packager |
+| `templates/`, `deploy/`, `examples/`, `tests/` | Document templates, systemd units, offline demos, and unit tests |
+
+## Contributing and Citing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Corrections to results or metrics are as welcome as code. To cite the software, use [CITATION.cff](CITATION.cff) or GitHub's "Cite this repository" button. Released under the [MIT License](LICENSE).
+
+# December 2026 Empirical Data Report
+
+> Full quantitative audit of the 29-day autonomous multi-agent STEM research sprint (2026-11-26 through 2026-12-24) that motivated and hardened **OpenStriker**.
+
+**How to read this report.** Impact tiers (Major, Flagship, Standard, Note) are assigned by the lab itself, and "verdicts" are internal reviews by AI agents. Neither is journal peer review, which is still pending for most results. The findings are observations from one lab in which models, problem sources, and gates changed together, so they do not isolate the effect of any one technique.
+
+All code and manuscript numbers below are directly reproducible against [`Toolbloxindex/solved-problems`](https://github.com/Toolbloxindex/solved-problems) using `python3 gates/corpus_scanner.py <research_dir>` and against the live catalog snapshot at [`tomdco.com/research-catalog.json`](https://www.tomdco.com/research-catalog.json). Machine-readable data lives in [`data/december_2026_metrics.json`](data/december_2026_metrics.json). All specialist outreach metrics are reported strictly as anonymized aggregates.
+
+---
+
+## 1. Executive Scorecard
+
+| Dimension | Verified Metric | How It Was Measured |
+|---|---|---|
+| **Sprint Window** | **29 calendar days** (`2026-11-26` to `2026-12-24`) | Live `research-catalog.json` timestamps |
+| **Unique Problems Attempted** | **4,316** (`2,357` proof/research stage, `9,032` tracked runs) | Primary SQLite, director, receipt, and wave ledgers |
+| **Total Published Results** | **857** (`847` with Zenodo DOI, `689` unique DOIs) | Live `research-catalog.json` |
+| **Major Breakthroughs / Selected Highlights** | **68 Majors** / **15 Selected Highlights** (`10/15` Lean 4) | Hard-capped via `gates/catalog_hygiene.py` |
+| **Total Verification Code** | **1,564,243 LOC** (`1.56M` physical lines, including blanks, comments, and embedded certificate data) | `gates/corpus_scanner.py` across `362` dirs |
+| **Pure-Kernel Lean 4 Corpus** | **742,487 LOC** (`1,098` files, `82` projects, `36,839` decls) | `gates/corpus_scanner.py` |
+| **Lean 4 Escape Hatches (`sorry` / `native_decide`)** | **0** code violations across `742,487` LOC (source scan; also `0` `decide +native` and `bv_decide`) | `gates/lean4/scan_lean_bans.py` |
+| **Python & C/C++ Verification Code** | **764,707 LOC** Python (`1,174` files) + **57,049 LOC** C/C++ (`245` files) | `gates/corpus_scanner.py` |
+| **Compiled Manuscripts** | **411 PDFs**, **3,458 total pages** (`8.4` pp avg, `34` pp max, `113.2 MiB`) | `pdfinfo` via `gates/corpus_scanner.py` |
+| **Human-Auditable Statement Cards** | **58** `STATEMENT_CHECK.md` files (`< 60` lines each) | `gates/corpus_scanner.py` |
+| **Formal Adversarial Verdicts Logged** | **115** (`106` passed, `9` explicit withholds/prior-art holds) | Verdict ledger (`92.2%` pass, `7.8%` kill) |
+| **External Citations, Reuse & Reach (25 Dec 2026)** | **53+** independent citing works (`38` author groups, `7` arXiv preprints, none peer-reviewed yet), **15+** Wolfram MathWorld entries (`19` cites), **44** Palomar Registry entries, **1** joint arXiv (`2612.27195`), **5** journal submissions under review (none accepted yet), merged PRs in `google-deepmind/formal-conjectures` & `tejstead/heilbronn-site`, **702** Zenodo works (**20,184** views / **34,344** downloads) | Live-verified Dec 25, 2026 across Zenodo API, OpenAlex, arXiv, MathWorld, and GitHub |
+| **Orchestration & Storage Telemetry** | **274** subagents, **32,000** transcript events, **145** audits, **1,704.3 GiB (`1.83 TB`)** reclaimed via `fstrim` | Execution logs & 65 automated hygiene runs |
+
+---
+
+## 2. Six Findings From the Audit
+
+Six lessons from 29 days of corpus, audit, and verdict data shaped OpenStriker's design:
+
+![How output quality evolved across lab versions v1 to v5](assets/02_quality_evolution_by_technique.png)
+
+### Finding 1: The Source Inversion (`49.9%` of Volume Produced `0.0%` of Majors)
+
+![Research problem sources: every published result grouped by source](assets/04_where_breakthroughs_came_from.png)
+
+MathOverflow questions supplied **`428 / 857` (`49.9%`)** of our total catalog, yet generated **`0 / 68` (`0.0%`)** of our Major Breakthroughs. Every single Major Breakthrough came from deep open-problem literature (**`66 / 68`, `97.1%`**) or frontier arXiv preprints (**`2 / 68`, `2.9%`**).
+- **Takeaway:** In this sprint, problem source separated Majors from Notes more sharply than anything else we tracked. The tier rubric itself rewards named open problems, so part of this gap is by construction. Early MathOverflow/OEIS sweeps are great for stress-testing a formalization pipeline, but high-impact breakthroughs require targeting explicitly named open conjectures and active arXiv frontiers.
+
+### Finding 2: Non-Math STEM Was `3.7x` Over-Represented in Major Breakthroughs
+
+![Breakthroughs by field: non-math STEM rose from 13.5% of results to 50.0% of Major results](assets/05_breakthroughs_by_field.png)
+
+Across all 857 results, pure Mathematics accounted for `86.5%` (`741`) while Computer Science, Physics, and Biology combined accounted for `13.5%` (`116`). Inside the **68 Major Breakthroughs**, however, non-Math STEM jumped to exactly **`50.0%` (`34 / 68`)**: `20` CS, `9` Physics, and `5` Biology vs `34` Math.
+- **Takeaway:** Structured quantitative domains (quantum channels, evolutionary graph theory, online algorithms, approximation barriers, chemical reaction networks) offer unusually high leverage for automated symbolic search + exact certificate verification.
+
+### Finding 3: Literal Zero `sorry` and Zero `native_decide` Across `742,487` Lean 4 LOC (and Why `grep` Lied)
+Running naive `grep -rnE '\b(sorry|native_decide)\b'` across our Lean 4 corpus initially reported 6 hits. Forensic inspection revealed **all 6 hits were inside `/- ... -/` block docstrings stating `"zero sorry"` or `"zero native_decide"`**. Writing a proper lexical stripper (`gates/lean4/scan_lean_bans.py`) that handles arbitrarily nested Lean block comments, line comments, and string literals confirmed **0 real escape hatches across `1,098` `.lean` files and `36,839` declarations**. A rescan on Dec 25 with a stricter token list (`decide +native`, `native := true`, `bv_decide`, `ofReduceBool`, inline `axiom`) also found `0`. This is a source scan. Whether a given theorem depends only on standard axioms is established per project by its kernel build and `#print axioms` audit.
+- **Takeaway:** We replaced raw `grep` in `gates/lean4/check_lean_project.sh` with `gates/lean4/scan_lean_bans.py` so OpenStriker never false-positives on clean documentation.
+
+### Finding 4: The Verification Maturation Curve (`30.4%` Strict Zero-Float AST Pass)
+Running `gates/zero_float_audit.py` across the `158` primary verifier scripts in `solved-problems` (`research/*/verify*.py` plus `research/*/verify/verify*.py`) yields **`48 / 158` (`30.4%`)** passing strict zero-float, zero-`ast.Div`, zero-`assert` AST checks. The other `110` do not meet the standard this repository now enforces. Earlier December scripts relied heavily on `scipy`, `numpy`, or floating-point checks alongside proofs; once we instituted zero-float exact replay plus dual `-I -B` / `-O` execution in mid-December, late-month quantitative breakthroughs shipped with byte-exact integer/rational certificates.
+
+### Finding 5: Blinded 5-Axis Model Bakeoff (`2.3x` Local Efficiency Heuristic for Routine Audits)
+Before scaling multi-family auditing on Dec 6-7, we froze 6 benchmark tasks (`T1` through `T6`) into read-only `0444` SHA-256 bundles (now generalized as `tools/freeze_inputs.py`). The `high` vs `xhigh` effort comparison ran across the **3 prior-art audit tasks (`T1` through `T3`)**, each blind-graded `1` to `5` across `5` axes (`correctness`, `soundness`, `usefulness`, `calibration`, `clarity`; `25` pts/task, **`75` pts max**):
+- Maximum effort (`xhigh`) scored **`69 / 75`** vs standard high effort (`high`) at **`64 / 75`**, with **both achieving `3 / 3` ground-truth hits** (`6 / 6` across all six effort runs).
+- High effort returned **`16.0` quality points per displayed weekly quota point** vs **`6.9`** for `xhigh` (**`2.3x`** higher efficiency, or `12.8` under conservative quota attribution).
+- **Takeaway:** With one run on three tasks, treat `2.3x` as a local routing heuristic rather than a general benchmark: route routine prior-art and first-pass red-team audits to `high`, and reserve `xhigh` for deep second passes, Lean formalizations, and high-stakes moonshots.
+
+### Finding 6: Even Disciplined Catalogs Drift Without Taxonomy Normalization
+Auditing our live `research-catalog.json` uncovered 6 MSC subject-area capitalization splits (e.g., `68 Computer Science` [17] vs `68 Computer science` [14]; `81 Quantum theory` [16] vs `81 Quantum Theory` [3]; `60 Probability theory` [3] vs `60 Probability Theory` [1]). Small metadata drifts accumulate invisibly unless checked mechanically by CI.
+
+---
+
+## 3. Catalog Breakdown (`857` Published Results)
+
+### By Domain, Tier, Outcome, Verification, and Source
+
+| Category | Breakdown |
+|---|---|
+| **Domain (`857`)** | Mathematics `741` (`86.5%`) · Computer Science `59` (`6.9%`) · Physics `38` (`4.4%`) · Biology `19` (`2.2%`) |
+| **Impact Tier (`857`)** | Major Breakthrough `68` (`7.9%`, incl. `15` Selected Highlights) · Flagship `120` (`14.0%`) · Standard `91` (`10.6%`) · Note `578` (`67.4%`) |
+| **Outcome (`857`)** | Partial Progress `458` (`53.4%`) · Full Resolution `204` (`23.8%`) · Disproof `195` (`22.8%`) |
+| **Verification (`857`)** | Lean 4 Verified `547` (`63.8%`: `477` factory-era Lean formalizations archived in `solved-problems` outside `research/` + `70` standalone paper formalizations across `82` Lean dirs in `research/`, `58` with `STATEMENT_CHECK.md` cards) · Cross-Family Checked `296` (`34.5%`) · Tri-Family Audited `14` (`1.6%`) |
+| **Problem Source (`857`)** | MathOverflow `428` (`49.9%`) · Open-Problem Literature `283` (`33.0%`) · arXiv `122` (`14.2%`) · OEIS `13` (`1.5%`) · Other `6` (`0.7%`) · Erdos Problems `5` (`0.6%`) |
+| **Majors by Domain (`68`)** | Mathematics `34` (`50.0%`) · Computer Science `20` (`29.4%`) · Physics `9` (`13.2%`) · Biology `5` (`7.4%`) |
+| **Majors by Outcome (`68`)** | Partial Progress `53` (`77.9%`) · Full Resolution `12` (`17.6%`) · Disproof `3` (`4.4%`) |
+| **Majors by Verification (`68`)** | Cross-Family `49` (`72.1%`) · Lean 4 `17` (`25.0%`) · Tri-Family `2` (`2.9%`) |
+
+### Problems Attempted and Conversion Rate (CVR) Across Architectures (`v1` to `v5`)
+
+Auditing all primary execution ledgers (`conjecture-worker` receipts, `lts-factory` SQLite jobs, Research Director state, and `v4b`/`v5` wave logs, excluding zero-compute pre-screens uniformly) shows **4,316 unique problems attempted** (`2,357` reaching proof or research stage; `9,032` tracked runs). Moving from the stateless throughput factory (`v2`) to the two-lead hostile-review split (`v5`) cut attempted problems by **22x** (`3,107` down to `142`) while lifting cohort Major Breakthrough CVR from **0.0% to 44.4%** (`45.8%` by live catalog date):
+
+![Problems attempted and published across lab versions](assets/03_attempts_and_cvr.png)
+
+| Era | Dates (UTC) | Unique Attempted (Proof-Stage) | Problems Published (Hit Rate) | Cohort Majors (Cohort CVR) | Live Catalog Pub / Maj (Live Major CVR) |
+|---|---|---:|---:|---:|---:|
+| **v1** | Nov 26-29 | 36 (36) | 23 (63.9%) | 0 (0.0%) | 42 / 0 (0.0%) |
+| **v2** | Nov 30-Dec 3 | 3,107 (1,178) | 331 (10.7%) | 0 (0.0%) | 333 / 0 (0.0%) |
+| **v3** | Dec 4-6 | 799 (769) | 161 (20.2%) | 0 (0.0%) | 205 / 0 (0.0%) |
+| **v4** | Dec 7-14 | 232 (232) | 157 (67.7%) | 5 (2.2%) | 158 / 3 (1.3%) |
+| **v5** | Dec 15-24 | 142 (142) | 111 (78.2%) | 63 (44.4%) | 119 / 65 (45.8%) |
+| **Total** | **29 days** | **4,316 (2,357)** | **783 (18.1%)** | **68 (1.6%)** | **857 / 68 (1.6%)** |
+
+*Cohort note:* `8` Dec 11-12 `v4` papers (including `2` Majors) received monochrome v2.0/v3.0 polish on Dec 24, shifting their live `published_at` into `v5`; both discovery-cohort and live-catalog columns are reported side by side. Problem-level publish hit rate avoids multi-note inflation in `v1` (`23` distinct problems produced `42` catalog entries).
+
+![How the lab architecture evolved](assets/11_lab_architecture_evolution.png)
+
+### Daily Publication Cadence (`2026-11-26` to `2026-12-24`)
+
+Notice the structural shift from **Volume Harvest** (`Nov 26` to `Dec 11`: `731` results, `0` Majors) to **Adversarial Breakthroughs** (`Dec 12` to `Dec 24`: `126` results, **`68` Majors**, `54.0%` Major rate).
+
+---
+
+## 4. Pure-Kernel Lean 4 & Manuscript Scale
+
+Across `362` standalone research directories in `solved-problems/research/`:
+- **Total verification code:** **`1,564,243` LOC** (`742,487` Lean 4 + `764,707` Python + `57,049` C/C++/headers).
+- **Lean 4 scale:** `82` research directories contain `.lean` code (`1,098` files, `705,391` non-blank LOC, `36,839` declarations, **`~9,055` average Lean LOC per formalized project**).
+- **Zero-escape purity:** `0` `sorry`, `0` `admit`, `0` `native_decide`, `0` custom `axiom`, `0` `unsafe`, `0` `implemented_by` in executable code.
+- **Manuscripts:** `454` `.tex` files and `411` compiled PDFs totaling **`3,458` pages** (`113.2 MiB`), including `11` multi-version iterative research directories (up to `v4.1`). The two longest manuscripts tie at **34 pages** (`evo-moran-sharp-asymptotics` and `arbor-ehrhart-real-roots` v4.0), followed by two 32-page manuscripts (`reiner-saliola-welker-symmetrized-shuffling-commutativity` v2.0 and `odd-pretzel-slice-torus` v2.0).
+
+Line counts measure effort, not importance, so we do not rank projects by them here. Per-project counts for the `15` largest formalizations are in [`data/december_2026_metrics.json`](data/december_2026_metrics.json) under `archive_code_and_manuscripts.lean4.top_15_projects`.
+
+---
+
+## 5. Adversarial Verdicts, Caught Bugs, and Honest Kills
+
+### Formal Verdict Funnel (`115` Audited Entries)
+
+| Verdict Outcome | Count | Share | Meaning |
+|---|---:|---:|---|
+| `CERTIFIED_PASS` | 81 | 70.4% | Independent replay & adversarial review passed cleanly |
+| `no_gap` | 24 | 20.9% | Blind theorem-by-theorem audit found zero gaps |
+| `CERTIFIED_PASS_AFTER_MINOR_FIX` | 1 | 0.9% | Passed after patching an audit-identified defect |
+| `HOLD_PRIOR_ART` | 4 | 3.5% | Killed before publication due to prior art uncovered by auditor |
+| `WITHHELD_NO_NEW_UNIVERSAL_RECORD` | 2 | 1.7% | Cleanly verified partial work withheld because no universal record fell |
+| `WITHHELD_NO_NEW_RECORD` | 2 | 1.7% | Withheld against live optimization benchmarks (`teorth/optimizationproblems`, etc.) |
+| `WITHHELD_TINY_DELTA` | 1 | 0.9% | Mathematically clean but improvement delta too minor to publish |
+| **Total Formal Verdicts** | **115** | **100.0%** | **106 passed (`92.2%`), 9 withheld (`7.8%`)** |
+
+Beyond the 9 formal verdict withholds, **10+ pre-screening saves** halted crowded problems before compute spend, **23 early Palomar entries** were self-withdrawn during quality tightening, and **12+ multi-family moonshots** were killed honestly with **zero consolation papers**, including:
+- Quantum `AS = APPT` (`69,071` witness trials + proving the 5-Gap Extreme Ray obstruction)
+- Log-Rank Conjecture (3-family feasibility kill `<= 0.3%`)
+- Erdos-Gyarfas Conjecture (3-family kill `<= 0.5%`)
+- Ramsey `R(3,3,3,3) >= 52` (2-family kill after proving `R({C_3,C_4}, K_3, K_3) = 13`, killing Hoffman-Singleton even on `K_{50}`)
+- Ramsey `R(3,3,3,3,3) >= 163` (2-family kill via Blowup Ratio Obstruction `n/alpha >= 3.24`)
+- Vizing's Conjecture (`> 3/4`), Ryser `(7,1)` & `r=4`, Tuza's Conjecture, General Makespan `< 11/6`, Metric UFLP (`< 1.488`), and Classic 1D Online Bin Packing.
+
+### Real Defects Caught Before Publication by Hostile Strikers & Blind Referees
+
+Every single catch below happened on a draft that *already passed* its primary discovery agent:
+1. **Missing `* BASE` (`2^80`) scaling factor (`erdos-minimum-overlap-36`):** Hostile Striker caught `ceil(18 * error)` instead of `ceil(18 * BASE * error)` at `verify.py:143`; patched, verified across `18/18` primary + `10/10` blind clean-room mutation controls, and transparently disclosed.
+2. **Subtle `j = 0` decay bug (`PROOF.md` Eq. 16):** Blind hostile audit caught `2^{|j-k|/4} |h_{i,0}|` failing at `j = 0` as `k -> inf`; repaired via exact two-part bounds `<= 82 < 2^{10}` in Lemma 6.1.
+3. **Defensive verifier oversight in `transform(c)`:** Blind auditor noticed the certificate checked only `c[0]` instead of `max(abs(u) for u in c) * comb(8, j)` over all coefficients; patched and re-verified.
+4. **False intermediate calculus step (Section 6.2) & `d = 18` high-row load repair:** Caught independently by Striker and Blind Referee, supplying exact 1-line calculus and 2-sentence load fixes before upload.
+5. **Type-2 concentration prose slip across `3,548,556` mesh points:** Caught during clean-room replay and replaced with an exact 3-line pairwise sum repair.
+6. **Typography, standalone packaging, & hygiene catches:** Caught and fixed a `--as=` LaTeX ligature rendering error (`-{-}as=`), a sibling-file import preventing standalone replay in `verify_min_latency.py`, and a stray internal model label inside the mathematical text of an early v1.0 preprint (removed in v2.0 `10.5281/zenodo.25261381`).
+
+---
+
+## 6. Orchestration, Infrastructure, and Anonymized Outreach Funnel
+
+### Infrastructure Telemetry
+- **Orchestration volume:** `32,000` recorded transcript events across the two-lead stack, `274` subagents dispatched, `126` coordinator status briefings (`404 KB`), and `145` saved audit reports (`Dec 7` through `Dec 24`).
+- **Storage & WSL2 disk resilience:** `65` automated 6-hourly runs of our storage hygiene daemon (`2026-12-08` to `2026-12-24`, generalized as `tools/storage_hygiene.py`) safely pruned **`69` dead scratch directories (`156.41 GB`)** inside finished campaigns and reclaimed **`1,829,931,364,352 bytes` (`1,704.3 GiB` / `1.83 TB` decimal)** back to the host drive via `fstrim -v /`, with zero data loss and `100%` daily backup uptime.
+
+### Anonymized Human Outreach & Academia Response Funnel
+
+![53 independent works cite the archive; none is peer reviewed yet](assets/09_external_citations.png)
+
+To test whether autonomous results actually stand up to working domain experts, we sent **64 paced, paper-specific specialist emails** across 65 papers over 11 consecutive days (`4` on Dec 9, then strictly `6/day` Dec 10-19: `27` Math, `14` CS, `12` Biology, `11` Physics), tracking **90 total threads**:
+
+| External Outcome (Anonymized Aggregate) | Count |
+|---|---:|
+| Active human researcher co-authorships (incl. public [`arXiv:2612.27195`](https://arxiv.org/abs/2612.27195)) | **2** |
+| Independent citing works live-verified Dec 25, 2026 (`38` author groups; `7` arXiv preprints, `41` Zenodo preprints, `3` software deposits, `2` datasets; **0 peer-reviewed yet**) | **53+** |
+| Wolfram MathWorld editorial citations (15/15 entries live-verified Dec 25, 2026; editorial listing is not peer review) | **15+ entries / 19 cites** |
+| External repository reuse PRs merged (`google-deepmind/formal-conjectures#9281`, `tejstead/heilbronn-site#434` & `#493`) | **3 merged PRs** |
+| Zenodo public account totals (owner `2045934`, `702` works / `1,586` versions; raw event counters can include automated traffic) | **20,184 views / 34,344 downloads** |
+| Explicit publish green lights or specialist confirmation of Lean 4 statement accuracy | **4** |
+| Substantive specialist exchanges (technical feedback, venue advice, obstruction proofs, new leads) | **17+** |
+| Submissions under review at peer-reviewed journals, none accepted yet (plus 2 scope/backlog desk-rejects, 0 math objections) | **5** |
+| Fastest specialist reply confirming publishability | **25 min** |
+| arXiv endorsement unlocked (`math.OC`) | **1** |
+| Permanent [Palomar Registry](https://palomar-registry.org/?q=Correia) entries (`23` self-withdrawn) | **44** |
+| Polite acknowledgments or deferred reading | **10** |
+| Critical / negative reactions | **1** |
+
+*The single most informative external technical interaction occurred when an independent specialist read our Erdos-Szekeres fourth-root preprint and replied with an explicit exponential lower-bound obstruction to one of our auxiliary sections, directly illustrating why public, verifiable preprints and candid scientific correspondence remain irreplaceable.*
+
+\documentclass[10pt,a4paper,reqno]{amsart}
+
+\usepackage[top=18.5mm,bottom=18.5mm,left=20mm,right=20mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\setlist{itemsep=2pt,topsep=3pt,parsep=0pt}
+\usepackage{amsaddr}
+\usepackage{xcolor}
+\usepackage[hyphens]{url}
+\def\UrlBreaks{\do\/\do-\do\_}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=blue!55!black,urlcolor=blue!55!black]{hyperref}
+
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}[theorem]
+\newtheorem{lemma}{Lemma}[section]
+\newtheorem{proposition}[lemma]{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}[lemma]{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}[lemma]{Remark}
+
+\numberwithin{equation}{section}
+
+\title[Exact LP Certification on a 5-Cycle]{Exact Rational Primal-Dual Certification for Weighted Fractional Matchings on a 5-Cycle}
+\author{OpenStriker Worked Example}
+\address{OpenStriker Verification Suite}
+\email{author@example.org}
+\date{December 2026}
+
+\subjclass[2020]{Primary 05C70; Secondary 90C05}
+\keywords{linear programming duality, exact rational verification, fractional matching}
+
+\thanks{\textit{AI-assistance and verification disclosure:} This worked example accompanies OpenStriker to illustrate exact zero-float rational certification, adversarial negative mutation controls, and monochrome \texttt{amsart} typesetting.}
+
+\begin{document}
+
+\begin{abstract}
+We present a minimal, self-contained template illustrating how an optimization bound is certified strictly in exact rational arithmetic with zero floating-point operations. For the 5-cycle with edge weights $c = (7, 5, 6, 5, 8)$, explicit rational primal and dual witnesses certify the exact weighted fractional matching optimum $31/2$, accompanied by a standalone zero-float verifier and six adversarial negative mutation controls.
+\end{abstract}
+
+\maketitle
+
+\section{Main Result}\label{sec:main}
+
+Let $A \in \{0,1\}^{5 \times 5}$ be the vertex-edge incidence matrix of the 5-cycle $C_5$ with edges $(0,1),(1,2),(2,3),(3,4),(4,0)$ and edge weight vector $c = (7, 5, 6, 5, 8)^\top$. Consider the weighted fractional matching linear program
+\[
+\nu_f(C_5, c) \;=\; \max \bigl\{ c^\top x : A x \le \mathbf{1},\; x \ge 0 \bigr\}.
+\]
+
+\begin{theorem}\label{thm:c5-opt}
+With the edge weights $c = (7, 5, 6, 5, 8)^\top$, the exact weighted fractional matching value is $\nu_f(C_5, c) = 31/2$.
+\end{theorem}
+
+\begin{proof}
+Set the primal vector $x = (1/2, 1/2, 1/2, 1/2, 1/2)^\top \ge 0$. Every vertex has degree $2$, so $(A x)_i = 1 \le 1$ for all $i \in \{0,1,2,3,4\}$, establishing the lower bound
+\[
+\nu_f(C_5, c) \;\ge\; c^\top x \;=\; \frac{7 + 5 + 6 + 5 + 8}{2} \;=\; \frac{31}{2}.
+\]
+For the matching upper bound, set the dual vector $y = (11/2, 3/2, 7/2, 5/2, 5/2)^\top \ge 0$. Direct rational addition confirms $(A^\top y)_j = c_j$ on every edge:
+\[
+\frac{11}{2}+\frac{3}{2}=7,\quad
+\frac{3}{2}+\frac{7}{2}=5,\quad
+\frac{7}{2}+\frac{5}{2}=6,\quad
+\frac{5}{2}+\frac{5}{2}=5,\quad
+\frac{5}{2}+\frac{11}{2}=8.
+\]
+By weak linear programming duality, every feasible primal vector $x$ satisfies
+\[
+c^\top x \;\le\; y^\top A x \;\le\; \mathbf{1}^\top y \;=\; \frac{11 + 3 + 7 + 5 + 5}{2} \;=\; \frac{31}{2}.
+\]
+Combining both inequalities gives $\nu_f(C_5, c) = 31/2$.
+\end{proof}
+
+\section{Reproducible Zero-Float Verification}\label{sec:verify}
+
+The accompanying script \texttt{verify\_dual.py} checks all primal, dual, and strong-duality inequalities in exact \texttt{fractions.Fraction} arithmetic over \texttt{certificate.json} and passes both \texttt{zero\_float\_audit.py --replay} and six adversarial negative mutation controls in \texttt{run\_mutations.py}.
+
+\begin{thebibliography}{99}
+\bibitem{schrijver}
+A.~Schrijver, \emph{Combinatorial Optimization: Polyhedra and Efficiency}, Springer, 2003.
+\end{thebibliography}
+
+\end{document}
+
+#!/usr/bin/env python3
+"""Zero-float exact rational primal-dual LP certificate verifier.
+
+Proves both lower bound (primal feasibility) and upper bound (weak LP duality)
+in exact fractions.Fraction arithmetic with zero floats, zero `/` true division,
+and zero `assert` statements.
+
+Usage:
+    python3 verify_dual.py [certificate.json]
+"""
+
+from __future__ import annotations
+
+from fractions import Fraction
+import json
+from pathlib import Path
+import sys
+from typing import List
+
+
+def parse_vec(raw: List[str], label: str) -> List[Fraction]:
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(f"{label} must be a non-empty list of rational strings")
+    return [Fraction(str(item)) for item in raw]
+
+
+def verify_certificate(cert_path: Path) -> Fraction:
+    data = json.loads(cert_path.read_text(encoding="utf-8"))
+    A_raw = data["A"]
+    b = parse_vec(data["b"], "b")
+    c = parse_vec(data["c"], "c")
+    x = parse_vec(data["primal_x"], "primal_x")
+    y = parse_vec(data["dual_y"], "dual_y")
+    claimed = Fraction(str(data["claimed_optimum"]))
+
+    m = len(b)
+    n = len(c)
+    if len(A_raw) != m or len(y) != m or len(x) != n:
+        raise ValueError("Dimension mismatch between A, b, c, primal_x, and dual_y")
+
+    A: List[List[Fraction]] = []
+    for i, row in enumerate(A_raw):
+        parsed_row = parse_vec(row, f"A[{i}]")
+        if len(parsed_row) != n:
+            raise ValueError(f"Row {i} length {len(parsed_row)} != {n}")
+        A.append(parsed_row)
+
+    # 1. Verify primal non-negativity (x >= 0) and feasibility (A x <= b)
+    for j, xj in enumerate(x):
+        if xj < 0:
+            raise ValueError(f"Primal violation: x[{j}] = {xj} < 0")
+    for i in range(m):
+        lhs = sum((A[i][j] * x[j] for j in range(n)), Fraction(0))
+        if lhs > b[i]:
+            raise ValueError(f"Primal constraint {i} violated: {lhs} > {b[i]}")
+    primal_val = sum((c[j] * x[j] for j in range(n)), Fraction(0))
+
+    # 2. Verify dual non-negativity (y >= 0) and feasibility (A^T y >= c)
+    for i, yi in enumerate(y):
+        if yi < 0:
+            raise ValueError(f"Dual violation: y[{i}] = {yi} < 0")
+    for j in range(n):
+        lhs = sum((A[i][j] * y[i] for i in range(m)), Fraction(0))
+        if lhs < c[j]:
+            raise ValueError(f"Dual constraint {j} violated: {lhs} < {c[j]}")
+    dual_val = sum((b[i] * y[i] for i in range(m)), Fraction(0))
+
+    # 3. Verify weak duality closure and exact match with claimed optimum
+    if primal_val > dual_val:
+        raise ValueError(f"Impossible duality inversion: {primal_val} > {dual_val}")
+    if primal_val != claimed or dual_val != claimed:
+        raise ValueError(
+            f"Optimum mismatch: primal={primal_val}, dual={dual_val}, claimed={claimed}"
+        )
+    return claimed
+
+
+def main() -> int:
+    default_cert = Path(__file__).resolve().parent.joinpath("certificate.json")
+    cert_path = Path(sys.argv[1]) if len(sys.argv) > 1 else default_cert
+    try:
+        opt = verify_certificate(cert_path)
+    except Exception as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 1
+    print(f"VERIFIED EXACT OPTIMUM: {opt} (primal == dual == {opt}, gap = 0)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+"""Run bounded research rounds through an external command. Python 3.9+, POSIX."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+
+from current import write_current
+
+
+def run_round(command, workspace, prompt, seconds, errors):
+    with tempfile.TemporaryFile() as output, errors.open("ab") as log:
+        child = subprocess.Popen(command, cwd=workspace, stdin=subprocess.PIPE,
+                                 stdout=output, stderr=log, start_new_session=True)
+        try:
+            child.communicate(prompt.encode(), timeout=seconds)
+        finally:
+            if child.poll() is None:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait()
+        if child.returncode:
+            raise ValueError(f"Agent exited {child.returncode}. See {errors}")
+        output.seek(0)
+        raw = output.read(32769)
+    if len(raw) > 32768:
+        raise ValueError("Agent response exceeded 32 KiB")
+    report = json.loads(raw)
+    if not isinstance(report, dict) or report.get("status") not in ("continue", "candidate", "blocked"):
+        raise ValueError("Expected status continue, candidate or blocked")
+    note = report.get("handoff")
+    if not isinstance(note, str) or not 0 < len(note.strip()) <= 4000:
+        raise ValueError("Expected a nonempty handoff of at most 4000 characters")
+    return {"status": report["status"], "handoff": note.strip()}
+
+
+def run(args):
+    workspace = args.workspace.resolve()
+    question = args.question.read_text().strip()
+    if not question or args.rounds < 1 or args.seconds < 1 or not args.agent:
+        raise ValueError("Supply a question, positive limits and an agent command")
+    store = workspace / ".research"
+    store.mkdir(parents=True, exist_ok=True)
+    with (store / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"Another runner already holds {store / 'lock'}") from None
+        target = store / "question.txt"
+        if target.exists() and target.read_text() != question:
+            raise ValueError("Use a separate workspace for a different question")
+        if not target.exists():
+            target.write_text(question)
+        history = sorted(store.glob("round-*.json"))
+        previous = json.loads(history[-1].read_text()) if history else {}
+        sequence = int(history[-1].stem.split("-")[1]) if history else 0
+        write_current(workspace, question, sequence, previous)
+        if previous.get("status") == "blocked":
+            print(previous["status"], previous["handoff"])
+            return
+        if previous.get("status") == "candidate" and not args.retry_feedback:
+            print(previous["status"], previous["handoff"])
+            return
+        if args.retry_feedback:
+            handoff_seed = (
+                f"Previous candidate failed verification:\n{args.retry_feedback}\n\n"
+                f"Prior handoff: {previous.get('handoff', '')}"
+            ).strip()
+        else:
+            handoff_seed = previous.get("handoff", "First round.")
+        for number in range(sequence + 1, sequence + args.rounds + 1):
+            prompt = Path(__file__).with_name("assignment.txt").read_text().format(
+                question=question, number=number, handoff=handoff_seed)
+            previous = run_round(args.agent, workspace, prompt, args.seconds,
+                                 store / f"round-{number:08d}.stderr")
+            handoff_seed = previous["handoff"]
+            pending = store / "pending.tmp"
+            pending.write_text(json.dumps(previous, ensure_ascii=False) + "\n")
+            pending.replace(store / f"round-{number:08d}.json")
+            write_current(workspace, question, number, previous)
+            print(f"Round {number}: {previous['status']} | {previous['handoff']}", flush=True)
+            if previous["status"] != "continue":
+                break
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--question", type=Path, required=True, help="Text file stating the problem")
+    cli.add_argument("--workspace", type=Path, required=True, help="Agent working directory; checkpoints go in .research/")
+    cli.add_argument("--rounds", type=int, default=1, help="Maximum rounds for this invocation (default 1)")
+    cli.add_argument("--seconds", type=int, default=300, help="Time limit per round (default 300)")
+    cli.add_argument("--retry-feedback", default="", help="Verifier failure summary enabling a retry round after a rejected candidate")
+    cli.add_argument("agent", nargs=argparse.REMAINDER, metavar="-- agent ...",
+                     help="Command that reads the prompt on stdin and prints one JSON object")
+    args = cli.parse_args()
+    if args.agent[:1] == ["--"]:
+        args.agent = args.agent[1:]
+    try:
+        run(args)
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit(str(exc))
+
+"""Schedule one bounded research workspace from a trusted JSON configuration."""
+import argparse
+from datetime import datetime, timezone
+import fcntl
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from current import write_current
+
+ROOT = Path(__file__).resolve().parent
+
+
+def command(config, key):
+    value = config[key]
+    if not isinstance(value, list) or not value or not all(isinstance(x, str) and x for x in value):
+        raise ValueError(f"{key} needs an array of command arguments")
+    return value
+
+
+def record_verification(state, number, status, exit_code=None):
+    receipt = {"round": number, "status": status, "exit_code": exit_code,
+               "at": datetime.now(timezone.utc).isoformat()}
+    pending = state / "verification.tmp"
+    pending.write_text(json.dumps(receipt) + "\n")
+    pending.replace(state / "verification.json")
+
+
+def supervise(config, base):
+    missing = sorted({"question", "workspace", "agent", "max_rounds"} - set(config))
+    if missing:
+        raise ValueError(f"Configuration is missing: {', '.join(missing)}")
+    workspace = (base / config["workspace"]).resolve()
+    question = (base / config["question"]).resolve()
+    state = workspace / ".research"
+    state.mkdir(parents=True, exist_ok=True)
+    limit = config["max_rounds"]
+    seconds = config.get("seconds", 300)
+    interval = config.get("interval_seconds", 60)
+    if any(type(x) is not int or x < 1 for x in (limit, seconds, interval)):
+        raise ValueError("Round, timeout and interval limits must be positive integers")
+    agent = command(config, "agent")
+    with (state / "supervisor.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError(f"Another supervisor already holds {state / 'supervisor.lock'}") from None
+        failures = 0
+        retry_feedback = ""
+        while True:
+            rounds = sorted(state.glob("round-*.json"))
+            if rounds:
+                report = json.loads(rounds[-1].read_text())
+                number = int(rounds[-1].stem.split("-")[1])
+                write_current(workspace, (state / "question.txt").read_text(), number, report)
+                if report["status"] == "candidate" and "verify" in config:
+                    # Recheck on restart: artifacts may have changed since the last run.
+                    checker = command(config, "verify")
+                    record_verification(state, number, "check_started")
+                    try:
+                        with (state / "verification.log").open("w") as log:
+                            result = subprocess.run(checker, cwd=workspace,
+                                                    stdout=log, stderr=subprocess.STDOUT, timeout=seconds)
+                    except (OSError, subprocess.TimeoutExpired):
+                        record_verification(state, number, "check_error")
+                        raise
+                    record_verification(state, number, "passed" if result.returncode == 0 else "failed",
+                                        result.returncode)
+                    print(f"Candidate verifier exit {result.returncode}. See verification.log.")
+                    if result.returncode == 0 or len(rounds) >= limit:
+                        return result.returncode
+                    tail_lines = (state / "verification.log").read_text(encoding="utf-8", errors="replace").splitlines()[-10:]
+                    retry_feedback = "\n".join(tail_lines)[-600:] or f"Verifier exited with code {result.returncode}."
+                elif report["status"] != "continue":
+                    return 0
+            if len(rounds) >= limit:
+                print("Workspace round limit reached.")
+                return 0
+            if "admit" in config:
+                decision = subprocess.run(command(config, "admit"), cwd=workspace, timeout=30)
+                if decision.returncode == 75:
+                    time.sleep(interval)
+                    continue
+                if decision.returncode:
+                    print(f"Admission guard exit {decision.returncode}. Not starting another round.", file=sys.stderr)
+                    return 1
+            harness_cmd = [sys.executable, str(ROOT / "harness.py"), "--question",
+                           str(question), "--workspace", str(workspace), "--seconds", str(seconds)]
+            if retry_feedback:
+                harness_cmd.extend(["--retry-feedback", retry_feedback])
+                retry_feedback = ""
+            harness_cmd.extend(["--", *agent])
+            result = subprocess.run(harness_cmd, cwd=base)
+            failures = failures + 1 if result.returncode else 0
+            if failures >= 3:
+                print("Three consecutive failed attempts. Inspect round stderr.", file=sys.stderr)
+                return 1
+            if result.returncode or len(rounds) + 1 < limit:
+                time.sleep(min(3600, interval * 2 ** failures))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path, help="JSON lane configuration (see examples/supervisor.json)")
+    path = parser.parse_args().config.resolve()
+    try:
+        sys.exit(supervise(json.loads(path.read_text()), path.parent))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        sys.exit(f"{path.name}: {exc}")
+
+#!/usr/bin/env python3
+"""One-command multi-gate release preflight checker for a research paper folder.
+
+Runs every applicable deterministic OpenStriker gate on a paper directory and
+prints a unified PASS/FAIL scorecard:
+  1. Manuscript lint (`gates/manuscript_lint.py`) on `paper.tex` (if present)
+  2. Zero-float exact certificate audit (`gates/zero_float_audit.py --replay`)
+     on all `verify*.py` scripts (if present)
+  3. Comment-aware Lean 4 ban scan (`gates/lean4/scan_lean_bans.py`) +
+     `STATEMENT_CHECK.md` presence & <= 60-line check (if `.lean` files exist)
+  4. Rendered PDF text hygiene (`gates/visual_pdf_gate.py`) on `paper.pdf`
+     (if present and Poppler `pdftotext` is installed)
+
+The Lean step only scans source text. It does not build the project, so a pass here
+does not mean the proofs compile: run `gates/lean4/check_lean_project.sh` for that.
+
+Usage:
+    python3 tools/preflight_release.py examples/worked_lp_dual_certificate
+    python3 tools/preflight_release.py /path/to/paper-dir --no-house-style
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+GATES = REPO_ROOT / "gates"
+
+
+def _run_cmd(cmd: List[str], cwd: Path | None = None) -> Tuple[int, str]:
+    # zero_float_audit.py enforces its own 120 s limit on each of its two replays.
+    proc = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=300)
+    out = (proc.stdout + "\n" + proc.stderr).strip()
+    return proc.returncode, out
+
+
+def run_preflight(
+    paper_dir: Path,
+    *,
+    no_house_style: bool = False,
+    skip_replay: bool = False,
+) -> Dict[str, object]:
+    """Execute all applicable release gates on paper_dir and return structured report."""
+    checks: List[Dict[str, object]] = []
+
+    def _record(name: str, status: str, detail: str) -> None:
+        checks.append({"gate": name, "status": status, "detail": detail})
+
+    # 0. Reject untouched OpenStriker scaffold templates
+    template_hits: List[str] = []
+    candidate_files = sorted(
+        set(list(paper_dir.glob("*.tex")) + list(paper_dir.glob("verify*.py")) + [paper_dir / "STATEMENT_CHECK.md"])
+    )
+    for cf in candidate_files:
+        if cf.is_file() and "OPENSTRIKER_TEMPLATE" in cf.read_text(encoding="utf-8", errors="replace"):
+            template_hits.append(cf.name)
+    if template_hits:
+        _record(
+            "template_placeholder_check",
+            "FAIL",
+            f"Untouched scaffold markers (OPENSTRIKER_TEMPLATE) found in: {', '.join(template_hits)}. "
+            "Replace placeholder checks and template prose before release.",
+        )
+
+    # 1. Manuscript LaTeX lint
+    tex_candidates = sorted(paper_dir.glob("*.tex"))
+    tex_file = paper_dir / "paper.tex" if (paper_dir / "paper.tex").is_file() else (tex_candidates[0] if tex_candidates else None)
+    if tex_file is not None:
+        cmd = [sys.executable, str(GATES / "manuscript_lint.py"), str(tex_file)]
+        if no_house_style:
+            cmd.append("--no-house-style")
+        rc, out = _run_cmd(cmd)
+        _record(f"manuscript_lint ({tex_file.name})", "PASS" if rc == 0 else "FAIL", out)
+    else:
+        _record("manuscript_lint", "SKIP", "No .tex file found")
+
+    # 2. Zero-float verification scripts
+    verifiers = sorted(p for p in paper_dir.glob("verify*.py") if p.is_file())
+    if verifiers:
+        for vf in verifiers:
+            cmd = [sys.executable, str(GATES / "zero_float_audit.py")]
+            if not skip_replay:
+                cmd.append("--replay")
+            cmd.append(str(vf))
+            rc, out = _run_cmd(cmd, cwd=paper_dir)
+            _record(f"zero_float_audit ({vf.name})", "PASS" if rc == 0 else "FAIL", out)
+    else:
+        _record("zero_float_audit", "SKIP", "No verify*.py scripts found")
+
+    # 3. Lean 4 ban scan + STATEMENT_CHECK.md
+    lean_files = [p for p in paper_dir.rglob("*.lean") if ".lake" not in p.parts and ".git" not in p.parts]
+    if lean_files:
+        rc, out = _run_cmd([sys.executable, str(GATES / "lean4" / "scan_lean_bans.py"), str(paper_dir)])
+        _record("lean4_ban_scan", "PASS" if rc == 0 else "FAIL", out)
+        _record("lean4_kernel_build", "SKIP", "Not run here. Use gates/lean4/check_lean_project.sh for the build and axiom audit")
+
+        stmt = paper_dir / "STATEMENT_CHECK.md"
+        if not stmt.is_file():
+            _record("statement_check_card", "FAIL", "Missing STATEMENT_CHECK.md for Lean 4 project")
+        else:
+            n_lines = len(stmt.read_text(encoding="utf-8", errors="replace").splitlines())
+            if n_lines > 60:
+                _record("statement_check_card", "FAIL", f"STATEMENT_CHECK.md has {n_lines} lines (limit <= 60)")
+            else:
+                _record("statement_check_card", "PASS", f"STATEMENT_CHECK.md present ({n_lines} lines <= 60)")
+    else:
+        _record("lean4_ban_scan", "SKIP", "No .lean files found")
+
+    # 4. Rendered PDF hygiene
+    pdf_candidates = sorted(paper_dir.glob("*.pdf"))
+    pdf_file = paper_dir / "paper.pdf" if (paper_dir / "paper.pdf").is_file() else (pdf_candidates[0] if pdf_candidates else None)
+    if pdf_file is not None:
+        if shutil.which("pdfinfo") and shutil.which("pdftotext"):
+            rc, out = _run_cmd([sys.executable, str(GATES / "visual_pdf_gate.py"), str(pdf_file)])
+            _record(f"visual_pdf_gate ({pdf_file.name})", "PASS" if rc == 0 else "FAIL", out)
+        else:
+            _record(f"visual_pdf_gate ({pdf_file.name})", "SKIP", "Poppler pdfinfo/pdftotext not installed")
+    else:
+        _record("visual_pdf_gate", "SKIP", "No compiled .pdf found")
+
+    failed = [c for c in checks if c["status"] == "FAIL"]
+    passed = [c for c in checks if c["status"] == "PASS"]
+    return {
+        "paper_dir": str(paper_dir),
+        "passed": len(passed),
+        "failed": len(failed),
+        "checks": checks,
+    }
+
+
+def main(argv: List[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Run all applicable OpenStriker release gates on a paper directory.")
+    parser.add_argument("paper_dir", type=Path, help="Directory containing paper.tex, verify*.py, Lean 4, and/or paper.pdf")
+    parser.add_argument("--no-house-style", action="store_true", help="Relax monochrome amsart template requirement")
+    parser.add_argument("--skip-replay", action="store_true", help="Run AST audit only without executing verify*.py")
+    args = parser.parse_args(argv)
+
+    if not args.paper_dir.is_dir():
+        print(f"[ERROR] Not a directory: {args.paper_dir}", file=sys.stderr)
+        return 2
+
+    report = run_preflight(args.paper_dir.resolve(), no_house_style=args.no_house_style, skip_replay=args.skip_replay)
+    print(f"=== OpenStriker Pre-Flight Release Audit: {report['paper_dir']} ===")
+    for item in report["checks"]:
+        first_line = str(item["detail"]).splitlines()[0] if item["detail"] else ""
+        print(f"  [{item['status']:4s}] {item['gate']}: {first_line}")
+        if item["status"] == "FAIL":
+            for extra in str(item["detail"]).splitlines()[1:]:
+                print(f"         {extra}")
+
+    if int(report["failed"]) > 0:
+        print(f"\nPRE-FLIGHT FAILED ({report['failed']} gate(s) failed, {report['passed']} passed).", file=sys.stderr)
+        return 1
+    if int(report["passed"]) == 0:
+        print("\nPRE-FLIGHT WARNING: No applicable artifacts found to verify.", file=sys.stderr)
+        return 1
+    print(f"\nPRE-FLIGHT PASSED ({report['passed']} gate(s) passed, 0 failed).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

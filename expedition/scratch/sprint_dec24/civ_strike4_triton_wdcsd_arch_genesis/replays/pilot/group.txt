@@ -1,0 +1,51 @@
+@triton.jit
+def _union(Flag, Id, Count, M: tl.constexpr, N: tl.constexpr, G: tl.constexpr,
+           GP: tl.constexpr):
+    kv = tl.program_id(0)
+    g = tl.arange(0, GP)
+    m = tl.arange(0, N)
+    flags = tl.load(Flag+(kv*G+g[:, None])*M+m[None, :],
+                    (g[:, None]<G) & (m[None, :]<M), 0)
+    use = tl.max(flags,0).to(tl.int32)
+    loc = tl.cumsum(use,0)-1
+    tl.store(Id+kv*M+loc,m,use!=0)
+    tl.store(Count+kv,tl.sum(use,0))
+
+
+@triton.jit
+def _group_decode(Q, K, V, Id, Count, Part, Max, Mass, T, SCALE: tl.constexpr,
+                  CAP: tl.constexpr, M: tl.constexpr, G: tl.constexpr, BK: tl.constexpr,
+                  D: tl.constexpr, S: tl.constexpr, SPARSE: tl.constexpr, FULL: tl.constexpr):
+    kv,s = tl.program_id(0),tl.program_id(1)
+    d = tl.arange(0,D)
+    g = tl.arange(0,16)
+    q = tl.load(Q+(kv*G+g[:,None])*D+d[None,:],g[:,None]<G,0.)
+    n = tl.load(Count+kv) if SPARSE else tl.cdiv(T,BK)
+    acc = tl.full((16,D),0.,tl.float32)
+    top = tl.full((16,),-float("inf"),tl.float32)
+    mass = tl.full((16,),0.,tl.float32)
+    for i in range(s,n,S):
+        m = tl.load(Id+kv*M+i) if SPARSE else i
+        t = m*BK+tl.arange(0,BK)
+        ix = (kv*CAP+t[:,None])*D+d[None,:]
+        if FULL:
+            k = tl.load(K+ix)
+            v = tl.load(V+ix)
+        else:
+            k = tl.load(K+ix,t[:,None]<T,0.)
+            v = tl.load(V+ix,t[:,None]<T,0.)
+        a = tl.dot(q,tl.trans(k))*SCALE
+        if not FULL:
+            a = tl.where(t[None,:]<T,a,-float("inf"))
+        new = tl.maximum(top,tl.max(a,1))
+        w = tl.exp(a-new[:,None])
+        c = tl.exp(top-new)
+        acc = tl.dot(w.to(v.dtype),v,acc*c[:,None])
+        mass = mass*c+tl.sum(w,1)
+        top = new
+    z = (kv*G+g)*S+s
+    tl.store(Part+z[:,None]*D+d[None,:],acc,g[:,None]<G)
+    tl.store(Max+z,top,g<G)
+    tl.store(Mass+z,mass,g<G)
+
+

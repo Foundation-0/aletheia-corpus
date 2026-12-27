@@ -1,0 +1,32 @@
+diff --git a/src/meridian/meridian.py b/src/meridian/meridian.py
+--- a/src/meridian/meridian.py
++++ b/src/meridian/meridian.py
+@@ -2267,6 +2267,8 @@ class MERIDIAN:
+         A model that keeps every row as its reference keeps the new ones, too. With ``atlas_size``, it keeps no more than
+         that many landmarks after the update.
+         """
++        if atlas_size is not None and int(atlas_size) < 4:
++            raise ValueError(f"atlas_size must be >= 4, got {atlas_size}")
+         if not getattr(self, "has_latent_structure_", True):
+             from scipy import sparse as _sp
+             shp = X_new.shape if _sp.issparse(X_new) else np.asarray(X_new).shape
+diff --git a/tests/test_append_cap.py b/tests/test_append_cap.py
+new file mode 100644
+index 0000000..f20d853
+--- /dev/null
++++ b/tests/test_append_cap.py
+@@ -0,0 +1,14 @@
++import numpy as np
++import pytest
++
++from meridian import MERIDIAN
++
++
++def test_invalid_append_cap_leaves_the_fit_alone():
++    x = np.random.default_rng(7).normal(size=(128, 2)).astype(np.float32)
++    model = MERIDIAN(device="cpu", n_epochs=20).fit(x)
++    before = model.embedding_.copy()
++    for cap in (-1, 0, 1, 2, 3):
++        with pytest.raises(ValueError, match="atlas_size"):
++            model.partial_fit(x[:4], atlas_size=cap)
++        np.testing.assert_array_equal(model.embedding_, before)

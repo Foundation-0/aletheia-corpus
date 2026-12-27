@@ -1,0 +1,22 @@
+--- a/playbooks/07-exact-certificates-and-lean4-craft.md
++++ b/playbooks/07-exact-certificates-and-lean4-craft.md
+@@ -46,15 +46,15 @@
+ - Truncate at order $N$: $S_N(x) = \sum_{k=0}^N \frac{x^k}{k!}$.
+ - For $0 \le x \le 1$, exact Lagrange remainder satisfies:
+   $$S_N(x) \le e^x \le S_N(x) + \frac{3\, x^{N+1}}{(N+1)!}.$$
+-- For general rational $x$, reduce using $e^{x} = (e^{x / 2^m})^{2^m}$ so $|x / 2^m| \le 1/4$, where $N = 16$ already gives $> 22$ decimal digits of certified exact rational precision!
+-- Similarly, for $\ln(1 + t)$ with $|t| \le 1/4$, alternating series partial sums give instant exact lower and upper brackets.
++- For general rational $x$, take $u=|x|/2^m \le 1/4$. Bound $e^u$ as above. Raise both positive endpoints to $2^m$. For negative $x$, take reciprocals and reverse them. Check the final interval width after powering.
++- For $|t| \le 1/4$, set $L_N=\sum_{j=1}^N(-1)^{j+1} t^j/j$. The series alternates for positive $t$. For either sign, the absolute tail is bounded by $|t|^{N+1}/((N+1)(1-|t|))$ by geometric summation. For $t=-1/4$, every nonzero term is negative.
+ 
+ ### Recipe E: Fixed-Point Integer Scaling & Outward Interval Rounding
+ When a branch-and-bound tree checks millions of boxes (too large for `Fraction`), scale all numbers by a fixed integer `BASE = 2**80` (or `10**18`):
+ - Maintain explicit integer brackets `[lo, hi]` representing `[lo / BASE, hi / BASE]`.
+ - Round **outward** on every operation:
+-  - Multiplication lower bound: `(a_lo * b_lo) // BASE` (floor division in Python rounds toward $-\infty$).
+-  - Multiplication upper bound: `-((-a_hi * b_hi) // BASE)` (exact ceiling division without floats!).
++  - For positive integer `BASE`, compute `p = [a*b for a in (a_lo, a_hi) for b in (b_lo, b_hi)]`. A bilinear product attains both extrema at corners.
++  - Return `[min(p) // BASE, -((-max(p)) // BASE)]`. The two same-endpoint products suffice for nonnegative intervals. For two independent inputs in `[-BASE, BASE]`, both same-endpoint products are positive but the minimum is negative.
+ - **CRITICAL UNIT-CONSISTENCY WARNING (Erdos #36 Catch):** Every additive error term added to a `BASE`-scaled integer bound MUST itself be multiplied by `BASE`! In December 2026, our Hostile Striker caught `ceil(18 * error)` instead of `ceil(18 * BASE * error)` on line 143 of an otherwise clean zero-float script. Always document units (`raw` vs `BASE`-scaled) in variable names (`margin_scaled`, `err_scaled`).
+ 
+ ---

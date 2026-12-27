@@ -1,0 +1,63 @@
+# Primal test sets and dual disjoint-obstruction certificates, in that order.
+CERTS={
+ 5:(923,
+ [10,11,19,20,21,25,32,33,34,38,43,46,60,65,68,75,81,84,96,109,134,150,154,158,
+  227,234,243,252,273,285,286,319,361,399,414,439,490,571,839,923],
+ [(3,27),(3,42),(3,21),(3,43),(3,47),(3,53),(4,42),(4,17),(4,19),(3,46),
+  (4,29),(4,30),(4,32),(5,13),(3,39),(3,49),(8,17),(9,12),(9,10),(3,38),
+  (3,62),(5,18),(7,8),(6,19),(5,16),(5,15),(10,19),(7,18),(3,63),(10,15),
+  (5,21),(8,11),(10,12),(9,9),(3,54),(3,58),(5,14),(3,36),(3,48),(10,11)]),
+ 7:(1722,
+ [10,11,12,21,30,42,45,50,51,58,61,66,73,78,108,129,152,156,195,211,220,274,367,923,1722],
+ [(3,63),(3,48),(3,32),(3,50),(5,5),(5,7),(3,41),(3,47),(5,12),(5,10),
+  (4,29),(4,16),(3,46),(6,11),(3,28),(4,41),(4,25),(4,22),(4,15),(6,13),
+  (10,14),(9,11),(7,8),(7,17),(4,18)])}
+
+def candidates(m):
+    def rows(j,*parts):
+        return {(j,k) for part in parts for k in part}
+    if m==5:
+        return (rows(3,range(3,21),[22,24,25,28,29,30,32,37,57]) |
+                rows(4,range(4,14),[15,16,18],range(20,26),[27,28,31,33,34]) |
+                rows(5,range(6,13),[20]) | rows(6,range(7,11)) |
+                {(7,9),(7,11),(8,10),(9,11)})
+    return (rows(3,range(3,20),range(21,25),[26,27,29,30,34,35,36,37,38,40,43]) |
+            rows(4,range(4,12),[13,14,17,19,20,23,26,38]) |
+            {(5,6),(5,9),(6,7),(8,9)})
+
+def screen():
+    for m,(B,tests,dual) in CERTS.items():
+        def P(j,x):
+            return x+(j-2)*x*(x-1)//2
+        G={P(m,z) for z in range(-B,B+1) if P(m,z)<=B}
+        require(10 in tests and all(10-i not in G for i in range(3)),'tail',m)
+        require(len(set(tests))==len(tests)==len(dual) and min(tests)>=0 and max(tests)==B,'size')
+        def vals(j):
+            i=0
+            while P(j,i)<=B:
+                yield P(j,i)
+                i+=1
+        count=0
+        yes=set()
+        for j in range(3,11):
+            base={g+x for g in G for x in vals(j) if g+x<=B}
+            for k in range(j,B+2):
+                count+=1
+                ys=tuple(vals(k))
+                if all(any(t-y in base for y in ys) for t in tests):
+                    require(all(any(t-y in base for y in ys) for t in range(B+1)),'false pass',m,j,k)
+                    yes.add((j,k))
+        require(yes==candidates(m),'list',m,yes^candidates(m))
+        blocked=set()
+        for j,k in dual:
+            require(3<=j<=k,'ordering')
+            gaps=set(range(B+1))
+            gaps.difference_update(g+x+y for x in vals(j) for y in vals(k) for g in G)
+            require(gaps and gaps.isdisjoint(blocked),'dual',m,j,k)
+            require(len(gaps.intersection(tests))==1,'incidence')
+            if (j,k)==(3,39 if m==5 else 46):
+                require(gaps=={B},'endpoint')
+            blocked.update(gaps)
+        print('polygonal',m,'prefix',B,'checked_pairs',count,'survivors',len(yes),
+              'optimum',len(dual),'disjoint_gaps',len(blocked),flush=True)
+

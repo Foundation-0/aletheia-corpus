@@ -1,0 +1,1738 @@
+OpenAI Codex v0.180.0
+--------
+workdir: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+model: gpt-6.3-astra
+provider: openai
+approval: never
+sandbox: danger-full-access
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a2b4d7-39e3-73b2-8835-425064f0cf58
+--------
+user
+# Targeted Live RTX 3080 Verification: `Nanbeige/Nanbeige4.3-3B` Tier 2 `IH-4` vs BF16 Under Official Chat Template
+
+In the initial run (`FINDINGS.md`), `Nanbeige/Nanbeige4.3-3B` Tier 2 `IH-4` (`2.539 GiB`, `22.64 dB` mean SQNR, min `22.34 dB`, `PPL 162.51` vs BF16 `176.45`, `2.56x` faster decode, `18.8%` lower J/tok) tripped `HOLD` ONLY because raw non-chat prompts caused three consecutive newline tokens `\n\n\n` (`13, 13, 13`) after `x * x` and chat-reflex commentary after `42.`.
+
+Execute a fast, rigorous, **zero-retouch-of-weights** live RTX 3080 verification comparing **BF16 streaming reference** vs **existing `$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/`** using the model's **official `tokenizer.apply_chat_template(...)`**!
+
+## Protocol (`K-06`, `WEIGHTS=0` in `expedition/`, `POST_EXIT_VRAM_MIB < 50`)
+1. Wrap the GPU run with `host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 420`.
+2. Run **5 diverse chat-formatted prompts** (`add_generation_prompt=True`, greedy decoding, `max_new_tokens=96` so thinking/answer completes cleanly!) on BOTH **BF16 streaming** and **Tier 2 `IH-4`**:
+   - **P1 (Arithmetic):** `"Compute 17 + 25 and state only the final integer."`
+   - **P2 (Multi-step algebra):** `"Solve 3x + 7 = 28 for x. Give a brief derivation and the final value."`
+   - **P3 (Python code):** `"Write a concise Python function `is_prime(n: int) -> bool` that handles n <= 1."`
+   - **P4 (Logic):** `"If all blips are zogs and no zogs are trams, can any blip be a tram? Answer yes or no and explain in one sentence."`
+   - **P5 (Concise technical prose):** `"In two sentences, explain why rotating a weight matrix with a Hadamard transform reduces 4-bit quantization error."`
+3. Also measure **chat-formatted cross-entropy / PPL + Top-1% + KL + Logit RMSE** on a held-out 4-turn chat dialogue (`>=200` predicted tokens, chunked `<=8` tokens) comparing BF16 vs Tier 2 `IH-4` so we verify whether the raw-passage PPL (`176` / `162`) drops to natural instruct-model PPL under proper chat framing!
+4. Record real NVML telemetry (`nvml_avg_power_w`, `energy_j_per_tok`, `energy_tok_per_j`, `energy_wh_run`, peak VRAM MiB, `post_exit_vram_mib < 50`, `NaN = 0`, `Inf = 0`).
+5. Do **NOT** modify `tier2_cuda_metal_ih4/model.safetensors` or upload to Hugging Face. Save the chat eval receipt to:
+   - `$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/chat_eval_receipt.json`
+   - `$HOME/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release/metrics/nanbeige43_v2_chat_eval_receipt.json`
+   - `$HOME/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release/FINDINGS_CHAT_EVAL.md` (`<=25` lines) with exact BF16 vs Tier 2 `IH-4` chat PPL, Top-1%, KL, Logit RMSE, verdict on all 5 chat prompts (`PASS`/`FAIL` for BF16 and Tier 2), NVML telemetry, `POST_EXIT_VRAM_MIB`, and an honest `READY_FOR_AUDIT` vs `HOLD` recommendation for Tier 2 `IH-4`.
+codex
+I’ll check the existing evaluation code, release files, and GPU availability, then run the guarded comparison if the RTX 3080 is accessible.
+exec
+/usr/bin/bash -lc 'pwd; ls -la; cat FINDINGS.md; nvidia-smi; ls -lh ~/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/; find ~/Projects/expedition -name host_resource_guard.py; for d in . .. ../.. ../../..; do if test -f "$d/AGENTS.md"; then cat "$d/AGENTS.md"; fi; done' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 11487ms:
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+total 548
+drwxr-xr-x 1 shahid shahid    728 Dec 26 18:12 .
+drwxr-xr-x 1 shahid shahid  50492 Dec 26 17:59 ..
+-rw-r--r-- 1 shahid shahid   3386 Dec 26 18:12 CODEX_NANBEIGE43_CHAT_VERIFY.log
+-rw-r--r-- 1 shahid shahid 385424 Dec 26 18:10 CODEX_NANBEIGE43_V2.log
+-rw-r--r-- 1 shahid shahid   3348 Dec 26 18:10 FINDINGS.md
+-rw-r--r-- 1 shahid shahid   5348 Dec 26 17:59 PROMPT_NANBEIGE43_BUILD_AND_EVAL.md
+-rw-r--r-- 1 shahid shahid   2925 Dec 26 18:12 PROMPT_NANBEIGE43_CHAT_VERIFY.md
+-rw-r--r-- 1 shahid shahid   1287 Dec 26 18:10 SHA256SUMS
+-rw-r--r-- 1 shahid shahid  25851 Dec 26 18:03 eval_nanbeige43_v2.py
+-rw-r--r-- 1 shahid shahid  20611 Dec 26 18:01 fused_tfp6_ih4_beam.py
+drwxr-xr-x 1 shahid shahid    152 Dec 26 18:10 metrics
+-rw-r--r-- 1 shahid shahid  16139 Dec 26 18:01 nanbeige_spheremap.py
+-rw-r--r-- 1 shahid shahid  37150 Dec 26 18:01 quant_core.py
+-rw-r--r-- 1 shahid shahid   8889 Dec 26 18:01 quantize_nanbeige43_v2.py
+-rw-r--r-- 1 shahid shahid    356 Dec 26 18:09 requirements-nanbeige.txt
+-rwxr-xr-x 1 shahid shahid   3325 Dec 26 18:08 run_nanbeige43_v2_gpu.sh
+-rw-r--r-- 1 shahid shahid   9932 Dec 26 18:04 test_nanbeige43_v2_release_cpu.py
+-rw-r--r-- 1 shahid shahid   3560 Dec 26 18:09 verify_nanbeige43_reference.py
+# Nanbeige4.3-3B SphereMap-v2 on RTX 3080 Laptop GPU
+**Tier 1 LUT4 — HOLD.** PPL rose 114.14%. It answered `17 + 25 = 32` and emitted five consecutive newlines after `x * x`.
+**Tier 2 IH-4 — HOLD.** PPL fell 7.90%. It answered 42 and returned `x * x`. Three consecutive newlines tripped the inherited repeat check. The math answer drifted into prompt commentary.
+I used a 10% PPL increase as a local review threshold and retained the Dory/Spark three-prompt checks. Neither tier was uploaded.
+`Nanbeige/Nanbeige4.3-3B@1839e48bbb22c1991b1b7ff53122a26d981fc82d` • Apache-2.0 per upstream README, standard licence text supplied • 4,169,800,704 parameters • 8,339,601,408 BF16 bytes.
+Transformers 5.24.0 required custom code. The pinned modules ran offline with 4.57.1 in release-local deps. Each pass reused 22 layers and applied the same final RMSNorm.
+All three traces matched across 44 distinct KV slots and identical positions per pass. RoPE θ 120000000, limit 524288. Long context, ANE and Metal were untested.
+Four SOP-13 raw passages, 239 predictions, BOS 166100, reset per passage, ≤8 logit rows per chunk. BF16 streamed 6 layers. [Upstream replay](metrics/bf16_replay.json) matched NLL exactly.
+
+| Arm | Payload GiB | Mean SQNR dB | PPL | Top-1 % | KL from BF16 | Logit RMSE |
+|---|---:|---:|---:|---:|---:|---:|
+| BF16 | 7.76685905456543 | — | 176.4534600418483 | — | — | — |
+| Tier 1 LUT4 | 2.5386028587818146 | 20.65376251426829 | 377.8539092096267 | 37.65690376569037 | 2.67244876678048 | 3.015933298057293 |
+| Tier 2 IH-4 | 2.538602828979492 | 22.63680738606316 | 162.50708117489106 | 69.0376569037657 | 0.3725179973746005 | 1.1408596824113728 |
+
+| Arm | Prefill tok/s | Decode tok/s | NVML W | J/tok | tok/J | Wh | Peak allocated MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BF16 | 28.28325509961037 | 2.3821634956885385 | 38.25724274162542 | 16.12728091195184 | 0.062006732905539305 | 0.21503041215935784 | 6626.6494140625 |
+| Tier 1 LUT4 | 72.91715905718034 | 6.498098728939462 | 79.0803416697418 | 12.268297695837198 | 0.08151090108771274 | 0.16357730261116263 | 2799.87744140625 |
+| Tier 2 IH-4 | 74.44837248214704 | 6.107059884973038 | 79.81254374308514 | 13.101831977668056 | 0.07632520411683574 | 0.17469109303557406 | 2789.0556640625 |
+
+NVML board energy covers 48 generated tokens including prompt prefill time. These uncontrolled laptop samples do not establish efficiency. BF16 timing includes host transfers.
+Both decoders matched all 4,169,662,464 W4/W8 values per tier. SQNR averages 154 W4 matrices including SwiGLU gate projections and two untied W8 tables. All 45 shared norms stayed BF16.
+Lowest SQNR was 19.2994 dB at L21 down_proj and 22.3359 dB at L2 k_proj respectively. [Receipt and per-tensor scores](metrics/nanbeige43_v2_eval_receipt.json).
+NaN = 0, Inf = 0. Successful GPU runs ended with 0 allocated bytes and POST_EXIT_VRAM_MIB=2. Highest sampled board use including BF16 replay was 7581.1875 MiB.
+3× R4 SHA-256 `0b915a109b2b5580787b3190689cc00a3740bb458726bc541813f187b6519664`.
+[WEIGHTS=0](metrics/weights_check.json) in this directory. The 988 pre-existing extension matches in expedition retained identical paths, sizes and mtimes.
+Full traces and both checksummed tiers are under `$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/`. Rerun with `./run_nanbeige43_v2_gpu.sh eval`.
+Sat Dec 26 18:12:20 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 615.78.08              KMD Version: 615.78.08     CUDA UMD Version: 13.4     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 3080 ...    Off |   00000000:01:00.0 Off |                  N/A |
+| N/A   57C    P8             13W /   80W |       2MiB /   8192MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+total 2.6G
+-rw-r--r-- 1 shahid shahid  12K Dec 26 18:05 LICENSE
+-rw-r--r-- 1 shahid shahid  397 Dec 26 18:05 NOTICE_UPSTREAM_LICENSE.txt
+-rw-r--r-- 1 shahid shahid 1.3K Dec 26 18:08 SHA256SUMS
+-rw-r--r-- 1 shahid shahid  174 Dec 26 18:05 added_tokens.json
+-rw-r--r-- 1 shahid shahid 1.1K Dec 26 18:05 config.json
+-rw-r--r-- 1 shahid shahid  11K Dec 26 18:05 configuration_nanbeige.py
+-rw-r--r-- 1 shahid shahid 106K Dec 26 18:07 eval_nvml_receipt.json
+-rw-r--r-- 1 shahid shahid  187 Dec 26 18:05 generation_config.json
+-rw-r--r-- 1 shahid shahid 2.6G Dec 26 18:05 model.safetensors
+-rw-r--r-- 1 shahid shahid  89K Dec 26 18:05 modeling_nanbeige.py
+-rw-r--r-- 1 shahid shahid  16K Dec 26 18:05 nanbeige_spheremap.py
+-rw-r--r-- 1 shahid shahid  11K Dec 26 18:05 quant_manifest.json
+-rw-r--r-- 1 shahid shahid  623 Dec 26 18:05 special_tokens_map.json
+-rw-r--r-- 1 shahid shahid  18M Dec 26 18:05 tokenizer.json
+-rw-r--r-- 1 shahid shahid 2.7M Dec 26 18:05 tokenizer.model
+-rw-r--r-- 1 shahid shahid  11K Dec 26 18:05 tokenizer_config.json
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-corpus/expedition/scratch/lpi271_claude56/hardening_stage/host_resource_guard.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-corpus/expedition/plugins/aletheia-research/backups/lpi127-dynamic-cli-pool-dec18/scripts/host_resource_guard.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-corpus/expedition/plugins/aletheia-research/scripts/host_resource_guard.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/lpi271_claude56/hardening_stage/host_resource_guard.py
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/host_resource_guard.py
+
+exec
+/usr/bin/bash -lc "cat run_nanbeige43_v2_gpu.sh; grep -nE '"'^class|''^def|''^    def|''^from|''^import'"' eval_nanbeige43_v2.py; cd ~/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2*; cat generation_config.json; python -c \"import json;print(json.load(open('tokenizer_config.json'))['chat_template'])\"" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+#!/usr/bin/env bash
+set -euo pipefail
+umask 022
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+root="$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2"
+py="$HOME/.venvs/aletheia-gpu/bin/python"
+export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=""
+export TRITON_DEFAULT_FP_FUSION=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
+export OMP_NUM_THREADS=3 TOKENIZERS_PARALLELISM=false
+unset TRITON_INTERPRET
+[[ "$(realpath -m "$root")" == "$root" && -d "$root/deps" ]]
+cd "$root"
+exec 9>"$root/.run.lock"
+flock -n 9
+mkdir -p "$here/metrics"
+test_cpu="$here/test_nanbeige43_v2_release_cpu.py"
+run_cpu_checks() {
+    "$py" -I -B "$test_cpu" "$@" > r4_I_B.json
+    "$py" -I -O -B "$test_cpu" "$@" > r4_I_O_B.json
+    "$py" -I -B -W error "$test_cpu" "$@" > r4_I_B_Werror.json
+    cmp r4_I_B.json r4_I_O_B.json
+    cmp r4_I_B.json r4_I_B_Werror.json
+    sha256sum r4_I*.json
+    cp r4_I_B.json "$here/metrics/r4_cpu.json"
+}
+
+guarded_run() {
+    local tag="$1" rc=0 mib
+    shift
+    time env PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True CUDA_VISIBLE_DEVICES=0 \
+      python3 -I -B "$HOME/Projects/expedition/scripts/host_resource_guard.py" \
+      --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 1200 -- \
+      "$HOME/.venvs/aletheia-gpu/bin/python" -I -B "$@" || rc=$?
+    mib="$(timeout 15 nvidia-smi --id=0 --query-gpu=memory.used --format=csv,noheader,nounits | tr -d '[:space:]')"
+    echo "$tag POST_EXIT_VRAM_MIB=$mib"
+    [[ "$mib" =~ ^[0-9]+$ && "$mib" -lt 50 ]] || return 1
+    (( rc == 0 )) || return "$rc"
+    echo "$mib" > "$root/$tag.post_exit"
+}
+
+replay_reference() {
+    guarded_run bf16_replay "$here/verify_nanbeige43_reference.py"
+    python3 -I -B - "$here/metrics" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+path = Path("bf16_replay.json")
+record = json.loads(path.read_text())
+record["post_exit_vram_mib"] = int(Path("bf16_replay.post_exit").read_text())
+path.write_text(json.dumps(record, indent=2, sort_keys=True, allow_nan=False) + "\n")
+(Path(sys.argv[1]) / path.name).write_bytes(path.read_bytes())
+PYTHON
+}
+
+case "${1:-all}" in
+    replay) replay_reference; exit 0 ;;
+    all|build)
+        run_cpu_checks
+        for tier in tier1_ane_sm86 tier2_cuda_metal_ih4; do
+            guarded_run "build_$tier" "$here/quantize_nanbeige43_v2.py" "$tier"
+            find "$root/$tier" -type f -exec chmod 644 {} +
+        done
+        [[ "${1:-all}" != build ]] || exit 0 ;;
+    eval) ;;
+    cpu) run_cpu_checks; exit 0 ;;
+    *) exit 2 ;;
+esac
+run_cpu_checks --verify-packed
+scratch="$(mktemp -d "$root/eval.XXXXXXXX")"
+trap 'rm -f -- "$scratch/bf16_logits.npy"' EXIT
+for arm in bf16_streaming tier1_ane_sm86 tier2_cuda_metal_ih4; do
+    guarded_run "eval_$arm" "$here/eval_nanbeige43_v2.py" "$arm" "$scratch"
+done
+"$py" -I -B "$here/eval_nanbeige43_v2.py" seal "$scratch"
+replay_reference
+for tier in tier1_ane_sm86 tier2_cuda_metal_ih4; do
+    find "$root/$tier" -type f -exec chmod 644 {} +
+    (cd "$root/$tier" && find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum --quiet -c SHA256SUMS)
+done
+(cd "$here"
+ files=(./*.py ./*.sh requirements-nanbeige.txt metrics/*.json)
+ if [[ -f FINDINGS.md ]]; then files+=(FINDINGS.md); fi
+ sha256sum "${files[@]}" > SHA256SUMS
+ sha256sum --quiet -c SHA256SUMS)
+2:import ctypes as ct
+3:from datetime import datetime, timezone
+4:import hashlib
+5:import json
+6:import math
+7:from pathlib import Path
+8:import re
+9:import subprocess
+10:import sys
+11:import threading
+12:import time
+13:from typing import NamedTuple
+17:from quantize_nanbeige43_v2 import (ROOT, SNAP, TIERS, REPO, REV, SHARDS, source, gpu_setup,
+19:import nanbeige_spheremap as sp
+20:import numpy as np
+21:import torch
+22:import torch.nn.functional as F
+54:def digest_json(value):
+58:class Sample(NamedTuple):
+67:class NvmlMemory(ct.Structure):
+71:class Nvml:
+74:    def __init__(self, gpu):
+91:    def symbol(self, preferred, legacy):
+95:    def call(function, *args):
+100:    def read(self):
+110:    def close(self):
+114:class Sampler:
+115:    def __init__(self, gpu):
+125:    def collect(self):
+134:    def __enter__(self):
+146:    def __exit__(self, exc_type, exc, tb):
+155:    def through(self, end):
+162:def energy(samples, start, end, tokens, source):
+197:def perplexity(losses):
+205:def prompt_ids(tokenizer, model, text, device):
+212:def generation_sanity(kind, text):
+231:def stream_layer(layer, cpu):
+233:    def upload(module, args):
+236:    def release(module, args, output):
+243:def reference():
+258:def checked(logits):
+263:def score(model, tokenizer):
+278:def compare_logits(reference, candidate):
+294:def greedy(model, ids, limit, eos):
+311:def evaluate_generation(model, tokenizer, sampler):
+347:def decoder_parity(model, tier):
+375:def loop_check(model, tokenizer):
+379:    def trace(layer, args, kw):
+406:def measure(arm, uuid):
+437:def run(arm, scratch):
+480:def seal(scratch):
+{
+  "bos_token_id": 166100,
+  "do_sample": true,
+  "eos_token_id": 166101,
+  "pad_token_id": 0,
+  "temperature": 0.6,
+  "top_k": 20,
+  "top_p": 0.95,
+  "transformers_version": "4.51.0"
+}
+
+
+{%- macro visible_text(content) -%}
+    {%- if content is string -%}
+        {{- content }}
+    {%- elif content is iterable and content is not mapping -%}
+        {%- for item in content -%}
+            {%- if item is mapping and item.type == 'text' -%}
+                {{- item.text }}
+            {%- elif item is string -%}
+                {{- item }}
+            {%- elif item is mapping and item.type in ['image', 'image_url', 'video', 'video_url', 'audio', 'audio_url', 'input_audio'] -%}
+                {%- set media_type = item.type | replace('_url', '') | replace('input_', '') -%}
+                {{- "<reminder>You are unable to process this " ~ media_type ~ " because you don't have multi-modal input ability. Try different methods.</reminder>" }}
+            {%- endif -%}
+        {%- endfor -%}
+    {%- elif content is not none -%}
+        {{- content }}
+    {%- endif -%}
+{%- endmacro -%}
+
+
+{%- set tool_call_format = tool_call_format if tool_call_format is defined else 'xml' %}
+{%- if tools %}
+    {{- '<|im_start|>system\n' }}    
+    {%- if messages|length > 0 and messages[0].get('role', '') == 'system' %}
+        {{- visible_text(messages[0].content) + '\n\n' }}
+    {%- else %} 
+        {{- '你是一位工具函数调用专家，你会得到一个问题和一组可能的工具函数。根据问题，你需要进行一个或多个函数/工具调用以实现目的，请尽量尝试探索通过工具解决问题。\n如果没有一个函数可以使用，请直接使用自然语言回复用户。\n如果给定的问题缺少函数所需的参数，请使用自然语言进行提问，向用户询问必要信息。\n如果调用结果已经足够回答用户问题，请对历史结果进行总结，使用自然语言回复用户。' }} 
+    {%- endif %}
+
+    {{- "# Tools\n\nYou may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>" }}
+    {%- for tool in tools %}
+        {{- "\n" }}
+        {{- tool | tojson }}
+    {%- endfor %}
+    
+    {%- if tool_call_format == 'json' %}
+        {{- "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n" }}
+        {{- '<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call><|im_end|>\n' }}
+    {%- else %}
+        {{- "\n</tools>\n\nFor each function call, output the function name and arguments within the following XML format:\n" }}
+        {{- '<tool_call>
+<function=example_function_name>
+<parameter=example_parameter_1>
+value_1
+</parameter>
+<parameter=example_parameter_2>
+This is the value for the second parameter
+that can span
+multiple lines
+</parameter>
+</function>
+</tool_call><|im_end|>\n' }}
+    {%- endif %}
+    
+{%- else %}
+    {%- if messages|length > 0 and messages[0].get('role', '') == 'system' %}
+        {{- '<|im_start|>system\n' + visible_text(messages[0].content) + '<|im_end|>\n' }}
+    {%- else %} 
+        {{- '<|im_start|>system\n你是南北阁，一款由BOSS直聘自主研发并训练的专业大语言模型。<|im_end|>\n' }} 
+    {%- endif %}
+{%- endif %}
+
+{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length - 1) %}
+{%- for message in messages[::-1] %}
+    {%- set index = (messages|length - 1) - loop.index0 %}
+    {%- if ns.multi_step_tool and message.get('role', '') == "user" and visible_text(message.content) is string and not(visible_text(message.content).startswith('<tool_response>') and visible_text(message.content).endswith('</tool_response>')) %}
+        {%- set ns.multi_step_tool = false %}
+        {%- set ns.last_query_index = index %}
+    {%- endif %}
+{%- endfor %}
+
+{%- for message in messages %}
+    {%- if visible_text(message.content) is string %}
+        {%- set content = visible_text(message.content) %}
+    {%- else %}
+        {%- set content = '' %}
+    {%- endif %}
+    
+    {%- if message.get('role', '') == "system" %}
+        {%- if not loop.first %}
+            {{- raise_exception('System message must be at the beginning.') }}
+        {%- endif %}
+        
+    {%- elif message.get('role', '') == "assistant" %}
+        {%- set reasoning_content = '' %}
+        {%- if message.reasoning_content is string %}
+            {%- set reasoning_content = message.reasoning_content %}
+        {%- else %}
+            {%- if '</think>' in content %}
+                {%- set reasoning_content = content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') %}
+                {%- set content = content.split('</think>')[-1].lstrip('\n').rstrip('\n') %}
+            {%- endif %}
+        {%- endif %}
+        {%- set content = content|trim %}
+        {%- set reasoning_content = reasoning_content|trim %}
+        
+        {%- if (preserve_thinking is defined and preserve_thinking is false) and (loop.index0 < ns.last_query_index) %}
+            {{- '<|im_start|>' + message.get('role', '') + '\n<think>\n\n</think>\n\n' + content }}
+        {%- else %}
+            {{- '<|im_start|>' + message.get('role', '') + '\n<think>\n' + reasoning_content + '\n</think>\n\n' + content }}
+        {%- endif %}
+        
+        {%- if message.tool_calls and message.tool_calls is iterable and message.tool_calls is not mapping %}
+            {%- if tool_call_format == 'json' %}
+                {%- for tool_call in message.tool_calls %}
+                    {%- if (loop.first and content) or (not loop.first) %}
+                        {{- '\n' }}
+                    {%- endif %}
+                    {%- if tool_call.function %}
+                        {%- set tool_call = tool_call.function %}
+                    {%- endif %}
+                    {{- '<tool_call>\n{"name": "' }}
+                    {{- tool_call.name }}
+                    {{- '", "arguments": ' }}
+                    {%- if tool_call.arguments is string %}
+                        {{- tool_call.arguments }}
+                    {%- else %}
+                        {{- tool_call.arguments | tojson }}
+                    {%- endif %}
+                    {{- '}\n</tool_call>' }}
+                {%- endfor %}
+            {%- else %}
+                {%- for tool_call in message.tool_calls %}
+                    {%- if tool_call.function is defined %}
+                        {%- set tool_call = tool_call.function %}
+                    {%- endif %}
+                    
+                    {%- if loop.first %}
+                        {%- if content|trim %}
+                            {{- '
+
+<tool_call>
+<function=' + tool_call.name + '>
+' }}
+                        {%- else %}
+                            {{- '<tool_call>
+<function=' + tool_call.name + '>
+' }}
+                        {%- endif %}
+                    {%- else %}
+                        {{- '
+<tool_call>
+<function=' + tool_call.name + '>
+' }}
+                    {%- endif %}
+                    
+                    {%- if tool_call.arguments is defined and tool_call.arguments is mapping %}
+                        {%- for args_name, args_value in tool_call.arguments|items %}
+                            {{- '<parameter=' + args_name + '>
+' }}
+                            {%- set args_value = args_value | string if args_value is string else args_value | tojson | safe %}
+                            {{- args_value }}
+                            {{- '
+</parameter>
+' }}
+                        {%- endfor %}
+                    {%- endif %}
+                    {{- '</function>
+</tool_call>' }}
+                {%- endfor %}
+            {%- endif %}
+        {%- endif %}
+        {{- '<|im_end|>\n' }}
+        
+    {%- elif message.get('role', '') == "tool" %}
+        {%- if loop.previtem and loop.previtem.get('role', '') != "tool" %}
+            {{- '<|im_start|>user' }}
+        {%- endif %}
+        {{- '\n<tool_response>\n' }}
+        {{- content }}
+        {{- '\n</tool_response>' }}
+        {%- if loop.last or loop.nextitem.get('role', '') != "tool" %}
+            {{- '<|im_end|>\n' }}
+        {%- endif %}
+    {%- elif message.get('role', '') != '' %}
+        {{- '<|im_start|>' + message.get('role', '') + '\n' + content + '<|im_end|>' + '\n' }}
+    {%- endif %}
+{%- endfor %}
+
+{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+    
+    {%- if enable_thinking is defined and enable_thinking is false %}
+        {{- '<think>
+
+</think>
+
+' }}
+    {%- else %}
+        {{- '<think>
+' }}
+    {%- endif %}
+    
+{%- endif %}
+
+
+exec
+/usr/bin/bash -lc "sed -n '12,27p;155,204p;231,346p;406,470p' eval_nanbeige43_v2.py; cat metrics/weights_check.json; ls ~/hf-releases/nanbeige4.3-3b-spheremap-v2; head -65 quantize_nanbeige43_v2.py" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+import time
+from typing import NamedTuple
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from quantize_nanbeige43_v2 import (ROOT, SNAP, TIERS, REPO, REV, SHARDS, source, gpu_setup,
+    q, cleanup, safe_path, write_json, require, layout, sha256, read_json)
+import nanbeige_spheremap as sp
+import numpy as np
+import torch
+import torch.nn.functional as F
+
+DISCLAIMER = (
+    "Energy readings are not guaranteed to be consistent due to uncontrollable variables "
+    "(thermal state, ambient temperature, fan curve, and dynamic power limits)."
+)
+    def through(self, end):
+        deadline = time.monotonic() + 3
+        while self.samples[-1].t < end and self.failure is None and time.monotonic() < deadline:
+            time.sleep(0.005)
+        require(self.samples[-1].t >= end, "End of generation is missing telemetry")
+
+
+def energy(samples, start, end, tokens, source):
+    require(tokens > 0 and end > start and len(samples) >= 2, "Empty generation window")
+    require(samples[0].t <= start and samples[-1].t >= end, "Unbracketed generation window")
+    used = [sample for sample in samples if start <= sample.t <= end]
+    timestamps = [sample.t for sample in used]
+    require(len(timestamps) > 1 and timestamps[-1] > timestamps[0], "Insufficient telemetry samples")
+    measured = (len(used) - 1) / (timestamps[-1] - timestamps[0])
+    energy_j = 0.0
+    for left, right in zip(samples, samples[1:]):
+        begin, finish = max(left.t, start), min(right.t, end)
+        if begin >= finish:
+            continue
+        slope = (right.power - left.power) / (right.t - left.t)
+        mean_w = left.power + slope * ((begin + finish) / 2 - left.t)
+        energy_j += mean_w * (finish - begin)
+    require(math.isfinite(energy_j) and energy_j > 0, "Invalid integrated GPU energy")
+    active = unknown = 0
+    for sample in used:
+        active |= sample.active
+        unknown |= sample.active & ~sample.supported
+    require(measured >= MIN_HZ and unknown == 0, f"Telemetry gate failed: {measured:.2f} Hz, mask {unknown}")
+    max_gap = max(b - a for a, b in zip(timestamps, timestamps[1:]))
+    require(max_gap <= 0.2, "Telemetry has an in-window sampling gap above 200 ms")
+    return {
+        "source": source, "energy_power_status": ENERGY_STATUS, "disclaimer": DISCLAIMER,
+        "target_hz": TARGET_HZ, "measured_hz": measured, "sample_count": len(used),
+        "max_sample_gap_s": max_gap,
+        "nvml_avg_power_w": energy_j / (end - start),
+        "energy_j_per_tok": energy_j / tokens, "energy_tok_per_j": tokens / energy_j,
+        "energy_wh_run": energy_j / 3600, "gpu_temp_c": max(s.temp for s in used),
+        "throttle_mask": active, "unknown_bits": unknown,
+        "window": "three greedy generations including prompt prefill and EOS",
+    }
+
+
+def perplexity(losses):
+    loss = math.fsum(nll for nll, _ in losses)
+    tokens = sum(count for _, count in losses)
+    require(tokens > 0 and math.isfinite(loss), "Invalid total NLL")
+    return {"nll_sum": loss, "scored_tokens": tokens, "nll": loss / tokens,
+            "perplexity": math.exp(loss / tokens), "nonfinite_logits": 0}
+
+
+def stream_layer(layer, cpu):
+    # Keep the mmap alive. Only one streamed layer has a CUDA copy at a time.
+    def upload(module, args):
+        module.load_state_dict({k: t.cuda() for k, t in cpu.items()}, strict=True, assign=True)
+
+    def release(module, args, output):
+        module.load_state_dict(cpu, strict=True, assign=True)
+
+    layer.register_forward_pre_hook(upload)
+    layer.register_forward_hook(release, always_call=True)
+
+
+def reference():
+    model = sp.architecture(SNAP, "cuda")
+    handles = source(verify_hashes=True)
+    state = {}
+    for key, h in handles.items():
+        tensor = h.get_tensor(key)
+        stream = key.startswith("model.layers.") and int(key.split(".")[2]) >= RESIDENT_LAYERS
+        state[key] = tensor if stream else tensor.cuda()
+    model.load_state_dict(state, strict=True, assign=True)
+    for i in range(RESIDENT_LAYERS, 22):
+        layer = model.model.layers[i]
+        stream_layer(layer, layer.state_dict())
+    return model
+
+
+def checked(logits):
+    require(torch.isfinite(logits).all().item(), "NaN or Inf in logits")
+    return logits
+
+
+def score(model, tokenizer):
+    losses, token_ids, rows = [], [], []
+    for passage in CORPUS:
+        ids = prompt_ids(tokenizer, model, passage, "cuda")
+        token_ids.append(ids[0].tolist())
+        hidden = model.model(input_ids=ids, use_cache=False).last_hidden_state
+        for start in range(0, ids.shape[1] - 1, CHUNK):
+            labels = ids[0, start + 1:start + 1 + CHUNK]
+            logits = checked(sp.project(model, hidden[0, start:start + len(labels)]))
+            losses.append((F.cross_entropy(logits.float(), labels, reduction="sum").item(), len(labels)))
+            rows.append(logits.cpu())
+            del logits
+    return {**perplexity(losses), "token_ids_sha256": digest_json(token_ids)}, rows
+
+
+def compare_logits(reference, candidate):
+    top1, tokens = 0, 0
+    divergences, squared_errors = [], []
+    for left, right in zip(reference, candidate, strict=True):
+        require(left.shape == right.shape and left.shape[0] <= CHUNK, "unaligned logit chunks")
+        a, b = left.double(), right.double()
+        top1 += int((a.argmax(-1) == b.argmax(-1)).sum())
+        tokens += a.shape[0]
+        logp, logq = a.log_softmax(-1), b.log_softmax(-1)
+        divergences.append(float((logp.exp() * (logp - logq)).sum()))
+        squared_errors.append(float((a - b).square().mean(dim=-1).sum()))
+    return {"compared_tokens": tokens, "top1_matches": top1, "top1_pct": 100 * top1 / tokens,
+            "mean_kl_reference_to_candidate": math.fsum(divergences) / tokens,
+            "logit_rmse": math.sqrt(math.fsum(squared_errors) / tokens)}
+
+
+def greedy(model, ids, limit, eos):
+    past, tokens = None, []
+    start = time.monotonic()
+    for step in range(limit):
+        output = model.model(input_ids=ids, past_key_values=past, use_cache=True)
+        logits = checked(sp.project(model, output.last_hidden_state[:, -1]))
+        token = int(logits.argmax())
+        if step == 0:
+            first = time.monotonic()
+        tokens.append(token)
+        if token == eos:
+            break
+        past = output.past_key_values
+        ids = ids.new_full((1, 1), token)
+    return tokens, first - start, time.monotonic() - first
+
+
+def evaluate_generation(model, tokenizer, sampler):
+    prompts = {name: prompt_ids(tokenizer, model, text, "cuda") for name, text in PROMPTS.items()}
+    greedy(model, prompts["math"], 2, None)
+    torch.cuda.synchronize()
+    start = time.monotonic()
+    outputs = {name: greedy(model, ids, NEW_TOKENS, model.config.eos_token_id)
+               for name, ids in prompts.items()}
+    torch.cuda.synchronize()
+    end = time.monotonic()
+    sampler.through(end)
+    samples = tuple(sampler.samples)
+    first = max(i for i, sample in enumerate(samples) if sample.t <= start)
+    last = next(i for i, sample in enumerate(samples) if sample.t >= end)
+    trace = [sample._replace(t=sample.t - start) for sample in samples[first:last + 1]]
+    tokens = sum(len(out[0]) for out in outputs.values())
+    stats = energy(trace, 0, end - start, tokens, sampler.source)
+    stats["trace_columns"] = ["seconds", "power_w", "temp_c", "active_mask", "supported_mask", "memory_mib"]
+    stats["trace"] = [list(sample) for sample in trace]
+    examples = {}
+    for kind, (ids, pre, dec) in outputs.items():
+        text = tokenizer.decode(ids, skip_special_tokens=True)
+        loop = any(ids[i:i+n] == ids[i+n:i+2*n] == ids[i+2*n:i+3*n]
+                   for n in range(1, len(ids)//3 + 1) for i in range(len(ids) - 3*n + 1))
+        examples[kind] = {"prompt": PROMPTS[kind], "completion": text, "token_ids": ids,
+                          "prefill_seconds": pre, "decode_seconds": dec, "triple_repeat": loop,
+                          "sanity_check_pass": generation_sanity(kind, text)}
+    n_pre = sum(ids.numel() for ids in prompts.values())
+    pre = sum(out[1] for out in outputs.values())
+    dec = sum(out[2] for out in outputs.values())
+    require(dec > 0, "no decode steps")
+    return {"generated_tokens": tokens, "seconds": end - start, "tokens_per_second": tokens / (end - start),
+            "prefill_tokens": n_pre, "prefill_tok_s": n_pre / pre, "decode_tokens": tokens - len(prompts),
+            "decode_tok_s": (tokens - len(prompts)) / dec, "nonfinite_logits": 0, "examples": examples,
+            "generation_gate": all(e["sanity_check_pass"] and not e["triple_repeat"] for e in examples.values())}, stats
+
+
+def measure(arm, uuid):
+    torch.cuda.reset_peak_memory_stats()
+    folder = ROOT / arm if arm in TIERS else SNAP
+    tokenizer = sp.local_tokenizer(folder)
+    result = {}
+    with Sampler(uuid) as sampler:
+        if arm == REFERENCE:
+            model = reference()
+            result.update(resident_layers=RESIDENT_LAYERS, streamed_layers=22 - RESIDENT_LAYERS,
+                          payload_bytes=2 * sp.PARAMS, payload_gib=2 * sp.PARAMS / 2**30)
+        else:
+            manifest = read_json(folder / "quant_manifest.json")
+            require(sha256(folder / "nanbeige_spheremap.py") == sha256(HERE / "nanbeige_spheremap.py"), "loader drift")
+            model = sp.load_packed(folder, "cuda")
+            result["decoder_parity_elements"] = decoder_parity(model, arm)
+            for key in ("payload_bytes", "payload_gib", "model_bytes", "model_sha256", "mean_sqnr_db",
+                        "w4_mean_sqnr_db", "build_seconds", "build_peak_allocated_mib",
+                        "build_post_cleanup_allocated_bytes", "packed_tensors", "per_tensor_sqnr_db",
+                        "per_projection_sqnr_db", "min_sqnr_db"):
+                result[key] = manifest[key]
+        result["execution"] = loop_check(model, tokenizer)
+        result["resident_mib"] = torch.cuda.memory_allocated() / 2**20
+        result["corpus"], rows = score(model, tokenizer)
+        result["generation"], result["nvml_telemetry"] = evaluate_generation(model, tokenizer, sampler)
+        result.update(nan_logits=0, inf_logits=0, peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20,
+                      peak_reserved_mib=torch.cuda.max_memory_reserved() / 2**20,
+                      peak_sampled_board_mib=max(s.memory_mib for s in sampler.samples))
+        require(max(result["peak_reserved_mib"], result["peak_sampled_board_mib"]) < 8192, "VRAM limit")
+    return result, rows
+
+
+def run(arm, scratch):
+    props = gpu_setup()
+    import transformers
+    torch.manual_seed(SEED)
+    torch.use_deterministic_algorithms(True)
+    uuid = subprocess.check_output(["nvidia-smi", "--id=0", "--query-gpu=uuid",
+                                    "--format=csv,noheader"], text=True, timeout=10).strip()
+    data = {"model": REPO, "revision": REV, "parameters": sp.PARAMS, "source_sha256": SHARDS,
+            "gpu": props.name, "capacity_mib": props.total_memory / 2**20,
+            "torch": torch.__version__, "transformers": transformers.__version__,
+            "timestamp_utc": datetime.now(timezone.utc).isoformat(), "arms": {},
+            "r4_sha256": sha256(ROOT / "r4_I_B.json"),
+            "protocol": {"passages": CORPUS, "prompts": PROMPTS, "max_new_tokens": NEW_TOKENS,
+                         "greedy_order": list(PROMPTS), "seed": SEED, "bos": 166100, "eos": 166101,
+                         "logit_chunk_tokens": CHUNK, "dtype": "bfloat16",
+                         "scoring": "Pooled next-token NLL, reset per passage. KL and top-1 relative to BF16.",
+                         "sqnr": "Unweighted mean over 154 W4 and two untied W8 matrices, Dory quant_core rounding.",
+                         "timing": "Prefill includes first token selection. Decode counts subsequent cached steps.",
+                         "energy": "Integrated NVML board power for three generations, prefill and EOS included."}}
+    print("Measuring", arm, flush=True)
+    result, rows = measure(arm, uuid)
+    result["post_cleanup_allocated_bytes"] = cleanup()
+    path = safe_path(scratch / "bf16_logits.npy")
+    if arm == REFERENCE:
+        np.save(path, torch.cat(rows).view(torch.uint16).numpy(), allow_pickle=False)
+    else:
+        ref_data = read_json(scratch / f"{REFERENCE}.json")
+        for key in ("protocol", "revision", "gpu", "r4_sha256", "torch", "transformers"):
+            expected = json.loads(json.dumps(data[key]))
+            require(expected == ref_data[key], f"mismatch {key}")
+        require(ref_data["arms"][REFERENCE]["execution"] == result["execution"], "loop trace drift")
+        ref = ref_data["arms"][REFERENCE]["corpus"]
+        require(ref["token_ids_sha256"] == result["corpus"]["token_ids_sha256"], "unaligned corpus")
+        raw = torch.from_numpy(np.load(path, mmap_mode="c", allow_pickle=False)).view(torch.bfloat16)
+{
+  "scope": "Nanbeige code directory and change since baseline across expedition",
+  "weight_files_in_code_dir": 0,
+  "new_or_changed_checkpoint_paths_in_expedition": 0,
+  "extensions": [
+    "safetensors",
+    "pt",
+    "pth",
+    "bin",
+    "gguf",
+    "slqi",
+    "slqw",
+    "slhs",
+    "slgb",
+    "ckpt"
+  ],
+  "baseline_extension_matches": 988,
+  "before_and_after_path_size_mtime_sha256": "26bb30ad20a09606b6d17b0c3edcc6d461e6c8b7fc1d732a7b2b7e366f79314c"
+}
+LICENSE
+SHA256SUMS
+audit_run.py
+bf16_replay.json
+bf16_replay.post_exit
+build.log
+build_tier1_ane_sm86.post_exit
+build_tier2_cuda_metal_ih4.post_exit
+deps
+eval.log
+eval.sWsRh4AS
+eval_bf16_streaming.post_exit
+eval_tier1_ane_sm86.post_exit
+eval_tier2_cuda_metal_ih4.post_exit
+nanbeige43_v2_eval_receipt.json
+r4_I_B.json
+r4_I_B_Werror.json
+r4_I_O_B.json
+replay.log
+replay2.log
+tables.py
+tier1_ane_sm86
+tier2_cuda_metal_ih4
+upstream.json
+upstream_sha256.json
+weights_after.tsv
+weights_before.tsv
+"""Offline Nanbeige writer. Invoke through run_nanbeige43_v2_gpu.sh."""
+import gc
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = Path.home() / "hf-releases/nanbeige4.3-3b-spheremap-v2"
+sys.path[:0] = [str(ROOT / "deps"), str(HERE)]
+
+import torch
+from safetensors import safe_open
+from safetensors.torch import save_file
+import quant_core as q
+from nanbeige_spheremap import (ASSETS, EMBED, LUT_KEY, PARAMS, PAYLOAD, REPO, REV, TIERS,
+    check_tensor, inventory, layout, logical_shapes, read_json, require, sha256, verify_assets)
+
+SNAP = Path.home() / ".cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots" / REV
+SHARDS = (
+    "77c7bb12fccd97c6a8df862029a2433519b4d183222450f8f0627dcd7420fe5f",
+    "eb7d0fdba95d4491c6da9473099b5143964d398a0c68510def3ac0c3027b2405",
+)
+LICENSE_SHA = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+
+def safe_path(path):
+    require(path.is_relative_to(ROOT) and path.resolve() == path
+            and not path.is_relative_to(Path.home() / "Projects/expedition"), f"Unsafe staging path {path}")
+    return path
+
+
+def write_json(path, obj):
+    tmp = safe_path(path.with_suffix(".json.tmp"))
+    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True, allow_nan=False) + "\n")
+    tmp.replace(safe_path(path))
+
+
+def source(verify_hashes=False):
+    verify_assets(SNAP)
+    idx = SNAP / "model.safetensors.index.json"
+    require(sha256(idx) == "736e328f9f487891967582308f0f3fa79e9115447dbead79e0d9342ee630486c", "index")
+    wm = read_json(idx)["weight_map"]
+    require(read_json(idx)["metadata"]["total_size"] == 2 * PARAMS, "size")
+    shapes = logical_shapes()
+    require(wm.keys() == shapes.keys() and len(wm) == 201, "source keys")
+    handles = {}
+    for i, digest in enumerate(SHARDS, 1):
+        shard = f"model-{i:05}-of-00002.safetensors"
+        path = SNAP / shard
+        require(path.resolve().is_relative_to(SNAP.parents[2]) and path.readlink().name == digest, f"wrong HF blob {shard}")
+        if verify_hashes:
+            require(sha256(path) == digest, f"SHA256 mismatch {shard}")
+        h = safe_open(path, framework="pt", device="cpu")
+        require(set(h.keys()) == {k for k in wm if wm[k] == shard}, f"shard mismatch {shard}")
+        for key in h.keys():
+            check_tensor(h, key, shapes[key], "BF16")
+            handles[key] = h
+    require(handles.keys() == wm.keys(), "missing tensors")
+    return handles
+
+
+
+exec
+/usr/bin/bash -lc "grep -A14 'def local_tokenizer' nanbeige_spheremap.py; sed -n '65,92p' quantize_nanbeige43_v2.py; r=~/hf-releases/nanbeige4.3-3b-spheremap-v2; head -1 \""'$r/weights_after.tsv"; ls -lh "$r"/tier2*/model*; ls -lh ~/.cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots/*/model*; free -h; ~/.venvs/aletheia-gpu/bin/python -I -B -c "import torch; print(torch.__version__)"; which nvidia-smi; ls /dev/nvidia*' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 1138ms:
+def local_tokenizer(folder):
+    return Tokenizer.from_file(str(Path(folder) / "tokenizer.json"))
+
+
+def local_model_types(folder):
+    """Give each local architecture its own import namespace."""
+    folder = Path(folder).resolve()
+    name = "_nanbeige_" + hashlib.sha256(str(folder).encode()).hexdigest()
+    if name not in sys.modules:
+        package = ModuleType(name)
+        package.__path__ = [str(folder)]
+        sys.modules[name] = package
+    config_type = importlib.import_module(f"{name}.configuration_nanbeige").NanbeigeConfig
+    model_type = importlib.import_module(f"{name}.modeling_nanbeige").NanbeigeForCausalLM
+    return config_type, model_type
+
+def encode(spec, w, tier, device):
+    if spec.kind == 16:
+        return (w.contiguous(),), None
+    if spec.kind == 8:
+        data, scale, stats = q.quantize_symmetric_int_g64(w, bits=8, compute_device=device)
+        return (data, scale), stats
+    if spec.kind == 1:
+        data, scale, stats = q.quantize_tier1_s63_g64(w, rotate_h64=spec.rotate, compute_device=device)
+        return (data, scale), stats
+    require(tier == TIERS[1] and spec.rotate, "IH-4 rotation")
+    coarse, fine, scale, stats = q.quantize_tier2_tfp6_ih4(
+        w, beam_w=8, beam_backend="triton" if device == "cuda" else "pytorch", compute_device=device)
+    return (coarse, scale, fine), stats
+
+
+def cleanup():
+    torch.cuda.synchronize()
+    gc.collect()
+    clear = getattr(torch._C, "_cuda_clearCublasWorkspaces", None)
+    if clear is not None:
+        clear()
+    torch.cuda.empty_cache()
+    torch.cuda.synchronize()
+    allocated = torch.cuda.memory_allocated()
+    print("POST_CLEANUP_ALLOCATED_BYTES", allocated, flush=True)
+    require(allocated == 0, "GPU allocations remain")
+    return allocated
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-corpus-stage/expedition/symbiosis/round3/publish-weft/weft/runtime/aywa/web/data/moissanite_telemetry.bin	64	1795527606.2391164060
+-rw-r--r-- 1 shahid shahid 2.6G Dec 26 18:05 [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/model.safetensors
+-rw-r--r-- 1 shahid shahid  89K Dec 26 18:05 [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/modeling_nanbeige.py
+lrwxrwxrwx 1 shahid shahid 76 Dec 25 05:05 [REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots/1839e48bbb22c1991b1b7ff53122a26d981fc82d/model-00001-of-00002.safetensors -> ../../blobs/77c7bb12fccd97c6a8df862029a2433519b4d183222450f8f0627dcd7420fe5f
+lrwxrwxrwx 1 shahid shahid 76 Dec 25 05:03 [REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots/1839e48bbb22c1991b1b7ff53122a26d981fc82d/model-00002-of-00002.safetensors -> ../../blobs/eb7d0fdba95d4491c6da9473099b5143964d398a0c68510def3ac0c3027b2405
+lrwxrwxrwx 1 shahid shahid 52 Dec 25 01:05 [REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots/1839e48bbb22c1991b1b7ff53122a26d981fc82d/model.safetensors.index.json -> ../../blobs/4892e15b5b2f07894e115dc4981d97d2c0b61546
+lrwxrwxrwx 1 shahid shahid 52 Dec 26 18:00 [REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Nanbeige--Nanbeige4.3-3B/snapshots/1839e48bbb22c1991b1b7ff53122a26d981fc82d/modeling_nanbeige.py -> ../../blobs/db45ed3250c72c5b0b98feabc6cd1fd6170c51b0
+               total        used        free      shared  buff/cache   available
+Mem:            31Gi        10Gi       1.4Gi       692Mi        21Gi        20Gi
+Swap:           62Gi       3.1Gi        58Gi
+2.15.0+cu132
+/usr/bin/nvidia-smi
+/dev/nvidia-modeset
+/dev/nvidia-uvm
+/dev/nvidia-uvm-tools
+/dev/nvidia0
+/dev/nvidiactl
+
+/dev/nvidia-caps:
+nvidia-cap1
+nvidia-cap2
+
+exec
+/usr/bin/bash -lc "sed -n '94,116p' quantize_nanbeige43_v2.py; r=~/hf-releases/nanbeige4.3-3b-spheremap-v2; du -h \""'$r"/tier2*/model.safetensors; sha256sum "$r"/tier2*/model.safetensors; grep model.safetensors "$r"/tier2*/SHA256SUMS; CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 ~/.venvs/aletheia-gpu/bin/python -I -B - <<'"'PY'
+import sys,os
+sys.path.insert(0,os.getcwd())
+import eval_nanbeige43_v2 as e
+from transformers import AutoTokenizer
+t=AutoTokenizer.from_pretrained(e.SNAP,local_files_only=True)
+print(type(t),t.apply_chat_template([dict(role='user',content='Hi')],add_generation_prompt=True))
+PY" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 6041ms:
+
+def gpu_setup():
+    require(os.environ.get("ALETHEIA_RESOURCE_GUARD_ACTIVE") == "1"
+            and os.environ.get("CUDA_VISIBLE_DEVICES") == "0", "Use guarded shell wrapper")
+    torch.set_num_threads(3)
+    props = torch.cuda.get_device_properties(0)
+    require("RTX 3080" in props.name and (props.major, props.minor) == (8, 6), props.name)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.cuda.reset_peak_memory_stats()
+    return props
+
+
+def verify_bundle(tier, src):
+    folder = safe_path(ROOT / tier)
+    verify_assets(folder)
+    require(sha256(folder / "LICENSE") == LICENSE_SHA, "license")
+    path = safe_path(folder / "model.safetensors")
+    manifest = read_json(folder / "quant_manifest.json")
+    require(manifest["tier"] == tier and manifest["base_revision"] == REV
+            and manifest["model_sha256"] == sha256(path), "manifest mismatch")
+    with safe_open(path, framework="pt", device="cpu") as h:
+        for k, v in inventory(tier, h).items():
+            require(manifest[k] == v, f"manifest {k}")
+2.6G	[REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/model.safetensors
+a1dcaa194296acf7e15a30cc1287ba21ede2c13d6ff33fa7eb51ab14f120217f  [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/model.safetensors
+a1dcaa194296acf7e15a30cc1287ba21ede2c13d6ff33fa7eb51ab14f120217f  ./model.safetensors
+<class 'transformers.models.llama.tokenization_llama_fast.LlamaTokenizerFast'> [166100, 8481, 13, 18215, 19433, 154675, 152372, 21863, 152672, 57437, 162001, 46372, 152590, 5004, 15825, 152435, 3237, 3942, 152389, 166101, 13, 166100, 2714, 13, 25389, 166101, 13, 166100, 66354, 13, 166103, 13]
+
+codex
+The RTX 3080 is idle, and the IH-4 file matches its release checksum. The official template opens a `<think>` block by default. I’ll keep that behavior and flag any response that reaches 96 tokens before delivering a complete answer.
+exec
+/usr/bin/bash -lc "cat > run_chat_eval.sh <<'SH'
+#"'!/bin/bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd -P)
+cd "$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2"
+exec 9>.run.lock
+flock -n 9
+export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES=0
+export TRITON_DEFAULT_FP_FUSION=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
+export OMP_NUM_THREADS=3 TOKENIZERS_PARALLELISM=false PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+unset TRITON_INTERPRET
+work=$(mktemp -d "$PWD/chat.XXXXXXXX")
+echo "$work"
+inventory_weights() {
+ find "$HOME/Projects/expedition" -type f -regextype posix-extended -iregex '"'.*\\.(safetensors|pt|pth|bin|gguf|slqi|slqw|slhs|slgb|ckpt)' -printf '%p\\t%s\\t%T@\\n' | LC_ALL=C sort
+}
+inventory_weights > \""'$work/before"
+rc=0
+python3 -I -B "$HOME/Projects/expedition/scripts/host_resource_guard.py" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 420 -- "$HOME/.venvs/aletheia-gpu/bin/python" -I -B -u "$here/chat_eval.py" "$work" || rc=$?
+mib=$(nvidia-smi --id=0 --query-gpu=memory.used --format=csv,noheader,nounits | tr -d '"'[:space:]')
+echo \"POST_EXIT_VRAM_MIB="'$mib"
+echo "$mib" > "$work/post_exit"
+[[ "$mib" =~ ''^[0-9]+$ && "$mib" -lt 50 ]] || exit 1
+(( rc == 0 )) || exit "$rc"
+inventory_weights > "$work/after"
+cmp "$work/before" "$work/after"
+sha256sum tier2_cuda_metal_ih4/model.safetensors > "$work/post_sha"
+SH
+grep -E '"'CHUNK|RESIDENT_LAYERS|REFERENCE =' eval_nanbeige43_v2.py; grep -A10 'def project' nanbeige_spheremap.py; grep -A14 'def load_packed' nanbeige_spheremap.py" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+REFERENCE = "bf16_streaming"
+RESIDENT_LAYERS = 16
+CHUNK = 8
+        stream = key.startswith("model.layers.") and int(key.split(".")[2]) >= RESIDENT_LAYERS
+    for i in range(RESIDENT_LAYERS, 22):
+        for start in range(0, ids.shape[1] - 1, CHUNK):
+            labels = ids[0, start + 1:start + 1 + CHUNK]
+        require(left.shape == right.shape and left.shape[0] <= CHUNK, "unaligned logit chunks")
+            result.update(resident_layers=RESIDENT_LAYERS, streamed_layers=22 - RESIDENT_LAYERS,
+                         "logit_chunk_tokens": CHUNK, "dtype": "bfloat16",
+def project(model, hidden):
+    require(hidden.numel() // hidden.shape[-1] <= 8, "logit chunk too large")
+    return model.lm_head(hidden)
+def load_packed(folder, device="cpu"):
+    folder = Path(folder)
+    tier = read_json(folder / "quant_manifest.json")["tier"]
+    model = architecture(folder, device)
+    with safe_open(folder / "model.safetensors", framework="pt", device="cpu") as ckpt:
+        inventory(tier, ckpt)
+        lut = ckpt.get_tensor(LUT_KEY).to(device) if tier == TIERS[0] else None
+        for spec in layout(tier):
+            stem = spec.name
+            if spec.kind == 16:
+                weight = ckpt.get_tensor(spec.keys[0]).to(device)
+                model.get_submodule(stem).weight = nn.Parameter(weight, requires_grad=False)
+                continue
+            parent, _, child = stem.rpartition(".")
+            data, scales, *fine = [ckpt.get_tensor(key).to(device) for key in spec.keys]
+
+exec
+/usr/bin/bash -lc "cat > chat_eval.py <<'PY'
+\"\"\"Read-only evaluation. Run via bash run_chat_eval.sh.\"\"\"
+import sys, time, subprocess, hashlib
+from pathlib import Path
+from datetime import datetime, timezone
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import eval_nanbeige43_v2 as e
+import torch, transformers
+from transformers import AutoTokenizer
+
+prompts = [
+    \"Compute 17 + 25 and state only the final integer.\",
+    \"Solve 3x + 7 = 28 for x. Give a brief derivation and the final value.\",
+    \"Write a concise Python function "'`is_prime(n: int) -> bool` that handles n <= 1.",
+    "If all blips are zogs and no zogs are trams, can any blip be a tram? Answer yes or no and explain in one sentence.",
+    "In two sentences, explain why rotating a weight matrix with a Hadamard transform reduces 4-bit quantization error.",
+]
+dialogue = [dict(role=role, content=content) for role,content in [
+    ("user", "Our neighborhood library wants to start a seed exchange this spring. We have one empty drawer near the front desk and a small group of volunteers. How should we organize it?"),
+    ("assistant", "Use a few cardboard dividers to separate vegetables, herbs, and flowers. Within each section, sort the packets alphabetically by plant name. Ask donors to label each envelope with the variety, the year the seeds were collected, and any planting instructions. Leave a stack of empty envelopes and a pencil beside the drawer. A volunteer can check the labels once a week and set aside any packets that are damp or damaged."),
+    ("user", "Some visitors have never grown anything before. Can you draft a short sign that explains how to take part and makes it clear that returning seeds is optional?"),
+    ("assistant", "Welcome to the library seed exchange! Open the drawer and choose a packet you would like to grow. If you only need a few seeds, take an empty envelope and copy the name and planting instructions onto it. Please leave the rest for another gardener. You can bring seeds from your harvest to share in the fall, but you are welcome to take seeds even if you have none to give. Ask at the front desk if you need help getting started."),
+]]
+tier = e.TIERS[1]
+folder = e.ROOT / tier
+work = Path(sys.argv[1])
+
+def measure(arm, uuid, tok, inputs, dialogue_ids):
+    torch.cuda.reset_peak_memory_stats()
+    with e.Sampler(uuid) as s:
+        model = e.reference() if arm == e.REFERENCE else e.sp.load_packed(folder, "cuda")
+        model.eval()
+        ids = torch.tensor([dialogue_ids], device="cuda")
+        rows, losses, past = [], [], None
+        for i in range(0, len(dialogue_ids)-1, 8):
+            target = ids[0,i+1:i+9]
+            out = model.model(input_ids=ids[:,i:i+len(target)], past_key_values=past, use_cache=True)
+            past = out.past_key_values
+            logits = e.checked(e.sp.project(model, out.last_hidden_state[0]))
+            losses.append((torch.nn.functional.cross_entropy(logits.double(),target,reduction="sum").item(),len(target)))
+            rows.append(logits.cpu())
+        del out, past, logits
+        score = e.perplexity(losses)
+        print(arm,score)
+        batch = [torch.tensor([p],device="cuda") for p in inputs]
+        e.greedy(model,batch[0],2,None)
+        torch.cuda.synchronize()
+        start = time.monotonic()
+        outputs = []
+        for i,p in enumerate(batch,1):
+            outputs.append(e.greedy(model,p,96,tok.eos_token_id))
+            print(arm,i,len(outputs[-1][0]),outputs[-1][0][-1])
+        torch.cuda.synchronize()
+        end = time.monotonic()
+        s.through(end)
+        samples = tuple(s.samples)
+        n = sum(len(x[0]) for x in outputs)
+        stats = e.energy(samples,start,end,n,s.source)
+        stats.update(window="five greedy generations including prefill and any EOS",seconds=end-start,
+                     generated_tokens=n,decode_tok_s=(n-5)/sum(x[2] for x in outputs))
+        lo = max(i for i,x in enumerate(samples) if x.t<=start)
+        hi = next(i for i,x in enumerate(samples) if x.t>=end)
+        stats.update(trace_columns=e.Sample._fields,trace_time_origin="generation start, seconds",
+                     trace=[x._replace(t=x.t-start) for x in samples[lo:hi+1]])
+        examples = {}
+        for i,(tokens,pre,dec) in enumerate(outputs,1):
+            text = tok.decode(tokens,skip_special_tokens=False)
+            repeats = any(tokens[j:j+k]==tokens[j+k:j+2*k]==tokens[j+2*k:j+3*k]
+                          for k in range(1,len(tokens)//3+1) for j in range(len(tokens)-3*k+1))
+            examples[f"P{i}"] = dict(prompt=prompts[i-1],token_ids=tokens,completion=text,
+                final_answer=text.partition("</think>")[2].removesuffix(tok.eos_token).strip(),
+                stop="eos" if tokens[-1]==tok.eos_token_id else "length",triple_repeat=repeats,
+                prefill_seconds=pre,decode_seconds=dec)
+        result = dict(corpus=score,examples=examples,nvml_telemetry=stats,nan_logits=0,inf_logits=0,
+            peak_allocated_mib=torch.cuda.max_memory_allocated()/2**20,
+            peak_reserved_mib=torch.cuda.max_memory_reserved()/2**20,
+            peak_sampled_board_mib=max(x.memory_mib for x in s.samples))
+    return result,rows
+
+@torch.inference_mode()
+def run():
+    props = e.gpu_setup()
+    torch.manual_seed(e.SEED)
+    torch.use_deterministic_algorithms(True)
+    uuid = subprocess.check_output(["nvidia-smi","--id=0","--query-gpu=uuid","--format=csv,noheader"],text=True).strip()
+    digest = e.sha256(folder/"model.safetensors")
+    e.require(digest==e.read_json(folder/"quant_manifest.json")["model_sha256"],"packed SHA")
+    for name in ["tokenizer.json","tokenizer_config.json","nanbeige_spheremap.py"]:
+        src = e.HERE if name.endswith(".py") else e.SNAP
+        e.require(e.sha256(src/name)==e.sha256(folder/name),name)
+    tok = AutoTokenizer.from_pretrained(e.SNAP,local_files_only=True)
+    inputs = [tok.apply_chat_template([dict(role="user",content=p)],tokenize=True,add_generation_prompt=True) for p in prompts]
+    ids = tok.apply_chat_template(dialogue,tokenize=True,add_generation_prompt=False)
+    e.require(len(ids)>200 and tok.eos_token_id==166101,"chat protocol")
+    data = dict(model=e.REPO,revision=e.REV,source_sha256=e.SHARDS,model_sha256=digest,
+        gpu=props.name,uuid=uuid,torch=torch.__version__,transformers=transformers.__version__,
+        timestamp_utc=datetime.now(timezone.utc).isoformat(),arms={},
+        protocol=dict(template_sha256=hashlib.sha256(tok.chat_template.encode()).hexdigest(),
+        tokenizer=type(tok).__name__,add_generation_prompt=True,thinking="template default",
+        prompt_ids=inputs,greedy=True,max_new_tokens=96,eos=166101,streamed_bf16_layers=22-e.RESIDENT_LAYERS,
+        dialogue=dialogue,dialogue_ids=ids,chunk_tokens=8,scoring="All next tokens including system, user, assistant and formatting. Cached causal chunks. NLL and BF16-to-IH4 KL in nats. Top-1 agreement with BF16."))
+    for arm in [e.REFERENCE,tier]:
+        print("Starting",arm,len(ids)-1)
+        result,rows = measure(arm,uuid,tok,inputs,ids)
+        data["arms"][arm] = result
+        result["post_cleanup_allocated_bytes"] = e.cleanup()
+        if arm==e.REFERENCE:
+            ref = rows
+        else:
+            data["comparison"] = e.compare_logits(ref,rows)
+        e.write_json(work/"run.json",data)
+
+if __name__=="__main__":
+    run()
+PY
+bash run_chat_eval.sh' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+exec
+/usr/bin/bash -lc "ls -lh ~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.*/; sed -n '55,70p;114,155p' eval_nanbeige43_v2.py; cat ~/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2*/config.json; date" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+total 0
+-rw-r--r-- 1 shahid shahid 0 Dec 26 18:13 before
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+class Sample(NamedTuple):
+    t: float
+    power: float
+    temp: float
+    active: int
+    supported: int
+    memory_mib: float
+
+
+class NvmlMemory(ct.Structure):
+    _fields_ = [(field, ct.c_ulonglong) for field in ("total", "free", "used")]
+
+
+class Sampler:
+    def __init__(self, gpu):
+        self.gpu = gpu
+        self.stop = threading.Event()
+        self.samples = []
+        self.failure = None
+        self.backend = Nvml(gpu)
+        self.samples.append(self.backend.read())
+        self.source = "NVML (direct)"
+        self.thread = threading.Thread(target=self.collect, daemon=True)
+
+    def collect(self):
+        try:
+            while not self.stop.is_set():
+                started = time.monotonic()
+                self.samples.append(self.backend.read())
+                self.stop.wait(max(0, 1 / TARGET_HZ - (time.monotonic() - started)))
+        except Exception as exc:
+            self.failure = exc
+
+    def __enter__(self):
+        self.thread.start()
+        try:
+            deadline = time.monotonic() + 5
+            while not self.samples and self.failure is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+            require(self.samples, "No GPU telemetry samples received")
+            return self
+        except BaseException:
+            self.__exit__(*sys.exc_info())
+            raise
+
+    def __exit__(self, exc_type, exc, tb):
+        self.stop.set()
+        self.thread.join(timeout=3)
+        require(not self.thread.is_alive(), "GPU telemetry did not stop")
+        if self.backend is not None:
+            self.backend.close()
+        if self.failure is not None and exc is None:
+            raise RuntimeError("Live telemetry failed") from self.failure
+
+    def through(self, end):
+{
+  "architectures": [
+    "NanbeigeForCausalLM"
+  ],
+  "attention_bias": false,
+  "attention_dropout": 0.0,
+  "auto_map": {
+    "AutoConfig": "configuration_nanbeige.NanbeigeConfig",
+    "AutoModel": "modeling_nanbeige.NanbeigeModel",
+    "AutoModelForCausalLM": "modeling_nanbeige.NanbeigeForCausalLM"
+  },
+  "bos_token_id": 166100,
+  "eos_token_id": 166101,
+  "head_dim": 128,
+  "hidden_act": "silu",
+  "hidden_size": 3072,
+  "initializer_range": 0.02,
+  "intermediate_size": 10752,
+  "kv_channels": 128,
+  "loop_loss_weights": [],
+  "max_length": null,
+  "max_position_embeddings": 524288,
+  "model_type": "nanbeige",
+  "num_attention_heads": 48,
+  "num_hidden_layers": 22,
+  "num_key_value_heads": 8,
+  "num_loops": 2,
+  "pad_token_id": 0,
+  "pretraining_tp": 1,
+  "rms_norm_eps": 1e-05,
+  "rope_scaling": null,
+  "rope_theta": 120000000,
+  "skip_loop_final_norm": false,
+  "tie_word_embeddings": false,
+  "torch_dtype": "bfloat16",
+  "transformers_version": "4.51.1",
+  "use_cache": true,
+  "vocab_size": 166144,
+  "embd_pdrop": 0.0,
+  "resid_pdrop": 0.0
+}
+Sat Dec 26 18:13:55 CST 2026
+
+exec
+/usr/bin/bash -lc "ps -eo etime,comm,args | grep -E '([f]ind [REDACTED_SECRET:unix_home_path]/Projects|[c]hat_eval.py|[h]ost_resource_guard.py)' | cut -c1-180; wc -l ~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.*/before; nvidia-smi --query-gpu=name,memory.used --format=csv" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+      01:58 timeout         timeout 600 codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -C [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeig
+      01:58 codex           [REDACTED_SECRET:unix_home_path]/.local/share/mise/installs/codex/latest/bin/codex exec --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -C [REDACTED_SECRET:unix_home_path]/Pro
+      00:01 python3         python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 420 -- /home/
+      00:01 python          [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -I -B -u [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release/chat_eval.py [REDACTED_SECRET:unix_home_path]
+988 [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC/before
+name, memory.used [MiB]
+NVIDIA GeForce RTX 3080 Laptop GPU, 2 MiB
+
+codex
+The guarded BF16 run has started. The held-out dialogue gives 289 next-token predictions across four messages. I’m scoring the full conversation, including the template and user text, in cached chunks of up to eight tokens.
+exec
+/usr/bin/bash -lc 'r=~/hf-releases/nanbeige4.3-3b-spheremap-v2; sha256sum "$r"/{chat.*/before,weights_after.tsv}; nvidia-smi --query-gpu=memory.used,power.draw --format=csv; grep -n '"'def architecture' -A22 nanbeige_spheremap.py; cat ../../../scripts/host_resource_guard.py | grep -nE 'timeout|kill|poll' | tail -20" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+26bb30ad20a09606b6d17b0c3edcc6d461e6c8b7fc1d732a7b2b7e366f79314c  [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC/before
+26bb30ad20a09606b6d17b0c3edcc6d461e6c8b7fc1d732a7b2b7e366f79314c  [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/weights_after.tsv
+memory.used [MiB], power.draw [W]
+6879 MiB, 31.21 W
+332:def architecture(folder, device="cpu"):
+333-    import transformers
+334-    require(transformers.__version__ == "4.57.1", "Use Transformers 4.57.1 for the pinned Nanbeige modules")
+335-    verify_assets(folder)
+336-    config_cls, model_cls = local_model_types(folder)
+337-    cfg = config_cls.from_dict(read_json(folder / "config.json"))
+338-    cfg._attn_implementation = "sdpa"
+339-    require(cfg.num_loops == 2 and not cfg.loop_loss_weights and not cfg.skip_loop_final_norm
+340-            and cfg.num_hidden_layers == 22 and not cfg.tie_word_embeddings, "dual loop")
+341-    with torch.device("meta"):
+342-        model = model_cls(cfg)
+343-    # Non-persistent RoPE frequencies are absent from the shards. Rebuild in FP32
+344-    # on CPU and move to the execution device, even for host-streamed layers.
+345-    for layer in model.model.layers:
+346-        rope = layer.self_attn.rotary_emb
+347-        require(rope.base == 120000000 and rope.max_position_embeddings == 524288, "RoPE")
+348-        rope.inv_freq = rope._compute_inv_freq(device="cpu").to(device)
+349-    require({k: tuple(p.shape) for k, p in model.named_parameters()} == logical_shapes(), "Nanbeige schema")
+350-    return model.eval()
+351-
+352-
+353-def load_packed(folder, device="cpu"):
+354-    folder = Path(folder)
+1624:            f"--timeout-seconds positive control failed rc={to_ok.returncode}: {to_ok.stderr.decode('utf-8', errors='replace')}",
+1639:                "--timeout-seconds",
+1651:            timeout=15,
+1657:            f"--timeout-seconds negative control expected EXEC_TIMEOUT rc=2, got rc={to_fail.returncode} err={to_fail.stderr!r}",
+1694:            timeout=15,
+1718:                "--timeout-seconds",
+1726:            timeout=15,
+1769:                stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=False,
+1932:    """Signal process group `pgid`, then poll; True once no member is left."""
+1934:        os.killpg(pgid, signum)
+1939:        proc.poll()  # Reap the leader, else its zombie keeps the group alive.
+1941:            os.killpg(pgid, 0)
+1955:    timeout_seconds: float,
+1958:    """Run the guarded child in its own process group, killing the group on timeout, signal or error.
+1976:            rc = int(proc.wait(timeout=timeout_seconds if timeout_seconds > 0.0 else None))
+1980:                f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+2027:        "--timeout-seconds",
+2030:        help="Optional wall-clock timeout in seconds for --exec (kills child process group on expiry; 0 = unbounded).",
+2123:            timeout_s = _require_pos_number(args.timeout_seconds, "timeout_seconds", allow_zero=True)
+2146:            rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s, held_fd=held_fd)
+
+exec
+/usr/bin/bash -lc "cat > seal_chat_eval.py <<'PY'
+\"\"\"Check the run and attach manual judgments keyed by completion token hash.\"\"\"
+from pathlib import Path
+import hashlib
+import json
+import math
+import sys
+
+here = Path(__file__).resolve().parent
+work = Path(sys.argv[1]).resolve()
+root = Path.home() / \"hf-releases/nanbeige4.3-3b-spheremap-v2\"
+assert work.parent == root and not sys.flags.optimize
+data = json.loads((work/\"run.json\").read_text())
+bf, ih = \"bf16_streaming\", \"tier2_cuda_metal_ih4\"
+mib = int((work/\"post_exit\").read_text())
+assert 0 <= mib < 50
+assert data[\"model_sha256\"] == (work/\"post_sha\").read_text().split()[0]
+before = (work/\"before\").read_bytes()
+assert before == (work/\"after\").read_bytes()
+assert str(here).encode() not in before
+data.update(post_exit_vram_mib=mib,model_sha256_after=data[\"model_sha256\"],
+    guard=\"host_resource_guard.py --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 420\",
+    weights_check=dict(expedition_new_or_changed=0,code_directory_weights=0,
+        inventory_matches=len(before.splitlines()),path_size_mtime_sha256=hashlib.sha256(before).hexdigest(),
+        extensions=json.loads((here/\"metrics/weights_check.json\").read_text())[\"extensions\"]))
+data[\"prompt_rubric\"] = [
+    \"Only the integer 42\", \"Derive x = 7 briefly\", \"Complete correctly typed Python primality function rejecting n <= 1\",
+    \"No with one sentence explaining the disjoint sets\", \"Two accurate sentences connecting outlier spreading to lower 4-bit error\"]
+data[\"verdict_basis\"] = \"Judge the delivered answer after </think> within 96 tokens. No credit for unfinished reasoning. Triple repetition recorded separately.\"
+review = json.loads((work/\"review.json\").read_text()) if (work/\"review.json\").exists() else {}
+c = data[\"comparison\"]
+count = len(data[\"protocol\"][\"dialogue_ids\"])-1
+assert c[\"compared_tokens\"] == count >= 200 and c[\"top1_pct\"] == 100*c[\"top1_matches\"]/count
+lines = [\"# Nanbeige4.3-3B · RTX 3080 Laptop GPU · official chat template\",
+    f\"Four held-out messages, {count} next tokens including system and role markers, cached chunks ≤8. Cross-entropy and KL in nats.\",
+    \"\", \"| Model | Cross-entropy | PPL | Top-1 agreement % | KL from BF16 | Logit RMSE |\",
+    \"|---|---:|---:|---:|---:|---:|\"]
+power, verdicts = [], []
+for arm,label in [(bf,\"BF16 streaming\"),(ih,\"Tier 2 IH-4\")]:
+    r = data[\"arms\"][arm]
+    s = r[\"corpus\"]
+    assert s[\"scored_tokens\"] == count and math.isclose(math.exp(s[\"nll\"]),s[\"perplexity\"])
+    assert r[\"post_cleanup_allocated_bytes\"] == r[\"nan_logits\"] == r[\"inf_logits\"] == 0
+    metrics = \"100 | 0 | 0\" if arm==bf else f\"{c['top1_pct']} | {c['mean_kl_reference_to_candidate']} | {c['logit_rmse']}\"
+    lines.append(f\"| {label} | {s['nll']} | {s['perplexity']} | {metrics} |\")
+    v = r[\"nvml_telemetry\"]
+    assert len(r[\"examples\"]) == 5 and v[\"generated_tokens\"] == sum(len(x[\"token_ids\"]) for x in r[\"examples\"].values())
+    trace = v[\"trace\"]
+    duration = v[\"seconds\"]
+    assert trace[0][0] <= 0 < duration <= trace[-1][0]
+    energy = 0
+    for (a,p,*_), (b,q,*_) in zip(trace, trace[1:]):
+        assert b>a
+        lo,hi = max(a,0),min(b,duration)
+        energy += (hi-lo)*(p+(q-p)*((hi+lo)/2-a)/(b-a))
+    for value,expected in [(v[\"energy_wh_run\"],energy/3600),(v[\"energy_j_per_tok\"],energy/v[\"generated_tokens\"]),
+                           (v[\"energy_tok_per_j\"],v[\"generated_tokens\"]/energy),(v[\"nvml_avg_power_w\"],energy/duration)]:
+        assert math.isclose(value,expected,rel_tol=1e-7)
+    power.append(f\"| {label} | {v['generated_tokens']} | {v['nvml_avg_power_w']} | {v['energy_j_per_tok']} | {v['energy_tok_per_j']} | {v['energy_wh_run']} | {r['peak_sampled_board_mib']} | {r['peak_allocated_mib']} |\")
+    decisions = []
+    for key,x in r[\"examples\"].items():
+        assert 0<len(x[\"token_ids\"])<=96
+        if not x[\"final_answer\"]:
+            decision,reason = \"FAIL\",\"No final answer before the token cap.\" if x[\"stop\"]==\"length\" else \"No final answer before EOS.\"
+        else:
+            digest = hashlib.sha256(json.dumps(x[\"token_ids\"]).encode()).hexdigest()
+            decision,reason = review[digest]
+        assert decision in [\"PASS\",\"FAIL\"] and reason
+        x.update(verdict=decision,reason=reason)
+        decisions.append(decision)
+    verdicts.append(\"| \"+label+\" | \"+\" | \".join(decisions)+\" |\")
+lines.extend([\"\",\"Greedy, default thinking, 96 new tokens maximum. Only final answers count.\",
+    \"| Model | P1 arithmetic | P2 algebra | P3 Python | P4 logic | P5 prose |\",\"|---|---|---|---|---|---|\",*verdicts,
+    \"\",\"NVML board energy covers the five generations including prefill. BF16 streams six layers.\",
+    \"| Model | Tokens | W | J/tok | tok/J | Wh | Peak board MiB | Peak allocated MiB |\",
+    \"|---|---:|---:|---:|---:|---:|---:|---:|\",*power,
+    \"\",f\"NaN = 0, Inf = 0 in checked logits. POST_EXIT_VRAM_MIB={mib}. WEIGHTS=0 added or changed in expedition. IH-4 SHA-256 unchanged.\"])
+assessment = json.loads((work/\"assessment.json\").read_text())
+data[\"assessment\"] = assessment
+lines.extend([assessment[\"ppl\"],assessment[\"generation\"],f\"**{assessment['recommendation']}** for Tier 2 IH-4. \"+assessment[\"reason\"],
+    \"[Chat receipt and NVML traces](metrics/nanbeige43_v2_chat_eval_receipt.json)\"])
+assert len(lines)<=25
+payload = (json.dumps(data,indent=2,ensure_ascii=False,allow_nan=False)+\"\\n\").encode()
+for path in [root/\"chat_eval_receipt.json\",here/\"metrics/nanbeige43_v2_chat_eval_receipt.json\"]:
+    path.write_bytes(payload)
+    assert path.read_bytes()==payload
+(here/\"FINDINGS_CHAT_EVAL.md\").write_text(\"\\n\".join(lines)+\"\\n\")
+PY
+nvidia-smi --query-gpu=power.draw,memory.used --format=csv; date" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+power.draw [W], memory.used [MiB]
+38.10 W, 6935 MiB
+Sat Dec 26 18:15:09 CST 2026
+
+exec
+/usr/bin/bash -lc "f=~/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/modeling_nanbeige.py; grep -nE 'cache_position|past_seen_tokens|is_causal =|scaled_dot_product_attention' \""'$f" | head -45; date' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+360:        self.is_causal = True
+407:        cache_position: Optional[torch.LongTensor] = None,
+443:            # sin and cos are specific to RoPE models; cache_position needed for the static cache
+444:            cache_kwargs = {"sin": sin, "cos": cos, "cache_position": cache_position}
+508:        cache_position: Optional[torch.LongTensor] = None,
+532:            # sin and cos are specific to RoPE models; cache_position needed for the static cache
+533:            cache_kwargs = {"sin": sin, "cos": cos, "cache_position": cache_position}
+718:    Nanbeige attention module using torch.nn.functional.scaled_dot_product_attention. This module inherits from
+732:        cache_position: Optional[torch.LongTensor] = None,
+738:                "NanbeigeModel is using NanbeigeSdpaAttention, but `torch.nn.functional.scaled_dot_product_attention` does not support `output_attentions=True`. Falling back to the manual attention implementation, "
+748:                cache_position=cache_position,
+769:            # sin and cos are specific to RoPE models; cache_position needed for the static cache
+770:            cache_kwargs = {"sin": sin, "cos": cos, "cache_position": cache_position}
+791:        use_is_causal = causal_mask is None and q_len > 1 and kv_len == q_len
+802:        attn_output = torch.nn.functional.scaled_dot_product_attention(
+828:        self.is_causal = True
+880:        cache_position: Optional[torch.LongTensor] = None,
+962:        cache_position: Optional[torch.LongTensor] = None,
+996:            cache_position=cache_position,
+1167:        cache_position (`torch.LongTensor` of shape `(sequence_length)`, *optional*):
+1240:        cache_position: Optional[torch.LongTensor] = None,
+1272:        past_seen_tokens = 0
+1298:            past_seen_tokens = past_key_values.get_seq_length()
+1300:        if cache_position is None:
+1302:                raise ValueError("cache_position is a required argument when using StaticCache.")
+1303:            cache_position = torch.arange(
+1304:                past_seen_tokens, past_seen_tokens + inputs_embeds.shape[1], device=inputs_embeds.device
+1308:            position_ids = cache_position.unsqueeze(0)
+1310:        causal_mask = self._update_causal_mask(attention_mask, inputs_embeds, cache_position, past_seen_tokens)
+1341:                        cache_position,
+1358:                        cache_position=cache_position,
+1418:        cache_position: torch.Tensor,
+1419:        past_seen_tokens: int,
+1438:                attention_mask, inputs_embeds=input_tensor, past_key_values_length=past_seen_tokens
+1451:                else past_seen_tokens + sequence_length + 1
+1457:        causal_mask *= torch.arange(target_length, device=device) > cache_position.reshape(-1, 1)
+1468:                if attention_mask.shape[-2] < cache_position[0] + sequence_length:
+1469:                    offset = cache_position[0]
+1484:            # using left padding. This is required by F.scaled_dot_product_attention memory-efficient attention path.
+1535:        cache_position: Optional[torch.LongTensor] = None,
+1564:            cache_position=cache_position,
+1607:        self, input_ids, past_key_values=None, attention_mask=None, inputs_embeds=None, cache_position=None, **kwargs
+1619:                past_length = cache_position[0] if cache_position is not None else past_key_values.get_seq_length()
+1671:        if cache_position is None:
+1673:            cache_position = torch.arange(past_length, past_length + input_length, device=device)
+Sat Dec 26 18:15:20 CST 2026
+
+exec
+/usr/bin/bash -lc "python - <<'PY'
+import math
+print(1421.5422584714286/289, math.exp(4.918831344191794))
+PY
+ls -la ~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.*/; ps -C python -o etime,cmd | grep chat_eval | cut -c1-200" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+4.918831344191794 136.84259780649268
+total 168
+drwx------ 1 shahid shahid     12 Dec 26 18:13 .
+drwxr-xr-x 1 shahid shahid    972 Dec 26 18:13 ..
+-rw-r--r-- 1 shahid shahid 167942 Dec 26 18:14 before
+      01:14 [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -I -B -u [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release/chat_eval.py [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-sphere
+
+codex
+BF16 scored 136.84 PPL on the chat dialogue, down from 176.45 on the earlier raw passages. The text changed too, so this comparison can’t isolate the template’s effect. BF16 finished P1 with EOS after 41 tokens.
+codex
+BF16 reached the 96-token limit on both algebra and Python. I’ll inspect what it delivered before the cutoff and record truncation separately from the previous run’s repetition check.
+exec
+/usr/bin/bash -lc 'nvidia-smi --query-gpu=memory.used,power.draw,temperature.gpu --format=csv; ps -C python -o etime,cmd | grep chat_eval | cut -c1-150; date; ls -lh ~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.*/' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+memory.used [MiB], power.draw [W], temperature.gpu
+6935 MiB, 38.21 W, 64
+      03:34 [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python -I -B -u [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release/chat_eval
+Sat Dec 26 18:17:45 CST 2026
+total 168K
+-rw-r--r-- 1 shahid shahid 165K Dec 26 18:14 before
+
+exec
+/usr/bin/bash -lc 'r=~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC; python - "$r" <<'"'PY'
+import json,sys,hashlib,pathlib
+d=json.loads((pathlib.Path(sys.argv[1])/'run.json').read_text())
+for arm,r in d['arms'].items():
+ print(arm,r['corpus'])
+ for k,x in r['examples'].items():
+  print(k,x['stop'],len(x['token_ids']),x['triple_repeat'],hashlib.sha256(json.dumps(x['token_ids']).encode()).hexdigest(),repr(x['final_answer']))
+ print({k:v for k,v in r['nvml_telemetry'].items() if k in ['energy_wh_run','energy_j_per_tok','nvml_avg_power_w','generated_tokens','decode_tok_s']})
+print(d.get('comparison'))
+PY" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+bf16_streaming {'nll': 4.918831344191794, 'nll_sum': 1421.5422584714286, 'nonfinite_logits': 0, 'perplexity': 136.84259780649268, 'scored_tokens': 289}
+P1 eos 41 False 5b52c8a826de08da8b0a9347323907cb647d2fb0a3028744df7125188d4d6907 '42'
+P2 length 96 False 608326f514bb6860e0d874fa91fa724f168de20c55e5c47e6da4e55f608e556f '**Derivation:**\n\n\\[\n3x + 7 = 28\n\\]\n\nSubtract \\(7\\) from both sides:\n\n\\[\n3x = 21\n\\]\n\nDivide by'
+P3 length 96 False 8efc9709212e123511bff40ae30ed154ddad873563f04f8ca06c6f4772ecde16 ''
+P4 length 96 False d8340df1e2e13738a6eefb29dcf00f56c70dfcf135dae5580975b0314669a6dd ''
+P5 length 96 False 3af0428082e467a510dd813a43e9262629cf54b55c44383509a9d32c2c494201 ''
+{'decode_tok_s': 2.1556025650925346, 'energy_j_per_tok': 17.806835864785842, 'energy_wh_run': 2.102195900703884, 'generated_tokens': 425, 'nvml_avg_power_w': 38.33233404127897}
+None
+
+codex
+BF16 passed arithmetic with exactly `42`. Algebra stopped at “Divide by,” and P3–P5 never reached a final answer. None triggered the triple-repeat check. BF16 released all GPU allocations, and IH-4 is running now.
+exec
+/usr/bin/bash -lc 'r=~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC
+cat > "$r/review.json" <<'"'JSON'
+{
+\"5b52c8a826de08da8b0a9347323907cb647d2fb0a3028744df7125188d4d6907\":[\"PASS\",\"The final answer is exactly 42.\"],
+\"608326f514bb6860e0d874fa91fa724f168de20c55e5c47e6da4e55f608e556f\":[\"FAIL\",\"Truncated after 'Divide by' before giving x = 7.\"]
+}
+JSON
+python - \""'$r" <<'"'PY'
+import sys,json,pathlib,math
+r=json.loads((pathlib.Path(sys.argv[1])/'run.json').read_text())['arms']['bf16_streaming']
+v=r['nvml_telemetry']
+print(len(v['trace']),v['seconds'],v['measured_hz'],v['max_sample_gap_s'],v['trace'][0],v['trace'][-1])
+print(v['energy_wh_run']*3600/v['generated_tokens'],v['energy_j_per_tok'])
+PY" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+19508 197.42876169200463 98.80279788864019 0.01738081800431246 [-0.0009451939986320212, 38.523, 63, 1024, 2047, 7233.25] [197.43269232600142, 39.221, 64, 1024, 2047, 7233.1875]
+17.806835864785842 17.806835864785842
+
+exec
+/usr/bin/bash -lc 'r=~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC; python - "$r" <<'"'PY'
+import json,sys,hashlib,pathlib
+d=json.loads((pathlib.Path(sys.argv[1])/'run.json').read_text())
+for arm,r in d['arms'].items():
+ print(arm,r['corpus'])
+ for k,x in r['examples'].items():
+  print(k,x['stop'],len(x['token_ids']),x['triple_repeat'],hashlib.sha256(json.dumps(x['token_ids']).encode()).hexdigest(),repr(x['final_answer']))
+ print({k:v for k,v in r['nvml_telemetry'].items() if k in ['energy_wh_run','energy_j_per_tok','nvml_avg_power_w','generated_tokens','decode_tok_s']})
+print(d.get('comparison'))
+PY" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+bf16_streaming {'nll': 4.918831344191794, 'nll_sum': 1421.5422584714286, 'nonfinite_logits': 0, 'perplexity': 136.84259780649268, 'scored_tokens': 289}
+P1 eos 41 False 5b52c8a826de08da8b0a9347323907cb647d2fb0a3028744df7125188d4d6907 '42'
+P2 length 96 False 608326f514bb6860e0d874fa91fa724f168de20c55e5c47e6da4e55f608e556f '**Derivation:**\n\n\\[\n3x + 7 = 28\n\\]\n\nSubtract \\(7\\) from both sides:\n\n\\[\n3x = 21\n\\]\n\nDivide by'
+P3 length 96 False 8efc9709212e123511bff40ae30ed154ddad873563f04f8ca06c6f4772ecde16 ''
+P4 length 96 False d8340df1e2e13738a6eefb29dcf00f56c70dfcf135dae5580975b0314669a6dd ''
+P5 length 96 False 3af0428082e467a510dd813a43e9262629cf54b55c44383509a9d32c2c494201 ''
+{'decode_tok_s': 2.1556025650925346, 'energy_j_per_tok': 17.806835864785842, 'energy_wh_run': 2.102195900703884, 'generated_tokens': 425, 'nvml_avg_power_w': 38.33233404127897}
+tier2_cuda_metal_ih4 {'nll': 4.784835783527888, 'nll_sum': 1382.8175414395596, 'nonfinite_logits': 0, 'perplexity': 119.68170776221422, 'scored_tokens': 289}
+P1 eos 32 False 8db90fbef4732a563633cf7c78cfa16e7b3171c845fc6e8c015534338e9f8be2 '42'
+P2 length 96 False 7ba908dc6db37c5f8dccdfb6994f0d51466876dc1226b0be14b21053ac1869e4 '**Derivation'
+P3 length 96 False 9f2dcc11ed212c5ef8f4b96803709d2260fe95671c3f52b755b5d1063ebcdfe7 ''
+P4 length 96 False 9f95885bccb0df116ce266ed787c43dc28045c86e12889b1fd7a8e165a02d649 ''
+P5 length 96 False 5d18152c3180fe6d098f1342730e09438c1026d434f1239ae94028021eae3d4e ''
+{'decode_tok_s': 6.081949580662896, 'energy_j_per_tok': 13.160716939828095, 'energy_wh_run': 1.5207939574912466, 'generated_tokens': 416, 'nvml_avg_power_w': 79.768611236344}
+{'compared_tokens': 289, 'logit_rmse': 1.1962299990363943, 'mean_kl_reference_to_candidate': 0.27767931864009165, 'top1_matches': 229, 'top1_pct': 79.23875432525952}
+
+codex
+IH-4 also passed only P1. Its chat PPL was 119.68, and it matched BF16’s top prediction on 229 of 289 tokens. Post-exit VRAM was 2 MiB. I’ll verify the energy calculations against the NVML traces and check both receipt copies.
+ succeeded in 350645ms:
+[REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC
+Starting bf16_streaming 289
+bf16_streaming {'nll_sum': 1421.5422584714286, 'scored_tokens': 289, 'nll': 4.918831344191794, 'perplexity': 136.84259780649268, 'nonfinite_logits': 0}
+bf16_streaming 1 41 166101
+bf16_streaming 2 96 415
+bf16_streaming 3 96 7923
+bf16_streaming 4 96 152373
+bf16_streaming 5 96 3664
+POST_CLEANUP_ALLOCATED_BYTES 0
+Starting tier2_cuda_metal_ih4 289
+tier2_cuda_metal_ih4 {'nll_sum': 1382.8175414395596, 'scored_tokens': 289, 'nll': 4.784835783527888, 'perplexity': 119.68170776221422, 'nonfinite_logits': 0}
+tier2_cuda_metal_ih4 1 32 166101
+tier2_cuda_metal_ih4 2 96 22066
+tier2_cuda_metal_ih4 3 96 311
+tier2_cuda_metal_ih4 4 96 313
+tier2_cuda_metal_ih4 5 96 152382
+POST_CLEANUP_ALLOCATED_BYTES 0
+POST_EXIT_VRAM_MIB=2
+
+exec
+/usr/bin/bash -lc 'r=~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC
+python - "$r" <<'"'PY'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1])/'review.json'
+d=json.loads(p.read_text())
+d.update({\"8db90fbef4732a563633cf7c78cfa16e7b3171c845fc6e8c015534338e9f8be2\":[\"PASS\",\"The final answer is exactly 42.\"],\"7ba908dc6db37c5f8dccdfb6994f0d51466876dc1226b0be14b21053ac1869e4\":[\"FAIL\",\"Only the beginning of a derivation heading appeared before cutoff.\"]})
+p.write_text(json.dumps(d))
+PY
+cat > \""'$r/assessment.json" <<'"'JSON'
+{
+\"ppl\":\"Both PPLs fell from the raw run (176.45 and 162.51). Different texts prevent attributing the drop to the template alone.\",
+\"generation\":\"Both returned exactly 42. P2 cut off during the derivation and P3–P5 ended inside thinking. Neither arm showed a triple repeat.\",
+\"recommendation\":\"HOLD\",
+\"reason\":\"Four of five answers were incomplete in both arms. This budget cannot establish answer quality or isolate a quantization defect.\"
+}
+JSON
+ls -lh \""'$r"; python3 -I -B seal_chat_eval.py "$r" && cat FINDINGS_CHAT_EVAL.md && sha256sum "$r"/../chat_eval_receipt.json metrics/nanbeige43_v2_chat_eval_receipt.json' in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+total 4.2M
+-rw-r--r-- 1 shahid shahid 165K Dec 26 18:19 after
+-rw-r--r-- 1 shahid shahid  445 Dec 26 18:19 assessment.json
+-rw-r--r-- 1 shahid shahid 165K Dec 26 18:14 before
+-rw-r--r-- 1 shahid shahid    2 Dec 26 18:19 post_exit
+-rw-r--r-- 1 shahid shahid  105 Dec 26 18:19 post_sha
+-rw-r--r-- 1 shahid shahid  504 Dec 26 18:19 review.json
+-rw-r--r-- 1 shahid shahid 3.8M Dec 26 18:19 run.json
+# Nanbeige4.3-3B · RTX 3080 Laptop GPU · official chat template
+Four held-out messages, 289 next tokens including system and role markers, cached chunks ≤8. Cross-entropy and KL in nats.
+
+| Model | Cross-entropy | PPL | Top-1 agreement % | KL from BF16 | Logit RMSE |
+|---|---:|---:|---:|---:|---:|
+| BF16 streaming | 4.918831344191794 | 136.84259780649268 | 100 | 0 | 0 |
+| Tier 2 IH-4 | 4.784835783527888 | 119.68170776221422 | 79.23875432525952 | 0.27767931864009165 | 1.1962299990363943 |
+
+Greedy, default thinking, 96 new tokens maximum. Only final answers count.
+| Model | P1 arithmetic | P2 algebra | P3 Python | P4 logic | P5 prose |
+|---|---|---|---|---|---|
+| BF16 streaming | PASS | FAIL | FAIL | FAIL | FAIL |
+| Tier 2 IH-4 | PASS | FAIL | FAIL | FAIL | FAIL |
+
+NVML board energy covers the five generations including prefill. BF16 streams six layers.
+| Model | Tokens | W | J/tok | tok/J | Wh | Peak board MiB | Peak allocated MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| BF16 streaming | 425 | 38.33233404127897 | 17.806835864785842 | 0.05615820843149142 | 2.102195900703884 | 7233.25 | 6679.4814453125 |
+| Tier 2 IH-4 | 416 | 79.768611236344 | 13.160716939828095 | 0.07598370245117222 | 1.5207939574912466 | 3291.1875 | 2747.1923828125 |
+
+NaN = 0, Inf = 0 in checked logits. POST_EXIT_VRAM_MIB=2. WEIGHTS=0 added or changed in expedition. IH-4 SHA-256 unchanged.
+Both PPLs fell from the raw run (176.45 and 162.51). Different texts prevent attributing the drop to the template alone.
+Both returned exactly 42. P2 cut off during the derivation and P3–P5 ended inside thinking. Neither arm showed a triple repeat.
+**HOLD** for Tier 2 IH-4. Four of five answers were incomplete in both arms. This budget cannot establish answer quality or isolate a quantization defect.
+[Chat receipt and NVML traces](metrics/nanbeige43_v2_chat_eval_receipt.json)
+b19eaa0ffa7b8ad2559ab6b129a1241d415debe32ab9e47bb6a124986efd3162  [REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat.uMXrIuBC/../chat_eval_receipt.json
+b19eaa0ffa7b8ad2559ab6b129a1241d415debe32ab9e47bb6a124986efd3162  metrics/nanbeige43_v2_chat_eval_receipt.json
+
+exec
+/usr/bin/bash -lc "wc -l FINDINGS_CHAT_EVAL.md; cmp metrics/nanbeige43_v2_chat_eval_receipt.json ~/hf-releases/nanbeige4.3-3b-spheremap-v2/chat_eval_receipt.json; python3 - <<'PY'
+import json
+d=json.load(open('metrics/nanbeige43_v2_chat_eval_receipt.json'))
+for a in d['arms'].values():
+ print([('</think>' in x['completion'],x['stop']) for x in a['examples'].values()])
+PY" in [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/nanbeige43_v2_release
+ succeeded in 0ms:
+25 FINDINGS_CHAT_EVAL.md
+[(True, 'eos'), (True, 'length'), (False, 'length'), (False, 'length'), (False, 'length')]
+[(True, 'eos'), (True, 'length'), (False, 'length'), (False, 'length'), (False, 'length')]
+
+codex
+## Live RTX 3080 verification complete — **HOLD**
+
+Both models passed arithmetic with exactly `42`. Neither exhibited the original triple-repeat failure. However, the official template’s default thinking consumed too much of the 96-token budget for the remaining four prompts.
+
+### Chat quality — 289 predicted tokens
+
+| Metric | BF16 streaming | Tier 2 IH-4 |
+|---|---:|---:|
+| Cross-entropy | 4.918831 | 4.784836 |
+| Chat PPL | 136.842598 | **119.681708** |
+| Top-1 agreement | 100% | 79.238754% |
+| KL from BF16 | 0 | 0.277679 |
+| Logit RMSE | 0 | 1.196230 |
+
+Both PPLs improved over the raw-passage evaluation. The different evaluation texts prevent attributing that improvement solely to chat formatting.
+
+### Prompt verdicts
+
+| Prompt | BF16 | IH-4 |
+|---|---|---|
+| P1 Arithmetic | PASS | PASS |
+| P2 Algebra | FAIL | FAIL |
+| P3 Python | FAIL | FAIL |
+| P4 Logic | FAIL | FAIL |
+| P5 Technical prose | FAIL | FAIL |
+
+Both models truncated P2 during the derivation and P3–P5 during thinking.
+
+### Live NVML telemetry
+
+| Metric | BF16 | IH-4 |
+|---|---:|---:|
+| Decode tok/s | 2.156 | **6.082** |
+| Average power W | 38.332 | 79.769 |
+| J/tok | 17.807 | **13.161** |
+| tok/J | 0.05616 | 0.07598 |
+| Energy Wh | 2.1022 | 1.5208 |
+| Peak board VRAM MiB | 7233.25 | 3291.19 |
+
+**IH-4 achieved 2.82× faster decode and 26.1% lower J/token.**
+
+- Guarded execution completed successfully.
+- `POST_EXIT_VRAM_MIB=2`
+- `NaN=0`, `Inf=0`
+- `WEIGHTS=0` added or changed in expedition.
+- IH-4 SHA-256 unchanged. No upload.
+
+### Saved artifacts
+
+- [FINDINGS_CHAT_EVAL.md](./FINDINGS_CHAT_EVAL.md) — 25 lines
+- [Workspace receipt](./metrics/nanbeige43_v2_chat_eval_receipt.json)
+- [Release receipt](file://[REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat_eval_receipt.json)
+
+Both receipts are byte-identical.
+
+**Recommendation: HOLD.** The original repetition issue did not recur, and IH-4 matched the BF16 prompt verdicts. A longer generation budget is needed to establish completed-answer quality before recommending `READY_FOR_AUDIT`.
+tokens used
+41,037
+## Live RTX 3080 verification complete — **HOLD**
+
+Both models passed arithmetic with exactly `42`. Neither exhibited the original triple-repeat failure. However, the official template’s default thinking consumed too much of the 96-token budget for the remaining four prompts.
+
+### Chat quality — 289 predicted tokens
+
+| Metric | BF16 streaming | Tier 2 IH-4 |
+|---|---:|---:|
+| Cross-entropy | 4.918831 | 4.784836 |
+| Chat PPL | 136.842598 | **119.681708** |
+| Top-1 agreement | 100% | 79.238754% |
+| KL from BF16 | 0 | 0.277679 |
+| Logit RMSE | 0 | 1.196230 |
+
+Both PPLs improved over the raw-passage evaluation. The different evaluation texts prevent attributing that improvement solely to chat formatting.
+
+### Prompt verdicts
+
+| Prompt | BF16 | IH-4 |
+|---|---|---|
+| P1 Arithmetic | PASS | PASS |
+| P2 Algebra | FAIL | FAIL |
+| P3 Python | FAIL | FAIL |
+| P4 Logic | FAIL | FAIL |
+| P5 Technical prose | FAIL | FAIL |
+
+Both models truncated P2 during the derivation and P3–P5 during thinking.
+
+### Live NVML telemetry
+
+| Metric | BF16 | IH-4 |
+|---|---:|---:|
+| Decode tok/s | 2.156 | **6.082** |
+| Average power W | 38.332 | 79.769 |
+| J/tok | 17.807 | **13.161** |
+| tok/J | 0.05616 | 0.07598 |
+| Energy Wh | 2.1022 | 1.5208 |
+| Peak board VRAM MiB | 7233.25 | 3291.19 |
+
+**IH-4 achieved 2.82× faster decode and 26.1% lower J/token.**
+
+- Guarded execution completed successfully.
+- `POST_EXIT_VRAM_MIB=2`
+- `NaN=0`, `Inf=0`
+- `WEIGHTS=0` added or changed in expedition.
+- IH-4 SHA-256 unchanged. No upload.
+
+### Saved artifacts
+
+- [FINDINGS_CHAT_EVAL.md](./FINDINGS_CHAT_EVAL.md) — 25 lines
+- [Workspace receipt](./metrics/nanbeige43_v2_chat_eval_receipt.json)
+- [Release receipt](file://[REDACTED_SECRET:unix_home_path]/hf-releases/nanbeige4.3-3b-spheremap-v2/chat_eval_receipt.json)
+
+Both receipts are byte-identical.
+
+**Recommendation: HOLD.** The original repetition issue did not recur, and IH-4 matched the BF16 prompt verdicts. A longer generation budget is needed to establish completed-answer quality before recommending `READY_FOR_AUDIT`.

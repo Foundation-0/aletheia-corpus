@@ -1,0 +1,141 @@
+def histogram(values):
+    """Extract in-band counts and indexed escapes from signed IH-4 odd symbols."""
+    counts = [0] * 64
+    escapes = []
+    for i, value in enumerate(values):
+        if type(value) is not int or not (-127 <= value <= 127 and value % 2 == 1):
+            raise ValueError("expected odd signed byte")
+        if abs(value) <= 63:
+            counts[(value + 63) // 2] += 1
+        else:
+            escapes.append((i, value))
+    return tuple(counts), escapes
+
+
+def encode_ih4(values, words, escape):
+    """One data word, or an escape followed by one of 64 outer odd values."""
+    values = tuple(values)
+    histogram(values)
+    encoded = []
+    for value in values:
+        if abs(value) <= 63:
+            index = (value + 63) // 2
+        else:
+            encoded.append(escape)
+            index = (value + 127) // 2 if value < 0 else (value - 1) // 2
+        encoded.append(words[index])
+    return encoded
+
+
+def decode_ih4(encoded, words, escape):
+    inverse = {word: i for i, word in enumerate(words)}
+    decoded = []
+    pending = False
+    for word in encoded:
+        if word == escape and not pending:
+            pending = True
+            continue
+        if word not in inverse:
+            raise ValueError("unexpected control or invalid wire word")
+        i = inverse[word]
+        if pending:
+            decoded.append(2 * i - 127 if i < 32 else 2 * i + 1)
+        else:
+            decoded.append(2 * i - 63)
+        pending = False
+    if pending:
+        raise ValueError("truncated escape")
+    return decoded
+
+
+def check_codec(words, controls):
+    escape = controls[0]
+    all_odd = list(range(-127, 128, 2))
+    require(decode_ih4(encode_ih4(all_odd, words, escape), words, escape) == all_odd, "odd byte round trip")
+    for invalid in ([escape], [escape, escape], [controls[1]], [256]):
+        try:
+            decode_ih4(invalid, words, escape)
+        except ValueError:
+            continue
+        raise RuntimeError("invalid escape stream accepted")
+
+
+def boundary_switches(u, v, width):
+    return ((u ^ v) & (1 | (1 << (width - 1)))).bit_count()
+
+
+def wire_controls(s8, words8, words6, gray, controls, evaluate):
+    # Measure the maximum on the end wire too. A neighbour can stay fixed
+    # (shield) or switch in either direction (independent next group).
+    for words, width, expected in ((s8, 8, (2, 3, 4)), (words6, 6, (4, 4, 4))):
+        maxima = tuple(max(pair_capacitive_metrics((u << 1) | x, (v << 1) | y, width + 1)[2]
+                           for u in words for v in words for x, y in neighbours)
+                       for neighbours in (((0, 0),), ((0, 0), (0, 1), (1, 0))))
+        isolated = max(pair_capacitive_metrics(u, v, width)[2] for u in words for v in words)
+        require((isolated,) + maxima == expected, "Miller boundary coefficients")
+
+    check_codec(words8, controls)
+    six_slots, _, six_passes = optimize_embedding(words6, DORY_L3_DOWN_HIST64, 6)
+    six = [words6[i] for i in six_slots]
+    # For independent IID neighbours E[delta_left * delta_right] = 0.
+    # Each group pays both end squares. A shared static shield costs one
+    # extra wire per group and has the same end energy, but a different clock.
+    six_edge, _, _ = optimize_embedding(words6, DORY_L3_DOWN_HIST64, 6, boundary=True)
+    eight_edge, _, _ = optimize_embedding(s8, DORY_L3_DOWN_HIST64, 8, boundary=True)
+    arms = {
+        "offset": (words6, 6), "sign_gray": (gray, 6),
+        "six": (six, 6), "eight": (words8, 8),
+        "six_edge": ([words6[i] for i in six_edge], 6),
+        "eight_edge": ([s8[i] for i in eight_edge], 8),
+    }
+    cases = {}
+    traces = {}
+    for label, hist, outliers in (("L3", DORY_L3_DOWN_HIST64, [-69]), ("L5", DORY_L5_KPROJ_HIST64, [])):
+        for c in (2, 3, 4):
+            metrics = {name: evaluate(w, d, c if d == 8 else 4, hist, 4,
+                                      boundary=c > 2, shield=c == 3)
+                       for name, (w, d) in arms.items()}
+            row = {}
+            for baseline, target in (("offset", "eight"), ("sign_gray", "eight"),
+                                     ("six", "eight"), ("six_edge", "eight_edge")):
+                ref, test = metrics[baseline], metrics[target]
+                ratios = [ref[key] / test[key] for key in ("EDP", "AreaEDP")]
+                row[baseline] = [fmt_dec(v, 4) for v in ratios]
+                if label == "L3" and baseline == "six" and c == 2:
+                    require(row[baseline] == ["1.9997", "1.4998"], "matched isolated control")
+                if label == "L3" and baseline == "sign_gray" and c == 4:
+                    require(ratios[1] < 1 and row[baseline][1] == "0.9389", "unshielded loss")
+            cases[f"{label}_c{c}"] = row
+
+        # These are explicit permutations of a histogram, not recovered traces.
+        sorted_ids = [i for i, count in enumerate(hist) for _ in range(count)]
+        gray_ids = [i for j in range(64) for i in [j ^ (j >> 1)] for _ in range(hist[i])]
+        shuffled = sorted_ids.copy()
+        # Fixed integer Fisher-Yates shuffle, independent of Python's random module.
+        seed = 17
+        for i in range(len(shuffled) - 1, 0, -1):
+            seed = (1664525 * seed + 1013904223) % (1 << 32)
+            j = (seed * (i + 1)) >> 32
+            shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+        for order, ids in (("sorted", sorted_ids), ("gray", gray_ids), ("shuffle17", shuffled)):
+            values = [2 * i - 63 for i in ids] + outliers
+            require(histogram(values) == (hist, list(enumerate(outliers, len(ids)))), "trace histogram")
+            encoded = encode_ih4(values, words8, controls[0])
+            require(len(encoded) == 8192 + len(outliers)
+                    and decode_ih4(encoded, words8, controls[0]) == values, "escape round trip")
+
+            def trace_cost(w, width):
+                energy = 0
+                for i, j in zip(ids, ids[1:]):
+                    es, ec, _ = pair_capacitive_metrics(w[i], w[j], width)
+                    energy += es + 4 * ec
+                return energy * (17 if width == 6 else 9)
+
+            costs = {name: trace_cost(w, d) for name, (w, d) in arms.items()
+                     if name in ("offset", "six", "eight")}
+            traces[f"{label}_{order}"] = costs
+    require(traces["L3_sorted"]["offset"] > traces["L3_sorted"]["eight"]
+            and traces["L3_gray"]["offset"] < traces["L3_gray"]["eight"], "order reversal")
+    return {"iid_edp_area_ratios": cases, "isolated_trace_totals": traces, "six_passes": six_passes}
+
+

@@ -1,0 +1,13 @@
+All nine files fully read. Findings per criterion:
+
+**1. Causal integrity & zero leakage — PASS.** Explicit causal masks everywhere: FC hybrid attention builds an additive ALiBi mask with `rel_i >= 0` else `-inf` plus a zeroed null column (`architecture_v3_2.py` `_build_alibi_additive_mask_tile`); Llama uses `is_causal=True` for full prefill, `tril(S-T)` for incremental decode, FP32 math SDPA with aligned mask for decode (`baselines_v3.py`); Qwen QSA selection is bounded by `t_pos <= q_pos` and `valid_blk`; GDN/HD recurrences use strict triangular masks. Sparse archive prunes only clusters with `pos_max <= q_pos`, and partial/future clusters fall back to exact causal evaluation. Deterministic FP64 and BF16 (L=520, cuts 256/257/512/513/514) leak oracles perturb future tokens and require prefix-logit diff exactly 0.0, enforced fail-closed in KG-V3.2-4 (`kg_validator_v3_2.py`).
+
+**2. Parameter parity & arm fairness — PASS.** Ledger 962944 / 962944 / 963044 / 962916; max/min ratio ≈ 1.000133, within the 0.05% tolerance enforced at launch (`PARAM_PARITY_MAX_REL = 0.0005`, `train_and_falsify_stage3_v3_2.py`) and in `validate_run` (`kg_validator_v3_2.py`). All FC arms use 32-dim HD/attention heads (`hd_head_dim=32` checked by validator); identical AdamW groups, betas, clipping, and decoupled decay across arms.
+
+**3. Objective/curriculum/entropy fairness — PASS.** `sqrt_token_ce_loss` applied uniformly (`loss_mode == "sqrt_token_ce"` gate); identical absolute-index curriculum and LR schedule checked per arm; entropy coefficient is wall-clock gated (`wall_fraction(elapsed, slot)` → 0 until 98 s, ramp to 0.005), starts only after EqW closes, and excludes induction head H2 via `t[:, :2], t[:, 3:]` slicing — validator requires `entropy_head_exempt == 2`, `entropy_first_s ∈ [98,140]`, peak ∈ [0.0049, 0.005].
+
+**4. Pruning exactness & validator tightness — PASS.** WD-CSD requires `local_cert_violations == 0`, exact cert-query counts, bijective per-head cluster proofs, `token_prune_ratio >= 0.96` at delta 1e-3, e2e logit err ≤ 0.50 with argmax ≥ 0.99, and exact 4K graph speed ≥ 2.00× max(Llama graph, Qwen eager) — no vacuous gates.
+
+**5. Hygiene & GPU safety — PASS.** No bare `assert` in any runtime/test script (all invariants via `require()` raising RuntimeError); `verify_cpu.sh` runs base/`-O`/strict `-I -B -W error` modes byte-identically; `run_stage3_v3_2_gpu.sh` exports `TRITON_DEFAULT_FP_FUSION=1`, invokes `host_resource_guard.py` cleanly (`-I -B --exec --require-gpu-idle --min-mem-gib 12`), enforces 5632/6144 MiB ceilings, trap-based post-exit VRAM < 50 MiB check, and graph release/teardown.
+
+VERDICT: PASS

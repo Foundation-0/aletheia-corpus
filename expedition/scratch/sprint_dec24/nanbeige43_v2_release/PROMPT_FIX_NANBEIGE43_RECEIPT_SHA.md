@@ -1,0 +1,8 @@
+Fix one single mechanical receipt gate failure in `$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4`:
+
+1. Read `eval_r4_fused_receipt.json` and `eval_nvml_receipt.json` top-level `file_sha256` keys via `python3 -I -B`.
+2. Add `"config.json": "350d5eb349adc6b8c55d9cea729680357742bca0f272436e69d13fa6d7c5393d"` (computing the exact current SHA-256 of `config.json` dynamically via `hashlib.sha256`, verifying it matches `350d5eb3...`) into `eval_r4_fused_receipt.json["file_sha256"]` (and into `eval_nvml_receipt.json["file_sha256"]` if `eval_nvml_receipt.json` has a `file_sha256` dict!). Do NOT alter any measurement numbers, text, or `model.safetensors`.
+3. Regenerate sorted `SHA256SUMS` covering all 17 non-`SHA256SUMS` files in `$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/` and verify `sha256sum -c SHA256SUMS` (`17/17 OK`).
+4. Run `$HOME/.agents/skills/aletheia-hf-publish/scripts/publish_hf_artifact.sh --type model --repo ahrazzle/Nanbeige4.3-3B-SphereMap-v2-CUDA-Metal-IH4 --dir "$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4" --message "Dry-run gate check" --sha256 a1dcaa194296acf7e15a30cc1287ba21ede2c13d6ff33fa7eb51ab14f120217f --dry-run` and confirm exit code `0` (`ALL GATES PASS`).
+5. Run `python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py" "$HOME/hf-releases/nanbeige4.3-3b-spheremap-v2/tier2_cuda_metal_ih4/README.md" --dupes --strict` and confirm `0 failure(s), 0 warning(s)`.
+6. Print a 6-line summary to stdout (`DRY_RUN_EXIT`, `SHA256SUMS_COUNT`, `APROS_STATUS`). Do NOT upload to Hugging Face yet!

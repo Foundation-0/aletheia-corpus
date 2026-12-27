@@ -1,0 +1,25 @@
+def spine(out,src,reach):
+    # Hand-selected source edges. Confirm earlier declaration, import path and literal mention.
+    def label(mod,ln):
+        return f"{mod.removeprefix('MLC.')}:{ln}"
+    byloc={label(m,a):j for j,(m,a,*_) in enumerate(out)}
+    rows=[]
+    errors=[]
+    for line in Path("spine.txt").read_text().splitlines():
+        u,*deps=line.split()
+        for v in deps:
+            if u not in byloc or v not in byloc:
+                errors.append(("location",u,v))
+                continue
+            i,j=byloc[u],byloc[v]
+            m,a,b,_,_,_,_,name=out[i]
+            n,c,_,_,_,_,_,target=out[j]
+            token=target.split(".")[-1]
+            uses=[ln for ln in range(a,b+1) if re.search(r"(?<![\w'])"+re.escape(token)+r"(?![\w'])",src[m][ln-1])]
+            if not uses or n not in reach[m] or j>=i:
+                errors.append(("edge",u,name,v,target))
+            rows.append((u,name,",".join(map(str,uses)),v,target))
+    check(not errors,errors)
+    tsv("spine.tsv","caller name use_lines target target_name",rows)
+    return len(rows)
+

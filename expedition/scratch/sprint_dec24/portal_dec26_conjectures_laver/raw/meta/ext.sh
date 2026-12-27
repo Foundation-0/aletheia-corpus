@@ -1,0 +1,1 @@
+n=$1; b=$(git merge-base origin/main refs/remotes/pr/$n); git diff --name-only --diff-filter=AM $b refs/remotes/pr/$n -- '*.lean' | head -5 | while read f; do git show refs/remotes/pr/$n:$f > "../fcpr/$n--$(basename $f)"; done

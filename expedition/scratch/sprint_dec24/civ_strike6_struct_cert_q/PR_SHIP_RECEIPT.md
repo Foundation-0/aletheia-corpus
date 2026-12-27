@@ -1,0 +1,11 @@
+# PR Ship Receipt
+- Live PR: https://github.com/[REDACTED_SECRET:private_org_ref]/pull/25
+- Commit: `84b101148d1f8f262a9aa02d660fe06d852dae5f`
+- Branch: `feat/struct-cert-q-exact-rational-safety` to `main`
+- Certificates: 4/4 accepted; 1,205 continuous steps.
+- SHA256SUMS: 11/11 PASS before and after verification.
+- Mode parity: 3/3 identical bytes; SHA-256 `0db96d12df580519d0201668b127c41c92d40c293ffad4c5eddfb463909ee84a`.
+- Mutations: 132/132 killed; 0 false accepts; 0 crashes.
+- Arithmetic controls: 826/826 PASS.
+- Live apros: 0 failures / 0 warnings with `--dupes --strict`; body byte match.
+- CI: `hunt-verify/verify` SUCCESS; 1 successful, 0 failing, 0 pending.

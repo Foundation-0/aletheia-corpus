@@ -1,0 +1,1323 @@
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.180.0
+--------
+workdir: [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+model: gpt-6.3-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a2b4be-4a0d-70e1-9345-c4fe5efa2b4c
+--------
+user
+# Blinded Adversarial Mathematics Audit: Erdős Problem 934 Upper Bounds (`h_3(4) = 71` & `limsup h_t(d)/d^t < 3/2`)
+
+You are an adversarial pure-mathematics referee performing a **blinded, zero-trust audit** of a submitted proof manuscript (`ERDOS934_FRONTIER_PROOFS.md`) and verifier (`verify_erdos934.py`) located in your read-only working directory.
+
+## Mission: Try as Hard as Possible to BREAK Every Lemma, Step, Edge Case, and Claim!
+1. **Audit Theorem 1 (Exact Upper Bound & `h_3(4) = 71`):**
+   - Check EVERY inequality, quantifier, edge-case ($d=1$, $d=2$, $t=2$, $t=3$, disconnected graphs, graphs with vertices of degree $< d$, multiple components, trees, double-counting of edges across distance layers $L_0, L_1, \dots, L_t$, boundary edges with one endpoint in $L_{t-1}$ and one in $L_t$, and edges INSIDE $L_{t-1}$!).
+   - Verify whether the claim $m \le d_u R + (d + d_u/2)(d-1)^{t-1}$ has ANY subtle gap, hidden regularity assumption, off-by-one error, or missing case!
+   - Specifically verify whether `HasFarEdges G t` in the proof matches the exact standard Erdős 934 / CCJK22 / KMP26 definition (two edges $uv, wx$ such that every pair $(a, b) \in \{u,v\}\times\{w,x\}$ has $\operatorname{dist}_G(a, b) \ge t$, so `¬ HasFarEdges G t` means every pair of edges has $\min_{a \in e_1, b \in e_2} \operatorname{dist}_G(a, b) \le t - 1$).
+   - Check the derivation of `h_3(4) <= 71` (hence `h_3(4) = 71` combined with $O_4$ having 70 edges and $\Delta = 4$, `¬ HasFarEdges O_4 3`) AND `h_3(5) <= 146`, `h_3(6) <= 262`, `h_4(3) <= 58`!
+2. **Audit Theorem 2 (`limsup h_t(d)/d^t < 3/2` for every fixed `t >= 2`):**
+   - Scrutinize EVERY step of the proof by contradiction!
+   - Look ruthlessly for hidden gaps in compactness / subsequence extraction, density/stability steps, edge-counting near the boundary $L_{t-1}$ / $L_t$, triangle-free / girth assumptions, or $o(d^t)$ error absorption!
+   - Is Theorem 2 completely airtight, or does it have a subtle gap/unproved step? If there is ANY gap, pinpoint the exact line and give either a counterexample to that intermediate lemma or the exact missing hypothesis!
+3. **Audit `verify_erdos934.py`:**
+   - Check for bugs, vacuous checks, hidden floats, bare `assert`s, or discrepancy between the coded definition and the manuscript definition.
+   - Check novelty/prior-art honesty: is Theorem 1 genuinely sharper than CCJK22 Proposition 13 (`(3/2)|E(T_{t,d})|`) and Theorem 6 (`(3/2)d^t + 1`), and does it genuinely settle `h_3(4) = 71` (where KMP26 proved `h_3(4) >= 71`)?
+
+## Output Format (Concise, Brutally Honest Referee Report)
+Output your final verdict cleanly at the top as ONE of:
+- `VERDICT: PASS_BOTH` (both Theorem 1 / `h_3(4)=71` AND Theorem 2 are mathematically airtight, zero gaps),
+- `VERDICT: PASS_T1_FAIL_T2` (Theorem 1 / `h_3(4)=71` is completely airtight, but Theorem 2 has a gap — specify exact line & gap),
+- `VERDICT: FAIL_T1` (Theorem 1 has a gap or error — specify exact line & counterexample/gap).
+Follow with line-by-line verification of every lemma in Theorem 1, every lemma in Theorem 2, and the verifier audit.
+codex
+I’ll read both files with line numbers, reconstruct the counting arguments independently, and check the definitions and prior results against the cited sources.
+exec
+/usr/bin/bash -lc 'ls -la && wc -l ERDOS934_FRONTIER_PROOFS.md verify_erdos934.py && cat -n ERDOS934_FRONTIER_PROOFS.md' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+ succeeded in 0ms:
+total 32
+dr-xr-xr-x 1 shahid shahid   132 Dec 26 17:44 .
+drwxr-xr-x 1 shahid shahid     4 Dec 26 17:44 ..
+-r--r--r-- 1 shahid shahid 10121 Dec 26 17:44 ERDOS934_FRONTIER_PROOFS.md
+-r--r--r-- 1 shahid shahid  1988 Dec 26 17:44 FINDINGS.md
+-r--r--r-- 1 shahid shahid  1121 Dec 26 17:44 SHA256SUMS
+-r--r--r-- 1 shahid shahid 11495 Dec 26 17:44 verify_erdos934.py
+  109 ERDOS934_FRONTIER_PROOFS.md
+  208 verify_erdos934.py
+  317 total
+     1	# Erdős 934: a sharp upper bound, h_3(4) = 71, and limsup h_t(d)/d^t < 3/2
+     2	
+     3	Conventions. G is finite and simple with max degree ≤ d, and no two edges are at distance ≥ t ("admissible"). So for all edges
+     4	uv, xy some endpoint pair has dist ≤ t−1. m = |E(G)| ≥ 1; isolated vertices are deleted. d_v = degree. h_t(d) − 1 = max m.
+     5	|E(T_{t,d})| := d·Σ_{i=0}^{t−1}(d−1)^i, the number of edges of the d-regular tree of depth t.
+     6	
+     7	## Results
+     8	**Theorem 1 (every d ≥ 1, t ≥ 2).** m ≤ |E(T_{t,d})| + (1/2)d(d−1)^{t−1}. More precisely, for every non-isolated u, with R = Σ_{i=0}^{t−2}(d−1)^i,
+     9	m ≤ d_u·R + (d + d_u/2)(d−1)^{t−1}.   (∗)
+    10	Equality holds for the odd graph O4 (d=4, t=3, m=70) and for C_{2t+1} (d=2, m=2t+1).
+    11	
+    12	**Corollary.** **h_3(4) = 71.** The lower bound 71 is KMP26 (O4); the upper bound is Theorem 1: 52 + 18 = 70. Also h_3(5) ≤ 146, h_3(6) ≤ 262, h_4(3) ≤ 58.
+    13	
+    14	**Theorem 2 (every fixed t ≥ 2).** limsup_{d→∞} h_t(d)/d^t < 3/2 (strict; the proof gives no explicit gap).
+    15	
+    16	*Previous bound.* CCJK22 (arXiv 2103.11898) Prop. 13 proves m ≤ (3/2)|E(T_{t,d})|, stated there as h_t(d) ≤ (3/2)d^t + 1; for d=4, t=3 it gives h_3(4) ≤ 79.
+    17	Theorem 1 lowers it by exactly (1/2)dR, about (1/2)d^{t−1}. The levels-and-weights strategy is theirs. What is new is the treatment of
+    18	multiplicities (coefficient λ in Lemma 1), which charges the factor 3/2 only to the last level.
+    19	
+    20	## Proof of Theorem 1
+    21	Fix a non-isolated u, θ = d_u/d ∈ (0,1]. L_i = vertices at distance i from u, S = L_0∪…∪L_{t−1}, L = L_{t−1}. For z ∈ L let
+    22	w(z) = #{v ∈ N(u): dist(v,z) ≤ t−2} ≥ 1, l(z) = |N(z)∩L|, o(z) = |N(z)∖S|. Call an edge *free* if both ends are outside S. Every edge meets
+    23	L_0∪…∪L_{t−2} (say E_1 of them), lies inside L, joins L to V∖S, or is free (e_0 of them):
+    24	m = E_1 + (1/2)Σ_L l(z) + Σ_L o(z) + e_0.   (1)
+    25	- E_1 ≤ d_u·R: charge an edge to an end of lowest level i ≤ t−2. A vertex of level i ≥ 1 has an edge to level i−1, so is charged ≤ d−1 times, and |L_i| ≤ d_u(d−1)^{i−1}.
+    26	- o(z) + l(z) ≤ d−1, as z ∈ L has a neighbour in L_{t−2}.
+    27	- Σ_L w(z) ≤ d_u(d−1)^{t−2}: if v ∈ N(u), z ∈ L, dist(v,z) ≤ t−2, the distance is exactly t−2 and a shortest v–z path avoids u, so for each v there are ≤ (d−1)^{t−2} such z.   (2)
+    28	
+    29	For x ∉ S let s_x = |N(x)∩S| = |N(x)∩L|, φ_x = d_x − s_x (the number of free edges at x), ρ_x = Σ_{z∈N(x)∩L} w(z) = s_x + ξ_x with ξ_x ≥ 0. Then
+    30	Σ_{x∉S} s_x = Σ_L o(z) and Σ_{x∉S} ξ_x = Σ_L (w(z)−1)o(z).
+    31	
+    32	**Claim.** If xy is free then ρ_x + ρ_y ≥ d_u.
+    33	Proof. Let v ∈ N(u). Edges uv and xy are not far apart and u is at distance ≥ t from x and y, so dist(v,x) ≤ t−1 or dist(v,y) ≤ t−1;
+    34	say x. Here v ≠ x because v ∈ S. The neighbour z of x on a shortest x–v path has dist(z,v) ≤ t−2, so z ∈ S, hence z ∈ L, and (v,z) is
+    35	counted in ρ_x. Different v give different pairs. ∎
+    36	
+    37	**Lemma 1.** Let τ = 2−θ ∈ [1,2), λ = 4/τ − 1, F = 2θ/(2−θ) = 4/τ − 2 = λ − 1. For P,Q ∈ (0,1], ζ,ζ' ≥ 0 with
+    38	P + Q ≤ τ + ζ + ζ':  1/P + 1/Q − 2 + λ(ζ/P + ζ'/Q) ≥ F.
+    39	Proof. Let P ≥ Q and z = ζ+ζ'; then ζ/P+ζ'/Q ≥ z/P. If P+Q ≤ τ use 1/P+1/Q ≥ 4/(P+Q) ≥ 4/τ. Otherwise z ≥ P+Q−τ, and
+    40	PQ·[1/P+1/Q+λ(P+Q−τ)/P − 4/τ] = H(P) := P(1−Q) + Q − λQ(τ−Q), nondecreasing in P. If Q ≤ τ/2 then P ≥ τ−Q and
+    41	H(τ−Q) = (2Q−τ)²/τ ≥ 0. If Q ≥ τ/2 then P ≥ Q and H(Q) = Q(2Q−τ)(2−τ)/τ ≥ 0. ∎
+    42	*Equality at θ = 1* (τ=1): only P=Q=1/2, ζ=ζ'=0. If P+Q ≤ 1 this is AM–GM. If P+Q > 1: for Q < 1/2, H(P) > H(1−Q) ≥ 0;
+    43	for Q > 1/2, H(Q) > 0; for Q = 1/2, H(P) = (P−1/2)/2 > 0.
+    44	
+    45	For a free edge xy put a = s_x/d, ζ = ξ_x/d, p = φ_x/d > 0, P = 1−a, and b, ζ', q, Q likewise for y. Since a + p = d_x/d ≤ 1, we get
+    46	P ≥ p, a/p ≥ 1/P − 1 and ζ/p ≥ ζ/P. The Claim reads P + Q ≤ τ + ζ + ζ'. By Lemma 1,
+    47	F(xy) := (s_x+λξ_x)/φ_x + (s_y+λξ_y)/φ_y ≥ F.
+    48	Sum over free edges; each x with φ_x > 0 contributes exactly s_x + λξ_x:
+    49	F·e_0 ≤ Σ_{x∉S}(s_x+λξ_x) = Σ_L o(z)[1 + λ(w(z)−1)].   (3)
+    50	Since λ = F+1, 1 + [1+λ(w−1)]/F = (1+1/F)w, and 1+1/F = (2+θ)/(2θ) ≥ 3/2. By (1) and (3),
+    51	m ≤ d_u R + Σ_L [ (1/2)l(z) + (1+1/F)w(z)o(z) ] ≤ d_u R + (1+1/F)(d−1)Σ_L w(z) ≤ d_u R + ((2+θ)/(2θ))·θd·(d−1)^{t−1},   (4)
+    52	which is (∗). It is increasing in d_u; d_u = d gives dR + (3/2)d(d−1)^{t−1} = |E(T_{t,d})| + (1/2)d(d−1)^{t−1}. ∎
+    53	
+    54	## Proof of Theorem 2
+    55	Suppose limsup ≥ 3/2. By Theorem 1 there are admissible G with d → ∞ in some infinite set and m = (3/2−o(1))d^t. All o(1) below are
+    56	uniform in the vertex u. By (∗), m ≤ (1+θ/2)d^t + O(d^{t−1}), so θ = d_u/d ≥ 1−o(1) for every u, and F → 2. As 2m = Σd_x, n = |V| = (3+o(1))d^{t−1}.
+    57	
+    58	**Step 1 (stability).** All inequalities used in (4) are tight up to o(d^t). So for every u: Σ_{free}(F(xy) − F) = o(d^t);
+    59	Σ_{x∉S, φ_x=0} s_x = o(d^t); and Σ_L l(z) = o(d^t), because o(z) ≤ d−1−l(z) leaves slack ≥ l(z)[(1+1/F)w(z) − 1/2] ≥ l(z). As E_1 = O(d^{t−1}),
+    60	S = S_u spans e(S_u) = o(d^t) edges. Fix ε > 0. All but o(d^{t−1}) of the x ∉ S satisfy |s_x/d − 1/2| ≤ ε:
+    61	- φ_x = 0: here s_x = d_x ≥ d/2, so there are o(d^{t−1}) such x.
+    62	- 0 < φ_x ≤ d/8: here s_x/φ_x ≥ 6 for large d and F ≤ 2, so each free edge at x has F(xy) − F ≥ (2/3)s_x/φ_x. Summing over its
+    63	  φ_x edges, Σ s_x over such x is o(d^t); again o(d^{t−1}) vertices.
+    64	- φ_x > d/8 and |s_x/d − 1/2| > ε: by the equality case and compactness there is δ(ε) > 0 with F(xy) − F ≥ δ for each free edge at x,
+    65	  for θ close to 1. (If the left side of Lemma 1 stayed ≤ 2+o(1), then P,Q stay ≥ 1/5 and ζ,ζ' stay bounded, so a limit
+    66	  point would be an equality case with P ≠ 1/2.) Hence again o(d^{t−1}) vertices.
+    67	
+    68	Let A be the adjacency matrix and c(u,x) = 1 if dist(u,x) ≤ t−1, else 0. Then (cA)(u,x) = |N(x)∩S_u|, and
+    69	Σ_{x∈S_u}(cA)(u,x) = 2e(S_u) = o(d^t). So, uniformly in u,
+    70	Σ_x |(cA)(u,x) − (d/2)(1 − c(u,x))| = o(d^t).   (5)
+    71	Summing without absolute values, (1−o(1))d|S_u| = (d/2)(n−|S_u|) + o(d^t), so |S_u| = (1+o(1))d^{t−1}.
+    72	
+    73	**Step 2 (a quadratic equation).** Let C = c/d^{t−1}, a = A/d, J' = J/d^{t−1}; "≈" means row-ℓ1 distance o(1), uniformly over rows.
+    74	Right multiplication by a does not increase row-ℓ1 norms, and J'a ≈ J'. (5) says Ca ≈ (J'−C)/2, so by induction
+    75	C a^k ≈ α_k J' + β_k C, with β_k = (−1/2)^k, α_k = (1−β_k)/3.
+    76	Next, c ≤ Σ_{k≤t−1} A^k entrywise, the row sums on the right are ≤ (1+O(1/d))d^{t−1}, and those of c are (1+o(1))d^{t−1}; the terms with k < t−1
+    77	have row sums O(d^{t−2}). Hence C ≈ a^{t−1}. Row sums of C are bounded, so with β = β_{t−1}: C² ≈ αJ' + βC, α = (1−β)/3.
+    78	For N = C − J'/3, using CJ' ≈ J' ≈ J'C and J'² ≈ 3J', we get N² ≈ βN. All entries here are O(d^{−(t−1)}) and n = O(d^{t−1}), so
+    79	row-ℓ1 error o(1) implies Hilbert–Schmidt error o(1): ‖N² − βN‖_HS → 0.   (6)
+    80	
+    81	**Step 3 (finite rank).** d^{t−1}N has entries 2/3 (on c=1) and −1/3 (on c=0), so ‖N‖²_HS → 3·(4/9) + 6·(1/9) = 2. Let λ_i be the
+    82	eigenvalues of the symmetric matrix N with orthonormal eigenvectors f_i, and I = {i: |λ_i−β| ≤ |β|/2}. By (6), Σ_{i∉I} λ_i² → 0 and
+    83	Σ_{i∈I}(λ_i−β)² → 0. So r = |I| is bounded, rβ² → 2, and r = 2/β² = 2·4^{t−1} for large d. With Ψ = Σ_{i∈I} f_i f_iᵀ, ‖N − βΨ‖_HS → 0.
+    84	Put ψ = d^{t−1}Ψ. Since f_i(x) = λ_i^{−1}(Nf_i)(x) and |λ_i| ≥ |β|/2, Bessel gives ψ(x,x) ≤ d^{t−1}(4/β²)Σ_y N(x,y)² = O(1), so |ψ(x,y)| = O(1).
+    85	
+    86	**Step 4 (fourth moment).** ψ and d^{t−1}N/β are bounded and L²-close, so
+    87	d^{−2(t−1)} Σ_{x,y} ψ(x,y)⁴ → β^{−4}(3·16/81 + 6·1/81) = (2/3)β^{−4} = r²/6.
+    88	But the matrix (ψ(x,y)²) is positive semidefinite of rank ≤ r(r+1)/2 (Gram matrix of the symmetric squares of vectors in R^r), with trace
+    89	Σψ(x,x)² ≥ (Σψ(x,x))²/n = r²d^{2(t−1)}/n. Since HS² ≥ trace²/rank,
+    90	d^{−2(t−1)} Σ_{x,y} ψ⁴ ≥ (r²/3)²·2/(r(r+1)) − o(1) = 2r³/(9(r+1)) − o(1).
+    91	So r²/6 ≥ 2r³/(9(r+1)), i.e. r ≤ 3, contradicting r = 2·4^{t−1} ≥ 8. ∎
+    92	
+    93	(For t = 3 the excluded limit has the parameters of generalized hexagons of order (2,s), s → ∞, and the last step plays the role of a Krein condition.)
+    94	
+    95	## Targets A, B, C
+    96	- *C: settled for d=4.* h_3(4) = 71 by the Corollary. Heuristic annealing (symmetric graphs, n=36–38) had also found nothing above 70, consistent with this.
+    97	- *A: no improvement.* KMP26 (arXiv 2607.02698) obtain 253/225 from the truncated Witt graph (M23, 506 vertices, degree 15, 3795 edges) and a
+    98	  product with a projective-plane polarity-type graph; `verify_erdos934.py` rechecks both base graphs and one product. The same route needs Γ with
+    99	  e(Γ)/Δ³ > 253/225 in which any two edges have endpoints joined by a walk of length exactly 2. Annealing over lifts by cyclic and metacyclic
+   100	  groups at (Δ,n) = (5,56–64), (6,75–90), (7,112–120), (8,144) found none; not every scheduled job ran before the time cap.
+   101	- *B: no result.* No construction with constant > 1 for t ≥ 4 was found, and no computer search was run for t = 4.
+   102	
+   103	## Scope and novelty
+   104	Upper bounds only; no lower bound is new. Theorem 1 holds for all d, t but keeps the leading constant 3/2. Theorem 2 lowers the limsup below 3/2
+   105	without an explicit value. For t = 2 both are weaker than the known 5/4 (CGTT90).
+   106	Literature checked: Theorem 6 and Prop. 13 of CCJK22; the statements on h_3 in KMP26, which give only h_3(4) ≥ 71; and the introduction of
+   107	arXiv 2608.03965 (4 Aug 2026), which says "For all ℓ ≥ 3, the current best upper bound is 3/2". Later work was not searched exhaustively.
+   108	Not peer reviewed, not formalized (no Lean file). `verify_erdos934.py` checks instances, every step of the proof of Theorem 1 on many graphs, and
+   109	the algebra; the general statements rest on the proofs above.
+
+exec
+/usr/bin/bash -lc 'cat -n verify_erdos934.py' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+ succeeded in 0ms:
+     1	#!/usr/bin/env python3
+     2	"""Exact verifier, Erdos 934 (stdlib only, integers/Fractions only, no search code imported).
+     3	Checks finite instances, the algebra used in ERDOS934_FRONTIER_PROOFS.md, and negative controls.
+     4	It does NOT replace the written proofs: finite checks cannot establish the 'for all d,t' statements."""
+     5	import sys
+     6	from fractions import Fraction as Fr
+     7	from itertools import combinations, product
+     8	
+     9	FAILS = []
+    10	def need(ok, msg):
+    11	    print(("PASS " if ok else "FAIL ") + msg)
+    12	    if not ok:
+    13	        FAILS.append(msg)
+    14	
+    15	class Bad(Exception):
+    16	    pass
+    17	
+    18	def build(n, edges):
+    19	    seen, adj = set(), [0] * n
+    20	    for a, b in edges:
+    21	        if a == b: raise Bad("loop")
+    22	        if not (0 <= a < n and 0 <= b < n): raise Bad("range")
+    23	        k = (min(a, b), max(a, b))
+    24	        if k in seen: raise Bad("parallel edge")
+    25	        seen.add(k); adj[a] |= 1 << b; adj[b] |= 1 << a
+    26	    return adj
+    27	
+    28	def bits(x):
+    29	    while x:
+    30	        l = x & -x
+    31	        yield l.bit_length() - 1
+    32	        x ^= l
+    33	
+    34	def ball(adj, v, r):
+    35	    b = fr = 1 << v
+    36	    for _ in range(r):
+    37	        nx = 0
+    38	        for w in bits(fr): nx |= adj[w]
+    39	        fr = nx & ~b
+    40	        if not fr: break
+    41	        b |= fr
+    42	    return b
+    43	
+    44	def oracle(n, edges, d, t):
+    45	    """Raise Bad unless simple, max degree <= d, and every two edges have endpoints at distance <= t-1."""
+    46	    adj = build(n, edges)
+    47	    if any(a.bit_count() > d for a in adj): raise Bad("degree")
+    48	    B = [ball(adj, v, t - 1) for v in range(n)]
+    49	    full = (1 << n) - 1
+    50	    for a, b in edges:
+    51	        T = full & ~(B[a] | B[b])          # edge f is far from ab iff both ends lie in T
+    52	        for x in bits(T):
+    53	            if adj[x] & T: raise Bad("far edges")
+    54	    return len(edges)
+    55	
+    56	def pairwise(n, edges, d, t):
+    57	    """Second, independent implementation: BFS distance table and explicit loop over edge pairs."""
+    58	    nb = [[] for _ in range(n)]
+    59	    for a, b in edges: nb[a].append(b); nb[b].append(a)
+    60	    if max(map(len, nb)) > d: return False
+    61	    INF = 10**9; D = []
+    62	    for s in range(n):
+    63	        r = [INF] * n; r[s] = 0; q = [s]
+    64	        for x in q:
+    65	            for y in nb[x]:
+    66	                if r[y] == INF: r[y] = r[x] + 1; q.append(y)
+    67	        D.append(r)
+    68	    return all(min(D[a][x], D[a][y], D[b][x], D[b][y]) <= t - 1 for (a, b), (x, y) in combinations(edges, 2))
+    69	
+    70	def rejects(n, edges, d, t, why):
+    71	    try: oracle(n, edges, d, t)
+    72	    except Bad as e: return str(e) == why
+    73	    return False
+    74	
+    75	# ---------- bounds proved in the notes ----------
+    76	def R(d, t): return sum((d-1)**i for i in range(t-1))
+    77	def tree_edges(d, t): return d * sum((d-1)**i for i in range(t))              # |E(T_{t,d})|
+    78	def T1(d, t): return tree_edges(d, t) + Fr(d * (d-1)**(t-1), 2)                 # Theorem 1
+    79	def CCJK(d, t): return Fr(3, 2) * tree_edges(d, t)                              # CCJK22, Prop. 13
+    80	def edgeball(d, t): return 1 + 2 * sum((d-1)**i for i in range(1, t+1))
+    81	def ub(d, t): return min(T1(d, t).__floor__(), edgeball(d, t))
+    82	def local_ok(n, edges, d, t):
+    83	    """Every displayed step of the proof of Theorem 1, at every non-isolated u, on an admissible graph."""
+    84	    adj = build(n, edges); m = len(edges)
+    85	    for u in range(n):
+    86	        k = adj[u].bit_count()
+    87	        if k == 0: continue
+    88	        S = ball(adj, u, t-1); inner = ball(adj, u, t-2); L = S & ~inner; out = ((1 << n) - 1) & ~S
+    89	        Bv = [ball(adj, v, t-2) for v in bits(adj[u])]
+    90	        w = {z: sum(b >> z & 1 for b in Bv) for z in bits(L)}
+    91	        E1 = sum(1 for a, b in edges if (inner >> a & 1) or (inner >> b & 1))
+    92	        eL = sum(1 for a, b in edges if (L >> a & 1) and (L >> b & 1))
+    93	        o = {z: (adj[z] & out).bit_count() for z in w}; l = {z: (adj[z] & L).bit_count() for z in w}
+    94	        free = [(a, b) for a, b in edges if (out >> a & 1) and (out >> b & 1)]
+    95	        rho = {x: sum(w[z] for z in bits(adj[x] & S)) for x in bits(out)}   # KeyError here would refute N(x)&S <= L
+    96	        s = {x: (adj[x] & S).bit_count() for x in rho}
+    97	        th = Fr(k, d); F = 2*th/(2-th); lam = F + 1
+    98	        if not (E1 <= k*R(d, t) and sum(w.values()) <= k*(d-1)**(t-2) and min(w.values(), default=1) >= 1): return False
+    99	        if not all(o[z] + l[z] <= d-1 for z in w): return False
+   100	        if not (m == E1 + eL + sum(o.values()) + len(free)): return False
+   101	        if not all(rho[a] + rho[b] >= k for a, b in free): return False                              # Claim
+   102	        if not F*len(free) <= sum(s[x] + lam*(rho[x]-s[x]) for x in rho): return False               # (3)
+   103	        if not m <= k*R(d, t) + (d + Fr(k, 2))*(d-1)**(t-1): return False                            # (4)
+   104	    return True
+   105	
+   106	# ---------- graphs ----------
+   107	def cyc(n): return n, [(i, (i+1) % n) for i in range(n)]
+   108	def odd4():
+   109	    V = [frozenset(c) for c in combinations(range(7), 3)]
+   110	    return 35, [(i, j) for i, j in combinations(range(35), 2) if not V[i] & V[j]]
+   111	def m23():
+   112	    g = 0b101011100011; rows = [g << i for i in range(12)]; words = [0]
+   113	    for r in rows: words += [w ^ r for w in words]
+   114	    code = [w | ((w.bit_count() & 1) << 23) for w in words]
+   115	    oct_ = [w for w in code if w.bit_count() == 8]
+   116	    V = [w for w in oct_ if not w >> 23 & 1]
+   117	    return len(oct_), len(V), [(i, j) for i, j in combinations(range(len(V)), 2) if not V[i] & V[j]]
+   118	def pg(q):
+   119	    P = [p for p in product(range(q), repeat=3) if any(p) and next(x for x in p if x) == 1]
+   120	    return P, [[sum(a*b for a, b in zip(p, r)) % q == 0 for r in P] for p in P]
+   121	def tensor(n, E, q):
+   122	    P, I = pg(q); N = len(P)
+   123	    return n*N, [(a*N+i, b*N+j) for a, b in E for i in range(N) for j in range(N) if I[i][j]]
+   124	def c5blow(k): return 5*k, [(i*k+a, (i+1) % 5*k+b) for i in range(5) for a in range(k) for b in range(k)]
+   125	
+   126	def main():
+   127	    print("== 1. calibration: known graphs re-verified (not new)")
+   128	    n, E = odd4(); need(oracle(n, E, 4, 3) == 70 and pairwise(n, E, 4, 3), "odd graph O4: d=4 t=3 edges=70 (so h_3(4)>=71)")
+   129	    O, n2, E2 = m23(); need(O == 759 and n2 == 506 and oracle(n2, E2, 15, 3) == 3795, "M23 graph: 506 vertices d=15 t=3 edges=3795")
+   130	    need(Fr(3795, 15**3) == Fr(253, 225), "3795/15^3 = 253/225")
+   131	    n3, E3 = tensor(2, [(0, 1)], 3); need(oracle(n3, E3, 4, 3) == 52, "PG(2,3) incidence: d=4 t=3 edges=52")
+   132	    n4, E4 = tensor(n, E, 2); need(oracle(n4, E4, 12, 3) == 1470, "tensor lift O4 x ER_2: d=12 t=3 edges=1470")
+   133	    fam = [(n, E, 4, 3), (n2, E2, 15, 3), (n3, E3, 4, 3), (n4, E4, 12, 3)]
+   134	    for k in (1, 2, 3, 4):
+   135	        a, b = c5blow(k); need(oracle(a, b, 2*k, 2) == 5*k*k, f"C5 blow-up k={k}: d={2*k} t=2 edges={5*k*k}"); fam.append((a, b, 2*k, 2))
+   136	    a, b = cyc(7); need(oracle(a, b, 2, 3) == 7, "C7: d=2 t=3 edges=7"); fam.append((a, b, 2, 3))
+   137	    a, b = cyc(9); need(oracle(a, b, 2, 4) == 9, "C9: d=2 t=4 edges=9"); fam.append((a, b, 2, 4))
+   138	
+   139	    print("== 2. Theorem 1 and every step of its proof on instances")
+   140	    need(all(len(e) <= T1(d, t) and len(e) <= edgeball(d, t) for _, e, d, t in fam), "Theorem 1 and edge-ball bound hold on all family graphs")
+   141	    need(all(local_ok(v, e, d, t) for v, e, d, t in fam), "all proof steps hold at every vertex of all family graphs")
+   142	    need(T1(4, 3) == 70 and tree_edges(4, 3) == 52, "Theorem 1 at d=4,t=3 is 52+18 = 70 = |E(O4)|, so h_3(4) = 71")
+   143	    need(all(T1(2, t) == 2*t+1 and oracle(*cyc(2*t+1), 2, t) == 2*t+1 for t in range(2, 30)), "Theorem 1 attained by C_(2t+1), d=2, t=2..29")
+   144	    pairs = list(combinations(range(6), 2)); cnt = 0; ok = True; agree = True
+   145	    for mask in range(1, 1 << 15):
+   146	        e = [pairs[i] for i in bits(mask)]; adj = build(6, e); d = max(x.bit_count() for x in adj)
+   147	        for t in (2, 3, 4):
+   148	            try: oracle(6, e, d, t); good = True
+   149	            except Bad: good = False
+   150	            if mask % 37 == 0 and good != pairwise(6, e, d, t): agree = False
+   151	            if good:
+   152	                cnt += 1
+   153	                if not (len(e) <= T1(d, t) and local_ok(6, e, d, t)): ok = False
+   154	    need(ok, f"exhaustive: all labelled graphs on 6 vertices, t=2,3,4; {cnt} admissible (graph,t) cases")
+   155	    need(agree, "two distance implementations agree on the sampled cases")
+   156	
+   157	    print("== 3. algebra of Lemma 1 and Theorem 1 (exact)")
+   158	    G = [Fr(i, 7) for i in range(1, 8)]
+   159	    def H(P, Q, T): return P*(1-Q) + Q - (4/T-1)*Q*(T-Q)
+   160	    need(all(P*Q*(1/P+1/Q+(4/T-1)*(P+Q-T)/P-4/T) == H(P, Q, T) and H(T-Q, Q, T) == (2*Q-T)**2/T
+   161	             and H(Q, Q, T) == Q*(2*Q-T)*(2-T)/T for P in G for Q in G for T in G),
+   162	         "three polynomial identities on a 7x7x7 grid (degree < 7 in each variable, so identities)")
+   163	    g = [Fr(i, 24) for i in range(1, 25)]; bad = 0
+   164	    for th in g[::3] + [Fr(1)]:
+   165	        T = 2-th; lam = 4/T-1
+   166	        for P in g:
+   167	            for Q in g:
+   168	                if P >= Q:
+   169	                    z = max(Fr(0), P+Q-T)
+   170	                    if 1/P+1/Q-2+lam*z/P < 2*th/T: bad += 1
+   171	    need(bad == 0, "Lemma 1 on rational grid")
+   172	    need(all(1+(1+(2*th/(2-th)+1)*(w-1))/(2*th/(2-th)) == w*(2+th)/(2*th) for th in g for w in range(1, 9)), "waste cancellation: 1+(1+lam(w-1))/F = w(2+th)/(2th)")
+   173	    need(all(d*R(d, t)+Fr(3, 2)*d*(d-1)**(t-1) == T1(d, t) for d in range(1, 60) for t in range(2, 9)), "theta=1 form equals Theorem 1")
+   174	    need(all(CCJK(d, t)-T1(d, t) == Fr(d*R(d, t), 2) for d in range(1, 60) for t in range(2, 9)), "Theorem 1 = CCJK22 Prop.13 bound minus (1/2) d R")
+   175	    print("== 4. algebra of Theorem 2 (limsup < 3/2)")
+   176	    al, be, good = Fr(0), Fr(1), True
+   177	    for k in range(1, 41):
+   178	        al, be = al+be/2, -be/2
+   179	        good &= be == Fr(-1, 2)**k and al == (1-be)/3
+   180	        if k >= 1:
+   181	            r = 2/be**2
+   182	            m2 = 3*(1*Fr(4, 9)+2*Fr(1, 9)); m4 = 3*(1*Fr(16, 81)+2*Fr(1, 81))
+   183	            good &= m2 == 2 and r == 2*4**k and m4/be**4 == r*r/6
+   184	            good &= (r*r/3)**2*2/(r*(r+1)) > r*r/6       # rank bound contradicts fourth moment
+   185	    need(good, "recurrence, rank r=2*4^(t-1), and 2r^3/(9(r+1)) > r^2/6 for t=2..41")
+   186	
+   187	    print("== 5. negative controls")
+   188	    n, E = odd4(); non = next((i, j) for i, j in combinations(range(35), 2) if (i, j) not in set(E))
+   189	    need(rejects(35, E+[non], 4, 3, "degree"), "NC1 O4 plus one edge rejected (degree 5 > 4)")
+   190	    need(rejects(*cyc(8), 2, 3, "far edges") and not pairwise(*cyc(8), 2, 3), "NC2 C8, t=3 rejected (pair at distance 3)")
+   191	    need(rejects(4, [(0, 1), (2, 3)], 1, 3, "far edges"), "NC3 two components rejected")
+   192	    need(rejects(2, [(0, 0), (0, 1)], 5, 3, "loop"), "NC4 loop rejected")
+   193	    need(rejects(2, [(0, 1), (1, 0)], 5, 3, "parallel edge"), "NC5 parallel edge rejected")
+   194	    need(rejects(37, E[1:]+[(E[0][0], 35), (35, 36)], 4, 3, "far edges"), "NC6 O4 with an edge replaced by a pendant path rejected")
+   195	    need(rejects(35, E, 4, 2, "far edges"), "NC7 O4 rejected at t=2")
+   196	    need(70 > T1(4, 3)-1 and 7 > T1(2, 3)-1, "NC8 Theorem 1 lowered by 1 is false (O4, C7)")
+   197	    need(not local_ok(*cyc(8), 2, 3), "NC9 proof-step checker fails on the inadmissible C8, t=3")
+   198	    need(1/Fr(1)+1/Fr(3, 4)-2+2*Fr(3, 4) < 2, "NC10 Lemma 1 with coefficient 2 in place of 3 is false at P=1,Q=3/4")
+   199	
+   200	    print("== 6. bounds on h_t(d): CCJK22 Prop.13 -> this work (min of Theorem 1 and edge-ball bound)")
+   201	    for t, ds in ((3, range(3, 11)), (4, range(3, 7))):
+   202	        for d in ds: print(f"h_{t}({d}) <= {ub(d, t)+1}   (CCJK22 Prop.13 {CCJK(d, t).__floor__()+1}, edge-ball {edgeball(d, t)+1}, 1.5d^t+1: {3*d**t//2+1})")
+   203	    need(ub(4, 3)+1 == 71 and ub(5, 3)+1 == 146 and ub(3, 4)+1 == 58, "h_3(4) <= 71, h_3(5) <= 146, h_4(3) <= 58")
+   204	    print("RESULT", "ALL PASS" if not FAILS else f"{len(FAILS)} FAILED")
+   205	    return 1 if FAILS else 0
+   206	
+   207	if __name__ == "__main__":
+   208	    sys.exit(main())
+
+exec
+/usr/bin/bash -lc 'python3 -IBO verify_erdos934.py' in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+web search: 
+web search: https://www.erdosproblems.com/934
+web search: 
+web search: https://www.erdosproblems.com/934
+web search: 
+web search: 'Proposition 13'
+ succeeded in 31479ms:
+== 1. calibration: known graphs re-verified (not new)
+PASS odd graph O4: d=4 t=3 edges=70 (so h_3(4)>=71)
+PASS M23 graph: 506 vertices d=15 t=3 edges=3795
+PASS 3795/15^3 = 253/225
+PASS PG(2,3) incidence: d=4 t=3 edges=52
+PASS tensor lift O4 x ER_2: d=12 t=3 edges=1470
+PASS C5 blow-up k=1: d=2 t=2 edges=5
+PASS C5 blow-up k=2: d=4 t=2 edges=20
+PASS C5 blow-up k=3: d=6 t=2 edges=45
+PASS C5 blow-up k=4: d=8 t=2 edges=80
+PASS C7: d=2 t=3 edges=7
+PASS C9: d=2 t=4 edges=9
+== 2. Theorem 1 and every step of its proof on instances
+PASS Theorem 1 and edge-ball bound hold on all family graphs
+PASS all proof steps hold at every vertex of all family graphs
+PASS Theorem 1 at d=4,t=3 is 52+18 = 70 = |E(O4)|, so h_3(4) = 71
+PASS Theorem 1 attained by C_(2t+1), d=2, t=2..29
+PASS exhaustive: all labelled graphs on 6 vertices, t=2,3,4; 81921 admissible (graph,t) cases
+PASS two distance implementations agree on the sampled cases
+== 3. algebra of Lemma 1 and Theorem 1 (exact)
+PASS three polynomial identities on a 7x7x7 grid (degree < 7 in each variable, so identities)
+PASS Lemma 1 on rational grid
+PASS waste cancellation: 1+(1+lam(w-1))/F = w(2+th)/(2th)
+PASS theta=1 form equals Theorem 1
+PASS Theorem 1 = CCJK22 Prop.13 bound minus (1/2) d R
+== 4. algebra of Theorem 2 (limsup < 3/2)
+PASS recurrence, rank r=2*4^(t-1), and 2r^3/(9(r+1)) > r^2/6 for t=2..41
+== 5. negative controls
+PASS NC1 O4 plus one edge rejected (degree 5 > 4)
+PASS NC2 C8, t=3 rejected (pair at distance 3)
+PASS NC3 two components rejected
+PASS NC4 loop rejected
+PASS NC5 parallel edge rejected
+PASS NC6 O4 with an edge replaced by a pendant path rejected
+PASS NC7 O4 rejected at t=2
+PASS NC8 Theorem 1 lowered by 1 is false (O4, C7)
+PASS NC9 proof-step checker fails on the inadmissible C8, t=3
+PASS NC10 Lemma 1 with coefficient 2 in place of 3 is false at P=1,Q=3/4
+== 6. bounds on h_t(d): CCJK22 Prop.13 -> this work (min of Theorem 1 and edge-ball bound)
+h_3(3) <= 28   (CCJK22 Prop.13 32, edge-ball 30, 1.5d^t+1: 41)
+h_3(4) <= 71   (CCJK22 Prop.13 79, edge-ball 80, 1.5d^t+1: 97)
+h_3(5) <= 146   (CCJK22 Prop.13 158, edge-ball 170, 1.5d^t+1: 188)
+h_3(6) <= 262   (CCJK22 Prop.13 280, edge-ball 312, 1.5d^t+1: 325)
+h_3(7) <= 428   (CCJK22 Prop.13 452, edge-ball 518, 1.5d^t+1: 515)
+h_3(8) <= 653   (CCJK22 Prop.13 685, edge-ball 800, 1.5d^t+1: 769)
+h_3(9) <= 946   (CCJK22 Prop.13 986, edge-ball 1170, 1.5d^t+1: 1094)
+h_3(10) <= 1316   (CCJK22 Prop.13 1366, edge-ball 1640, 1.5d^t+1: 1501)
+h_4(3) <= 58   (CCJK22 Prop.13 68, edge-ball 62, 1.5d^t+1: 122)
+h_4(4) <= 215   (CCJK22 Prop.13 241, edge-ball 242, 1.5d^t+1: 385)
+h_4(5) <= 586   (CCJK22 Prop.13 638, edge-ball 682, 1.5d^t+1: 938)
+h_4(6) <= 1312   (CCJK22 Prop.13 1405, edge-ball 1562, 1.5d^t+1: 1945)
+PASS h_3(4) <= 71, h_3(5) <= 146, h_4(3) <= 58
+RESULT ALL PASS
+
+web search: 
+web search: 
+web search: 
+web search: "HasFarEdges" 934 Lean formal conjectures graph Erdos ...
+web search: 
+web search: https://github.com/bitterlemma/erdos-934
+web search: 
+web search: https://itsdavis.com/solved-conjectures/results/erdos-934-line-diameter/
+web search: 
+web search: 
+codex
+I found a material priority issue. The remark immediately after CCJK22 Proposition 13 states the manuscript’s global bound exactly. I’ll check how much of the local bound is already implicit there and continue testing the stability and spectral arguments.
+web search: 
+web search: 
+exec
+/usr/bin/bash -lc "python3 -B -c '
+import verify_erdos934 as z, ast
+from itertools import combinations
+from collections import Counter
+from fractions import Fraction
+src=ast.parse(open(\"verify_erdos934.py\").read())
+print(\"float or assert nodes\",[p.lineno for p in ast.walk(src) if isinstance(p,ast.Assert) or isinstance(p,ast.Constant) and isinstance(p.value,float)])
+print(\"large t\", z.pairwise(4,[(0,1),(2,3)],1,10**9+1),z.rejects(4,[(0,1),(2,3)],1,10**9+1,\"far edges\"))
+c=Counter()
+def check(n,E,d,t,ds):
+    for u,D in enumerate(ds):
+        k=D.count(1)
+        if not k: continue
+        l=[x for x in range(n) if D[x]==t-1]
+        w={x:sum(ds[v][x]==t-2 for v in range(n) if D[v]==1) for x in l}
+        s=[0]*n; phi=[0]*n; xi=[0]*n; free=[]
+        for x,y in E:
+            if D[x]>D[y]: x,y=y,x
+            if D[x]>=t:
+                phi[x]+=1; phi[y]+=1;free.append((x,y))
+            elif D[x]==t-1 and D[y]>=t:
+                s[y]+=1; xi[y]+=w[x]-1
+            elif D[x]==D[y]==t-1: c[\"internal\"]+=1
+        for x,y in free:
+            c[\"free\"]+=1
+            c[\"extra\"]+=xi[x]+xi[y]>0
+            c[\"beyond t\"]+=max(D[x],D[y])>t
+            if ((2*d-k)*s[x]+(2*d+k)*xi[x])*phi[y]+((2*d-k)*s[y]+(2*d+k)*xi[y])*phi[x] < 2*k*phi[x]*phi[y]: raise ValueError(\"charge\")
+        if 2*len(E)>2*k*sum((d-1)**j for j in range(t-1))+(2*d+k)*(d-1)**(t-1): raise ValueError(\"bound\")
+pairs=list(combinations(range(6),2))
+for mask in range(1,2**15):
+    E=[e for j,e in enumerate(pairs) if mask>>j&1]
+    ds=[[0 if i==j else 99 for j in range(6)] for i in range(6)]
+    for i,j in E: ds[i][j]=ds[j][i]=1
+    d=max(row.count(1) for row in ds)
+    for b in ds:
+        for a in ds:
+            for j in range(6): a[j]=min(a[j],a[ds.index(b)]+b[j])
+    val=max((min(ds[x][y] for x in e for y in f) for e,f in combinations(E,2)),default=0)
+    for t in (2,3,4):
+        ok=val<t
+        try: z.oracle(6,E,d,t); good=True
+        except z.Bad: good=False
+        if ok"'!=good or ok!=z.pairwise(6,E,d,t): raise ValueError("distance")
+        if ok:
+            c[t]+=1
+            for b in (d,d+1): check(6,E,b,t,ds)
+        elif z.local_ok(6,E,d,t): c["local_only"]+=1
+print(c)
+'"'" in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+web search: 
+web search: 
+ succeeded in 19210ms:
+float or assert nodes []
+large t True True
+Counter({'internal': 564720, 'free': 209160, 'beyond t': 78960, 4: 31737, 3: 30927, 2: 19257, 'extra': 2160, 'local_only': 1800})
+
+web search: 
+web search: "exact maximum in Proposition 13" "line" graph 3/2 Cambie maximising figure 2 ...
+web search: 
+web search: "exact maximum in Proposition 13" "line" Cambie graph when even 3/2 KU Leuven
+web search: 
+web search: "generalized hexagon" point graph intersection array order (s,t) s(t+1) vertices 1+st Brouwer graph
+exec
+/usr/bin/bash -lc "python3 -B -c '
+import verify_erdos934 as v
+import itertools as it
+pairs=list(it.combinations(range(6),2))
+for size in range(2,16):
+    found=False
+    for e in it.combinations(pairs,size):
+        d=max(row.bit_count() for row in v.build(6,e))
+        for t in [2,3,4]:
+            if not v.pairwise(6,e,d,t) and v.local_ok(6,e,d,t):
+                print(e,d,t); found=True;break
+        if found: break
+    if found: break
+for n,E,d,t in [(*v.odd4(),4,3),(*v.m23()[1:],15,3),(*v.tensor(*v.odd4(),2),12,3)]:
+    A=v.build(n,E)
+    B=[]
+    for row in A:
+        b=0
+        for x in v.bits(row): b|=A[x]
+        B.append(b)
+    bad=sum(1 for i,j in E for k,l in E if not (B[i]|B[j]) & ((1<<k)|(1<<l)))
+    print(n,len(E),set(row.bit_count() for row in A),bad)
+'" in [REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/erdos934_audit/r1
+ succeeded in 7696ms:
+((0, 1), (0, 2), (0, 3), (0, 4), (1, 2), (3, 4)) 4 2
+35 70 {4} 0
+506 3795 {15} 0
+245 1470 {12} 0
+
+codex
+The verifier passed under optimized Python. I also checked all 98,301 nonempty six-vertex graph and threshold combinations against an independent distance calculation. The counts agree. I found a large-\(t\) bug in the secondary checker and confirmed that `local_ok` can accept inadmissible graphs when called alone. Neither affects the submitted runs.
+web search: 
+web search: site:zenodo.org "Maximum line subgraphs" "degree four" 71 Bitter Lemma 934
+codex
+VERDICT: PASS_BOTH
+
+**Both mathematical proofs survive the audit.** I found no gap in Theorem 1, the deduction \(h_3(4)=71\), or Theorem 2.
+
+**However, the manuscript has a serious prior-art problem.** The global bound in Theorem 1 appears explicitly on page 9 of CCJK22, immediately after Proposition 13. Furthermore, I located independent public work claiming both \(h_3(4)=71\) and a stronger, quantitative version of Theorem 2.
+
+The mathematical verdict and the novelty verdict must therefore be distinguished.
+
+## 1. Theorem 1 — PASS
+
+### Definitions and conventions
+
+**Lines 3–5. Correct.** The [official Formal Conjectures definition of Erdős 934](https://google-deepmind.github.io/formal-conjectures/src/FormalConjectures/ErdosProblems/%C2%AB934%C2%BB/) defines `HasFarEdges` using precisely the four universal endpoint-distance comparisons specified in the question, with extended distances allowing infinity.
+
+Consequently,
+\[
+\neg\operatorname{HasFarEdges}(G,t)
+\iff
+\forall e,f\in E(G),\quad
+\min_{a\in e,b\in f}\operatorname{dist}(a,b)\le t-1.
+\]
+
+For distinct edges, their line-graph distance is one plus this minimum. This agrees with [CCJK22, p. 1](https://arxiv.org/pdf/2103.11898#page=1) and [KMP26, equation (1.1)](https://arxiv.org/pdf/2607.02698#page=3).
+
+Disconnected graphs present no loophole. Two components containing edges immediately violate admissibility. Deleting isolated vertices preserves every relevant distance.
+
+### Layer counting
+
+| Lines | Finding |
+|---|---|
+| 21–22 | Correct. Every \(z\in L_{t-1}\) has a shortest path from \(u\), proving \(w(z)\ge1\). |
+| 22–24 | Correct exhaustive, disjoint partition. Internal \(L\)-edges contribute twice to \(\sum l(z)\), hence the factor \(1/2\). Boundary edges contribute exactly once to \(\sum o(z)\). |
+| 25 | Correct. Break same-level charging ties arbitrarily. Every positive-level vertex has an earlier-level neighbor, leaving at most \(d-1\) charges. |
+| 26 | Correct even with multiple predecessors, which only strengthen the inequality. |
+| 27 | Correct. Triangle inequality forces the distance to equal \(t-2\). The shortest path avoids \(u\), leaving at most \(d-1\) choices initially and subsequently. |
+| 29–30 | Correct double-counting. An outside vertex cannot neighbor \(L_i\) with \(i\le t-2\). |
+| 32–35 | Correct. Every neighbor \(v\) of \(u\) supplies a witness pair \((v,z)\) on one side of the free edge. Repeated \(z\)'s cause no problem because the \(v\)'s distinguish the pairs. |
+
+In particular, line 25 gives exactly
+\[
+E_1\le d_u+\sum_{i=1}^{t-2}d_u(d-1)^i=d_uR.
+\]
+
+There is no assumption that vertices outside \(S\) all lie in \(L_t\). Free edges reaching \(L_{t+1}\) are covered by the same argument.
+
+### Lemma 1
+
+**Lines 37–43. Correct, including the strict equality characterization.**
+
+After exchanging both endpoint-variable pairs if necessary, assume \(P\ge Q\). Then
+\[
+\frac{\zeta}{P}+\frac{\zeta'}Q\ge\frac{\zeta+\zeta'}P.
+\]
+
+For \(P+Q\le\tau\), the reciprocal AM–HM inequality suffices. Otherwise the required polynomial is exactly
+\[
+H(P)=P(1-Q)+Q-\lambda Q(\tau-Q).
+\]
+
+Its derivative is \(1-Q\ge0\). Direct expansion confirms both endpoint identities,
+\[
+H(\tau-Q)=\frac{(2Q-\tau)^2}{\tau},
+\]
+\[
+H(Q)=\frac{Q(2Q-\tau)(2-\tau)}{\tau}.
+\]
+
+Both have the required signs in their respective cases.
+
+At \(\theta=1\), equality forces
+\[
+P=Q=\frac12,\qquad \zeta=\zeta'=0.
+\]
+The potentially troublesome case \(Q=1\), where monotonicity is non-strict, lies in the branch with \(H(Q)>0\).
+
+### Free-edge charging and conclusion
+
+| Lines | Finding |
+|---|---|
+| 45–46 | Correct. A free-edge endpoint has \(\phi_x\ge1\), hence \(P\ge p>0\). Degree deficiency only increases the lower bound on the charge. |
+| 47 | Correct substitution into Lemma 1. |
+| 48–49 | Correct. Each positive-\(\phi_x\) vertex contributes exactly its numerator. Adding zero-\(\phi_x\) vertices increases the sum by a nonnegative quantity. |
+| 50 | Correct cancellation using \(\lambda=F+1\). |
+| 51 | Correct, including internal \(L\)-edges. |
+| 52 | Correct simplification and monotonicity in \(d_u\). |
+
+The most important potential failure at line 51 is resolved explicitly by writing \(K=1+1/F\). Then
+\[
+Kw(d-1)-\left(\frac l2+Kwo\right)
+\ge l(Kw-\tfrac12)\ge l.
+\]
+
+Thus internal boundary-layer edges contribute genuine nonnegative slack.
+
+The final calculation is valid:
+\[
+\boxed{m\le d_uR+(d+d_u/2)(d-1)^{t-1}.}
+\]
+
+No regularity, triangle-free, girth, or unique-predecessor hypothesis is needed.
+
+### Edge cases
+
+- **\(d=1\)** — admissibility permits exactly one non-isolated edge. The bound gives \(1\), using the usual zeroth-power convention.
+- **\(d=2\)** — the global bound gives \(2t+1\), attained by \(C_{2t+1}\).
+- **\(t=2\)** — \(R=1\), \(L=N(u)\), and every weight equals one. The length-zero path in line 27 is valid.
+- **\(t=3\)** — all layer counts specialize correctly.
+- **Trees, leaves, irregular graphs, empty outer layers** — all covered. No denominator is evaluated at an endpoint with zero free degree.
+
+### Numerical corollaries
+
+| \(t\) | \(d\) | Tree edges | Additional term | Maximum \(m\) | Upper bound on \(h_t(d)\) |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 4 | 52 | 18 | 70 | **71** |
+| 3 | 5 | 105 | 40 | 145 | **146** |
+| 3 | 6 | 186 | 75 | 261 | **262** |
+| 4 | 3 | 45 | 12 | 57 | **58** |
+
+The lower bound is independently sound. In \(O_4=KG(7,3)\), there are 35 vertices of degree four, hence 70 edges. For two edges represented by disjoint triples \(A,B\) and \(C,D\), their two six-element unions intersect in at least five elements. One of the four cross-intersections therefore has size at least two. The corresponding endpoints coincide or have a common neighbor.
+
+This also verifies [KMP26, Lemma 3.1](https://arxiv.org/pdf/2607.02698#page=9).
+
+**The equality \(h_3(4)=71\) is mathematically established.**
+
+## 2. Theorem 2 — PASS
+
+Write \(D=d^{t-1}\), with \(t\ge2\) fixed throughout.
+
+### Contradiction setup — lines 55–56
+
+Correct. Theorem 1 supplies the complementary limsup upper bound, so the contrary assumption yields extremal graphs along a sequence satisfying
+\[
+m=(3/2-o(1))d^t.
+\]
+
+The local bound implies uniformly
+\[
+\frac{d_u}{d}\ge1-o(1).
+\]
+
+Uniformity follows because the same \(m\) and the same degree-independent error bound apply to every root. Handshaking consequently gives \(n=(3+o(1))D\).
+
+### Step 1 — stability
+
+| Lines | Finding |
+|---|---|
+| 58–59 | Correct. The difference between the final upper bound and \(m\) is uniformly \(o(d^t)\). Every intermediate slack is nonnegative. Since \(F\to2\), scaling by \(F\) is harmless. |
+| 59–60 | Correct. The internal-edge slack calculated above gives \(\sum l=o(d^t)\). Also \(e(S)=E_1+\frac12\sum l=o(d^t)\). |
+| 61 | Correct. Uniform near-regularity gives \(s_x=d_x\ge d/2\). |
+| 62–63 | Correct. For large \(d\), \(s_x/\phi_x\ge6\), and subtracting \(F\le2\) leaves at least two-thirds of that ratio. |
+| 64–66 | Correct compactness argument. |
+| 68–70 | Correct conversion from exceptional vertex counts to uniform row-\(\ell^1\) error. |
+| 71 | Correct summation and solution for \(|S_u|\). |
+
+Two details deserve explicit confirmation.
+
+**Double-counting at lines 62–66.** An exceptional free edge can be counted at both endpoints, introducing a factor of at most two. This preserves the required little-oh estimates.
+
+**Compactness at lines 64–66.** Suppose there were exceptional endpoints with vanishing charge excess. The Lemma 1 expression would be bounded above by \(2+o(1)\). Therefore
+\[
+1/P+1/Q\le4+o(1),
+\]
+so both denominators stay bounded away from zero. The nonnegative weighted terms also bound both excess variables. A convergent subsequence exists, and its limit would attain equality at \(\theta=1\) while satisfying
+\[
+|P-\tfrac12|\ge\varepsilon.
+\]
+This contradicts the proved equality characterization.
+
+No missing compactness hypothesis exists.
+
+Finally, the good outside vertices contribute at most \(\varepsilon dn\) to the error in (5), while exceptional vertices contribute \(o(d^t)\). Taking the limsup and then \(\varepsilon\downarrow0\) proves (5).
+
+### Step 2 — approximate quadratic equation
+
+**Lines 73–75. Correct.** The maximum absolute row-sum norm is submultiplicative, and \(a=A/d\) has norm at most one. Uniform near-regularity gives \(J'a\approx J'\).
+
+The recurrence is
+\[
+\alpha_{k+1}=\alpha_k+\beta_k/2,\qquad
+\beta_{k+1}=-\beta_k/2,
+\]
+with the stated solution.
+
+**Lines 76–77. Correct.** Put \(W=\sum_{k=0}^{t-1}A^k\). Since \(W-c\) is entrywise nonnegative, its row-\(\ell^1\) norm is exactly its row-sum difference, uniformly \(o(D)\). Lower walk powers contribute only \(O(D/d)\). Thus
+\[
+C\approx a^{t-1}.
+\]
+
+This handles arbitrary repeated walks, triangles, and short cycles without assuming they are absent.
+
+**Lines 77–78. Correct.** Bounded row norms justify multiplication. Symmetry supplies the corresponding column sums, so
+\[
+CJ'\approx J'C\approx J',\qquad J'^2\approx3J'.
+\]
+Centering yields \(N^2\approx\beta N\).
+
+**Lines 78–79. Correct.** This is a potentially dangerous norm conversion, but the necessary entrywise bound holds. For \(E=N^2-\beta N\),
+\[
+\|E\|_{\rm HS}^2
+\le \max_{ij}|E_{ij}|\sum_{ij}|E_{ij}|
+\le O(D^{-1})\,n\,o(1)=o(1).
+\]
+
+The entrywise estimate for \(N^2\) follows from \(n=O(D)\) and \(N_{ij}=O(D^{-1})\).
+
+### Step 3 — finite rank
+
+**Lines 81–83. Correct.** The counts of ones and zeros in \(c\) are asymptotic to \(3D^2\) and \(6D^2\), respectively. Hence \(\|N\|_{\rm HS}^2\to2\).
+
+Equation (6) gives
+\[
+\sum_i\lambda_i^2(\lambda_i-\beta)^2=o(1).
+\]
+
+Outside \(I\), the second factor is bounded below by \(\beta^2/4\). Inside \(I\), the first factor is bounded below by the same constant. Both spectral error estimates follow.
+
+Since \(t\) is fixed, \(\beta\ne0\) is constant. Thus \(r\) is bounded and
+\[
+r\beta^2\to2.
+\]
+Integrality forces eventual equality
+\[
+r=2\cdot4^{t-1}.
+\]
+
+**Line 84. Correct.** Bessel's inequality bounds the diagonal of \(D\Psi\) uniformly. Positive semidefiniteness then bounds every off-diagonal entry by the geometric mean of the corresponding diagonal entries.
+
+### Step 4 — fourth moment
+
+**Lines 86–87. Correct.** Uniform boundedness and normalized \(L^2\) convergence justify fourth-moment convergence. The calculation gives
+\[
+D^{-2}\sum_{x,y}\psi(x,y)^4
+\longrightarrow \frac23\beta^{-4}
+=\frac{r^2}{6}.
+\]
+
+**Lines 88–90. Correct.** The entrywise square is a Gram matrix of symmetric tensor squares, with rank at most \(r(r+1)/2\). Its trace satisfies
+\[
+\sum_x\psi(x,x)^2\ge \frac{D^2r^2}{n}.
+\]
+The Hilbert–Schmidt trace-rank inequality therefore gives the claimed lower limit
+\[
+\frac{2r^3}{9(r+1)}.
+\]
+
+**Line 91. Correct.** Combining the two estimates forces
+\[
+\frac{r^2}{6}\ge\frac{2r^3}{9(r+1)}
+\iff r\le3,
+\]
+contradicting \(r\ge8\).
+
+This contradiction works for both signs of \(\beta\), including \(t=2\).
+
+**Theorem 2 is airtight.** The generalized-hexagon observation on line 93 is unnecessary for the proof.
+
+## 3. Verifier audit
+
+I executed `python3 -IBO verify_erdos934.py`, with optimization enabled. It exited successfully with `RESULT ALL PASS`.
+
+I additionally performed an independent exhaustive shortest-path comparison using Floyd–Warshall on all 32,767 nonempty labelled six-vertex graphs for each of \(t=2,3,4\), and independently checked the free-edge inequalities using integer cross-multiplication for both \(d=\Delta\) and \(d=\Delta+1\).
+
+| \(t\) | Admissible cases |
+|---:|---:|
+| 2 | 19,257 |
+| 3 | 30,927 |
+| 4 | 31,737 |
+| **Total** | **81,921** |
+
+All three distance implementations agreed on these 98,301 cases.
+
+### Code findings
+
+| Lines | Assessment |
+|---|---|
+| 9–13 | Explicit failure accumulation works under optimization. |
+| 18–42 | Correct simple-graph construction and bitset BFS. |
+| 44–54 | Correct implementation of the universal four-endpoint condition. |
+| 56–68 | Correct on tested inputs. Contains a genuine finite-sentinel bug for large \(t\). |
+| 76–81 | Exact formulas and correct integer flooring. |
+| 82–104 | Correct necessary checks, but coverage is overstated. |
+| 107–124 | Correct tested graph constructions. `pg(q)` implements prime-field arithmetic only. |
+| 126–155 | Genuine nonvacuous instance tests and exhaustive enumeration of nonempty labelled six-vertex graphs. |
+| 157–174 | Exact rational arithmetic. Polynomial-grid reasoning is valid after clearing denominators and checking degrees. |
+| 175–185 | Correct finite algebra checks for Theorem 2. |
+| 187–198 | Negative controls pass and exercise real failure paths. |
+| 200–205 | Correct reported numerical bounds. The explicit final regression check omits \(h_3(6)\). |
+
+### Actual defects and limitations
+
+**1. Line 61 — incorrect infinity sentinel.**
+
+I reproduced the following counterexample to `pairwise`:
+
+```python
+pairwise(4, [(0,1), (2,3)], 1, 10**9 + 1)
+```
+
+It returns `True` despite disconnected edges. The primary `oracle` correctly rejects it. Replace `INF = 10**9` with `INF = n + t + 1` for positive parameters.
+
+**2. Lines 82–104 — “every displayed step” is overstated.**
+
+`local_ok` checks the aggregate inequality (3), but never computes every individual free-edge charge \(F(xy)\). It also omits several intermediate identities and inequalities in (4).
+
+I found 1,800 inadmissible six-vertex graph/threshold combinations accepted by `local_ok` alone. For example,
+
+```python
+local_ok(6, [(0,1),(0,2),(0,3),(0,4),(1,2),(3,4)], 4, 2)
+```
+
+returns `True`, although edges \(12\) and \(34\) are far.
+
+This does not invalidate the main program, which first filters through `oracle`.
+
+**3. Lines 118–123 — restricted projective-plane implementation.**
+
+Integer arithmetic modulo \(q\) correctly implements the tested primes \(2,3\). It does not implement general prime-power fields.
+
+**4. No hidden floating-point or assertion defect.**
+
+AST inspection found zero floating-point literal nodes and zero `assert` statements. The relevant divisions operate on `Fraction` values. The displayed `1.5` occurs in output text.
+
+**5. Independent construction checks passed.**
+
+I independently confirmed regularity, edge counts, and the stronger exact-two-step endpoint-walk condition for \(O_4\), the truncated Witt graph, and the tested 245-vertex tensor product.
+
+The verifier supplies useful corroboration. Its finite computations cannot establish either universal theorem.
+
+## 4. Prior art and novelty — MAJOR CORRECTION REQUIRED
+
+### Theorem 1
+
+Lines 16–18 and 104–107 materially understate CCJK22.
+
+The manuscript's arithmetic comparison with the **displayed statement** of Proposition 13 is correct:
+\[
+\frac32|E(T_{t,d})|-\operatorname{T1}(d,t)
+=\frac12dR.
+\]
+
+But [CCJK22, page 9, immediately following Proposition 13](https://arxiv.org/pdf/2103.11898#page=9) explicitly states the sharper maximum
+\[
+\sum_{m=1}^{t-1}\Delta(\Delta-1)^{m-1}
++\frac32\Delta(\Delta-1)^{t-1}.
+\]
+
+**This is exactly the manuscript's global Theorem 1.** The same expression is independently visible in the [KU Leuven institutional copy](https://lirias.kuleuven.be/retrieve/491eb8f2-f52a-4a1a-b3d8-89ab4d651e07#page=9).
+
+Moreover, CCJK22's Claim 14 already contains essentially the normalized \(\theta=1\) multiplicity inequality.
+
+The arbitrary-root, degree-sensitive refinement \((*)\) remains a meaningful distinction. I have not established priority for that refinement.
+
+### Exact value \(h_3(4)=71\)
+
+KMP26 correctly supplies the lower bound. Combining it with CCJK22's sharper page-9 observation already yields the equality.
+
+There is also a publicly documented independent [Bitter Lemma Lean development and certified search](https://github.com/bitterlemma/erdos-934), [reported on 17 August 2026](https://erdosproblems.ai/wiki/problems/extremal_graph_theory/E0934/claims/2026_08_17_bitterlemma), specifically claiming \(h_3(4)=71\).
+
+### Theorem 2
+
+I located [Cinna Davis's public proof of an explicit strict saving](https://itsdavis.com/solved-conjectures/results/erdos-934-line-diameter/gap/), which claims
+\[
+m\le\frac{3d^t}{2(1+4^{-(t-1)}/400)}.
+\]
+
+Its [research record](https://itsdavis.com/solved-conjectures/results/erdos-934-line-diameter/sources/) documents December 2026 investigations.
+
+This is a stronger quantitative statement. I have not independently refereed that external proof or established chronological priority between the two submissions. Its existence nevertheless requires acknowledgment.
+
+The manuscript accurately reports the historical statement in [arXiv:2608.03965, page 2](https://arxiv.org/pdf/2608.03965#page=2), but that August literature snapshot is insufficient for a current novelty claim.
+
+## Final recommendation
+
+| Item | Verdict |
+|---|---|
+| Standard problem definition | **PASS** |
+| Theorem 1, including arbitrary-root refinement | **PASS** |
+| \(h_3(4)=71\) | **PASS** |
+| Other three numerical corollaries | **PASS** |
+| Theorem 2 | **PASS** |
+| Verifier on submitted instances | **PASS with minor defects** |
+| Novelty and prior-art presentation | **MAJOR REVISION REQUIRED** |
+
+**No mathematical counterexample or missing proof hypothesis was found.** The principal defect is attribution. The global Theorem 1 is already explicitly recorded in CCJK22, and both headline conclusions have overlapping public claims that the manuscript must address before publication.
+tokens used
+60,079
+VERDICT: PASS_BOTH
+
+**Both mathematical proofs survive the audit.** I found no gap in Theorem 1, the deduction \(h_3(4)=71\), or Theorem 2.
+
+**However, the manuscript has a serious prior-art problem.** The global bound in Theorem 1 appears explicitly on page 9 of CCJK22, immediately after Proposition 13. Furthermore, I located independent public work claiming both \(h_3(4)=71\) and a stronger, quantitative version of Theorem 2.
+
+The mathematical verdict and the novelty verdict must therefore be distinguished.
+
+## 1. Theorem 1 — PASS
+
+### Definitions and conventions
+
+**Lines 3–5. Correct.** The [official Formal Conjectures definition of Erdős 934](https://google-deepmind.github.io/formal-conjectures/src/FormalConjectures/ErdosProblems/%C2%AB934%C2%BB/) defines `HasFarEdges` using precisely the four universal endpoint-distance comparisons specified in the question, with extended distances allowing infinity.
+
+Consequently,
+\[
+\neg\operatorname{HasFarEdges}(G,t)
+\iff
+\forall e,f\in E(G),\quad
+\min_{a\in e,b\in f}\operatorname{dist}(a,b)\le t-1.
+\]
+
+For distinct edges, their line-graph distance is one plus this minimum. This agrees with [CCJK22, p. 1](https://arxiv.org/pdf/2103.11898#page=1) and [KMP26, equation (1.1)](https://arxiv.org/pdf/2607.02698#page=3).
+
+Disconnected graphs present no loophole. Two components containing edges immediately violate admissibility. Deleting isolated vertices preserves every relevant distance.
+
+### Layer counting
+
+| Lines | Finding |
+|---|---|
+| 21–22 | Correct. Every \(z\in L_{t-1}\) has a shortest path from \(u\), proving \(w(z)\ge1\). |
+| 22–24 | Correct exhaustive, disjoint partition. Internal \(L\)-edges contribute twice to \(\sum l(z)\), hence the factor \(1/2\). Boundary edges contribute exactly once to \(\sum o(z)\). |
+| 25 | Correct. Break same-level charging ties arbitrarily. Every positive-level vertex has an earlier-level neighbor, leaving at most \(d-1\) charges. |
+| 26 | Correct even with multiple predecessors, which only strengthen the inequality. |
+| 27 | Correct. Triangle inequality forces the distance to equal \(t-2\). The shortest path avoids \(u\), leaving at most \(d-1\) choices initially and subsequently. |
+| 29–30 | Correct double-counting. An outside vertex cannot neighbor \(L_i\) with \(i\le t-2\). |
+| 32–35 | Correct. Every neighbor \(v\) of \(u\) supplies a witness pair \((v,z)\) on one side of the free edge. Repeated \(z\)'s cause no problem because the \(v\)'s distinguish the pairs. |
+
+In particular, line 25 gives exactly
+\[
+E_1\le d_u+\sum_{i=1}^{t-2}d_u(d-1)^i=d_uR.
+\]
+
+There is no assumption that vertices outside \(S\) all lie in \(L_t\). Free edges reaching \(L_{t+1}\) are covered by the same argument.
+
+### Lemma 1
+
+**Lines 37–43. Correct, including the strict equality characterization.**
+
+After exchanging both endpoint-variable pairs if necessary, assume \(P\ge Q\). Then
+\[
+\frac{\zeta}{P}+\frac{\zeta'}Q\ge\frac{\zeta+\zeta'}P.
+\]
+
+For \(P+Q\le\tau\), the reciprocal AM–HM inequality suffices. Otherwise the required polynomial is exactly
+\[
+H(P)=P(1-Q)+Q-\lambda Q(\tau-Q).
+\]
+
+Its derivative is \(1-Q\ge0\). Direct expansion confirms both endpoint identities,
+\[
+H(\tau-Q)=\frac{(2Q-\tau)^2}{\tau},
+\]
+\[
+H(Q)=\frac{Q(2Q-\tau)(2-\tau)}{\tau}.
+\]
+
+Both have the required signs in their respective cases.
+
+At \(\theta=1\), equality forces
+\[
+P=Q=\frac12,\qquad \zeta=\zeta'=0.
+\]
+The potentially troublesome case \(Q=1\), where monotonicity is non-strict, lies in the branch with \(H(Q)>0\).
+
+### Free-edge charging and conclusion
+
+| Lines | Finding |
+|---|---|
+| 45–46 | Correct. A free-edge endpoint has \(\phi_x\ge1\), hence \(P\ge p>0\). Degree deficiency only increases the lower bound on the charge. |
+| 47 | Correct substitution into Lemma 1. |
+| 48–49 | Correct. Each positive-\(\phi_x\) vertex contributes exactly its numerator. Adding zero-\(\phi_x\) vertices increases the sum by a nonnegative quantity. |
+| 50 | Correct cancellation using \(\lambda=F+1\). |
+| 51 | Correct, including internal \(L\)-edges. |
+| 52 | Correct simplification and monotonicity in \(d_u\). |
+
+The most important potential failure at line 51 is resolved explicitly by writing \(K=1+1/F\). Then
+\[
+Kw(d-1)-\left(\frac l2+Kwo\right)
+\ge l(Kw-\tfrac12)\ge l.
+\]
+
+Thus internal boundary-layer edges contribute genuine nonnegative slack.
+
+The final calculation is valid:
+\[
+\boxed{m\le d_uR+(d+d_u/2)(d-1)^{t-1}.}
+\]
+
+No regularity, triangle-free, girth, or unique-predecessor hypothesis is needed.
+
+### Edge cases
+
+- **\(d=1\)** — admissibility permits exactly one non-isolated edge. The bound gives \(1\), using the usual zeroth-power convention.
+- **\(d=2\)** — the global bound gives \(2t+1\), attained by \(C_{2t+1}\).
+- **\(t=2\)** — \(R=1\), \(L=N(u)\), and every weight equals one. The length-zero path in line 27 is valid.
+- **\(t=3\)** — all layer counts specialize correctly.
+- **Trees, leaves, irregular graphs, empty outer layers** — all covered. No denominator is evaluated at an endpoint with zero free degree.
+
+### Numerical corollaries
+
+| \(t\) | \(d\) | Tree edges | Additional term | Maximum \(m\) | Upper bound on \(h_t(d)\) |
+|---:|---:|---:|---:|---:|---:|
+| 3 | 4 | 52 | 18 | 70 | **71** |
+| 3 | 5 | 105 | 40 | 145 | **146** |
+| 3 | 6 | 186 | 75 | 261 | **262** |
+| 4 | 3 | 45 | 12 | 57 | **58** |
+
+The lower bound is independently sound. In \(O_4=KG(7,3)\), there are 35 vertices of degree four, hence 70 edges. For two edges represented by disjoint triples \(A,B\) and \(C,D\), their two six-element unions intersect in at least five elements. One of the four cross-intersections therefore has size at least two. The corresponding endpoints coincide or have a common neighbor.
+
+This also verifies [KMP26, Lemma 3.1](https://arxiv.org/pdf/2607.02698#page=9).
+
+**The equality \(h_3(4)=71\) is mathematically established.**
+
+## 2. Theorem 2 — PASS
+
+Write \(D=d^{t-1}\), with \(t\ge2\) fixed throughout.
+
+### Contradiction setup — lines 55–56
+
+Correct. Theorem 1 supplies the complementary limsup upper bound, so the contrary assumption yields extremal graphs along a sequence satisfying
+\[
+m=(3/2-o(1))d^t.
+\]
+
+The local bound implies uniformly
+\[
+\frac{d_u}{d}\ge1-o(1).
+\]
+
+Uniformity follows because the same \(m\) and the same degree-independent error bound apply to every root. Handshaking consequently gives \(n=(3+o(1))D\).
+
+### Step 1 — stability
+
+| Lines | Finding |
+|---|---|
+| 58–59 | Correct. The difference between the final upper bound and \(m\) is uniformly \(o(d^t)\). Every intermediate slack is nonnegative. Since \(F\to2\), scaling by \(F\) is harmless. |
+| 59–60 | Correct. The internal-edge slack calculated above gives \(\sum l=o(d^t)\). Also \(e(S)=E_1+\frac12\sum l=o(d^t)\). |
+| 61 | Correct. Uniform near-regularity gives \(s_x=d_x\ge d/2\). |
+| 62–63 | Correct. For large \(d\), \(s_x/\phi_x\ge6\), and subtracting \(F\le2\) leaves at least two-thirds of that ratio. |
+| 64–66 | Correct compactness argument. |
+| 68–70 | Correct conversion from exceptional vertex counts to uniform row-\(\ell^1\) error. |
+| 71 | Correct summation and solution for \(|S_u|\). |
+
+Two details deserve explicit confirmation.
+
+**Double-counting at lines 62–66.** An exceptional free edge can be counted at both endpoints, introducing a factor of at most two. This preserves the required little-oh estimates.
+
+**Compactness at lines 64–66.** Suppose there were exceptional endpoints with vanishing charge excess. The Lemma 1 expression would be bounded above by \(2+o(1)\). Therefore
+\[
+1/P+1/Q\le4+o(1),
+\]
+so both denominators stay bounded away from zero. The nonnegative weighted terms also bound both excess variables. A convergent subsequence exists, and its limit would attain equality at \(\theta=1\) while satisfying
+\[
+|P-\tfrac12|\ge\varepsilon.
+\]
+This contradicts the proved equality characterization.
+
+No missing compactness hypothesis exists.
+
+Finally, the good outside vertices contribute at most \(\varepsilon dn\) to the error in (5), while exceptional vertices contribute \(o(d^t)\). Taking the limsup and then \(\varepsilon\downarrow0\) proves (5).
+
+### Step 2 — approximate quadratic equation
+
+**Lines 73–75. Correct.** The maximum absolute row-sum norm is submultiplicative, and \(a=A/d\) has norm at most one. Uniform near-regularity gives \(J'a\approx J'\).
+
+The recurrence is
+\[
+\alpha_{k+1}=\alpha_k+\beta_k/2,\qquad
+\beta_{k+1}=-\beta_k/2,
+\]
+with the stated solution.
+
+**Lines 76–77. Correct.** Put \(W=\sum_{k=0}^{t-1}A^k\). Since \(W-c\) is entrywise nonnegative, its row-\(\ell^1\) norm is exactly its row-sum difference, uniformly \(o(D)\). Lower walk powers contribute only \(O(D/d)\). Thus
+\[
+C\approx a^{t-1}.
+\]
+
+This handles arbitrary repeated walks, triangles, and short cycles without assuming they are absent.
+
+**Lines 77–78. Correct.** Bounded row norms justify multiplication. Symmetry supplies the corresponding column sums, so
+\[
+CJ'\approx J'C\approx J',\qquad J'^2\approx3J'.
+\]
+Centering yields \(N^2\approx\beta N\).
+
+**Lines 78–79. Correct.** This is a potentially dangerous norm conversion, but the necessary entrywise bound holds. For \(E=N^2-\beta N\),
+\[
+\|E\|_{\rm HS}^2
+\le \max_{ij}|E_{ij}|\sum_{ij}|E_{ij}|
+\le O(D^{-1})\,n\,o(1)=o(1).
+\]
+
+The entrywise estimate for \(N^2\) follows from \(n=O(D)\) and \(N_{ij}=O(D^{-1})\).
+
+### Step 3 — finite rank
+
+**Lines 81–83. Correct.** The counts of ones and zeros in \(c\) are asymptotic to \(3D^2\) and \(6D^2\), respectively. Hence \(\|N\|_{\rm HS}^2\to2\).
+
+Equation (6) gives
+\[
+\sum_i\lambda_i^2(\lambda_i-\beta)^2=o(1).
+\]
+
+Outside \(I\), the second factor is bounded below by \(\beta^2/4\). Inside \(I\), the first factor is bounded below by the same constant. Both spectral error estimates follow.
+
+Since \(t\) is fixed, \(\beta\ne0\) is constant. Thus \(r\) is bounded and
+\[
+r\beta^2\to2.
+\]
+Integrality forces eventual equality
+\[
+r=2\cdot4^{t-1}.
+\]
+
+**Line 84. Correct.** Bessel's inequality bounds the diagonal of \(D\Psi\) uniformly. Positive semidefiniteness then bounds every off-diagonal entry by the geometric mean of the corresponding diagonal entries.
+
+### Step 4 — fourth moment
+
+**Lines 86–87. Correct.** Uniform boundedness and normalized \(L^2\) convergence justify fourth-moment convergence. The calculation gives
+\[
+D^{-2}\sum_{x,y}\psi(x,y)^4
+\longrightarrow \frac23\beta^{-4}
+=\frac{r^2}{6}.
+\]
+
+**Lines 88–90. Correct.** The entrywise square is a Gram matrix of symmetric tensor squares, with rank at most \(r(r+1)/2\). Its trace satisfies
+\[
+\sum_x\psi(x,x)^2\ge \frac{D^2r^2}{n}.
+\]
+The Hilbert–Schmidt trace-rank inequality therefore gives the claimed lower limit
+\[
+\frac{2r^3}{9(r+1)}.
+\]
+
+**Line 91. Correct.** Combining the two estimates forces
+\[
+\frac{r^2}{6}\ge\frac{2r^3}{9(r+1)}
+\iff r\le3,
+\]
+contradicting \(r\ge8\).
+
+This contradiction works for both signs of \(\beta\), including \(t=2\).
+
+**Theorem 2 is airtight.** The generalized-hexagon observation on line 93 is unnecessary for the proof.
+
+## 3. Verifier audit
+
+I executed `python3 -IBO verify_erdos934.py`, with optimization enabled. It exited successfully with `RESULT ALL PASS`.
+
+I additionally performed an independent exhaustive shortest-path comparison using Floyd–Warshall on all 32,767 nonempty labelled six-vertex graphs for each of \(t=2,3,4\), and independently checked the free-edge inequalities using integer cross-multiplication for both \(d=\Delta\) and \(d=\Delta+1\).
+
+| \(t\) | Admissible cases |
+|---:|---:|
+| 2 | 19,257 |
+| 3 | 30,927 |
+| 4 | 31,737 |
+| **Total** | **81,921** |
+
+All three distance implementations agreed on these 98,301 cases.
+
+### Code findings
+
+| Lines | Assessment |
+|---|---|
+| 9–13 | Explicit failure accumulation works under optimization. |
+| 18–42 | Correct simple-graph construction and bitset BFS. |
+| 44–54 | Correct implementation of the universal four-endpoint condition. |
+| 56–68 | Correct on tested inputs. Contains a genuine finite-sentinel bug for large \(t\). |
+| 76–81 | Exact formulas and correct integer flooring. |
+| 82–104 | Correct necessary checks, but coverage is overstated. |
+| 107–124 | Correct tested graph constructions. `pg(q)` implements prime-field arithmetic only. |
+| 126–155 | Genuine nonvacuous instance tests and exhaustive enumeration of nonempty labelled six-vertex graphs. |
+| 157–174 | Exact rational arithmetic. Polynomial-grid reasoning is valid after clearing denominators and checking degrees. |
+| 175–185 | Correct finite algebra checks for Theorem 2. |
+| 187–198 | Negative controls pass and exercise real failure paths. |
+| 200–205 | Correct reported numerical bounds. The explicit final regression check omits \(h_3(6)\). |
+
+### Actual defects and limitations
+
+**1. Line 61 — incorrect infinity sentinel.**
+
+I reproduced the following counterexample to `pairwise`:
+
+```python
+pairwise(4, [(0,1), (2,3)], 1, 10**9 + 1)
+```
+
+It returns `True` despite disconnected edges. The primary `oracle` correctly rejects it. Replace `INF = 10**9` with `INF = n + t + 1` for positive parameters.
+
+**2. Lines 82–104 — “every displayed step” is overstated.**
+
+`local_ok` checks the aggregate inequality (3), but never computes every individual free-edge charge \(F(xy)\). It also omits several intermediate identities and inequalities in (4).
+
+I found 1,800 inadmissible six-vertex graph/threshold combinations accepted by `local_ok` alone. For example,
+
+```python
+local_ok(6, [(0,1),(0,2),(0,3),(0,4),(1,2),(3,4)], 4, 2)
+```
+
+returns `True`, although edges \(12\) and \(34\) are far.
+
+This does not invalidate the main program, which first filters through `oracle`.
+
+**3. Lines 118–123 — restricted projective-plane implementation.**
+
+Integer arithmetic modulo \(q\) correctly implements the tested primes \(2,3\). It does not implement general prime-power fields.
+
+**4. No hidden floating-point or assertion defect.**
+
+AST inspection found zero floating-point literal nodes and zero `assert` statements. The relevant divisions operate on `Fraction` values. The displayed `1.5` occurs in output text.
+
+**5. Independent construction checks passed.**
+
+I independently confirmed regularity, edge counts, and the stronger exact-two-step endpoint-walk condition for \(O_4\), the truncated Witt graph, and the tested 245-vertex tensor product.
+
+The verifier supplies useful corroboration. Its finite computations cannot establish either universal theorem.
+
+## 4. Prior art and novelty — MAJOR CORRECTION REQUIRED
+
+### Theorem 1
+
+Lines 16–18 and 104–107 materially understate CCJK22.
+
+The manuscript's arithmetic comparison with the **displayed statement** of Proposition 13 is correct:
+\[
+\frac32|E(T_{t,d})|-\operatorname{T1}(d,t)
+=\frac12dR.
+\]
+
+But [CCJK22, page 9, immediately following Proposition 13](https://arxiv.org/pdf/2103.11898#page=9) explicitly states the sharper maximum
+\[
+\sum_{m=1}^{t-1}\Delta(\Delta-1)^{m-1}
++\frac32\Delta(\Delta-1)^{t-1}.
+\]
+
+**This is exactly the manuscript's global Theorem 1.** The same expression is independently visible in the [KU Leuven institutional copy](https://lirias.kuleuven.be/retrieve/491eb8f2-f52a-4a1a-b3d8-89ab4d651e07#page=9).
+
+Moreover, CCJK22's Claim 14 already contains essentially the normalized \(\theta=1\) multiplicity inequality.
+
+The arbitrary-root, degree-sensitive refinement \((*)\) remains a meaningful distinction. I have not established priority for that refinement.
+
+### Exact value \(h_3(4)=71\)
+
+KMP26 correctly supplies the lower bound. Combining it with CCJK22's sharper page-9 observation already yields the equality.
+
+There is also a publicly documented independent [Bitter Lemma Lean development and certified search](https://github.com/bitterlemma/erdos-934), [reported on 17 August 2026](https://erdosproblems.ai/wiki/problems/extremal_graph_theory/E0934/claims/2026_08_17_bitterlemma), specifically claiming \(h_3(4)=71\).
+
+### Theorem 2
+
+I located [Cinna Davis's public proof of an explicit strict saving](https://itsdavis.com/solved-conjectures/results/erdos-934-line-diameter/gap/), which claims
+\[
+m\le\frac{3d^t}{2(1+4^{-(t-1)}/400)}.
+\]
+
+Its [research record](https://itsdavis.com/solved-conjectures/results/erdos-934-line-diameter/sources/) documents December 2026 investigations.
+
+This is a stronger quantitative statement. I have not independently refereed that external proof or established chronological priority between the two submissions. Its existence nevertheless requires acknowledgment.
+
+The manuscript accurately reports the historical statement in [arXiv:2608.03965, page 2](https://arxiv.org/pdf/2608.03965#page=2), but that August literature snapshot is insufficient for a current novelty claim.
+
+## Final recommendation
+
+| Item | Verdict |
+|---|---|
+| Standard problem definition | **PASS** |
+| Theorem 1, including arbitrary-root refinement | **PASS** |
+| \(h_3(4)=71\) | **PASS** |
+| Other three numerical corollaries | **PASS** |
+| Theorem 2 | **PASS** |
+| Verifier on submitted instances | **PASS with minor defects** |
+| Novelty and prior-art presentation | **MAJOR REVISION REQUIRED** |
+
+**No mathematical counterexample or missing proof hypothesis was found.** The principal defect is attribution. The global Theorem 1 is already explicitly recorded in CCJK22, and both headline conclusions have overlapping public claims that the manuscript must address before publication.

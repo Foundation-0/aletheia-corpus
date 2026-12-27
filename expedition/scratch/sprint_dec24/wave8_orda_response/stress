@@ -1,0 +1,53 @@
+def check_crossover():
+    """Compare one layer with and without screening, cancelling shared work."""
+    width, bw, overhead = 128, 300_000, 25
+    skip, efficiency = Fraction(1, 2), Fraction(17, 20)
+    # Two dot/accumulate passes and two half vectors per history entry.
+    flops = 2 * 2 * width
+    byte_count = 2 * 2 * width
+    intensity = Fraction(flops, byte_count)
+    dense = Fraction(flops, bw) / intensity
+    sparse = dense * (1 - skip) / efficiency
+    equality = overhead / (dense - sparse)
+    first = math.floor(equality) + 1
+    _require(equality == Fraction(3984375, 112) and first == 35575, "incorrect crossover")
+    gaps = {}
+    for n in (first - 1, first):
+        gap = Fraction(byte_count * n, bw) * (1 - (1 - skip) / efficiency) - overhead
+        _require((gap > 0) == (n == first), "incorrect strict win boundary")
+        gaps[n] = str(gap)
+    return {"first_win": first, "equality": str(equality), "dense_minus_sparse_us": gaps}
+
+
+@torch.no_grad()
+def check_half(model, radius):
+    """Align one input with each up row. Compare with the FP64 map before operand rounding."""
+    u = radius * F.normalize(model.w_up.weight, dim=1)
+    gate, up = F.silu(model.w_gate(u)), model.w_up(u)
+    gain = model.ffn_ball.gain()
+    x = (gate.double() * up.double()).view(-1, 64)
+    ref = x * torch.rsqrt(1 + x.square().mean(1, keepdim=True))
+    ref = (ref.view_as(gate) * gain.double()).view(-1, 64)
+    gate, up = gate.half(), up.half()
+    naive = (gate * up).view(-1, 64)
+    squares = naive.square()
+    naive = naive * torch.rsqrt(1 + squares.mean(1, keepdim=True))
+    fixed = model.ffn_ball(gate, up=up).view(-1, 64).double()
+
+    def failed(z):
+        return int((~z.isfinite().all(1) | (z.abs().amax(1) == 0)).sum())
+
+    errors = (fixed - ref).abs()
+    relative = errors.norm(dim=1) / ref.norm(dim=1)
+    _require(len(ref) == 256 and (ref.norm(dim=1) > 0).all(), "invalid stress blocks")
+    if radius == 436:
+        _require(failed(naive) == 256 and squares.isinf().any(1).all(), "missing FP16 negative control")
+    _require(failed(fixed) == 0 and errors.max() < 0.02 and relative.max() < 0.002,
+             "FP16 compact-ball projection error")
+    return {"blocks": len(ref), "naive_failures": failed(naive),
+            "naive_nan": int(naive.isnan().any(1).sum()),
+            "naive_sum_overflows": int(squares.sum(1).isinf().sum()),
+            "fixed_failures": failed(fixed), "max_abs": float(errors.max()),
+            "max_relative_l2": float(relative.max())}
+
+

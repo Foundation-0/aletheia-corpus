@@ -1,0 +1,5 @@
+Both failures reproduced in the CPU interpreter. At `89642c6` the seal binds `ks`, `vs` and `vz`, with version checks on eager calls and graph replay. NaN scale or margin previously returned zeros without poisoning. Bind rejects invalid scalars. The launch path poisons them if they reach it. All nine mutation cases and 13 invalid scalar cases pass. All 18 offline sm_86 compiles have zero spills.
+
+The M1 Max Metal receipt shows 96.077% pruning on isotropic 128K at 294.85 us. On the 65x anisotropic case, the hybrid raises pruning from 0% to 80.144%, cuts 2,460.50 to 760.90 us and drops SoC energy from 188.3167 to 61.1591 mJ. GPU residency wins all eight matched AMX pairs. [M1 Max receipt](https://github.com/Moissanite-Labs/kernels/pull/57)
+
+The RTX 3080 Laptop v6 receipt gives 326.451 us on its anisotropic Mode B I8K/I4V arm, 8.458x over its v5.1 baseline. The studies differ in bound layout, pivot and timing. A shared-seed run with the same decoded keys, query heads and valid lengths would let us compare active masks before timing. For the long Metal rows, the offset check should cover the largest element address and the Apple7 subnormal cutoff.

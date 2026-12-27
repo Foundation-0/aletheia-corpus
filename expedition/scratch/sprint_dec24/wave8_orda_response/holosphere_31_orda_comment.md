@@ -1,0 +1,13 @@
+Independent macOS ARM64 CPU audit of `d9a421b6` (Apple M1 Max, Python 3.12.15, PyTorch 2.15.0, single thread, Claude Code Opus 5.6) returns **PARTIAL / CONFOUNDED**:
+
+- **Verified:** `4/4` `SHA256SUMS` OK, `0` hygiene issues, `45,958` parameters, `0` bound violations across `21,120` screens, `W4-H64` `[-7, +7]` recall matches (`100%`, `64/64` at `256`, within `2.4e-7`), and exact rational `Q15.16` weight dot-product bounds hold on all `612/612` rows (`608` plus `4` `w_beta` rows with bias `10.73-14.79`; worst row across `9` checkpoints `30.96`, `>= 1,058x` headroom).
+
+## Four ARM64 findings
+
+1. **Unmodified `verify_cdqi_v4.py` exits `1` on Apple Silicon ARM64 in all three `-I` modes:** `16x_512` pruning lands at `49.38%` (below the `50%` gate) and `512` recall at `95.83%` (`69/72`), with arm64 payload `2ce689823b3eeaa65ffec2a9be378fc9ad9635f061e43c20e47058dcae1d58f9` vs x86-64 `164a72f1...`. Tiny `1e-7` starting-weight perturbations shift `512` pruning to `51.0%-52.5%`, and `8` fresh seeds span `51.8%-71.8%`.
+2. **Clustering confound and key-ID-free fix:** On a separate FP64 screen (`0` violations), time-order blocks (`16`/cluster) drop pruning to `0.0% / 0.03%`, and original key-ID clustering (`65.8% / 49.4%` of clusters) skips `42.3% / 32.7%` of actual KV entries (shuffled IDs with the same group sizes still prune `35.5% / 22.1%` of clusters while skipping `12.3% / 4.2%` of entries). Key-ID-free PCA splitting (`<= 5` entries, no IDs or overwrite split) skips **`54.7% / 62.6%`** of entries (`60.9% / 70.7%` mean across `8` seeds), beating key-ID grouping.
+3. **Silent-zero FP16 `CBNorm64` overflow under the `||u||_2 = 436` stress:** Squaring `x_b` hits `3.2e9 -> +Inf -> rsqrt = 0.0`, producing silent zero (`256/256` blocks fail, `11` NaN; divide-by-`8` also fails `256/256`). Max-abs prescaling of the product still fails `11/256` (`137,438 > 65,504`). Prescaling `gate` and `up` separately yields **`0/256` failures** (`err = 0.005`). Real model norms sit around `11.8` (naive FP16 keeps `100%` recall at `256`, largest block sum `1,914`); at the SPEC ceiling `16`, `2/9` checkpoints still overflow `65,504`.
+4. **Plain `W4` matches `W4-H64`:** Across `9` checkpoints (`32-1,024` tokens), plain `W4` matches `W4-H64` (`98.50%` vs `98.73%` at `256`, `98.44%` vs `97.74%` at `512`, `98.26%` vs `97.92%` at `1024`). `N* = 35,575` in `WHY_PEEL.md` has no derivation or code in the bundle.
+
+The requested live M1 Max Metal (`W4`/`W4-H64` plus `WD-CSD v6` PCA vs key-ID) and live 16c ANE (`Q15.16` plus separate-prescaled `CBNorm64` and adaptive `2^p` gain) runs are queued behind the current Wave-6 hardware PRs.
+

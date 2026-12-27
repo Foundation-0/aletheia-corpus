@@ -1,0 +1,193 @@
+solved-problems/research/alfran-simpson-tuffley-hypercube-edge-slide-connectivity/verify/lean4/STATEMENT_CHECK.md at main · Toolbloxindex/solved-problems · GitHub
+Skip to content
+Navigation Menu
+Sign in
+Products
+Platform
+GitHubRepository hosting, code review, and collaboration
+CopilotAI coding agent for tasks, projects, and automated work
+Build & Ship
+ActionsCI/CD and automation
+Code QualityQuality analysis, fixes, and enforcement
+CodespacesCloud development environments
+Secure
+Code SecurityVulnerability detection and remediation
+Secret ProtectionSecret scanning and leak prevention
+All Features
+Developers
+Learn
+Documentation
+Training
+Certifications
+Build
+Build with Copilot
+Customize Copilot
+Integrations
+Explore
+Trending repos
+GitHub Sponsors
+Developer articles
+Changelog
+ChangelogYour source for the latest features, improvements, and fixes across GitHub products, all in one place.
+Businesses
+By Stage
+Enterprises
+Small and medium teams
+Startups
+Nonprofits
+By Industry
+Healthcare
+Financial services
+Manufacturing
+Government
+See all industries
+Evaluate GitHub
+Why GitHub
+Customer Stories
+Business insights
+Trust Center
+Add-ons
+GitHub Advanced SecurityEnterprise-grade code security
+Copilot for businessEnterprise-grade AI features
+Premium SupportEnterprise-grade 24/7 support
+Resources
+Learn & Connect
+Documentation
+Resource center
+Blog
+Events & webinars
+Community Forum
+Customer Stories
+Integrations
+Support
+Customer support
+Training
+GitHub Status
+Company
+About
+Partners
+Changelog
+GitHub Universe
+GitHub UniverseThe event for developers, by developers — talks, workshops, and what’s next for GitHub.
+Pricing
+Search/
+Sign inSign up
+Appearance settings
+You signed in with another tab or window. Reload to refresh your session.
+You signed out in another tab or window. Reload to refresh your session.
+You switched accounts on another tab or window. Reload to refresh your session.
+Dismiss alert
+{{ message }}
+Toolbloxindex
+solved-problems
+Repository navigation
+Code
+Issues2 (2)
+Pull requests
+Actions
+Projects
+Security and quality
+Insights
+More items
+FilesExpand file tree
+main
+Breadcrumbs
+solved-problems
+/research
+/alfran-simpson-tuffley-hypercube-edge-slide-connectivity
+/verify
+/lean4
+/
+STATEMENT_CHECK.mdCopy path
+Blame
+More file actions
+Blame
+More file actions
+Latest commit
+HistoryHistory
+History
+56 lines (46 loc) · 3.31 KB
+main
+Breadcrumbs
+solved-problems
+/research
+/alfran-simpson-tuffley-hypercube-edge-slide-connectivity
+/verify
+/lean4
+/
+STATEMENT_CHECK.mdCopy pathTop
+File metadata and controls
+Preview
+Code
+Blame
+56 lines (46 loc) · 3.31 KB
+Raw
+Copy raw file
+Download raw fileOutline
+Edit and raw actions
+Statement Check: Al Fran, Simpson & Tuffley (2019), Conjecture 8.1
+Reference: H. A. Al Fran, D. J. W. Simpson, and C. P. Tuffley, "Characterisation and classification of signatures of spanning trees of the n-cube", Australas. J. Combin. 75(3) (2019), 259-295 (arXiv:1807.11183v2), Conjecture 8.1.
+Verbatim Lean 4 Definitions (AlFranSimpsonTuffley/Basic.lean)
+abbrev Vertex (n : ℕ) := Finset (Fin n)
+def flip {n : ℕ} (v : Vertex n) (d : Fin n) : Vertex n := symmDiff v {d}
+def hypercube (n : ℕ) : SimpleGraph (Vertex n) where
+Adj u v := ∃ d : Fin n, flip u d = v
+symm := ⟨fun _ _ ⟨d, h⟩ => ⟨d, by rw [← h, flip_flip]⟩⟩
+loopless := ⟨fun v ⟨d, h⟩ => flip_ne v d h⟩
+abbrev SpanningTree (n : ℕ) := { G : SimpleGraph (Vertex n) // G ≤ hypercube n ∧ G.IsTree }
+noncomputable def dirCount {n : ℕ} (G : SimpleGraph (Vertex n)) (d : Fin n) : ℕ :=
+Nat.card { u : Vertex n // d ∉ u ∧ G.Adj u (flip u d) }
+noncomputable def signature {n : ℕ} (T : SpanningTree n) : Fin n → ℕ := dirCount T.1
+def EdgeSlide {n : ℕ} (T₁ T₂ : SpanningTree n) : Prop :=
+∃ (u : Vertex n) (d s : Fin n), d ≠ s ∧
+s(u, flip u d) ∈ T₁.1.edgeSet ∧
+T₂.1.edgeSet = insert s(flip u s, flip (flip u d) s) (T₁.1.edgeSet \ {s(u, flip u d)})
+abbrev SlideReachable {n : ℕ} : SpanningTree n → SpanningTree n → Prop :=
+Relation.ReflTransGen EdgeSlide
+def EdgeSlideGraphConnected {n : ℕ} (S : Fin n → ℕ) : Prop :=
+∀ T₁ T₂ : SpanningTree n, signature T₁ = S → signature T₂ = S → SlideReachable T₁ T₂
+def IsSignature {n : ℕ} (S : Fin n → ℕ) : Prop := ∃ T : SpanningTree n, signature T = S
+def IsReducible {n : ℕ} (S : Fin n → ℕ) : Prop :=
+∃ A : Finset (Fin n), A.Nonempty ∧ A ≠ Finset.univ ∧ ∑ d ∈ A, S d = 2 ^ A.card - 1
+def IsIrreducible {n : ℕ} (S : Fin n → ℕ) : Prop := IsSignature S ∧ ¬ IsReducible S
+inductive IsUnsatIrreducible : ∀ {n : ℕ}, (Fin n → ℕ) → Prop
+| base {n : ℕ} {S : Fin n → ℕ} : IsIrreducible S → IsUnsatIrreducible S
+| sat {n : ℕ} {S : Fin (n + 1) → ℕ} (k : Fin (n + 1)) :
+1 ≤ n → S k = 2 ^ n → IsUnsatIrreducible (S ∘ k.succAbove) → IsUnsatIrreducible S
+def IsQuasiIrreducible {n : ℕ} (S : Fin n → ℕ) : Prop :=
+IsSignature S ∧ IsReducible S ∧ IsUnsatIrreducible S
+Verbatim Main Theorem (AlFranSimpsonTuffley/MainTheorem.lean)
+theorem conjecture_8_1 {n : ℕ} (hn : 1 ≤ n) (S : Fin n → ℕ) (hS : IsSignature S) :
+EdgeSlideGraphConnected S ↔ IsIrreducible S ∨ IsQuasiIrreducible S
+Exact Mapping to AST19 (2019)
+AST19 Concept
+Lean 4 Identifier
+Notes
+Hypercube Q_n and spanning trees
+hypercube n, SpanningTree n
+Vertices as Finset (Fin n) ({0,1}^n)
+Directional signature S
+signature T, IsSignature S
+isSignature_iff proves Tuffley (2012) inequalities
+Edge slide and graph E(S)
+EdgeSlide, EdgeSlideGraphConnected S
+Single 2-face slide across s ≠ d; ReflTransGen
+Reducible / irreducible / quasi-irreducible
+IsReducible, IsIrreducible, IsQuasiIrreducible
+Iterated deletion of saturated coords 2^(k-1) (k ≥ 2)
+Conjecture 8.1 (both directions, all n ≥ 1)
+conjecture_8_1
+Standard axioms only; non-vacuity verified for n = 2..5
+Footer
+© 2026 GitHub, Inc.
+Footer navigation
+Terms
+Privacy
+Security
+Status
+Community
+Docs
+Contact
+Manage cookies
+Do not share my personal information
+You can’t perform that action at this time.

@@ -1,0 +1,30 @@
+# Wave 10 FINDINGS: quant#223 verification + Wave-9 re-audit triage (2026-12-27, host Linux x86-64, CUDA_VISIBLE_DEVICES="")
+
+## Part 1: Moissanite-Labs/quant#223 (commit aa6eafe44464373876d1f6dbbebc0ea7db17f41f, studies/m1max-spark-x26-4b-metal-ih4-lut4/)
+- SHA256SUMS 12/12 OK (sha256sum -c); manifest self-hash df26f0d3f031f3df52404a1eba7400856f607ffc0ac95f621cd2f34fc80d59b5 and README 640bf056b6306845b7b9e23b99c583686541bc98521536a760b99aa42fae2d29 both match PR body.
+- 3x R4 (python3 -I -B / -I -O -B / -I -B -W error): byte-identical stdout SHA-256 2c5f747b4dd2546a88f28af5cd2fdd9b743cb5ba0de1dc2ceb2d2e249f1123f2 (matches PR body), status PASS, errors []. Full ./r4.sh rc=0, stdout SHA-256 195eeb32ea35ab9daf9accf250422602891f5314d4def4ccefc43df498957d7a (matches PR body). Fault-test 48/48 caught.
+- Hygiene: 0 bare asserts (rg + verifier), 0 weights, 0 binaries, 0 CRLF, 0 host paths, 0 __pycache__, 0 extra files. Exact-math 0 mismatches (FWHT-512 ortho, H_64 involution/symmetry, IH-4 int round-trip, S63 F16).
+- Cross-checks: every PR-body number traces to committed CSVs (10 ablation arms, 180 SQNR rows, 13 parity rows max_abs_err 1.01e-06..3.70e-06 and rel_rmse <= 5.09e-07, 7 Metal 36L + 28 shape rows, 35/35 timed P6-locked). Cert rtx3080_receipt_reference matches our local RTX 3080 eval receipt value for value (BF16 PPL 40.2555, IH-4 PPL 42.166, top1 84.02%, KL 0.071471, RMSE 0.5193, 9.96 tok/s, 7.855 J/tok, corpus a23fbe31..., 244 tokens, payload 2354754560 B, 4112079360 params); M1 Max CPU repro within noise (40.2696 / 42.265 / 0.071275 / 0.5153).
+- EXP-1 convergence (our RTX 3080 findings): L35 down_proj 17.9736 dB unrotated vs 22.3666 dB IH-4 = +4.3930 dB cliff, kurtosis rank 1/36, max/rms 88.48 rank 2/36, row max/rms 54.63 rank 1/36, BBP/PR/k95 do not rank it, H_64 rotation leaves singular-value spectra invariant (max rel diff 4.5e-15). Committed CSV agrees: 17.9729 / 22.3645 dB, max_over_row_rms 54.63; H_64+D_64+LS3 lifts L35 to 20.9251 dB and closes 98.4% of the 13.3x logit-RMSE gap (6.8483 vs 0.5153). Cause is coordinate-basis crest factor/kurtosis, not spectral BBP/PR.
+- Defects: 1 non-blocking. verify_spark_metal_ih4_lut4.py docstrings at :6 and :1230 state 46/46 fault classes, but code defines 48 mutators and catches 48/48; README.md:137 and PR body correctly say 48/48. 0 blocking defects on verified scope. Scope boundary: live Metal GPU timings, P6 locking, IOReport/SMC telemetry, kernel selftest are M1 Max hardware-specific, not reproduced on x86-64.
+- Comment posted: https://github.com/Moissanite-Labs/quant/pull/223#issuecomment-8109356307 — apros gate --dupes --strict 0/0 pre-post AND on live read-back (live_quant223.md). Footer once (PR had 0 prior comments; PR body footer belongs to author's post).
+
+## Part 2: Wave-9 re-audit triage (4 comments at 01:52Z)
+- silic0n#14 comment 8109108543 (89f70855): D1-D6 CLOSED — 805,294,080 flip sets + >700,000 timed pulses, 0 silent corruptions, 133/133 decoder functions exact, SHA256SUMS 13/13, 1,348/1,348 mutants killed. Remaining wording only: N1 (README.md:37, FINDINGS:13, THEOREMS:74-79 — 6-of-27 win omits hypotheses lambda > 0 and D <= 1+2*lambda) and N2 (verify_codec_faults.py:409 U3, README.md:51 — word loss also via clean consumer-rejection race, width-40 pulse seed 1013 byte 0xe2 wire 3 t0=979, 9/19,968 fresh runs).
+- Ack posted: https://github.com/Foundation-0/silic0n/pull/14#issuecomment-8109358852 — apros 0/0 pre-post AND live (live_silic0n14.md); footer exactly once across thread (4 comments, 1 with footer). Confirms D1-D6 closure, commits to N1/N2 text tightening (no RTL changes), notes companion distance-4 delay-insensitive byte codec (PSL14/IQ15/IQ16) in final independent verification before opening its PR.
+- kernels#56 comment 8109107016 (ea507694, studies/wd-csd-v6), OPEN for coordinator dispatch (no edits made):
+  - D5 partial: bind_v6_decode :935-955 — checks shapes only, not dtype/stride/device/aliasing; uint8 ids, int8/uint8 counts, strided/transposed or int32 out, aliased m_buf/z_buf or counts/poison silently produce wrong outputs with poison=0.
+  - D6 partial: test_v6_cpu.py :99-110 — 34/74 behavior-changing mutants survive, incl. 6 core-math mutants (bound width/midpoint/half-width signs, gather scale, softmax weight, INT4 high nibble); check_finite uses identical keys so those go undetected.
+  - Premature log: test_v6_cpu.py:111 prints "guards=pass mutation=pass workspace=pass" before running those checks.
+- weft-loom#57 comment 8109107477 (75121b24, studies/exact-q-zonotope-verifier), OPEN (no edits made):
+  - F8 cross-expression (multi-branch condensation): two-branch expressions still yield false [0, 0], 9/14,174 violations; no allocator check or caller-duty disclosure covers condensation across separate expressions.
+  - Constructor regression: guard at :851, :859-863 — step_scale_q=-1 at L7 crashes verify_dory_52_layer_stack with uncaught ValueError; valid condense(x)-x and (x-x)+x raise; int(s) runs before the type check.
+  - Digest/payload gap: check.sh payload omits stream claim, diff bound, step scale; stdout hash not pinned — widening stream to [-200, 200] or printing max_q15_16=1.00 still passes a resealed check.sh.
+  - Guard mutants: 23/69 survive, incl. 6 reopening partial-condensation/propagation F8.
+- silic0n#12 comment 8109107959 (0c3224b6, studies/tfp6-s8-weight-to-wire), OPEN, helper input validation only (all physics/math pass; no edits made):
+  - optimize_embedding :193, :197, :205 still accepts 13 malformed cases: lam_opt NaN / +-inf / negative / float / bool (:205); 64 words at width 8 incl. 0x05 (:193); 68 S8 words at width 9 or 64; dict histogram with NaN or negative values (:197); boundary="no".
+  - Negative-control count :477 — control passes 65 words instead of 68.
+  - README.md:56 — states "standard Python 3" while int.bit_count requires Python 3.10+.
+
+## Cleanup
+- /tmp/wave10_quant223 and /tmp/wave10_triage removed; clone lived only under /tmp, nothing left in $HOME/Projects/expedition but this directory's small text files (reply_quant223.md, live_quant223.md, reply_silic0n14.md, live_silic0n14.md).

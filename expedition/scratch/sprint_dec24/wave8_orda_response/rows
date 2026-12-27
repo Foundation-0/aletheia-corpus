@@ -1,0 +1,51 @@
+def certify_rows(model: DirectKVModel) -> Dict[str, Any]:
+    """Check both original dyadic parameters and nearest-even Q15.16 operands."""
+    scale = 1 << 16
+    worst = Fraction(0)
+    worst_raw = rows = biased = 0
+    for layer in model.modules():
+        if not isinstance(layer, nn.Linear):
+            continue
+        _require(layer.in_features % 64 == 0, "incomplete projection block")
+        for r, weights in enumerate(layer.weight.detach().tolist()):
+            bias = Fraction(0)
+            if layer.bias is not None:
+                bias = abs(Fraction(layer.bias[r].item()))
+                biased += 1
+            raw = round(scale * bias) * scale
+            squares = []
+            for start in range(0, len(weights), 64):
+                block = [Fraction(x) for x in weights[start:start + 64]]
+                squares.append(sum(x*x for x in block))
+                integers = [round(scale * x) for x in block]
+                # Rounding each of 64 inputs adds at most sqrt(64)/2 raw units.
+                sq = sum(i*i for i in integers)
+                norm = math.isqrt(sq)
+                norm += int(norm * norm < sq)
+                _require(norm * norm >= sq, "invalid integer witness")
+                raw += (16 * scale + 4) * norm
+            _require(raw <= 32767 * scale**2, "Q15.16 integer dot product overflow")
+            roots = [rational_sqrt_ceil(sq) for sq in squares]
+            bound = bias + 16 * sum(roots)
+            cert = {
+                "cert_kind": "CBNORM64_Q15_16_ROW",
+                "g_max": Fraction(2),
+                "row_blocks_sq": squares,
+                "sqrt_witnesses": roots,
+                "abs_bias": bias,
+                "claimed_bound": bound,
+            }
+            state, reason = check_rational_certificate(cert)
+            _require(state == ProofState.PROVED and reason == "OK", f"row certificate: {reason}")
+            worst = max(worst, bound)
+            worst_raw = max(worst_raw, raw)
+            rows += 1
+    _require((rows, biased) == (612, 4), "incomplete projection coverage")
+    return {"rows": rows, "bias_rows": biased, "max_dyadic_bound": str(worst),
+            "max_integer_bound": str(Fraction(worst_raw, scale**2)),
+            "integer_headroom_x": float(Fraction(32767 * scale**2, worst_raw))}
+
+
+def infer_and_check_rational_suite(v4_model: DirectKVModel) -> Dict[str, Any]:
+    row_stats = certify_rows(v4_model)
+

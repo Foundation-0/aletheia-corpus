@@ -1,0 +1,92 @@
+\subsection{Experimental Setup}
+\label{sec:setup}
+\paragraph{Tasks.}
+We evaluate SMAT on three
+agent benchmarks that vary in how much work can proceed in parallel
+and how strongly subtasks depend on one another.
+\mbox{\textbf{(i) Tightly coupled parallel tasks.}}
+ProgramBench~\citep{yang2026programbenchlanguagemodelsrebuild}
+asks agents to reconstruct software from scratch using only
+a reference executable and its documentation, with Internet access disabled.
+Agents can develop components in parallel, but they must integrate them
+into a single working program.
+We evaluate the five hardest of ProgramBench's 200 tasks,
+\mbox{FFmpeg}~\citep{ffmpeg2026github}, PHP~\citep{php2026github},
+\mbox{GROMACS}~\citep{gromacs2026github}, Pandoc~\citep{pandoc2026github},
+and Ctags~\citep{ctags2026github}. These programs have the lowest
+mean test pass rates across models in the
+\href{https://programbench.com/extended/}{official extended results}.
+\mbox{\textbf{(ii) Loosely coupled parallel tasks.}}
+SWE-sweep~\citep{lieret2026swesweep} asks agents to find and fix bugs
+without issue descriptions. We evaluate 948 hidden bugs across the same
+five repositories as the official multi-agent study~\citep{swesweep_multiagent}.
+Agents can fix different bugs in parallel but must avoid duplication and conflicts.
+\mbox{\textbf{(iii) Largely sequential tasks.}}
+Terminal-Bench 4.1~\citep{Marten_Terminal-Bench_2026} requires agents to work in live terminal environments,
+where later actions often depend on the state established by earlier ones.
+This tests whether teams can recognize when additional collaborators would help.
+We evaluate 56 of the 66 tasks. In Appendix~\ref{app:tb-selection}, we
+list the ten tasks excluded because of GPU requirements, safety concerns,
+or issues with task specifications or grading. We also investigate whether SMAT can outperform human teams by building an SMT solver from scratch (Section~\ref{sec:smt-case} and Appendix~\ref{app:smt-solver}).
+
+\paragraph{Evaluation Metrics.}
+We report the hidden test pass rate on ProgramBench and the fraction of bugs fixed (Fix Rate) on SWE-sweep. On Terminal-Bench, Avg.~Acc.\ measures the fraction of tasks solved. Beyond task performance, we report wall-clock time and total token cost across all agents.
+
+\paragraph{Measuring collective intelligence.}
+Given \(k\) independent attempts, Mean@\(k\) reports their average score, Vote@\(k\) selects one attempt by behavioral agreement, and Best@\(k\) reports the highest individual score. For binary task outcomes, this corresponds to pass@\(k\), the fraction of tasks solved by at least one attempt. Even the best program can miss tests that others pass. \emph{Can a team surpass the combined successes of all \(k\) attempts?} On ProgramBench and SWE-sweep, Union@\(k\) credits every distinct test passed or bug fixed by any attempt, even if no single solution achieves them all. \textbf{In this work, we take surpassing pass@\(k\) or Union@\(k\) at no greater cost as evidence of collective intelligence.}
+
+\paragraph{Baselines.}
+We compare SMAT with four types of baselines to evaluate its effectiveness.
+
+\noindent\textbf{(i) Single agent.}
+On ProgramBench, one agent runs for 24 hours. On SWE-sweep, Serial~$\times$20~\citep{swesweep_multiagent} runs one agent for 20 successive attempts, preserving code changes but resetting context each time.
+
+\noindent\textbf{(ii) Independent parallel agents.} We run $k$ independent attempts per task and sum their costs. We use $k=16$ on ProgramBench and $k=20$ on SWE-sweep. For each Terminal-Bench task, we set $k$ by rounding up SMAT's time-averaged number of working agents.
+
+\noindent\textbf{(iii) Orchestrator-led teams.} On ProgramBench, Copilot Native Subagents~\citep{github_copilot_subagents} uses a lead agent to delegate subtasks and integrate their results within 24 hours.
+
+\noindent\textbf{(iv) Other decentralized teams.}
+We use Agensh~\citep{zhan2026agensh} (fixed at 4, 16, or 32 agents) on ProgramBench and Mini-swarm~\citep{swesweep_multiagent} with and without context compaction on SWE-sweep. On Terminal-Bench, both Agensh and DeLM~\citep{mao2026delm} use two agents, matching SMAT's mean concurrency rounded up.
+
+\paragraph{Implementation Details.}
+We run \mbox{GPT-6.2-sol} through Copilot on ProgramBench and Terminal-Bench 4.1, with \texttt{high} and \texttt{max} reasoning effort, respectively. On ProgramBench, we allow three hours per attempt for SMAT, Agensh, and independent agents. On Terminal-Bench, we run three rounds of evaluation under each task's prescribed time limit. On SWE-sweep, we use the published baseline results~\citep{swesweep_multiagent} and run SMAT with \mbox{GPT-6.1-sol} (\texttt{xhigh}) through mini-swe-agent~\citep{yang2024sweagent} for two hours per repository. See Appendix~\ref{app:implementation} for resource limits and context compaction settings.
+
+\Needspace{12\baselineskip}
+\begingroup
+\linespread{1.06}\selectfont
+\setlength{\intextsep}{7pt plus 1pt minus 2pt}
+\setlength{\parskip}{5pt plus 1pt minus 1pt}
+\subsection{Main Results on ProgramBench}
+\label{sec:pb-results}
+\textbf{SMAT can achieve collective intelligence.} Within the cost of sixteen independent runs, a single SMAT program beats Best@16 on all five tasks and even surpasses Union@16 on four. Union@16 sets an empirical upper bound on what pooling the successes of all parallel runs can achieve. SMAT exceeds this bound by 8.36 percentage points on average at 35.1\% lower total cost (Table~\ref{tab:programbench}). The largest gain comes on FFmpeg, the hardest program for independent agents. As Figure~\ref{fig:pb-cost} shows, doubling the number of independent runs from eight to sixteen raises expected coverage from 17.76\% to just 18.68\%. SMAT reaches a striking 48.67\% at comparable cost.
+
+\textbf{SMAT surpasses both 24-hour baselines within 75 minutes.} This holds across all five tasks (Figure~\ref{fig:pb-time} and Table~\ref{tab:pb-75min} in Appendix~\ref{app:pb}). SMAT leads Single Agent by 16.12 percentage points in mean pass rate while spending 25.7\% less overall. Even against Native Subagents, which can delegate work in parallel, SMAT leads by 11.94 points at 44.1\% lower total cost.
+
+\Needspace{.6\textheight}
+\input{tables/programbench}
+\textbf{Managing the team matters more than enlarging it.} Doubling the size of the Agensh team from 16 to 32 members raises the mean pass rate by only 3.49 percentage points at 60.8\% higher cost. Over the same three hours, SMAT averages 16.5 members yet outperforms the 32-member team on every task, with a mean pass rate 8.91 percentage points higher at 43.2\% lower total cost. Within budget, SMAT surpasses Union@16 on four tasks versus just one for Agensh (\(N=32\)).
+
+\par
+
+\input{figures/acc-cost1}
+\Needspace{.4\textheight}
+\subsection{Main Results on SWE-sweep}
+\label{sec:swe-results}
+\input{tables/swe-sweep}
+
+\textbf{SMAT achieves the highest overall Fix Rate.} SMAT surpasses Union@20 on all five repositories and outperforms Serial~\ensuremath{\times 20} and both Mini-swarm variants overall (Table~\ref{tab:swe-main}). Its final Fix Rate is approximately 21\% higher than that of the strongest baseline, Mini-swarm + compact.
+
+\textbf{SMAT's advantage persists at comparable cost.} As Figure~\ref{fig:swe-scaling} shows, SMAT achieves a higher Fix Rate than both Mini-swarm + compact and Serial~\ensuremath{\times 20} at comparable cost, while taking less time per repository than the latter (at most 2h vs.~12.1h on average)~\citep{swesweep_multiagent}. SMAT matches Mini-swarm + compact (N = 20) at 9.60\% with 13.4\% lower reported cost and 8.1\% fewer reported tokens.
+
+\input{figures/swe-scaling1}
+\subsection{Main Results on Terminal-Bench 4.1}
+\label{sec:tb-results}
+\input{tables/terminal-bench}
+
+\textbf{SMAT can achieve collective intelligence even on largely sequential tasks.}
+SMAT leads Mean@\(k\) by 10.81 percentage points and Vote@\(k\) by 8.33. Even against pass@\(k\), which credits a task if any of the \(k\) attempts succeeds, SMAT leads by 2.98 percentage points at 12.6\% lower cost (Table~\ref{tab:tb-main}).
+
+\textbf{Neither fixed-size team reaches pass@\(k\).}
+Agensh and DeLM use two agents on every task, whereas SMAT lets members adapt their team structure and jointly manage shared context as tasks evolve. SMAT leads Agensh, the stronger of the two, by 9.52 percentage points at 32.8\% lower cost.
+
+\par\endgroup
