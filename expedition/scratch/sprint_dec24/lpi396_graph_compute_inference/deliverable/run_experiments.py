@@ -737,6 +737,40 @@ def run():
     obj = dict(program_index=len(ARMS),arms=ARMS,tasks=TASKS,panels=PANELS,fit=FIT,test=TEST,records=records,
                params=records[0]['bank']['params']+2*D+1,curve=curve,tests=tests)
     (HERE/'results.json').write_text(json.dumps(obj,sort_keys=True,separators=(',',':'),allow_nan=False)+'\n')
+    export_curves(obj)
+
+
+def export_curves(obj):
+    """Totals sum eight independent budgets. Each point pays for its own bank."""
+    import csv
+    rows = []
+    for task,panel,i,hits,f,o,mem,depth,over,front in obj['curve']:
+        ex = [z['rows'][task][panel][i] for z in obj['records']]
+        pre_f = sum(z['bank']['flops'] for z in obj['records'])
+        pre_o = sum(z['bank']['ops'] for z in obj['records'])
+        adapt_f = sum(r['fit']+sum(c[0] for c in r['train']['cost'].values()) for r in ex)
+        adapt_o = sum(sum(c[1] for c in r['train']['cost'].values()) for r in ex)
+        totals = dict(task=task,panel=panel,arm=ARMS[i],hits=hits,queries=TEST*len(ex),
+                      accuracy=round(hits/(TEST*len(ex)),8),params=obj['params'],fitted=2*D+1,
+                      pre_f=pre_f,pre_o=pre_o,adapt_f=adapt_f,adapt_o=adapt_o,
+                      infer_f=f,infer_o=o,all_f=pre_f+adapt_f+f,all_o=pre_o+adapt_o+o,
+                      peak_proxy_max_bytes=max(r['test']['scratch'] for r in ex),
+                      peak_proxy_sum_bytes=mem,serial_stages_sum=depth,front_panel=int(front))
+        for key in ('lex','dense','graph','bridge','sparse','read','refine'):
+            for j,name in enumerate(('f','o')):
+                totals[key+'_'+name] = sum(r['test']['cost'].get(key,[0,0])[j] for r in ex)
+        rows.append(totals)
+    for a in rows:
+        def metrics(v):
+            return (-v['hits'],v['infer_f']+v['infer_o'],v['peak_proxy_sum_bytes'],v['serial_stages_sum'])
+        def dominates(b):
+            ab = list(zip(metrics(a),metrics(b)))
+            return all(y<=x for x,y in ab) and any(y<x for x,y in ab)
+        a['front_across_budgets'] = int(not any(dominates(b) for b in rows if b['task']==a['task']))
+    with (HERE/'pareto.csv').open('w',newline='') as out:
+        writer = csv.DictWriter(out,fieldnames=list(rows[0]),lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 if __name__=='__main__':

@@ -238,7 +238,6 @@ theorem schurSubtract (x : X) : schur L x = L.A x - L.B (L.inv (L.C x)) := by
     have h := L.addD 0 0
     rw [AddCommMonoid.add_zero] at h
     have a := congrArg (fun v => -L.D 0 + v) h
-    dsimp at a
     rw [← AddCommMonoid.add_assoc,AddCommGroup.neg_add_cancel,AddCommMonoid.zero_add] at a
     exact a.symm
   have h : liftY L x + L.inv (L.C x) = 0 := by
@@ -249,7 +248,6 @@ theorem schurSubtract (x : X) : schur L x = L.A x - L.B (L.inv (L.C x)) := by
     have a := L.addB 0 0
     rw [AddCommMonoid.add_zero] at a
     have e := congrArg (fun v => -L.B 0 + v) a
-    dsimp at e
     rw [← AddCommMonoid.add_assoc,AddCommGroup.neg_add_cancel,AddCommMonoid.zero_add] at e
     exact e.symm
   have e := congrArg L.B h
@@ -257,7 +255,6 @@ theorem schurSubtract (x : X) : schur L x = L.A x - L.B (L.inv (L.C x)) := by
   unfold schur
   rw [AddCommGroup.sub_eq_add_neg]
   have a := congrArg (fun v => v + -L.B (L.inv (L.C x))) e
-  dsimp at a
   rw [AddCommMonoid.add_assoc,AddCommGroup.add_neg_cancel,AddCommMonoid.add_zero,
     AddCommMonoid.zero_add] at a
   rw [a]
@@ -545,15 +542,17 @@ theorem walkBound {X : Type} (d : X → X → R) (zero : ∀ x, d x x = 0)
     {x y : X} {F : X → X} {n : Nat} {e : R} (w : Walk d x y F n e) :
     d y (F x) ≤ 2^n*e := by
   induction w with
-  | nil x => simp [zero]; grind
-  | @snoc x y z F n e A iso _ ih =>
+  | nil => simp [zero]; grind
+  | @snoc y z F n e A iso _ ih =>
     have step := tri z (A y) (A (F x))
     rw [iso] at step
     have big : (1:R) ≤ 2^n := by
-      clear * - n R
-      induction n with
-      | zero => grind
-      | succ n i => rw [Semiring.pow_succ]; grind
+      have pow : ∀ k : Nat, (1:R) ≤ 2^k := by
+        intro k
+        induction k with
+        | zero => grind
+        | succ k i => rw [Semiring.pow_succ]; grind
+      exact pow n
     have := OrderedRing.mul_le_mul_of_nonneg_right big (pos z (A y))
     simp only [Function.comp_apply,Semiring.pow_succ]
     grind

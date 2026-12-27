@@ -1,4 +1,4 @@
 import Lake
 open Lake DSL
-package graphInference
+package graphInferenceFoundations
 @[default_target] lean_lib GraphInferenceFoundations
