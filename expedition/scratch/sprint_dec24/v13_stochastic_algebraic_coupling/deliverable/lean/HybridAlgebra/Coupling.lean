@@ -69,14 +69,14 @@ noncomputable def graphExact {V E : Type} (G : LGraph V E Γ) : Γ → Option Γ
 /-- **Guarded graph query.** The fiber reads the labels along a walk from `u` to `v` while `P` drives
 the stochastic coordinate. If the constraints are satisfiable, the output is the value that every
 potential assigns to the pair, with probability 1. If they are contradictory, there is a frustrated
-closed walk of at most `2 n - 1` steps, and the output law is that of the uncoupled chain. -/
+closed walk of at most `n` steps on the `n` vertices, and the output law is that of the uncoupled chain. -/
 theorem guarded_graph_query {V E : Type} [Enum V] (G : LGraph V E Γ) {u v : V}
     {p : List (E × Bool)} (hp : G.IsWalk u p v) {P : X → X → Rat} (hP : Stochastic P)
     {μ : X → Rat} (hμ : IsDist μ) (guess : X → Γ) :
     (∀ φ, G.Sat φ → outLaw (graphExact G) guess
         (runWord (split P step) (p.map G.val) (prodLaw μ (dirac 1))) = dirac (inv (φ u) * φ v)) ∧
     (¬ G.Satisfiable →
-      (∃ r c, G.IsWalk r c r ∧ G.hol c ≠ 1 ∧ c.length ≤ 2 * card V - 1) ∧
+      (∃ r c, G.IsWalk r c r ∧ G.hol c ≠ 1 ∧ c.length ≤ card V) ∧
       outLaw (graphExact G) guess (runWord (split P step) (p.map G.val) (prodLaw μ (dirac 1)))
         = push (run P μ p.length) (det guess)) := by
   have hquiet : ∀ (w : List Γ) (s : Γ), Quiet (fun _ : Γ => (none : Option Empty)) step w s := by
@@ -93,7 +93,9 @@ theorem guarded_graph_query {V E : Type} [Enum V] (G : LGraph V E Γ) {u v : V}
     unfold graphExact
     rw [ite_eq_left h1, act_step, one_mul', h2, ← mul_assoc, inv_mul', one_mul']; rfl
   · intro h
-    refine ⟨LGraph.exists_short_certificate G h, ?_⟩
+    refine ⟨?_, ?_⟩
+    · obtain ⟨r, c, h1, h2, _, h3⟩ := LGraph.exists_short_certificate G h
+      exact ⟨r, c, h1, h2, h3⟩
     rw [split_eq_guarded, readout_abstain _ _ _ _ _ _ _ _ _ (hquiet _ _) (by
       unfold graphExact; rw [ite_eq_right h]), List.length_map]
 

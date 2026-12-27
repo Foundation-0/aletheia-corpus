@@ -1,0 +1,29 @@
+## VERDICT: PASS
+
+Blinded independent verification audit of the sealed deliverable. All builds, replays, and checks were executed inside an isolated snapshot at `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit_lpi401b_dual_gate/pkg/` (removed after the audit); the source deliverable was never modified. Interpreter used for all Python checks: system `python3` — every script in the package is pure standard library (zero NumPy imports found), so the GPU venv was not needed. Environment for all commands: `PYTHONDONTWRITEBYTECODE=1 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 NUMEXPR_NUM_THREADS=4`.
+
+| # | Check | Result | Exact counts / exit codes |
+|---|-------|--------|---------------------------|
+| 1 | Pre-audit checksums + isolated copy | PASS | `sha256sum -c SHA256SUMS`: **31/31 OK**; 0 `.lake` / `__pycache__` / `.pyc` artifacts; 32 files copied to snapshot |
+| 2 | Static hygiene scan | PASS | 7/7 `.py` files AST-scanned, total bare `assert` (`ast.Assert`) = **0**; 32/32 files leak-scanned, **0 hits** (absolute paths, personal usernames, internal shorthand, em-dash U+2014, AI model/vendor/CLI names; the proof-tool reference appears only in the two expected files) |
+| 3 | 3-mode Python parity & oracle integrity | PASS | 2 scripts × 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) = **6/6 runs exit 0, stderr 0 bytes**; stdout SHA-256 byte-identical across all modes and equal to `mode_checks.json`; oracle stdout byte-identical (`cmp`) to `oracle_replay.txt`; `PREREGISTRATION.sha256` matches `PREREGISTRATION.json` (`4e28bcb1…54b1a`); `parameters.csv` **112/112 rows** (16 seeds × 7 arms) with count = **15**, **0** freeze-digest violations; **0** test-label leakage paths in gate calibration (separate RNG stream, enforced train/validation/test disjointness, independently re-derived calibration tables match stored weights) |
+| 4 | Formal verification (Init-only, fresh kernel, independent axiom audit) | PASS | `Init`-only imports, **0** Mathlib references; **0** occurrences of `sorry`/`admit`/`axiom`/`native_decide`/`unsafe`/`implemented_by`/`Float`; `check.sh` run once: **exit 0, 0 warnings**, fresh-kernel replay passed, toolchain 4.37.1; auditor's own independent `#print axioms` script (own declaration extractor, own generated audit file): **48 declared = 48 checked**, 0 missing, 0 extra, every theorem's axioms a subset of {`propext`, `Classical.choice`, `Quot.sound`}, **0 `sorryAx`, 0 custom axioms** |
+| 5 | Independent zero-shared-code statistical spot-audit | PASS | **35/35** headline cells match `totals.csv` and per-seed sums in `by_seed.csv`; **16/16** primary two-sided exact paired sign tests and Holm step-down adjusted p-values recomputed from raw per-seed data, all exact matches; **112/112** weight SHA-256 digests independently recomputed from `weights.json`; details below |
+| 6 | External prose gate (`--dupes --strict`) | PASS | **exit 0**; 3/3 documents PASS; summary: **0 failures, 0 warnings** |
+| 7 | Cleanup + post-audit checksums | PASS | snapshot directory removed (`ls`: No such file or directory); post-audit `sha256sum -c SHA256SUMS`: **31/31 OK**, 0 non-OK lines, 0 build artifacts; source untouched |
+
+### Spot-audit summary (Check 5 detail)
+
+Standalone stdlib-only script importing nothing from the package, reading `results.json`, `by_seed.csv`, `primary.csv`, `totals.csv`, `stress.json`, `cases.csv`, `parameters.csv`, `weights.json`, and `FINDINGS.md` from scratch:
+
+- **Headline grid:** all 35 cells (7 predictors × 5 suites) in `FINDINGS.md` equal the pooled `totals.csv` arithmetic-panel counts and the sums of the 16 per-seed rows in `by_seed.csv`; denominators confirmed (1,024 / 1,024 / 1,152 / 1,024 / 1,024).
+- **Primary family:** all 16 exact paired sign tests recomputed from per-seed dual-minus-rival differences — gains, wins/losses/ties, raw p-values (two independent p-value definitions agree), and Holm-Bonferroni step-down adjusted p-values all match `primary.csv` exactly. Registered specifics confirmed: dual gate **+170 over dense** and **+185 over validity-only**, each **16/16 wins** with Holm **p = 1/2,048**; composition **−19 vs validity** with adjusted **p = 7/1,024**; soft mixing **tie** (gain 0, 16 ties, p = 1); joint training **+27 pooled** over the dual gate with adjusted **p = 1**.
+- **Neutral conflicting-label Bayes ceiling:** derived directly from `cases.csv` — **512** neutral pairs with byte-identical visible packets containing **252** conflicting labels → ceiling **772/1,024**; the dual gate scored **664** on those 1,024 answers. `results.json` counts agree (pairs = 512, opposite = 252, label_ceiling = 772).
+- **Stress numbers:** at 90% decoys with half the cues neutral (mixed context, zero noise), fixed gate (τ = 1/2) error = 3637/11520 = **31.57%** vs dense 2063/11520 = **17.91%**; τ = 0.9 gate error = 661/3840 = **17.21%**. Coverage 399 cells, per-class 2,304.
+- **Frozen backbone:** SHA-256 over independently re-packed little-endian binary64 weights from `weights.json` reproduces every `after_fit`/`after_test` (first 8 numbers) and `fitted_all`/`tested_all` (all 15) digest in `parameters.csv` for all 112 seed-arm rows; one shared pretrained backbone digest per seed; 15 stored numbers per predictor everywhere.
+- **Honest negatives:** `results.json` registers `full_dominance = false` and `placement = false`, consistent with the prose reporting no reliable advantage for freezing and an open joint-training comparison — negative results are reported, not hidden.
+- One prose line ("recovered 204 answers on 512 marked decoys") initially read as an absolute count by the auditor; it is the dual gate's **gain of 204** over the binding-only arm on the 512 marked decoys (435 − 231), and "accepted all 512 decoys with a neutral cue" matches dual-gate writes = 512/512 on the silent subset. Both verified against the data; no deliverable defect.
+
+## Pre-ship fixes
+
+None.

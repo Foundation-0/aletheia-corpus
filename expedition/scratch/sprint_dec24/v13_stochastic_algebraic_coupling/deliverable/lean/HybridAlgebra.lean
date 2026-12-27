@@ -8,3 +8,7 @@ import HybridAlgebra.Holonomy
 import HybridAlgebra.Packing
 import HybridAlgebra.Interface
 import HybridAlgebra.Coupling
+import HybridAlgebra.Checker
+import HybridAlgebra.Suite.Stochastic
+import HybridAlgebra.Suite.Graph
+import HybridAlgebra.Suite.Interface

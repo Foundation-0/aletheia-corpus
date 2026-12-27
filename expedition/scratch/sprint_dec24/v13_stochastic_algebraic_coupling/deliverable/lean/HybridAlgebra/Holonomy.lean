@@ -358,49 +358,101 @@ theorem satisfiable_iff_holonomy (G : LGraph V E Γ) :
     exact (satisfiable_iff_fundamental T).2 fun e _ => h _ _ (T.frame.cycle_walk e)
 
 omit [Grp Γ] in
-/-- Depths in a shortest-path forest stay below the number of vertices. -/
-theorem depth_lt_card [Enum V] (T : Forest G) (v : V) : T.depth v < card V := by
-  have key : ∀ n v, T.depth v = n → ∀ j, j ≤ n → ∃ u, T.depth u = j := by
-    intro n
-    induction n with
-    | zero => intro v hv j hj; exact ⟨v, by omega⟩
-    | succ n ih =>
-      intro v hv j hj
-      by_cases hj' : j = n + 1
-      · exact ⟨v, by omega⟩
-      · cases hp : T.parent v with
-        | none => have := (T.top v hp).2; omega
-        | some s =>
-          have h3 := (T.link v s hp).2.2
-          exact ih (G.tail s) (by omega) j (by omega)
-  have hall : ∀ j : Fin (T.depth v + 1), ∃ u, T.depth u = j.val := fun j =>
-    key _ v rfl j.val (by omega)
-  have := card_le_of_injective (fun j => Classical.choose (hall j)) fun i j e => by
-    have h1 := Classical.choose_spec (hall i)
-    have h2 := Classical.choose_spec (hall j)
-    exact Fin.ext (by rw [← h1, ← h2]; exact congrArg T.depth e)
-  rw [card_fin] at this
-  omega
+theorem isWalk_split {u v : V} {p q : List (Step E)} (h : G.IsWalk u (p ++ q) v) :
+    ∃ x, G.IsWalk u p x ∧ G.IsWalk x q v := by
+  induction p generalizing u with
+  | nil => exact ⟨u, rfl, h⟩
+  | cons s p ih =>
+    obtain ⟨x, h1, h2⟩ := ih h.2
+    exact ⟨x, ⟨h.1, h1⟩, h2⟩
+
+/-- A list whose images repeat splits at two entries with the same image. -/
+theorem split_of_repeat {A B : Type} (f : A → B) {l : List A} (h : ¬ (l.map f).Nodup) :
+    ∃ a s b t c, l = a ++ s :: b ++ t :: c ∧ f s = f t := by
+  induction l with
+  | nil => exact absurd List.nodup_nil h
+  | cons s l ih =>
+    by_cases hs : f s ∈ l.map f
+    · obtain ⟨t, ht, e⟩ := List.mem_map.1 hs
+      obtain ⟨b, c, rfl⟩ := List.append_of_mem ht
+      exact ⟨[], s, b, t, c, rfl, e.symm⟩
+    · obtain ⟨a, x, b, t, c, e, hf⟩ := ih fun hn => h (by
+        rw [List.map_cons, List.nodup_cons]; exact ⟨hs, hn⟩)
+      exact ⟨s :: a, x, b, t, c, by rw [e]; rfl, hf⟩
 
 /-- **Short certificates.** Unsatisfiable constraints on `n` vertices always have a frustrated closed
-walk of at most `2 n - 1` steps. -/
+walk of at most `n` steps, with pairwise different starting points of its steps. -/
 theorem exists_short_certificate [Enum V] (G : LGraph V E Γ) (h : ¬ G.Satisfiable) :
-    ∃ u p, G.IsWalk u p u ∧ G.hol p ≠ 1 ∧ p.length ≤ 2 * card V - 1 := by
-  obtain ⟨T, _⟩ := exists_forest G
-  have : ∃ e, G.hol (T.frame.cycle e) ≠ 1 := by
+    ∃ u p, G.IsWalk u p u ∧ G.hol p ≠ 1 ∧ (p.map G.tail).Nodup ∧ p.length ≤ card V := by
+  have hex : ∃ n, ∃ u p, G.IsWalk u p u ∧ G.hol p ≠ 1 ∧ p.length = n := by
     apply Classical.byContradiction
     intro hn
-    exact h ((satisfiable_iff_fundamental T).2 fun e _ =>
-      Classical.byContradiction fun hc => hn ⟨e, hc⟩)
-  obtain ⟨e, he⟩ := this
-  refine ⟨_, _, T.frame.cycle_walk e, he, ?_⟩
-  have h1 := (T.climb_walk _ (G.src e) rfl).2
-  have h2 := (T.climb_walk _ (G.dst e) rfl).2
-  have h3 := depth_lt_card T (G.src e)
-  have h4 := depth_lt_card T (G.dst e)
-  show (T.climb _ _ ++ (e, true) :: rev (T.climb _ _)).length ≤ _
-  simp only [List.length_append, List.length_cons, rev, List.length_reverse, List.length_map]
-  omega
+    exact h ((satisfiable_iff_holonomy G).2 fun u p hp =>
+      Classical.byContradiction fun hc => hn ⟨_, u, p, hp, hc, rfl⟩)
+  obtain ⟨n, ⟨u, p, hp, hh, hl⟩, hmin⟩ := exists_least hex
+  have hnd : (p.map G.tail).Nodup := by
+    apply Classical.byContradiction
+    intro hr
+    obtain ⟨a, s, b, t, c, rfl, hst⟩ := split_of_repeat G.tail hr
+    obtain ⟨y, h0, h3⟩ := isWalk_split hp
+    obtain ⟨x, h1, h2⟩ := isWalk_split h0
+    have hx : G.tail s = x := h2.1
+    have hy : G.tail t = y := h3.1
+    have hxy : x = y := by rw [← hx, ← hy, hst]
+    subst hxy
+    -- either the inner loop or what is left of the walk is frustrated, and both are shorter
+    by_cases hi : G.hol (s :: b) = 1
+    · have h4 : G.hol (a ++ t :: c) ≠ 1 := by
+        intro h5
+        apply hh
+        rw [hol_append, hol_append, hi, mul_one, ← hol_append, h5]
+      have := hmin _ ⟨u, a ++ t :: c, isWalk_append h1 h3, h4, rfl⟩
+      simp at this hl; omega
+    · have := hmin _ ⟨x, s :: b, h2, hi, rfl⟩
+      simp at this hl; omega
+  refine ⟨u, p, hp, hh, hnd, ?_⟩
+  have := hnd.length_le_of_subset (l₂ := Enum.elems) fun v _ => Enum.complete v
+  simpa [card] using this
+
+/-- If every single edge can be given up to satisfy the rest, a frustrated closed walk uses all. -/
+theorem uses_every_edge (h : ∀ e, ∃ φ : V → Γ, ∀ e', e' ≠ e → G.SatEdge φ e') {u : V}
+    {p : List (Step E)} (hp : G.IsWalk u p u) (hh : G.hol p ≠ 1) (e : E) : e ∈ p.map Prod.fst := by
+  obtain ⟨φ, hφ⟩ := h e
+  obtain ⟨e', he, hv⟩ := exists_violated_edge hp hh φ
+  by_cases heq : e' = e
+  · exact heq ▸ he
+  · exact absurd (hφ e' heq) hv
+
+/-- The cycle `0 → 1 → … → n → 0` with one nontrivial label, on the closing edge. -/
+def ring (n : Nat) (a : Γ) : LGraph (Fin (n + 1)) (Fin (n + 1)) Γ where
+  src i := i
+  dst i := if h : i.val < n then ⟨i.val + 1, by omega⟩ else 0
+  lab i := if i.val < n then 1 else a
+
+/-- **The length bound is optimal.** On the cycle with `n + 1` vertices every frustrated closed walk
+has at least `n + 1` steps. -/
+theorem ring_needs_all (n : Nat) (a : Γ) {u : Fin (n + 1)} {p : List (Step (Fin (n + 1)))}
+    (hp : (ring n a).IsWalk u p u) (hh : (ring n a).hol p ≠ 1) : n + 1 ≤ p.length := by
+  have hall := uses_every_edge (G := ring n a) (fun e => ⟨fun v => if v.val ≤ e.val then 1 else inv a, by
+    intro i hi
+    have hne : i.val ≠ e.val := fun h => hi (Fin.ext h)
+    show inv (if i.val ≤ e.val then 1 else inv a) *
+      (if ((if h : i.val < n then ⟨i.val + 1, by omega⟩ else 0 : Fin (n + 1))).val ≤ e.val then 1 else inv a)
+      = if i.val < n then 1 else a
+    by_cases h1 : i.val < n
+    · simp only [h1, dite_true, ite_true]
+      by_cases h2 : i.val ≤ e.val
+      · have h3 : i.val + 1 ≤ e.val := by omega
+        simp only [h2, h3, ite_true]; exact inv_mul' _
+      · have h3 : ¬ i.val + 1 ≤ e.val := by omega
+        simp only [h2, h3, ite_false]; exact inv_mul' _
+    · have h2 : ¬ i.val ≤ e.val := by omega
+      have h3 : ((0 : Fin (n + 1)).val) ≤ e.val := Nat.zero_le _
+      simp only [h1, h2, h3, dite_false, ite_true, ite_false]
+      rw [inv_inv, mul_one]⟩) hp hh
+  have := (Enum.nodup (α := Fin (n + 1))).length_le_of_subset (l₂ := p.map Prod.fst) fun e _ => hall e
+  rw [List.length_map] at this
+  exact Nat.le_trans (Nat.le_of_eq (card_fin (n + 1)).symm) this
 
 /-! ### When an answer is entailed -/
 

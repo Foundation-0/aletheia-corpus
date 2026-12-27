@@ -225,7 +225,7 @@ def solve(edges, declared, request, bind=True):
     work += 3
     value = 1
     if connected:
-        value = pot[a]*pot[b]
+        value = pot.get(a, 1)*pot.get(b, 1)
         work += 3
     bound = False
     if bind:
