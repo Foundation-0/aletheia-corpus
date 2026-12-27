@@ -224,25 +224,55 @@ theorem flood_decides (i : Fin n) (b : Bool) : (flood n f).Decides F input attac
 
 end
 
+/-- After flooding, all honest nodes decide the same, whatever the number of faulty nodes. -/
+theorem flood_agreement {f : Nat} {F input : Fin n → Bool} {attack : (flood n f).Attack} (hF : count F ≤ f)
+    (hC : (flood n f).Crash none F input attack) {i j : Fin n} (hi : F i = false) (hj : F j = false)
+    {b c : Bool} (hb : (flood n f).Decides F input attack i b) (hc : (flood n f).Decides F input attack j c) :
+    b = c := by
+  rw [(flood_decides i b).1 hb, (flood_decides j c).1 hc]
+  have : (flood n f).run F input attack (f + 1) i = (flood n f).run F input attack (f + 1) j := by
+    funext x
+    have h1 := flood_same (i' := j) (x := x) hF hC hi
+    have h2 := flood_same (i' := i) (x := x) hF hC hj
+    unfold Knows at h1 h2
+    cases hx : (flood n f).run F input attack (f + 1) i x with
+    | some a =>
+      obtain ⟨a', ha'⟩ := Option.isSome_iff_exists.1 (h1 (by rw [hx]; rfl))
+      rw [ha', flood_true hC _ _ _ _ hx, flood_true hC _ _ _ _ ha']
+    | none =>
+      cases hy : (flood n f).run F input attack (f + 1) j x with
+      | none => rfl
+      | some a => have := h2 (by rw [hy]; rfl); rw [hx] at this; simp at this
+  rw [this]
+
+/-- If all nodes start with `b`, including those that crash, they decide `b` for every `n` and `f`. The bound
+`n >= 2f + 1` below is needed because inputs of crashed nodes do not count in `Solves`. -/
+theorem flood_unanimous {f : Nat} {F input : Fin n → Bool} {attack : (flood n f).Attack}
+    (hC : (flood n f).Crash none F input attack) {b : Bool} (hb : ∀ i, input i = b) {i : Fin n} {c : Bool}
+    (hc : (flood n f).Decides F input attack i c) : c = b := by
+  rw [(flood_decides i c).1 hc]
+  have own : ∀ t, Knows F input attack t i i := by
+    intro t
+    induction t with
+    | zero => simp [Knows, run, flood]
+    | succ t ih => exact (knows_succ hC).2 (Or.inl ih)
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (own (f + 1))
+  have hab : a = b := by rw [flood_true hC _ _ _ _ ha, hb]
+  have one : 1 ≤ count fun x => (flood n f).run F input attack (f + 1) i x == some b :=
+    count_pos.2 ⟨i, by rw [ha, hab]; simp⟩
+  have zero : (count fun x => (flood n f).run F input attack (f + 1) i x == some (!b)) = 0 :=
+    count_eq_zero.2 fun x => by
+      cases hx : (flood n f).run F input attack (f + 1) i x with
+      | none => rfl
+      | some a' => rw [flood_true hC _ _ _ _ hx, hb]; cases b <;> rfl
+  cases b
+  · exact decide_eq_false (by simp only [Bool.not_false] at zero; omega)
+  · exact decide_eq_true (by simp only [Bool.not_true] at zero; omega)
+
 /-- **Crashes alone need only `n >= 2f + 1`.** -/
 theorem flood_solves {f : Nat} (hn : 2 * f < n) : (flood n f).Solves f ((flood n f).Crash none) where
   terminates F input attack _ _ i _ := ⟨_, (flood_decides i _).2 rfl⟩
-  agreement F input attack hF hC i j hi hj b c hb hc := by
-    rw [(flood_decides i b).1 hb, (flood_decides j c).1 hc]
-    have : (flood n f).run F input attack (f + 1) i = (flood n f).run F input attack (f + 1) j := by
-      funext x
-      have h1 := flood_same (i' := j) (x := x) hF hC hi
-      have h2 := flood_same (i' := i) (x := x) hF hC hj
-      unfold Knows at h1 h2
-      cases hx : (flood n f).run F input attack (f + 1) i x with
-      | some a =>
-        obtain ⟨a', ha'⟩ := Option.isSome_iff_exists.1 (h1 (by rw [hx]; rfl))
-        rw [ha', flood_true hC _ _ _ _ hx, flood_true hC _ _ _ _ ha']
-      | none =>
-        cases hy : (flood n f).run F input attack (f + 1) j x with
-        | none => rfl
-        | some a => have := h2 (by rw [hy]; rfl); rw [hx] at this; simp at this
-    rw [this]
+  agreement F input attack hF hC i j hi hj b c hb hc := flood_agreement hF hC hi hj hb hc
   validity F input attack hF hC b hb i hi c hc := by
     rw [(flood_decides i c).1 hc]
     have hh := count_not F

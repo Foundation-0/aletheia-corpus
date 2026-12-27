@@ -1,0 +1,10 @@
+p='PackingGyroFab/Golden.lean'
+s=open(p).read()
+s=s.replace("Quad.abs (fib n * golden - fib (n + 1))","Quad.abs ((fib n : Quad 5) * golden - fib (n + 1))")
+s=s.replace("h1 : fib n * golden - fib (n + 1) = -(1 - golden) ^ n","h1 : (fib n : Quad 5) * golden - fib (n + 1) = -(1 - golden) ^ n")
+s=s.replace("q * Quad.abs (q * θ - p)","q * Quad.abs ((q : Quad d) * θ - p)")
+s=s.replace("Quad.abs (q * golden - p)","Quad.abs ((q : Quad 5) * golden - p)")
+s=s.replace("(x := q * golden - p)","(x := (q : Quad 5) * golden - p)").replace("(Quad.abs_nonneg (q * golden - p))","(Quad.abs_nonneg ((q : Quad 5) * golden - p))")
+s=s.replace("+ q * Quad.root)","+ (q : Quad 5) * Quad.root)")
+s=s.replace("    q * q * (1 - c * Quad.root) ≤ c * c :=","    (q : Quad 5) * q * (1 - c * Quad.root) ≤ c * c :=")
+open(p,'w').write(s)

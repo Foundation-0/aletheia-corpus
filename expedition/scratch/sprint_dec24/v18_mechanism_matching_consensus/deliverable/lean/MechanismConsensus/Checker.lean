@@ -11,11 +11,12 @@ namespace MechanismConsensus
 
 /-- Faults a checker can report. -/
 inductive Tag where
-  | notBallot | cycleShort | notBeaten | evenElectorate | notPeaked | notMedian | lieNotBallot
+  | notBallot | cycleShort | notBeaten | evenElectorate | notPeaked | notMedian | groupDiffers | lieNotBallot
   | honestMismatch | gainedMismatch | notProfitable | pairChanged | scoreNotAbove | scoreNotBelow
   | countMismatch | resultMismatch
   | valueNegative | notEfficient | paymentMismatch | surplusMismatch | shareSum | notBest | notBestAfter
   | gainMismatch | nobodyLies | liarLoses | pickNotBest | weightNegative | notCancelled | notNegative
+  | lyingPays | staysAway
   | orderWrong | deficitMismatch
   | duplicateEntry | roundsMismatch | partnerMismatch | notMatching | notBlocking | notStable
   | joinMismatch | meetMismatch | lieDuplicate | notUnique
@@ -128,11 +129,12 @@ theorem sound (h : c.faults = []) : c.Claim := by
 
 end PeakedCert
 
-/-- A profitable false ballot. -/
+/-- Voters with the same true ballot who gain by submitting the same false one. -/
 structure ManipulationCert (n m : Nat) where
   rule : Rule
   ballots : Vector (List (Fin m)) n
-  voter : Fin n
+  group : List (Fin n)
+  truth : List (Fin m)
   lie : List (Fin m)
   honest : Fin m
   gained : Fin m
@@ -142,21 +144,23 @@ variable {n m : Nat} (c : ManipulationCert n m)
 
 def faults : List Tag :=
   need (decide (∀ i, IsBallot (c.ballots.get i))) .notBallot ++
+  need (decide (IsBallot c.truth ∧ ∀ i ∈ c.group, c.ballots.get i = c.truth)) .groupDiffers ++
   need (decide (IsBallot c.lie)) .lieNotBallot ++
   need (decide (c.rule.outcome c.ballots.get = some c.honest)) .honestMismatch ++
-  need (decide (c.rule.outcome (update c.ballots.get c.voter c.lie) = some c.gained)) .gainedMismatch ++
-  need (decide (Above (c.ballots.get c.voter) c.gained c.honest)) .notProfitable
+  need (decide (c.rule.outcome (submit c.ballots.get c.group c.lie) = some c.gained)) .gainedMismatch ++
+  need (decide (Above c.truth c.gained c.honest)) .notProfitable
 
 structure Claim : Prop where
   honest : c.rule.outcome c.ballots.get = some c.honest
-  gained : c.rule.outcome (update c.ballots.get c.voter c.lie) = some c.gained
-  better : Above (c.ballots.get c.voter) c.gained c.honest
+  gained : c.rule.outcome (submit c.ballots.get c.group c.lie) = some c.gained
+  better : ∀ i ∈ c.group, Above (c.ballots.get i) c.gained c.honest
   manipulable : ∀ f : Choice n (Fin m), c.rule.Governs f → ¬ StrategyProof f
 
 theorem sound (h : c.faults = []) : c.Claim := by
   simp only [faults, List.append_eq_nil_iff, need_nil, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  exact ⟨h3, h4, h5, fun f hf => hf.manipulable h1 h2 h3 h4 h5⟩
+  obtain ⟨⟨⟨⟨⟨h1, h2, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
+  exact ⟨h5, h6, fun i hi => by rw [h3 i hi]; exact h7,
+    fun f hf => hf.manipulable h1 h2 h3 h4 h5 h6 h7⟩
 
 end ManipulationCert
 
@@ -413,13 +417,54 @@ structure Claim : Prop where
     (∀ x y z, c.domain.first x z + c.domain.second y z ≤
       c.domain.first x (pick x y) + c.domain.second y (pick x y)) →
     ¬ ∃ t, Domain.Works ⟨c.domain.first, c.domain.second, pick⟩ t
+  truth_alone : (∀ s ∈ c.weights, s.2.joins = false) → ∀ pick : Fin p → Fin q → Fin k,
+    (∀ x y z, c.domain.first x z + c.domain.second y z ≤
+      c.domain.first x (pick x y) + c.domain.second y (pick x y)) →
+    ¬ ∃ t, Domain.Honest ⟨c.domain.first, c.domain.second, pick⟩ t
 
 theorem sound (h : c.faults = []) : c.Claim := by
   simp only [faults, List.append_eq_nil_iff, need_nil, decide_eq_true_eq, List.all_eq_true] at h
   obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
-  exact ⟨fun pick he => c.domain.no_efficient_transfer h1 c.weights h2 h3 h4 pick he⟩
+  exact ⟨fun pick he => c.domain.no_efficient_transfer h1 c.weights h2 h3 h4 pick he,
+    fun hj pick he => c.domain.no_efficient_honest_transfer h1 c.weights h2 h3 h4 hj pick he⟩
 
 end UnbalancedCert
+
+/-- Balanced transfers that keep truth dominant and leave nobody worse off. -/
+structure SettledCert (p q k : Nat) where
+  first : Vector (Row k) p
+  second : Vector (Row k) q
+  pick : Vector (Vector (Fin k) q) p
+  transfers : Vector (Row q) p
+
+namespace SettledCert
+variable {p q k : Nat} (c : SettledCert p q k)
+
+def domain : Domain p q k := ⟨fun x => (c.first.get x).get, fun y => (c.second.get y).get,
+  fun x y => (c.pick.get x).get y⟩
+
+def transfer (x : Fin p) (y : Fin q) : Rat := (c.transfers.get x).get y
+
+def faults : List Tag :=
+  need (decide (∀ x y z, z ≠ c.domain.pick x y → c.domain.first x z + c.domain.second y z <
+    c.domain.first x (c.domain.pick x y) + c.domain.second y (c.domain.pick x y))) .pickNotBest ++
+  need (decide ((∀ x x' y, c.domain.first x (c.domain.pick x' y) - c.transfer x' y ≤
+      c.domain.first x (c.domain.pick x y) - c.transfer x y) ∧
+    ∀ x y y', c.domain.second y (c.domain.pick x y') + c.transfer x y' ≤
+      c.domain.second y (c.domain.pick x y) + c.transfer x y)) .lyingPays ++
+  need (decide (∀ x y, 0 ≤ c.domain.first x (c.domain.pick x y) - c.transfer x y ∧
+    0 ≤ c.domain.second y (c.domain.pick x y) + c.transfer x y)) .staysAway
+
+structure Claim : Prop where
+  efficient : c.domain.Strict
+  works : c.domain.Works c.transfer
+
+theorem sound (h : c.faults = []) : c.Claim := by
+  simp only [faults, List.append_eq_nil_iff, need_nil, decide_eq_true_eq] at h
+  obtain ⟨⟨h1, h2, h3⟩, h4⟩ := h
+  exact ⟨h1, ⟨⟨h2, h3⟩, fun x y => (h4 x y).1, fun x y => (h4 x y).2⟩⟩
+
+end SettledCert
 
 /-- Two buyer values and two seller costs that overlap. -/
 structure TradeCert where

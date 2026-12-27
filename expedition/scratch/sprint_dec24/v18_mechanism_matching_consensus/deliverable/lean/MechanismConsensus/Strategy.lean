@@ -170,6 +170,37 @@ theorem dictated (h : StrategyProof f) (ho : Onto f) (base : Order A) {a b c : A
   · subst hyx; exact (Order.lift_same (by simp)).2 hy
   · exact Order.lift_above (Or.inl rfl) (by simp [hyx, Ne.symm ((P j).ne hy)])
 
+/-- The voters on a list all report `r`. -/
+def changeAll (P : Profile (Fin n) A) (group : List (Fin n)) (r : Order A) : Profile (Fin n) A :=
+  fun i => if i ∈ group then r else P i
+
+/-- If a group with one common order gains by reporting another order together, then some single voter
+gains at some profile on the way. -/
+theorem group (h : StrategyProof f) {truth : Order A} (r : Order A) :
+    ∀ (group : List (Fin n)) (P : Profile (Fin n) A), (∀ i ∈ group, P i = truth) →
+      ¬ truth.lt (f (changeAll P group r)) (f P)
+  | [], P, _ => by
+    rw [show changeAll P [] r = P from funext fun i => ite_eq_right (by simp)]
+    exact truth.irrefl _
+  | i :: group, P, hP => by
+    have ih := StrategyProof.group h r group P fun j hj => hP j (List.mem_cons_of_mem _ hj)
+    by_cases hi : i ∈ group
+    · rw [show changeAll P (i :: group) r = changeAll P group r from funext fun j => by
+        by_cases hj : j = i
+        · subst hj; simp [changeAll, hi]
+        · simp [changeAll, hj]]
+      exact ih
+    · have e : changeAll P (i :: group) r = update (changeAll P group r) i r := funext fun j => by
+        by_cases hj : j = i
+        · subst hj; simp [changeAll]
+        · rw [update_ne _ _ hj]; simp [changeAll, hj]
+      have h1 := h (changeAll P group r) i r
+      rw [show changeAll P group r i = truth by simp [changeAll, hi, hP i List.mem_cons_self], ← e] at h1
+      intro hlt
+      by_cases he : f (changeAll P (i :: group) r) = f (changeAll P group r)
+      · rw [he] at hlt; exact ih hlt
+      · exact ih (truth.trans ((truth.not_lt he).1 h1) hlt)
+
 end StrategyProof
 
 /-- **Gibbard-Satterthwaite theorem** for `n` voters and `m >= 3` alternatives. -/

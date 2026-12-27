@@ -290,7 +290,7 @@ theorem strong_duality (c : Grid m n) {a : Vec m} {b : Vec n} {p : Grid m n} (hp
   have e := (slackness hq.1 hd).2 ht
   exact ⟨q, u, v, hq.1, hd, e, hq.2, fun u' v' hd' => by rw [← e]; exact weak_duality hq.1 hd'⟩
 
-/-- Marginals admit a plan iff they are nonnegative and carry the same total mass. -/
+/-- Marginals have a plan iff they are nonnegative and carry the same total mass. -/
 theorem plan_exists_iff {a : Vec m} {b : Vec n} :
     (∃ p, IsPlan a b p) ↔ (∀ i, 0 ≤ a i) ∧ (∀ j, 0 ≤ b j) ∧ sum a = sum b := by
   constructor

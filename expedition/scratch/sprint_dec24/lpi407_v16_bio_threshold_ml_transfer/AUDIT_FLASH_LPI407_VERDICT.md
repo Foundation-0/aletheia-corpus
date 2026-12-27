@@ -1,0 +1,17 @@
+VERDICT: PASS
+
+Independent blinded verification audit of `deliverable/` (bio-threshold ML transfer, Stage 2).
+Audited from an isolated copy (`[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/audit_lpi407`, TMPDIR redirected there, `python3 -I -B`, `PYTHONDONTWRITEBYTECODE=1`); source `deliverable/` never modified (re-verified `sha256sum -c` after the audit: 41/41 OK).
+
+| # | Gate | Result | Exact counts |
+|---|---|---|---|
+| 1 | Manifest & artifact integrity | PASS | 41/41 SHA256SUMS entries OK (42 files total incl. manifest); PREREGISTRATION.sha256 matches; 0 .html, 0 __pycache__, 0 `/home/` paths, 0 em-dashes, 0 tracking IDs |
+| 2 | Clean-room Lean build & axiom audit | PASS | `lake build` RC=0, 37 jobs, 0 warnings; `check.sh` RC=0, output byte-identical to shipped `lean_replay.txt`; `leanchecker --fresh` exit 0; 361 theorems `#print axioms` (31 new Transfer + 330 Source), 0 sorry/admit/sorryAx, 0 custom axioms (only propext/Classical.choice/Quot.sound; 6 axiom-free); auditor's independent env scan: 1693/1693 theorem-constants axiom-clean |
+| 3 | Zero-shared-code recomputation (R4 parity) | PASS | 3 modes x (`replay.py` + `verify_exact_oracle.py`): RC=0, 0 stderr bytes, 8/8 outputs byte-identical per mode; `check_modes.py` RC=0 incl. 7/7 negative controls; `mode_checks.json` reproduced byte-identical; 0 bare asserts in 4 scripts; auditor's own `indep_check.py` (stdlib csv/fractions/math, no shared code): 0 failures — 20/20 contrasts (wins/ties/reversals, medians, exact two-sided sign-test p, Holm, classification), domain totals 62/2/16, 55/0/25, 49/15/16, 48/0/32, 214/17/89, and every quoted fraction (91/100, 900/109, 90000/9919, 10/19 gap closure, step 18 vs peak 19, ceilings 44/37/229/230, 15/16, 0->242/2048, 1/12, 11/52, 9/16 cores + 6 emptied, 6,144 subsets, >40,000 fold, 7/58, 61/139, 200/29, 0.95445, 18/19, 5/2) |
+| 4 | Claim-to-evidence & anchor audit | PASS | 20/20 REPORT table rows match `contrasts.csv` (counts, raw p, Holm p, forecast, result); displayed medians are correct roundings of exact fractions (disclosed "rounded for display"); 9/9 markdown links resolve; every cited Lean theorem exists in sources; normal overshoot bound met 16/16; 0 discrepancies, 0 swapped directions, 0 broken anchors |
+| 5 | External prose & hygiene (apros) | PASS | `verify_apros_gate.py --dupes --strict`: 3/3 files PASS, 0 failures, 0 warnings each (matches shipped `prose_checks.txt`); full-tree scan: 0 tracking IDs (V1-V20, LPI-, SOP-, CS-, Track S, AUDIT-, WHY_PEEL), 0 em-dashes, 0 `/home/` paths |
+| 6 | Honest scope, N0/N1 & boundaries | PASS | Two-block saturation defeat of hub cut (R5 REVERSE 0/0/16 + `dense_counterexample`), missed saturation forecast (R4, forecast FAIL vs observed WIN), noisy-coupling 7/9 reversal (T4), finite-batch 15/16 wipeout at 229/230 (A3), mixing/40%-cost reversals of group rescue (G4/G5) all honestly stated; synthetic-only scope and accurate N0/N1 tags in all three docs; shared-control and non-independence caveats disclosed |
+| 7 | Cleanup & verdict | PASS | Work directory removed cleanly; this verdict written |
+
+Defects: none found.
+Notes: (a) REPORT display medians are rounded — disclosed in the REPORT, exact fractions in `contrasts.csv`, verified as correct roundings; (b) two theorems depend on subsets of the permitted core axioms ([propext]; [propext, Classical.choice]) — within the allowed set; (c) A1/A2/A5 share one control arm — disclosed in the REPORT ("does not create 320 independent experiments").

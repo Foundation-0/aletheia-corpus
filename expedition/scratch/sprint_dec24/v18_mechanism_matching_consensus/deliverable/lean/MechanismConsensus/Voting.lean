@@ -85,20 +85,6 @@ theorem exists_ballots {n m : Nat} (Q : Profile (Fin n) (Fin m)) : ∃ P h, orde
   funext i
   exact (h i).choose_spec.choose_spec
 
-theorem orders_update {n m : Nat} (P : Ballots n m) (h : ∀ i, IsBallot (P i)) (i : Fin n)
-    (l : List (Fin m)) (hl : IsBallot l) (h' : ∀ j, IsBallot (update P i l j)) :
-    orders (update P i l) h' = update (orders P h) i (ballotOrder l hl) := by
-  funext j
-  by_cases hj : j = i
-  · subst hj; simp [orders]
-  · simp [orders, update_ne _ _ hj]
-
-theorem isBallot_update {n m : Nat} {P : Ballots n m} (h : ∀ i, IsBallot (P i)) (i : Fin n)
-    {l : List (Fin m)} (hl : IsBallot l) (j : Fin n) : IsBallot (update P i l j) := by
-  by_cases hj : j = i
-  · subst hj; simpa using hl
-  · rw [update_ne _ _ hj]; exact h j
-
 /-! ### Rules -/
 
 /-- The alternative with strictly the highest score, if there is one. -/
@@ -167,16 +153,32 @@ theorem Rule.exists_governed {n m : Nat} (rule : Rule) : ∃ f : Choice n (Fin (
     ballot_unique (hs.choose i) (hP i) (congrFun hs.choose_spec i)
   simp only [this, hw, Option.getD_some]
 
-/-- One profile with a profitable false ballot refutes strategy-proofness, however ties are broken. -/
+/-- The voters on a list all submit the ballot `lie`. -/
+def submit {n m : Nat} (P : Ballots n m) (group : List (Fin n)) (lie : List (Fin m)) : Ballots n m :=
+  fun i => if i ∈ group then lie else P i
+
+/-- One profile in which like-minded voters gain by a common false ballot refutes strategy-proofness, however
+ties are broken. -/
 theorem Rule.Governs.manipulable {n m : Nat} {rule : Rule} {f : Choice n (Fin m)} (hf : rule.Governs f)
-    {P : Ballots n m} (h : ∀ i, IsBallot (P i)) {i : Fin n} {lie : List (Fin m)} (hl : IsBallot lie)
+    {P : Ballots n m} (h : ∀ i, IsBallot (P i)) {group : List (Fin n)} {truth lie : List (Fin m)}
+    (ht : IsBallot truth) (hg : ∀ i ∈ group, P i = truth) (hl : IsBallot lie)
     {honest gained : Fin m} (h1 : rule.outcome P = some honest)
-    (h2 : rule.outcome (update P i lie) = some gained) (h3 : Above (P i) gained honest) :
+    (h2 : rule.outcome (submit P group lie) = some gained) (h3 : Above truth gained honest) :
     ¬ StrategyProof f := by
   intro hs
-  refine hs (orders P h) i (ballotOrder lie hl) ?_
-  rw [← orders_update P h i lie hl (isBallot_update h i hl), hf P h _ h1, hf _ _ _ h2]
-  exact h3
+  have hv : ∀ i, IsBallot (submit P group lie i) := fun i => by
+    unfold submit; split
+    · exact hl
+    · exact h i
+  have e : orders (submit P group lie) hv =
+      StrategyProof.changeAll (orders P h) group (ballotOrder lie hl) := funext fun i => by
+    by_cases hi : i ∈ group <;> simp [orders, submit, StrategyProof.changeAll, hi]
+  refine hs.group (truth := ballotOrder truth ht) (ballotOrder lie hl) group (orders P h)
+    (fun i hi => ?_) ?_
+  · have := hg i hi
+    simp only [orders, this]
+  · rw [← e, hf _ _ _ h2, hf P h _ h1]
+    exact h3
 
 /-! ### Plurality and Borda for every size -/
 

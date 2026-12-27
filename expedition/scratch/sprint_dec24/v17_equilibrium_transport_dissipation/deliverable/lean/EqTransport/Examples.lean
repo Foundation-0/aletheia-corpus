@@ -84,6 +84,18 @@ theorem descent_without_rest :
   · obtain ⟨T, hT⟩ := exists_nat_gt b
     exact ⟨T, fun t ht => lt_of_lt_of_le hT (natCast_le ht)⟩
 
+/-- "The implicit scheme lowers the energy for every step size." False without convexity: for the energy `-x^2/2` and step
+size 3, the step equation leads from 2 to -1, and the energy rises from -2 to -1/2. -/
+theorem implicit_needs_convexity :
+    let F : Vec 1 → Rat := fun x => -(x 0 * x 0) / 2
+    let g : Vec 1 → Vec 1 := fun x i => -x i
+    Convex F g (-1) ∧ ProxStep g 3 (fun _ => 2) (fun _ => -1) ∧ F (fun _ => 2) = -2 ∧ F (fun _ => -1) = -1/2 := by
+  intro F g
+  refine ⟨fun x y => ?_, fun i => by simp only [g]; decide +kernel, by decide +kernel, by decide +kernel⟩
+  have e1 : dot (g x) (fun i => y i - x i) = -x 0 * (y 0 - x 0) + 0 := rfl
+  have e2 : sq (fun i => y i - x i) = (y 0 - x 0) * (y 0 - x 0) + 0 := rfl
+  rw [e1, e2]; simp only [F]; grind
+
 /-- "At step size `2/L` the explicit scheme oscillates." Only along a direction whose curvature is `L`. Here `L = 2` is a
 valid smoothness constant, the step is `2/L = 1`, and one step reaches the minimum. -/
 theorem wall_needs_its_direction :
@@ -145,6 +157,20 @@ theorem dissipation_does_not_buy_precision :
     let c : Table 3 3 := #v[#v[0, 1, 0], #v[-1, 0, -1], #v[0, 1, 0]]
     observed driven.fn third.get c.fn = 0 ∧ 0 < variance driven.fn third.get c.fn ∧
       dissipation driven.fn third.get = 2/3 := by decide +kernel
+
+/-- "Relative uncertainty times dissipation is at least 2 for every random walk." False when time runs in steps: a walk that
+goes forward with chance 9/10 and back with chance 1/10 has mean 4/5 and variance 9/25 per step, its entropy production per
+step is `4/5 ln 9`, and the product is at most 9/5. The theorem counts jumps in continuous time. -/
+theorem steps_beat_the_bound :
+    let ahead : Rat := 9/10
+    let back : Rat := 1/10
+    let mean := ahead - back
+    let spread := ahead * ((1 - mean) * (1 - mean)) + back * ((-1 - mean) * (-1 - mean))
+    mean = 4/5 ∧ spread = 9/25 ∧ ∃ s, LogLe (ahead / back) s ∧ spread / (mean * mean) * (mean * s) = 9/5 := by
+  refine ⟨by decide +kernel, by decide +kernel, 4, ?_, by decide +kernel⟩
+  have h : LogLe 3 (3 - 1) := logLe_tangent (by decide)
+  have h2 := h.mul h (by decide +kernel) (by decide +kernel)
+  rwa [show (3 : Rat) * 3 = 9/10 / (1/10) by decide +kernel, show (3 : Rat) - 1 + (3 - 1) = 4 by decide +kernel] at h2
 
 def driveAnswer : Table 3 3 := #v[#v[1, 0, 1/3], #v[0, 1, 2/3], #v[0, 0, 0]]
 

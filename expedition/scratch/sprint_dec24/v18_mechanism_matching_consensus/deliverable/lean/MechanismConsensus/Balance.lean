@@ -96,11 +96,13 @@ variable {p q k : Nat} (D : Domain p q k)
 def Strict : Prop := ∀ x y z, z ≠ D.pick x y →
   D.first x z + D.second y z < D.first x (D.pick x y) + D.second y (D.pick x y)
 
-/-- `t x y` is what the first agent pays to the second one. Truth is dominant and nobody is worse off than
-without the mechanism. -/
-structure Works (t : Fin p → Fin q → Rat) : Prop where
+/-- `t x y` is what the first agent pays to the second one, and truth is dominant for both. -/
+structure Honest (t : Fin p → Fin q → Rat) : Prop where
   first : ∀ x x' y, D.first x (D.pick x' y) - t x' y ≤ D.first x (D.pick x y) - t x y
   second : ∀ x y y', D.second y (D.pick x y') + t x y' ≤ D.second y (D.pick x y) + t x y
+
+/-- Moreover nobody is worse off than without the mechanism. -/
+structure Works (t : Fin p → Fin q → Rat) : Prop extends D.Honest t where
   firstIn : ∀ x y, 0 ≤ D.first x (D.pick x y) - t x y
   secondIn : ∀ x y, 0 ≤ D.second y (D.pick x y) + t x y
 
@@ -111,6 +113,11 @@ inductive Step (p q : Nat) where
   | firstIn (x : Fin p) (y : Fin q)
   | secondIn (x : Fin p) (y : Fin q)
   deriving DecidableEq, Repr
+
+/-- The condition says that somebody is not worse off. The others say that truth is dominant. -/
+def Step.joins : Step p q → Bool
+  | .first .. | .second .. => false
+  | .firstIn .. | .secondIn .. => true
 
 /-- The part of a condition that does not involve transfers. -/
 def constant : Step p q → Rat
@@ -166,7 +173,7 @@ theorem pair_zero (t : Fin p → Fin q → Rat) : pair (fun _ _ => 0) t = 0 := b
   rw [sum_congr (g := fun _ => 0), sum_zero]
   intro b; grind
 
-theorem step_holds {t : Fin p → Fin q → Rat} (h : D.Works t) (s : Step p q) :
+theorem step_holds {t : Fin p → Fin q → Rat} (h : D.Honest t) (s : Step p q) (hj : s.joins = true → D.Works t) :
     0 ≤ D.constant s + pair (coefficient s) t := by
   cases s with
   | first x x' y =>
@@ -180,12 +187,12 @@ theorem step_holds {t : Fin p → Fin q → Rat} (h : D.Works t) (s : Step p q) 
       rw [← pair_unit t x y, ← pair_unit t x y', ← pair_sub]; rfl]
     simp only [constant]; grind
   | firstIn x y =>
-    have := h.firstIn x y
+    have := (hj rfl).firstIn x y
     rw [show pair (coefficient (.firstIn x y)) t = 0 - t x y from by
       rw [← pair_unit t x y, ← pair_zero t, ← pair_sub]; rfl]
     simp only [constant]; grind
   | secondIn x y =>
-    have := h.secondIn x y
+    have := (hj rfl).secondIn x y
     rw [show pair (coefficient (.secondIn x y)) t = t x y from pair_unit t x y]
     simp only [constant]; grind
 
@@ -196,15 +203,15 @@ def constantSum (l : List (Rat × Step p q)) : Rat := (l.map fun s => s.1 * D.co
 def coefficientSum (l : List (Rat × Step p q)) (a : Fin p) (b : Fin q) : Rat :=
   (l.map fun s => s.1 * coefficient s.2 a b).sum
 
-theorem sum_holds {t : Fin p → Fin q → Rat} (h : D.Works t) (l : List (Rat × Step p q))
-    (hw : ∀ s ∈ l, 0 ≤ s.1) : 0 ≤ D.constantSum l + pair (coefficientSum l) t := by
+theorem sum_holds {t : Fin p → Fin q → Rat} (h : D.Honest t) (l : List (Rat × Step p q))
+    (hj : ∀ s ∈ l, s.2.joins = true → D.Works t) (hw : ∀ s ∈ l, 0 ≤ s.1) : 0 ≤ D.constantSum l + pair (coefficientSum l) t := by
   induction l with
   | nil =>
     rw [show pair (coefficientSum ([] : List (Rat × Step p q))) t = 0 from pair_zero t]
     simp only [constantSum, List.map_nil, List.sum_nil]; grind
   | cons s l ih =>
-    have h1 := ih fun s hs => hw s (List.mem_cons_of_mem _ hs)
-    have h2 := Rat.mul_nonneg (hw s List.mem_cons_self) (D.step_holds h s.2)
+    have h1 := ih (fun s hs => hj s (List.mem_cons_of_mem _ hs)) fun s hs => hw s (List.mem_cons_of_mem _ hs)
+    have h2 := Rat.mul_nonneg (hw s List.mem_cons_self) (D.step_holds h s.2 (hj s List.mem_cons_self))
     have h3 : pair (coefficientSum (s :: l)) t = s.1 * pair (coefficient s.2) t + pair (coefficientSum l) t := by
       rw [← pair_scale, ← pair_add]
       rfl
@@ -212,30 +219,44 @@ theorem sum_holds {t : Fin p → Fin q → Rat} (h : D.Works t) (l : List (Rat �
     simp only [constantSum, List.map_cons, List.sum_cons] at h1 ⊢
     grind
 
-/-- **Impossibility certificate**: if a sum of conditions with weights that are not negative cancels every
-transfer and leaves a negative constant, no balanced transfer rule satisfies the conditions. -/
-theorem no_transfer (l : List (Rat × Step p q)) (hw : ∀ s ∈ l, 0 ≤ s.1)
-    (hc : ∀ a b, coefficientSum l a b = 0) (hneg : D.constantSum l < 0) : ¬ ∃ t, D.Works t := by
-  rintro ⟨t, ht⟩
-  have h := D.sum_holds ht l hw
+theorem no_transfer {t : Fin p → Fin q → Rat} (h : D.Honest t) (l : List (Rat × Step p q))
+    (hj : ∀ s ∈ l, s.2.joins = true → D.Works t) (hw : ∀ s ∈ l, 0 ≤ s.1)
+    (hc : ∀ a b, coefficientSum l a b = 0) (hneg : D.constantSum l < 0) : False := by
+  have h := D.sum_holds h l hj hw
   rw [show coefficientSum l = fun _ _ => (0 : Rat) from funext fun a => funext fun b => hc a b,
     pair_zero] at h
   grind
 
-/-- Such a certificate covers every efficient mechanism on the domain when best outcomes are unique. -/
+theorem Strict.pick_eq {D : Domain p q k} (hs : D.Strict) {pick : Fin p → Fin q → Fin k}
+    (he : ∀ x y z, D.first x z + D.second y z ≤ D.first x (pick x y) + D.second y (pick x y)) :
+    pick = D.pick := by
+  funext x y
+  apply Classical.byContradiction
+  intro hne
+  have h1 := hs x y _ hne
+  have h2 := he x y (D.pick x y)
+  grind
+
+/-- **Impossibility certificate**: if a sum of conditions with weights that are not negative cancels every
+transfer and leaves a negative constant, no efficient mechanism on the domain has balanced transfers that
+satisfy the conditions. -/
 theorem no_efficient_transfer (hs : D.Strict) (l : List (Rat × Step p q)) (hw : ∀ s ∈ l, 0 ≤ s.1)
     (hc : ∀ a b, coefficientSum l a b = 0) (hneg : D.constantSum l < 0) (pick : Fin p → Fin q → Fin k)
     (he : ∀ x y z, D.first x z + D.second y z ≤ D.first x (pick x y) + D.second y (pick x y)) :
     ¬ ∃ t, Works ⟨D.first, D.second, pick⟩ t := by
-  have : pick = D.pick := by
-    funext x y
-    apply Classical.byContradiction
-    intro hne
-    have h1 := hs x y _ hne
-    have h2 := he x y (D.pick x y)
-    grind
-  rw [this]
-  exact D.no_transfer l hw hc hneg
+  rw [hs.pick_eq he]
+  rintro ⟨t, ht⟩
+  exact D.no_transfer ht.toHonest l (fun _ _ _ => ht) hw hc hneg
+
+/-- If the sum does not use that agents take part voluntarily, truthfulness alone is impossible. -/
+theorem no_efficient_honest_transfer (hs : D.Strict) (l : List (Rat × Step p q)) (hw : ∀ s ∈ l, 0 ≤ s.1)
+    (hc : ∀ a b, coefficientSum l a b = 0) (hneg : D.constantSum l < 0) (hj : ∀ s ∈ l, s.2.joins = false)
+    (pick : Fin p → Fin q → Fin k)
+    (he : ∀ x y z, D.first x z + D.second y z ≤ D.first x (pick x y) + D.second y (pick x y)) :
+    ¬ ∃ t, Honest ⟨D.first, D.second, pick⟩ t := by
+  rw [hs.pick_eq he]
+  rintro ⟨t, ht⟩
+  exact D.no_transfer ht l (fun s h1 h2 => absurd h2 (by simp [hj s h1])) hw hc hneg
 
 end Domain
 
