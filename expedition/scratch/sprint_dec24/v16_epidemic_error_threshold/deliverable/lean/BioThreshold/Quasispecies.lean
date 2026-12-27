@@ -444,7 +444,8 @@ theorem envelope (ha : 0 < a) (hA : a < A) (hM : Nonneg M) (hc : ∀ s, (sum fun
       rw [e1]
       generalize C * (1 - d) ^ t = p at *
       let f : Fin (n + 1) → Rat := fun s => if s = 0 then A else a
-      have hf : ∀ s, 0 ≤ f s := fun s => by show 0 ≤ if _ then _ else _; split <;> grind
+      have hf : ∀ s, 0 ≤ f s := fun s => by
+        show 0 ≤ if s = 0 then A else a; split <;> grind
       -- numerator as one sum
       have e2 : M k 0 * (A * y 0) + (sum fun s : Fin n => M k s.succ * (a * y s.succ))
           = sum fun s => M k s * (f s * y s) := by

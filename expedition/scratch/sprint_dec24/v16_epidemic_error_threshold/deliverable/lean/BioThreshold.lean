@@ -1,3 +1,4 @@
-import BioThreshold.Immunize
-import BioThreshold.SIR
-import BioThreshold.Quasispecies
+import BioThreshold.Suite.Contact
+import BioThreshold.Suite.Epidemic
+import BioThreshold.Suite.Selection
+import BioThreshold.Suite.Cooperation

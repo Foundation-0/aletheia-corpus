@@ -1,0 +1,35 @@
+# DEC-27 WAVE-15 LEDGER SYNC RECEIPT (2026-12-27)
+
+## Four shipped PRs (#21-#24) reconciled across PI_IDEAS_LEDGER.md / EXPERIMENTATION_QUEUE.md / UPSTREAM_PR_QUEUE.md / AUDIT_LOG.md
+- #21 LPI-401b: [weft-loom#69](https://github.com/Moissanite-Labs/weft-loom/pull/69) @ `8635690f1635a6658d77579b8aa2350a4b2ea957` (48 Init-only Lean 4.37.1 thms, 16 paired seeds, 15 matched params; binding closes 100% disjoint consistent decoys `891/1,024`, zero composition loss `939/1,152`; dual gate `488/512` marked same-name decoys, `+170` dense / `+185` validity, `16/16` wins each, `Holm p = 1/2,048`, `+204` on marked `435 - 231`; neutral decoys exact Bayes ceiling `772/1,024` (dual gate `664`); `tau=0.9` stress `17.21%` vs dense `17.91%`; honest negative on freezing: soft mixing tied, joint training `+27` pooled, `p = 1`; Flash PASS 7/7, 31/31 SHA-256, apros 0/0, 8/8 CI incl. CodeQL).
+- #22 V13: [definition#53](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/53) @ `2a8a193e6f641c150ee4ada3de595000a1647ee6` (425 Init-only thms — 278 theory + 147 certificate, 15 modules; 37/37 genuine / 70/70 tampered (30 fault tags) / 29/29 malformed, 107/107 kernel verdicts; Dobrushin `(4/5)^6 = 4096/15625`, sharp `n(n-1)/2`, split-stream zero fiber drift + `alpha^m` decay, `S_3` holonomy + `k`-disjoint frustration floor + LP tightening `K_4: 1->2`, `K_5: 10/3 vs min=4`, zero-error `2^k` fooling sets; Flash PASS 7/7 incl. 425/425 axioms + 55/55 spot, 27/27 SHA-256, apros 0/0, CI `verify` pass).
+- #23 LPI-402: [weft-loom#70](https://github.com/Moissanite-Labs/weft-loom/pull/70) @ `74c866c8db74e0f3720c010d5131b67b326189b6` (55 Init-only thms, 18,836 oracle checks, 9 byte-identical CSVs x 3 modes, 16 seeds, 16 preregistered Holm contrasts 10W/5L/1 unresolved/0 ties; alternating `9/16` rescue from `>10^180`; diagonal `0.009345` / Nesterov `0.02214` / Chebyshev `0.005321` / Polyak `15/16` wins; velocity friction `101.19x` vs rotating damping `0.007503` in 20 steps beating EG & OGDA pooled; pulsing variance penalty + unequal LR `16/16` + `80/120` doubling; Flash PASS 7/7 incl. 55/55 axioms + 146/146 spot, 27/27 SHA-256, apros 0/0, 8/8 CI incl. CodeQL).
+- #24 V14: [definition#54](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/54) @ `2c58c4049d68758a92ff49bfd774b69614245027` (233 Init-only thms / 12 modules, 5,966 checks / 18 cert kinds (33 accepted, 105 rejected, 25 malformed, 94 fault pairs, 93 alone); Thomson/Rayleigh `3 -> 14/5`, Wardrop Braess `4/3` ceiling & window `(2/3)(be-ga) < al d < 2(be-ga)`, thermal Braess `1 -> 6/5` (`11/5 -> 11/6`), 5-bus N-1 `LODF` + 3-round blackout from `<= 2/3` loads, Kuramoto `9/5` gap + `cos = -7/25` (`0 < 1 + k R`), inertia/droop `P <= M R`, `P <= D W`, governor `max(P/R, P^2/(k W^2))`; Flash PASS 7/7 incl. 233/233 axioms, 24/24 SHA-256, apros 0/0, CI `verify` success).
+
+## Follow-ups registered (Ledger Wave-15 section + Queue rows 92-94 + AUDIT_LOG + UPSTREAM_PR_QUEUE section B)
+- `LPI-403` (Astra xhigh): Stage-2 ML/Systems transfer of V12 definition#52 — divide-recursion checkpointing vs `sqrt(L)`/Bennett/`revolve`, KV-cache recomputation vs `L^2/T` wall, noisy quantized dual wall `t* = sqrt(A/B)`. Dir: `scratch/sprint_dec24/lpi403_v12_pebbling_ml_transfer/`.
+- `V15` (Opus 5.6 xhigh, pure math): Maxwell-Calladine index `m - s = d|V| - |E| - dim(trivial)` + Bolker-Roth singularity, Connelly prestress stability vs sign-reversal collapse, Euler buckling `P_c` + cusp discriminant `4a^3 - 27b^2 = 0`, zero-lateral-drift vertical collapse. Dir: `scratch/sprint_dec24/v15_rigidity_prestress_collapse/`.
+- `V16` (Opus 5.6 xhigh, pure math biology): Collatz-Wielandt `R_0` certificates + targeted vaccination floor `p_c = 1 - 1/R_0`, SIS Lyapunov `x* = 1 - 1/R_0` & SIR overshoot `S_inf < 1/R_0`, Eigen error catastrophe `q^L > A_1/A_0`, RAF closure & hypercycle parasite vs Price/Simpson rescue. Dir: `scratch/sprint_dec24/v16_epidemic_error_threshold/`.
+
+## Mandatory fixes & health
+- **Queue closures:** rows 89-91 (`LPI-401b`, `V13`, `V14`) closed `DONE / SHIPPED` in place; `LPI-402` recorded shipped with no prior open row (weft-loom#70). New active rows 92-94 added. Bare-form equations included in all new `PI_IDEAS_LEDGER.md` entries (CS-03 prevention).
+- **K-09 WIP cap:** open rows **22 -> 22** (+1 reserved LPI-347 slot = `23/25 <= 25`). K-09 PASS.
+- `PI_INBOX.jsonl`: 416 -> **420 lines** (appended `LPI-402`, `LPI-403`, `V15`, `V16`; none previously present), **0 duplicate IDs, 0 JSON errors** (no entries deleted).
+- `aletheia diagnose`: **HEALTHY, health_score 100.0, alerts=0, warnings=0** (all CS-01..CS-12 CLEAR).
+- `epistemic_health_check.py`: **HEALTHY, alerts=0** (K-07..K-15 PASS; 1 pre-existing K-16 aging-doors WARN, not an alert).
+- `crystal_formula_check.py --crystals cartography/crystals/coordinator_crystal.md`: **PASS** (formulas=481, sha256=fc34efc99180).
+- Newly appended `verification/AUDIT_LOG.md` lines (post line 11460): **0 `/home/` paths, 0 secret patterns** (verified by direct scan; whole-file `aletheia audit-check --safety-scan` still reports only the pre-existing historical `unix_home_path` mentions, identical before/after this wave — append-only history not rewritten).
+
+## SOP-8 aletheia-corpus sync (run in publish/aletheia-corpus)
+- `python3 -I -B tools/compile_aletheia_corpus.py --include-torus`: status OK, stage final, swarm_cutoff_seq 8847, **121,662 tracked files**, torus s19a-s19d integrated, 2,267,865 redactions, exit 0.
+- 3-mode `--verify-only` (`-I -B`, `-I -O -B`, `-I -B -W error`): all exit 0, valid=true, **121,662 files verified**, byte counts identical (**14,823,813,733 B**) across modes.
+- `SECRET_SCRUB_RECEIPT.json`: **live_secrets_remaining=0**, post_scrub_verification **passed=true** (121,658 files verified).
+- `sha256sum -c SHA256SUMS`: **0 failures** (rc=0, 121,661 OK lines).
+- Pre-push scan of tracked diff (29 files) + 203 untracked files: **0 key-shaped secrets** (`ghp_/ghs_/ghu_/sk-` with >=20-char bodies, `AKIA`+16, `AIza`+20, `xox[baprs]-`, private-key blocks, `[REDACTED_SECRET:unix_home_path]`). Bare pattern-name mentions exist only inside scan-instruction prose and coordinator transcripts of past scans (values already `[REDACTED_SECRET:*]`); `xox` substrings in one dispatch log are random base64 digest fragments, not Slack tokens.
+- Commit `4bca3d0caa57a92ce82689632357a88cacae97ef` (232 files) **pushed to `origin main`**: `3dafbb4fe..4bca3d0ca`, fast-forward, zero conflicts, no force-push (verified `origin/main` = `4bca3d0ca` post-fetch and via `git ls-remote`). Note: local stale `main` ref (initial commit) required `git push origin HEAD:main`; remote main was never forced.
+
+## Updated file SHA-256 (expedition workspace, first 16 hex)
+- PI_INBOX.jsonl `f009ef07c2d74f06` · PI_IDEAS_LEDGER.md `3cdd802edd5419c3` · EXPERIMENTATION_QUEUE.md `f3edd193ca919566` · UPSTREAM_PR_QUEUE.md `70bf9a58c8c62c33` · AUDIT_LOG.md `4702e40abd84e3a5`
+
+## Safety
+- No new external GitHub PRs/issues opened; no `deliverable/` directories or source `SHA256SUMS` modified; no pkill/killall/leanchecker --help used; no force-push.
