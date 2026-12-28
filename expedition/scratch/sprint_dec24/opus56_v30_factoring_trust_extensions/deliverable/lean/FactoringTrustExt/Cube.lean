@@ -61,6 +61,7 @@ theorem gauge_dec_eq {K : Type} (e : Invol K) :
   intro p
   refine ⟨fun h => ?_, fun h => congrArg e.σ h⟩
   have h : e.σ p.1 = e.σ p.2 := h
+  show p.1 = p.2
   rw [← e.inv p.1, h, e.inv]
 
 /-- The claim does not separate a record from its image. -/
@@ -175,21 +176,21 @@ def table (n : Nat) : Fin 4 → Bool → Prop := fun r x => n.testBit (2 * r.val
 /-- A truth table for each subset of the four conditions. -/
 def tableFor : Bool → Bool → Bool → Bool → Nat
   | true, true, true, true => 0
-  | false, true, true, true => 1
-  | false, true, true, false => 8
   | true, true, true, false => 12
-  | false, false, true, true => 16
-  | false, false, true, false => 24
+  | true, true, false, true => 240
+  | true, true, false, false => 252
   | true, false, true, true => 48
   | true, false, true, false => 60
-  | false, true, false, true => 64
-  | false, true, false, false => 72
-  | false, false, false, true => 80
-  | false, false, false, false => 88
-  | true, true, false, true => 192
-  | true, true, false, false => 204
-  | true, false, false, true => 240
-  | true, false, false, false => 252
+  | true, false, false, true => 192
+  | true, false, false, false => 204
+  | false, true, true, true => 1
+  | false, true, true, false => 8
+  | false, true, false, true => 80
+  | false, true, false, false => 88
+  | false, false, true, true => 16
+  | false, false, true, false => 24
+  | false, false, false, true => 64
+  | false, false, false, false => 72
 
 instance (n : Nat) (r : Fin 4) (x : Bool) : Decidable (table n r x) :=
   inferInstanceAs (Decidable (_ = true))

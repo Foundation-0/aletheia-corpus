@@ -14,7 +14,7 @@ __global__ void project(const bf* x,const signed char* sign,const unsigned char*
                         const half* scales,const half* levels,void* y,sz k) {
     __shared__ half2 pairs[256];
     __shared__ float partial[4][8];
-    const sz tid=threadIdx.x, lane=tid%32, warp=tid/32;
+    const sz tid=sz(threadIdx.x), lane=tid%32, warp=tid/32;
     const sz row=sz(blockIdx.x)*8;
     for(sz j=tid;j<256;j+=128)
         pairs[j]=__halves2half2(levels[j&15],levels[j>>4]);
@@ -59,7 +59,7 @@ __global__ void project(const bf* x,const signed char* sign,const unsigned char*
 // The protected rows share the packed loader's FP16 then BF16 rounding.
 template<bool Raw>
 __global__ void direct(const bf* x,const char4* q,const half* scales,void* y,sz k) {
-    const sz row=sz(blockIdx.x)*4+threadIdx.x/32,lane=threadIdx.x%32;
+    const sz row=sz(blockIdx.x)*4+sz(threadIdx.x/32),lane=sz(threadIdx.x%32);
     float s=0;
     for(sz i=lane;i<k/4;i+=32) {
         const sz idx=row*(k/4)+i;
@@ -83,12 +83,15 @@ __global__ void direct(const bf* x,const char4* q,const half* scales,void* y,sz 
 extern "C" int launch(const bf* x,const signed char* d,const unsigned char* q,
                       const half* s,const half* levels,void* y,sz n,sz k,int mode,cudaStream_t stream) {
     if(!x||!q||!s||!y||!n||n>131072||n%8||!k||k>65536||k%64) return -1;
+    // Grid dimensions are validated above: n/4 <= 32768 and n/8 <= 16384.
+    const unsigned int groups4=static_cast<unsigned int>(n/4);
+    const unsigned int groups8=static_cast<unsigned int>(n/8);
     if(mode==2)
-        direct<false><<<n/4,128,0,stream>>>(x,reinterpret_cast<const char4*>(q),s,y,k);
+        direct<false><<<groups4,128,0,stream>>>(x,reinterpret_cast<const char4*>(q),s,y,k);
     else if(mode==3)
-        direct<true><<<n/4,128,0,stream>>>(x,reinterpret_cast<const char4*>(q),s,y,k);
+        direct<true><<<groups4,128,0,stream>>>(x,reinterpret_cast<const char4*>(q),s,y,k);
     else if(!d||!levels) return -2;
-    else if(mode==1) project<true><<<n/8,128,0,stream>>>(x,d,q,s,levels,y,k);
-    else project<false><<<n/8,128,0,stream>>>(x,d,q,s,levels,y,k);
+    else if(mode==1) project<true><<<groups8,128,0,stream>>>(x,d,q,s,levels,y,k);
+    else project<false><<<groups8,128,0,stream>>>(x,d,q,s,levels,y,k);
     return int(cudaGetLastError());
 }

@@ -21,6 +21,7 @@ The pure and six-down variants both lost to v3 on control KL. The ranked variant
 | v3 | 13.54951 | 3545.19 |
 | v4 eager | 14.64340 | 3539.19 |
 | v4 graph | 19.47092 | 3479.19 |
+| Adaptive loops | Ineligible | - |
 
 Each timed run covers 128 greedy steps after eight warmup tokens. BF16 streams 2,970 MiB per step. Replay writes to fixed cache addresses and advances the attention mask with a device cursor. The raw records contain all three interleaved trials and their board traces.
 
@@ -47,7 +48,9 @@ No gate saved 10% of the recurrent work with five or fewer held-out flips. Exit 
 
 ## Reproduction
 
-Run `./reproduce.sh` from a fresh copy without the results folder on the original offline host. Use a new release directory. Set `SOURCE`, `PREVIOUS` and `STAGE` to select the cached BF16 snapshot, preceding packed release and new output directory outside this tree. The host guard checks available memory and board occupancy before each stage.
+Run `./reproduce.sh` from a fresh copy without the results folder on the original offline host. Use a new release directory. Set `SOURCE`, `PREVIOUS` and `STAGE` to select the cached BF16 snapshot, preceding packed release and new output directory outside this tree. Set `PYTHON` to choose the Python interpreter.
+
+Set `RESOURCE_GUARD_SCRIPT` to wrap each stage with a guard script that checks available memory and board occupancy before launch; when it is unset, stages run the Python command directly.
 
 `results/summary.json` contains the measured stages and protocol. Window sums use target count, negative log likelihood, KL and agreement count in that order. Position records contain step norms and margins. The stored thresholds reproduce each exit choice. Board readings exclude CPU and RAM. Laptop thermals were uncontrolled.
 

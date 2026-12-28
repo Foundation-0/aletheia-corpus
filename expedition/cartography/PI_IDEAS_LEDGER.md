@@ -5154,3 +5154,30 @@ Batch reconciliation of all verified milestones since `2026-12-27T19:58Z`: math0
 
 - **`LPI-348` Savant 4M Sweep (`ALIVE`, `0/10`):** Retroactive convergence sweep `2026-12-27T19:58Z → 2026-12-28T01:41Z`. Executive summary: 9 operators/artifacts surveyed, top-7 Law-5 convergences (C1–C7), top-3 rejected analogies (R1–R3), top-5 next strikes (S1–S5). Key falsifications: real-LLM ClockGate `0%` certified savings; LUT-4 raw-PPL trails NF4; `P=127` `d>=25` open; V27 build was failing at cutoff (subsequently fixed and shipped as #427). Receipt: `scratch/sprint_dec24/savant_sweep_dec28/SAVANT_4M_SWEEP_DEC28_RECEIPT.md`.
 - **`LPI-390` (`ALIVE`, `OPUS56_V30` in flight):** `Cyphrme/factoring-trust` (PORTAL-1008) — "Factoring Trust: An Exact Representation of Verification". Core result: under grants (cohesion of commitment map κ + faithful verifier), error-free verification factors uniquely as **D ∩ C ∩ M** (determination, certifiability-given-context, monotonicity). Lean 4 mechanization (v4.29.1, mathlib), 1071 jobs zero warnings claimed, zero `sorry`. H4-CLEAN (pure math / computability / formal verification). Route: deep analysis + Why-Peel + Lean → `claude-opus-5-6`. **Next:** `OPUS56_V30` coupled & bounded `D ∩ C ∩ M` analysis in flight. Receipt: `scratch/sprint_dec24/portal_cyphrme_factoring_trust/NANO_EXCAVATE_FACTORING_TRUST_RECEIPT.md`.
+
+---
+
+## Dec-28 Wave B Ledger Sync — 2 Public HF Releases (SOP-13) + PRs #102–#109 + Active Frontier Waves (2026-12-28)
+
+Batch reconciliation of all verified milestones in window `2026-12-28T02:15Z` → present. Full per-PR records with exact SHAs, audit verdicts, and receipt pointers in `verification/AUDIT_LOG.md` (Dec-28 Wave B entry); queue rows closed/added in `cartography/EXPERIMENTATION_QUEUE.md` (rows 103–106 closed, 107–109 appended DONE, 110–112 appended RUNNING); unlock horizon in `cartography/UNLOCK_FRONTIER.md` §91. **26 consecutive CI + CodeQL green org PRs** across the wave.
+
+### Public HF releases (SOP-13, both PUBLISHED_VERIFIED, PI sign-off granted 2026-12-28T02:28Z)
+
+- **`ahrazzle/Nemotron-3.5-Decision-8B-SphereMap-v3-LUT4`** — https://huggingface.co/ahrazzle/Nemotron-3.5-Decision-8B-SphereMap-v3-LUT4 @ `1ed8bc3b01eedcb535cded007e625674dfc76643` (public; 26 files, ~5.69 GiB; 25/25 SHA-256 OK pre-upload; live README byte-identical + apros 0/0; zero weights written into `expedition/`). Receipt: `scratch/sprint_dec24/NANO_HF_PUBLISH_NEMOTRON35_V3_RECEIPT.md`.
+- **`ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4`** — https://huggingface.co/ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4 @ `926e5ce65608d505e322b2ad966ad6e0c1857f0d` (public; 43 files; 42/42 SHA-256 OK; all pre-upload gates PASS; live README SHA-256 verified + apros 0/0). Receipt: `scratch/sprint_dec24/gpu_strike4_dory2_4b_spheremap_v4/NANO_HF_PUBLISH_DORY2_4B_V4_RECEIPT.md`.
+
+### Shipped PRs #102–#109 (all SHIPPED_100PCT_GREEN)
+
+- **PR #102 → [math0#428](https://github.com/Foundation-0/math0/pull/428)** (`OPUS56_V28`) @ `33bc79ee2b3924ecdb45c9105f6a04018d82a2b4` — prime-mod-p² lifting + Grassmann covers (36 files, 35/35 SHA-256 OK, CI+CodeQL 3/3 green).
+- **PR #103 → [kernels#70](https://github.com/Moissanite-Labs/kernels/pull/70)** (`GPU_STRIKE4`) @ `553e3851b133c19643264542965de66fbdc8c3b4` — Dory-2.0-4B SphereMap-v4-LUT4 kernel + loop ClockGate (121/121 SHA-256 OK, 25/25 CI green).
+- **PR #104 → [math0#432](https://github.com/Foundation-0/math0/pull/432)** (`OPUS56_V29`) @ `b0a65d9b27784459b7c6a83298bb3f74cf050201` — `Δ=2` Segre/tangent Cayley obstruction; blinded Flash **PASS 7/7** (140/140 axioms).
+- **PR #105 → [math0#429](https://github.com/Foundation-0/math0/pull/429)** (`OPUS56_V30`) @ `caae6c87` — factoring-trust coupled & bounded `D ∩ C ∩ M` (20/20 SHA-256 OK). **HELD:** 5 upstream `Cyphrme/factoring-trust` proposals staged locally, strictly HELD for PI sign-off.
+- **PR #106 → [kernels#71](https://github.com/Moissanite-Labs/kernels/pull/71)** (`GPU_STRIKE5`) @ `56dfacea37a812549c3ac38d00d182252c926fb9` — Dory-bridge equilibrium loops + v4 sweep (60/60 SHA-256 OK, 25/25 CI green; Flash CONDITIONAL_PASS → R1–R3 applied).
+- **PR #107 → [math0#430](https://github.com/Foundation-0/math0/pull/430)** (`OPUS56_V31`) @ `ef1bd7049b78bc2622f3921f92cd417e2fc99338` — `Δ=3` mod-p² lifting classification + Strassen adjugate commutator obstruction; blinded Flash **PASS 7/7** (97/97 axioms, leanchecker fresh exit 0).
+- **PR #109 → [math0#431](https://github.com/Foundation-0/math0/pull/431)** (`OPUS56_V32`) @ `935b3e4d394e044925f4d637652d4b44304ef961` — Witt carry vs border rank (`|L_2(2)| = |B_2(2)| = 244`, `L = B` as sets); blinded Flash **PASS 7/7** (18/18 axioms).
+
+### Conceptual arcs this wave
+
+- **`SOP-25` instruct-teacher quantization inversion (`GPU_STRIKE5` → `GPU_STRIKE6`):** NF4 beats SphereMap v4 — and the BF16 teacher on Gemma-4-E2B-it (PPL `172.391` vs `185.371`) — on raw PPL while losing on KL/Top-1/Top-5. `GPU_STRIKE6` (RUNNING, queue row 110) runs exact logit-temperature tomography (mean logit std `σ_z`, entropy `H(P)`, calibrated `T*`, teacher-std-matched PPL) to diagnose the inversion and build `SphereMap v5` (activation-equalized zero-runtime-overhead LUT-4), plus multi-seed zero-`lm_head` equilibrium early-exit (`>= 1.15×` wall-clock) and live Dory-2.0-4B bridge-exit decode.
+- **`Δ=2 → Δ=3 → Witt-carry` algebraic-geometry hierarchy (**math0#428, #430, #431, #432**):** `Δ=2 ⇔ σ_2 ∪ Tan` classification (#432) → exact `Δ=3` classification `L₃(p) = σ₃ ∪ (Tan + σ₁) ∪ C₁ ∪ C₂ ∪ C₃` with Strassen adjugate commutator obstruction (#430) → Witt-carry vs border-rank equality `|L_2(2)| = |B_2(2)| = 244` (#431) → prime-p lifting + Grassmann dual covers (#428). Open edge: T4 Witt-carry universality at `Δ ≥ 3` and codimension collapse at `3×3×3 Δ≥4`.
+- **Active orthogonal waves:** `OPUS56_V33` (RUNNING, queue row 111) — orthogonal quantum fault-tolerance pillar: quantum contextuality + qutrit Wigner negativity + triorthogonal codes + magic-state distillation. `OPUS56_V34` (RUNNING, queue row 112) — Dual Singular-Locus Quadratic-Form Sieve `Q_Λ|_{K(Λ)}` inverting the Witt-carry search (see `UNLOCK_FRONTIER.md` §91).

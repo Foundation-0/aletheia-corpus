@@ -6,7 +6,7 @@ export PREVIOUS="${PREVIOUS:-$HOME/hf-releases/dory-2.0-4b-spheremap-v3-lut4}"
 export STAGE="${STAGE:-$HOME/hf-releases/dory-2.0-4b-spheremap-v4-lut4}"
 [[ "$(realpath -m "$STAGE")" == "$(realpath "$HOME/hf-releases")/"* ]] || { echo "Output must stay in the local release tree."; exit 1; }
 export SOURCE="${SOURCE:-$HOME/.cache/huggingface/hub/models--nvidia--NVIDIA-Nemotron-Labs-Dory2.0-4B-BF16/snapshots/d6a003a0790b0bf3b9b03a3b3f9e452b4b50d5be}"
-p="$HOME/.venvs/aletheia-gpu/bin/python3"
+p="${PYTHON:-python3}"
 [[ ! -e "$STAGE" ]] || { echo 'Use a fresh output directory.'; exit 1; }
 mkdir -p "$STAGE/.work"
 "$p" -I -B src/portable.py

@@ -30,8 +30,11 @@ def release():
 
 
 def run():
+    # A single GPU must be visible. When a resource guard wraps this command
+    # it sets RESOURCE_GUARD_ACTIVE=1 for the wrapped process.
+    guard = os.getenv("RESOURCE_GUARD_ACTIVE")
     check(
-        os.getenv("ALETHEIA_RESOURCE_GUARD_ACTIVE") == "1" and os.getenv("CUDA_VISIBLE_DEVICES") == "0",
+        os.getenv("CUDA_VISIBLE_DEVICES") == "0" and (guard is None or guard == "1"),
         "guard",
     )
     uuid = subprocess.check_output(

@@ -7,15 +7,20 @@ export SOURCE="${SOURCE:-$HOME/.cache/huggingface/hub/models--nvidia--NVIDIA-Nem
 export PREVIOUS="${PREVIOUS:-$HOME/hf-releases/dory-2.0-4b-spheremap-v3-lut4}"
 export STAGE="${STAGE:-$HOME/hf-releases/dory-2.0-4b-spheremap-v4-lut4}"
 [[ "$(realpath -m "$STAGE")" == "$(realpath "$HOME/hf-releases")/"* ]] || { echo "Output must stay in the local release tree."; exit 1; }
-v="$HOME/.venvs/aletheia-gpu/bin/python3"
-guard="$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py"
+v="${PYTHON:-python3}"
 job="$1-$2"
 mkdir -p results
 cd results
+if [[ -n "${RESOURCE_GUARD_SCRIPT:-}" ]]; then
+    export RESOURCE_GUARD_ACTIVE=1
+    guard_prefix=("$v" -I -B "$RESOURCE_GUARD_SCRIPT" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 3600 --)
+else
+    guard_prefix=()
+fi
 for attempt in {1..1800}; do
     rc=0
     log=$(mktemp)
-    "$v" -I -B "$guard" --exec --min-mem-gib 12 --require-gpu-idle --timeout-seconds 3600 -- "$v" -I -B -u ../src/launch.py "$@" 2> "$log" || rc=$?
+    "${guard_prefix[@]}" "$v" -I -B -u ../src/launch.py "$@" 2> "$log" || rc=$?
     if grep -qE '^ERROR\[(HEAVY_LEAN_CONFLICT|POOL_FULL|HIGH_MEMORY_PRESSURE|COMPETING_HEAVY_LOADER|GPU_COMPUTE_BUSY|GPU_MEMORY_BUSY|INSUFFICIENT_CPU_RAM)' "$log"; then
         echo "Waiting for resources ($attempt)"
         rm "$log"
