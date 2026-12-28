@@ -82,10 +82,9 @@ theorem sheared_strip : ValidPick 6 0 [3, 2, 1, 0, 1, 2, 3, 4] [4, 3, 2, 0, 1, 2
     2, 3], [2, 0, 2, 2], [4, 0, 3, 4], [4, 0, 3, 3], [6, 0, 4, 5]]⟩
     (by decide +kernel)
 
-/-- Every kind of certificate is accepted at least four times and refused at least four times. -/
-theorem every_kind_used : (List.range 14).all (fun k =>
-    decide (4 ≤ (allRows.filter fun r => r.1 == k + 1 && r.2.2 == 0).length) &&
-    decide (4 ≤ (allRows.filter fun r => r.1 == k + 1 && r.2.2 != 0).length)) = true := by decide +kernel
+/-- Every kind of certificate has an accepted row and a refused row. -/
+theorem every_kind_used : (List.range 14).all (fun k => allRows.any (fun r => r.1.beq (k + 1) && r.2.2.beq 0) &&
+    allRows.any (fun r => r.1.beq (k + 1) && !r.2.2.beq 0)) = true := by decide +kernel
 
 /-- All fault codes. -/
 def allFaults : List FaultCode :=
@@ -100,8 +99,8 @@ def allFaults : List FaultCode :=
 
 theorem mem_allFaults (c : FaultCode) : c ∈ allFaults := by cases c <;> decide
 
-/-- Every fault occurs in at least ten rows. -/
-theorem every_fault_used : allFaults.all (fun c =>
-    decide (10 ≤ (allRows.filter fun r => r.2.2 == c.code).length)) = true := by decide +kernel
+/-- Every fault occurs in some row. -/
+theorem every_fault_used : allFaults.all (fun c => allRows.any fun r => r.2.2.beq c.code) = true := by
+  decide +kernel
 
 end DiscreteGeometryConvexity

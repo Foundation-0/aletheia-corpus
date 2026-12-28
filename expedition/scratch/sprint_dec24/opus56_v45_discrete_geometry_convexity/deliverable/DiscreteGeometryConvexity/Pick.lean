@@ -109,6 +109,78 @@ theorem shoelace_glue (x y : Pt) (K L₁ L₂ : List Pt) :
   simp only [shoelace, List.cons_append, List.append_assoc] at *
   rw [h1, h2, h3, h4]; omega
 
+/-- The directed edges of a path. -/
+def pairs : List Pt → List (Pt × Pt)
+  | [] => []
+  | [_] => []
+  | a :: b :: l => (a, b) :: pairs (b :: l)
+
+/-- The directed edges of a cycle. -/
+def cycleEdges : List Pt → List (Pt × Pt)
+  | [] => []
+  | a :: l => pairs (a :: l ++ [a])
+
+/-- The directed edges of a list of triangles. -/
+def triEdges (ts : List Tri) : List (Pt × Pt) := ts.flatMap fun t => [(t.1, t.2.1), (t.2.1, t.2.2), (t.2.2, t.1)]
+
+theorem pairs_split : ∀ (l : List Pt) (x : Pt) (r : List Pt), pairs (l ++ x :: r) = pairs (l ++ [x]) ++ pairs (x :: r)
+  | [], x, r => by simp [pairs]
+  | [a], x, r => by simp [pairs]
+  | a :: b :: l, x, r => by
+    have := pairs_split (b :: l) x r
+    simp only [List.cons_append, pairs] at this ⊢
+    rw [this]
+
+theorem mem_pairs_reverse (u v : Pt) : ∀ l : List Pt, (u, v) ∈ pairs l.reverse ↔ (v, u) ∈ pairs l
+  | [] => by simp [pairs]
+  | [_] => by simp [pairs]
+  | a :: b :: l => by
+    have h := mem_pairs_reverse u v (b :: l)
+    rw [List.reverse_cons, List.reverse_cons, List.append_assoc]
+    rw [List.reverse_cons] at h
+    show (u, v) ∈ pairs (l.reverse ++ b :: [a]) ↔ _
+    rw [pairs_split, List.mem_append, h]
+    simp only [pairs, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq]
+    grind
+
+theorem cycleEdges_split (x y : Pt) (K L : List Pt) :
+    cycleEdges (x :: K ++ y :: L) = pairs (x :: K ++ [y]) ++ pairs (y :: L ++ [x]) := by
+  have := pairs_split (x :: K) y (L ++ [x])
+  simp only [cycleEdges, List.cons_append, List.append_assoc] at *
+  exact this
+
+theorem mem_cycleEdges_rotate (e : Pt × Pt) (a : Pt) (l : List Pt) :
+    e ∈ cycleEdges (l ++ [a]) ↔ e ∈ cycleEdges (a :: l) := by
+  cases l with
+  | nil => rfl
+  | cons b l =>
+    have h1 := cycleEdges_split b a l []
+    have h2 := cycleEdges_split a b [] l
+    simp only [List.cons_append, List.nil_append] at h1 h2 ⊢
+    rw [h1, h2, List.mem_append, List.mem_append]; exact Or.comm
+
+theorem mem_of_pairs (u v : Pt) : ∀ l : List Pt, (u, v) ∈ pairs l → u ∈ l ∧ v ∈ l
+  | [], h => by simp [pairs] at h
+  | [_], h => by simp [pairs] at h
+  | a :: b :: l, h => by
+    simp only [pairs, List.mem_cons, Prod.mk.injEq] at h
+    rcases h with ⟨rfl, rfl⟩ | h
+    · simp
+    · have := mem_of_pairs u v (b :: l) h
+      exact ⟨.tail _ this.1, .tail _ this.2⟩
+
+/-- The end points of the edges of a cycle are members of the cycle. -/
+theorem mem_of_cycleEdges {u v : Pt} {l : List Pt} (h : (u, v) ∈ cycleEdges l) : u ∈ l ∧ v ∈ l := by
+  cases l with
+  | nil => simp [cycleEdges] at h
+  | cons a l =>
+    have := mem_of_pairs u v _ h
+    simp only [List.cons_append, List.mem_cons, List.mem_append, List.not_mem_nil, or_false] at this ⊢
+    grind
+
+theorem triEdges_append (s t : List Tri) : triEdges (s ++ t) = triEdges s ++ triEdges t := by
+  simp [triEdges]
+
 /-- The sum of the double areas of the triangles. -/
 def triSum (ts : List Tri) : Int := (ts.map fun t => orient t.1 t.2.1 t.2.2).sum
 
@@ -179,6 +251,56 @@ theorem apart (h : Region bd int ts) : ts.Pairwise Apart := by
   | tri h => exact List.pairwise_singleton _ _
   | rotate _ ih => exact ih
   | glue _ _ _ ht ih₁ ih₂ => exact List.pairwise_append.2 ⟨ih₁, ih₂, ht⟩
+
+/-- Every edge of the boundary cycle is an edge of a triangle. -/
+theorem boundary_edge (h : Region bd int ts) (e : Pt × Pt) (he : e ∈ cycleEdges bd) : e ∈ triEdges ts := by
+  induction h with
+  | tri h => simpa [cycleEdges, pairs, triEdges] using he
+  | rotate _ ih => exact ih ((mem_cycleEdges_rotate e _ _).1 he)
+  | glue _ _ _ _ ih₁ ih₂ =>
+    rw [cycleEdges_split, List.mem_append] at he
+    rw [triEdges_append, List.mem_append]
+    exact he.imp (fun g => ih₁ (by rw [cycleEdges_split]; exact List.mem_append_right _ g))
+      (fun g => ih₂ (by rw [cycleEdges_split]; exact List.mem_append_right _ g))
+
+/-- **Edges match.** Every edge of a triangle is on the boundary cycle, or a triangle on the other side has the
+same edge in the opposite direction. -/
+theorem edge_shared (h : Region bd int ts) (u v : Pt) (he : (u, v) ∈ triEdges ts) :
+    (u, v) ∈ cycleEdges bd ∨ (v, u) ∈ triEdges ts := by
+  induction h with
+  | tri h => exact .inl (by simpa [cycleEdges, pairs, triEdges] using he)
+  | rotate _ ih => exact (ih he).imp_left (mem_cycleEdges_rotate _ _ _).2
+  | @glue x y K L₁ L₂ _ _ _ _ h₁ h₂ _ _ ih₁ ih₂ =>
+    have path : ∀ a b : Pt, (a, b) ∈ pairs (x :: K ++ [y]) ↔ (b, a) ∈ pairs (y :: K.reverse ++ [x]) := fun a b => by
+      rw [← mem_pairs_reverse]; simp
+    rw [triEdges_append, List.mem_append] at he
+    rw [cycleEdges_split, triEdges_append, List.mem_append, List.mem_append]
+    rcases he with he | he
+    · rcases ih₁ he with g | g
+      · rw [cycleEdges_split, List.mem_append] at g
+        rcases g with g | g
+        · refine .inr (.inr (h₂.boundary_edge _ ?_))
+          rw [cycleEdges_split]; exact List.mem_append_left _ ((path u v).1 g)
+        · exact .inl (.inl g)
+      · exact .inr (.inl g)
+    · rcases ih₂ he with g | g
+      · rw [cycleEdges_split, List.mem_append] at g
+        rcases g with g | g
+        · refine .inr (.inl (h₁.boundary_edge _ ?_))
+          rw [cycleEdges_split]; exact List.mem_append_left _ ((path v u).2 g)
+        · exact .inl (.inr g)
+      · exact .inr (.inr g)
+
+/-- **Interior points are surrounded by triangles.** Every triangle edge at an interior point is shared with a
+triangle on its other side. -/
+theorem interior_closed (h : Region bd int ts) {p u v : Pt} (hp : p ∈ int) (hu : u = p ∨ v = p)
+    (he : (u, v) ∈ triEdges ts) : (v, u) ∈ triEdges ts := by
+  refine (h.edge_shared u v he).resolve_left fun g => ?_
+  have hm := mem_of_cycleEdges g
+  have hd := (List.nodup_append.1 h.nodup).2.2
+  rcases hu with rfl | rfl
+  · exact hd _ hm.1 _ hp rfl
+  · exact hd _ hm.2 _ hp rfl
 
 /-- The vertices are the corners of the triangles. -/
 theorem mem_iff (h : Region bd int ts) (p : Pt) :

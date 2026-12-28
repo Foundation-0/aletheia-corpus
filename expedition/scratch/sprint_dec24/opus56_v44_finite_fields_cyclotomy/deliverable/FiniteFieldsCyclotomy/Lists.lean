@@ -419,7 +419,7 @@ theorem irredB_sound {n : Nat} {f : List Int} (hn : 1 ≤ n) (hf : MonicOf (toPo
 
 end Irreducible
 
-/-! ## Primality, prime divisors and the Möbius function -/
+/-! ## Primality and prime divisors -/
 
 /-- Primality by trial division. -/
 def primeB (n : Nat) : Bool := decide (2 ≤ n) && (List.range' 2 (n - 2)).all fun d => n % d != 0
@@ -467,6 +467,81 @@ theorem isOrder_of_primes {R : Type u} [Ring R] {a : R} {m : Nat} (hm : 0 < m) (
     refine absurd ?_ (h r hr ⟨d * j, by grind⟩)
     rw [show d * (r * j) / r = d * j by rw [Nat.mul_left_comm]; exact Nat.mul_div_cancel_left _ hr.pos,
       pow_mul_eq, hd.2.1, one_pow_eq]
+
+/-! ## Cyclotomic polynomials by prime steps -/
+
+/-- Substitution of `x^p` for `x`. -/
+def lexpand (p : Nat) : List Int → List Int
+  | [] => []
+  | c :: f => c :: (List.replicate (p - 1) 0 ++ lexpand p f)
+
+theorem toPoly_append_zeros (k : Nat) (f : List Int) :
+    toPoly (Hom.id Int) (List.replicate k 0 ++ f) = X ^ k * toPoly (Hom.id Int) f := by
+  have h0 : (C (Hom.id Int 0) : Poly Int) = 0 := rfl
+  induction k with
+  | zero => rw [Semiring.pow_zero, Semiring.one_mul]; rfl
+  | succ k ih => rw [List.replicate_succ, List.cons_append, toPoly, ih, h0]; grind
+
+theorem toPoly_lexpand {p : Nat} (hp : 0 < p) (f : List Int) :
+    toPoly (Hom.id Int) (lexpand p f) = expand p (toPoly (Hom.id Int) f) := by
+  induction f with
+  | nil => rw [lexpand, toPoly, Hom.map_zero]
+  | cons c f ih =>
+    rw [lexpand, toPoly, toPoly_append_zeros, ih, toPoly, Hom.map_add, Hom.map_mul, expand_C, expand_X]
+    obtain ⟨k, rfl⟩ : ∃ k, p = k + 1 := ⟨p - 1, by omega⟩
+    rw [Nat.add_sub_cancel]; grind
+
+/-- Does the entry `T d` agree with the entry `T (d / p)`, for the largest prime `p ∣ d`? The rule is
+`Φ_m(x^p) = Φ_{pm}(x)` for `p ∣ m` and `Φ_m(x^p) = Φ_{pm}(x) Φ_m(x)` otherwise. -/
+def cycOk (T : Nat → List Int) (d : Nat) : Bool :=
+  match (primeDivs d).getLast? with
+  | none => leq 0 (T d) [-1, 1]
+  | some p =>
+    if d / p % p == 0 then leq 0 (T d) (lexpand p (T (d / p)))
+    else leq 0 (lmul 0 (T (d / p)) (T d)) (lexpand p (T (d / p)))
+
+theorem cycOk_sound {T : Nat → List Int} {S : Nat → Prop} (hS : ∀ d e, S d → e ∣ d → S e) (h0 : ∀ d, S d → 0 < d)
+    (h : ∀ d, S d → cycOk T d = true) : ∀ d, S d → Phi d = toPoly (Hom.id Int) (T d) := by
+  intro d
+  induction d using Nat.strongRecOn with
+  | _ d ih =>
+    intro hd
+    have h1 := h d hd
+    have hd0 := h0 d hd
+    rw [cycOk] at h1
+    split at h1
+    · rename_i hp
+      have hd1 : d = 1 := by
+        apply Classical.byContradiction
+        intro hne
+        obtain ⟨p, hp', hpd⟩ := exists_prime_dvd (n := d) (by omega)
+        have := (mem_primeDivs hd0).2 ⟨hpd, hp'⟩
+        rw [List.getLast?_eq_none_iff.1 hp] at this
+        cases this
+      subst hd1
+      rw [(leq_iff reads_int _ _).1 h1, Phi_one, toPoly, toPoly, toPoly]
+      have e1 : (C (Hom.id Int (-1)) : Poly Int) = -1 := C_neg 1
+      have e2 : (C (Hom.id Int 1) : Poly Int) = 1 := rfl
+      rw [e1, e2]; grind
+    · rename_i p hp
+      obtain ⟨⟨m, rfl⟩, hpr⟩ := (mem_primeDivs hd0).1 (List.mem_of_getLast? hp)
+      have hm := Nat.pos_of_mul_pos_left hd0
+      have hlt : m < p * m := by have := Nat.mul_le_mul_right m hpr.1; omega
+      have h2 := ih m hlt (hS _ _ hd (Nat.dvd_mul_left m p))
+      have h3 := Phi_prime_mul hpr m hm
+      rw [Nat.mul_div_cancel_left m hpr.pos] at h1
+      by_cases hpm : p ∣ m
+      · simp only [Nat.mod_eq_zero_of_dvd hpm, BEq.rfl, ↓reduceIte, leq_iff reads_int, toPoly_lexpand hpr.pos] at h1
+        simp only [hpm, ↓reduceIte, Semiring.mul_one] at h3
+        rw [h1, ← h2, h3]
+      · have : (m % p == 0) = false := beq_eq_false_iff_ne.2 fun h => hpm (Nat.dvd_of_mod_eq_zero h)
+        simp only [this, Bool.false_eq_true, ↓reduceIte, leq_iff reads_int, toPoly_lexpand hpr.pos,
+          toPoly_lmul reads_int] at h1
+        simp only [hpm, ↓reduceIte] at h3
+        rw [← h2, h3, CommSemiring.mul_comm] at h1
+        exact (mul_monic_cancel (Phi_monic hm) h1).symm
+
+/-! ## The Möbius function -/
 
 /-- The Möbius function by removing prime factors. -/
 def mobiusB : Nat → Nat → Int

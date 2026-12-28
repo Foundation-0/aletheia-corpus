@@ -77,10 +77,12 @@ def poll_board(uuid):
         while True:
             print(*board.read(), flush=True)
             deadline += 1 / TARGET_HZ
-            if select.select([sys.stdin], [], [], max(0, deadline - time.monotonic()))[
+            if select.select([sys.stdin], [], [], max(0, deadline - time.monotonic() - .0006))[
                 0
             ]:
                 break
+            while time.monotonic() < deadline:
+                pass
     finally:
         board.close()
 

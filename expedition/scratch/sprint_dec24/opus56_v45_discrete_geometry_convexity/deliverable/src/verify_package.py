@@ -791,6 +791,40 @@ def valid_certificates():
     return certs
 
 
+def edge_cases():
+    """Certificates at the exact limit of a test, each with the verdict worked out by hand."""
+    first = ((0, 0), (1, 0), (0, 1))
+    boundary = list(first)
+    strip = []
+    for _ in range(41):
+        # the free edge joins the last lower and the last upper point of a strip of width one
+        low, high = (max(p for p in boundary if p[1] == level) for level in (0, 1))
+        new = (high[0] + 1, 1) if low[0] > high[0] else (low[0] + 1, 0)
+        cut = boundary.index(low)
+        strip.append([cut, 0, *new])
+        boundary = boundary[cut + 1:] + boundary[:cut] + [low, new]
+    return [
+        (0, pick_cert(first, strip[:40])),
+        (4, pick_cert(first, strip)),
+        (2, (1, [[0, 0], []])),
+        (10, (1, [[0, 0], [], []])),
+        (0, (3, [[1, 1, 1, 1], [3], [0], [1], [3]])),
+        (5, (3, [[1, 1, 1, 0], [0], [0], [0], [3]])),
+        (6, (3, [[1, 2, 2, 1], [3], [0, 1], [-1, 2], [1], [2]])),
+        (0, (5, [[1, 2], [-1, 0], [1, 1], [1, 1], [-1], [1], [0], [1]])),
+        (22, (5, [[1, 2], [-1, 0], [1, 1], [0, 0], [-1], [1], [0], [1]])),
+        (5, (6, [[1, 1, 0], [5], [0], [3]])),
+        (5, (8, [[1, 1, 0, 2], [1], [5], [2]])),
+        (34, (8, [[1, 1, 1, 2], [1], [2], [2]])),
+        (5, (9, [[1, 1, 0, 1], [1], [1], [0], [1], [1]])),
+        (5, (9, [[1, 1, 1, 0], [1], [1], [1], [0], [1]])),
+        (20, (14, [[3, 2, 0], [0, 1], [0, 0], [1, 0], [0, 1]])),
+        (0, (14, [[3, 3, 1], [0, 1, 2], [0, 0], [1, 0], [0, 1]])),
+        (81, (14, [[4, 3, 1], [0, 1, 2], [0, 0], [1, 0], [0, 1], [1, 1]])),
+        (80, (14, [[4, 4, 4], [0, 1, 2, 3], [0, 0], [1, 0], [2, 0], [0, 2]])),
+    ]
+
+
 def restructure(rng, kind, fields):
     """A change that keeps the shape of the certificate intact: one more or one fewer building block."""
     if kind == 1:
@@ -937,6 +971,9 @@ def build_package():
     for kind, fields in base:
         need(verdict(kind, fields) == 0, f"generated certificate refused: {kind} {fields}")
     certificates = [{"class": "accepted", "kind": kind, "fields": fields, "code": 0} for kind, fields in base]
+    for code, (kind, fields) in edge_cases():
+        need(verdict(kind, fields) == code, f"edge case with verdict {verdict(kind, fields)}: {kind} {fields}")
+        certificates.append({"class": "tampered" if code else "accepted", "kind": kind, "fields": fields, "code": code})
     tampered = wanted_mutants(Rng(SEED + 2), base, 1, 2, 2)
     certificates += [{"class": "tampered", **item} for item in tampered if item["code"]]
     return certificates, wanted_mutants(Rng(SEED), base, MUTANT_COUNT, CODE_FLOOR, CODE_CAP)

@@ -25,7 +25,7 @@ theorem parity : allRows.all rowOk = true := by
   simp only [allRows, List.all_append, parity0, parity1, parity2, parity3, parity4, parity5, parity6, parity7,
     Bool.and_self]
 
-theorem allRows_length : allRows.length = 1638 := by decide +kernel
+theorem allRows_length : allRows.length = 1656 := by decide +kernel
 
 /-- Every accepted row states a true theorem. -/
 theorem accepted_rows_valid (r : Nat × List (List Int) × Nat) (hr : r ∈ allRows)

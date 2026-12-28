@@ -118,8 +118,7 @@ def withCyclotomic (n : Nat) (table : List (List Int)) (k : CheckResult) : Check
   ensure (table.length == (divisors n).length &&
     (divisors n).all fun d => (entry n table d).length == totient d + 1) .badShape <|
   ensure (table.all fun l => l.all fun c => decide (c.natAbs ≤ 1000)) .outOfRange <|
-  ensure ((divisors n).all fun d => leq 0 (lprodL 0 ((divisors d).map (entry n table))) (xPowSubOne d))
-    .cyclotomicMismatch k
+  ensure ((divisors n).all fun d => cycOk (entry n table) d) .cyclotomicMismatch k
 
 /-! ## One checker for each kind -/
 

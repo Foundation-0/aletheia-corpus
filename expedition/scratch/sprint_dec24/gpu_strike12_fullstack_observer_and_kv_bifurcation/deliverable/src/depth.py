@@ -253,7 +253,7 @@ def benchmark(seed,s,report,models,val,cal,tests):
         for key,(rule,limit) in rules.items():
             runners[key]=Runner(rule,val[0],2,limit,stream)
         for key,runner in runners.items():
-            row,observed,flags=runner.measure(s,val[0][:1024],1)
+            row,observed,flags=runner.measure(s,val[0][:2048],1)
             row.update(seed=seed,split="val",arm=key,round=-1)
             for i in range(16):
                 xi=val[0][i:i+1]
