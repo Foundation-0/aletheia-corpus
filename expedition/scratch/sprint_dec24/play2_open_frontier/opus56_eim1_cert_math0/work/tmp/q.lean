@@ -1,0 +1,14 @@
+#print axioms Int.toNat_of_nonneg
+#print axioms Int.mul_ediv_add_emod
+#print axioms Int.emod_nonneg
+#print axioms Int.emod_lt_of_pos
+#print axioms Int.natCast_eq_zero
+#print axioms Int.ofNat_lt
+#print axioms Nat.mul_add_div
+#print axioms Nat.mul_add_mod
+#print axioms Nat.div_eq_of_lt
+#print axioms Nat.mod_eq_of_lt
+#print axioms Int.emod_add_ediv
+#print axioms Int.emod_add_mul_ediv
+#print axioms Int.mul_ediv_add_emod
+#print axioms Int.emod_def

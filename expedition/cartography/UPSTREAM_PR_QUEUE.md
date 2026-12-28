@@ -1054,3 +1054,41 @@ Wave-17 follow-ups `V19` / `V20` / `LPI-409` (queue rows 99-101) all shipped thi
 | :--- | :--- | :--- | :--- |
 | `peer_contributions/sparse_reader.patch` & `peer_contributions/rational_parity.patch` (from FMM oblique/fastmatrixmultiplication deliverable, `local49_fast_ultra_fmm_oblique_cross`) | `deliverable/peer_contributions/` (on disk) | `8` sparse + `5` parity reader failures fixed in upstream reader code; patches staged on disk only, zero 3rd-party PR opened; blinded re-verify pending | `STAGED (awaiting PI approval)` |
 | [jschmied/slrn#135](https://github.com/jschmied/slrn/issues/135) (draft technical comment) | draft on disk, no GitHub post made | `O(d)` gauge obstruction for cross-executor cartridge exchange (`H4/D3`, Procrustes / canonical `W_0` arm); logged for PI review only, zero GitHub post made | `STAGED (awaiting PI approval)` |
+
+### E. Verified & Approved 3rd-Party Contribution Wave 1 (`LPI-416`, PI-approved, shipped `2026-12-28`)
+
+All 4 staged contributions posted cleanly from audited `apros 0/0`-verified texts in `scratch/sprint_dec24/portals_dec28/third_party_staged/`. Git author `shahid arifuddin <shahid@askaconsult.com>`, zero `Co-Authored-By` trailers. Both bundled test files pass 3/3 under all 3 Python modes (`-I -B`, `-I -O -B`, `-I -B -W error`, `PYTHONDONTWRITEBYTECODE=1`); zero untracked cache files at commit.
+
+| # | Target | Live URL | Head commit / comment ID | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `heht24-cyber/fmm-oblique-records` PR | https://github.com/heht24-cyber/fmm-oblique-records/pull/1 | `cdd2b39a41561503a2c460d25b6c4b3c7d7ac0e0` (branch `fix/sparse-reader-validation`) | `SUBMITTED (OPEN)` |
+| 2 | `dronperminov/fastmatrixmultiplication` PR | https://github.com/dronperminov/FastMatrixMultiplication/pull/46 | `2e961ce7a67ebc715577df7e2b336e5d3e502e90` (branch `fix/rational-mod2-parity`) | `SUBMITTED (OPEN)` |
+| 3 | `Cyphrme/factoring-trust` issue | https://github.com/Cyphrme/factoring-trust/issues/2 | issue #2 (0 prior matching issues confirmed) | `SUBMITTED (OPEN)` |
+| 4 | `jschmied/slrn#135` comment | https://github.com/jschmied/slrn/issues/135#issuecomment-8159347372 | comment `8159347372` (0 prior comments confirmed) | `SUBMITTED (LIVE)` |
+
+Receipt: `scratch/sprint_dec24/portals_dec28/third_party_staged/NANO_SHIP_3P_WAVE1_RECEIPT.md`. Supersedes section D staged rows for the two FMM patches and the slrn#135 draft comment (now shipped).
+
+### F. Verified & Approved 3rd-Party Contribution Wave 2 (`LPI-417`, PI-approved, shipped `2026-12-28`)
+
+Blinded-audit-PASSED (`R1=0`, `R2=0`, 7/7 gates PASS) Nano Ship of the Sharp Lubell forbidden-triple rigidity package. Git author `shahid arifuddin <shahid@askaconsult.com>`, zero `Co-Authored-By` trailers. `PR_BODY.md` omitted from the git tree (matching the `studies/fmm-integrality-rigidity/` precedent in `Foundation-0/math0#438`); `SHA256SUMS` regenerated over the remaining 28 committed files (`sha256sum -c` 100% OK). Apros gate `0/0` on `README.md` and `PR_BODY.md`. Zero em dashes, zero internal IDs, zero host paths in all shipped text.
+
+| # | Target | Live URL | Head commit / comment ID | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `Foundation-0/math0` PR `studies/lubell-forbidden-triple-rigidity/` | https://github.com/Foundation-0/math0/pull/439 | `f8dc5e401f850b96ea20ad095d327e1253dafb0a` (branch `study/lubell-forbidden-triple-rigidity`) | `SUBMITTED (OPEN)`, CI/CodeQL all PASS (Analyze actions pass, Analyze python pass, CodeQL pass) |
+| 2 | `google-deepmind/formal-conjectures#12705` technical comment | https://github.com/google-deepmind/formal-conjectures/pull/12705#issuecomment-8159994806 | comment `8159994806` (0 prior comments on `#12705`/`#12704` confirmed) | `SUBMITTED (LIVE)` |
+
+Note: per the blinded audit (`3RD_PARTY_CANDIDATE_VERDICT: NEEDS_FIX`), `Bridge.lean` was NOT submitted as a repo PR to `google-deepmind/formal-conjectures` (`CONTRIBUTING.md` bars proofs >50 lines and solved arXiv problems in `FormalConjectures/Arxiv`); instead a single concise comment sharing the live `Foundation-0/math0#439` link was posted, crediting the three existing public proofs (`Matthew-Eucaristo/math-problems`, `Infinilux/xiaoti-kuangzuo`, `LyLyTM/lubellposet-lab`) and offering a Mathlib bridge snippet via `formal_proof`.
+
+Receipt: `scratch/sprint_dec24/play2_open_frontier/opus56_open_conjectures/NANO_SHIP_PLAY2_LUBELL_RECEIPT.md`.
+
+### G. WissiW/aurel — 3 Verified MIT Upstream Findings (`STAGED`, 2026-12-28)
+
+Source audit of `WissiW/aurel` (MIT, copyright 2026 Wissam Gaaloul) at HEAD `2b9d852e83f026798c3397abb9b5dd516ca55122` during SM 86 Ozaki-2/3 kill-gate audit. **Zero open issues** on the repo (verified via `gh api repos/WissiW/aurel/issues` -> `[]`), so all 3 findings are clean staged candidates. SM 86 audit verdict: **NO_RELEASE** (kill gates K-A1..K-A3 & B all FAIL — see `verification/AUDIT_LOG.md` `FLASH_PLAY2_SYNC` entry).
+
+| # | Finding | Location | Severity | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | README/q8 rank-8/2-set mismatch — documentation claims rank-8 rays + 2 parameter sets but q8 artifact uses 44 state features with different configuration | `README.md` vs `q8` config | Low (docs) | `STAGED` |
+| 2 | Host FP16 splitter missing `>= 65536` `inf/-inf` guard — overflow to infinity not handled on host-side FP16 conversion | host splitter code | Medium (correctness) | `STAGED` |
+| 3 | Device `half2` strict-aliasing UB — type-punning through `half2` violates CUDA strict-aliasing rules | device kernel (`ray.cu` / `carbon_tc.cuh`) | Medium (correctness/portability) | `STAGED` |
+
+Report: `scratch/sprint_dec24/portals_dec28/aurel_ozaki_sm86/ASTRA_AUREL_OZAKI_REPORT.md`. All postings require live `isPrivate=false` re-check + apros 0/0 + 0 internal IDs/host paths.

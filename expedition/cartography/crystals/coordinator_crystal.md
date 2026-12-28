@@ -90,6 +90,13 @@ $$
 - U-5;;$\Pi_{W^\perp}(x)=(I-W^\top W)x$;$M(q)=\mathrm{dg}(\varepsilon+q_v)$;$S=\frac12(M_{prop}+M_{rec})$;`U-2/3`;`121/144`;`123/123`;`6.68->16.68%`;`p=4/1001`;`10.5->29.9%`;`KL=2e-6`
 - LPI-14(cm0388[]);$a_c=1$;$f_a^{(\alpha)}(\lambda)=\frac{\lambda}{a^\alpha+\frac{1-a^\alpha}{1-a}\lambda}$;$-\frac1{24}[A,[A,B]]+\frac1{12}[B,[B,A]]$;$\frac18[[A,B],A+B]$;$CM=8\det^2=392$;$[\|u\|^2 P_{u^\perp},D]_{ij}=u_i u_j(d_i-d_j)$;$a=1.5$;$T_3$;$O(1/M)$;`340/7`
 - LPI-15/pc-wsc#7;;$\tilde W_\alpha(\lambda)=\frac{\lambda}{\lambda+\alpha\bar{\lambda}}$;$W=W_{sym}+\frac12J_{loop}C_3$;$a_t=\sqrt{\lambda_{\max}\lambda_{\min}}$;$\kappa 10^6\to 1.54$;`23/83`;`17/20->31433/32000`;`P_sph o W_{3/2}`;`9->15/7`;`2399/3120`;`11/26`
+- **Dec 28 Play 2 Wave 2** (`FLASH_PLAY2_SYNC`)
+- `T_core`;;$R_{\mathbb Z[1/2]}(T_{core})\le 16<17=R_{\mathbb F_2}(T_{core})=R_{\mathbb Z}(T_{core})$;SNF $(1^8,0^8)$;`357` orbits/`68,040` factorisations;`32+17=49`;math0#440 @ `a2a9fced`
+- `A380592`;;$a(9)=6939097800033895442470737$;$a(10)=121040215950296718995771508111153$;$a(11)=16892685077134956432626821285067206614729$;$a(12)=22118931088839191026886066750466929317175259380715$;$a(pk)\equiv a(k)\pmod p$ unless $(-2)^k\equiv 1\pmod p$
+- `Eim1Cert`;;$period\_law$: $\forall m\ge 1,q$: clock home $\iff q\mid\gcd(U_n,U_{n-1}-1)$;661 Init-only thms/29 modules;0 sorryAx
+- `Lubell`;;$lubell\_gt\_one\_iff$: weight $>1\iff F_M$;$second\_value=1+\frac{1}{C(n,3)}$ for $n\ge 6$;186 Init-only thms;math0#439 @ `f8dc5e40` + FC#12705 comment `8159994806`
+- `FMM-rigidity`;;$\le 32$ of $48$ terms integral under $GL_4(\mathbb Q)^3\times(\mathbb Q^*)^{48}$;$256$ fractional traces $=1/2$;math0#438 @ `d1d6bd64`
+- `QLDPC-P127`;;$[[1270,254]]$;exact exclusion through weight $24$;upper bound $32$;$kd^2/n\in[125,204.8]$;math0#441 @ `f2b51403`
 ## Slot 2 Active Proofs/Counterexamples
 - Stage 1A checked 78 items and found 39 missing plus 35 missed figures. Stage 1B answers Q1–Q9 in its mathematical models. Q2's all-denominator Lean formalization and the math0 article integration remain open. Q9 gives distinct strongest-signature tables.
 - Stage 2A Vision + Text found 10 verified, 25 partial and 39 unextracted of 74. Stage 2B archived 14 groups / 20,769 checks / 0 failures per run, with live L6 pending.
@@ -211,20 +218,19 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
+- **Dec 28 `FLASH_PLAY2_SYNC`:** Play 1 `SHIPPED` (HF `ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + kernels#78 @ `0870bb1c`, 25/25 CI). Play 3 `SHIPPED` (weft-loom#87 @ `f3e3e3f7`, 8/8 CI + issue #88; 5 PASS/2 PARTIAL/1 KILLED). Play 2 Wave 2 `CLOSEOUT`: math0#438 @ `d1d6bd64` (FMM rigidity), math0#439 @ `f8dc5e40` (Lubell) + FC#12705 comment `8159994806`, math0#440 @ `a2a9fced` (T_core rank-17), math0#441 @ `f2b51403` (QLDPC P=127) — all CI+CodeQL green. EIM-1 cert sealed (661 thms, audit running). A380592 a(9)/a(10) VERIFIED + a(11)/a(12) computed. aurel SM 86 NO_RELEASE (K-A1..K-A3,B all FAIL) + 3 MIT findings staged. 3P Wave 1 (4/4 LIVE) + Wave 2 shipped. LPI-412..416 `ALIVE`/`ACTIVE`.
 - Dec 26 math: `math0#343` `cca9239`, `continuum#97` `9c49071`, `math0#344` `cf68bfd`, `definition#19` `b41ba72`, `continuum#98` `d3ab933`. [Audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
 - ALIVE: `LPI-360`; `LPI-361/b/c`; `LPI-357`: `ML-5` `52042d40`, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD `e0dc2705`; `LPI-363/b` (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` `19530c7d`); P812 `a06eb0ef77f7`, `1cd62f85dd5a`.
 - LPI-344/345 ALIVE; LPI-346 SOP-26 local PASS. LPI-347 [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts), Savant `c3cc60eaa166`/`ddbf0f713520`.
 - LPI-348 `0/10` (Dec 26 `95998c280b5a`). LPI-349 Zenodo 25580159. LPI-350..353: math0#342 `6d22b434`, q-lp#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 HOLD; 1337 `9da0601b6855`.
 
-- LPI67..339b;48$\mathcal R_{\mathrm{split}}$;HWI67($\Delta^3$)
-- `aletheia-corpus#6` (`19c48181`, public, OPEN/MERGEABLE; `#5` closed; 20/20 `>5MB` NUL `hits=[]`)
-- `CrystalSpec v6` FAIL (`$2.3557/$2.50` Ph1 Modal; `$32.64/$35`, HF `$7.19`, Nebius TF `$87`, chest `~$126.83`, H200 `$5.69/hr` historical note; ML-3 Modal GPU-only `$4.9896/hr`)
-- `LPI-335f` `KG-335G-1..5` + `math0#326` (`c511501`, 23 inline figs, 39 Lean thms, CI OK, 0 `opus56` leaks; `math0#325` also OPEN)
-- `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`, `13.98ms` 124L W4 graph, `p95=10.08us` SAM+A4); `devin/fusion` Pro-paywall (`rc=1`)->`gpt-6.3-astra`/`swe-2-1`
-- **Dec 26 SEALED (`6/6` CI GREEN, `668` Lean thms):** `math0#343/#344/#345@42d8cf9` (`186/156/125`, `M1–M3` + GW `$k^2/4$`), `continuum#97/#98` (`54/70`), `definition#19` (`77`); peer posts LIVE (`1337#2932`, `hybrid-cls-v2#4`). `ML-1` (`734000bb381b`): `1A` `FALSIFIED` (`9.5%/9.9%` overhead), `1B` `M3` `0/0` rank bypass / exact `60%` `L=8` wall, `1C` `poincare_h3` `PROMOTE` vs RMSNorm (`A3=0`, `-20%` K8 drift -> `weft#557`).
-- D39 (`19:20Z`): `LPI-374`/`math0#351` `f6c35d23` (`Gal=C_2\times C_2\times S_3\times S_4`, $[K:\mathbb Q]=48$, $\Delta=-563$, $\lambda_2=3+2\sqrt2=H(1)^{-2}$, $Cl(\mathrm{Ring}\cap\mathrm{Kiss})\simeq S^1$, $[64,27,8]\leftrightarrow[64,37,4]$); `math0#354` `62ff0496`+`taletskii#1` `7a07e05a` ($\frac{2}{(k+1)(k+2)}\le\lambda_c(k)\le\frac{2}{(k-1)(k-2)}$, $\lim_{k\to\infty}k^2\lambda_c(k)=2$, $(\frac32)^2>\frac{11}{5}>(\frac54)^2$, $k\ge6$ $K_{k+2}+K_2$, $k=5$ $n=19$ $1359>1245$); `connected_k4` `e1de9c57` ($\Phi(G)=\frac{4^{|V|}D_4^2}{2^{|E|}i^2}\le1$, $(121/128)^M$, $(2048/753)^2<8$, $\lambda_c(T_4)=27/16$); `v4_braid` `b1bb937f` (`2/3\to11184811/16777216`); `LPI-375`/`kernels#51` `8dc4b25f` (`bank=(x+23(x\gg5)+31(x\gg10))\&31`, `128B` Metal period, AMX `4096B/+128B`, `388.8MHz` DVFS `<85%`).
-- D40 (20:23Z): P815/k#52 (V021/V008,ANE,21.77TF); S3 R9 FAIL(KG4=T,2MiB) OOD4x 1.97/4.11,4K 754/590B/s,N*=35575; v4 2.12x/0.53x; v5 live 4103/729us@128K(0v,144 LDS.128 512B 16-way bank conf,75-81% pad).
-- D41 (21:03Z): v5.1 live `c664c66c47d2`(42/42,0v,1.06MiB): 128K-B 178.4us(`8.51x`,98.3%),128K-A 525.2us(`2.89x`),DoryL5 75.8us(`1.63x`); S3 v3.1 R2 PASS(`bae01c813994`,97.1/93.5/80.2%,64r/0sp,live r2); $S_{l1}=A_{\max}\|\hat w\|_1+K2^{-17}<32768$ (`alpha_r`,2-peel L6 38448->5766 `6.67x`); $U_{\mathrm{braid}}=\min(U_{\mathrm{WD}},U_{\mathrm{DC}})$ (`0.310` L5,-9.9/-19.1%); `PRQ-HKV-01/02` `fl32(x/bs)` 0/3152; `quant#219` `08b6c33f`, `math0#354` `9f578e68`(78 Lean), `corpus` `3dc85f41f`, `P817`, `k#53`/`k#51@d97657e9`.
+- LPI67..339b;HWI67($\Delta^3$)
+- `aletheia-corpus#6` `19c48181` (OPEN/MERGEABLE; `#5` closed)
+- `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`; ML-3 Modal GPU-only `$4.9896/hr`)
+- `LPI-335f` `KG-335G-1..5` + `math0#326` `c511501` (39 Lean thms, CI OK); `math0#325` OPEN
+- `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`); `devin/fusion` paywall->`gpt-6.3-astra`
+- Dec 26 SEALED (6/6 CI, 668 Lean thms): math0#343/#344/#345@42d8cf9, continuum#97/#98, definition#19; ML-1: 1A FALSIFIED, 1B M3 0/0 rank bypass, 1C poincare_h3 PROMOTE->weft#557.
+- D39-D41 (historical, compacted): `math0#351` `f6c35d23` ($Gal=C_2^2\times S_3\times S_4$, $[K:\mathbb Q]=48$); `math0#354` `62ff0496` ($\lambda_c(k)$ bounds, $\lim k^2\lambda_c=2$); `connected_k4` `e1de9c57` ($\lambda_c(T_4)=27/16$); `kernels#51` `8dc4b25f` (`388.8MHz` DVFS); v5.1 `c664c66c47d2` (128K-B 178.4us `8.51x`); `quant#219` `08b6c33f`, `corpus` `3dc85f41f`.
 - `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
 - Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B and `LPI-349`.

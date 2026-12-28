@@ -1,0 +1,27 @@
+def extra():
+    real = rows('real')
+    require(len(real)==35 and len({(r['method'],r['m']) for r in real})==35,'real grid')
+    for r in real:
+        check_power(r)
+    windows = rows('windows')
+    require(len(windows)==40,'windows')
+    for r in rows('transfer'):
+        if 'ppl' in r:
+            part = [v for v in windows if v['arm']==r['arm']]
+            require(sorted(v['window'] for v in part)==list(range(8)),'missing context')
+            for k in ('nll','kl'):
+                near(r[k],mean(v[k] for v in part))
+    steady = rows('steady')
+    require(len(steady)==30 and len([v for v in steady if 'arm' in v])==18,'settling check')
+    for r in steady:
+        check_power(r)
+    for m,kind in product((64,256),('heavy','null')):
+        d = {v['method']:v for v in steady if v['m']==m and v.get('kind')==kind}
+        print('steady',m,kind,[(a,round(d[a]['us'],3),round(d[a]['gflop_j'],3))
+                               for a in ('SGEMM','Oz2','Oz3')])
+    require(rows('graph')==[dict(arcs=420,pairs=4096,agree=4096)],'graph')
+    for r in rows('runs'):
+        require(r['allocated']==0 and r['peak_MiB']<5120 and r['exit_MiB']<50,'memory')
+        near(r['s']*r['nvml_avg_power_w'],r['energy_j'])
+
+

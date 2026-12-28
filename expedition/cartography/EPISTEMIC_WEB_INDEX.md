@@ -1,10 +1,10 @@
 # Aletheia Hyperspheric Epistemic Web Index (`S^3` Cross-Org & Historical Interposition)
 
 - **Schema Version:** `aletheia.hyperspheric_epistemic_web_index.v1`
-- **Canonical Index SHA-256:** `2ba17d69abf0c258618f0f9952b366dd03065105cf5a491f4338cf5fc7c4fb1f`
-- **Built (UTC):** `2026-12-28T09:26:50Z`
+- **Canonical Index SHA-256:** `c51d260613b6798f0400b8f0bc263d1d17e426ce5130b07ff1f1e540402cf9ba`
+- **Built (UTC):** `2026-12-28T18:00:04Z`
 - **Total Indexed Public Nodes:** `1316` (`24` Law-5 operators, `10` obstructions)
-- **Total Cross-Org Bridges:** `122870` | **Total Historical Interpositions (`SOP-16`):** `88559`
+- **Total Cross-Org Bridges:** `122872` | **Total Historical Interpositions (`SOP-16`):** `88559`
 
 ## Node Breakdown by Kind & Organization
 
@@ -32,9 +32,9 @@
 | Org / Provenance Pair | Exact Bridge Count |
 |---|---:|
 | `expedition <-> historical_corpus` | `80520` |
-| `expedition <-> huggingface_public` | `13104` |
+| `expedition <-> huggingface_public` | `13105` |
 | `Foundation-0 <-> expedition` | `11677` |
-| `Moissanite-Labs <-> expedition` | `8677` |
+| `Moissanite-Labs <-> expedition` | `8678` |
 | `aska-physical <-> expedition` | `2613` |
 | `Foundation-0 <-> historical_corpus` | `1415` |
 | `Proven-Commons <-> expedition` | `1359` |
