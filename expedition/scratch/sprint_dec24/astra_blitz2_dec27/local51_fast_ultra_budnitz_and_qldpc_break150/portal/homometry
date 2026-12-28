@@ -1,0 +1,40 @@
+
+def homometry():
+    """Certify all moduli for six-set equal pair counts with unequal progression flags."""
+    def progression(S, n):
+        P = set(S)
+        return any(x != z and (2*y-x-z) % n == 0 for x, z in combinations(S, 2) for y in P)
+
+    def profile(S, n):
+        multiplicities = [0]*n
+        for x, y in combinations(S, 2):
+            multiplicities[(x-y) % n] += 1
+            multiplicities[(y-x) % n] += 1
+        return bytes(multiplicities)
+
+    def rows(S, n):
+        return [sum(1 << ((s+t) % n) for s in S) for t in range(n)]
+
+    finite = {}
+    for n in range(6, 26):
+        first = {}
+        for subset in combinations(range(1, n), 5):
+            S = (0,)+subset
+            key = profile(S, n)
+            flag = progression(S, n)
+            if key in first and first[key][0] != flag:
+                finite[n] = [S, first[key][1]]
+                break
+            first[key] = (flag, S)
+    verify(sorted(finite) == [16, 18, 19, 20, 21, 23, 24])
+    A, B = [0, 1, 2, 6, 10, 13], [0, 2, 8, 9, 12, 13]
+    verify(Counter(x-y for x in A for y in A) == Counter(x-y for x in B for y in B))
+    deviation = {abs(x+z-2*y) for x, z in combinations(B, 2) for y in B if x != y != z}
+    verify(0 not in deviation and max(deviation) < 26 and A[:3] == [0, 1, 2])
+    # Equal difference counts give two identical circulant Gram matrices.
+    # Concatenation cancels them in characteristic two.
+    n = 26
+    H = [x | (y << n) for x, y in zip(rows(A, n), rows(B, n))]
+    verify(not any((x & y).bit_count() % 2 for x in H for y in H))
+    return dict(mixed=finite, maximum_nonzero_defect=max(deviation),
+                same_check_n=2*n, same_check_k=2*n-2*rank2(H))

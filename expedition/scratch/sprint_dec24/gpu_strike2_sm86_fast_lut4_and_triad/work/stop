@@ -1,0 +1,33 @@
+    policies = ['full','clock','l2','halt','residual']
+    state = torch.zeros(len(policies),truth.size(1),dtype=torch.long,device=book.device)
+    used = torch.zeros_like(state)
+    joint = torch.ones_like(state,dtype=torch.bool)
+    for add,side,expected in zip(offsets,choice,truth):
+        addr = (state+add)%k
+        goal = target[side,addr]
+        s = book[addr]
+        active = torch.ones_like(joint)
+        for t in range(1,T+1):
+            new = ALPHA*s+(1-ALPHA)*goal
+            change = new-s
+            s = torch.where(active[...,None],new,s)
+            used += active
+            logits = s@book.T
+            win = logits.argmax(-1)
+            if t==T:
+                state = win
+                break
+            margin = gap(logits)
+            rate = change.norm(dim=-1)
+            # The maximum possible gain of any challenger over the current
+            # winner is bounded by summing a geometric series in logit space.
+            drift = change[1]@book.T
+            lead = drift.gather(1,win[1,:,None]).squeeze(-1)
+            bound = (drift.max(-1).values-lead)*ALPHA/(1-ALPHA)
+            active[1] &= margin[1]<=bound+1e-9
+            active[2] &= margin[2]<=2.00001*ALPHA/(1-ALPHA)*rate[2]+1e-9
+            active[3] &= halt(torch.stack([margin[3],rate[3]],-1)).squeeze(-1)<=0
+            active[4] &= rate[4]>.5
+        joint &= (state==expected)
+    out = []
+    for j,label in enumerate(policies):

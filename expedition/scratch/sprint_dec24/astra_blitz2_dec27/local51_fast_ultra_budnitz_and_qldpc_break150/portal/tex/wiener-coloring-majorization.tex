@@ -1,0 +1,374 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,booktabs}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Majorization and the Wiener index of graph colorings}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{Luminal}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+
+\begin{document}
+\emergencystretch=3em
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}
+\emergencystretch=3em: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+
+\begin{abstract}
+For a vertex coloring, sum the graph distances between pairs with the same color. Among colorings with a fixed multiset of class sizes, consider those with the largest sum. We test whether each class must separately maximize its own sum and whether majorizing the class sizes strictly increases the best total. We determine the classwise property for complete bipartite graphs and the parity distinction for strict majorization on cycles. We also give hypercube counterexamples.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{Introduction}
+
+In mathematical music theory, Clough and Douthett's theory of \emph{maximally even} pitch-class sets characterizes scales and chords whose tones are distributed as evenly as possible around the cyclic tone-clock $C_n$ \cite{CloughDouthett1991,DouthettKrantz2007}. Extending this dispersion criterion from a single pitch-class set to a multi-class partition of a general finite connected graph $G$, Bardenova, Bushaw, Cody, Fay, and Tennant \cite{Bardenova2025} defined the \emph{Wiener index} of a subset $A \subseteq V(G)$ as
+\[
+W_G(A) \;=\; \sum_{\{u,v\} \subseteq A} d_G(u,v)
+\]
+and the \emph{Wiener index} of a surjective $k$-coloring $f : V(G) \to \{1,\dots,k\}$ as
+\[
+W_G(f) \;=\; \sum_{c=1}^{k} W_G\bigl(f^{-1}(c)\bigr).
+\]
+A subset $A \subseteq V(G)$ is a \emph{set maximizer} if $W_G(A) = M_G(|A|) := \max_{|B|=|A|} W_G(B)$. Two surjective $k$-colorings $f, g$ have the \emph{same type} if the multisets of their color-class sizes coincide. A coloring $f$ is a \emph{$k$-color weak maximizer} if $W_G(f) \ge W_G(g)$ for every $g$ of the same type, and is \emph{classwise maximal} if every color class $f^{-1}(c)$ is a set maximizer. Clearly classwise maximality implies weak maximality, since $W_G(g) \le \sum_c M_G(|g^{-1}(c)|) = W_G(f)$.
+
+In \cite[Section~5]{Bardenova2025}, the authors highlighted two central open questions:
+\begin{itemize}
+\item \textbf{Problem 5.2 (Classwise Property).} For which graphs $G$ is a surjective $k$-coloring $f : V(G) \to \{1,\dots,k\}$ a $k$-color weak maximizer of $W_G$ if and only if every color class $f^{-1}(c)$ is a set maximizer of $W_G$?
+\item \textbf{Question 5.6 (Strict Majorization).} For which graphs $G$ does strict majorization $\operatorname{type}(f) \prec_{\mathrm{strict}} \operatorname{type}(f')$ between weak maximizers $f, f'$ imply $W_G(f) < W_G(f')$?
+\end{itemize}
+Recall that a tuple $t_1$ is strictly majorized by $t_2$ (written $t_1 \prec_{\mathrm{strict}} t_2$) if and only if $t_2$ is obtained from $t_1$ by a finite nonempty sequence of \emph{Robin Hood transfers} (equivalently, reverse transfers moving one unit from a smaller or equal coordinate $t_1(p) \le t_1(q)$ to a larger or equal coordinate $t_1(q)$, setting $t_2(p) = t_1(p) - 1$ and $t_2(q) = t_1(q) + 1$ with $t_1(p) \ge 2$ so surjectivity is preserved).
+
+\section{Summary of Main Results}
+
+We study Problem~5.2 and Question~5.6 for complete graphs $K_n$, stars $K_{1,b}$, complete bipartite graphs $K_{a,b}$, cycles $C_n$, hypercubes $Q_d$, and paths $P_n$. Table~\ref{tab:summary} summarizes the proved cases and the open hypercube classwise case.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Graph family} & \textbf{Problem 5.2 (Classwise)} & \textbf{Question 5.6 (Strict Maj.)} \\
+\midrule
+Complete $K_n$ ($n \ge 1$) & \textbf{Holds} (all $n$) & \textbf{Holds} (all $n$) \\
+Stars $K_{1,b}$ ($b \ge 3$) & \textbf{Fails} (all $b \ge 3$) & \textbf{Holds} (all $b \ge 1$) \\
+Bipartite $K_{a,b}$ ($1 \le a \le b$) & \textbf{Iff} $(a,b) \in \mathcal{F}_5$ & \textbf{Fails} ($K_{m,m}, m \ge 3$) \\
+Odd cycles $C_{2r+1}$ ($r \ge 1$) & \textbf{Holds} \cite{Bardenova2025} & \textbf{Holds} (all $r \ge 1$) \\
+Even cycles $C_{2r}$ ($r \ge 2$) & \textbf{Holds} \cite{Bardenova2025} & \textbf{Fails} (all $r \ge 2$) \\
+Hypercubes $Q_d$ ($d \ge 2$) & Open ($d \ge 3$) & \textbf{Fails} (all $d \ge 2$) \\
+Paths $P_n$ ($n \ge 4$) & \textbf{Fails} (all $n \ge 4$) & \textbf{Holds} \cite{Bardenova2025} \\
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\caption{Results for Problem~5.2 and Question~5.6 across fundamental graph families. Here $\mathcal{F}_5 = \{(1,1),(1,2),(2,2),(2,3),(3,4)\}$.}
+\label{tab:summary}
+\end{table}
+
+\section{Logical Independence via Complete Graphs and Stars}
+
+\begin{definition}[Robin Hood Transfer and Strict Convexity]
+For $t_1, t_2 : \{0,\dots,k-1\} \to \mathbb{N}$, a \emph{Robin Hood step} $t_1 \to t_2$ consists of indices $p \neq q$ with $2 \le t_1(p) \le t_1(q)$ such that $t_2(p) = t_1(p) - 1$, $t_2(q) = t_1(q) + 1$, and $t_2(c) = t_1(c)$ for $c \notin \{p,q\}$. A function $g : \mathbb{N} \to \mathbb{N}$ is \emph{strictly convex on $[0,n]$} if $2 g(m) < g(m-1) + g(m+1)$ for all $1 \le m < n$.
+\end{definition}
+
+By telescoping discrete second differences, any strictly convex $g$ on $[0,n]$ satisfies $g(a) + g(b) < g(a-1) + g(b+1)$ whenever $1 \le a \le b < n$, and hence is strictly Schur-convex along any nonempty chain of Robin Hood steps preserving total sum $n$.
+
+\begin{proposition}[Complete Graphs $K_n$]
+For every $n \ge 1$ and $A \subseteq V(K_n)$, $W_{K_n}(A) = \binom{|A|}{2}$. Consequently, $K_n$ satisfies both Problem~5.2 and Question~5.6.
+\end{proposition}
+
+\begin{theorem}[Stars $K_{1,b}$: Strict Majorization Holds, Problem~5.2 Fails]
+\label{thm:stars}
+Let $K_{1,b}$ be the star on $b + 1$ vertices with center $0$ and $b$ leaves.
+\begin{enumerate}
+\item For any subset $A \subseteq V(K_{1,b})$ of size $m = |A|$,
+\[
+W_{K_{1,b}}(A) \;=\; \begin{cases}
+m(m-1) - (m-1) & \text{if } 0 \in A,\\
+m(m-1) & \text{if } 0 \notin A.
+\end{cases}
+\]
+Consequently, for any surjective coloring $f$ of type $t = (t_1,\dots,t_k)$, the maximum Wiener index over type $t$ is attained precisely when the center $0$ belongs to a color class of minimum size $t_{\min} = \min_c t_c$, giving
+\[
+W_{\max}(K_{1,b}; t) \;=\; \sum_{c=1}^{k} t_c(t_c - 1) - (t_{\min} - 1).
+\]
+\item For every $b \ge 1$ and every Robin Hood step $t_1 \to t_2$, we have $W_{\max}(K_{1,b}; t_2) \ge W_{\max}(K_{1,b}; t_1) + 2$. Hence $K_{1,b}$ satisfies Question~5.6 for all $b \ge 1$.
+\item For every $b \ge 3$, $K_{1,b}$ fails Problem~5.2.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+In $K_{1,b}$, every leaf-leaf pair has distance $2$ and every center-leaf pair has distance $1$, yielding the formula in~(1) immediately: subtracting $1$ from each of the $m-1$ pairs incident to $0$ when $0 \in A$ reduces $2\binom{m}{2} = m(m-1)$ by $m-1$. Maximizing over all colorings of type $t$ minimizes $t_{f(0)} - 1$, giving $t_{\min} - 1$.
+
+For~(2), let $t_1 \to t_2$ move one unit from $p$ to $q$ with $2 \le t_1(p) \le t_1(q)$. The quadratic sum increases by
+\[
+\bigl[(t_1(p)-1)(t_1(p)-2) + (t_1(q)+1)t_1(q)\bigr] - \bigl[t_1(p)(t_1(p)-1) + t_1(q)(t_1(q)-1)\bigr] = 2(t_1(q) - t_1(p) + 1) \ge 2.
+\]
+Meanwhile, $\min_c t_2(c) \le \min_c t_1(c)$ because $t_2(p) = t_1(p) - 1 < t_1(p)$, so the subtracted penalty $(t_{\min} - 1)$ can only decrease (or stay constant), which \emph{increases} $W_{\max}$ further. Thus $W_{\max}(t_2) - W_{\max}(t_1) \ge 2$.
+
+For~(3), when $b \ge 3$, consider the $2$-coloring type $(2, b-1)$. Every subset of size $m \in \{2, b-1\}$ can avoid the center $0$ (since $b \ge \max(2, b-1)$), so every set maximizer of size $2$ or $b-1$ is pure-leaf and excludes $0$. Because some color class must contain $0$, no coloring of type $(2, b-1)$ is classwise maximal, even though a weak maximizer of type $(2, b-1)$ exists.
+\end{proof}
+
+Combining Theorem~\ref{thm:stars} (stars $K_{1,b}$, $b \ge 3$: Q5.6 holds, P5.2 fails) with Theorem~\ref{thm:cycles} below (even cycles $C_{2r}$, $r \ge 2$: P5.2 holds by \cite{Bardenova2025}, Q5.6 fails) proves that Problem~5.2 and Question~5.6 are \textbf{logically independent}.
+
+\section{Complete Bipartite Graphs $K_{a,b}$: Exact Classification and Weak Majorization Failure}
+
+In $K_{a,b}$ with bipartition $L \sqcup R$ ($|L| = a$, $|R| = b$, $1 \le a \le b$), any two vertices in the same part are at distance $2$, while vertices in opposite parts are at distance $1$.
+
+\begin{lemma}[Complete Bipartite Wiener Identity]
+\label{lem:kab}
+For any subset $A \subseteq V(K_{a,b})$ with $x = |A \cap L|$ and $y = |A \cap R|$ (so $m = |A| = x + y$),
+\[
+W_{K_{a,b}}(A) + x y \;=\; m(m - 1).
+\]
+In particular, if $m \le b$, then $A$ is a set maximizer of size $m$ if and only if $xy = 0$, i.e., $A \subseteq L$ or $A \subseteq R$ is pure.
+\end{lemma}
+
+\begin{proof}
+There are $\binom{x}{2} + \binom{y}{2}$ intra-part pairs at distance $2$ and $xy$ cross-part pairs at distance $1$, so
+\[
+W_{K_{a,b}}(A) + xy = x(x-1) + y(y-1) + 2xy = (x+y)(x+y-1) = m(m-1).
+\]
+Since $x y \ge 0$ and a pure subset $A \subseteq R$ of size $m \le b$ attains $xy = 0$, the set maximizers of size $m \le b$ are precisely the subsets with $xy = 0$.
+\end{proof}
+
+\begin{theorem}[Refutation of Weak Majorization on $K_{m,m}$, $m \ge 3$]
+\label{thm:kmm}
+For every $m \ge 3$, consider the $2$-coloring types $(m, m) \prec_{\mathrm{strict}} (m-1, m+1)$ on $K_{m,m}$. Then
+\[
+W_{\max}(K_{m,m}; (m,m)) \;=\; 2m(m-1) \;>\; 2m^2 - 3m + 2 \;=\; W_{\max}(K_{m,m}; (m-1, m+1)),
+\]
+with strict reverse gap $W_{\max}(m,m) - W_{\max}(m-1,m+1) = m - 2 \ge 1$. Thus even \emph{weak} majorization fails on $K_{m,m}$ for all $m \ge 3$.
+\end{theorem}
+
+\begin{proof}
+For type $(m,m)$, coloring $L$ with color $0$ and $R$ with color $1$ gives two pure classes, achieving $W = 2m(m-1)$. For any coloring of type $(m-1, m+1)$, let the class of size $m-1$ have $x$ vertices in $L$ and $y = m - 1 - x$ in $R$; then the class of size $m+1$ has $m - x$ vertices in $L$ and $x + 1$ in $R$. By Lemma~\ref{lem:kab},
+\[
+\begin{aligned}W(g) &= (m-1)(m-2) - x(m-1-x) + (m+1)m - (m-x)(x+1) \\ &= 2m^2 - 3m + 2 - 2x(m-1-x) \le 2m^2 - 3m + 2,\end{aligned}
+\]
+with equality at $x = 0$ (or $x = m-1$). Since $2m(m-1) - (2m^2 - 3m + 2) = m - 2 \ge 1$, the strictly more balanced type $(m,m)$ strictly beats $(m-1,m+1)$.
+\end{proof}
+
+\begin{theorem}[Exact Classification of $K_{a,b}$ for Problem~5.2]
+\label{thm:kab_class}
+Let $1 \le a \le b$. The complete bipartite graph $K_{a,b}$ satisfies the classwise property (Problem~5.2) if and only if
+\[
+(a,b) \in \{(1,1),\; (1,2),\; (2,2),\; (2,3),\; (3,4)\}.
+\]
+\end{theorem}
+
+\begin{proof}
+We prove necessity across four exhaustive cases via obstructions where every set maximizer of each class size must be pure (Lemma~\ref{lem:kab}), yet no partition of $L \sqcup R$ into pure classes of the given type exists:
+\begin{enumerate}
+\item \emph{Gap $b \ge a + 2$ ($a \ge 1$)}: Consider the $2$-coloring type $(a+1, b-1)$. Both sizes are $\le b$, and $a + 1 > a$, so any set maximizer of size $a+1$ must lie entirely in $R$. Any set maximizer of size $b-1$ is either pure-left (impossible if $b-1 > a$) or pure-right, which requires $(a+1) + (b-1) = a + b \le b$, contradicting $a \ge 1$. Even if $b - 1 = a$, we would need $b = a + 1$, excluded by $b \ge a + 2$.
+\item \emph{$K_{3,3}$}: Consider the $3$-coloring type $(2, 2, 2)$. Each class size $2 \le 3$ forces every set maximizer to be pure, so the sum of sizes of pure-left classes must equal $|L| = 3$, which is impossible as a sum of $2$'s.
+\item \emph{Balanced $K_{a,a}$ ($a \ge 4$)}: Consider the $3$-coloring type $(2, a-1, a-1)$. Since $2, a-1 \le a$, every set maximizer is pure. No subset of $\{2, a-1, a-1\}$ sums to $a$ (since $a \ge 4$ gives $2 < a$, $a-1 < a$, $a+1 > a$, $2a-2 > a$).
+\item \emph{Near-balanced $K_{a,a+1}$ ($a \ge 4$)}: Consider the $3$-coloring type $(3, a-1, a-1)$, whose sum is $2a + 1 = |V(K_{a,a+1})|$. Every part size is $\le a + 1$, so every set maximizer is pure. However, the possible subset sums of $\{3, a-1, a-1\}$ are $0, 3, a-1, a+2, 2a-2, 2a+1$, none of which equals $a$ when $a \ge 4$.
+\end{enumerate}
+Conversely, for each of the five remaining pairs $(a,b) \in \{(1,1),(1,2),(2,2),(2,3),(3,4)\}$, every integer partition of $a + b$ into parts of size $\ge 1$ admits a classwise-maximal coloring by exhaustive enumeration.
+\end{proof}
+
+\section{Exact Cycle Parity Dichotomy for Strict Majorization}
+
+Let $C_n$ be the cycle on $\mathbb{Z}/n\mathbb{Z}$ with geodesic distance $d_{C_n}(u,v) = \min\bigl((v-u)\bmod n,\; (u-v)\bmod n\bigr)$. For each $i \in \{0,\dots,n-1\}$, define the half-cycle arc
+\[
+H_i \;=\; \bigl\{u \in \mathbb{Z}/n\mathbb{Z} : (u - i) \bmod n < \lfloor n/2 \rfloor\bigr\}
+\]
+and the cut count $c_i(A) = |A \cap H_i|$.
+
+\begin{lemma}[Unified Half-Cycle Cut Identity]
+\label{lem:halfcut}
+For every $n \ge 1$ and every subset $A \subseteq V(C_n)$ of cardinality $m = |A|$,
+\[
+\sum_{i=0}^{n-1} c_i(A)\bigl(m - c_i(A)\bigr) \;=\; 2 W_{C_n}(A).
+\]
+\end{lemma}
+
+\begin{proof}
+Expanding $c_i(A)(m - c_i(A))$ over ordered pairs $(u,v) \in A \times A$, the indicator $\mathbf{1}[u \in H_i, v \notin H_i]$ equals $1$ for precisely $\min\bigl(d, \lfloor n/2 \rfloor\bigr) = d_{C_n}(u,v)$ shifts $i \in \mathbb{Z}/n\mathbb{Z}$ (where $d = d_{C_n}(u,v)$). Summing over all ordered pairs $(u,v) \in A^2$ yields $\sum_{u,v \in A} d_{C_n}(u,v) = 2 W_{C_n}(A)$.
+\end{proof}
+
+\begin{proposition}[Exact Cycle Set-Maximum Formulas]
+\label{prop:cycle_max}
+For every $r \ge 1$ and $0 \le m \le n$, writing $s = \lfloor m/2 \rfloor$:
+\begin{enumerate}
+\item On the even cycle $C_{2r}$:
+\[
+M_{C_{2r}}(2s) \;=\; r s^2, \qquad M_{C_{2r}}(2s+1) \;=\; r s(s+1).
+\]
+\item On the odd cycle $C_{2r+1}$:
+\[
+M_{C_{2r+1}}(2s) \;=\; r s^2 + \binom{s}{2}, \qquad M_{C_{2r+1}}(2s+1) \;=\; (2r+1)\binom{s+1}{2}.
+\]
+\end{enumerate}
+Both upper bounds are attained by the canonical antipodal two-block set $A_{n,m} = \{0,\dots,\lfloor m/2 \rfloor - 1\} \cup \{\lfloor n/2 \rfloor, \dots, \lfloor n/2 \rfloor + \lceil m/2 \rceil - 1\}$.
+\end{proposition}
+
+\begin{proof}
+For any integer $c$, $c(m - c) \le \lfloor m/2 \rfloor \lceil m/2 \rceil$. On $C_{2r}$ (and on $C_{2r+1}$ for odd $m$), summing this pointwise bound over all $n$ shifts in Lemma~\ref{lem:halfcut} gives $2 W_{C_n}(A) \le n \lfloor m/2 \rfloor \lceil m/2 \rceil$, yielding the formulas directly.
+
+For $C_{2r+1}$ with even $m = 2s$, the total cut sum is $\sum_{i=0}^{2r} c_i(A) = r m = 2 r s$, which is strictly smaller than $(2r+1)s$ by $s$. Using the elementary linear bound
+\[
+c(2s - c) \;\le\; s^2 - (s - c) \qquad (\text{since } (s - c)^2 \ge s - c \text{ for every integer } s - c),
+\]
+summing over $i = 0,\dots,2r$ yields
+\[
+2 W_{C_{2r+1}}(A) \;=\; \sum_{i=0}^{2r} c_i(2s - c_i) \;\le\; (2r+1)s^2 - \sum_{i=0}^{2r} (s - c_i) \;=\; (2r+1)s^2 - s \;=\; 2r s^2 + s(s-1),
+\]
+and dividing by $2$ gives $W_{C_{2r+1}}(A) \le r s^2 + \binom{s}{2}$. Direct computation of $c_i(A_{n,m})$ shows that $A_{n,m}$ achieves equality in all four parity cases.
+\end{proof}
+
+\begin{theorem}[Exact Cycle Parity Dichotomy for Question~5.6]
+\label{thm:cycles}
+Let $n \ge 3$.
+\begin{enumerate}
+\item \textbf{Odd cycles ($n = 2r + 1$, $r \ge 1$):} The function $M_{C_{2r+1}}(m)$ is strictly convex on $[0, 2r+1]$ (with discrete second difference $s \ge 1$ at even $m = 2s \ge 2$ and $r - s \ge 1$ at odd $m = 2s + 1 < 2r + 1$). Since every weak maximizer on $C_{2r+1}$ is classwise maximal \cite{Bardenova2025}, strict majorization holds on $C_{2r+1}$: if $f, f'$ are weak maximizers with $\operatorname{type}(f) \prec_{\mathrm{strict}} \operatorname{type}(f')$, then $W_{C_{2r+1}}(f) < W_{C_{2r+1}}(f')$.
+\item \textbf{Even cycles ($n = 2r$, $r \ge 2$):} Strict majorization fails on $C_{2r}$. Specifically, there exist surjective $(2r - 2)$-colorings $f, f'$ of $C_{2r}$ that are both classwise (hence weak) maximizers with $\operatorname{type}(f) = (2,2,1,\dots,1) \prec_{\mathrm{strict}} (3,1,1,\dots,1) = \operatorname{type}(f')$, yet
+\[
+W_{C_{2r}}(f) \;=\; 2 M_{C_{2r}}(2) \;=\; 2r \;=\; M_{C_{2r}}(3) + M_{C_{2r}}(1) \;=\; W_{C_{2r}}(f').
+\]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(1), by Proposition~\ref{prop:cycle_max}(2):
+\begin{itemize}
+\item At even $m = 2s \ge 2$: since $\binom{s}{2} + \binom{s+1}{2} = s^2$, we have $M(2s-1) + M(2s+1) - 2M(2s) = (2r+1)s^2 - 2\bigl(rs^2 + \binom{s}{2}\bigr) = s^2 - s(s-1) = s \ge 1$.
+\item At odd $m = 2s + 1 < 2r + 1$: we have $s < r$, and $M(2s) + M(2s+2) - 2M(2s+1) = r\bigl(s^2 + (s+1)^2\bigr) + s^2 - (2r+1)(s^2 + s) = r - s \ge 1$.
+\end{itemize}
+Hence $M_{C_{2r+1}}$ is strictly convex on $[0, 2r+1]$, and strict Schur-convexity immediately implies $W(f) < W(f')$ whenever $\operatorname{type}(f) \prec_{\mathrm{strict}} \operatorname{type}(f')$.
+
+For~(2), take $f$ with non-singleton color classes $\{0, r\}$ and $\{1, r+1\}$ (each an antipodal pair at distance $r$) and $f'$ with non-singleton color class $\{0, 1, r\}$ (with pairwise distances $1 + r + (r-1) = 2r$) and $\{r+1\}$ as a singleton, assigning every remaining vertex its own singleton color. Both $f$ and $f'$ are classwise maximal by Proposition~\ref{prop:cycle_max}(1), differ by a single Robin Hood transfer, and satisfy $W(f) = r + r = 2r = W(f')$.
+\end{proof}
+
+\section{Hypercubes $Q_d$ ($d \ge 2$) and Paths $P_n$ ($n \ge 4$)}
+
+\begin{theorem}[Hypercubes $Q_d$, $d \ge 2$, Fail Strict Majorization]
+\label{thm:hypercube}
+For every $d \ge 2$, let $Q_d$ be the $d$-dimensional hypercube on $\{0,1\}^d$ with Hamming distance $d_H$. Then:
+\begin{enumerate}
+\item $M_{Q_d}(2) = d$ and $M_{Q_d}(3) = 2d$.
+\item There exist surjective $(2^d - 2)$-colorings $f, f'$ of $Q_d$ that are both classwise (hence weak) maximizers with $\operatorname{type}(f) = (2,2,1,\dots,1) \prec_{\mathrm{strict}} (3,1,1,\dots,1) = \operatorname{type}(f')$, yet $W_{Q_d}(f) = W_{Q_d}(f') = 2d$.
+\end{enumerate}
+Hence Question~5.6 fails for every hypercube $Q_d$ with $d \ge 2$.
+\end{theorem}
+
+\begin{proof}
+For any three bitstrings $x, y, z \in \{0,1\}^d$, in each coordinate $j \in \{1,\dots,d\}$ at most two of the three pairs $(x_j,y_j), (x_j,z_j), (y_j,z_j)$ can disagree; summing over all $d$ coordinates yields $d_H(x,y) + d_H(x,z) + d_H(y,z) \le 2d$. Thus $M_{Q_d}(3) \le 2d$, while $M_{Q_d}(2) \le d$ is immediate. Identifying $\{0,1\}^d$ with $\{0,\dots,2^d - 1\}$ in binary, define $f$ with non-singleton classes $\{0, 2^d - 1\}$ (distance $d$) and $\{1, 2^d - 2\}$ (distance $d$), and $f'$ with non-singleton class $\{0, 1, 2^d - 1\}$ (sum of pairwise distances $1 + d + (d - 1) = 2d$), with all remaining vertices as singletons. Both colorings are classwise maximal, differ by one Robin Hood step, and satisfy $W_{Q_d}(f) = 2d = W_{Q_d}(f')$.
+\end{proof}
+
+\begin{theorem}[Paths $P_n$, $n \ge 4$, Fail Problem~5.2]
+\label{thm:paths}
+For every $n \ge 4$, every set maximizer $A \subseteq V(P_n) = \{0,\dots,n-1\}$ of cardinality $|A| \ge 2$ contains vertex $0$. Consequently, no surjective $2$-coloring of $P_n$ of type $(2, n - 2)$ is classwise maximal, so $P_n$ fails Problem~5.2 for all $n \ge 4$.
+\end{theorem}
+
+\begin{proof}
+Suppose $A \subseteq \{0,\dots,n-1\}$ has $|A| \ge 2$ and $0 \notin A$. Let $u_0 = \min A \ge 1$, and form $B = (A \setminus \{u_0\}) \cup \{0\}$. Then $|B| = |A|$. Replacing $u_0$ by $0$ strictly increases the distance to every other vertex $v \in A \setminus \{u_0\}$ (from $v - u_0$ to $v > v - u_0$) while leaving all distances among $A \setminus \{u_0\}$ unchanged; since $|A| \ge 2$, at least one such $v$ exists, so $W_{P_n}(B) > W_{P_n}(A)$, contradicting that $A$ is a set maximizer. For $n \ge 4$, both color classes of type $(2, n-2)$ have size $\ge 2$, so both would have to contain vertex $0$ in a classwise-maximal coloring, a contradiction.
+\end{proof}
+
+\section{Formal Verification in Lean 4}
+Lean 4.36.0. Lean checks the stated family results. The source computations are included for finite cross-checks. For the complete bipartite classification Lean proves necessity. Exhaustive Python checks establish sufficiency for the five pairs.
+
+The cycle cases follow from~\cite[Theorems 2.8 and 4.7]{Bardenova2025}. On odd cycles transfers are strict. On even cycles changing sizes $(2,2)$ to $(1,3)$ preserves the value. We give a second derivation and study other families.
+\section{Priority and scope}
+The path and cycle comparisons follow from Bardenova and coauthors. The complete bipartite results include a reversal gap of $m-2$ for equal parts of size $m$ at least three. Priority for these extensions remains open.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz supplied the manuscript and set the proof review and publication requirements. The handoff credits AI assistance with the original research. OpenAI Codex compared the source claims, checked the proof and computational evidence, and prepared this revision.
+
+\begin{thebibliography}{9}
+
+\bibitem{Bardenova2025}
+V.~Bardenova, N.~Bushaw, B.~Cody, P.~Fay, and M.~Tennant,
+\emph{The Wiener index of vertex colorings},
+arXiv:2503.18920v3 [math.CO], 2025--2026.
+
+\bibitem{CloughDouthett1991}
+J.~Clough and J.~Douthett,
+\emph{Maximally even sets},
+Journal of Music Theory \textbf{35} (1991), no.~1--2, 93--173.
+
+\bibitem{DouthettKrantz2007}
+J.~Douthett and R.~Krantz,
+\emph{Maximally even sets and configurations: common threads in mathematics, physics, and music theory},
+Journal of Combinatorial Optimization \textbf{14} (2007), no.~4, 385--410.
+
+\end{thebibliography}
+
+\end{document}

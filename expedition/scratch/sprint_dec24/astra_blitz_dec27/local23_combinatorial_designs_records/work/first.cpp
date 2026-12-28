@@ -1,0 +1,126 @@
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
+#include <random>
+#include <vector>
+#include <ctime>
+using namespace std;
+using U=uint64_t;
+using Mask=__uint128_t;
+static const int MAX=16, L=640;
+int n,k,M,steps,peak,rep,lim,mode;
+long long nodes,by[100],caps;
+mt19937 gen;
+inline unsigned rnd(unsigned m){return (U(gen())*m)>>32;}
+inline Mask b(int x){return Mask(1)<<x;}
+inline int low(Mask x){return U(x)?__builtin_ctzll(U(x)):64+__builtin_ctzll(U(x>>64));}
+struct Frame {Mask bits;int a,b,c;};
+vector<Frame> frames[MAX*6];
+int row[MAX][10], lefts;
+void setup(){
+ for(int a=1;a<=2*n;a++)for(int y=a+1;y<=2*n;y++)for(int c=0;c+a+y<4*n;c++){
+  Mask p=b(c)|b(c+a)|b(c+y)|b(c+y+a)|b(4*n+a-1)|b(4*n+y-1);
+  for(Mask s=p;s;s&=s-1)frames[low(s)].push_back({p,a,y,c});
+ }
+}
+bool cover(Mask rem,int i){
+ if(!rem)return true;
+ if(--lefts<=0)return false;
+ int best=-1,m=100000;
+ for(Mask s=rem;s;s&=s-1){
+  int t=low(s),c=0;
+  for(auto &v:frames[t])if(!(v.bits&~rem)&&++c>=m)break;
+  if(c==0)return false;
+  if(c<m)m=c,best=t;
+ }
+ auto &vs=frames[best];int h=rnd(vs.size());
+ for(int j=0;j<(int)vs.size();j++){
+  Frame v=vs[h];if(++h==(int)vs.size())h=0;
+  if(v.bits&~rem)continue;
+  if(cover(rem^v.bits,i+1)){
+   int *r=row[i];r[0]=0;r[1]=v.a;r[2]=M-v.c-v.b;r[3]=M-v.c;return true;
+  }
+  if(lefts<=0)break;
+ }
+ return false;
+}
+struct Bits {
+ U a[2*L/64+2]{};
+ void flip(int d){a[(L+d)/64]^=U(1)<<((L+d)%64);a[(L-d)/64]^=U(1)<<((L-d)%64);}
+ U slice(int pos)const {pos+=L;int z=pos/64;int shift=pos%64;return shift?((a[z]>>shift)|(a[z+1]<<(64-shift))):a[z];}
+} freeD;
+void init(){
+ do{lefts=2500;}while(!cover(b(6*n)-1,0));
+ freeD=Bits();
+ for(int j=2*n+1;j<=M-4*n;j++)freeD.flip(j);
+}
+int mid[MAX][10][10];
+int cutoff[100];
+template<int T>
+bool dfs(int i,int depth){
+ if(i==n)return true;
+ if(--steps<0)return false;
+ ++nodes;++by[depth];
+ if(depth>peak)peak=depth;
+ int* r=row[i];
+ // Enumerate increasing marks within each row.
+ int lo=T==4?0:r[T-1]+1;
+ int len=M-4*n+1;
+ int pos[L], size=0;
+ for(int j=lo;j<len;j+=64){
+  U s=freeD.slice(j);
+  for(int h=1;h<T;++h)s&=freeD.slice(j-r[h]);
+  while(s){
+   int x=j+__builtin_ctzll(s);s&=s-1;
+   bool ok=true;
+   for(int l=0;l<2;l++)if(x*2-r[l]==r[2]||x*2-r[l]==r[3])ok=false;
+   for(int l=4;l<T;l++)if(x*2-r[l]==r[2]||x*2-r[l]==r[3])ok=false;
+   if(ok)pos[size++]=x;
+  }
+ }
+ int need=k+1-T;
+ if(size<need)return false;
+ int end=steps-cutoff[depth];
+ int cnt=size-need+1;
+ if(need>1)cnt=min(cnt,max(1,2*size/need));
+ while(cnt>0){
+  int a=rnd(cnt);
+  int x=pos[a];pos[a]=pos[--cnt];
+  r[T]=x;
+  for(int h=0;h<T;h++)freeD.flip(abs(x-r[h]));
+  if(T==k){
+   if(dfs<4>(i+1,depth+1))return true;
+  }else if constexpr(T<7){if(dfs<T+1>(i,depth+1))return true;}
+  for(int h=0;h<T;h++)freeD.flip(abs(x-r[h]));
+  if(steps<=end||steps<=0)return false;
+ }
+ return false;
+}
+void output(){
+ for(int i=0;i<n;i++){
+  sort(row[i],row[i]+k+1);
+  for(int j=0;j<=k;j++)cout<<row[i][j]<<(j==k?'\n':' ');
+ }
+}
+void statlog(){
+ cerr<<n<<' '<<k<<' '<<M<<" restart "<<rep<<" nodes "<<nodes<<" time "<<double(clock())/CLOCKS_PER_SEC<<" peak "<<peak<<" tail";
+ for(int i=n*(k-3)-10;i<n*(k-3);i++)cerr<<' '<<by[i];
+ cerr<<endl;
+}
+int main(int argc,char**argv){
+ if(argc!=8)return 2;
+ n=atoi(argv[1]);k=atoi(argv[2]);M=atoi(argv[3]);gen.seed(atoi(argv[4]));lim=atoi(argv[5]);caps=atoll(argv[6]);mode=atoi(argv[7]);
+ if(n<4||n>15||k<5||k>7||M>=570||M<10*n||lim<=0)return 2;
+ setup();
+ for(int i=0;i<n*(k-3);i++)cutoff[i]=lim;
+ for(rep=0;nodes<caps;rep++){
+  if(rep%100==0)init();
+  for(int j=1;j<n;j++)swap(row[j],row[rnd(j+1)]);
+  steps=lim;
+  if(dfs<4>(0,0)){statlog();output();return 0;}
+  if((rep+1)%10000==0)statlog();
+ }
+ statlog(); return 1;
+}

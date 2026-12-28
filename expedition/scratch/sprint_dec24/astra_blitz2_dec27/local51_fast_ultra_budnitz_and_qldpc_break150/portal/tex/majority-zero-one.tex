@@ -1,0 +1,375 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\Ksharp}{\mathrm{K}^{\#}}
+\newcommand{\MajL}{\mathrm{Maj}}
+\newcommand{\PP}{\mathrm{PP}}
+\newcommand{\md}{\mathrm{md}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\E}{\mathbb{E}}
+\title{\LARGE\bfseries Boolean limits for majority logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Majority formulas compare counts of successors. Must their probabilities approach zero or one if distinct Boolean events have distinct probabilities? A letter evaluated at the root prevents this. We prove exponential agreement with a Boolean function of the root, giving the law when all letters occur inside counts. A separate tree example shows why taking inner limits first can reverse the answer.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Modal logic with counting ($\Ksharp$), studied asymptotically by Ghosh and Schwarzentruber~\cite{GhoshSchwarzentruber2026}, extends propositional modal logic with integer linear inequalities $\xi \ge 0$ over successor-counting terms $\#\varphi$ and local indicators $1_\varphi$. On random pointed directed graphs $\mathcal{G}_n$ of order $n$ (with independent edge probability $q = 1/2$, including self-loops, and independent vertex valuations) and on full $n$-ary pointed trees $\mathcal{T}_{n,d}$ of depth $d = \md(\varphi)$, the authors investigated the asymptotic probabilities $\mu_n(\varphi)$ and $\mu_n^{\mathcal{T}}(\varphi)$.
+
+Classical zero--one laws concern first-order sentences~\cite{Fagin1976,Glebskii1969}. On trees, counting modalities break the zero--one law even at modal depth~$1$: under a uniform valuation $\Prob(p) = 1/2$, the majority formula $\#p \ge \#\neg p$ has limiting probability $1/2$ by symmetry (and exact probability $1/2$ for odd $n$). In Appendix~B of~\cite{GhoshSchwarzentruber2026}, the authors isolated the \emph{majority logic} fragment $\MajL$ (restricting counting inequalities to $\#\varphi \ge \#\psi$) and introduced \emph{full Boolean bias} (Definition~40): a valuation distribution satisfies full Boolean bias if $\Prob(\chi_1) = \Prob(\chi_2)$ implies logical equivalence $\chi_1 \equiv \chi_2$ for all propositional formulas $\chi_1, \chi_2$. They then stated Conjecture~43:
+
+Under full Boolean bias, must the limiting probability of every majority formula be zero or one?
+
+In addition, Section~6.3 of~\cite{GhoshSchwarzentruber2026} introduced an iterated tree limit $\mu'_n(\varphi)$ (Definition~26, replacing each child's truth of direct subformulas by independent draws at their limiting probabilities $\mu'_\infty(\psi)$) and posed Conjecture~38: that $\lim_{n\to+\infty}\mu'_n(\varphi)$ always equals some adherence point of $(\mu_n^{\mathcal{T}}(\varphi))_{n\in\mathbb{N}}$. Section~7 further asked (Open Problem~1) to characterize convergence and decidability of $\lim_{n\to\infty}\mu_n(\varphi)$ on graphs and trees.
+
+This paper settles Conjecture~43 in full generality, characterizes the exact threshold for the majority zero--one law, gives a convergence criterion for the biased majority fragment, and refutes Conjecture~38 for $\Ksharp$.
+
+\begin{theorem}[Main Results]\label{thm:main}
+Let $\mu$ be a probability distribution on $k$-atom valuations $\{0,1\}^k$ ($k \ge 1$), and let $\mathcal{G}_{n,q}$ ($0 < q \le 1$) and $\mathcal{T}_{n,d}$ denote the random pointed graph and $n$-ary tree models with i.i.d.\ vertex valuations drawn from $\mu$.
+\begin{enumerate}
+  \item \emph{(Exponential Boolean Collapse)} Suppose $\mu$ satisfies \emph{support Boolean bias}: for all propositional $\chi_1,\chi_2$, $\Prob_\mu(\chi_1) = \Prob_\mu(\chi_2) \implies \Prob_\mu(\chi_1 \triangle \chi_2) = 0$ (which is equivalent to full Boolean bias whenever $\mu$ is non-degenerate on $\{0,1\}^k$). Then for every $\varphi \in \MajL$, there exist constants $C_\varphi \ge 0$ and $0 \le r_\varphi < 1$ such that for all $n \ge 1$ and $d \ge \md(\varphi)$,
+  \[
+    \Prob_{\mathcal{G}_{n,q}}\!(\varphi \neq \beta(\varphi)) \le C_\varphi\, r_\varphi^n
+    \qquad\text{and}\qquad
+    \Prob_{\mathcal{T}_{n,d}}\!(\varphi \neq \beta(\varphi)) \le C_\varphi\, r_\varphi^n,
+  \]
+  where $\beta(\varphi)$ is the canonical bottom-up Boolean collapse of $\varphi$. In particular, $\lim_{n\to\infty}\mu_n(\varphi) = \lim_{n\to\infty}\mu_n^{\mathcal{T}}(\varphi) = \Prob_\mu(\beta(\varphi))$.
+  \item \emph{(Literal Refutation of Conjecture~43)} For every $k \ge 1$, the independent Fermat-number valuation distribution $p_i = (2^{2^{k-1-i}}+1)^{-1}$ ($0 \le i < k$) satisfies full Boolean bias, yet the modal-depth-$1$ majority formula $\varphi = p_0 \land (\#\top \ge \#\bot)$ satisfies $\mu_n(\varphi) = \mu_n^{\mathcal{T}}(\varphi) = (2^{2^{k-1}}+1)^{-1} \in (0,1)\setminus\{0,1\}$ for all $n \ge 1$.
+  \item \emph{(Modal-Root Zero--One Law and Sharp Converse)} Every \emph{modal-root} formula $\varphi \in \MajL$ (every atom under at least one $\#$) satisfies $\beta(\varphi) \in \{\bot,\top\}$, hence $\lim_{n\to\infty}\mu_n(\varphi) = \lim_{n\to\infty}\mu_n^{\mathcal{T}}(\varphi) \in \{0,1\}$ under support Boolean bias. Conversely, if $\mu$ fails support Boolean bias, then there exist a depth-$1$ modal-root formula $\varphi = (\#\chi_1 \ge \#\chi_2)$ and a constant $c > 0$ such that
+  \[
+    \tfrac{1}{2} \le \mu_n(\varphi) \le 1 - c < 1
+    \qquad\text{and}\qquad
+    \tfrac{1}{2} \le \mu_n^{\mathcal{T}}(\varphi) \le 1 - c < 1
+    \qquad\text{for all } n \ge 1.
+  \]
+  \item \emph{(Refutation of Section~6.3 Conjecture~38)} On uniform $n$-ary trees ($k = 1$, $p_0 = 1/2$), the depth-$2$ $\Ksharp$ formula $\Phi := (\#\psi \ge 1)$ with $\psi := (\#\top = 2\#p_0) \lor (\#\top = 2\#p_0 - 1)$ satisfies $\lim_{n\to\infty}\mu_n^{\mathcal{T}}(\psi) = 0$ (so $\mu'_\infty(\Phi) = 0$), whereas $\lim_{n\to\infty}\mu_n^{\mathcal{T}}(\Phi) = 1$.
+\end{enumerate}
+\end{theorem}
+
+\section{Preliminaries: Syntax, Models, and Full Boolean Bias}
+
+Fix a finite set of propositional atoms $\mathrm{Prop}_k = \{p_0, \dots, p_{k-1}\}$. A \emph{valuation} is a tuple $v \in \{0,1\}^k$. The language $\MajL_k$ of \emph{majority logic} is generated by
+\[
+  \varphi ::= \bot \mid \top \mid p_i \mid \neg\varphi \mid \varphi_1 \land \varphi_2 \mid \varphi_1 \lor \varphi_2 \mid (\#\varphi_1 \ge \#\varphi_2),
+\]
+where $0 \le i < k$. The modal depth $\md(\varphi)$ is $0$ for $\bot,\top,p_i$, preserved by Boolean connectives ($\md(\varphi_1 \circ \varphi_2) = \max(\md(\varphi_1),\md(\varphi_2))$), and $\md(\#\varphi_1 \ge \#\varphi_2) = 1 + \max(\md(\varphi_1),\md(\varphi_2))$. A formula $\varphi \in \MajL_k$ is \emph{modal-root} if every propositional atom $p_i$ in $\varphi$ occurs within the scope of at least one $\#$-operator (i.e.\ $\varphi$ is a Boolean combination of $\bot,\top$, and counting comparisons $\#\psi_1 \ge \#\psi_2$).
+
+Given a finite Kripke model $\mathfrak{M} = (W, R, V)$ and $w \in W$, satisfaction $\mathfrak{M}, w \models \varphi$ is standard on Boolean connectives, and
+\[
+  \mathfrak{M}, w \models (\#\varphi_1 \ge \#\varphi_2) \iff |\{u \in R(w) : \mathfrak{M}, u \models \varphi_1\}| \ge |\{u \in R(w) : \mathfrak{M}, u \models \varphi_2\}|,
+\]
+where $R(w) = \{u \in W : (w,u) \in R\}$. We consider two random model families parametrized by $n \ge 1$ and a valuation distribution $\mu$ on $\{0,1\}^k$:
+\begin{itemize}
+  \item \emph{Pointed random graphs $\mathcal{G}_{n,q}$ ($0 < q \le 1$):} vertex set $\{1,\dots,n\}$ with pointed root $1$, independent vertex valuations $V(i) \sim \mu$, and independent directed edges $(i,j) \in R$ with probability $q$ (including self-loops; $q = 1/2$ is the uniform model $\mathcal{G}_n$ of~\cite{GhoshSchwarzentruber2026}, Section~4.1). We write $\mu_{n,q}(\varphi) := \Prob_{\mathcal{G}_{n,q}}(\mathfrak{M}, 1 \models \varphi)$ and $\mu_n(\varphi) := \mu_{n,1/2}(\varphi)$.
+  \item \emph{Pointed random $n$-ary trees $\mathcal{T}_{n,d}$:} the rooted full $n$-ary tree of depth $d \ge \md(\varphi)$ with i.i.d.\ node valuations drawn from $\mu$ (\cite{GhoshSchwarzentruber2026}, Section~4.2). We write $\mu_n^{\mathcal{T}}(\varphi) := \Prob_{\mathcal{T}_{n,d}}(\mathfrak{T}, \mathrm{root} \models \varphi)$.
+\end{itemize}
+
+\begin{definition}[Full and Support Boolean Bias]\label{def:bias}
+A distribution $\mu$ on $\{0,1\}^k$ satisfies \emph{full Boolean bias} (Definition~40 of~\cite{GhoshSchwarzentruber2026}) if for all Boolean functions $\chi_1, \chi_2 : \{0,1\}^k \to \{0,1\}$, $\Prob_\mu(\chi_1) = \Prob_\mu(\chi_2)$ implies $\chi_1 = \chi_2$ pointwise. It satisfies \emph{support Boolean bias} if $\Prob_\mu(\chi_1) = \Prob_\mu(\chi_2)$ implies $\Prob_\mu(\chi_1 \triangle \chi_2) = 0$.
+\end{definition}
+
+When $\mu$ is \emph{non-degenerate} ($\mu(v) > 0$ for every $v \in \{0,1\}^k$, e.g.\ independent atoms with $p_i \in (0,1)$), $\Prob_\mu(\chi_1 \triangle \chi_2) = 0$ holds if and only if $\chi_1 = \chi_2$ pointwise, so support Boolean bias and full Boolean bias coincide (\texttt{support\_bias\_iff\_full\_bias\_of\_nondeg}). Support Boolean bias is strictly weaker only when $\mu$ assigns zero mass to some valuation (e.g.\ deterministic $p_i \in \{0,1\}$), where it remains the exact necessary and sufficient condition for the modal-root zero--one law.
+
+\begin{proposition}[Explicit Fermat-Number Witness Family]\label{prop:fermat}
+For every $k \ge 1$, let $\mu_{\mathrm{F},k}$ be the independent valuation distribution on $\{0,1\}^k$ with
+\[
+  p_i = \frac{1}{2^{2^{k-1-i}} + 1} \in (0,1) \qquad (0 \le i < k).
+\]
+Then $\mu_{\mathrm{F},k}$ satisfies full Boolean bias.
+\end{proposition}
+
+\begin{proof}
+Set $D_k := \prod_{j=0}^{k-1}(2^{2^j} + 1)$. For each valuation $v \in \{0,1\}^k$, define its complement index $m(v) := \sum_{i=0}^{k-1} (1 - v_i)\, 2^{k-1-i} \in \{0,\dots,2^k - 1\}$. Since $1 - p_i = 2^{2^{k-1-i}} / (2^{2^{k-1-i}} + 1)$, the probability of $v$ is
+\[
+  \mu_{\mathrm{F},k}(v) = \frac{1}{D_k} \prod_{i : v_i = 0} 2^{2^{k-1-i}} = \frac{2^{m(v)}}{D_k}.
+\]
+Because $v \mapsto m(v)$ is a bijection $\{0,1\}^k \to \{0,\dots,2^k - 1\}$, for any Boolean function $\chi : \{0,1\}^k \to \{0,1\}$, the integer $D_k \Prob_{\mu_{\mathrm{F},k}}(\chi) = \sum_{v : \chi(v)=1} 2^{m(v)}$ uniquely determines the bit-set $\{m(v) : \chi(v) = 1\}$ by uniqueness of binary representations. Hence $\Prob(\chi_1) = \Prob(\chi_2)$ forces $\chi_1 = \chi_2$.
+\end{proof}
+
+\begin{remark}[Arithmetic Correction to Example~42 of~\cite{GhoshSchwarzentruber2026}]\label{result-format-1}
+For $k = 2$, \resultref{Proposition}{prop:fermat} recovers $\Prob(p_0) = 1/5$ and $\Prob(p_1) = 1/3$, which is Example~42 of~\cite{GhoshSchwarzentruber2026} (up to atom ordering) with minterm weights $1/15, 2/15, 4/15, 8/15$. Note that Example~42 of~\cite{GhoshSchwarzentruber2026} contains a minor arithmetic slip, writing $\Prob(\neg q) = 3/5$ instead of $4/5$ when $\Prob(q) = 1/5$; with the correct value $\Prob(\neg q) = 4/5$, the four minterm probabilities are indeed distinct powers of $2$ over $15$.
+\end{remark}
+
+\section{Rational Concentration and Anti-Concentration Bounds}
+
+To keep the entire development constructive over $\mathbb{Q}$ (and zero-dependency in Lean~4), we establish two elementary finite-sample inequalities for i.i.d.\ $\{-1,0,1\}$-valued random variables.
+
+\begin{lemma}[Rational Chernoff Bound]\label{lem:chernoff}
+Let $X_1, \dots, X_n$ be i.i.d.\ random variables taking values in $\{-1, 0, 1\}$ with mean $\delta := \E[X_1] > 0$. Then for every $n \ge 1$,
+\[
+  \Prob\!\left(\sum_{i=1}^n X_i \le 0\right) \le \left(1 - \frac{\delta^2}{4}\right)^{\!n}.
+\]
+\end{lemma}
+
+\begin{proof}
+Set $t := 1 - \delta/2 \in [1/2, 1)$. Since $t \in (0,1)$, the event $\sum_{i=1}^n X_i \le 0$ implies $t^{\sum_{i=1}^n X_i} \ge 1$, so by Markov's inequality and independence,
+\[
+  \Prob\!\left(\sum_{i=1}^n X_i \le 0\right) \le \E\!\left[t^{\sum_{i=1}^n X_i}\right] = (\E[t^{X_1}])^n.
+\]
+Let $a = \Prob(X_1 = 1)$ and $b = \Prob(X_1 = -1)$, so $a - b = \delta$ and $a + b \le 1$. Because $t^{-1} = 1 / (1 - \delta/2) \le 1 + \delta/2 + \delta^2/2$ for $\delta \in (0,1]$ (indeed $(1 - \delta/2)(1 + \delta/2 + \delta^2/2) = 1 + \delta^2/4 - \delta^3/4 \ge 1$), we obtain
+\begin{align*}
+  \E[t^{X_1}]
+  &= (1 - a - b) + a\!\left(1 - \frac{\delta}{2}\right) + b\,t^{-1} \\
+  &\le 1 - a\frac{\delta}{2} + b\left(\frac{\delta}{2} + \frac{\delta^2}{2}\right)
+  = 1 - \frac{\delta^2}{2} + b\frac{\delta^2}{2} \le 1 - \frac{\delta^2}{4},
+\end{align*}
+where the last step uses $b \le (1 - \delta)/2 \le 1/2$.
+\end{proof}
+
+\begin{lemma}[Symmetric Paley--Zygmund Anti-Zero--One Bound]\label{lem:pz}
+Let $X_1, \dots, X_n$ be i.i.d.\ symmetric random variables in $\{-1,0,1\}$ with $r := \Prob(X_1 = 1) = \Prob(X_1 = -1) > 0$. Set $S_n := \sum_{i=1}^n X_i$. Then for every $n \ge 1$,
+\[
+  \frac{1}{2} \le \Prob(S_n \ge 0) \le 1 - \frac{r}{1 + 6r} < 1.
+\]
+\end{lemma}
+
+\begin{proof}
+By symmetry, $\Prob(S_n > 0) = \Prob(S_n < 0)$, so $\Prob(S_n \ge 0) = 1 - \Prob(S_n < 0) = \frac{1}{2} + \frac{1}{2}\Prob(S_n = 0) \ge \frac{1}{2}$. For the upper bound, we compute the second and fourth moments of $S_n$ directly by independence and symmetry ($\E[X_i] = \E[X_i^3] = 0$, $\E[X_i^2] = \E[X_i^4] = 2r$):
+\[
+  \E[S_n^2] = 2nr, \qquad
+  \E[S_n^4] = n\,\E[X_1^4] + 3n(n-1)\,(\E[X_1^2])^2 = 2nr + 12n(n-1)r^2 \le 2n^2 r(1 + 6r)
+\]
+for all $n \ge 1$. By Cauchy--Schwarz applied to $S_n^2 \cdot \mathbf{1}_{S_n \neq 0}$,
+\[
+  (\E[S_n^2])^2 \le \E[S_n^4]\,\Prob(S_n \neq 0),
+\]
+whence
+\[
+  \Prob(S_n \neq 0) \ge \frac{(2nr)^2}{2n^2 r(1 + 6r)} = \frac{2r}{1 + 6r}.
+\]
+By symmetry, $\Prob(S_n < 0) = \frac{1}{2}\Prob(S_n \neq 0) \ge \frac{r}{1 + 6r}$, and therefore $\Prob(S_n \ge 0) = 1 - \Prob(S_n < 0) \le 1 - \frac{r}{1 + 6r}$.
+\end{proof}
+
+\section{Exponential Boolean Collapse on Graphs and Trees}
+
+Assume $\mu$ satisfies support Boolean bias (\resultref{Definition}{def:bias}). We define the \emph{bottom-up Boolean collapse} $\beta_\mu(\varphi) : \{0,1\}^k \to \{0,1\}$ by structural recursion on $\varphi \in \MajL_k$:
+\begin{itemize}
+  \item On $\bot, \top, p_i, \neg, \land, \lor$, $\beta_\mu$ commutes with the propositional structure ($\beta_\mu(p_i)(v) = v_i$, etc.).
+  \item For $\varphi = (\#\psi_1 \ge \#\psi_2)$, define the constant Boolean function
+  \[
+    \beta_\mu(\#\psi_1 \ge \#\psi_2) :=
+    \begin{cases}
+      \top & \text{if } \Prob_\mu(\beta_\mu(\psi_1)) \ge \Prob_\mu(\beta_\mu(\psi_2)), \\
+      \bot & \text{if } \Prob_\mu(\beta_\mu(\psi_1)) < \Prob_\mu(\beta_\mu(\psi_2)).
+    \end{cases}
+  \]
+\end{itemize}
+Observe that whenever $\varphi$ is \emph{modal-root}, $\beta_\mu(\varphi)$ is a constant function ($\bot$ or $\top$), because every leaf of the outer Boolean skeleton is either $\bot$, $\top$, or a counting comparison $\#\psi_1 \ge \#\psi_2$.
+
+\begin{theorem}[Exponential Boolean Collapse on $\mathcal{G}_{n,q}$ and $\mathcal{T}_{n,d}$]\label{thm:collapse}
+Suppose $\mu$ satisfies support Boolean bias and $0 < q \le 1$. For every $\varphi \in \MajL_k$, there exist constants $C_\varphi \ge 0$ and $0 \le r_\varphi < 1$ such that for all $n \ge 1$ and all $d \ge \md(\varphi)$,
+\[
+  \Prob_{\mathcal{G}_{n,q}}\!(\mathfrak{M}, 1 \models \varphi \iff \beta_\mu(\varphi)(V(1))) \ge 1 - C_\varphi\, r_\varphi^n
+\]
+and
+\[
+  \Prob_{\mathcal{T}_{n,d}}\!(\mathfrak{T}, \mathrm{root} \models \varphi \iff \beta_\mu(\varphi)(V(\mathrm{root}))) \ge 1 - C_\varphi\, r_\varphi^n.
+\]
+\end{theorem}
+
+\begin{proof}
+We proceed by structural induction on $\varphi$. Propositional leaves have zero error ($C = 0, r = 0$), and Boolean connectives combine by a union bound ($C = C_1 + C_2$, $r = \max(r_1, r_2) < 1$).
+
+Now let $\varphi = (\#\psi_1 \ge \#\psi_2)$, with $\chi_j := \beta_\mu(\psi_j)$ ($j=1,2$). By the induction hypothesis, for each vertex $u$ in $\mathcal{G}_{n,q}$ (by vertex symmetry of $\mathcal{G}_{n,q}$, since every vertex has the same marginal distribution as vertex~$1$) or each child $u$ of the root in $\mathcal{T}_{n,d}$, the bad event $E_j(u) := \{\psi_j(u) \neq \chi_j(V(u))\}$ satisfies $\Prob(E_j(u)) \le C_j r_j^n$. By a union bound over all $n$ vertices (or $n$ children), the event $E := \bigcup_{u} (E_1(u) \cup E_2(u))$ has probability at most $n(C_1 r_1^n + C_2 r_2^n)$. Since $n r^n \le \frac{1}{1-s} s^n$ for $s = (1+r)/2 \in (r, 1)$, this error is bounded by $C' s^n$ with $s < 1$.
+
+On the complement of $E$, every successor $u$ evaluates $\psi_1$ and $\psi_2$ identically to $\chi_1(V(u))$ and $\chi_2(V(u))$. Thus $\#\psi_1 \ge \#\psi_2$ holds at the root if and only if
+\[
+  \sum_{u=1}^n Y_u \ge 0, \qquad\text{where } Y_u := \mathbf{1}_{(1,u)\in R}\cdot(\chi_1(V(u)) - \chi_2(V(u))) \in \{-1,0,1\}
+\]
+(with $\mathbf{1}_{(1,u)\in R} \equiv 1$ on $\mathcal{T}_{n,d}$). The variables $Y_1, \dots, Y_n$ are i.i.d.\ with mean $\E[Y_1] = q(\Prob_\mu(\chi_1) - \Prob_\mu(\chi_2))$ (with $q=1$ on trees). Three cases arise:
+\begin{itemize}
+  \item \emph{Case 1: $\Prob_\mu(\chi_1) = \Prob_\mu(\chi_2)$.} By support Boolean bias, $\Prob_\mu(\chi_1 \triangle \chi_2) = 0$, so $Y_u = 0$ almost surely for all $u$. Hence $\sum_{u=1}^n Y_u = 0 \ge 0$ with probability~$1$, matching $\beta_\mu(\varphi) = \top$ with zero additional error.
+  \item \emph{Case 2: $\Prob_\mu(\chi_1) > \Prob_\mu(\chi_2)$.} Then $\delta := \E[Y_1] > 0$, and \resultref{Lemma}{lem:chernoff} gives $\Prob(\sum_{u=1}^n Y_u < 0) \le \Prob(\sum_{u=1}^n Y_u \le 0) \le (1 - \delta^2/4)^n$, matching $\beta_\mu(\varphi) = \top$.
+  \item \emph{Case 3: $\Prob_\mu(\chi_1) < \Prob_\mu(\chi_2)$.} Applying \resultref{Lemma}{lem:chernoff} to $-Y_u$ with mean $\delta := -\E[Y_1] > 0$ gives $\Prob(\sum_{u=1}^n Y_u \ge 0) = \Prob(\sum_{u=1}^n (-Y_u) \le 0) \le (1 - \delta^2/4)^n$, matching $\beta_\mu(\varphi) = \bot$.
+\end{itemize}
+Combining the union-bound error $C' s^n$ with the Chernoff tail $(1 - \delta^2/4)^n$ completes the induction on both $\mathcal{G}_{n,q}$ and $\mathcal{T}_{n,d}$.
+\end{proof}
+
+\section{Resolution of Conjecture~43, Sharp Converse, and Complexity}
+
+\resultref{Theorem}{thm:collapse} immediately resolves Conjecture~43 under both readings and yields a sharp characterization.
+
+\begin{corollary}[Literal Refutation of Conjecture~43]\label{cor:literal}
+For every $k \ge 1$ and $0 < q \le 1$, under the full-Boolean-bias distribution $\mu_{\mathrm{F},k}$ of \resultref{Proposition}{prop:fermat}, the modal-depth-$1$ formula $\varphi := p_0 \land (\#\top \ge \#\bot) \in \MajL_k$ satisfies
+\[
+  \mu_{n,q}(\varphi) = \mu_n^{\mathcal{T}}(\varphi) = \frac{1}{2^{2^{k-1}} + 1} \in (0,1)\setminus\{0,1\}
+  \qquad\text{for all } n \ge 1.
+\]
+Hence Conjecture~43 of~\cite{GhoshSchwarzentruber2026} fails literally as stated.
+\end{corollary}
+
+\begin{proof}
+Since $\#\top \ge \#\bot$ is a tautology on every Kripke model, $\varphi$ is equivalent to $p_0$ at the root, whose probability is $p_0 = (2^{2^{k-1}}+1)^{-1} \in (0,1)$ for every $n \ge 1$.
+\end{proof}
+
+\begin{corollary}[Affirmative Modal-Root Zero--One Law]\label{cor:modal01}
+If $\mu$ satisfies support Boolean bias and $\varphi \in \MajL_k$ is modal-root, then there exists $b \in \{0,1\}$ such that $\lim_{n\to\infty}\mu_{n,q}(\varphi) = \lim_{n\to\infty}\mu_n^{\mathcal{T}}(\varphi) = b$ at an exponential rate.
+\end{corollary}
+
+\begin{theorem}[Sharp Converse]\label{thm:converse}
+If $\mu$ fails support Boolean bias, then there exist a modal-root depth-$1$ formula $\varphi = (\#\chi_1 \ge \#\chi_2) \in \MajL_k$ and a constant $c > 0$ such that for all $n \ge 1$,
+\[
+  \tfrac{1}{2} \le \mu_{n,q}(\varphi) \le 1 - c < 1
+  \qquad\text{and}\qquad
+  \tfrac{1}{2} \le \mu_n^{\mathcal{T}}(\varphi) \le 1 - c < 1.
+\]
+\end{theorem}
+
+\begin{proof}
+Because $\mu$ fails support Boolean bias, there exist propositional formulas $\chi_1, \chi_2$ with $\Prob_\mu(\chi_1) = \Prob_\mu(\chi_2)$ yet $\Prob_\mu(\chi_1 \triangle \chi_2) > 0$. Setting $Y_u := \mathbf{1}_{(1,u)\in R}(\chi_1(V(u)) - \chi_2(V(u)))$, we have
+\[
+  \Prob(Y_1 = 1) - \Prob(Y_1 = -1) = q(\Prob_\mu(\chi_1) - \Prob_\mu(\chi_2)) = 0,
+\]
+and $r := \Prob(Y_1 = 1) = \Prob(Y_1 = -1) = \frac{q}{2}\Prob_\mu(\chi_1 \triangle \chi_2) > 0$ (with $q=1$ on trees). Applying \resultref{Lemma}{lem:pz} to $S_n = \sum_{u=1}^n Y_u$ yields $\frac{1}{2} \le \Prob(S_n \ge 0) \le 1 - \frac{r}{1+6r}$ for all $n \ge 1$.
+\end{proof}
+
+\begin{corollary}[Section~7 Open Problem~1: Decidability and Complexity for $\MajL$]\label{cor:complexity}
+Let $\mu$ be a rational-valued independent valuation distribution satisfying full Boolean bias.
+\begin{enumerate}
+  \item Every $\varphi \in \MajL_k$ converges on both $\mathcal{G}_{n,q}$ and $\mathcal{T}_{n,d}$ to the rational limit $\Prob_\mu(\beta_\mu(\varphi))$.
+  \item For fixed $k$, computing $\lim_{n\to\infty}\mu_n(\varphi)$ takes $O(|\varphi|\cdot 2^k)$ arithmetic operations by bottom-up truth-table evaluation of $\beta_\mu$.
+  \item When $k$ is part of the input, deciding whether $\lim_{n\to\infty}\mu_n(\varphi) = 1$ for modal-root $\varphi \in \MajL_k$ is in $\mathrm{P}^{\PP}$ (evaluating $\Prob_\mu(\beta_\mu(\psi_1)) \ge \Prob_\mu(\beta_\mu(\psi_2))$ bottom-up via at most $|\varphi|$ $\PP$-oracle queries) and is $\PP$-hard already at modal depth~$1$: for any CNF formula $\theta(x_1,\dots,x_m)$, padding with independent atoms under $\mu_{\mathrm{F},k}$ reduces $\mathrm{MAJSAT}$ (testing whether a propositional formula has probability $\ge 1/2$) to checking $\lim_{n\to\infty}\mu_n(\#\theta \ge \#\neg\theta) = 1$.
+\end{enumerate}
+\end{corollary}
+
+\section{Refutation of Section~6.3 Conjecture~38}
+
+In Section~6.2 of~\cite{GhoshSchwarzentruber2026}, the iterated tree limit $\mu'_n(\varphi)$ is defined inductively by $\mu'_n(\varphi) = \mu_n^{\mathcal{T}}(\varphi)$ for propositional $\varphi$, and for modal $\varphi$ by taking $n$ independent children where each direct subformula $\psi$ holds with its limiting probability $\mu'_\infty(\psi) = \lim_{m\to\infty}\mu'_m(\psi)$ rather than its finite-$n$ probability $\mu_n^{\mathcal{T}}(\psi)$. Conjecture~38 asserts that $\lim_{n\to\infty}\mu'_n(\varphi)$ always equals an adherence point of $(\mu_n^{\mathcal{T}}(\varphi))_{n\in\mathbb{N}}$. The following theorem refutes Conjecture~38 using a depth-$2$ $\Ksharp$ formula on a single uniform atom $p_0$ ($\Prob(p_0) = 1/2$).
+
+\begin{theorem}[Refutation of Conjecture~38]\label{thm:conj38}
+Let $k = 1$ with $\Prob(p_0) = 1/2$. Define the depth-$1$ $\Ksharp$ formula
+\[
+  \psi := (\#\top = 2\#p_0) \lor (\#\top = 2\#p_0 - 1)
+\]
+(asserting that $\#p_0 = \lfloor(n+1)/2\rfloor$ on an $n$-ary tree) and the depth-$2$ $\Ksharp$ formula $\Phi := (\#\psi \ge 1)$. Then:
+\begin{enumerate}
+  \item $\mu_n^{\mathcal{T}}(\psi) = \binom{n}{\lfloor(n+1)/2\rfloor} 2^{-n} \to 0$ as $n \to \infty$, so $\mu'_\infty(\psi) = 0$, hence $\mu'_n(\Phi) = 1 - (1 - 0)^n = 0$ for all $n \ge 1$ and $\mu'_\infty(\Phi) = 0$.
+  \item $\mu_n^{\mathcal{T}}(\Phi) = 1 - (1 - \binom{n}{\lfloor(n+1)/2\rfloor} 2^{-n})^n \to 1$ as $n \to \infty$.
+\end{enumerate}
+In particular, the unique adherence point of $(\mu_n^{\mathcal{T}}(\Phi))_{n\in\mathbb{N}}$ is $1 \neq 0 = \mu'_\infty(\Phi)$.
+\end{theorem}
+
+\begin{proof}
+Set $c_n := \binom{n}{\lfloor(n+1)/2\rfloor} 2^{-n}$. On $\mathcal{T}_{n,1}$, the $n$ children have i.i.d.\ $\mathrm{Bernoulli}(1/2)$ valuations for $p_0$, so $\mu_n^{\mathcal{T}}(\psi) = c_n$. By Pascal's identity and symmetry, $c_{2m+1} = c_{2m+2}$ for all $m \ge 0$. Elementary induction on $m$ using $(m+1)\binom{2m+2}{m+1} = 2(2m+1)\binom{2m}{m}$ yields the exact rational sandwich
+\[
+  \frac{1}{4m + 1} \le c_{2m}^2 \le \frac{1}{2m + 1} \qquad\text{for all } m \ge 0.
+\]
+The upper bound gives $c_n \le (n/2 + 1)^{-1/2} \to 0$, proving~(1). For~(2), on $\mathcal{T}_{n,2}$ the $n$ subtrees of depth~$1$ are i.i.d., so $\mu_n^{\mathcal{T}}(\Phi) = 1 - (1 - c_n)^n$. By Bernoulli's inequality and $(1+c_n)(1-c_n) = 1 - c_n^2 \le 1$,
+\[
+  (1 - c_n)^n \le \frac{1}{(1 + c_n)^n} \le \frac{1}{1 + n c_n}.
+\]
+The lower bound $c_n^2 \ge (2n + 5)^{-1}$ implies $n c_n \ge n/\sqrt{2n+5} \to +\infty$, whence $(1 - c_n)^n \to 0$ and $\mu_n^{\mathcal{T}}(\Phi) \to 1$.
+\end{proof}
+
+Intuitively, Conjecture~38 fails because exchanging the inner limit $n \to \infty$ (driving the subformula probability $c_n = \Theta(n^{-1/2})$ to $0$) and the outer aggregation over $n$ children (which boosts any subformula of probability $\omega(n^{-1})$ to probability $1$) is invalid whenever $\mu_n^{\mathcal{T}}(\psi) = o(1)$ yet $n\,\mu_n^{\mathcal{T}}(\psi) \to +\infty$.
+
+
+\clearpage\section{Verification and prior work}
+Example 42 already supplies the two letter distribution. The literal obstruction is elementary. Likely priority concerns the exponential collapse under bias, its modal consequence and the separate failure of the iterated limit prediction. Lean uses rational probabilities and checks finite probability bounds, Boolean collapse, the guarded law and converse, and the two limiting estimates. The interpretation of the iterated limit uses the source definition in prose. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{GhoshSchwarzentruber2026}
+A.~Ghosh and F.~Schwarzentruber,
+\emph{On Counting Graphs for Modal Logic with Counting},
+preprint, \texttt{arXiv:2610.26187v1} [cs.AI, cs.LO], October 2026.
+
+\bibitem{Fagin1976}
+R.~Fagin,
+\emph{Probabilities on finite models},
+Journal of Symbolic Logic \textbf{41} (1976), no.~1, 50--58.
+
+\bibitem{Glebskii1969}
+Yu.~V.~Glebskii, D.~I.~Kogan, M.~I.~Liogon'kii, and V.~A.~Talanov,
+\emph{Range and degree of realizability of formulas in the restricted predicate calculus},
+Kibernetika \textbf{5} (1969), no.~2, 17--27.
+
+\end{thebibliography}
+
+\end{document}

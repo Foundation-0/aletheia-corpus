@@ -1,0 +1,324 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Approximation bounds for distributed proportionate flow shops}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+For $k$ identical proportionate flow shops of $m$ machines each, we show
+that decreasing first fit achieves the guarantee of an algorithm that
+enumerates leading jobs. We determine the worst-case ratio of
+longest-first scheduling by current makespan when $m\ge k\ge2$.
+We also give a direct approximation scheme whose number of rounded
+job types depends only on the accuracy.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{The assignment problem}
+Each job $j$ takes the same positive integer time $p_j$ on every
+machine of the shop to which it is assigned. By the proportionate
+flow-shop formula in~\cite[Eq.~(3)]{S}, the cost of a nonempty shop is
+\[
+ C(B)=\sum_{j\in B}p_j+(m-1)\max_{j\in B}p_j.
+\]
+An empty shop costs zero. Write $O$ for the minimum possible maximum
+cost over $k$ shops. Sort the $n$ jobs in nonincreasing order of size.
+Both $k$ and $m$ may vary. We consider the three questions in
+Section~9 of Shabtay, Mor and Mosheiov~\cite{S}.
+
+\section{First fit on every prefix}
+At target $T$, first fit assigns each job to the first shop whose
+resulting cost is at most $T$. It fails if no shop fits.
+
+\begin{lemma}\label{result-format-1}
+If there exists a packing at target $T$ with at most two jobs per
+shop, first fit succeeds at that target.
+\end{lemma}
+\begin{proof}
+Induct on the number of shops, the zero-shop case being empty.
+The largest job $x$ goes to the first shop. Remove the jobs accepted
+there. On the remaining list first fit acts exactly as on the original
+shops numbered two through $k$, because each rejected job encounters
+the same later shops in the same states.
+
+In the witness packing, discard the shop containing $x$. If $x$ was
+alone, simply delete all other jobs taken by the first shop. Otherwise
+let $y$ be its partner. The first shop accepts a second job $z\ge y$,
+since $y$ would fit if no earlier job did. If $z$ is a different job,
+substitute $y$ for $z$ in the remaining packing. Neither the sum nor
+the maximum increases. Delete any further jobs taken by the first shop.
+The remaining packing satisfies the induction hypothesis.
+\end{proof}
+
+\begin{theorem}\label{result-format-2}
+MULTIFIT has ratio at most $\rho$ and first fit succeeds whenever
+\[
+ T\ge \rho O,\qquad \rho=1+\frac{k-1}{k(m+2)}.
+\]
+\end{theorem}
+\begin{proof}
+The case $k=1$ is immediate. Suppose first fit fails. Allow an extra
+shop and stop when it opens. In an optimal packing order the shop
+maxima $M_i$ decreasingly, padding with zeros through $k+1$. Write
+$a_i$ for the size of the first job on greedy shop $i$. Take the
+first index $r+1$ with $a_{r+1}>M_{r+1}$. This exists, and
+$1\le r\le k$ since $a_1=M_1$.
+
+Put $p=a_{r+1}$. The prefix ending at this opening job fits in the
+first $r$ optimal shops, since all its sizes exceed $M_{r+1}$.
+First fit fails on this prefix with $r$ shops. The lemma forces
+some optimal shop to contain at least three prefix jobs. Thus
+$O\ge(m+2)p$. This use of the lemma at the first excess, even before
+the final failure, strengthens the two-job argument proposed in~\cite{S}.
+
+If $W$ is the prefix sum including $p$, rejection by all $r$ shops
+and comparison with the optimal packing give
+\[
+ rT<W-p+(m-1)\sum_{i=1}^r a_i+rp
+ \le rO+(r-1)p.
+\]
+Indeed appending $p$ leaves every earlier maximum unchanged.
+Consequently $T-O<(1-1/r)p\le(\rho-1)O$, a contradiction.
+
+For integer sizes, first fit makes the same decisions at a real
+target and its floor. The bisection in~\cite{S} ends with consecutive
+integers, the lower failing and the upper successful. Every integer
+from $\lfloor\rho O\rfloor$ onward succeeds. The upper endpoint is
+therefore at most $\lfloor\rho O\rfloor$, independently of any
+monotonicity below that threshold.
+\end{proof}
+
+For $k\ge3$ this replaces $m+1$ in Theorem~8 of~\cite{S} by $m+2$.
+It matches the guarantee of their enumeration algorithm, Theorem~6.
+The exact worst-case ratio of MULTIFIT remains undetermined here.
+
+\section{Scheduling by current makespan}
+Assume $k,m\ge2$. The rules $H_5,H_6$ of~\cite[Lemma~8]{S}
+put the first $k$ jobs on separate shops and assign each subsequent
+job to a shop of least current cost. For $1\le r\le k$ partition
+$k$ into $r$ positive integers $c_i$ differing by at most one. Put
+\[
+ f(c)=\frac{c-1}{m+c-1},\quad
+ F_r=1+\frac{m-1}{k}\sum_{i=1}^r f(c_i),\quad
+ d_r=k-1-(m-1)(k-r).
+\]
+
+\begin{theorem}\label{result-format-3}
+The supremum $H$ of the ratio of either rule satisfies
+\[
+ \max_{r<k}F_r\le H\le
+ \max_{1\le r\le k}\left(F_r+\frac{\max(0,d_r)}{k(m+2)}\right).
+\]
+If $m\ge k$ then $H=\max_{r<k}F_r$.
+\end{theorem}
+\begin{proof}
+For the lower bound fix $r<k$. For each part $c_i$ create $c_i$
+jobs of size $1/(m+c_i-1)$. Add $(k-r)N$ jobs of size $1/N$ for
+an integer $N>m+k$. Common scaling gives integral data.
+Packing each part together and putting $N$ small jobs on each
+remaining shop costs at most $1+(m-1)/N$. The rule separates
+the $k$ large jobs, so its final average shop cost equals
+\[
+ \frac{1}{k}\left(k-r+\sum_i\frac{mc_i}{m+c_i-1}\right)=F_r.
+\]
+Let $N$ tend to infinity.
+
+For the upper bound truncate immediately after the last job on a
+shop attaining the final makespan $C$. Truncation preserves $C$
+and can only decrease the optimum. Use $O$ for this prefix optimum.
+If $C>O$, the last job has index greater than $k$ and size $p$
+with $O\ge(m+2)p$ by Corollary~1 of~\cite{S}. Immediately before
+its placement every shop costs at least $C-p$. Thus, with total
+processing time $W$,
+\[
+ kC\le W+(m-1)\sum_{j=1}^k p_j+(k-1)p.
+\]
+Choose an optimal packing with all shops occupied, moving a job from
+a multiple-job shop to an empty one as needed. Suppose $r$ shops
+contain the first $k$ jobs, with counts $b_i$. In such a shop let
+$a$ be the largest size and $B_i$ the sum of the other $b_i-1$
+leading jobs. Since $B_i\le(b_i-1)a$ and $ma+B_i\le O$,
+we have $B_i\le f(b_i)O$. The other $k-r$ maxima are at least $p$.
+Subtracting the sum of optimal shop costs gives
+\[
+ k(C-O)\le(m-1)\sum_i B_i+d_r p.
+\]
+The increments $f(c+1)-f(c)=m/((m+c)(m+c-1))$ decrease, so
+transferring a unit from a larger part to a smaller one whenever
+they differ by at least two shows $\sum f(b_i)\le\sum f(c_i)$.
+This proves the upper bound.
+
+For $m\ge k$ all $d_r$ with $r<k$ are nonpositive. At $r=k$ the
+bound is $\rho\le F_1$, since $(m-1)(m+2)\ge m+k-1$.
+\end{proof}
+
+For $(k,m)=(4,2)$ the displayed upper bound is $59/48$, improving
+$11/8$ in~\cite{S}. For $(5,3)$ the lower bound $F_2=63/50$
+improves $43/35$ from their Theorem~5(b). More generally,
+$f(c)\le(c-1)/(m+1)$ shows that the excess of the upper bound over
+one is at most $(m-1)(k-1)/(k(m+1))$. Indeed when $d_r>0$ replace
+$m+2$ by $m+1$ and the numerator reduces to $k-1$. This improves
+Theorem~4(b) of~\cite{S}.
+
+\section{A direct approximation scheme}
+Gong et al.~\cite{G} already give a scheme for fixed stage count and
+arbitrarily many identical shops with general processing times.
+For proportionate jobs their result and the large-$m$ guarantee
+of~\cite{S} also give a scheme by switching algorithms when $m$
+exceeds $1/\varepsilon$. We give one direct rounding procedure.
+
+\begin{theorem}\label{result-format-4}
+For any integer $q\ge1$ there is a $(1+1/q)$-approximation using
+$(n+1)^{O(q^2)}$ arithmetic operations, uniformly in $k$ and $m$.
+\end{theorem}
+\begin{proof}
+Discard excess shops beyond $n$ and assume $n\ge1$.
+For target $T>0$ and integer $s\ge1$, reject if any $mp_j>T$.
+Call jobs larger than $T/D$ large, where
+\[
+ D=2ms,\qquad R=2s(D+m-1).
+\]
+Round each large job down to a multiple of $T/R$. Its bucket index
+is at most $R/m\le 2s(2s+1)$, independently of $m$.
+
+Enumerate count vectors of available large types for one shop.
+Retain vectors with fewer than $D$ jobs and rounded cost at most
+$T$. Define residual capacity as $T$ minus that cost. For each
+number of shops and cumulative count vector store the maximum
+total residual capacity. Start with zero shops and the zero vector.
+Extend each reachable entry by each retained vector that respects
+available counts, adding its residual capacity. Keep a predecessor
+for reconstruction. At $k$ shops require all large jobs and total
+residual capacity at least the total small processing time.
+
+Every feasible packing at $T$ passes. Each shop has fewer than $D$
+large jobs, and removing small jobs frees at least their total size.
+Rounding cannot raise the cost. Conversely reconstruct any passing
+packing. Visit the shops in sequence, adding small jobs until their
+sum reaches the residual capacity or no jobs remain. Skip zero
+capacities. All jobs fit by the total capacity test, with overshoot
+at most $T/D$ per shop. The increase in the maximum due to small jobs
+is at most $T/D$, so the extra cost including overshoot is at most
+$mT/D$. Restoring original large sizes adds at most $(D+m-1)T/R$.
+The sum of these errors is $T/s$.
+
+Take $s=3q$. Starting at $L=\max\{m p_1,W/k\}$, where $W$ is
+the full job sum, try successive targets with ratio $1+1/(2q)$
+until acceptance. Since $L\le O\le (k+1)L$ by putting all jobs together,
+$O(q\log(2k))$ tests suffice. The first accepted target is at most
+$(1+1/(2q))O$, and multiplication by $1+1/(3q)$ gives at most
+$1+1/q$. Both vectors in a transition have $O(q^2)$ coordinates
+bounded by $n$. For fixed $q$ the rational grid has polynomial bit
+length, and capacities at each target share a common denominator.
+\end{proof}
+
+\noindent
+Lean checks two-job exactness, rounding and packing inequalities,
+and the ratio calculations under their stated hypotheses. The
+first-excess argument, scheduling reductions, dynamic program and
+uniform running time are proved here in prose. We do not claim
+priority for the scheme. Priority for the
+sharper scheduling bounds remains uncertain.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz chose the problems and helped develop the proofs,
+checks and manuscripts. Google Gemini assisted with
+the constructions, Lean development, testing and drafting. OpenAI
+Codex consolidated the arguments, derived the first-excess bound
+and uniform type count, compared earlier results, replayed Lean and
+wrote a separate exhaustive check for small instances.
+
+\begin{thebibliography}{9}
+\bibitem{G} M. Gong, G. Lin, E. Miyano, B. Su and W. Tong,
+\href{https://doi.org/10.1007/s10479-024-05860-6}{A polynomial-time approximation scheme for an arbitrary number of parallel identical multi-stage flow-shops},
+Annals of Operations Research 335 (2024), 185--204.
+\bibitem{S} D. Shabtay, B. Mor and G. Mosheiov,
+\href{https://arxiv.org/abs/2612.02642}{Approximation algorithms for minimizing the makespan in distributed proportionate flow shops}, 2026.
+\end{thebibliography}
+\end{document}

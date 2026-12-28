@@ -1,0 +1,420 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Local Threshold Tests on Input-Output Tiers}
+\author{Jacob Budnitz}
+\date{December 27, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\usepackage{graphicx}
+\providecommand{\tightlist}{}
+\setlength{\emergencystretch}{3em}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}We construct a bounded-context tier projection that preserves the counts of short factors up to a fixed threshold. This proves the inclusions that refute the LT and LTT clauses of Graf and Mayer’s Conjecture 3. Both inclusions in the chain $\mathrm{LT}\subseteq\mathrm{LTT}\subseteq\mathrm{IO\text{-}TSL}$ are strict over a binary alphabet.\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{Introduction}
+Graf and Mayer (SIGMORPHON 2018, Conjecture 3) conjectured that the class \(\mathrm{IO\text{-}TSL}\) of input-output tier-based strictly local languages is incomparable to the locally testable languages (\(\mathrm{LT}\)) and to the locally threshold testable languages (\(\mathrm{LTT}\)), as well as to \(\mathrm{PT}\), \(\mathrm{SP}\), and \(\mathrm{IBSP}\). The \(\mathrm{SP}\) and \(\mathrm{PT}\) clauses were recently refuted by showing \(\mathrm{SP} \subsetneq \mathrm{PT} \subsetneq \mathrm{O\text{-}TSL} \subsetneq \mathrm{IO\text{-}TSL}\) via bounded output-local tiers. Here we refute both the \(\mathrm{LT}\) and \(\mathrm{LTT}\) clauses by proving that every \(\mathrm{LTT}\) language is also recognized by a \textbf{bounded-length} \(\mathrm{IOSL}\text{-}(i,j)\) tier projection together with a finite strictly local tier grammar: \[\mathrm{LT}(\Sigma) \subseteq \mathrm{LTT}(\Sigma) \subseteq \mathrm{IO\text{-}TSL}(\Sigma)\] for every finite alphabet \(\Sigma\), with both inclusions strict whenever \(|\Sigma| \ge 2\) (and hence strict as language classes).
+
+Why does a bounded \(\mathrm{IOSL}\text{-}(i,j)\) tier suffice for \(\mathrm{LTT}\text{-}(m,\theta)\)? Membership in an \(\mathrm{LTT}\text{-}(m,\theta)\) language depends only on the exact string if \(|s| < m\), and otherwise on the length-\((m-1)\) prefix, the length-\((m-1)\) suffix, and the threshold count vector \(c(s) \in \{0,1,\dots,\theta\}^{\Sigma^m}\) of \(m\)-factors of \(s\). As \(s\) is scanned left to right, \(c\) increments at most \(M = \theta |\Sigma|^m\) times. The central difficulty is \textbf{seam ambiguity} between increments: if the projection skips an arbitrarily long gap of already-saturated \(m\)-factors and then resumes projecting at the next unsaturated \(m\)-factor, concatenating the two fragments on the tier (whose alphabet is strictly \(\Sigma\), with no fresh delimiter symbol) could create spurious \(m\)-factors across the seam.
+
+We eliminate seam ambiguity completely by combining two mechanisms in a single deterministic tier decoder \(\mathrm{Dec}\):
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Short gaps via greedy forward loop-erasure.} Let \(V = |\Sigma|^{m-1}\) be the number of vertices in the de Bruijn graph of order \(m-1\). Whenever the gap \(g\) before the next unsaturated \(m\)-factor has length \(< V + m\), the entire gap is visible within fixed input look-ahead. A greedy forward loop-erasure rule projects a subsequence of \(g\) corresponding to a simple path in the de Bruijn graph of already-saturated \(m\)-factors, projecting at most \(V - 1\) letters, creating \textbf{zero} spurious \(m\)-factors, and landing in exact synchronization with the start of the next unsaturated \(m\)-factor. Consequently, the number of consecutive non-incrementing tier letters between increments stays strictly below \(V + m\).
+\item
+  \textbf{Long gaps via a silence-threshold reset.} Whenever the gap has length \(\ge V + m\) (or \(\ge V + 2m - 1\) before the right end marker \(\ltimes\)), the projection stays in lockstep with the input for exactly \(V + m\) consecutive already-saturated letters. Because \(V + m\) consecutive non-incrementing letters can never arise inside a short loop-erased gap, the decoder unambiguously detects the long gap, resets its length-\((m-1)\) sliding buffer to empty, and waits for either the \(m\) fresh letters of the next unsaturated \(m\)-factor or the final \(m - 1\) letters of \(s\) before \(\ltimes\).
+\end{enumerate}
+
+This keeps the tier length uniformly bounded by \(N = M(V + 2m) + m - 1\), allowing the tier window \(j = N + 1\) to recover the entire tier built so far and an \(\mathrm{SL}\text{-}(N+2)\) grammar to test arbitrary subsets of tiers of length at most \(N\).
+
+\section{Definitions and Setup}
+
+Let \(\Sigma\) be a finite alphabet and let \(\rtimes, \ltimes \notin \Sigma\) be distinct left and right boundary markers. For \(w \in \Sigma^*\) and \(k \ge 1\), let \(f_k(w)\) denote the set of all length-\(k\) substrings (factors) of \(\rtimes^{k-1} w \ltimes^{k-1}\). For \(w \in \Sigma^*\) and \(u \in \Sigma^m\), let \(|w|_u\) denote the number of occurrences of \(u\) as a contiguous substring of \(w\), i.e., \(|\{r \in \{1,\dots,|w|-m+1\} : w[r \dots r+m-1] = u\}|\). We index strings \(s = s_1 s_2 \cdots s_n\) starting at \(1\), writing \(s[a \dots b]\) for \(s_a s_{a+1} \cdots s_b\) (and \(\varepsilon\) if \(a > b\)), \(\mathrm{pref}_r(s) = s[1 \dots r]\), and \(\mathrm{suf}_r(s) = s[n - r + 1 \dots n]\) for \(0 \le r \le n\).
+
+\textbf{Definition 1 (\(\mathrm{SL}\text{-}k\), Graf \& Mayer 2018, Def. 1).} A language \(K \subseteq \Sigma^*\) is \emph{strictly \(k\)-local} (\(\mathrm{SL}\text{-}k\)) if there exists \(G \subseteq (\Sigma \cup \{\rtimes, \ltimes\})^k\) such that \(K = \{t \in \Sigma^* : f_k(t) \cap G = \emptyset\}\).
+
+\textbf{Definition 2 (\(\mathrm{IOSL}\text{-}(i,j)\) projection and \(\mathrm{IO\text{-}TSL}\), Graf \& Mayer 2018, Defs. 3--4).} For integers \(i, j \ge 1\), an \emph{\((i,j)\)-context} is a \(4\)-tuple \(\langle \sigma, b, a, t \rangle\) with \(\sigma \in \Sigma\), \(t \in (\Sigma \cup \{\rtimes\})^{j-1}\), and \(b, a \in (\Sigma \cup \{\rtimes, \ltimes\})^*\) of combined length \(|b| + |a| = i - 1\). An \emph{\((i,j)\)-context set} \(C\) is a set of \((i_m, j_m)\)-contexts with \(1 \le i_m \le i\) and \(1 \le j_m \le j\). The associated \(\mathrm{IOSL}\text{-}(i,j)\) tier projection \(\pi_C : \Sigma^* \to \Sigma^*\) scans \(s = s_1 \cdots s_n\) left to right from initial configuration \((\rtimes^i \star s \ltimes^i, \rtimes^j)\): at position \(r\) with current symbol \(\sigma = s_r\), left input string \(u b\), right input string \(a v\) (where \(u b \sigma a v = \rtimes^i s \ltimes^i\)), and current padded tier \(w t\) (where \(w t = \rtimes^j \tau\) for the tier \(\tau \in \Sigma^*\) projected from \(s[1 \dots r-1]\)), \(\pi_C\) appends \(\sigma\) to the tier if there exist matching \(b, a, t\) with \(\langle \sigma, b, a, t \rangle \in C\), and leaves the tier unchanged otherwise. A language \(L \subseteq \Sigma^*\) is \(\mathrm{IO\text{-}TSL}\text{-}(i, j, k)\) if there exist an \(\mathrm{IOSL}\text{-}(i,j)\) projection \(\pi_C\) and an \(\mathrm{SL}\text{-}k\) language \(K \subseteq \Sigma^*\) such that \(L = \{s \in \Sigma^* : \pi_C(s) \in K\}\). It is \(\mathrm{IO\text{-}TSL}\) if it is \(\mathrm{IO\text{-}TSL}\text{-}(i,j,k)\) for some \(i, j, k \ge 1\).
+
+Note that whenever all contexts in \(C\) have fixed lengths \((|b|, |a|, |t|) = (p, q, j-1)\) with \(p + q = i - 1\), at every position \(r \in \{1,\dots,n\}\) there is a unique matching triple \((b, a, t)\), because the padding \(\rtimes^i s \ltimes^i\) provides at least \(i > \max(p, q)\) symbols on both sides and \(\rtimes^j \tau\) provides at least \(j > j-1\) symbols on the tier.
+
+\textbf{Definition 3 (\(\mathrm{LT}\) and \(\mathrm{LTT}\)).} For integers \(m \ge 1\) and \(\theta \ge 1\), the \emph{canonical \(\mathrm{LTT}\text{-}(m,\theta)\) profile} \(\mathrm{Prof}_{m,\theta}(s)\) of \(s \in \Sigma^*\) is:
+
+\begin{itemize}
+\tightlist
+\item
+  \((\mathrm{SHORT}, s)\) if \(|s| < m\);
+\item
+  \((\mathrm{LONG}, \mathrm{pref}_{m-1}(s), \mathrm{suf}_{m-1}(s), c(s))\) if \(|s| \ge m\), where \(c(s) \in \{0,1,\dots,\theta\}^{\Sigma^m}\) is given by \(c(s)_u = \min(|s|_u, \theta)\) for each \(u \in \Sigma^m\).
+\end{itemize}
+
+A language \(L \subseteq \Sigma^*\) is \emph{locally \((m,\theta)\)-threshold testable} (\(\mathrm{LTT}\text{-}(m,\theta)\)) if \(\mathrm{Prof}_{m,\theta}(s) = \mathrm{Prof}_{m,\theta}(s')\) implies \((s \in L \iff s' \in L)\) for all \(s, s' \in \Sigma^*\). It is \emph{locally \(m\)-testable} (\(\mathrm{LT}\text{-}m\)) if it is \(\mathrm{LTT}\text{-}(m, 1)\) (equivalently, membership depends only on \(f_m(s)\)). Finally, \(\mathrm{LT}(\Sigma) = \bigcup_{m \ge 1} \mathrm{LT}\text{-}m\) and \(\mathrm{LTT}(\Sigma) = \bigcup_{m, \theta \ge 1} \mathrm{LTT}\text{-}(m, \theta)\). (This matches the standard definitions of McNaughton--Papert 1971, Thomas 1982, Beauquier--Pin 1989, and Heinz 2018: in \(\rtimes^{m-1} s \ltimes^{m-1}\), every boundary \(m\)-factor occurs at most once, so counting all \(m\)-factors of \(\rtimes^{m-1} s \ltimes^{m-1}\) up to threshold \(\theta\) defines the exact same equivalence relation as \(\mathrm{Prof}_{m,\theta}\).)
+
+\section{Lemmas and Main Proof}
+
+\subsection{Lemma 1 (Finite tier subsets are strictly local)}
+
+\emph{For every finite alphabet \(\Sigma\), every integer \(N \ge 0\), and every subset \(A \subseteq \Sigma^{\le N}\), the language \(A\) is \(\mathrm{SL}\text{-}(N+2)\).}
+
+\textbf{Proof.} Set \(k = N + 2\) and define the forbidden set \(G \subseteq (\Sigma \cup \{\rtimes, \ltimes\})^{N+2}\) by \[G := \left\{\rtimes^{N + 1 - |t|} t \ltimes : t \in \Sigma^{\le N} \setminus A\right\} \cup \left(\Sigma^{N+1} (\Sigma \cup \{\ltimes\})\right).\] Let \(K = \{t \in \Sigma^* : f_{N+2}(t) \cap G = \emptyset\}\).
+
+\begin{itemize}
+\tightlist
+\item
+  If \(|t| \ge N + 1\), then \(t \ltimes\) has length at least \(N + 2\), so its prefix of length \(N + 2\) lies in \(f_{N+2}(t) \cap \Sigma^{N+1}(\Sigma \cup \{\ltimes\}) \subseteq f_{N+2}(t) \cap G\); hence \(t \notin K\).
+\item
+  If \(|t| \le N\), then \(\rtimes^{N+1} t \ltimes^{N+1}\) contains only \(|t| \le N\) letters from \(\Sigma\), so no element of \(f_{N+2}(t)\) belongs to \(\Sigma^{N+1}(\Sigma \cup \{\ltimes\})\). Moreover, every element of the first set in \(G\) has \(\ltimes\) as its last letter and a symbol from \(\Sigma \cup \{\rtimes\}\) as its second-to-last letter. In \(\rtimes^{N+1} t \ltimes^{N+1}\), the unique occurrence of \(\ltimes\) not immediately preceded by \(\ltimes\) is the first \(\ltimes\) immediately after \(t\), and the unique length-\((N+2)\) factor ending there is \(\rtimes^{N+1-|t|} t \ltimes\). Therefore \(f_{N+2}(t) \cap G = \emptyset\) if and only if \(\rtimes^{N+1-|t|} t \ltimes \notin G\), i.e., \(t \in A\).
+\end{itemize}
+
+Thus \(K = A \in \mathrm{SL}\text{-}(N+2)\). \(\square\)
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{\texorpdfstring{Construction of the bounded \(\mathrm{IOSL}\text{-}(i,j)\) compiler for \(\mathrm{LTT}\text{-}(m,\theta)\)}{Construction of the bounded \textbackslash mathrm\{IOSL\}\textbackslash text\{-\}(i,j) compiler for \textbackslash mathrm\{LTT\}\textbackslash text\{-\}(m,\textbackslash theta)}}
+
+Fix a finite alphabet \(\Sigma\) with \(|\Sigma| \ge 1\) and integers \(m \ge 2\), \(\theta \ge 1\). (The degenerate cases \(|\Sigma| = 0\) and \(m = 1\) are handled directly in Theorem 1.) Define the constants: \[V := |\Sigma|^{m-1}, \quad M := \theta |\Sigma|^m, \quad R := V + m, \quad E := V + 2m - 1,\] \[p := m - 1, \quad q := E = V + 2m - 1, \quad i := p + q + 1 = V + 3m - 1,\] \[N := M(V + 2m) + m - 1, \quad j := N + 1.\]
+
+\textbf{The deterministic tier decoder \(\mathrm{Dec}\).} Define a total deterministic automaton \(\mathrm{Dec}\) scanning any tier string \(\tau \in \Sigma^*\) left to right with state \((\mathrm{mode}, \mathrm{pref}, \mathrm{buf}, c, d)\) where \(\mathrm{mode} \in \{\mathrm{INIT}, \mathrm{NORMAL}, \mathrm{RESET}\}\), \(\mathrm{pref}, \mathrm{buf} \in \Sigma^{\le m-1}\), \(c \in \{0,1,\dots,\theta\}^{\Sigma^m}\), and \(d \in \{0,1,\dots,R-1\}\).
+
+\begin{itemize}
+\tightlist
+\item
+  Initial state on \(\tau = \varepsilon\): \((\mathrm{INIT}, \varepsilon, \varepsilon, \mathbf{0}, 0)\).
+\item
+  Transition on reading \(\sigma \in \Sigma\) from \((\mathrm{mode}, \mathrm{pref}, \mathrm{buf}, c, d)\): first let \(\mathrm{pref}' = \mathrm{pref}\cdot\sigma\) if \(|\mathrm{pref}| < m - 1\) else \(\mathrm{pref}\).
+
+  \begin{enumerate}
+  \def\labelenumi{\arabic{enumi}.}
+  \tightlist
+  \item
+    If \(\mathrm{mode} = \mathrm{INIT}\):
+
+    \begin{itemize}
+    \tightlist
+    \item
+      If \(|\mathrm{buf}| < m - 1\), go to \((\mathrm{INIT}, \mathrm{pref}', \mathrm{buf}\cdot\sigma, c, 0)\).
+    \item
+      If \(|\mathrm{buf}| = m - 1\), let \(u = \mathrm{buf}\cdot\sigma \in \Sigma^m\), increment \(c_u\) to \(\min(\theta, c_u + 1)\) to obtain \(c'\), and go to \((\mathrm{NORMAL}, \mathrm{pref}', \mathrm{suf}_{m-1}(u), c', 0)\).
+    \end{itemize}
+  \item
+    If \(\mathrm{mode} = \mathrm{NORMAL}\) (in which \(|\mathrm{buf}| = m - 1\)): let \(u = \mathrm{buf}\cdot\sigma \in \Sigma^m\).
+
+    \begin{itemize}
+    \tightlist
+    \item
+      If \(c_u < \theta\): increment \(c_u\) by \(1\) to get \(c'\), and go to \((\mathrm{NORMAL}, \mathrm{pref}', \mathrm{suf}_{m-1}(u), c', 0)\).
+    \item
+      If \(c_u = \theta\): set \(d' = d + 1\). If \(d' = R\), go to \((\mathrm{RESET}, \mathrm{pref}', \varepsilon, c, 0)\); otherwise go to \((\mathrm{NORMAL}, \mathrm{pref}', \mathrm{suf}_{m-1}(u), c, d')\).
+    \end{itemize}
+  \item
+    If \(\mathrm{mode} = \mathrm{RESET}\):
+
+    \begin{itemize}
+    \tightlist
+    \item
+      If \(|\mathrm{buf}| < m - 1\), go to \((\mathrm{RESET}, \mathrm{pref}', \mathrm{buf}\cdot\sigma, c, 0)\).
+    \item
+      If \(|\mathrm{buf}| = m - 1\), let \(u = \mathrm{buf}\cdot\sigma \in \Sigma^m\), set \(c'_u = \min(\theta, c_u + 1)\), and go to \((\mathrm{NORMAL}, \mathrm{pref}', \mathrm{suf}_{m-1}(u), c', 0)\).
+    \end{itemize}
+  \end{enumerate}
+\end{itemize}
+
+From a final decoder state \((\mathrm{mode}, \mathrm{pref}, \mathrm{buf}, c, d)\), define the extracted profile \(\widehat{\mathrm{Prof}}(\tau)\) to be \((\mathrm{SHORT}, \mathrm{buf})\) if \(\mathrm{mode} = \mathrm{INIT}\), and \((\mathrm{LONG}, \mathrm{pref}, \mathrm{buf}, c)\) otherwise.
+
+\textbf{The \(\mathrm{IOSL}\text{-}(i, j)\) context set \(C\).} We include a tuple \(\langle \sigma, b, a, t \rangle\) (with \(\sigma \in \Sigma\), \(|b| = p = m - 1\), \(|a| = q = V + 2m - 1\), and \(t = \rtimes^{N - |\tau|} \tau\) for \(\tau \in \Sigma^{\le N}\)) in \(C\) according to the state \((\mathrm{mode}, \mathrm{pref}, \mathrm{buf}, c, d) = \mathrm{Dec}(\tau)\) as follows:
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  If \(\mathrm{mode} = \mathrm{INIT}\): \textbf{accept} (always project \(\sigma\)).
+\item
+  Otherwise (\(\mathrm{mode} \in \{\mathrm{NORMAL}, \mathrm{RESET}\}\)): require \(b \in \Sigma^{m-1}\) (else reject). Form the input window \(W = b \cdot \sigma \cdot a\) of length \(i = V + 3m - 1\), indexed \(0, 1, \dots, i - 1\) so that \(W[m - 1] = \sigma\) and \(W[0 \dots m - 2] = b\). Scan \(y = m - 1, m, \dots, i - 1\) to find the smallest \(y\) such that either \(W[y] = \ltimes\) (in which case record \(y_{\mathrm{end}} := y\), leaving \(y_{\mathrm{unsat}}\) undefined) or \(W[y - m + 1 \dots y] \in \Sigma^m\) satisfies \(c_{W[y - m + 1 \dots y]} < \theta\) (in which case record \(y_{\mathrm{unsat}} := y\), leaving \(y_{\mathrm{end}}\) undefined); if neither occurs, both remain undefined.
+
+  \begin{itemize}
+  \tightlist
+  \item
+    \textbf{Rule (\(\mathrm{RESET}\)):} If \(|\mathrm{buf}| > 0\), project. If \(|\mathrm{buf}| = 0\):
+
+    \begin{itemize}
+    \tightlist
+    \item
+      if \(y_{\mathrm{unsat}}\) is defined, project iff \(y_{\mathrm{unsat}} - (m - 1) \le m - 1\);
+    \item
+      else if \(y_{\mathrm{end}}\) is defined, project iff \(y_{\mathrm{end}} - (m - 1) \le m - 1\);
+    \item
+      else do not project.
+    \end{itemize}
+  \item
+    \textbf{Rule (\(\mathrm{NORMAL}\)):}
+
+    \begin{itemize}
+    \tightlist
+    \item
+      \textbf{Subrule (a) (\(y_{\mathrm{unsat}}\) defined):} Let \(a_{\mathrm{pos}} := y_{\mathrm{unsat}} - (m - 1)\). If \(a_{\mathrm{pos}} \le m - 1\), project. Otherwise let \(\mathrm{rem} := a_{\mathrm{pos}} - (m - 1) \ge 1\).
+
+      \begin{itemize}
+      \tightlist
+      \item
+        If \(d + \mathrm{rem} \ge R\): project.
+      \item
+        If \(d + \mathrm{rem} < R\): project iff \(b = \mathrm{buf}\) and \(\mathrm{buf} \neq W[x' - (m - 1) \dots x' - 1]\) for every integer \(x'\) with \(m \le x' \le a_{\mathrm{pos}}\).
+      \end{itemize}
+    \item
+      \textbf{Subrule (b) (\(y_{\mathrm{end}}\) defined):} Let \(\mathrm{rem}_{\mathrm{end}} := y_{\mathrm{end}} - (m - 1) \ge 1\).
+
+      \begin{itemize}
+      \tightlist
+      \item
+        If \(d + \mathrm{rem}_{\mathrm{end}} \ge E\): project.
+      \item
+        If \(d + \mathrm{rem}_{\mathrm{end}} < E\): project iff \(b = \mathrm{buf}\) and \(\mathrm{buf} \neq W[x' - (m - 1) \dots x' - 1]\) for every integer \(x'\) with \(m \le x' \le y_{\mathrm{end}}\).
+      \end{itemize}
+    \item
+      \textbf{Subrule (c) (neither \(y_{\mathrm{unsat}}\) nor \(y_{\mathrm{end}}\) defined):} project.
+    \end{itemize}
+  \end{itemize}
+\end{enumerate}
+
+Notice that every index \(x'\) inspected in Subrules (a) and (b) satisfies \(x' \le y_{\mathrm{unsat}} \le i - 1\) or \(x' \le y_{\mathrm{end}} \le i - 1\), so \(W[x' - (m - 1) \dots x' - 1]\) is always well-defined inside \(W\). Moreover, \(C\) is a finite \((i, j)\)-context set depending only on \((\Sigma, m, \theta)\).
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Lemma 2 (Greedy forward loop-erasure)}
+
+\emph{Let \(m \ge 2\), let \(v_0, v_1, \dots, v_g \in \Sigma^{m-1}\) (\(g \ge 1\)) be consecutive \((m-1)\)-factors of a string \(s\) ending at positions \(y_0, y_0 + 1, \dots, y_0 + g\) (so \(v_k = s[y_0 + k - m + 2 \dots y_0 + k]\)), and suppose every \(m\)-factor \(s[y_0 + k - m + 2 \dots y_0 + k + 1]\) (\(0 \le k < g\)) is already saturated (\(c_u = \theta\)) in a count vector \(c\). Suppose at position \(y_0 + 1\) the decoder is in state \((\mathrm{NORMAL}, \mathrm{pref}, v_0, c, 0)\), and at each step \(t = 0, 1, \dots, g - 1\) (scanning \(s_{y_0 + 1 + t}\)), we project \(s_{y_0 + 1 + t}\) if and only if the current buffer \(\mathrm{buf}\) equals \(v_t\) and \(\mathrm{buf} \notin \{v_{t+1}, \dots, v_g\}\). Then:}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{Throughout steps \(t = 0, \dots, g - 1\), the decoder stays in \(\mathrm{NORMAL}\) mode with count vector \(c\) unchanged and \(d \le V - 1 < R\).}
+\item
+  \emph{After step \(t = g - 1\) (just before position \(y_0 + g + 1\)), we have \(\mathrm{buf} = v_g\) and \(d \le V - 1\).}
+\end{enumerate}
+
+\textbf{Proof.} We prove by induction on \(t \in \{0, 1, \dots, g\}\) that before scanning \(s_{y_0 + 1 + t}\), the decoder is in state \((\mathrm{NORMAL}, \mathrm{pref}, \mathrm{buf}_t, c, d_t)\) where:
+
+\begin{itemize}
+\tightlist
+\item
+  \begin{enumerate}
+  \def\labelenumi{(\roman{enumi})}
+  \tightlist
+  \item
+    \(\mathrm{buf}_t \in \{v_t, v_{t+1}, \dots, v_g\}\);
+  \end{enumerate}
+\item
+  (ii) \(d_t\) equals the size of a set \(P_t \subseteq \Sigma^{m-1} \setminus \{v_t, v_{t+1}, \dots, v_g\}\) of vertices from which a projection occurred during steps \(0, \dots, t - 1\).
+\end{itemize}
+
+For \(t = 0\), \(\mathrm{buf}_0 = v_0 \in \{v_0, \dots, v_g\}\) and \(P_0 = \emptyset\) (\(d_0 = 0\)). For the inductive step \(t \to t + 1\) (\(0 \le t < g\)), note first that (ii) implies \(d_t = |P_t| \le V - |\{v_t, \dots, v_g\}| \le V - 1\) (since \(v_g \in \{v_t, \dots, v_g\}\)).
+
+\begin{itemize}
+\tightlist
+\item
+  If \(\mathrm{buf}_t \neq v_t\) or \(\mathrm{buf}_t \in \{v_{t+1}, \dots, v_g\}\): no letter is projected, so \(\mathrm{buf}_{t+1} = \mathrm{buf}_t \in \{v_{t+1}, \dots, v_g\}\) (using (i) when \(\mathrm{buf}_t \neq v_t\)), and \(P_{t+1} = P_t \subseteq \Sigma^{m-1} \setminus \{v_t, \dots, v_g\} \subseteq \Sigma^{m-1} \setminus \{v_{t+1}, \dots, v_g\}\), with \(d_{t+1} = d_t\).
+\item
+  If \(\mathrm{buf}_t = v_t\) and \(\mathrm{buf}_t \notin \{v_{t+1}, \dots, v_g\}\): \(s_{y_0 + 1 + t}\) is projected. The decoder forms the \(m\)-factor \(u = \mathrm{buf}_t \cdot s_{y_0 + 1 + t} = v_t \cdot s_{y_0 + 1 + t} = s[y_0 + t - m + 2 \dots y_0 + t + 1]\), which is saturated (\(c_u = \theta\)) by hypothesis. Thus \(c\) is unchanged and \(\mathrm{buf}_{t+1} = \mathrm{suf}_{m-1}(u) = v_{t+1} \in \{v_{t+1}, \dots, v_g\}\). Moreover, \(v_t \in \{v_t, \dots, v_g\}\) implies \(v_t \notin P_t\), while \(v_t \notin \{v_{t+1}, \dots, v_g\}\) implies \(P_{t+1} := P_t \cup \{v_t\} \subseteq \Sigma^{m-1} \setminus \{v_{t+1}, \dots, v_g\}\) has size \(d_{t+1} = d_t + 1 \le V - |\{v_{t+1}, \dots, v_g\}| \le V - 1 < R\). Hence the decoder stays in \(\mathrm{NORMAL}\) mode.
+\end{itemize}
+
+At \(t = g\), (i) forces \(\mathrm{buf}_g \in \{v_g\}\), i.e., \(\mathrm{buf}_g = v_g\), and \(d_g \le V - 1\). \(\square\)
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{Lemma 3 (Correctness and tier bound of the compiler)}
+
+\emph{For every finite alphabet \(\Sigma\) with \(|\Sigma| \ge 1\), every \(m \ge 2\), every \(\theta \ge 1\), and every \(s \in \Sigma^*\), the \(\mathrm{IOSL}\text{-}(i, j)\) tier projection \(\pi_C\) satisfies:}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{\(|\pi_C(s)| \le N\);}
+\item
+  \emph{\(\widehat{\mathrm{Prof}}(\pi_C(s)) = \mathrm{Prof}_{m,\theta}(s)\).}
+\end{enumerate}
+
+\textbf{Proof.} Let \(s = s_1 \cdots s_n\) and write \(T(x)\) for the tier projected after processing \(s_1 \cdots s_x\) (\(0 \le x \le n\)). Observe that as long as \(|T(x - 1)| \le N\), the length-\(N\) suffix \(t\) of \(\rtimes^{N+1} T(x - 1)\) equals \(\rtimes^{N - |T(x - 1)|} T(x - 1)\), recovering \(T(x - 1)\) exactly. We verify \(|T(x)| \le N\) step by step alongside the decoder invariant.
+
+\textbf{Case \(|s| < m\).} For each \(x = 1, \dots, n\), by induction \(T(x - 1) = s[1 \dots x - 1]\) has length \(x - 1 < m - 1 \le N\), so \(\mathrm{Dec}(T(x - 1)) = (\mathrm{INIT}, s[1 \dots x - 1], s[1 \dots x - 1], \mathbf{0}, 0)\). Rule 1 projects \(s_x\), giving \(T(x) = s[1 \dots x]\). Thus \(\pi_C(s) = s\), \(|\pi_C(s)| = n \le m - 1 \le N\), and \(\widehat{\mathrm{Prof}}(\pi_C(s)) = (\mathrm{SHORT}, s) = \mathrm{Prof}_{m,\theta}(s)\).
+
+\textbf{Case \(|s| \ge m\).} For \(0 \le x \le n\), let \(c^{(x)} \in \{0, \dots, \theta\}^{\Sigma^m}\) be the threshold count vector of \(m\)-factors in \(s[1 \dots x]\). Let \(y_1 < y_2 < \dots < y_r\) be all indices \(y \in \{m, \dots, n\}\) where \(c^{(y)} \neq c^{(y-1)}\). Since \(n \ge m\) and \(\theta \ge 1\), we have \(y_1 = m\) and \(1 \le r \le M = \theta |\Sigma|^m\).
+
+We prove by induction on \(\ell \in \{1, \dots, r\}\) the \textbf{Epoch Invariant \(I(\ell)\)}:
+
+\begin{itemize}
+\tightlist
+\item
+  \(\mathrm{Dec}(T(y_\ell)) = (\mathrm{NORMAL}, \mathrm{pref}_{m-1}(s), s[y_\ell - m + 2 \dots y_\ell], c^{(y_\ell)}, 0)\);
+\item
+  \(|T(y_\ell)| \le m + (\ell - 1)(V + 2m)\).
+\end{itemize}
+
+\emph{Base case \(\ell = 1\) (\(y_1 = m\)):} As in the short-string case, for \(x = 1, \dots, m - 1\) we stay in \(\mathrm{INIT}\) mode and project \(s_x\), giving \(T(m - 1) = s[1 \dots m - 1]\) and \(\mathrm{Dec}(T(m - 1)) = (\mathrm{INIT}, s[1 \dots m - 1], s[1 \dots m - 1], \mathbf{0}, 0)\). At \(x = m\), Rule 1 projects \(s_m\), so \(T(m) = s[1 \dots m]\), \(|T(m)| = m\), and \(\mathrm{Dec}(T(m)) = (\mathrm{NORMAL}, \mathrm{pref}_{m-1}(s), s[2 \dots m], c^{(m)}, 0)\), establishing \(I(1)\).
+
+\emph{Inductive step \(I(\ell) \implies I(\ell + 1)\) (\(1 \le \ell < r\)):} By definition of \(y_\ell\) and \(y_{\ell+1}\), every \(m\)-factor ending at \(y \in (y_\ell, y_{\ell+1})\) is saturated in \(c^{(y_\ell)}\), whereas the \(m\)-factor \(u^* = s[a \dots y_{\ell+1}]\) starting at \(a := y_{\ell+1} - m + 1\) is unsaturated in \(c^{(y_\ell)}\). For every \(x \in [y_\ell + 1, y_{\ell+1}]\), we have \(x \ge m + 1\), so the look-back \(b = s[x - m + 1 \dots x - 1] \in \Sigma^{m-1}\) contains no boundary markers; and since \(y_{\ell+1} \le n\), the first \(\ltimes\) lies strictly past \(y_{\ell+1}\), so in the look-ahead window \(W\) at position \(x\):
+
+\begin{itemize}
+\tightlist
+\item
+  if \(y_{\ell+1} - x \le q\), then \(y_{\mathrm{unsat}}\) is defined and corresponds to \(y_{\ell+1}\) (with \(a_{\mathrm{pos}} - (m - 1) = a - x\));
+\item
+  if \(y_{\ell+1} - x > q\), then neither \(y_{\mathrm{unsat}}\) nor \(y_{\mathrm{end}}\) is defined.
+\end{itemize}
+
+Let \(g := \max(0, a - (y_\ell + 1))\) be the gap length. Note that throughout \(x \in [y_\ell + 1, y_{\ell+1}]\), we will verify \(|T(x)| - |T(y_\ell)| \le V + 2m\), so \(|T(x)| \le m + \ell(V + 2m) \le m + (M - 1)(V + 2m) < N\) and the tier is never truncated.
+
+\begin{itemize}
+\item
+  \textbf{Subcase A (\(a \le y_\ell + 1\), i.e., \(g = 0\)).} For every \(x \in [y_\ell + 1, y_{\ell+1}]\), we have \(y_{\ell+1} - x \le m - 1 \le q\), so \(y_{\mathrm{unsat}}\) corresponds to \(y_{\ell+1}\) and \(a_{\mathrm{pos}} \le m - 1\). By Subrule (a), every \(s_x\) for \(x = y_\ell + 1, \dots, y_{\ell+1}\) is projected. At \(x = y_\ell + 1, \dots, y_{\ell+1} - 1\) (at most \(m - 1\) steps), each formed \(m\)-factor ends at \(x < y_{\ell+1}\) and is saturated, so \(d\) reaches at most \(m - 1 < R\) and \(\mathrm{buf}\) stays equal to \(s[x - m + 2 \dots x]\). At \(x = y_{\ell+1}\), the decoder forms the unsaturated factor \(u^*\), increments \(c^{(y_\ell)}\) to \(c^{(y_{\ell+1})}\), sets \(d = 0\), and sets \(\mathrm{buf} = s[y_{\ell+1} - m + 2 \dots y_{\ell+1}]\). Total letters projected: \(y_{\ell+1} - y_\ell \le m < V + 2m\).
+\item
+  \textbf{Subcase B (\(1 \le g < R = V + m\)).} Here \(a = y_\ell + 1 + g\), and for every \(x \in [y_\ell + 1, y_{\ell+1}]\) we have \(y_{\ell+1} - x \le g + m - 1 \le V + 2m - 2 < q\), so \(y_{\mathrm{unsat}}\) corresponds to \(y_{\ell+1}\). For \(x = y_\ell + 1 + t\) (\(0 \le t < g\)), \(\mathrm{rem} = a - x = g - t\). Since \(d\) starts at \(0\) and increases by at most \(1\) per step while \(\mathrm{rem}\) decreases by \(1\) per step, \(d + \mathrm{rem} \le g < R\) holds at every \(t \in \{0, \dots, g - 1\}\). Thus Subrule (a) executes the exact greedy forward loop-erasure rule of Lemma 2 on \(v_k = s[y_\ell + k - m + 2 \dots y_\ell + k]\) (\(0 \le k \le g\)). By Lemma 2, just before \(x = a\) the decoder is in \(\mathrm{NORMAL}\) mode with count vector \(c^{(y_\ell)}\), \(\mathrm{buf} = v_g = s[a - m + 1 \dots a - 1]\), and \(d(a) \le V - 1\). Then for \(x = a, \dots, y_{\ell+1} - 1\) (\(m - 1\) steps), \(a_{\mathrm{pos}} \le m - 1\) so Subrule (a) projects every \(s_x\); each formed \(m\)-factor is saturated and \(d\) reaches at most \((V - 1) + (m - 1) = V + m - 2 < R\) (no reset). At \(x = y_{\ell+1}\), Subrule (a) projects \(s_{y_{\ell+1}}\), completing \(u^*\) and establishing \(I(\ell + 1)\). Total letters projected: \(d(a) + m \le V + m - 1 < V + 2m\).
+\item
+  \textbf{Subcase C (\(g \ge R = V + m\)).} For \(t = 0, 1, \dots, R - 1\) at \(x = y_\ell + 1 + t\), we show by induction on \(t\) that the decoder is in \(\mathrm{NORMAL}\) mode with count \(c^{(y_\ell)}\), \(\mathrm{buf} = s[x - m + 1 \dots x - 1]\), and \(d = t\), and projects \(s_x\): indeed, \(\mathrm{rem} = a - x = g - t \ge 1\) and \(d + \mathrm{rem} = g \ge R\), so whether \(y_{\ell+1} - x \le q\) (Subrule (a), \(d + \mathrm{rem} \ge R\)) or \(y_{\ell+1} - x > q\) (Subrule (c)), \(s_x\) is projected, forming the saturated \(m\)-factor ending at \(x < a < y_{\ell+1}\). At \(t = R - 1\) (position \(x = y_\ell + R \le a - 1\)), \(d\) reaches \(R\), so the decoder enters \((\mathrm{RESET}, \mathrm{pref}_{m-1}(s), \varepsilon, c^{(y_\ell)}, 0)\). For \(x = y_\ell + R + 1, \dots, a - 1\), we have \(\mathrm{mode} = \mathrm{RESET}\), \(|\mathrm{buf}| = 0\), and either \(y_{\mathrm{unsat}}\) is undefined (and \(y_{\mathrm{end}}\) is undefined since \(n + 1 > y_{\ell+1}\)) or \(a_{\mathrm{pos}} - (m - 1) = a - x > 0\); thus Rule (\(\mathrm{RESET}\)) projects nothing. At \(x = a\), \(y_{\ell+1} - a = m - 1 \le q\), so \(y_{\mathrm{unsat}}\) is defined with \(a_{\mathrm{pos}} = m - 1\), and Rule (\(\mathrm{RESET}\)) projects \(s_a\), giving \(|\mathrm{buf}| = 1\). For \(x = a + 1, \dots, y_{\ell+1}\), \(|\mathrm{buf}| > 0\) so Rule (\(\mathrm{RESET}\)) projects \(s_x\). After \(x = y_{\ell+1} - 1\), \(\mathrm{buf} = s[a \dots y_{\ell+1} - 1]\); at \(x = y_{\ell+1}\), the decoder forms the unsaturated factor \(u^*\), increments \(c^{(y_\ell)}\) to \(c^{(y_{\ell+1})}\), and transitions to \((\mathrm{NORMAL}, \mathrm{pref}_{m-1}(s), s[y_{\ell+1} - m + 2 \dots y_{\ell+1}], c^{(y_{\ell+1})}, 0)\), proving \(I(\ell + 1)\). Total letters projected: \(R + m = V + 2m\).
+\end{itemize}
+
+\emph{Final trailing gap (\(x = y_r + 1, \dots, n\)):} By \(I(r)\), after \(y_r\) we have \[\mathrm{Dec}(T(y_r)) = (\mathrm{NORMAL}, \mathrm{pref}_{m-1}(s), s[y_r - m + 2 \dots y_r], c^{(n)}, 0)\] and \(|T(y_r)| \le m + (r - 1)(V + 2m)\). Every \(m\)-factor ending in \((y_r, n]\) is saturated in \(c^{(n)}\), so \(y_{\mathrm{unsat}}\) is never defined for \(x \in [y_r + 1, n]\). Let \(g_{\mathrm{end}} := n - y_r\).
+
+\begin{itemize}
+\tightlist
+\item
+  If \(g_{\mathrm{end}} = 0\): \(y_r = n\), so \(\mathrm{buf} = \mathrm{suf}_{m-1}(s)\), \(|T(n)| \le m + (r - 1)(V + 2m) \le N\), and \(\widehat{\mathrm{Prof}}(T(n)) = \mathrm{Prof}_{m,\theta}(s)\).
+\item
+  If \(1 \le g_{\mathrm{end}} < E = V + 2m - 1\): for every \(x = y_r + 1 + t\) (\(0 \le t < g_{\mathrm{end}}\)), the distance to \(\ltimes\) is \(\mathrm{rem}_{\mathrm{end}} = n + 1 - x = g_{\mathrm{end}} - t \le E - 1 < q\), so \(y_{\mathrm{end}}\) is defined and \(d + \mathrm{rem}_{\mathrm{end}} \le g_{\mathrm{end}} < E\). Thus Subrule (b) executes Lemma 2 on \(v_k = s[y_r + k - m + 2 \dots y_r + k]\) (\(0 \le k \le g_{\mathrm{end}}\)), keeping \(d \le V - 1 < R\), preserving \(c^{(n)}\), and terminating at \(x = n\) with \(\mathrm{buf} = v_{g_{\mathrm{end}}} = \mathrm{suf}_{m-1}(s)\) and \(|T(n)| \le |T(y_r)| + V - 1 \le N\).
+\item
+  If \(g_{\mathrm{end}} \ge E = V + 2m - 1\): for \(t = 0, \dots, R - 1\) (\(x = y_r + 1 + t\)), we have \(d + \mathrm{rem}_{\mathrm{end}} = g_{\mathrm{end}} \ge E\), so Subrule (b) or (c) projects \(s_x\), forming saturated \(m\)-factors until \(d\) reaches \(R\) at \(x = y_r + R \le n - (m - 1)\), where the decoder enters \((\mathrm{RESET}, \mathrm{pref}_{m-1}(s), \varepsilon, c^{(n)}, 0)\). For \(x = y_r + R + 1, \dots, n - m + 1\), \(\mathrm{rem}_{\mathrm{end}} = n + 1 - x \ge m > m - 1\), so Rule (\(\mathrm{RESET}\)) projects nothing. At \(x = n - m + 2\), \(\mathrm{rem}_{\mathrm{end}} = m - 1 \le q\), so \(y_{\mathrm{end}}\) is defined with \(y_{\mathrm{end}} - (m - 1) = m - 1\), and Rule (\(\mathrm{RESET}\)) projects \(s_{n - m + 2}\), setting \(|\mathrm{buf}| = 1\). For \(x = n - m + 3, \dots, n\), \(|\mathrm{buf}| > 0\) so Rule (\(\mathrm{RESET}\)) projects \(s_x\). After \(x = n\), \(\mathrm{Dec}(T(n)) = (\mathrm{RESET}, \mathrm{pref}_{m-1}(s), \mathrm{suf}_{m-1}(s), c^{(n)}, 0)\), and \[\begin{aligned}|T(n)| &\le m + (r - 1)(V + 2m) + R + (m - 1)\\ &= r(V + 2m) + m - 1 \le N.\end{aligned}\]
+\end{itemize}
+
+In every case \(|\pi_C(s)| \le N\) and \(\widehat{\mathrm{Prof}}(\pi_C(s)) = \mathrm{Prof}_{m,\theta}(s)\). \(\square\)
+
+\begin{center}\rule{0.5\linewidth}{0.5pt}\end{center}
+
+\subsection{\texorpdfstring{Theorem 1 (Resolution of the \(\mathrm{LT}\) and \(\mathrm{LTT}\) clauses of Graf \& Mayer 2018, Conjecture 3)}{Theorem 1 (Resolution of the \textbackslash mathrm\{LT\} and \textbackslash mathrm\{LTT\} clauses of Graf \& Mayer 2018, Conjecture 3)}}
+
+\emph{For every finite alphabet \(\Sigma\):}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \emph{\(\mathrm{LT}(\Sigma) \subseteq \mathrm{LTT}(\Sigma) \subseteq \mathrm{IO\text{-}TSL}(\Sigma)\). Specifically, every \(\mathrm{LTT}\text{-}(m,\theta)\) language over \(\Sigma\) (\(|\Sigma| \ge 1\)) lies in \(\mathrm{IO\text{-}TSL}\text{-}(1, \theta|\Sigma| + 1, \theta|\Sigma| + 2)\) when \(m = 1\), and in \(\mathrm{IO\text{-}TSL}\text{-}(V + 3m - 1, N + 1, N + 2)\) when \(m \ge 2\), where \(V = |\Sigma|^{m-1}\), \(M = \theta|\Sigma|^m\), and \(N = M(V + 2m) + m - 1\).}
+\item
+  \emph{Whenever \(|\Sigma| \ge 2\) (and hence as classes of languages), both inclusions are proper:} \[\mathrm{LT}(\Sigma) \subsetneq \mathrm{LTT}(\Sigma) \subsetneq \mathrm{IO\text{-}TSL}(\Sigma).\]
+\end{enumerate}
+
+\emph{In particular, both the \(\mathrm{LT}\) and \(\mathrm{LTT}\) incomparability claims of Graf and Mayer (2018, Conjecture 3) are false.}
+
+\textbf{Proof.} \textbf{Part 1 (Inclusions).} By Definition 3, \(\mathrm{LT}\text{-}m = \mathrm{LTT}\text{-}(m, 1)\), so \(\mathrm{LT}(\Sigma) \subseteq \mathrm{LTT}(\Sigma)\). Let \(L \subseteq \Sigma^*\) be \(\mathrm{LTT}\text{-}(m, \theta)\).
+
+\begin{itemize}
+\tightlist
+\item
+  If \(\Sigma = \emptyset\), then \(\Sigma^* = \{\varepsilon\}\); taking \(C = \emptyset\) (\(\pi_C(\varepsilon) = \varepsilon\)) and \(N = 0\) in Lemma 1 shows both \(\emptyset\) and \(\{\varepsilon\}\) are \(\mathrm{IO\text{-}TSL}\text{-}(1, 1, 2)\).
+\item
+  If \(|\Sigma| \ge 1\) and \(m = 1\), set \(N = \theta |\Sigma|\), \(i = 1\), \(j = N + 1\), and \(C = \{\langle \sigma, \varepsilon, \varepsilon, t \rangle : \sigma \in \Sigma,\; t \in (\Sigma \cup \{\rtimes\})^N,\; |t|_\sigma < \theta\}\). By induction on prefixes of \(s \in \Sigma^*\), \(\pi_C(s)\) retains the first \(\min(|s|_\sigma, \theta)\) occurrences of each \(\sigma \in \Sigma\), so \(|\pi_C(s)| \le N\) and \(|\pi_C(s)|_\sigma = \min(|s|_\sigma, \theta)\) for every \(\sigma \in \Sigma\). Hence \(\pi_C(s)\) uniquely determines \(\mathrm{Prof}_{1,\theta}(s)\) (with \(\pi_C(s) = \varepsilon \iff s = \varepsilon\)). Letting \(A = \pi_C(L) \subseteq \Sigma^{\le N}\), we have \(s \in L \iff \pi_C(s) \in A\), and \(A \in \mathrm{SL}\text{-}(N+2)\) by Lemma 1.
+\item
+  If \(|\Sigma| \ge 1\) and \(m \ge 2\), take the \(\mathrm{IOSL}\text{-}(i, j)\) projection \(\pi_C\) of Lemma 3. Let \(A := \pi_C(L) \subseteq \Sigma^{\le N}\). For any \(s \in \Sigma^*\), if \(\pi_C(s) \in A\), then \(\pi_C(s) = \pi_C(s')\) for some \(s' \in L\), so by Lemma 3, \(\mathrm{Prof}_{m,\theta}(s) = \widehat{\mathrm{Prof}}(\pi_C(s)) = \widehat{\mathrm{Prof}}(\pi_C(s')) = \mathrm{Prof}_{m,\theta}(s')\), whence \(s \in L\). Thus \(s \in L \iff \pi_C(s) \in A\). By Lemma 1, \(A \in \mathrm{SL}\text{-}(N+2)\), so \(L \in \mathrm{IO\text{-}TSL}\text{-}(i, j, N + 2)\).
+\end{itemize}
+
+\textbf{Part 2 (Strictness for \(|\Sigma| \ge 2\)).} Pick two distinct letters \(a, b \in \Sigma\).
+
+\emph{Witness for \(\mathrm{LT}(\Sigma) \subsetneq \mathrm{LTT}(\Sigma)\):} Let \(L_{\ge 2a} := \{w \in \Sigma^* : |w|_a \ge 2\}\). Clearly \(L_{\ge 2a} \in \mathrm{LTT}\text{-}(1, 2)\). For any \(m \ge 1\), consider \(w_1 = b^m a b^m\) and \(w_2 = b^m a b^m a b^m\). Both have length \(\ge m\), prefix \(b^{m-1}\), suffix \(b^{m-1}\), and the same set of length-\(m\) factors (since any length-\(m\) substring of \(w_2\) has length \(m\), it cannot contain both \(a\)\textquotesingle s, which are separated by \(b^m\), so it lies inside either the prefix \(b^m a b^m\) or the suffix \(b^m a b^m\) of \(w_2\)). Hence \(\mathrm{Prof}_{m,1}(w_1) = \mathrm{Prof}_{m,1}(w_2)\), yet \(w_1 \notin L_{\ge 2a}\) and \(w_2 \in L_{\ge 2a}\). Thus \(L_{\ge 2a} \notin \mathrm{LT}(\Sigma)\).
+
+\emph{Witness for \(\mathrm{LTT}(\Sigma) \subsetneq \mathrm{IO\text{-}TSL}(\Sigma)\):} Let \[L_{\mathrm{order}} := \{w \in \Sigma^* : w \notin \Sigma^* bb \Sigma^* aa \Sigma^*\}.\] First, \(L_{\mathrm{order}} \in \mathrm{IO\text{-}TSL}\text{-}(2, 1, 2)\): take the \(\mathrm{IOSL}\text{-}(2, 1)\) context set \(C_0 = \{\langle a, \varepsilon, a, \varepsilon \rangle, \langle b, \varepsilon, b, \varepsilon \rangle\}\) and the \(\mathrm{SL}\text{-}2\) grammar \(G_0 = \{ba\}\). On any \(w = w_1 \cdots w_n \in \Sigma^*\), \(\pi_{C_0}\) projects \(w_r = a\) iff \(w_{r+1} = a\), projects \(w_r = b\) iff \(w_{r+1} = b\), and deletes all other positions. If \(w \in \Sigma^* bb \Sigma^* aa \Sigma^*\), then \(\pi_{C_0}(w) \in \{a, b\}^*\) has a \(b\) preceding an \(a\), hence contains an adjacent factor \(ba \in G_0\). Conversely, if \(ba \in f_2(\pi_{C_0}(w))\), then there exist positions \(r_1 < r_2\) with \(w_{r_1} w_{r_1+1} = bb\) and \(w_{r_2} w_{r_2+1} = aa\); since \(w_{r_1+1} = b \neq a = w_{r_2}\), we have \(r_1 + 1 < r_2\), so \(w \in \Sigma^* bb \Sigma^* aa \Sigma^*\). Thus \(w \in L_{\mathrm{order}} \iff f_2(\pi_{C_0}(w)) \cap G_0 = \emptyset\).
+
+Second, \(L_{\mathrm{order}} \notin \mathrm{LTT}(\Sigma)\). Suppose toward a contradiction that \(L_{\mathrm{order}} \in \mathrm{LTT}\text{-}(m, \theta)\) for some \(m, \theta \ge 1\). Set \(k := \max(m, 2)\), \(P := (ab)^k\), \(A := a^k\), \(B := b^k\), and define \[u_1 := P A P B P, \qquad u_2 := P B P A P.\] Both words have length \(8k \ge m\), prefix \(\mathrm{pref}_{m-1}(P)\), and suffix \(\mathrm{suf}_{m-1}(P)\). For any strings \(X, Y, Z\) with \(|Y| \ge m - 1\) and any \(v \in \Sigma^m\), every length-\(m\) substring of \(XYZ\) lies inside \(XY\) or inside \(YZ\) (none can span strictly across \(Y\), which would require length \(\ge |Y| + 2 \ge m + 1\)), with those inside \(Y\) counted twice; hence \(|XYZ|_v = |XY|_v + |YZ|_v - |Y|_v\). Applying this identity with \(Y = P\) (using \(|P| = 2k \ge 2m > m - 1\)) yields, for every \(v \in \Sigma^m\), \[|u_1|_v = |PAP|_v + |PBP|_v - |P|_v = |PBP|_v + |PAP|_v - |P|_v = |u_2|_v.\] Therefore \(\mathrm{Prof}_{m,\theta}(u_1) = \mathrm{Prof}_{m,\theta}(u_2)\). However, in \(u_1 = (ab)^k a^k (ab)^k b^k (ab)^k\), every occurrence of \(aa\) starts at index \(\le 3k\) whereas every occurrence of \(bb\) starts at index \(\ge 5k\), so \(u_1 \in L_{\mathrm{order}}\); while in \(u_2 = (ab)^k b^k (ab)^k a^k (ab)^k\), \(B = b^k\) contains \(bb\) before \(A = a^k\) contains \(aa\) (as \(k \ge 2\)), so \(u_2 \notin L_{\mathrm{order}}\). Contradiction. Hence \(L_{\mathrm{order}} \notin \mathrm{LTT}(\Sigma)\). \(\square\)
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz selected the problem and set the verification standards for the archive. Google Gemini agents in Antigravity reviewed prior work, developed the tier construction, wrote Python checks and formalized the result in Lean 4. Separate agents refereed the proof and audited the formal statement. OpenAI Codex adapted the proof for publication and checked the layout.
+\begin{thebibliography}{9}
+\bibitem{primary}T. Graf and C. Mayer, Sanskrit n-retroflexion is input-output tier-based strictly local, SIGMORPHON 2018, pp. 151-160, Conjecture 3 (p. 153).
+\end{thebibliography}
+\end{document}

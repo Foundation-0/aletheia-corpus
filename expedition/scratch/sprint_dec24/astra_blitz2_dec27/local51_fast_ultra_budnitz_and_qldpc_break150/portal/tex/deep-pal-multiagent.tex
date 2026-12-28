@@ -1,0 +1,373 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\OSfive}{\mathsf{OS5}_m}
+\newcommand{\OSfiveCut}{\mathsf{OS5}_m^{\mathsf{cut}}}
+\newcommand{\OPAL}{\mathsf{OPAL}_m}
+\newcommand{\OPALCut}{\mathsf{OPAL}_m^{\mathsf{cut}}}
+\newcommand{\OEAL}{\mathsf{OEAL}}
+\newcommand{\OEALCut}{\mathsf{OEAL}^{\mathsf{cut}}}
+\newcommand{\PALm}{\mathsf{PAL}_m}
+\newcommand{\EAL}{\mathsf{EAL}}
+\newcommand{\Sfive}{\mathsf{S5}_m}
+\newcommand{\Agents}{\mathcal{A}}
+\newcommand{\pre}{\mathrm{pre}}
+\newcommand{\der}[2]{#1 \mathbin{\Longrightarrow} #2}
+\newcommand{\Rule}[3]{\dfrac{#1}{#2}\,\text{\footnotesize$\mathsf{#3}$}}
+\title{\LARGE\bfseries Deep inference for announcements and action models}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Public announcements restrict possible worlds. Action models also describe different agents observing different events. Can rules applied inside formulas prove all validities without cut? We give a direct proof for the static multiagent system and eliminate updates to obtain completeness for announcements and for the action models specified here.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Public Announcement Logic ($\mathsf{PAL}$) and its full generalization, Epistemic Action Model Logic ($\EAL$) of Baltag, Moss, and Solecki~\cite{BaltagMossSolecki1998,vanDitmarsch2007}, are foundational formalisms of Dynamic Epistemic Logic. Designing analytic, cut-free proof systems for these logics is notoriously delicate because dynamic modalities $[A]B$ and $[\mathcal{E},e]B$ interact non-locally with epistemic modalities $\Box_a$ and $\Diamond_a$. Recently, Lerouvillois and Stra{\ss}burger~\cite{LerouvilloisStrassburger2026} introduced the deep-inference open deduction system $\mathsf{OPAL}$ for single-agent $\mathsf{PAL}$, formulating inference rules in negation normal form and allowing rules to apply deep inside arbitrary positive formula contexts.
+
+In~\cite{LerouvilloisStrassburger2026}, completeness of single-agent $\mathsf{OPAL}$ is established by reducing to single-agent $\mathsf{S5}$ and simulating a cut-free hypersequent calculus for single-agent $\mathsf{S5}$. Because standard hypersequent calculi do not extend cleanly to multi-agent $\Sfive$, Section~8 of~\cite{LerouvilloisStrassburger2026} explicitly poses two open problems:
+
+Can one handle many agents directly?
+
+
+Can the calculus also handle event models?
+
+
+We resolve both open problems directly and uniformly. Our completeness proof for multi-agent $\OSfive$ bypasses hypersequents entirely by working with \emph{alternating-agent tree-sequents}---finite labeled trees whose adjacent edges carry distinct agent labels and whose modal witnesses are deduplicated per formula. Every local tree-sequent rule lifts directly through arbitrary positive formula contexts in cut-free $\OSfive$, and a strictly decreasing potential function guarantees that saturation terminates at a finite countermodel whose $a$-accessibility relation is defined canonically via rootward $a$-representatives. Extending open deduction to $\OPAL$ and $\OEAL$, we prove that innermost-first elimination of public announcements and general $\mathsf{S5}$ action models is both semantically faithful and directly derivable inside cut-free $\OPAL$ and $\OEAL$.
+
+\begin{theorem}[Main Result]\label{thm:main}
+Let $\Agents$ be a nonempty set of agents (formalized as $\mathbb{N}$).
+\begin{enumerate}
+  \item \emph{(Direct Cut-Free Completeness of $\OSfive$)} For every multi-agent $\Sfive$ formula $F$, $\top \Longrightarrow_{\OSfive} F$ holds if and only if $F$ is valid in all multi-agent $\Sfive$ Kripke models. Moreover, $\mathsf{cut}$ and modus ponens are admissible in $\OSfive$.
+  \item \emph{(Multi-Agent Public Announcement Logic $\OPAL$)} For every $\PALm$ formula $F$, $\top \Longrightarrow_{\OPAL} F$ holds if and only if $F$ is valid over all $\Sfive$ models with public-announcement model restriction. Cut and modus ponens are admissible in $\OPAL$, and there is a computable announcement-free $\Sfive$ formula $\mathsf{elim}_{\mathsf{P}}(F)$ with $\top \Longrightarrow_{\OPAL} (\mathsf{elim}_{\mathsf{P}}(F) \leftrightarrow F)$.
+  \item \emph{(Full Epistemic Action Model Logic $\OEAL$)} For every $\EAL$ formula $F$ over arbitrary finite $\mathsf{S5}$ action frames, $\top \Longrightarrow_{\OEAL} F$ holds if and only if $F$ is valid over all $\Sfive$ models with Baltag--Moss--Solecki product update. Cut and modus ponens are admissible in $\OEAL$, and there is a computable action-free $\Sfive$ formula $\mathsf{elim}_{\mathsf{E}}(F)$ with $\top \Longrightarrow_{\OEAL} (\mathsf{elim}_{\mathsf{E}}(F) \leftrightarrow F)$.
+  \item \emph{(Exact Conservativity)} Under the canonical embedding $\iota : \PALm \hookrightarrow \EAL$ mapping each announcement $[A]B$ to the singleton reflexive action frame with precondition $A$, we have $\top \Longrightarrow_{\OPAL} F \iff \top \Longrightarrow_{\OEAL} \iota(F)$ for all $F \in \PALm$.
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, Semantics, and Open Deduction Systems}
+
+Fix propositional atoms $p \in \mathbb{N}$ and agents $a \in \Agents = \mathbb{N}$. All formulas are written in negation normal form (NNF) with involutive syntactic negation $\bar{F}$ defined via De Morgan duality, $\overline{\Box_a A} = \Diamond_a \bar{A}$, $\overline{[A]B} = \langle A\rangle \bar{B}$, and $\overline{[\mathcal{E},e]B} = \langle\mathcal{E},e\rangle \bar{B}$.
+
+\begin{definition}[Languages $\Sfive$, $\PALm$, and $\EAL$]\label{result-format-1}
+\begin{enumerate}
+  \item Static multi-agent epistemic formulas $A \in \Sfive$ are generated by
+  \[
+    A ::= \top \mid \bot \mid p \mid \bar{p} \mid A \land A \mid A \lor A \mid \Box_a A \mid \Diamond_a A.
+  \]
+  \item Multi-agent $\PALm$ extends $\Sfive$ with public announcement modalities $[A]B$ and $\langle A\rangle B$.
+  \item A \emph{finite $\mathsf{S5}$ action frame} $\mathcal{E} = \langle E, \{\sim_a\}_{a\in\Agents}\rangle$ consists of a finite domain $E = \mathrm{Fin}(n)$ and decidable equivalence relations $\sim_a$ on $E$ for every $a \in \Agents$. For each $a \in \Agents$ and $e \in E$, let $N_a^{\mathcal{E}}(e) = \{f \in E \mid e \sim_a f\}$ (enumerated canonically as a list). Full $\EAL$ extends $\Sfive$ with pointed action-model modalities $[\mathcal{E}, \pre, e]B$ and $\langle\mathcal{E}, \pre, e\rangle B$, where $\pre : E \to \EAL$ assigns a precondition formula to each event $f \in E$ and $e \in E$ is the designated event.
+\end{enumerate}
+\end{definition}
+
+A multi-agent $\Sfive$ Kripke model $\mathcal{M} = \langle W, \{R_a\}_{a\in\Agents}, V \rangle$ consists of a set $W$, equivalence relations $R_a \subseteq W \times W$, and valuation $V : W \times \mathbb{N} \to \{\mathrm{true},\mathrm{false}\}$. Satisfaction $\mathcal{M}, w \models A$ is standard for Boolean and epistemic connectives, with:
+\begin{itemize}
+  \item For $\PALm$: $\mathcal{M}, w \models [A]B$ iff $(\mathcal{M}, w \models A \implies \mathcal{M}|_A, w \models B)$ and $\mathcal{M}, w \models \langle A\rangle B$ iff $(\mathcal{M}, w \models A \land \mathcal{M}|_A, w \models B)$, where $\mathcal{M}|_A$ restricts $W$ to $\{u \in W \mid \mathcal{M}, u \models A\}$.
+  \item For $\EAL$: given $\mathcal{E} = \langle E, \{\sim_a\}\rangle$ and $\pre : E \to \EAL$, the \emph{product-update model} $\mathcal{M} \otimes (\mathcal{E}, \pre)$ has worlds $W' = \{(u, f) \in W \times E \mid \mathcal{M}, u \models \pre(f)\}$, equivalence relations $(u,f) \mathrel{R'_a} (v,g) \iff u \mathrel{R_a} v \land f \sim_a g$, and valuation $V'((u,f), p) = V(u, p)$. Then $\mathcal{M}, w \models [\mathcal{E},\pre,e]B$ iff $(\mathcal{M}, w \models \pre(e) \implies \mathcal{M}\otimes(\mathcal{E},\pre), (w,e) \models B)$, and $\mathcal{M}, w \models \langle\mathcal{E},\pre,e\rangle B$ iff $(\mathcal{M}, w \models \pre(e) \land \mathcal{M}\otimes(\mathcal{E},\pre), (w,e) \models B)$.
+\end{itemize}
+
+In open deduction~\cite{GuglielmiGundersen2008,LerouvilloisStrassburger2026}, a derivation $\der{A}{B}$ is generated from atomic inference steps by reflexivity, transitivity, and congruence under all positive formula constructors: $\land$, $\lor$, $\Box_a$, $\Diamond_a$, and (for $\OPAL$ and $\OEAL$) the post-condition slots of $[A](\cdot)$, $\langle A\rangle(\cdot)$, $[\mathcal{E},\pre,e](\cdot)$, and $\langle\mathcal{E},\pre,e\rangle(\cdot)$.
+
+\begin{definition}[Open Deduction Systems $\OSfive$, $\OPAL$, and $\OEAL$]\label{def:systems}
+\emph{Propositional and equivalence rules} (common to all three systems):
+\[
+  \Rule{\top}{\top \land \top}{\top}\quad
+  \Rule{\top}{\bar{p} \lor p}{ai}\quad
+  \Rule{A \lor A}{A}{c}\quad
+  \Rule{\bot}{A}{w}\quad
+  \Rule{(A \lor C) \land (B \lor D)}{(A \lor B) \lor (C \land D)}{s}
+\]
+together with associativity and commutativity of $\lor$ and unit rules $\bot \lor A \rightleftharpoons A$.
+
+\emph{Multi-agent $\mathsf{S5}$ rules} (indexed by $a \in \Agents$, defining $\OSfive$):
+\[
+  \Rule{\top}{\Box_a \top}{e_a}\quad
+  \Rule{\Box_a(A \lor B)}{\Box_a A \lor \Diamond_a B}{k_a}\quad
+  \Rule{\Box_a A \land \Box_a B}{\Box_a(A \land B)}{k'_a}\quad
+  \Rule{A}{\Diamond_a A}{t_a}\quad
+  \Rule{\Box_a A}{\Box_a\Box_a A}{4_a}\quad
+  \Rule{\Diamond_a A}{\Box_a\Diamond_a A}{5_a}
+\]
+
+\emph{Public announcement rules} (added to $\OSfive$ to form $\OPAL$, where $q \in \{\top, \bot, p, \bar{p}\}$):
+\[
+  \Rule{q}{[A]q}{e_{[\cdot]}}\quad
+  \Rule{[A](B \lor C)}{[A]B \lor \langle A\rangle C}{k_{[\cdot]}}\quad
+  \Rule{[A]B \land [A]C}{[A](B \land C)}{k'_{[\cdot]}}\quad
+  \Rule{\langle A\rangle B}{[A]B}{k_{\langle\cdot\rangle}}
+\]
+\[
+  \Rule{\Diamond_a \langle A\rangle B}{[A]\Diamond_a B}{p_{\Diamond_a}}\quad
+  \Rule{\Box_a [A]B}{[A]\Box_a B}{p_{\Box_a}}\quad
+  \Rule{A \land [A]B}{\langle A\rangle B}{r}\quad
+  \Rule{\bar{A}}{[A]B}{n}
+\]
+
+\emph{Epistemic action model rules} (added to $\OSfive$ to form $\OEAL$, writing $\Box_{\mathcal{E},e} B := [\mathcal{E},\pre,e]B$, $\Diamond_{\mathcal{E},e} B := \langle\mathcal{E},\pre,e\rangle B$, and $q \in \{\top, \bot, p, \bar{p}\}$):
+\[
+  \Rule{q}{\Box_{\mathcal{E},e} q}{e_{\mathcal{E}}}\quad
+  \Rule{\Box_{\mathcal{E},e}(B \lor C)}{\Box_{\mathcal{E},e} B \lor \Diamond_{\mathcal{E},e} C}{k_{\mathcal{E}}}\quad
+  \Rule{\Box_{\mathcal{E},e} B \land \Box_{\mathcal{E},e} C}{\Box_{\mathcal{E},e}(B \land C)}{k'_{\mathcal{E}}}\quad
+  \Rule{\Diamond_{\mathcal{E},e} B}{\Box_{\mathcal{E},e} B}{k_{\langle\mathcal{E}\rangle}}
+\]
+\[
+  \Rule{\bigvee_{f \in N_a^{\mathcal{E}}(e)} \Diamond_a \Diamond_{\mathcal{E},f} B}{\Box_{\mathcal{E},e}\Diamond_a B}{p_{\Diamond_a}^{\mathcal{E}}}\quad
+  \Rule{\bigwedge_{f \in N_a^{\mathcal{E}}(e)} \Box_a \Box_{\mathcal{E},f} B}{\Box_{\mathcal{E},e}\Box_a B}{p_{\Box_a}^{\mathcal{E}}}\quad
+  \Rule{\pre(e) \land \Box_{\mathcal{E},e} B}{\Diamond_{\mathcal{E},e} B}{r_{\mathcal{E}}}\quad
+  \Rule{\overline{\pre(e)}}{\Box_{\mathcal{E},e} B}{n_{\mathcal{E}}}
+\]
+
+Adding the cut rule $\Rule{A \land \bar{A}}{\bot}{cut}$ yields $\OSfiveCut$, $\OPALCut$, and $\OEALCut$.
+\end{definition}
+
+When $\mathcal{E}$ is the singleton reflexive frame $\{0\}$ with $\pre(0) = A$, $N_a^{\mathcal{E}}(0) = [0]$, so the eight $\OEAL$ dynamic rules specialize identically (up to trivial unit absorption) to the eight $\OPAL$ rules of Figure~2 of~\cite{LerouvilloisStrassburger2026}. By straightforward structural induction on derivations (using product-update equivalence relations for $\mathsf{p}_{\Box_a}^{\mathcal{E}}$ and $\mathsf{p}_{\Diamond_a}^{\mathcal{E}}$), every rule of $\OSfiveCut$, $\OPALCut$, and $\OEALCut$ is semantically valid:
+
+\begin{proposition}[Soundness]\label{prop:sound}
+If $\der{A}{B}$ in $\OSfiveCut$ (resp.\ $\OPALCut$, $\OEALCut$), then for every $\Sfive$ model $\mathcal{M}$ and world $w \in W$, $\mathcal{M}, w \models A \implies \mathcal{M}, w \models B$.
+\end{proposition}
+
+\section{Direct Cut-Free Completeness of $\OSfive$ Without Hypersequents}
+
+To prove completeness of $\OSfive$ directly without any hypersequent calculus, we represent nested multi-agent disjunctions as finite trees whose edges are labeled by agents and whose adjacent edges never repeat the same agent.
+
+\begin{definition}[Alternating-Agent Tree-Sequents]\label{result-format-2}
+A \emph{tree-sequent} $t = \mathsf{node}(\Gamma, \Delta)$ consists of a list $\Gamma$ of $\Sfive$ formulas and a list $\Delta$ of labeled children $(a, A, c)$, where $a \in \Agents$ is an agent label, $A \in \Sfive$ is the modal witness tag (recording the $\Box_a A$ formula that spawned this child), and $c$ is a child tree-sequent. The formula interpretation $\mathrm{fm}(t) \in \Sfive$ is defined recursively by
+\[
+  \mathrm{fm}(\mathsf{node}(\Gamma, \Delta)) \;=\; \bigvee \Gamma \;\lor\; \bigvee_{(a, A, c) \in \Delta} \Box_a(\mathrm{fm}(c)).
+\]
+A tree-sequent $t$ is \emph{alternating} (with incoming parent edge agent $o \in \Agents \cup \{\bot\}$) if no child of $t$ carries edge label $o$, and every child $(a, A, c)$ is recursively alternating with incoming agent $a$.
+\end{definition}
+
+Notice why alternation is crucial for $\Sfive$: in a single-agent $\mathsf{S5}$ cluster, every world is directly accessible from every other world, so a flat list of siblings suffices (which is why single-agent $\mathsf{S5}$ has a flat hypersequent calculus). With multiple agents, different agents' equivalence classes intersect in a tree of alternating clusters: an $a$-child of a node $p$ represents a world in the same $a$-equivalence class as $p$, while a $b$-child ($b \neq a$) of that $a$-child starts a new $b$-cluster.
+
+We first derive in cut-free $\OSfive$ the structural and modal combinators needed to move formulas anywhere inside an alternating tree-sequent:
+\begin{itemize}
+  \item \emph{Standard medial/switch helpers}: $\der{A \lor (B \land C)}{(A \lor B) \land (A \lor C)}$ (distributivity), $\der{A \land (B \lor C)}{(A \land B) \lor C}$ (switch), $\der{\Box_a(A \land B)}{\Box_a A}$ (box monotonicity via $\mathsf{k}_a, \mathsf{e}_a$), and $\der{\Box_a A \lor \Box_a B}{\Box_a(\Box_a A \lor B)}$ (Rule $\mathsf{5}^*_a$, combining $\mathsf{4}_a, \mathsf{k}_a, \mathsf{5}_a$).
+  \item \emph{Reverse $\mathsf{B}_a$ rule}: $\der{A \lor \Box_a B}{\Box_a(\Diamond_a A \lor B)}$, derived cut-free from $\mathsf{t}_a$, $\mathsf{5}_a$, $\mathsf{k}'_a$, and $\mathsf{c}$.
+  \item \emph{Sibling $\mathsf{4}_a$ lifting}: $\der{\Box_a A \lor \Box_a B}{\Box_a(\Box_a A \lor B)}$ and $\der{\Box_a(A \lor \Box_a C)}{\Box_a A \lor \Box_a C}$ (Rule $\mathsf{m}^4_{\Box_a}$), allowing a $\Box_a A$ formula at a sibling $a$-child to be promoted and absorbed into a fresh $a$-child of the shared parent.
+\end{itemize}
+
+\begin{lemma}[Ten Local Tree-Sequent Rules in $\OSfive$]\label{lem:tree-rules}
+Every local rule below preserves cut-free $\OSfive$-provability of $\mathrm{fm}(t)$ at any path $p$ in an alternating tree-sequent $t$:
+\begin{enumerate}
+  \item \emph{Axioms}: if $\top \in \Gamma_p$, or $\{q, \bar{q}\} \subseteq \Gamma_p$, then $\der{\top}{\mathrm{fm}(t)}$ in $\OSfive$.
+  \item \emph{Boolean}: replacing $A \lor B \in \Gamma_p$ by $A, B$ preserves provability; for $A \land B \in \Gamma_p$, if both $t[p \mathbin{+=} A]$ and $t[p \mathbin{+=} B]$ are provable in $\OSfive$, then so is $t$.
+  \item \emph{Box introduction ($\Box_a A \in \Gamma_p$)}:
+    \begin{itemize}
+      \item (\emph{Child spawn}, when $p$'s incoming edge is not $a$): if $t$ extended with a new child $(a, A, \mathsf{node}([A], []))$ at $p$ is provable, then so is $t$.
+      \item (\emph{Sibling spawn}, when $p$ is an $a$-child of parent $q$): if $t$ extended with a new sibling $(a, A, \mathsf{node}([A], []))$ at $q$ is provable, then so is $t$ (proved via $\mathsf{m}^4_{\Box_a}$).
+    \end{itemize}
+  \item \emph{Diamond propagation ($\Diamond_a A \in \Gamma_p$)}:
+    \begin{itemize}
+      \item (\emph{Reflexive}, $\mathsf{t}_a$): adding $A$ to $\Gamma_p$ preserves provability.
+      \item (\emph{Downward}, $\mathsf{k}_a$): adding $A$ to any $a$-child of $p$ preserves provability.
+      \item (\emph{Upward}, $\mathsf{b}_a$): if $p$ is an $a$-child of $q$, adding $A$ to $\Gamma_q$ preserves provability.
+      \item (\emph{Lateral}, $\mathsf{5}^*_a$): if $p$ is an $a$-child of $q$, adding $A$ to any other $a$-child of $q$ preserves provability.
+    \end{itemize}
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Because every formula constructor along a tree path $p$ ($\lor$ and $\Box_b$) is a positive context in $\OSfive$, any derivation $\der{X}{Y}$ at the subtree $t|_p$ lifts to $\der{\mathrm{fm}(t[p := X])}{\mathrm{fm}(t[p := Y])}$. The two parent-involving rules (sibling box spawn and upward/lateral diamond propagation) are proved at the parent node $q$ using $\mathsf{m}^4_{\Box_a}$, $\mathsf{b}_a$, and $\mathsf{5}^*_a$, and then lifted from $q$ to the root.
+\end{proof}
+
+To guarantee termination of proof search on a target formula $F_0 \in \Sfive$, let $S = \mathrm{sub}(F_0)$ be the finite list of all subformulas of $F_0$, and let $D(A)$ denote the modal depth of $A$. Call a tree-sequent $t$ \emph{bounded by $S$ at depth $d$} ($\mathsf{Bounded}(S, d, t)$) if:
+\begin{enumerate}
+  \item every formula in $\Gamma_p$ belongs to $S$ and has modal depth $\le d$;
+  \item all children $(a, A, c)$ at any node $p$ have distinct pairs $(a, A)$ with $\Box_a A \in S$, and each $c$ satisfies $\mathsf{Bounded}(S, d', c)$ where $d' = d - 1$ for child spawns from a non-$a$ incoming edge (the alternating property ensures strict modal-depth decrease whenever the agent changes, while sibling spawns at the same parent stay at depth $d$ and are bounded by the number of distinct pairs $(a, A)$ with $\Box_a A \in S$).
+\end{enumerate}
+
+Define the finite potential $\mathrm{pot}(S, d, t) \in \mathbb{N}$ recursively on $d$ as a weighted sum over missing formulas in $S$ at each node and missing witness tags $(a, A)$ among its children. Every non-redundant application of a rule from \resultref{Lemma}{lem:tree-rules} either closes the branch or strictly decreases $\mathrm{pot}(S, d, t)$ while preserving $\mathsf{Bounded}(S, d, t)$ and alternation. By well-founded induction on $\mathrm{pot}(S, d, t)$, if $\mathrm{fm}(t)$ is not provable in $\OSfive$, we obtain a finite \emph{saturated} unprovable tree-sequent $t^*$.
+
+\begin{theorem}[Direct Cut-Free Completeness and Cut Admissibility of $\OSfive$]\label{thm:os5-complete}
+For every $F_0 \in \Sfive$:
+\begin{enumerate}
+  \item If $\mathcal{M}, w \models F_0$ for all $\Sfive$ models $\mathcal{M}$ and worlds $w$, then $\der{\top}{F_0}$ in cut-free $\OSfive$.
+  \item If $\der{\top}{F_0}$ in $\OSfiveCut$, then $\der{\top}{F_0}$ in cut-free $\OSfive$.
+  \item If $\der{\top}{A}$ and $\der{\top}{\bar{A} \lor B}$ in $\OSfive$, then $\der{\top}{B}$ in $\OSfive$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Suppose $\not\vdash_{\OSfive} F_0$. Saturating the root tree-sequent $\mathsf{node}([F_0], [])$ yields a finite alternating saturated tree-sequent $t^*$ that is unprovable in $\OSfive$. Define the finite countermodel $\mathcal{M}_{t^*}$ whose worlds are the valid paths $p$ of $t^*$. For each agent $a \in \Agents$ and path $p$, define the \emph{canonical $a$-representative} $\mathrm{rep}_{t^*}(a, p)$ to be the parent of $p$ if the last edge of $p$ is labeled $a$, and $p$ itself otherwise. Set
+\[
+  p \mathrel{R_a} q \;\iff\; \mathrm{rep}_{t^*}(a, p) = \mathrm{rep}_{t^*}(a, q), \qquad
+  V(p, r) = \mathrm{true} \iff \bar{r} \in \Gamma_p.
+\]
+Clearly each $R_a$ is an equivalence relation, so $\mathcal{M}_{t^*}$ is a genuine finite $\Sfive$ Kripke model. Because $t^*$ is alternating, two paths $p, q$ satisfy $p \mathrel{R_a} q$ if and only if $p = q$, $q$ is an $a$-child of $p$, $p$ is an $a$-child of $q$, or $p$ and $q$ are distinct $a$-children of a common parent. By structural induction on $A \in \Sfive$, every formula $A \in \Gamma_p$ is \emph{falsified} at $(\mathcal{M}_{t^*}, p)$:
+\begin{itemize}
+  \item Atoms and $\top$/$\bot$: unprovability of $t^*$ excludes $\top \in \Gamma_p$ and $\{r, \bar{r}\} \subseteq \Gamma_p$, so $r \in \Gamma_p \implies \bar{r} \notin \Gamma_p \implies V(p, r) = \mathrm{false}$, while $\bar{r} \in \Gamma_p \implies V(p, r) = \mathrm{true}$.
+  \item $\land, \lor$: saturation of $t^*$ gives $A \lor B \in \Gamma_p \implies A, B \in \Gamma_p$ and $A \land B \in \Gamma_p \implies A \in \Gamma_p \text{ or } B \in \Gamma_p$.
+  \item $\Box_a A \in \Gamma_p$: saturation guarantees an $a$-child or $a$-sibling $q$ with $A \in \Gamma_q$ and $\mathrm{rep}_{t^*}(a, p) = \mathrm{rep}_{t^*}(a, q)$, hence $p \mathrel{R_a} q$ and $\mathcal{M}_{t^*}, q \not\models A$, so $\mathcal{M}_{t^*}, p \not\models \Box_a A$.
+  \item $\Diamond_a A \in \Gamma_p$: saturation under the four diamond rules (reflexive, downward, upward, lateral) guarantees $A \in \Gamma_q$ for every $q$ with $\mathrm{rep}_{t^*}(a, p) = \mathrm{rep}_{t^*}(a, q)$, hence $\mathcal{M}_{t^*}, q \not\models A$ for all $q$ with $p \mathrel{R_a} q$, so $\mathcal{M}_{t^*}, p \not\models \Diamond_a A$.
+\end{itemize}
+Since $F_0 \in \Gamma_{\mathrm{root}}$, we have $\mathcal{M}_{t^*}, \mathrm{root} \not\models F_0$, contradicting validity. Claims~(2) and~(3) follow immediately from \resultref{Proposition}{prop:sound} and~(1).
+\end{proof}
+
+\section{Cut-Free Announcement and Action Elimination in $\OPAL$ and $\OEAL$}
+
+We now lift direct cut-free completeness from $\OSfive$ to $\OPAL$ and $\OEAL$ by constructing computable innermost-first elimination maps into $\Sfive$ that are simultaneously semantically faithful and explicitly derivable inside the cut-free open deduction systems.
+
+\begin{definition}[Single-Step Action Elimination]\label{result-format-3}
+Given a finite $\mathsf{S5}$ action frame $\mathcal{E} = \langle E, \{\sim_a\}\rangle$, static preconditions $P : E \to \Sfive$, designated event $e \in E$, and a static postcondition $B \in \Sfive$, define $\mathsf{elimActBox}(\mathcal{E}, P, e, B) \in \Sfive$ by structural recursion on $B$:
+\begin{align*}
+  \mathsf{elimActBox}(\mathcal{E}, P, e, q) &= \overline{P(e)} \lor q \qquad (q \in \{\top, \bot, p, \bar{p}\}), \\
+  \mathsf{elimActBox}(\mathcal{E}, P, e, B_1 \land B_2) &= \mathsf{elimActBox}(\mathcal{E}, P, e, B_1) \land \mathsf{elimActBox}(\mathcal{E}, P, e, B_2), \\
+  \mathsf{elimActBox}(\mathcal{E}, P, e, B_1 \lor B_2) &= \mathsf{elimActBox}(\mathcal{E}, P, e, B_1) \lor \mathsf{elimActBox}(\mathcal{E}, P, e, B_2), \\
+  \mathsf{elimActBox}(\mathcal{E}, P, e, \Box_a B) &= \overline{P(e)} \lor \bigwedge_{f \in N_a^{\mathcal{E}}(e)} \Box_a\bigl(\mathsf{elimActBox}(\mathcal{E}, P, f, B)\bigr), \\
+  \mathsf{elimActBox}(\mathcal{E}, P, e, \Diamond_a B) &= \overline{P(e)} \lor \bigvee_{f \in N_a^{\mathcal{E}}(e)} \Diamond_a\bigl(P(f) \land \mathsf{elimActBox}(\mathcal{E}, P, f, B)\bigr).
+\end{align*}
+\end{definition}
+
+For general $\EAL$ formulas, define the \emph{action rank} $\mathrm{rk}(F) \in \mathbb{N}$ inductively so that $\mathrm{rk}(\Box_{\mathcal{E},e} B) = \mathrm{rk}(\Diamond_{\mathcal{E},e} B) = 1 + \max(\mathrm{rk}(B), \max_{f \in E} \mathrm{rk}(\pre(f)))$. By strong recursion on $\mathrm{rk}(F)$, define $\mathsf{elim}_{\mathsf{E}} : \EAL \to \Sfive$ by commuting with Boolean and epistemic connectives, and setting:
+\begin{align*}
+  \mathsf{elim}_{\mathsf{E}}([\mathcal{E}, \pre, e] B) &= \mathsf{elimActBox}\bigl(\mathcal{E},\; f \mapsto \mathsf{elim}_{\mathsf{E}}(\pre(f)),\; e,\; \mathsf{elim}_{\mathsf{E}}(B)\bigr), \\
+  \mathsf{elim}_{\mathsf{E}}(\langle\mathcal{E}, \pre, e\rangle B) &= \mathsf{elim}_{\mathsf{E}}(\pre(e)) \land \mathsf{elimActBox}\bigl(\mathcal{E},\; f \mapsto \mathsf{elim}_{\mathsf{E}}(\pre(f)),\; e,\; \mathsf{elim}_{\mathsf{E}}(B)\bigr).
+\end{align*}
+The public-announcement elimination map $\mathsf{elim}_{\mathsf{P}} : \PALm \to \Sfive$ is defined identically (by recursion on formula size) for the singleton frame case.
+
+\begin{lemma}[Semantic Faithfulness and Cut-Free Derivability of Elimination]\label{lem:elim}
+For every $F \in \EAL$ (and analogously for every $F \in \PALm$ with $\mathsf{elim}_{\mathsf{P}}$ and $\OPAL$):
+\begin{enumerate}
+  \item For every $\Sfive$ model $\mathcal{M}$ and world $w$, $\mathcal{M}, w \models \mathsf{elim}_{\mathsf{E}}(F) \iff \mathcal{M}, w \models F$.
+  \item $\der{\mathsf{elim}_{\mathsf{E}}(F)}{F}$ is derivable in cut-free $\OEAL$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+We first establish both claims for $\mathsf{elimActBox}(\mathcal{E}, P, e, B)$ by structural induction on $B \in \Sfive$, assuming we already have $\mathcal{M}, w \models P(f) \iff \mathcal{M}, w \models \pre(f)$, $\der{P(f)}{\pre(f)}$, and $\der{\overline{P(f)}}{\overline{\pre(f)}}$ for all $f \in E$ (the negated derivation is obtained by applying the same strong induction hypothesis to $\overline{\pre(f)}$, which has identical action rank!). For derivability:
+\begin{itemize}
+  \item $B = q \in \{\top, \bot, p, \bar{p}\}$: combine $\der{\overline{P(e)}}{\Box_{\mathcal{E},e} q}$ (via $\mathsf{n}_{\mathcal{E}}$) and $\der{q}{\Box_{\mathcal{E},e} q}$ (via $\mathsf{e}_{\mathcal{E}}$) with contraction $\mathsf{c}$.
+  \item $B = B_1 \land B_2$: apply the induction hypotheses under $\land$ and $\mathsf{k}'_{\mathcal{E}}$.
+  \item $B = B_1 \lor B_2$: apply the induction hypotheses under $\lor$, $\mathsf{k}_{\langle\mathcal{E}\rangle}$ (on the right disjunct after $\mathsf{k}_{\mathcal{E}}$---more simply, use $\der{X_1 \lor X_2}{\Box_{\mathcal{E},e}(B_1 \lor B_2)}$ via $\mathsf{k}_{\mathcal{E}}$ and monotonicity of $\Box_{\mathcal{E},e}$).
+  \item $B = \Box_a B'$: combine $\mathsf{n}_{\mathcal{E}}$ on $\overline{P(e)}$ with $\mathsf{p}_{\Box_a}^{\mathcal{E}}$ applied to the conjunction over $f \in N_a^{\mathcal{E}}(e)$, followed by $\mathsf{c}$.
+  \item $B = \Diamond_a B'$: for each $f \in N_a^{\mathcal{E}}(e)$, derive $\der{P(f) \land \mathsf{elimActBox}(\mathcal{E},P,f,B')}{\Diamond_{\mathcal{E},f} B'}$ via $\mathsf{r}_{\mathcal{E}}$, lift under $\Diamond_a$ and $\bigvee_{f \in N_a^{\mathcal{E}}(e)}$, apply $\mathsf{p}_{\Diamond_a}^{\mathcal{E}}$, combine with $\mathsf{n}_{\mathcal{E}}$ on $\overline{P(e)}$, and contract via $\mathsf{c}$.
+\end{itemize}
+Strong induction on $\mathrm{rk}(F)$ then yields~(1) and~(2) for all $F \in \EAL$, using $\mathsf{r}_{\mathcal{E}}$ for the $\langle\mathcal{E},\pre,e\rangle B$ case.
+\end{proof}
+
+\begin{theorem}[Completeness, Cut Admissibility, Elimination, and Conservativity]\label{thm:opal-oeal}
+\begin{enumerate}
+  \item For every $F \in \PALm$: $\der{\top}{F}$ in cut-free $\OPAL$ iff $F$ is $\PALm$-valid iff $\der{\top}{F}$ in $\OPALCut$. Modus ponens is admissible in $\OPAL$, and $\der{\top}{(\mathsf{elim}_{\mathsf{P}}(F) \leftrightarrow F)}$ in cut-free $\OPAL$.
+  \item For every $F \in \EAL$: $\der{\top}{F}$ in cut-free $\OEAL$ iff $F$ is $\EAL$-valid iff $\der{\top}{F}$ in $\OEALCut$. Modus ponens is admissible in $\OEAL$, and $\der{\top}{(\mathsf{elim}_{\mathsf{E}}(F) \leftrightarrow F)}$ in cut-free $\OEAL$.
+  \item Under the canonical singleton-frame embedding $\iota : \PALm \hookrightarrow \EAL$, $\mathcal{M}, w \models \iota(F) \iff \mathcal{M}, w \models F$ for all $\mathcal{M}, w$, and consequently $\der{\top}{F}$ in $\OPAL$ iff $\der{\top}{\iota(F)}$ in $\OEAL$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(2), if $F \in \EAL$ is valid, then $\mathsf{elim}_{\mathsf{E}}(F) \in \Sfive$ is $\Sfive$-valid by \resultref{Lemma}{lem:elim}(1). By \resultref{Theorem}{thm:os5-complete}(1), $\der{\top}{\mathsf{elim}_{\mathsf{E}}(F)}$ in cut-free $\OSfive$, which embeds directly into cut-free $\OEAL$. Composing with $\der{\mathsf{elim}_{\mathsf{E}}(F)}{F}$ from \resultref{Lemma}{lem:elim}(2) via transitivity yields $\der{\top}{F}$ in cut-free $\OEAL$. Cut admissibility and modus ponens admissibility follow immediately from \resultref{Proposition}{prop:sound} and completeness. Since $\mathsf{elim}_{\mathsf{E}}(F) \leftrightarrow F$ is valid by \resultref{Lemma}{lem:elim}(1), completeness also yields $\der{\top}{(\mathsf{elim}_{\mathsf{E}}(F) \leftrightarrow F)}$ in cut-free $\OEAL$. Claim~(1) is proved identically for $\OPAL$. For~(3), the projection $(w, 0) \mapsto w$ is an $\Sfive$-isomorphism between $\mathcal{M} \otimes (\{0\}, A)$ and $\mathcal{M}|_A$, giving semantic equivalence $\mathcal{M}, w \models \iota(F) \iff \mathcal{M}, w \models F$ by induction on $F$ (using isomorphism invariance of $\EAL$ satisfaction), and soundness plus completeness yields exact conservativity.
+\end{proof}
+
+
+\clearpage\section{Verification and prior work}
+The earlier single agent system uses a hypersequent translation. The direct construction for multiple agents and the action model calculus appear new within the stated syntax. Lean checks soundness, completeness from truth, cut admissibility, elimination and conservativity for the defined calculi. This does not certify arbitrary extensions of the event syntax. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{LerouvilloisStrassburger2026}
+C.~Lerouvillois and L.~Stra{\ss}burger,
+\emph{Going Deep Inside Public Announcement Logic},
+preprint, \texttt{arXiv:2611.21157v1} [cs.LO], November 2026.
+
+\bibitem{BaltagMossSolecki1998}
+A.~Baltag, L.~S.~Moss, and S.~Solecki,
+\emph{The logic of public announcements, common knowledge, and private suspicions},
+in Proc.\ 7th Conference on Theoretical Aspects of Rationality and Knowledge (TARK), Morgan Kaufmann, 1998, pp.~43--56.
+
+\bibitem{vanDitmarsch2007}
+H.~van~Ditmarsch, W.~van~der~Hoek, and B.~Kooi,
+\emph{Dynamic Epistemic Logic},
+Synthese Library, vol.~337, Springer, Dordrecht, 2007.
+
+\bibitem{GuglielmiGundersen2008}
+A.~Guglielmi and T.~Gundersen,
+\emph{Normalisation control in deep inference via atomic flows},
+Logical Methods in Computer Science \textbf{4} (2008), no.~1, 1--36.
+
+\end{thebibliography}
+
+\end{document}

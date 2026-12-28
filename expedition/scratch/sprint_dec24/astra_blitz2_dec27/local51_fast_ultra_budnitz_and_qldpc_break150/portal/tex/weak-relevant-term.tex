@@ -1,0 +1,342 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,xcolor,microtype,graphicx}
+\newcommand{\Bplus}{\mathsf{B}^{+}}
+\newcommand{\CB}{\mathbf{C}_{\mathsf{B}^{+}}}
+\newcommand{\id}{\mathrm{id}}
+\newcommand{\sat}{\mathsf{sat}}
+\newcommand{\prov}{\mathsf{prov}}
+\newcommand{\provz}{\mathsf{prov}_0}
+\newcommand{\satList}{\mathsf{satList}}
+\newcommand{\provSat}{\mathsf{provSat}}
+\newcommand{\provExact}{\mathsf{provExact}}
+\newcommand{\blk}[2]{\langle #1 \mathbin{/\!/} #2 \rangle}
+\title{\LARGE\bfseries Terminating Nested Proof Search for Positive Basic Relevant Logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+We decide positive basic relevant logic by decreasing an implication budget and saturating the remaining lattice formulas. Acceptance yields a derivation in the binary-block nested calculus of De Martin Polo and Gao. A depth-first implementation using occurrence indices needs $O(n\log n)$ bits of working space. The verification covers the logical equivalence and structural lemmas. The implementation bound is a separate mathematical argument.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+The positive basic relevant logic $\Bplus$ of Routley and Meyer~\cite{RoutleyMeyer1973,Restall2000} is the foundational weak relevant logic whose ternary relational semantics imposes only heredity and the regular-world identity condition $\exists x \in \mathcal{O},\, R x a b \iff a \le b$, with no associativity, commutativity, contraction, or weakening postulates on the ternary accessibility relation $R$. Because $\Bplus$ lacks structural rules in its Hilbert axiomatization, obtaining an analytic, cut-free proof system that tracks relevance purely syntactically has been a central challenge in substructural proof theory.
+
+Recently, De Martin Polo and Gao~\cite{DeMartinPoloGao2026} introduced the nested sequent calculus $\CB$ for $\Bplus$ using binary relational blocks $\blk{\Phi_1}{\Phi_2}$ that directly mirror the ternary relation $Rabc$ while keeping a unique output formula $A^\circ$ per sequent. They proved soundness and completeness with respect to $\Bplus$-models, height-preserving invertibility of rules, and syntactic cut elimination. In Section~6 of~\cite{DeMartinPoloGao2026}, they left open the proof-search and space-complexity behavior of $\CB$:
+They conjectured termination and asked whether one can match the space bound of Vigan\`o~\cite{Vigano2000}, their reference~[49]. We give a strategy for formula goals. Arbitrary sequences of backward rule applications need not follow this strategy.
+
+At first sight, naive backward proof search in $\CB$ threatens non-termination for two reasons: the left implication rule $(\to^\bullet)$ retains its principal formula $(A \to B)^\bullet$ in the premises (creating potential repetition loops inside a block), and the structural rule $(\mathsf{lift})$ introduces fresh empty left components $\blk{-}{\Gamma}$. However, a closer structural analysis reveals that both apparent sources of non-termination collapse cleanly:
+\begin{enumerate}
+  \item Because $(\mathsf{lift})$ is restricted strictly to \emph{top-level} blocks (depth~$1$) and $(\to^\circ)$ immediately introduces a single top-level block $\blk{A^\bullet}{B^\circ}$, $(\mathsf{lift})$ need be applied at most once per top-level implication (via the admissible derived rule $\vdash A \to B^\circ \iff \vdash \blk{A^\bullet}{B^\circ} \iff \vdash \blk{-}{A^\bullet, B^\circ}$).
+  \item Below depth~$1$, no $(\mathsf{lift})$ applies, and every $(\to^\circ)$ step spawns a fresh block $\blk{A^\bullet}{B^\circ}$ whose antecedent $A$ and succedent $B$ have strictly smaller implication depth than $A \to B$. Crucially, in any $(\land,\lor)$-saturated sequent $\Gamma \vdash A \to B$, firing each implication $(X \to Y) \in \Gamma$ whose antecedent $X$ is provable from a saturated branch $\Phi \in \sat(A)$ produces a consequent list $\Delta(\Gamma,\Phi)$ whose maximum implication depth is also strictly smaller than $\max(\id(\Gamma), \id(A \to B))$.
+\end{enumerate}
+
+\begin{theorem}[Main Result]\label{thm:main}
+Let $F$ be a formula of $\Bplus$ of AST size $n = |F|$ and implication depth $D = \id(F)$.
+\begin{enumerate}
+  \item \emph{(Loop-Free Terminating Proof Search)} There is an explicit, structurally recursive boolean decision procedure $\provz(F)$ terminating on the lexicographic measure $(\max\id,\; \text{total formula size})$ without loop checking, contraction, or cut.
+  \item \emph{(Constructive $\CB$ Proof Extraction)} Whenever $\provz(F) = \mathsf{true}$, one constructively extracts a cut-free, focused derivation of $F^\circ$ using only the primitive rules of $\CB$ (Figure~4 of~\cite{DeMartinPoloGao2026}), with $(\mathsf{lift})$ applied at most once per top-level implication.
+  \item \emph{(Semantic Completeness and Grand Equivalence)} The following four conditions are equivalent for every formula $F$:
+  \[
+    \provz(F) = \mathsf{true} \iff \vdash_{\CB} F^\circ \iff \models_{\Bplus} F \iff \text{every canonical model forces } F \text{ at } o \in \mathcal{O}.
+  \]
+  \item \emph{($\mathcal{O}(n\log n)$ Space Bound)} The implication-depth strata $S_0(F), \dots, S_D(F)$ partition the subformula occurrences of $F$ ($\sum_{d=0}^D |S_d(F)| = n$), $(\land,\lor)$-saturation stays within $S_d(F)$, and each implication step moves strictly from $S_d(F)$ to $S_{d+1}(F)$. A lazy depth-first implementation of $\provz(F)$ therefore runs in $\mathcal{O}(n\log n)$ bits of space, matching Vigan\`o~\cite{Vigano2000} directly via $\CB$.
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, Routley--Meyer Semantics, and the Calculus $\CB$}
+
+Formulas of $\Bplus$ are generated from a countable set of propositional atoms $p \in \mathbb{N}$ by
+\[
+  A, B ::= p \mid A \land B \mid A \lor B \mid A \to B.
+\]
+We define the AST size $|A|$ (counting each constructor as~$1$) and the \emph{implication depth} $\id(A)$ by
+\[
+  \id(p) = 0, \qquad
+  \id(A \land B) = \id(A \lor B) = \max(\id(A), \id(B)), \qquad
+  \id(A \to B) = 1 + \max(\id(A), \id(B)).
+\]
+For a finite list of formulas $\Gamma$, let $\id(\Gamma) := \max_{A \in \Gamma} \id(A)$ (with $\id(\emptyset) = 0$).
+
+A \emph{$\Bplus$-frame} is a tuple $\mathcal{F} = (K, \mathcal{O}, R, \le)$ where $\mathcal{O} \subseteq K$ is the set of regular worlds, $\le$ is a preorder on $K$, and $R \subseteq K^3$ satisfies the regular-world identity condition $\exists x \in \mathcal{O},\, R x a b \iff a \le b$ together with downward monotonicity in the first two coordinates and upward monotonicity in the third: $a' \le a \land b' \le b \land c \le c' \land R a b c \implies R a' b' c'$. A \emph{$\Bplus$-model} $\mathfrak{M} = (\mathcal{F}, V)$ equips $\mathcal{F}$ with an upward-closed valuation $V : \mathbb{N} \to \mathcal{P}(K)$. Forcing $\mathfrak{M}, a \Vdash A$ is standard for atoms, $\land$, and $\lor$, and for implication is given by
+\[
+  \mathfrak{M}, a \Vdash A \to B \iff \forall b, c \in K,\, (R a b c \land \mathfrak{M}, b \Vdash A \implies \mathfrak{M}, c \Vdash B).
+\]
+A formula $A$ is \emph{$\Bplus$-valid} ($\models_{\Bplus} A$) if $\mathfrak{M}, x \Vdash A$ for every $\Bplus$-model $\mathfrak{M}$ and every regular world $x \in \mathcal{O}$. By induction on $A$, forcing is upward-closed under $\le$ (\texttt{forces\_mono}) and satisfies the Verification Lemma: $\models_{\Bplus} A \to B$ iff for every model $\mathfrak{M}$ and every $a \in K$, $\mathfrak{M}, a \Vdash A \implies \mathfrak{M}, a \Vdash B$ (\texttt{verification\_lemma}).
+
+Following Figure~4 of~\cite{DeMartinPoloGao2026}, a \emph{left-sided nested sequent} $\Lambda$ is a finite multiset (implemented as a list) of input formulas $A^\bullet$ together with a finite list of binary blocks $\blk{\Lambda_1}{\Lambda_2}$ of left-sided nested sequents. A \emph{full nested sequent} $\Gamma$ contains exactly one output formula $C^\circ$ located at some node of the tree (represented via the inductive type \texttt{FSeq} with constructors \texttt{here}, \texttt{leftBlk}, and \texttt{rightBlk}, and one-hole contexts \texttt{FCtx} and \texttt{LCtx}). Semantically, a full sequent $\Gamma$ is interpreted at a world $a \in K$ by mutual recursion (\texttt{forcesFSeq}/\texttt{forcesLSeq}): at a node containing $C^\circ$, every input formula and every input block being forced at $a$ implies $a \Vdash C$; at a node containing an active block $\blk{\Lambda_1}{\Gamma_2}$, every $b,c$ with $R a b c$ and $b \Vdash \Lambda_1$ satisfies $c \Vdash \Gamma_2$ (and dually for $\blk{\Gamma_1}{\Lambda_2}$). A full sequent $\Gamma$ is valid if every model forces $\Gamma$ at every regular world $x \in \mathcal{O}$.
+
+The primitive rules of $\CB$ are:
+\begin{itemize}
+  \item \textbf{Axiom} $(\mathsf{id})$: $G\{p^\bullet, \dots, p^\circ\}$ in any full context $G\{\ \}$.
+  \item \textbf{Lattice rules} $(\land^\bullet)$, $(\land^\circ)$, $(\lor^\bullet)$, $(\lor^\circ)$: standard invertible decomposition of input/output conjunctions and disjunctions in any context $G\{\ \}$ (including inside input subtrees $H\{\ \}$).
+  \item \textbf{Implication rules}:
+    \begin{itemize}
+      \item $(\to^\circ)$: from $G\{\dots, \blk{A^\bullet}{B^\circ}\}$ infer $G\{\dots, (A \to B)^\circ\}$;
+      \item $(\to^\bullet)$: from $G\{\dots, (A \to B)^\bullet, \blk{\Phi_1, A^\circ}{\Phi_2}\}$ and $G\{\dots, (A \to B)^\bullet, \blk{\Phi_1}{\Phi_2, B^\bullet}\}$ infer $G\{\dots, (A \to B)^\bullet, \blk{\Phi_1}{\Phi_2}\}$ (in either polarity of the active block, with $(A \to B)^\bullet$ kept in both premises).
+    \end{itemize}
+  \item \textbf{Top-level structural rule} $(\mathsf{lift})$: from $\blk{-}{\Gamma}$ infer $\Gamma$ (restricted strictly to depth~$1$: only when $\Gamma$ is the entire root sequent, where $\exists x \in \mathcal{O},\, R x a b \iff a \le b$ justifies lifting).
+\end{itemize}
+By structural induction on derivations, every rule of $\CB$ preserves validity at regular worlds (\texttt{cbplus\_sound}).
+
+\section{Loop-Free Terminating Proof Search}
+
+A formula is \emph{prime} (or $(\land,\lor)$-free) if it is either an atom $p$ or an implication $A \to B$; a list $\Phi$ is prime (\texttt{ListPrime}) if all its elements are prime. We define the branching $(\land^\bullet,\lor^\bullet)$-saturation $\sat(F)$ of a formula $F$ into prime lists by
+\begin{align*}
+  \sat(p) &= [[p]], &
+  \sat(A \to B) &= [[A \to B]], \\
+  \sat(A \land B) &= [\Phi_1 \mathbin{+\!+} \Phi_2 \mid \Phi_1 \in \sat(A),\, \Phi_2 \in \sat(B)], &
+  \sat(A \lor B) &= \sat(A) \mathbin{+\!+} \sat(B),
+\end{align*}
+and lift it to lists by $\satList([]) = [[]]$ and $\satList(A :: \Gamma) = [\Phi_1 \mathbin{+\!+} \Phi_2 \mid \Phi_1 \in \sat(A),\, \Phi_2 \in \satList(\Gamma)]$.
+
+\begin{definition}[Budgeted Nested Proof Search]\label{def:prov}
+For an implication-depth budget $k \in \mathbb{N}$, a prime list $\Gamma$, and an output formula $C$, define $\provSat(k, \Gamma, C) \in \mathsf{Bool}$ by structural recursion on $(k, |C|)$:
+\begin{align*}
+  \provSat(k, \Gamma, p) &= (p \in \Gamma), \\
+  \provSat(k, \Gamma, A \land B) &= \provSat(k, \Gamma, A) \land \provSat(k, \Gamma, B), \\
+  \provSat(k, \Gamma, A \lor B) &= \provSat(k, \Gamma, A) \lor \provSat(k, \Gamma, B), \\
+  \provSat(0, \Gamma, A \to B) &= \mathsf{false}, \\
+  \provSat(k+1, \Gamma, A \to B) &= \forall \Phi \in \sat(A),\; \prov(k, \Delta_k(\Gamma, \Phi), B),
+\end{align*}
+where
+\begin{align*}
+  \Delta_k(\Gamma, \Phi) &:= [\, Y \mid (X \to Y) \in \Gamma,\; \provSat(k, \Phi, X) = \mathsf{true} \,], \\
+  \prov(k, \Gamma, C) &:= \forall \Psi \in \satList(\Gamma),\; \provSat(k, \Psi, C).
+\end{align*}
+At the regular-world root (depth~$0$), define $\provz : \mathsf{Form} \to \mathsf{Bool}$ by
+\begin{align*}
+  \provz(p) &= \mathsf{false}, &
+  \provz(A \land B) &= \provz(A) \land \provz(B), \\
+  \provz(A \lor B) &= \provz(A) \lor \provz(B), &
+  \provz(A \to B) &= \prov(\max(\id(A), \id(B)), [A], B).
+\end{align*}
+\end{definition}
+
+Because $k$ decreases strictly from $k+1$ to $k$ in every implication branch (both when testing $\provSat(k, \Phi, X)$ and when recursing on $\prov(k, \Delta_k(\Gamma, \Phi), B)$) and $|C|$ decreases strictly in every $\land$/$\lor$ branch, $\provSat$, $\prov$, and $\provz$ are total, structurally recursive functions with \emph{zero loop checking}.
+
+\begin{lemma}[Depth Stabilization]\label{lem:invar}
+For all $k_1, k_2 \in \mathbb{N}$, every prime list $\Gamma$, and every formula $C$, if $\id(\Gamma) \le k_1, k_2$ and $\id(C) \le k_1, k_2$, then
+\[
+  \provSat(k_1, \Gamma, C) = \provSat(k_2, \Gamma, C).
+\]
+\end{lemma}
+\begin{proof}
+By strong induction on $k_1$ and secondary structural induction on $C$. The atom, $\land$, and $\lor$ cases are immediate. For $C = A \to B$, since $\id(A \to B) = 1 + \max(\id(A), \id(B)) \le k_1, k_2$, we have $k_1 = k_1' + 1$ and $k_2 = k_2' + 1$ with $\id(A), \id(B) \le k_1', k_2'$. Every $(X \to Y) \in \Gamma$ satisfies $1 + \max(\id(X), \id(Y)) \le \id(\Gamma) \le k_1'+1, k_2'+1$, so $\id(X), \id(Y) \le k_1', k_2'$. By the induction hypothesis at $k_1'$, $\provSat(k_1', \Phi, X) = \provSat(k_2', \Phi, X)$ for every $\Phi \in \sat(A)$, so $\Delta_{k_1'}(\Gamma, \Phi) = \Delta_{k_2'}(\Gamma, \Phi)$, and a second application of the induction hypothesis yields $\prov(k_1', \Delta, B) = \prov(k_2', \Delta, B)$.
+\end{proof}
+
+Define the canonical budget-free predicate $\provExact(\Gamma, C) := \prov(\max(\id(\Gamma), \id(C)), \Gamma, C)$. By \resultref{Lemma}{lem:invar}, $\provSat(k, \Gamma, C) = \provExact(\Gamma, C)$ whenever $\Gamma$ is prime and $k \ge \max(\id(\Gamma), \id(C))$.
+
+\section{Constructive Extraction into Exact $\CB$}
+
+The heart of our affirmative resolution of De Martin Polo and Gao's conjecture is that every accepting run of $\provz$ translates directly into an exact, cut-free derivation in $\CB$ using only its primitive rules.
+
+\begin{theorem}[Constructive Proof Extraction]\label{thm:extract}
+For every formula $F$, if $\provz(F) = \mathsf{true}$ then $\vdash_{\CB} F^\circ$.
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+We first show by structural induction on $(k, |C|)$ that whenever $\provSat(k, \Gamma, C) = \mathsf{true}$ for a prime list $\Gamma$, the focused sequent $\Gamma^\bullet, C^\circ$ is derivable in $\CB$ inside \emph{any} full context $G\{\ \}$:
+\begin{itemize}
+  \item For $C = p$: $p \in \Gamma$ gives an immediate instance of $(\mathsf{id})$.
+  \item For $C = A \land B$ or $A \lor B$: apply $(\land^\circ)$ or $(\lor^\circ)$ and the induction hypothesis.
+  \item For $C = A \to B$ (with $k = k'+1$): apply $(\to^\circ)$ to open the block $\Gamma^\bullet, \blk{A^\bullet}{B^\circ}$, then saturate $A^\bullet$ inside the left component of the block via $(\land^\bullet)$ and $(\lor^\bullet)$ into branches $\Gamma^\bullet, \blk{\Phi^\bullet}{B^\circ}$ for each $\Phi \in \sat(A)$. For each branch $\Phi$, collect the active implications $(X \to Y) \in \Gamma$ satisfying $\provSat(k', \Phi, X) = \mathsf{true}$ and apply $(\to^\bullet)$ once per active implication:
+  \begin{itemize}
+    \item The left premise $\Gamma^\bullet, \blk{\Phi^\bullet, X^\circ}{\dots}$ is closed immediately by the induction hypothesis on $\provSat(k', \Phi, X) = \mathsf{true}$ placed in the left-block context!
+    \item The right premise adds $Y^\bullet$ to the right component of the block, accumulating all formulas of $\Delta_{k'}(\Gamma, \Phi)$ on the right.
+  \end{itemize}
+  Finally, saturate $\Delta_{k'}(\Gamma, \Phi)$ on the right via $(\land^\bullet)$ and $(\lor^\bullet)$ and close each resulting prime branch $\Psi \in \satList(\Delta_{k'}(\Gamma, \Phi))$ using the induction hypothesis on $\provSat(k', \Psi, B) = \mathsf{true}$ placed in the right-block context.
+\end{itemize}
+At the root (depth~$0$), we induct on $F$: $\land^\circ$ and $\lor^\circ$ handle conjunctions and disjunctions; for $F = A \to B$, we apply $(\to^\circ)$ to obtain $\blk{A^\bullet}{B^\circ}$ and then apply $(\mathsf{lift})$ \emph{once} at the root (combining with the single-step derivation of $\blk{-}{A^\bullet, B^\circ}$ from $\prov([A], B) = \mathsf{true}$) to close the derivation.
+\end{proof}
+
+Note that this extraction uses \emph{only} the primitive rules of $\CB$ (Figure~4 of~\cite{DeMartinPoloGao2026}): no cut rule, no external contraction, no weakening, and no loop-checking side conditions are required.
+
+\section{Simultaneous Cut Admissibility and Canonical Completeness}
+
+To prove completeness of $\provz$ without going through the Hilbert system, we establish simultaneous cut admissibility for $\provExact$ directly and construct an explicit canonical Routley--Meyer $\Bplus$-model.
+
+\begin{lemma}[Simultaneous Cut Admissibility]\label{lem:cut}
+For all lists $\Omega, S$ and every formula $C$, if $\provExact(\Omega, A) = \mathsf{true}$ for all $A \in S$ and $\provExact(S, C) = \mathsf{true}$, then $\provExact(\Omega, C) = \mathsf{true}$.
+\end{lemma}
+\begin{proof}
+By strong induction on $d := \id(S)$ and secondary induction on $|C|$. Reducing $\Omega$ to each prime branch $\Omega' \in \satList(\Omega)$ and choosing a prime branch $S' \in \satList(S)$ dominated by $\Omega'$ (via a branching prime-selection lemma \texttt{exists\_satList\_of\_provExact\_prime}), the atom, $\land$, and $\lor$ cases follow directly. For $C = A \to B$ and any $\Phi \in \sat(A)$, every fired consequent $Y \in \Delta(S', \Phi)$ arises from some $(X \to Y) \in S'$ with $\provExact(\Phi, X) = \mathsf{true}$; since $\id(X) < \id(S') \le d$, the outer induction hypothesis at depth $< d$ shows that $\Delta(\Omega', \Phi)$ proves $Y$ for every $Y \in \Delta(S', \Phi)$. Since $\id(\Delta(S', \Phi)) < d$, a second application of the outer induction hypothesis yields $\provExact(\Delta(\Omega', \Phi), B) = \mathsf{true}$.
+\end{proof}
+
+\begin{definition}[Canonical $\Bplus$-Model]\label{def:canon}
+Let $\mathfrak{M}_{\mathrm{can}} = (K_{\mathrm{can}}, \mathcal{O}_{\mathrm{can}}, R_{\mathrm{can}}, \le_{\mathrm{can}}, V_{\mathrm{can}})$ be defined by:
+\begin{itemize}
+  \item $K_{\mathrm{can}} := \{\mathsf{reg}\} \cup \{\mathsf{set}(\Gamma) \mid \Gamma \text{ is a finite prime list of formulas}\}$;
+  \item $\mathcal{O}_{\mathrm{can}} := \{\mathsf{reg}\}$;
+  \item $a \le_{\mathrm{can}} b$ iff $a = b$;
+  \item $R_{\mathrm{can}}(\mathsf{reg}, b, c) \iff b = c$, and
+  \[
+    R_{\mathrm{can}}(\mathsf{set}(\Gamma), \mathsf{set}(\Phi), \mathsf{set}(\Psi)) \iff\!\!\!\! \forall (X \to Y) \in \Gamma,\; \provExact(\Phi, X) = \mathsf{true} \implies \provExact(\Psi, Y) = \mathsf{true},
+  \]
+  with $R_{\mathrm{can}}(\mathsf{set}(\Gamma), b, c)$ false if $b = \mathsf{reg}$ or $c = \mathsf{reg}$;
+  \item $V_{\mathrm{can}}(p, \mathsf{reg}) := \mathsf{false}$ and $V_{\mathrm{can}}(p, \mathsf{set}(\Gamma)) := (p \in \Gamma)$.
+\end{itemize}
+\end{definition}
+
+Because $\le_{\mathrm{can}}$ is equality, all monotonicity postulates hold trivially, and $R_{\mathrm{can}}(\mathsf{reg}, b, c) \iff b \le_{\mathrm{can}} c$ holds by definition, so $\mathfrak{M}_{\mathrm{can}}$ is a valid $\Bplus$-model.
+
+\begin{theorem}[Canonical Truth Lemma and Grand Equivalence]\label{thm:complete}
+\begin{enumerate}
+  \item For every prime list $\Gamma$ and every formula $F$: $\mathfrak{M}_{\mathrm{can}}, \mathsf{set}(\Gamma) \Vdash F \iff \provExact(\Gamma, F) = \mathsf{true}$.
+  \item For every formula $F$: $\mathfrak{M}_{\mathrm{can}}, \mathsf{reg} \Vdash F \iff \provz(F) = \mathsf{true}$.
+  \item For every formula $F$, the following are equivalent:
+  \[
+    \provz(F) = \mathsf{true} \iff \vdash_{\CB} F^\circ \iff \models_{\Bplus} F.
+  \]
+\end{enumerate}
+\end{theorem}
+\begin{proof}[Proof Sketch]
+Part~(1) proceeds by structural induction on $F$. The critical implication case $F = A \to B$ uses \resultref{Lemma}{lem:cut} in the ($\Leftarrow$) direction: given $R_{\mathrm{can}}(\mathsf{set}(\Gamma), \mathsf{set}(\Phi), \mathsf{set}(\Psi))$ and $\provExact(\Phi, A) = \mathsf{true}$, pick a prime branch $\Phi' \in \sat(A)$ with $\forall G \in \Phi',\, \provExact(\Phi, G) = \mathsf{true}$; then every $Y \in \Delta(\Gamma, \Phi')$ satisfies $\provExact(\Psi, Y) = \mathsf{true}$ by \resultref{Lemma}{lem:cut} and $R_{\mathrm{can}}$, so another application of \resultref{Lemma}{lem:cut} gives $\provExact(\Psi, B) = \mathsf{true}$. In the ($\Rightarrow$) direction, for any $\Phi \in \sat(A)$ and $\Psi \in \satList(\Delta(\Gamma, \Phi))$, we have $R_{\mathrm{can}}(\mathsf{set}(\Gamma), \mathsf{set}(\Phi), \mathsf{set}(\Psi))$ and $\mathfrak{M}_{\mathrm{can}}, \mathsf{set}(\Phi) \Vdash A$, whence $\mathfrak{M}_{\mathrm{can}}, \mathsf{set}(\Psi) \Vdash B$. Part~(2) follows from Part~(1) and the definition of $R_{\mathrm{can}}$ at $\mathsf{reg}$ (using $\provz(A \to B) = \provExact([A], B)$). Part~(3) combines \resultref{Theorem}{thm:extract}, soundness of $\CB$, and Part~(2).
+\end{proof}
+
+\section{Disjoint Implication-Depth Stratification and the $\mathcal{O}(n\log n)$ Space Bound}
+
+De Martin Polo and Gao noted that even if $\CB$ supports terminating proof search, \emph{``it might not entail the same [$\mathcal{O}(n\log n)$-space] bound in an obvious way.''} We show that our loop-free nested proof-search procedure $\provz$ in fact achieves the exact $\mathcal{O}(n\log n)$-space bound directly.
+
+Define the \emph{implication-depth-$d$ stratum} $S_d(F)$ (and its occurrence count $\mathsf{occ}(d, F) = |S_d(F)|$) by recursion on $(d, F)$:
+\begin{align*}
+  S_0(p) &= [p], & S_{d+1}(p) &= [], \\
+  S_0(A \land B) &= (A \land B) :: S_0(A) \mathbin{+\!+} S_0(B), & S_{d+1}(A \land B) &= S_{d+1}(A) \mathbin{+\!+} S_{d+1}(B), \\
+  S_0(A \lor B) &= (A \lor B) :: S_0(A) \mathbin{+\!+} S_0(B), & S_{d+1}(A \lor B) &= S_{d+1}(A) \mathbin{+\!+} S_{d+1}(B), \\
+  S_0(A \to B) &= [A \to B], & S_{d+1}(A \to B) &= S_d(A) \mathbin{+\!+} S_d(B).
+\end{align*}
+
+\begin{theorem}[Disjoint Stratification and Stratum Descent]\label{thm:strata}
+Let $F$ be a formula of size $n = |F|$ and implication depth $D = \id(F)$.
+\begin{enumerate}
+  \item \emph{(Exact Disjoint Partition)} $\sum_{d=0}^D |S_d(F)| = |F| = n$ (\texttt{strata\_sum\_eq\_size}).
+  \item \emph{(Saturation Preservation)} If $A \in S_d(F)$, then every $\Phi \in \sat(A)$ satisfies $\Phi \subseteq S_d(F)$ (\texttt{stratum\_closed\_satForm}).
+  \item \emph{(Strict Stratum Step)} If $(A \to B) \in S_d(F)$, then $A \in S_{d+1}(F)$ and $B \in S_{d+1}(F)$ (\texttt{stratum\_step\_imp}).
+\end{enumerate}
+\end{theorem}
+
+\begin{corollary}[$\mathcal{O}(n \log n)$-Space Decision Procedure via $\CB$]\label{cor:space}
+A lazy depth-first implementation of $\provz(F)$ decides $\Bplus$-validity in $\mathcal{O}(n \log n)$ bits of space.
+\end{corollary}
+\begin{proof}
+Use a read-only syntax tree with $n$ occurrences and indexed atoms. Store a stack of tasks with occurrence indices. Within one stratum, a lattice traversal keeps a continuation per unfinished connective. Generate a saturation branch by choosing one child at each visited disjunction and both at each conjunction. A binary counter over the disjunction occurrences suffices. Choices at unvisited nodes may duplicate a branch, which leaves universal tests unchanged. Scan selected implications one at a time, retaining a cursor and accumulating the consequent occurrences whose tests succeed.
+
+A suspended call at depth $d$ can own data in \emph{two} strata. Its input, goal and lattice continuations lie at depth $d$, while the chosen antecedent branch and accumulated consequents lie at $d+1$. Child tests run sequentially and discard their storage on return. The input roots are disjoint occurrences, disjoint also from the goal. This holds for the two children of the root implication. It persists when splitting lattice nodes, when testing an input antecedent against a branch of the goal antecedent, and when passing selected input consequents to the goal consequent. Thus a branch never needs multiple copies of one occurrence within a list. At each depth the pending lattice traversal is a single path and only one implication is being processed. Each stratum therefore pays for a bounded number of lists, choice vectors and paths across adjacent levels. By the partition identity the total is $O(n)$ indices of $O(\log(n+1))$ bits each. This accounts for decision space only. Materializing all branches or retaining an entire proof tree can use more space.
+\end{proof}
+
+\section{Verification and prior work}
+Likely priority for terminating search with derivation extraction for the binary-block calculus of De Martin Polo and Gao. Vigan\`o already achieved the same space bound for the logic using a different calculus. Boolean acceptance, single-output derivability and validity are equivalent. Occurrence counts and descent are checked. The space analysis is informal. The accompanying archive provides \texttt{WeakRelevantTerm.lean} and a Lean~4.36.0 transcript with declaration types and axiom dependencies.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the investigation and requested the mathematical review, priority assessment and publication. The project record credits Budnitz with developing the arguments with Gemini assistance in proof exploration, Lean formalization and drafting. OpenAI Codex reviewed the source comparisons, replayed the proofs and revised the presentation and scope statements. Codex revised the storage argument to track adjacent levels.
+
+\begin{thebibliography}{9}
+
+\bibitem{DeMartinPoloGao2026}
+F.~De Martin Polo and H.~Gao,
+\emph{Tracking relevance syntactically: A nested approach to weak relevant logic},
+preprint, \texttt{arXiv:2611.16758v1} [cs.LO], November 2026.
+
+\bibitem{Vigano2000}
+L.~Vigan\`o,
+\emph{An $O(n \log n)$-space decision procedure for the relevance logic $\mathsf{B}^+$},
+Studia Logica \textbf{66} (2000), no.~3, 385--407.
+
+\bibitem{RoutleyMeyer1973}
+R.~Routley and R.~K.~Meyer,
+\emph{The semantics of entailment},
+in H.~Leblanc (ed.), \emph{Truth, Syntax and Modality}, North-Holland, Amsterdam, 1973, pp.~199--243.
+
+\bibitem{Restall2000}
+G.~Restall,
+\emph{An Introduction to Substructural Logics},
+Routledge, London, 2000.
+
+\bibitem{DunnRestall2002}
+J.~M.~Dunn and G.~Restall,
+\emph{Relevance logic},
+in D.~M.~Gabbay and F.~Guenthner (eds.), \emph{Handbook of Philosophical Logic}, 2nd ed., Vol.~6, Springer, 2002, pp.~1--128.
+
+\end{thebibliography}
+
+\end{document}

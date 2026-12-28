@@ -1,0 +1,8 @@
+s=open('fr.cpp').read()
+s=s.replace('int main(',open('bp.inc').read()+'int main(')
+s=s.replace('int c=0,o[40];','int c=0;numD=k*(k+1)/2-6;')
+s=s.replace('int p=c+rr(n-c);swap(o[p],o[c]);int i=o[c];','')
+s=s.replace('if(gen(i,c,nodes)){','if(select1(c,nodes)){ int i=o[c];')
+s=s.replace('int a=rr(c);swap(o[a],o[--c]); update(rows[o[c]]);','int a=c-1;if(rr(3)==0)a=rr(c);swap(o[a],o[--c]); update(rows[o[c]]);')
+s=s.replace('250','250')
+open('bp.cpp','w').write(s)

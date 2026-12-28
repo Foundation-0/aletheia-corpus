@@ -1,0 +1,199 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\must}{\twoheadrightarrow}
+\newcommand{\may}{\rightharpoonup}
+\newcommand{\outone}{\mathsf{out}_1}
+\newcommand{\outtwo}{\mathsf{out}_2}
+\newcommand{\cns}{\mathsf{cns}}
+\newcommand{\aux}{\mathsf{aux}}
+\title{\LARGE\bfseries Incompleteness of KL2 and noncompactness of KL1}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+In the logics KL1 and KL2, rules prescribe or permit actions under specified conditions. If adding a rule never changes the possible outcomes, must the proof system derive it? We answer no for the original KL2 calculus. A known four-rule example for KL1 still works in KL2, and we prove that the added negation rules cannot produce the missing derivation. Separately, for KL1 with arbitrary inputs and finite traces, we give a consequence requiring infinitely many premises.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+
+\sloppy
+\section{Introduction}
+
+Evans, Sergot, and Stephenson~\cite{ESS2020} introduced the systems $\mathrm{KL1}$, $\mathrm{KL2}$, and $\mathrm{KL3}$ to formalise Kant's conception of logical rules as conditional procedures over acts: imperatives $B \must C$ (``if doing all of $B$, do one of $C$'') and permissives $B \may C$ (``if doing all of $B$, feel free to do any of $C$''). Entailment $R \models_{\mathrm{KL}i} r$ is defined operationally by strong equivalence of outcome sets: $\mathsf{out}_i(R, A) = \mathsf{out}_i(R \cup \{r\}, A)$ for every input $A$.
+
+Presa, D'Asaro, and Badino~\cite{Presa2026} recently refuted the completeness conjecture of~\cite{ESS2020} for $\mathrm{KL1}$ via the four-rule counterexample
+\[
+  R_0 \;=\; \{\top \may b \vee d,\; b \may c,\; d \may c,\; c \must b \vee d\}, \qquad r_0 \;=\; \top \may c,
+\]
+repaired $\mathrm{KL1}$ to $\mathrm{KL1}^\vee$ by replacing the singleton side condition of \texttt{may-trans} with \texttt{may-trans-disj}, proved $\mathrm{KL1}^\vee$ and $\mathrm{KL2}^\vee$ sound and complete for finite rule sets, and showed that under \emph{finite} inputs completeness fails for infinite rule sets via $R_\infty = \{\top \must a : a \in \mathcal{A}\}$. In Remark~25, Remark~32(iii), and Section~10 of~\cite{Presa2026}, the authors explicitly leave two propositional problems open:
+\begin{enumerate}
+  \item \textbf{Completeness of the original $\mathrm{KL2}$ calculus:} Because the conservativity transfer of~\cite[Prop.~18]{ESS2020} presupposes $\mathrm{KL1}$ completeness, it remained open whether the negation rules $\sim\text{-left}$ and $\sim\text{-right}$ of $\mathrm{KL2}$ allow $\top \may c$ (or all $\mathrm{KL2}$-entailed rules) to be derived using only the original singleton \texttt{may-trans}.
+  \item \textbf{Infinite rule sets under arbitrary inputs:} Because $\outone(R_\infty, \mathcal{A}) = \{\mathcal{A}\} \neq \emptyset$, the counterexample $R_\infty$ fails when inputs $A$ in Definition~5 range over arbitrary (possibly infinite) subsets of $\mathcal{A}$; completeness for infinite rule sets under the arbitrary-input reading was left open.
+\end{enumerate}
+
+We give negative answers in Theorems~\ref{thm:kl2} and~\ref{thm:arb} (\texttt{PresaKL2Infinite.lean}).
+
+\section{Incompleteness of the Original $\mathrm{KL2}$ Calculus}
+
+Let $\mathcal{L} = \{a, \sim a : a \in \mathbb{N}\}$ be the set of literals with complement $\overline{a} = \sim a$ and $\overline{\sim a} = a$. A set $X \subseteq \mathcal{L}$ is \emph{consistent} if no atom $a$ has both $a \in X$ and $\sim a \in X$, and \emph{maximal consistent} if it is consistent and contains $a$ or $\sim a$ for every $a \in \mathbb{N}$. Let $\mathcal{C} = \{a \wedge \sim a \must \bot : a \in \mathbb{N}\}$. A finite set $V \subseteq \mathcal{L}$ is \emph{violating} for $R$ if no maximal consistent model of $R$ includes $V$; $\aux(R) = \{(V \setminus \{\ell\}) \must \overline{\ell} : V \text{ finite violating for } R,\; \ell \in V\}$; and $\outtwo(R, A) = \outone(R \cup \mathcal{C} \cup \aux(R), A)$. The original $\mathrm{KL2}$ calculus extends the $\mathrm{KL1}$ calculus of~\cite[Fig.~2]{ESS2020} (with singleton \texttt{may-trans}) by $\sim\text{-left}$ ($a \wedge \sim a \must \bot$) and $\sim\text{-right}$ (from $A \wedge \overline{b} \must \bot$ infer $A \must b$).
+
+Following the operational semantics of Presa et al., a trace starts with the input and adds one head literal at a time from a rule with satisfied body. Outcomes are the sets reached by finite traces that meet every applicable imperative head. For KL2 one adds contradiction constraints $p\wedge{\sim}p\must\bot$ and the auxiliary rules of the source before this test. The symbols $\top$ and $\bot$ denote the empty body and empty head. A finitary consequence here means that every derivation is supported by a finite subset of its premises.
+
+Fix three distinct atoms $b, c, d \in \mathbb{N}$ and let $R_0 = \{\top \may b \vee d,\, b \may c,\, d \may c,\, c \must b \vee d\}$ and $r_0 = \top \may c$.
+
+\begin{lemma}[$\mathrm{KL2}$ Operational Entailment]\label{lem:kl2ent}
+For every subset $A \subseteq \mathcal{L}$ (finite or infinite), $\outtwo(R_0, A) = \outtwo(R_0 \cup \{r_0\}, A)$. Hence $R_0 \models_{\mathrm{KL2}} r_0$.
+\end{lemma}
+
+\begin{proof}
+Since $r_0$ is a permissive, $\aux(R_0 \cup \{r_0\}) = \aux(R_0)$, so $(R_0 \cup \{r_0\}) \cup \mathcal{C} \cup \aux(R_0 \cup \{r_0\}) = (R_0 \cup \mathcal{C} \cup \aux(R_0)) \cup \{r_0\}$, and $\outtwo(R_0, A) \subseteq \outtwo(R_0 \cup \{r_0\}, A)$ is immediate. Conversely, let $X \in \outtwo(R_0 \cup \{r_0\}, A)$. If $c \notin X$, then $r_0$ never fired in the trace from $A$ to $X$, so $X \in \outtwo(R_0, A)$. If $c \in X$, then $X \models c \must b \vee d$ gives $b \in X$ or $d \in X$; without loss of generality $b \in X$. Starting from $A$, apply $\top \may b \vee d \in R_0$ to add $b$, then $b \may c \in R_0$ to add $c$, reaching $A \cup \{b, c\} \subseteq X$. Shifting the original trace from $A$ to $X$ by adding $\{b, c\}$ yields a trace from $A \cup \{b, c\}$ to $X$ in which every application of $r_0$ is a no-op (since $c$ is already present) and may be deleted. Concatenating the two traces gives $X \in \outtwo(R_0, A)$.
+\end{proof}
+
+To prove $R_0 \not\vdash_{\mathrm{KL2}} r_0$, observe that Presa et al.'s $\mathrm{KL1}$ invariant fails directly in $\mathrm{KL2}$: inconsistent bodies $p \wedge \sim p \must c$ and violating bodies $\sim b \wedge \sim d \may c$ (via \texttt{may-falsum}) both derive $c$ in the head while missing $\{b,c,d\}$. The obstruction is cleanly captured by a consistent-model class closed under $\sim\text{-right}$.
+
+\begin{lemma}[Validity of $\mathrm{KL2}$-Derived Imperatives on $\mathcal{M}_0$]\label{lem:m0}
+Define $\mathcal{M}_0$ to be the class of all consistent sets $X \subseteq \mathcal{L}$ satisfying
+\[
+  (c \in X \implies b \in X \lor d \in X) \qquad \text{and} \qquad (\sim b \in X \wedge \sim d \in X \implies \sim c \in X).
+\]
+If $R_0 \vdash_{\mathrm{KL2}} A \must B$, then for every $X \in \mathcal{M}_0$ with $A \subseteq X$, we have $B \cap X \neq \emptyset$.
+\end{lemma}
+
+\begin{proof}
+By induction on the $\mathrm{KL2}$ derivation. The $\mathrm{KL1}$ imperative rules are immediate; $\sim\text{-left}$ holds by consistency of $X$. For $\sim\text{-right}$ (from $A \wedge \overline{\ell} \must \bot$ infer $A \must \ell$), suppose $X \in \mathcal{M}_0$, $A \subseteq X$, and $\ell \notin X$. We exhibit $Y \in \mathcal{M}_0$ with $X \cup \{\overline{\ell}\} \subseteq Y$, contradicting the induction hypothesis:
+\begin{itemize}
+  \item If $\ell \notin \{b, c, d, \sim b, \sim c, \sim d\}$ or $\ell \in \{c, \sim b, \sim d\}$, take $Y = X \cup \{\overline{\ell}\}$.
+  \item If $\ell = \sim c$ ($\overline{\ell} = c$), since $\sim c \notin X$, the second $\mathcal{M}_0$ condition ensures $\sim b \notin X$ or $\sim d \notin X$; take $Y = X \cup \{c, b\}$ or $Y = X \cup \{c, d\}$ accordingly.
+  \item If $\ell = b$ ($\overline{\ell} = \sim b$), if $c \in X$ then $b \notin X$ forces $d \in X$ and hence $\sim d \notin X$, so $Y = X \cup \{\sim b\} \in \mathcal{M}_0$; if $c \notin X$, take $Y = X \cup \{\sim b, \sim c\} \in \mathcal{M}_0$. The case $\ell = d$ is symmetric. \qedhere
+\end{itemize}
+\end{proof}
+
+\begin{theorem}[Incompleteness of Original $\mathrm{KL2}$]\label{thm:kl2}
+Call a finite list $A$ of literals \emph{clean} if $A$ is consistent and $A \cap \{b, c, d, \sim b, \sim c, \sim d\} = \emptyset$. For every rule $A \circ\!\to H$ with $R_0 \vdash_{\mathrm{KL2}} A \circ\!\to H$, if $A$ is clean then $c \notin H$. Consequently, $R_0 \models_{\mathrm{KL2}} r_0$ yet $R_0 \not\vdash_{\mathrm{KL2}} r_0$, so the original $\mathrm{KL2}$ calculus is incomplete even for finite rule sets.
+\end{theorem}
+
+\begin{proof}
+If $A$ is clean, then $A$, $A \cup \{b, c\}$, $A \cup \{c, d\}$, and $A \cup \{\sim c\}$ all belong to $\mathcal{M}_0$. By induction on $R_0 \vdash_{\mathrm{KL2}} A \circ\!\to H$ with $A$ clean: members of $R_0$, \texttt{must-id}, \texttt{may-id}, \texttt{must-si}, \texttt{may-si}, \texttt{must-union}, \texttt{may-union}, \texttt{may-so}, \texttt{may-must}, and $\sim\text{-left}$ are immediate. By Lemma~\ref{lem:m0}, $A \must \bot$, $A \wedge c \must \bot$, and $A \wedge \sim c \must \bot$ are underivable (using $A$, $A \cup \{b,c\}$, and $A \cup \{\sim c\}$ in $\mathcal{M}_0$), ruling out \texttt{quod-libet}, \texttt{may-falsum}, and $\sim\text{-right}$ with $c \in H$. For \texttt{must-trans}, $A \in \mathcal{M}_0$ yields some $b_i \in A$, so $A \cup \{b_i\} = A$ remains clean and the induction hypothesis applies. For singleton \texttt{may-trans}, if $c \in H$ then the side condition gives $R_0 \vdash_{\mathrm{KL2}} A \wedge c \must b_i$ for some $b_i \in B$; applying Lemma~\ref{lem:m0} to $A \cup \{b, c\} \in \mathcal{M}_0$ and $A \cup \{c, d\} \in \mathcal{M}_0$ forces $b_i \in (A \cup \{b, c\}) \cap (A \cup \{c, d\}) = A \cup \{c\}$. If $b_i \in A$, then $A \cup \{b_i\}$ is clean and the induction hypothesis on $A \wedge b_i \may H$ applies; if $b_i = c$, then $c \in B$ contradicts the induction hypothesis on $A \may B$. Taking $A = \emptyset$ (clean) and $H = \{c\}$ gives $R_0 \not\vdash_{\mathrm{KL2}} r_0$, while Lemma~\ref{lem:kl2ent} gives $R_0 \models_{\mathrm{KL2}} r_0$.
+\end{proof}
+
+\section{Failure of Compactness and Finitary Completeness under Arbitrary Inputs}
+
+We now turn to $\mathrm{KL1}$ over $\mathcal{A} = \mathbb{N}$ under the \emph{arbitrary-input} reading of Definition~5: $R \models_{\mathrm{KL1}}^{\mathrm{arb}} r$ iff $\outone(R, A) = \outone(R \cup \{r\}, A)$ for \emph{every} subset $A \subseteq \mathbb{N}$ (finite or infinite). Note that by Definition~2, every trace in $\cns(R, A)$ still consists of finitely many steps, so every $Y \in \cns(R, A)$ satisfies that $Y \setminus A$ is finite.
+
+Identify atom $0$ with $q$ and atoms $n+1$ ($n \in \mathbb{N}$) with $a_n$, and define the infinite rule set
+\[
+  R^\ast \;=\; \{ q \must a_n : n \in \mathbb{N} \} \;\cup\; \{ a_n \may q : n \in \mathbb{N} \}, \qquad r^\ast \;=\; \top \may q.
+\]
+Observe that $R^\ast$ is consistent ($\emptyset \in \outone(R^\ast, \emptyset)$ and $\mathbb{N} \in \outone(R^\ast, \mathbb{N})$) and has only singleton bodies and singleton heads.
+
+\begin{theorem}[Non-Compactness and Incompleteness under Arbitrary Inputs]\label{thm:arb}
+\leavevmode
+\begin{enumerate}
+  \item $R^\ast \models_{\mathrm{KL1}}^{\mathrm{arb}} r^\ast$: for every subset $A \subseteq \mathbb{N}$ (finite or infinite), $\outone(R^\ast, A) = \outone(R^\ast \cup \{r^\ast\}, A)$.
+  \item For every finite subset $R' \subseteq R^\ast$, $R' \not\models_{\mathrm{KL1}}^{\mathrm{arb}} r^\ast$ (witnessed by $A = \emptyset$).
+  \item Consequently, no finitary calculus sound for finite rule sets (in particular, not $\mathrm{KL1}^\vee$) can be complete for infinite rule sets under the arbitrary-input reading of Definition~5.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+(1) Let $A \subseteq \mathbb{N}$ be arbitrary and $X \in \outone(R^\ast \cup \{r^\ast\}, A)$. If $q \notin X$, then $r^\ast$ never fired, so $X \in \outone(R^\ast, A)$. If $q \in X$, then $X \models R^\ast$ implies $a_n \in X$ for every $n \in \mathbb{N}$. Because $X \in \cns(R^\ast \cup \{r^\ast\}, A)$ is reached in finitely many steps, $X \setminus A$ is contained in a finite list $L \subseteq \mathbb{N}$ bounded above by some $M \in \mathbb{N}$. Hence $a_M = M + 1 \notin L$, forcing $a_M \in A$. Replacing every use of $r^\ast = \top \may q$ in the trace by $a_M \may q \in R^\ast$ (enabled at every step since $a_M \in A$) yields $X \in \outone(R^\ast, A)$.
+
+(2) Let $R' \subseteq R^\ast$ be finite. Every rule in $R'$ has a non-empty body, so $\outone(R', \emptyset) = \{\emptyset\}$. On the other hand, starting from $\emptyset$ in $R' \cup \{r^\ast\}$, apply $r^\ast$ to add $q$ and then apply the finitely many rules $(q \must a_n) \in R'$ to reach $Y = \{q\} \cup \{a_n : (q \must a_n) \in R'\}$, which satisfies $R' \cup \{r^\ast\}$. Thus $Y \in \outone(R' \cup \{r^\ast\}, \emptyset) \setminus \outone(R', \emptyset)$, so $R' \not\models_{\mathrm{KL1}}^{\mathrm{arb}} r^\ast$.
+
+(3) Immediate from (1) and (2): any finitary derivation of $r^\ast$ from $R^\ast$ uses only a finite subset $R' \subseteq R^\ast$, contradicting soundness on finite rule sets.
+\end{proof}
+
+\section{Scope and prior work}
+Presa, D’Asaro and Badino already give the finite example for KL1. The contribution is its proof for original KL2 (Remark 32(iii)) and a separate arbitrary-input KL1 example (Remark 25). No conclusion about infinite KL2 is needed. Lean checks operational entailment and nonderivability for the four rules, the infinite family and the finite-support impossibility theorem. The comparison of calculi is in prose. The supplement gives declaration types and axiom reports for Lean 4.36.0.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the project and set the verification and editorial requirements. Google Gemini assisted with proof development, Lean formalisation and the initial manuscript. OpenAI Codex compared the source statements, replayed the proofs and revised the arguments and presentation.
+
+\begin{thebibliography}{9}
+
+\bibitem{ESS2020}
+R.~Evans, M.~Sergot, and A.~Stephenson,
+\emph{Formalizing Kant's rules},
+Journal of Philosophical Logic \textbf{49} (2020), 697--780.
+
+\bibitem{Presa2026}
+D.~Presa, F.~A.~D'Asaro, and M.~Badino,
+\emph{A Counterexample to KL1 Completeness and a Complete Disjunctive Calculus},
+\texttt{arXiv:2610.37107v1}, October 2026.
+
+\end{thebibliography}
+
+\end{document}

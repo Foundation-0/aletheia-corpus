@@ -1,0 +1,626 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{tikz}
+\definecolor{pathblue}{HTML}{124970}
+\definecolor{capred}{HTML}{96370F}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+
+\usepackage{booktabs,array}
+\hypersetup{pdftitle={The Tammes problem for eighteen points},pdfauthor={Jacob Budnitz}}
+\title[The Tammes problem for eighteen points]{\LARGE\bfseries The Tammes Problem for Eighteen Points}
+\author{Jacob Budnitz}
+\date{December 20, 2026}
+\newcommand{\sect}[1]{\section{#1}}
+\newcommand{\sub}[1]{\subsection{#1}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\degc}{^{\circ}}
+\newcommand{\pos}[1]{(#1)_+}
+\newcommand{\R}{\mathbb R}
+\newcommand{\T}{\mathcal T}
+\raggedbottom
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{Luminal}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+\setlength{\footskip}{30pt}
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\definecolor{ochre}{HTML}{88620F}
+\begin{abstract}
+We give a computer-assisted proof of optimality and uniqueness for the
+eighteen-point configuration tabulated by Cohn and attributed to
+Tarnai and G\'asp\'ar. The maximum least angle is approximately
+$49.5566547684\degc$. Two traversals of a triangulation search give
+the same 7,718 maps. We reduce these to a single hull and use
+piecewise linear multipliers to constrain every realization.
+An interval calculation brings the entire remaining domain
+within an explicit rigidity neighborhood. Lean checks the exact
+reference arithmetic and selected steps of the global reduction.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{The result}
+Let $d(Y)=\min_{u\ne v\in Y}\arccos(u\cdot v)$ for a finite set
+on the unit sphere in $\R^3$, and put $T(n)=\max_{|Y|=n}d(Y)$.
+Angles are in degrees unless indicated otherwise. We specify the
+answer by equations with a unique solution in a rational box.
+
+\begin{theorem}
+For the solution $(P,s_*)$ defined below,
+\[
+ T(18)=\arccos s_*,\qquad |s_*-0.64869583222312|\le 10^{-12}.
+\]
+Every maximizing set is an orthogonal image of $P$.
+\end{theorem}
+
+The configuration is attributed to Tarnai and G\'asp\'ar
+\cite{tg,cohn}. The comparison table \cite{leaps} lists
+$50.21937\degc$ as the upper bound when consulted on
+December 20, 2026. The claims here concern the matching global
+bound and equality. This computational preprint awaits independent review.
+
+\section{The reference configuration}
+Let $X$ be the eighteen decimal rows of \code{sectors/points},
+read as rational triples in the order of \cite{cohn}.
+Put $s_0=0.64869583222312$, $r=10^{-12}$ and
+$E_*=\{ij:i<j,\ X_i\cdot X_j>s_0-10^{-3}\}$.
+There are 34 such pairs. The variables are eighteen triples $Y_i$
+and one scalar $s$. Use the following 55 equations, with $e_k$
+the standard basis vectors.
+\[
+ |Y_i|^2=1,\qquad Y_i\cdot Y_j=s\quad(ij\in E_*),\qquad
+ \sum_i(e_k\times X_i)\cdot Y_i=0\quad(1\le k\le3).
+\]
+Take the box of radius $r$ in maximum norm about $(X,s_0)$.
+Let $f$ be the residual there, $B$ the inverse Jacobian at the
+center and $M=\|B\|_\infty$ in the induced norm.
+The quadratic remainder $Q$ on a displacement of norm at most $r$
+is bounded by $3r^2$ and has Lipschitz constant at most $6r$.
+The exact checks in \code{expanded.py} give
+\[
+ \|Bf\|_\infty+3Mr^2<r,\qquad 6Mr<1.
+\]
+Thus $h\mapsto-B(f+Q(h))$ contracts the closed displacement box
+into itself. Its fixed point defines $(P,s_*)$. Every other dot
+product at $X$ is less than $s_0-10r$, with change at most
+$6r+3r^2$. Consequently $d(P)=\arccos s_*$, and interval comparison gives
+\[
+ d_0=49.556650\degc < d_1=49.55665476\degc < d(P).
+\]
+
+\begin{figure}[ht]
+\centering
+\input{view.tex}
+\caption{Opposite views of the reference hull. Blue edges form the
+set $A$ below. Red edges form $S$ and dashed edges form $T$.
+The hull has 48 edges, of which 34 are contacts. Labels follow the
+surviving map.}
+\end{figure}
+
+\section{Reduction to spherical triangles}
+Assume $d(Y)\ge d(P)$. The preliminary test N19 below excludes 19
+points at $48.83\degc$. Thus $Y$ is maximal under insertion at $d_0$
+and has covering radius below $d_0$. Its hull contains the origin in
+its interior. Triangulate facets without new vertices and project
+radially. The 32 triangles have angle total 360 at every vertex and
+each lies on an empty cap of radius $R<d_0$.
+
+Use $d=d_0$, or $48.83\degc$ for N19. Put
+$\cos\alpha=\cos d/(1+\cos d)$.
+Let $t_i$ be the planar angles of a facet triangle, $s_i$ its
+opposite spherical side lengths and $A_i$ its spherical angles.
+With $b=\arcsin(\sin(d/2)/\sin R)$ and $c=\cos R$,
+\[
+ \begin{split}
+ b&\ge\alpha/2,\quad t_i\ge b,\quad s_i=2\arcsin(\sin R\sin t_i),\\
+ W_i&=\operatorname{atan2}(c\sin t_i,\cos t_i),\qquad A_i=180-W_j-W_k.
+ \end{split}
+\]
+The chord formula gives the first line, since
+$\sin(\alpha/2)=\sin(d/2)/\sin d$. With cap center as pole,
+longitude increments in cyclic order are $2t_i$.
+The components of the forward tangent along the parallel and
+towards the pole are proportional to $(\cos t_i,c\sin t_i)$.
+The backward tangent reverses the parallel component, giving
+the angle formula even for obtuse $t_i$.
+
+\begin{lemma}
+Across an edge, $W_i+W'_i\le180$. In particular the signs that are
+$-1$ for obtuse opposite planar angles and $+1$ otherwise sum to
+a nonnegative number.
+\end{lemma}
+\begin{proof}
+Let $m$ be the unit chord midpoint direction and $u$ perpendicular
+to both $m$ and the chord, pointing toward the first third vertex.
+Scale the outward normals to $m+q_1u$ and $m+q_2u$.
+The common support value is $\cos(s_i/2)$. Evaluation at the first
+third vertex gives $q_1\ge q_2$. In a frame pointing toward its
+own third vertex the signed slope of either normal is
+$\sin R\cos t_i/\cos R=\sin(s_i/2)\cot W_i$.
+Indeed the signed displacement of the planar circumcenter from
+the chord midpoint is $\sin R\cos t_i$ and the circumcenter is the
+orthogonal projection of the origin onto the facet plane.
+The two slopes in those frames are $q_1$ and $-q_2$. Hence
+$\cot W_i+\cot W'_i\ge0$, as required.
+\end{proof}
+
+\section{The finite map calculation}
+Spherical area is measured in units of $\pi/180$ steradians.
+The companion contains the tables, subdivision proofs and programs
+used in each reduction. We give the mathematical tests here.
+
+\subsection{Cyclic charges}
+Choose one threshold uniformly on $[d+1,d+14]$. Label a side
+one if longer than the threshold and zero otherwise.
+At a corner between labels $i,j$ use $p_{i+j}(A)$, interpolated
+on the integer degrees from 30 to 140. With $x,y$ the incident lengths
+less $d+1$, each clipped to $[0,13]$, the expectation is
+\[
+ \mathcal P=\frac{(13-\max(x,y))p_0(A)+|x-y|p_1(A)+\min(x,y)p_2(A)}{13}.
+\]
+For each table the verified triangle inequality is
+\[
+ \operatorname{area}\ge B_0+\sum\mathcal P+\sum_i \sigma_i h(s_i),
+\]
+with the signs of the lemma and a nonnegative linear spline $h$.
+The last sum makes a nonnegative global contribution.
+At degree $k$ minimize the charge at total angle 360 by starting
+at either bit, adjoining an integer angle and a bit in turn, and
+requiring closure. Fixing bits and unit angle intervals reduces the
+minimization to an affine function on a box sliced by one sum.
+At a vertex all but at most one angle are integral, hence all are.
+
+Angles lie in $[33,140]$. Put $b_0=\alpha/2>33$.
+If the other two planar angles are acute or right then $W(t)\le t$
+on both. Otherwise, writing $x$ for the planar angle at issue
+and $y$ for the other acute angle,
+$A=W(x+y)-W(y)\ge W(2b_0)-W(b_0)$ by convexity of $W$ on
+$[0,90]$. The last difference is at least $b_0$ by taking
+tangents and using $(1-c)((2c+1)\tan^2 b_0-1)\ge0$.
+Also $W(t_i)\ge\arctan(\cos d\tan b_0)=90-\alpha$,
+so $A_i\le2\alpha<140$.
+
+For N19 extend a putative set greedily to a saturated one
+of $m\ge19$ points. Disjoint half-radius caps ensure termination.
+The verified $B_0=21.176193$ and minimum vertex cost
+$\lambda=0.000498$ contradict $720\ge(2m-4)B_0+m\lambda$
+already at $m=19$.
+At $d_0$ the following two tables use separate minima for
+exceptional degrees.
+\[
+\begin{array}{c|crrr}
+ &\text{regular degrees}&B_0&\lambda&\lambda_{\rm exceptional}\\\hline
+ D18&4,5,6,7&21.747760&0.004719&8.000300\\
+ F18&5,6&21.748527&0.022215&3.400399
+\end{array}
+\]
+Three exceptional vertices in D18 or seven in F18 would give
+a sum above 720. Eleven angles cannot fit at a vertex. Listing
+degrees with $\sum_v(6-k_v)=12$ and applying both full cost tables
+leaves 82 profiles. Four more tables leave 27 for enumeration.
+Four refinements enter the map tests.
+
+\subsection{Enumeration and compatibility}
+Start at a maximum-degree vertex and its wheel.
+The missing disk has simple boundary. Fill a chosen boundary edge
+by a triangle whose third vertex is new or belongs to that boundary.
+In the first case the boundary grows by one. In the second, cut
+along the added diagonals and discard empty pieces.
+No previously drawn edge can be drawn a second time.
+A boundary separates its disk from the remainder, so these
+choices exhaust completions. Bound the numbers of closed vertices
+of each degree and vertices forced to have at least that degree.
+A vertex at maximum degree cannot acquire an edge, so its neighbors
+on an unfilled sector must be joined. The program checks the local
+edge tests and compatibility with at least one listed degree profile.
+At completion it requires all eighteen vertices. For each
+maximum-degree root, starting neighbor and traversal sense, number
+vertices in order of discovery along oriented neighbor lists.
+The least resulting code identifies the map up to relabeling and
+reflection. Two choices of the next boundary sector yield the same
+7,718 codes.
+
+For each binary word at a vertex compute the minimum by the integer
+recurrence. For two copies of an edge bit add a number times the bit
+to one table and subtract it from the other. The sum on every
+consistent assignment is preserved. Thus the sum of independent
+minima after any transfers is a lower bound.
+Auxiliary tables penalize impossible words on opposite edges.
+Indeed, put $C=\cos d_0$. For an opposite cosine $x>C^2$ and
+incident cosines $p,q$, the bounds $|p|,|q|\le C$ give
+\[
+ \cos A=\frac{x-pq}{\sqrt{(1-p^2)(1-q^2)}}
+ \ge\frac{x-pq}{1-pq}\ge\frac{x-C^2}{1-C^2}.
+\]
+An unmarked opposite edge gives $A<90$, sharpened to $75.4$ or
+$72$ as an upper bound when the threshold is at most $d_0+5.9$
+or $d_0+3.5$. Since $A\le2\alpha<133.78$, degree three requires
+all opposite bits to be one. Degree four requires at least one
+such bit, rising to two on the middle and lower ranges. Degree five
+requires at least one on the lowest range. Apply the transfers
+separately and average with weights $25,24,81$ divided by 130,
+using the triangle expectation over the entire threshold interval.
+
+\subsection{Map-specific inequalities}
+Orient the faces coherently. Give vertex $v$ a weight $w_v\ge0$
+and edge $e$ a linear spline $L_e$ used with opposite signs
+on the two adjacent faces. Also give the edge a nonnegative
+spline $H_e$. Write $\epsilon_i$ for the orientation sign and
+$e_i$ for the side opposite corner $i$. On a face bound
+\[
+ \sum_i\big[-w_i(A_i-\alpha)+\epsilon_i L_{e_i}(s_i)
+                 +\sigma_i H_{e_i}(s_i)+Q_i\big]\le C_f.
+\]
+Here $Q_i$ is a nonnegative combination of corner functions.
+If their total at $v$ has lower bound $D_v$, then necessarily
+\[
+ \sum_f C_f+\sum_v w_v(360-k_v\alpha)-\sum_v D_v\ge0.
+\]
+A strict violation excludes the map. The check rounds $\alpha$
+up on the face and down in the sum.
+
+One such corner function is the distance to $p\mathbb Z$ of
+$A_i-a+c'(s_{i-1}-s_{i+1})$, where $a,c'$ and $p>0$ are fixed
+at a vertex. The incident length terms telescope around that
+vertex. Subtracting one nearest multiple per corner gives the
+lower bound $\operatorname{dist}(360-k_va,p\mathbb Z)$.
+Another function clips $A_i-a$ to $[0,360-5a]$. At degree five
+the sum is at least $360-5a$ by the angle sum or a single
+saturated term. At other degrees use zero.
+
+The triangle checks sort the planar angles $x\le y\le z$ and
+apply every permutation to the data. The domain
+$\alpha/2\le b\le x\le y\le z$, $x+y+z=180$, enlarged by
+downward rounding, is a tetrahedron. Cut at $z=90$ before
+subdivision. Directed endpoint enclosures and interpolation errors
+bound $W$ and $s$ on each cell. In particular, with widths $Y,X$
+in microdegrees of $b,t_i$ respectively, a sufficient error in
+microdegrees is
+\[
+ 12+\left\lfloor\frac{M Y^2+2N YX+P X^2}{450\cdot10^6}\right\rfloor,
+\]
+where $(M,N,P)$ is $(16,4,3)$ for $W$ and $(24,10,3)$ for $s$.
+These bound the absolute second derivatives in radians.
+Taylor expansion at a barycentric mean cancels the linear term.
+Each coordinate variance is at most one quarter of its squared
+width and $\pi/1440<1/450$. The companion gives the derivative
+estimates and rounding details. Bound a positive hinge by convex
+interpolation and a negative hinge by either of its affine upper
+bounds. A distance to the nearest multiple is majorized by absolute
+distance to one fixed multiple. These bounds, with the interpolation
+errors, apply on the whole cell.
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Stage & Maps remaining\\\midrule
+Wheel enumeration & 7,718\\
+First shared-bit pass & 2,552\\
+Three threshold ranges & 2,543\\
+Individual certificates in \code{edges} & 10\\
+Additional corner functions & 6\\
+Single-edge interval chains & 3\\
+Simultaneous splits & 1\\\bottomrule
+\end{tabular}
+\end{center}
+
+For an interval test omit a cell only when a certified side
+enclosure is disjoint from the required interval. After excluding
+one end of an edge interval we may tighten every edge in its
+automorphism orbit, provided the previous domain was invariant.
+This is a relabeling argument. The metric need not have the
+combinatorial symmetries. The three residual maps have indices
+417, 419 and 425, starting at zero in \code{stage4}.
+Splitting seven edges of 417 and nine of 425 at $64\degc$ gives
+72 and 104 orbits of assignments respectively. Closed children
+overlap at equality. Every representative is excluded.
+
+The only remaining map, 419, has cyclic neighbor lists in
+alphabetical vertex order
+\begin{center}
+\ttfamily\small
+BCDEFG AGHC ABHIJD ACJKE ADKLF AELMG AFMNHB BGNOIC CHOPJ\\
+CIPKD DJPQLE EKQRMF FLRNG GMROH HNRPI IORQKJ KPRL LQPONM.
+\end{center}
+The hull is simplicial. A nonsimplicial facet would allow an
+internal diagonal flip. The other diagonal is absent since the two
+would cross. Decreasing the two endpoint degrees and increasing the
+two opposite degrees changes the degree multiset in every such flip
+of 419, as checked in \code{sectors/complete.py}. This contradicts
+the uniqueness of the map.
+
+\section{From one hull to a small region}
+Define the following two sets of eight edges each.
+\[
+ \begin{split}
+ S&=\{\mathrm{AC,AG,CH,GH,KL,KP,LR,PR}\},\\
+ T&=\{\mathrm{AE,CJ,DK,FL,GM,HO,IP,NR}\}.
+ \end{split}
+\]
+Let $A$ be the other 32 edges. Their three orbits have
+representatives AB, AD and DE. The next calculation is needed
+because the same triangulation permits a continuum of shapes.
+
+\begin{proposition}
+Every realization under consideration satisfies the following
+closed interval bounds in degrees. The bounds hold for each edge
+in the indicated orbit.
+\[
+\begin{array}{c|rrrrr}
+\text{representative}&\mathrm{AB}&\mathrm{AC}&\mathrm{AD}&\mathrm{AE}&\mathrm{DE}\\\hline
+\text{initial lower}&d_0&51&d_0&d_0&d_0\\
+\text{initial upper}&58&79&63&69&64\\
+\text{final lower}&d_0&63.8812&d_0&d_0&d_0\\
+\text{final upper}&50.1619&66.3713&50.0503&53.1206&49.8450
+\end{array}
+\]
+\end{proposition}
+\begin{proof}
+The initial box comes from the 419 interval chain. To improve
+one endpoint, fix an edge $e$ with old lower limit $l$ and
+$\eta=1$ for a lower bound or $-1$ for an upper bound.
+Use arbitrary real vertex weights $w_v$ and piecewise linear
+edge functions $L_i,\nu_i$, with $\nu_i\ge0$. Each has knots at
+the two old endpoints and their midpoint. On each face certify
+\[
+ F=\sum_i\left[-w_i A_i+\epsilon_i L_i(s_i)
+ -\nu_i(s_i)\left(A_i-\tfrac12\sum_j A_j\right)
+ -\tfrac{\eta}{2}\mathbf1_{e_i=e}(s_i-l)\right]\le C_f.
+\]
+The parenthesis equals $W_i-90$. By the supporting-plane lemma,
+the two terms carrying the common multiplier $\nu_i$ have
+nonnegative sum. The $L_i$ cancel. Hence
+\[
+ \eta(s_e-l)\ \ge\ -360\sum_v w_v-\sum_f C_f .
+\]
+The right hand side is computed by integer addition. Updates
+within a round all use that round's starting box.
+
+For completeness we describe how the face check covers continuous
+lengths. On each product of three knot intervals, $F$ is smooth
+up to one-sided derivatives. Write $c_i=\cos s_i$, $u_i=\sin s_i$,
+$\Delta=1-\sum c_i^2+2c_1c_2c_3$ and $r'=\Delta^{-1/2}$.
+All side triples in these boxes obey the strict triangle inequalities
+and have perimeter below 360. The determinant is positive and
+separately concave in the cosines, so its minimum can be bounded
+at their eight corners. In direction $s_i$, the first derivatives
+of the three angles are
+\[
+ a_i=u_i r',\qquad a_j=(c_i c_j-c_k)r'/u_i,\qquad
+ a_k=(c_i c_k-c_j)r'/u_i .
+\]
+Put $g_i=(\nu_j+\nu_k-\nu_i)/2-w_i$,
+$G=\sum_j g_j a_j$ and $Z=u_i(c_i-c_jc_k)/\Delta$, where
+$j,k$ in the last formula are the two indices other than $i$.
+With the target-edge adjustment absorbed into the signed linear
+term, the first derivative is $G$ plus its slope minus
+$\nu'_i(A_i-A_j-A_k)/2$. Differentiating again gives
+\[
+ \begin{split}
+ F_{ii}={}&\frac{\pi}{180}\left[(g_i c_i-g_j c_j-g_k c_k)r'
+ -G Z-(g_j a_j+g_k a_k)c_i/u_i\right]\\
+ &-\nu'_i(a_i-a_j-a_k).
+ \end{split}
+\]
+A derivative of fixed sign permits collapse to the corresponding
+endpoint. Otherwise take $F_{ii}\ge-M_i$, $M_i\ge0$.
+On an interval of length $h$ with endpoint upper bounds $x,y$,
+convexity after a quadratic correction bounds the maximum by
+\[
+ \max(x,y)+\frac{(K-|x-y|)_+^2}{4K},\qquad K=M_i h^2/2,
+\]
+using just the maximum when $K=0$. This is the maximum of the
+linear interpolant plus $K t(1-t)$ for $0\le t\le1$.
+The rule is monotone in both endpoint bounds, so apply it in
+succession to the three coordinates. Bisect when inconclusive.
+The verifier uses outward binary64 intervals for arithmetic and
+directed MPFR trigonometry. A failed check terminates the proof.
+The 119 records in \code{rec3} pass all 3,808 face checks in
+21 rounds and imply the displayed intervals.
+\end{proof}
+
+\section{Contraction of the remaining domain}
+Every edge of $A$ is now shorter than $d_1+0.75$. We use only
+this weaker limit and the original upper bounds 79 and 69 on
+$S$ and $T$. Each face has exactly one diagonal from $S\cup T$.
+For such a diagonal of length $a$ define $x$ by
+\[
+ \cos a=\cos^2 d_1+\sin^2 d_1\cos x.
+\]
+This is the apex angle of the auxiliary triangle of sides $a,d_1,d_1$.
+Its base angles are $H(x)/2$, where
+\[
+ H(x)=2\arctan\frac{\cot(x/2)}{\cos d_1},\qquad
+ H'(x)=-\frac{\cos d_1}{1-\sin^2d_1\sin^2(x/2)} .
+\]
+The cosine law gives the formula. The derivative is decreasing,
+so the chord and the midpoint tangent enclose $H$ from below and
+above. The initial intervals for $x$ are $[66.830038,114]$ on
+$S$ and $[66.830038,97]$ on $T$. Automorphisms allow us to take
+the angle at diagonal AE minimal among the eight in $T$, then
+that at FL no larger than that at DK. These choices impose no
+metric symmetry.
+
+The actual remaining sides are $b=d_1+t_j$ and $e=d_1+t_k$ with
+$0\le t_j,t_k\le0.75$. Enclose the first derivatives from the
+previous section on the rectangle swept out from the auxiliary
+triangle to the actual one. For example, writing $X',Y',Z'$
+for $\cos a,\cos b,\cos e$, the derivative of the angle opposite
+$a$ with respect to $b$ is
+$(X'Y'-Z')/(\sin b\sqrt\Delta)$. Throughout these rectangles
+$Y'>X'Z'$ and $Z'>X'Y'$ are checked, so $\Delta$ decreases
+in each of $Y',Z'$. Integrating along the segment, and using
+$t_j,t_k\ge0$, gives affine lower and upper bounds on each
+angle. Sum at each vertex and impose the ordering inequalities.
+This yields 44 necessary inequalities in the vector $z$ of 16
+angles and 32 side increases.
+
+Scale by $P_0=10^{13}$, rounding coefficients down and right
+sides up, to give $Cz\le b_0$. For $L\le Dz\le U$, $D=10^{10}$,
+a nonnegative integer row $m$, sign $\eta$ and $W=10^{11}$, put
+$q=\eta W P_0 e_j^{\mathsf T}+mC$. Then
+\[
+ \eta W P_0 D z_j\ge\sum_i\min(q_i L_i,q_i U_i)-D m b_0 .
+\]
+Use both signs for each coordinate and intersect with the old
+box. The 26 rounds of \code{contract.gz} give widths below
+$0.000008\degc$ and every increase below $0.00000052\degc$.
+The multipliers are checked by integer arithmetic after interval
+evaluation of the coefficients.
+
+\subsection{Recovering coordinates}
+The determinant tests in \code{bridge.py} identify the labeled
+faces on $P$. The cosine law and the final intervals give
+differences from $P$ below $10^{-5}$ radians in every side and
+corner. Reflect the competitor if needed and align the directed
+edge frames at AB. The frame of $(u,v)$ comprises $u$, the unit
+tangent towards $v$, and their cross product. Turning at $u$
+rotates the last two columns by a signed corner angle. Reversal
+acts on the first two columns by the matrix with rows
+$(\cos s,\sin s)$ and $(\sin s,-\cos s)$ and negates the third
+column. Each transformation changes in operator norm by at most
+the angular error in radians. Telescoping the products of orthogonal
+matrices therefore bounds the error by the sum along the path.
+Every vertex is reached in at most eleven steps. After reordering
+to the original labels we obtain
+\[
+ \|Y-X\|_F\le\sqrt{18}\cdot11\cdot10^{-5}+\sqrt{54}\,r<0.006.
+\]
+
+\section{Local uniqueness}
+Rotate $Y$ to minimize distance to $X$. Stationarity gives the
+same three rotation equations. Set $\delta=\|Y-P\|_F$ and
+$\varepsilon=\|P-X\|_F$. On the 34 reference edges the slacks
+$z_{ij}=s_*-Y_i\cdot Y_j$ are nonnegative. Subtracting the
+equations at $P$ from the residuals at $(Y,s_*)$ gives
+\[
+ (Y-P,0)=B\big(b-(0,z,0)\big),
+\]
+where $b$ is the negative difference of quadratic remainders.
+For nonnegative weights $c$ on the 52 norm and edge equations set
+\[
+ H_0(c)=\max_i\left(c_i+\tfrac12\sum_{j:ij\in E_*}c_{ij}\right).
+\]
+Then $\sum c_j|b_j|\le H_0(c)\delta(\delta+2\varepsilon)$.
+Indeed the symmetric matrix with diagonal $c_i$ and off-diagonal
+entries $c_{ij}/2$ has operator norm at most its maximum row sum.
+Apply this bound to the vectors of pointwise displacement norms
+in the pure quadratic and the two cross terms.
+
+The last row of $B$ has edge entries $-w_j$ with $w_j>0$.
+Writing $h$ for the absolute last row on the first 52 equations,
+we get $\sum_j w_j z_j\le H_0(h)\delta(\delta+2\varepsilon)$.
+For point $i$ let $v_j$ bound the norm of the three corresponding
+entries of column $j$ of $B$. The displacement of that point is
+bounded by $C_i\delta(\delta+2\varepsilon)$ with
+\[
+ C_i=H_0(v)+H_0(h)\max_{j\ {\rm edge}} v_j/w_j .
+\]
+The rational computation gives $(\sum_i C_i^2)^{1/2}<165.04$.
+As $\delta+2\varepsilon\le0.006+3\sqrt{54}\,r$, summing the
+squared bounds forces $\delta=0$. This proves the theorem.
+
+\section{Verification and attribution}
+The supplied \code{run.sh} checks the degree data, both map
+traversals, the inequalities and the rigidity calculations.
+No numerical optimizer is required for replay.
+There is a separate partial formalization in Lean 4.37.1.
+The command \code{bash lean-check.sh} replays both files.
+
+In \code{Reference18.lean} the kernel checks all $55^2$ entries of
+$BA=I$, the contact set, residual bounds, stress signs, block
+estimates and the bound on $\sum C_i^2$ using integer arithmetic.
+In \code{Tammes18.lean} it checks the degree deductions, coverage
+of the remaining indices and sector words, the flip test and
+all 119 endpoint calculations. For a signed orbit extremum the
+integer variable is its ceiling in units of $10^{-8}$ degrees.
+The reduction theorem assumes the infeasibility tests and the
+bounds from the continuous face inequalities. It deduces the
+surviving index and the three upper bounds required for contraction.
+The file also proves the linear trimming rule and the final
+scalar rigidity implication. See \code{Lean.md} for the precise scope.
+
+The geometric arguments, enumeration, continuous inequalities,
+interval contraction and reconstruction of coordinates remain
+outside Lean. The global theorem relies on those arguments
+and the C++ and Python verifiers. It awaits independent review.
+
+Jacob Budnitz directed the search for global optimality and
+requested verification and comparison with prior work. OpenAI
+Codex developed the argument, generated and checked the
+certificates, wrote the software and drafted the manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{tg} T. Tarnai and Zs. G\'asp\'ar,
+\emph{Improved packing of equal circles on a sphere and rigidity of
+its graph}, Math. Proc. Cambridge Philos. Soc. \textbf{93} (1983),
+191--218. \href{https://doi.org/10.1017/S0305004100060485}{doi:10.1017/S0305004100060485}.
+\bibitem{cohn} H. Cohn, \emph{Table of spherical codes},
+\url{https://spherical-codes.org/}, dimension 3, eighteen points.
+\bibitem{leaps} Leaps in Bounds, \emph{Tammes problem $T(18)$},
+\url{https://leapsinbounds.org/constants/tammes-18/}, consulted
+December 20, 2026.
+\end{thebibliography}
+\end{document}

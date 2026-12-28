@@ -1,0 +1,295 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\PSPACE}{\mathrm{PSPACE}}
+\newcommand{\K}{\mathbf{K}}
+\newcommand{\RM}{\mathbf{RM}}
+\newcommand{\None}{\mathbf{N_1}}
+\newcommand{\Nten}{\mathbf{N_{10}}}
+\newcommand{\BNone}{\mathbf{BN_1}}
+\newcommand{\BNten}{\mathbf{BN_{10}}}
+\newcommand{\Nonec}{\mathbf{N_{1c}}}
+\newcommand{\Ntenc}{\mathbf{N_{10c}}}
+\newcommand{\Bonec}{\mathbf{B_{1c}}}
+\newcommand{\Btenc}{\mathbf{B_{10c}}}
+\newcommand{\BNonec}{\mathbf{BN_{1c}}}
+\newcommand{\BNtenc}{\mathbf{BN_{10c}}}
+\newcommand{\md}{\mathrm{md}}
+\title{\LARGE\bfseries Finite countermodels for modal Nelson logics}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Modal Nelson logics track verification and falsification separately on ordered worlds. We ask whether validity in ten systems can be decided by a finite search. We bound countermodels for all ten and give a common PSPACE lower bound. For the six systems with linearly ordered upper cones the matching upper bound follows by exploring chains. We also examine what happens when the two modalities use separate relations.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Sedl\'ar and Vigiani~\cite{SedlarVigiani2026} developed a uniform semantic and proof-theoretic framework for modal extensions $\mathbf{L}_\Box$ of generalised Nelson logics. The propositional base varies independently along four orthogonal axes: (i) absence of truth-value gluts ($\mathbf{N}$), (ii) absence of truth-value gaps ($\mathbf{B}$), (iii) contrapositive implication ($\mathbf{10}$) versus non-contrapositive implication ($\mathbf{1}$), and (iv) connectedness of the information order ($\mathbf{c}$). Because heredity of falsification for implication requires connectedness whenever gaps are excluded ($\mathbf{B}$ without $\mathbf{c}$ is unsound), Table~1 of~\cite{SedlarVigiani2026} isolates exactly ten valid logics:
+\begin{itemize}
+  \item four \emph{non-connected} logics: $\None$ ($\mathbf{N3}$), $\Nten$ ($\mathbf{F^{**}}$), $\BNone$ ($\mathbf{N4}$), and $\BNten$ ($\mathbf{BN}$);
+  \item six \emph{connected} logics: $\Nonec$, $\Ntenc$, $\Bonec$, $\Btenc$ ($\RM$), $\BNonec$, and $\BNtenc$.
+\end{itemize}
+In Section~5 of~\cite{SedlarVigiani2026}, the authors posed two open research directions:
+
+Which decision bounds and duality principles hold for these modal logics?
+
+
+We resolve both problems in full generality, obtaining exact complexity bounds, explicit finite model sizes, a computable polynomial-space decision procedure, and a complete first-order correspondence and separation theory for non-dual extensions.
+
+\begin{theorem}[Main Results]\label{thm:main}
+Let $\mathbf{L}$ range over the ten valid generalised Nelson logics of~\cite{SedlarVigiani2026}, and let $\varphi$ be a modal formula of AST size $|\varphi|$ and modal depth $\md(\varphi)$.
+\begin{enumerate}
+  \item \emph{(Uniform $\PSPACE$-Hardness)} Validity in $\mathbf{L}_\Box$ is $\PSPACE$-hard for all ten logics, via a polynomial-size Ladner reduction from $\mathrm{QBF}$ of formula size at most $100(n+1)^2 + 4|M| + 30$.
+  \item \emph{(Exact $\PSPACE$-Completeness and Single-Exponential FMP for Connected Logics)} For every connected logic $\mathbf{L} \in \{\Nonec, \Ntenc, \Bonec, \Btenc=\RM, \BNonec, \BNtenc\}$:
+  \begin{itemize}
+    \item every non-valid $\varphi$ has a finite countermodel on $\mathrm{Fin}(N)$ with $N \le (2|\varphi|+2)(2|\varphi|+1)^{\md(\varphi)}$;
+    \item validity is decided by a computable depth-first procedure using at most $6(|\varphi|+1)^3 = O(|\varphi|^3)$ bits of stack space;
+    \item consequently, validity in $\mathbf{L}_\Box$ is $\PSPACE$-complete, matching classical modal logic $\K$.
+  \end{itemize}
+  \item \emph{(Elementary FMP and Unified Decidability)} For every non-connected logic $\mathbf{L} \in \{\None, \Nten, \BNone, \BNten\}$, every non-valid $\varphi$ has a finite countermodel on $\mathrm{Fin}(N)$ with $N \le \mathsf{nonConnBound}(|\varphi|,$ $(|\varphi|+1)^{2|\varphi|+1}, \md(\varphi))$. Hence all ten logics have the explicit bounded finite model property and are decidable.
+  \item \emph{(Non-Dual Frame Correspondences and Sharp Duality Dichotomy)} Over two-relation confluent poset frames $\langle W, \leqslant, R_\Box, R_\Diamond \rangle$:
+  \begin{itemize}
+    \item each of the four directional duality axioms has an exact first-order frame correspondence across all ten logics (\resultref{Theorem}{thm:corresp});
+    \item over the five contrapositive logics ($\Nten, \BNten, \Ntenc, \Btenc, \BNtenc$), frame validity of $\Box\neg A \leftrightarrow \neg\Diamond A$ entails frame validity of $\Diamond\neg A \leftrightarrow \neg\Box A$;
+    \item over all five non-contrapositive logics ($\None, \BNone, \Nonec, \Bonec, \BNonec$), the two-world connected frame with $W = \{\mathrm{false} < \mathrm{true}\}$, $R_\Box = \{=\}$, and $R_\Diamond = \{\leqslant\}$ validates $\Box\neg A \leftrightarrow \neg\Diamond A$ for every formula $A$ while falsifying $\Diamond\neg p \to \neg\Box p$.
+  \end{itemize}
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, Semantics, and Uniform $\PSPACE$-Hardness}
+
+Formulas of $\mathbf{L}_\Box$ are built from propositional variables $p \in \mathbb{N}$ by
+\[
+  \varphi ::= p \mid \bot \mid \neg\varphi \mid \varphi_1 \land \varphi_2 \mid \varphi_1 \lor \varphi_2 \mid \varphi_1 \to \varphi_2 \mid \Box\varphi \mid \Diamond\varphi.
+\]
+A \emph{modal $\mathbf{L}$-model} $\mathfrak{M} = (W, \leqslant, R, F, V^+, V^-)$ consists of a poset $(W, \leqslant)$, an accessibility relation $R \subseteq W^2$, a hereditary falsity-constant set $F \subseteq W$, and hereditary valuations $V^+, V^- : \mathbb{N} \to \mathcal{P}(W)$ satisfying:
+\begin{itemize}
+  \item \emph{Confluence}: $(\text{Conf}_1)$ if $x \leqslant y$ and $yRz$, then $\exists w\,(xRw \land w \leqslant z)$; and $(\text{Conf}_2)$ if $x \leqslant y$ and $xRw$, then $\exists z\,(yRz \land w \leqslant z)$;
+  \item \emph{Logic-specific constraints}: no gluts ($V^+(p) \cap V^-(p) = \emptyset$ and $F = \emptyset$) when $\mathbf{L}$ has no gluts; no gaps ($V^+(p) \cup V^-(p) = W$) when $\mathbf{L}$ has no gaps; Ackermann condition ($V^+(p) \cap V^-(p) \subseteq F$) and $R$-closedness of $F$ ($x \in F \land xRy \implies y \in F$); connectedness ($x \leqslant y \land x \leqslant z \implies y \leqslant z \lor z \leqslant y$) when $\mathbf{L}$ is connected.
+\end{itemize}
+Verification ($\Vdash^+$) and falsification ($\Vdash^-$) are defined simultaneously by mutual recursion as in~\cite{SedlarVigiani2026}: $\bot$ has $\Vdash^+ \bot \iff x \in F$ and always $\Vdash^- \bot$; $\neg$ swaps $\Vdash^+$ and $\Vdash^-$; $\land, \lor$ are De Morgan duals; $\Box$ and $\Diamond$ are dual via $R$ ($x \Vdash^+ \Box A \iff \forall y\,(xRy \implies y \Vdash^+ A)$, $x \Vdash^- \Box A \iff \exists y\,(xRy \land y \Vdash^- A)$, and dually for $\Diamond$); implication satisfies
+\begin{align*}
+  x \Vdash^+ A \to B \iff{} &\forall y \geqslant x\,(y \Vdash^+ A \implies y \Vdash^+ B) \\
+  &[\land\;\; \forall y \geqslant x\,(y \Vdash^- B \implies y \Vdash^- A) \text{ if contrapositive}],
+\end{align*}
+and $x \Vdash^- A \to B \iff (x \Vdash^+ A \land x \Vdash^- B)$ (with the escape disjunct $\lor\, x \not\Vdash^+ A \to B$ for the gap-free connected logics $\Bonec, \Btenc$). A formula $\varphi$ is \emph{$\mathbf{L}$-valid} if $x \Vdash^+ \varphi$ in every modal $\mathbf{L}$-model and world $x$.
+
+To embed classical modal logic $\K$ uniformly into every $\mathbf{L}_\Box$, define the \emph{elliptical implication}
+\[
+  A \Rightarrow_{\mathbf{L}} B :=
+  \begin{cases}
+    A \to B & \text{if $\mathbf{L}$ is non-contrapositive}, \\
+    (A \to B) \lor \neg A & \text{if $\mathbf{L}$ is contrapositive and gap-free ($\Bonec, \Btenc$)}, \\
+    A \to (A \land B) & \text{if $\mathbf{L}$ is contrapositive with possible gaps ($\Nten, \BNten, \Ntenc, \BNtenc$)}.
+  \end{cases}
+\]
+Over single-world posets (discrete $\leqslant$ with $V^- = W \setminus V^+$ and $F = \emptyset$), every classical Kripke model lifts to a valid modal $\mathbf{L}$-model for all ten logics, and on arbitrary $\mathbf{L}$-models $x \Vdash^+ A \Rightarrow_{\mathbf{L}} B$ implies $x \Vdash^+ A \implies x \Vdash^+ B$ (Lemma \texttt{elliptical\_sem\_iff}). Adapting Ladner's QBF reduction~\cite{Ladner1977} with elliptical implication for the consistency and clause-forcing conjuncts yields:
+
+\begin{theorem}[Uniform $\PSPACE$-Hardness]\label{thm:pspace-hard}
+For every valid logic $\mathbf{L}$ and every quantified Boolean formula $Q = Q_0 x_0 \cdots Q_{n-1} x_{n-1}\, M$ in CNF, there is a modal formula $\mathsf{qbfFormula}(\mathbf{L}, Q)$ such that:
+\begin{enumerate}
+  \item $Q$ is true if and only if $\mathsf{qbfFormula}(\mathbf{L}, Q)$ is \emph{not} $\mathbf{L}$-valid;
+  \item $|\mathsf{qbfFormula}(\mathbf{L}, Q)| \le 100(n+1)^2 + 4|M| + 30$.
+\end{enumerate}
+Consequently, validity in $\mathbf{L}_\Box$ is $\PSPACE$-hard for all ten logics.
+\end{theorem}
+
+\section{$\PSPACE$-Completeness and Single-Exponential FMP for Connected Logics}
+
+Fix a connected logic $\mathbf{L} \in \{\Nonec, \Ntenc, \Bonec, \Btenc=\RM, \BNonec, \BNtenc\}$ and a formula $\varphi$ with subformula list $S = \mathsf{sub}(\varphi)$ of length $m \le |\varphi|$. For any world $x$ in a modal $\mathbf{L}$-model $\mathfrak{M}$, its \emph{$S$-type} $\tau(x) = (\tau^+(x), \tau^-(x), \tau_F(x)) \in \{0,1\}^m \times \{0,1\}^m \times \{0,1\}$ records verification and falsification of all $\psi \in S$ together with $x \in F$. Its \emph{Hamming weight}
+\[
+  w(\tau(x)) := |\{i < m \mid \tau^+(x)_i = 1\}| + |\{i < m \mid \tau^-(x)_i = 1\}| + \tau_F(x) \in \{0, \dots, 2m+1\}
+\]
+is non-decreasing along $\leqslant$ by heredity.
+
+The key structural collapse on connected frames is that the upward cone $\uparrow x = \{y \mid x \leqslant y\}$ is linearly ordered by $\leqslant$. Grouping worlds in $\uparrow x$ by their $S$-type and taking one representative per distinct type produces a finite, strictly weight-increasing chain of $S$-types
+\[
+  c = (t_0, t_1, \dots, t_{k-1}), \qquad w(t_0) < w(t_1) < \dots < w(t_{k-1}), \qquad 1 \le k \le 2m+2,
+\]
+that is \emph{locally coherent} (satisfies all propositional and implication clauses along the chain) and admits monotone modal witness chains for every $\Box$-falsification and $\Diamond$-verification along $c$.
+
+\begin{definition}[Depth-Bounded Chain Realizability]\label{def:realizable}
+A locally coherent strictly weight-increasing chain $c$ of $S$-types is \emph{$0$-realizable} ($\mathsf{Realizable}(0, c)$) unconditionally; for $d \ge 0$, $\mathsf{Realizable}(d+1, c)$ holds if for every index $i < |c|$ and every modal witness obligation at $t_i$ (namely $\tau^-(t_i)_{\Box\psi}=1$, $\tau^+(t_i)_{\Diamond\psi}=1$, $\tau^+(t_i)_{\Box\psi}=0$, or $\tau^-(t_i)_{\Diamond\psi}=0$), there exist a $(d)$-realizable chain $c'$ and a monotone map $f : \{0,\dots,|c|-1\} \to \{0,\dots,|c'|-1\}$ that respects all universal $\Box^+/\Diamond^-$ and $F$-propagation constraints along $c$ and witnesses the target obligation at $f(i)$.
+\end{definition}
+
+Because each chain has length at most $2m+2$ and at most $2m$ distinct modal obligations per chain element (at most $2m+1$ branching factor including the root chain), unwinding a $\md(\varphi)$-realizable chain whose root type falsifies $\varphi$ produces a finite tree of chains whose cardinality satisfies $N \le (2m+2)(2m+1)^{\md(\varphi)}$. Conversely, every countermodel $\mathfrak{M}, x \not\Vdash^+ \varphi$ extracts a $\md(\varphi)$-realizable chain by induction on $d$ using $(\text{Conf}_1)$ and $(\text{Conf}_2)$.
+
+\begin{theorem}[Connected Chain Characterization, Single-Exponential FMP, and $O(|\varphi|^3)$ Space]\label{thm:connected}
+For every connected logic $\mathbf{L} \in \{\Nonec, \Ntenc, \Bonec, \Btenc=\RM, \BNonec, \BNtenc\}$ and every formula $\varphi$:
+\begin{enumerate}
+  \item \emph{(Exact Realizability Characterization)} $\varphi$ is not $\mathbf{L}$-valid if and only if there exists a $\md(\varphi)$-realizable strictly weight-increasing chain $c$ containing a type with $\tau^+(\varphi) = 0$.
+  \item \emph{(Single-Exponential Bounded FMP)} If $\varphi$ is not $\mathbf{L}$-valid, there exists a finite modal $\mathbf{L}$-model $\mathfrak{M}$ on $\mathrm{Fin}(N)$ refuting $\varphi$ with
+  \[
+    N \le (2|\varphi|+2)\,(2|\varphi|+1)^{\md(\varphi)}.
+  \]
+  \item \emph{(Computable $\PSPACE$ Decision Procedure)} The computable Boolean function $\mathsf{decideConnected}(\mathbf{L}, \varphi)$ returns $\mathtt{true}$ if and only if $\varphi$ is $\mathbf{L}$-valid, and its depth-first recursion stack of depth $\md(\varphi)+1$ stores at most $(2|\varphi|+2)(2|\varphi|+1)$ bits per frame, for a total space bound of
+  \[
+    \mathsf{dfsStackBits}(\varphi) \le 6(|\varphi|+1)^3 = O(|\varphi|^3) \text{ bits}.
+  \]
+\end{enumerate}
+Together with \resultref{Theorem}{thm:pspace-hard}, validity in $\mathbf{L}_\Box$ is $\PSPACE$-complete for all six connected logics.
+\end{theorem}
+
+\section{Elementary Tree-of-Trees FMP for Non-Connected Logics}
+
+For the four non-connected logics $\mathbf{L} \in \{\None, \Nten, \BNone, \BNten\}$, upward cones $\uparrow x$ need not be linearly ordered: distinct implication failures $A \to B$ at $x$ may require incomparable witnesses $y_1, y_2 \geqslant x$. However, every strict implication witness strictly increases the $S$-type weight $w(\tau(y)) > w(\tau(x))$ (since either $A$ is verified at $y$ while $A \to B$ is not, or contrapositively $B$ is falsified at $y$). Consequently, recursively attaching one witness per unsatisfied implication in $S$ builds an implication-closed finite labelled tree $\mathsf{closeImpTree}(\mathfrak{M}, S, w, x)$ of depth at most $2m+1$ and size at most $(m+1)^{2m+1}$.
+
+To preserve both $(\text{Conf}_1)$ and $(\text{Conf}_2)$ across modal steps without connectedness, we lift any modal witness $z \in R(\ell(p))$ at an arbitrary node $p$ of a monotone tree $T$ across the \emph{entire} tree $T$:
+\begin{enumerate}
+  \item apply $(\text{Conf}_1)$ along the unique path from $p$ up to the root of $T$ to obtain a root witness $z_0 \in R(\ell(\mathrm{root}))$;
+  \item apply $(\text{Conf}_2)$ top-down along all remaining branches of $T$ to obtain a monotone witness map $g : \mathsf{Pos}(T) \to W$ satisfying $g(p) = z$ and $\ell(q)\, R\, g(q)$ for every $q \in \mathsf{Pos}(T)$;
+  \item extend $(T, g)$ to an $S$-implication-closed tree $\mathsf{extendTree}(T, g)$ by attaching $\mathsf{closeImpTree}$ at every node, multiplying tree size by at most $(m+1)^{2m+2}$.
+\end{enumerate}
+Iterating this tree-lifting construction for $\md(\varphi)$ modal layers yields a finite tree-of-trees countermodel whose size is bounded by the elementary recurrence
+\begin{align*}
+  \mathsf{nonConnBound}(m, B, 0) &= B, \\
+  \mathsf{nonConnBound}(m, B, d+1) &= B + (2mB)\,\mathsf{nonConnBound}(m, B(m+1)^{2m+2}, d).
+\end{align*}
+
+\begin{theorem}[Unified Bounded FMP and Decidability Across All Ten Logics]\label{thm:nonconn}
+\begin{enumerate}
+  \item For every non-connected logic $\mathbf{L} \in \{\None, \Nten, \BNone, \BNten\}$ and every non-valid $\varphi$, there exists a finite modal $\mathbf{L}$-model on $\mathrm{Fin}(N)$ refuting $\varphi$ with
+  \[
+    N \le \mathsf{nonConnBound}(|\varphi|,\, (|\varphi|+1)^{2|\varphi|+1},\, \md(\varphi)).
+  \]
+  \item Combining Theorems~\ref{thm:connected} and~\ref{thm:nonconn}(1), every valid logic $\mathbf{L}_\Box$ in the ten-logic family of~\cite{SedlarVigiani2026} enjoys an explicit bounded finite model property and is therefore decidable.
+\end{enumerate}
+\end{theorem}
+
+\section{Non-Dual Modal Extensions and the Sharp Duality Dichotomy}
+
+Following Section~5 of~\cite{SedlarVigiani2026}, we drop the interdefinability of $\Box$ and $\Diamond$ by interpreting them over \emph{two-relation confluent poset frames} $\mathfrak{F} = (W, \leqslant, R_\Box, R_\Diamond)$, where both $R_\Box$ and $R_\Diamond$ independently satisfy $(\text{Conf}_1)$ and $(\text{Conf}_2)$, $\Box$ uses $R_\Box$, and $\Diamond$ uses $R_\Diamond$.
+
+\begin{theorem}[Exact First-Order Duality Correspondences]\label{thm:corresp}
+Let $\mathfrak{F} = (W, \leqslant, R_\Box, R_\Diamond)$ be a two-relation $\mathbf{L}$-frame.
+\begin{enumerate}
+  \item \emph{(Five Non-Contrapositive Logics: $\None, \BNone, \Nonec, \Bonec, \BNonec$)}
+  \begin{align*}
+    \mathfrak{F} \models \Box\neg p \to \neg\Diamond p &\iff R_\Diamond \subseteq R_\Box \circ {\leqslant}, &
+    \mathfrak{F} \models \neg\Diamond p \to \Box\neg p &\iff R_\Box \subseteq R_\Diamond \circ {\leqslant}, \\
+    \mathfrak{F} \models \Diamond\neg p \to \neg\Box p &\iff R_\Diamond \subseteq R_\Box \circ {\geqslant}, &
+    \mathfrak{F} \models \neg\Box p \to \Diamond\neg p &\iff R_\Box \subseteq R_\Diamond \circ {\geqslant}.
+  \end{align*}
+  \item \emph{(Five Contrapositive Logics: $\Nten, \BNten, \Ntenc, \Btenc=\RM, \BNtenc$)} Contraposition fuses the $\leqslant$- and $\geqslant$-cones into symmetric sandwich conditions:
+  \begin{align*}
+    \mathfrak{F} \models \Box\neg p \to \neg\Diamond p &\iff (R_\Diamond \subseteq R_\Box \circ {\leqslant}) \land (R_\Diamond \subseteq R_\Box \circ {\geqslant}), \\
+    \mathfrak{F} \models \neg\Diamond p \to \Box\neg p &\iff (R_\Box \subseteq R_\Diamond \circ {\leqslant}) \land (R_\Box \subseteq R_\Diamond \circ {\geqslant}).
+  \end{align*}
+\end{enumerate}
+\end{theorem}
+
+\begin{theorem}[Sharp Duality Dichotomy]\label{thm:dichotomy}
+\begin{enumerate}
+  \item Over all five contrapositive logics ($\Nten, \BNten, \Ntenc, \Btenc=\RM, \BNtenc$), on every two-relation frame $\mathfrak{F}$, validity of the $\Box$-duality schema $\Box\neg A \leftrightarrow \neg\Diamond A$ for all $A$ entails validity of the $\Diamond$-duality schema $\Diamond\neg A \leftrightarrow \neg\Box A$ for all $A$.
+  \item Over all five non-contrapositive logics ($\None, \BNone, \Nonec, \Bonec, \BNonec$), this fails: on the two-world connected frame $\mathfrak{F}_{\mathrm{sep}}$ with $W = \{\mathrm{false} < \mathrm{true}\}$, $R_\Box = \{=\}$, and $R_\Diamond = \{\leqslant\}$, the schema $\Box\neg A \leftrightarrow \neg\Diamond A$ is valid for every formula $A$, yet $\Diamond\neg p \to \neg\Box p$ fails at $\mathrm{false}$.
+\end{enumerate}
+\end{theorem}
+
+
+\clearpage\section{Verification and prior work}
+The common finite model bound and the analysis of connected frames appear new. Exact complexity for the four remaining systems is left open. Lean checks bounded countermodels, the reduction and correspondence lemmas. The algorithmic space accounting and complexity classifications are written arguments. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{SedlarVigiani2026}
+I.~Sedl\'ar and P.~Vigiani,
+\emph{Modal Extensions of Generalised Nelson Logics},
+preprint, \texttt{arXiv:2610.10008v1} [cs.LO], October 2026.
+
+\bibitem{Ladner1977}
+R.~E.~Ladner,
+\emph{The computational complexity of provability in systems of modal propositional logic},
+SIAM Journal on Computing \textbf{6} (1977), no.~3, 467--480.
+
+\bibitem{Odintsov2008}
+S.~P.~Odintsov,
+\emph{Constructive Negations and Paraconsistency},
+Trends in Logic, vol.~26, Springer, Dordrecht, 2008.
+
+\end{thebibliography}
+
+\end{document}

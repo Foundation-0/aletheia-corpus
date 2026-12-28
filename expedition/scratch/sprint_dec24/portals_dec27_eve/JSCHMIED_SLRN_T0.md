@@ -1,0 +1,35 @@
+# Portal T^0 — jschmied/slrn + Issue #135 (SOP-9/10/18) — fetched 2026-12-27 evening via `gh api`
+
+## Repo metadata (SOP-9)
+- `jschmied/slrn`: "Spectral Latent Reasoning Network: research on compact latent memory states (planning stage)"
+- Created 2026-12-17, updated 2026-12-27T21:48Z; default branch `main`; Python; Apache-2.0; 1 star, 0 forks.
+- **Open PRs: 0.** **Non-`main` branches: 29**, all `adapter-stage*` (adapter-stage0, adapter-stage1, adapter-stage1-interface, adapter-stage2-* x26 incl. batched-writer, compass, composition, conditional, decomposition, explicit-override, forced-choice, format, fresh, heldout-values, independent-writer, intermediate, joint-readout, kv-format, kv-transplant, kv-workspace, latent-foldback, multi-slot-v3, native, native-recon, override-routing, paired-readout, readout-fit, replication, semantic-slot).
+
+## README key findings (verbatim status 2026-12-27)
+- SLRN = tiny recurrent core (hundreds–thousands of params) reading records from a **protected associative memory**, autonomous record-to-record routing, self-decided HALT, all in latent state, no text generation. Long-term question: can the *program* live in **swappable memory** so a frozen core computes differently per loaded memory (RFC #134, E-C "cartridges").
+- Established: autonomous routing works with step-wise supervision — trained depth 1-2, exact answer+route+stop through depth 8 on unseen records, **12/12 D4 seeds**, independent replay **0 mismatches / 39,960 decisions** (Exp 2+3).
+- Stopping solved via **hard absorption** at first HALT; without it running flips **98%** of answers (Exp 5).
+- **M8b protected memory** recalls perfectly where additive memory collapses, but **hard slots are cheaper for small clean tables (K <= 32)** (Exp 4).
+- Diagnosed: answer-only training succeeds on only **2/12 seeds** — operation selector loses slots early, no gradient recovery (FRONTIER).
+- Running: Exp 6 (memory vs slot controls on noisy keys), E-A (classical executors GRU/LSTM/Transformer/Universal Transformer), E-B (selector fixes), E-C (operation semantics in swappable memory).
+- Prior art named: HRR/VSA, Associative LSTM, Wiener read, H3, Hrrformer, Phase-Associative Memory/SAM, Echo, MIRA. Contribution sought: quality/state-bytes/FLOP/latency Pareto comparison.
+
+## Issue #135 — "RFC: E-D — Active environmental learning, local plasticity and transferable memory"
+- State: **open**, created 2026-12-27T21:41Z, **0 comments**. Status: RFC / E0 hypothesis — proposed experiments and candidate gates, not a result.
+- Related: Research Atlas, E-A/B/C frontier, RFC #134 (E-C swappable memory); R-001 fast/slow state, R-011 cartridges, R-012 protected edits, R-017 latent predictive learning; I-023–I-026.
+- Hypotheses: **H1** active informative probes need fewer real interactions than passive observation to discover a hidden executable rule; **H2** frozen executor acquires operation semantics online via cartridge writes with no core/readout weight change; **H3** replay/planning over learned transitions reduces real interactions at controlled compute (imagined trajectories never substitute for real eval); **H4** cartridges built by exploration are exchangeable between frozen executors and combine with earlier knowledge; **H5** a small local reward/prediction-error rule can train routing/write-gating competitively with gradient baseline.
+- Candidate probe objective: `a* = argmax_a [ E[task reward|h,a] + beta I(H; O_next|h,a) - lambda cost(a) ]` (expected information gain, not raw prediction error).
+- **D0 (CPU calibration):** hidden-rule environment = eight D4 square symmetries on four vertices; hidden random bijection maps 8 action IDs to symmetries; compare uniform random vs non-adaptive balanced/exhaustive vs greedy entropy reduction vs adaptive table/matching solver vs fixed D4-geometry schedule; 100 paired held-out seeded bijections; report interactions-to-identify, held-out accuracy, wall time. Candidate discriminator: if greedy adaptive probing does not beat the strong fixed schedule, report that.
+- **D1 (learn a cartridge through interaction; freeze executor):** factorial design — hard indexed slots vs M8b protected writes x uniform/balanced vs active uncertainty probe policy; controls incl. zero-write, full-table oracle, exact indexed interpreter, GRU recurrent agent, D0 rule-aware solver; budgets 0/4/8/16/32/64 real probes; held-out graph/composition depths 1-8. Proposed gate: **>=95% joint correctness across held-out suite in >=3/4 seeds by <=32 probes**; sample-efficiency advantage requires **>=25% fewer real interactions than strongest matched non-adaptive baseline** or **>=10 pp gain at fixed budget**.
+- **D2 (reward-driven navigation, imagination, local plasticity):** hidden-rule graph world (8-32 vertices), sparse terminal reward; compare tabular Q-learning/Dyna-Q, GRU RL, frozen SLRN+writable memory, +learned latent transition model (rollout budgets 0/4/16), local-learning head (reward-modulated eligibility trace `e_ij(t) = rho e_ij(t-1) + x_i(t)[y_j(t)-baseline_j(t)]`) vs REINFORCE/policy-gradient matched controls. Gate: **>=90% goal success and >=25% lower real interaction count** than strongest matched passing control.
+- **D3 (continual learning, consolidation, cartridge exchange):** task sequence A->B->A->C with rule changes; cartridge exchange between frozen agents X/Y with novel compositions; gates: **>=95% unchanged-rule accuracy, >=95% recovery on changed rules within declared budget, >=90% held-out cross-cartridge composition accuracy**.
+- Accounting/falsification requirements: count ALL real interactions, pretraining, prior model generation, labels, replay/imagination, gradients, runtime, full memory; locked seeds; report all seeds; no pretrained-vs-scratch cost mismatch; E-A needed to disentangle architecture from supervision.
+- Sources: Sutton Dyna, Hafner et al. 2025 DreamerV3, Sekar et al. 2020 Plan2Explore, Andrychowicz 2017 HER, McClelland et al. 1995 complementary learning systems, Gerstner 2018 eligibility traces.
+
+## SOP-10 author graph — jschmied public repos (19 total, all `private==false`)
+Core research: **slrn** (above).
+DGX Spark (GB10) LLM-serving/quantization cluster: `deepseek-moe-gb10`, `deepseek-v41-flash-spark`, `dgx-spark-setup-guide`, `qwen3.8-Flash-DGX`, `Qwen3.8-Flash-Next-One-DGX-Spark`, `qwen38-flash-next-gb10` (22 stars), `TensorFold` (fast exact LLM decoding on Apple Silicon MLX, Zig), `tensorfold-agent-setup`, `TFQ` (TensorFold native quantisation), `HKV`/`HorizonKV`.
+Forks/other: `exllamav3`, `flashinfer`, `vllm` (2 stars), `gwtmockito`, `indi-allsky`, `iban-commons`, `pi-subagent-toolbudget`, `Qwen-Fixed-Chat-Templates` (8 stars).
+Author graph signal: concentrated on **LLM inference/serving/quantization on edge hardware + small latent-memory reasoning architectures**. No pure-math public presence.
+
+## H4 STATUS: **H4-RESTRICTED** — RL/active-learning/latent-memory ML research (SLRN, cartridges, world models, eligibility traces). Must route to non-Claude only.

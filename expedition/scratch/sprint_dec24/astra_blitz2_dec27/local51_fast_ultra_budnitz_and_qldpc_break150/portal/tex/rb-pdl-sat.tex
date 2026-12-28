@@ -1,0 +1,323 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\RBPDL}{\mathtt{RB\text{-}PDL}}
+\newcommand{\GPDL}{\mathtt{GPDL}}
+\newcommand{\NPDL}{\mathbb{N}\mathtt{PDL}}
+\newcommand{\PDL}{\mathtt{PDL}}
+\newcommand{\Ninf}{\mathbb{N}^{\infty}}
+\newcommand{\EXPTIME}{\mathrm{EXPTIME}}
+\newcommand{\Res}{\mathsf{Res}}
+\title{\LARGE\bfseries Satisfiability in dynamic logic with bounded and unbounded resources}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Resource modalities constrain the state and resource value reached by an execution. We ask whether any model satisfies a given formula. Four unbounded additive coordinates suffice to encode a nonhalting computation even without tests. With a fixed finite domain and fixed effective tables the regular language admits an exponential time decision procedure. Hardness already holds with one resource value and trivial constraints.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Resource-Bounded Propositional Dynamic Logic ($\RBPDL$), introduced by Liang and W\'ang~\cite{LiangWang2026} atop Generalized Propositional Dynamic Logic ($\GPDL$), extends classical Propositional Dynamic Logic ($\PDL$)~\cite{FischerLadner1979,HarelKozenTiuryn2000} with explicit resource profiles $c \in \Res = (\mathbb{R}_{\ge 0} \cup \{\infty\})^m$, quantitative resource constraints $\theta \in \Theta_0$, program preconditions $\mathsf{pre}$ and postconditions $\mathsf{post}$, and two resource-aware dynamic modalities: the \emph{guaranteed-bound} modality $[\pi \triangleright \theta]\psi$ and the \emph{conditional-bound} modality $[\pi, \theta]\psi$.
+
+Section~4 of~\cite{LiangWang2026} established that model checking for $\GPDL$ is in $\mathrm{P}^{\sigma}$ (Theorem~4.1) and model checking for $\RBPDL$ over finite resource spaces is in $\mathrm{P}^{\mathsf{Orc}_\theta, \sigma}$ (Theorem~4.3). Section~5 of~\cite{LiangWang2026} explicitly highlighted the logical theory of $\GPDL$ and $\RBPDL$ as open:
+
+What can be decided about satisfiability, expressivity and fragments?
+
+
+We resolve the satisfiability complexity, bisimulation invariance, modal structure, relative expressivity against $\NPDL$~\cite{ManoorkarPoiger2026}, and test-free fragment separation for regular $\RBPDL$.
+
+\begin{theorem}[Main Results]\label{thm:main}
+For regular $\RBPDL$ (with atomic programs, sequential composition, nondeterministic choice, Kleene star, and tests):
+\begin{enumerate}
+  \item \emph{(Unbounded Satisfiability Undecidability)} Over unbounded $4$-dimensional additive resources ($\Res = \mathbb{N}^4$) with linear inequality/equality constraints, satisfiability is undecidable ($\Pi^0_1$-hard) even for the test-free, identifier-free fragment: for every deterministic $2$-counter Minsky machine $M$, there is an explicit formula $\Phi_M$ such that $\Phi_M$ is satisfiable if and only if $M$ does not halt.
+  \item \emph{(Finite-Resource $\EXPTIME$-Completeness and Single-Exponential FMP)} For every fixed finite resource domain $\Res = \mathrm{Fin}\,K$ ($K \ge 1$) and finite specification $\mathsf{spec}$ of preconditions, postconditions, and quantitative predicates, satisfiability of full regular $\RBPDL$ (with both $[\pi \triangleright \theta]\psi$ and $[\pi, \theta]\psi$ and tests) is in $\EXPTIME$ for constant-time table access. Hardness holds already for the trivial one-value specification. Satisfiability is decided by a computable Pratt-style type-elimination procedure over $2^{K \cdot |\mathrm{FL}(\varphi)|}$ state types, and every satisfiable core formula $\varphi$ has a finite model of cardinality at most $2^{K \cdot |\varphi|}$.
+  \item \emph{(Bisimulation Invariance and Modal Structure)} All $\RBPDL$ formulas are invariant under cost-preserving atomic $\RBPDL$-bisimulations. Under quantitative negation, $[\pi \triangleright \theta]\psi \equiv [\pi, \neg\theta]\bot \land [\pi, \top]\psi$. Strong resource equivalence implies $\RBPDL$ modal equivalence, whereas functional equivalence does not.
+  \item \emph{(Relative Expressivity vs.\ $\NPDL$ and Test-Free Separation)} Test-free $\NPDL$ embeds faithfully into $1$-resource additive $\RBPDL$ over $\Ninf$, and $\RBPDL$ is strictly more expressive than $\NPDL$ (witnessed by $\langle a, \mathsf{cost}_1 < \infty \rangle p$). Moreover, test-free $\RBPDL$ is strictly less expressive than full $\RBPDL$ in the presence of resource-consuming tests $\mathsf{post}_?$.
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax and Semantics of Regular $\RBPDL$}
+
+Following Definitions~3.1--3.10 of~\cite{LiangWang2026}, fix countable sets of propositional variables $\Phi_0 = \mathbb{N}$, atomic programs $\Pi_0 = \mathbb{N}$, and quantitative predicates $\Theta_0 = \mathbb{N}$. Regular programs $\pi$ and surface $\RBPDL$ formulas $\varphi$ are generated by:
+\[
+  \pi ::= a \mid \pi_1 ; \pi_2 \mid \pi_1 \cup \pi_2 \mid \pi^* \mid A?, \qquad
+  \varphi ::= p \mid \theta \mid \neg\varphi \mid \varphi_1 \land \varphi_2 \mid [\pi \triangleright \theta]\varphi \mid [\pi, \theta]\varphi.
+\]
+A model specifies a state set $S$, atomic accessibility relations $R_a \subseteq S \times S$, valuations $V(p) \subseteq S$, preconditions $\mathsf{pre}(a, c)$, postconditions $\mathsf{post}(a, c)$, and quantitative evaluation $\mathsf{eval}(\theta, c)$. Configurations are pairs $(s, c) \in S \times \Res$. Atomic transitions $(s, c) \xrightarrow{a} (t, c')$ hold when $R_a(s,t)$, $\mathsf{pre}(a, c)$ holds, and $c' = \mathsf{post}(a, c)$; sequential composition, choice, Kleene star, and tests extend transitions inductively as in Footnote~3 of~\cite{LiangWang2026} (path-based configuration transitions, which coincide with state-based postconditions on acyclic deterministic chains). The two modal clauses are:
+\begin{align*}
+  M, s, c \models [\pi \triangleright \theta]\psi &\iff \forall (t, c'),\; (s, c) \xrightarrow{\pi} (t, c') \implies (c' \models \theta \land M, t, c' \models \psi), \\
+  M, s, c \models [\pi, \theta]\psi &\iff \forall (t, c'),\; ((s, c) \xrightarrow{\pi} (t, c') \land c' \models \theta) \implies M, t, c' \models \psi.
+\end{align*}
+
+\section{Undecidability of Unbounded Additive Regular $\RBPDL$}
+
+We first show that allowing unbounded non-negative additive resources immediately breaks decidability, even without tests or state identifiers. Let $\Res_4 = \mathbb{N}^4$, with quantitative atoms comparing pairs of coordinates: $r_i = r_j$ and $r_i > r_j$ ($i, j \in \{0,1,2,3\}$). Each atomic program $a \in \{0,1,2,3\}$ increments coordinate $a$ by $1$ (with precondition always true). A deterministic $2$-counter Minsky machine $M$ consists of a finite state count $Q \ge 1$, halting state $q_{\mathrm{halt}} < Q$, and an instruction table $\mathsf{prog} : \mathrm{Fin}\,Q \to \mathsf{Instr}$ with instructions $\mathsf{inc}_1(q')$, $\mathsf{inc}_2(q')$, $\mathsf{jzdec}_1(q_z, q_p)$, $\mathsf{jzdec}_2(q_z, q_p)$, and $\mathsf{halt}$.
+
+To encode two non-negative counters $(v_1, v_2)$ using strictly monotonic additive coordinates $(c_0, c_1, c_2, c_3) \in \mathbb{N}^4$, we represent each counter as a difference of two cumulative increment/decrement counters:
+\[
+  v_1 = c_0 - c_1, \qquad v_2 = c_2 - c_3.
+\]
+Thus $v_1 = 0 \iff c_0 = c_1$ and $v_1 > 0 \iff c_0 > c_1$ (similarly for $v_2$ via $c_2, c_3$). Incrementing counter $1$ executes atomic action $a_0$ ($c_0 \mapsto c_0 + 1$); decrementing counter $1$ (when $c_0 > c_1$) executes atomic action $a_1$ ($c_1 \mapsto c_1 + 1$); and symmetrically $a_2, a_3$ for counter $2$.
+
+Let $\Sigma = a_0 \cup a_1 \cup a_2 \cup a_3$. Using propositional variables $p_q$ ($q < Q$) to mark the control state of $M$, we construct an explicit test-free formula $\Phi_M$ (\texttt{encode2CM M}) asserting at the initial configuration $(s_0, (0,0,0,0))$:
+\begin{enumerate}
+  \item Initial state: $p_0$ holds (and $c_0 = c_1 \land c_2 = c_3$ holds at $(0,0,0,0)$).
+  \item Global invariants along $\Sigma^*$ (via $[\Sigma^*, \top]\cdots$):
+    \begin{itemize}
+      \item Mutual exclusion of control states: $p_q \to \neg p_{q'}$ for $q \neq q'$.
+      \item Non-halting: $\neg p_{q_{\mathrm{halt}}}$.
+      \item Step fidelity: at every reachable configuration satisfying $p_q$:
+        \begin{itemize}
+          \item if $\mathsf{prog}(q) = \mathsf{inc}_1(q')$, then $\langle a_0, \top \rangle p_{q'}$;
+          \item if $\mathsf{prog}(q) = \mathsf{inc}_2(q')$, then $\langle a_2, \top \rangle p_{q'}$;
+          \item if $\mathsf{prog}(q) = \mathsf{jzdec}_1(q_z, q_p)$, then $(c_0 = c_1 \to \langle a_0 ; a_1, \top \rangle p_{q_z}) \land (c_0 > c_1 \to \langle a_1, \top \rangle p_{q_p})$;
+          \item if $\mathsf{prog}(q) = \mathsf{jzdec}_2(q_z, q_p)$, then $(c_2 = c_3 \to \langle a_2 ; a_3, \top \rangle p_{q_z}) \land (c_2 > c_3 \to \langle a_3, \top \rangle p_{q_p})$.
+        \end{itemize}
+    \end{itemize}
+\end{enumerate}
+Notice the zero-branch trick: executing the two-step neutral sequence $a_0 ; a_1$ preserves $c_0 - c_1 = 0$ without requiring a zero-cost action!
+
+\begin{theorem}[Undecidability Reduction, \texttt{rb\_pdl\_undecidability\_reduction}]\label{thm:undec}
+For every deterministic $2$-counter Minsky machine $M$, the test-free $4$-resource additive $\RBPDL$ formula $\Phi_M$ is satisfiable if and only if $M$ does not halt:
+\[
+  \mathsf{AddSatisfiable}(\Phi_M) \iff \neg M.\mathsf{Halts}.
+\]
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+($\Rightarrow$) Suppose $M, s_0, (0,0,0,0) \models \Phi_M$. By induction on step count $t \in \mathbb{N}$, if the $t$-step configuration is $(q, v_1, v_2)$, there exists a $\Sigma^*$-reachable configuration $(s_t, c_t)$ satisfying $p_q$ with $c_{t,0} - c_{t,1} = v_1$ and $c_{t,2} - c_{t,3} = v_2$. Since $\Phi_M$ enforces $[\Sigma^*, \top]\neg p_{q_{\mathrm{halt}}}$, $q$ can never equal $q_{\mathrm{halt}}$, so $M$ does not halt.
+
+($\Leftarrow$) Suppose $M$ does not halt. Build the deterministic acyclic chain model on state space $\mathbb{N}$ (with intermediate states for the two-step zero-branch moves $a_0 ; a_1$ and $a_2 ; a_3$, or directly indexing macro-steps with exact cumulative costs). Every reachable state $t$ corresponds uniquely to the $t$-th machine configuration $(q_t, v_{1,t}, v_{2,t})$, satisfies $p_{q_t}$ (never $p_{q_{\mathrm{halt}}}$), and witnesses every step transition. Note that because the chain model is deterministic and acyclic, the proof is valid under both path-based and state-based postcondition semantics.
+\end{proof}
+
+\section{$\EXPTIME$-Completeness and Single-Exponential FMP for Finite-Resource $\RBPDL$}
+
+Now fix a finite resource domain $\Res = \mathrm{Fin}\,K$ ($K \ge 1$) and a specification $\mathsf{spec} = (\mathsf{pre}, \mathsf{delta}, \mathsf{evalQ})$ with $\mathsf{pre} : \Pi_0 \times \mathrm{Fin}\,K \to \mathrm{Bool}$, $\mathsf{delta} : \Pi_0 \times \mathrm{Fin}\,K \to \mathrm{Fin}\,K$, and $\mathsf{evalQ} : \Theta_0 \times \mathrm{Fin}\,K \to \mathrm{Bool}$.
+
+\subsection*{Linear-Size Core Reduction and Fischer--Ladner Closure}
+
+We first eliminate the two surface modalities $[\pi \triangleright \theta]\psi$ and $[\pi, \theta]\psi$ into a single unified-box core language $\mathsf{CoreForm}$ with $[\pi]\psi$ via $\mathsf{toCore}$:
+\[
+  \mathsf{toCore}([\pi \triangleright \theta]\psi) = [\pi](\theta \land \mathsf{toCore}(\psi)), \qquad
+  \mathsf{toCore}([\pi, \theta]\psi) = [\pi]\neg(\theta \land \neg\mathsf{toCore}(\psi)).
+\]
+\begin{lemma}[Core Equivalence, \texttt{surfSat\_iff\_coreSat}]\label{lem:core}
+For every finite-resource model $M$, state $s$, resource $c \in \mathrm{Fin}\,K$, and surface formula $\varphi$,
+\[
+  M, s, c \models_{\mathrm{surf}} \varphi \iff M, s, c \models_{\mathrm{core}} \mathsf{toCore}(\varphi).
+\]
+\end{lemma}
+
+For any core formula $\varphi$, we define the deduplicated Fischer--Ladner closure $\mathrm{FL}(\varphi)$ (\texttt{flD}) by mutual structural recursion on $\mathsf{CoreProg}$ and $\mathsf{CoreForm}$, closing under subformulas, sequential decomposition $[\pi_1 ; \pi_2]\psi \mapsto \{[\pi_1][\pi_2]\psi, [\pi_2]\psi\}$, choice decomposition $[\pi_1 \cup \pi_2]\psi \mapsto \{[\pi_1]\psi, [\pi_2]\psi\}$, star unfolding $[\pi^*]\psi \mapsto [\pi][\pi^*]\psi$, and test formulas $[A?]\psi \mapsto A$. Counting each constructor node as $1$ in the AST size $|\varphi|$ (\texttt{fSize}) gives:
+
+\begin{lemma}[Linear Fischer--Ladner Bound, \texttt{flD\_length\_le}]\label{lem:fl}
+For every core formula $\varphi$, $\mathrm{FL}(\varphi)$ is duplicate-free, Fischer--Ladner closed, contains $\varphi$, and satisfies $|\mathrm{FL}(\varphi)| \le |\varphi|$.
+\end{lemma}
+
+\subsection*{Pratt Type Elimination over Product State Types}
+
+Let $F := \mathrm{FL}(\varphi)$ with $L := |F| \le |\varphi|$. Because propositional variables $p \in \Phi_0$ depend only on the world $s \in S$ while quantitative atoms $\theta \in \Theta_0$ and modal formulas depend on the full configuration $(s, c) \in S \times \mathrm{Fin}\,K$, each world $s$ realizes a \emph{state type}
+\[
+  t(s) : \mathrm{Fin}\,K \times \mathrm{Fin}\,L \to \mathrm{Bool},
+\]
+bijectively bit-encoded as an index $t \in \mathrm{Fin}(2^{K \cdot L})$. A state type $t$ is \emph{Hintikka consistent} (\texttt{isHintikka}) if for all $c \in \mathrm{Fin}\,K$ and $i \in \mathrm{Fin}\,L$:
+\begin{enumerate}
+  \item for $F[i] = p$, $t(c, i) = t(0, i)$ (resource-invariance of propositional atoms);
+  \item for $F[i] = \theta$, $t(c, i) = \mathsf{evalQ}(\theta, c)$;
+  \item Boolean consistency for $\neg\alpha$ and $\alpha \land \beta$;
+  \item Local modal consistency: for $[\pi_1 ; \pi_2]\psi$, $[\pi_1 \cup \pi_2]\psi$, $[\pi^*]\psi$, and $[A?]\psi$, the bit $t(c, i)$ matches the corresponding local unfolding identity.
+\end{enumerate}
+
+Given $W : \mathrm{Fin}(2^{K \cdot L}) \to \mathrm{Bool}$, the canonical atomic transition $\mathsf{canonR}_W(a, t_1, t_2)$ holds iff $W(t_1) = W(t_2) = \mathsf{true}$ and for every $c \in \mathrm{Fin}\,K$ with $\mathsf{pre}(a, c) = \mathsf{true}$ and every $[a]\psi \in F$, if $t_1(c, [a]\psi) = \mathsf{true}$ then $t_2(\mathsf{delta}(a, c), \psi) = \mathsf{true}$.
+
+Program transitions $\mathsf{CanonTrans}_W(\pi, (t_1, c_1), (t_2, c_2))$ are computed by an exact Boolean reachability predicate $\mathsf{canonReach}_W(\pi, (t_1, c_1), (t_2, c_2))$, using $2^{K \cdot L} \cdot K$-step bounded iteration for Kleene star $\pi^*$ (justified by the pigeonhole principle on $\mathrm{Fin}(2^{K \cdot L}) \times \mathrm{Fin}\,K$). One elimination round $\mathsf{elimStep}(W)$ keeps $t$ iff $W(t) = \mathsf{true}$ and for every $c \in \mathrm{Fin}\,K$ and every $[\pi]\psi \in F$ with $t(c, [\pi]\psi) = \mathsf{false}$, there exists $(t', c')$ with $W(t') = \mathsf{true}$, $\mathsf{canonReach}_W(\pi, (t, c), (t', c')) = \mathsf{true}$, and $t'(c', \psi) = \mathsf{false}$.
+
+Starting from $W_0 = \mathsf{isHintikka}$, let $W^* := \mathsf{elimStep}^{2^{K \cdot L}}(W_0)$. Since $\mathsf{elimStep}$ is deflationary on $\mathrm{Fin}(2^{K \cdot L})$, $W^*$ is a fixpoint ($\mathsf{elimStep}(W^*) = W^*$). Define the canonical model $\mathfrak{M}^*$ with state space $S^* = \{t \in \mathrm{Fin}(2^{K \cdot L}) \mid W^*(t) = \mathsf{true}\}$, transitions $R^*_a = \mathsf{canonR}_{W^*}(a)$, and valuation $V^*(p, t) \iff t(0, p) = \mathsf{true}$.
+
+\begin{theorem}[Decidability, Single-Exponential FMP, and $\EXPTIME$-Completeness]\label{thm:fin}
+Fix $K \ge 1$ and a specification $\mathsf{spec} : \mathsf{FinSpec}\,K$.
+\begin{enumerate}
+  \item \emph{(Computable Decision Procedure, \texttt{finite\_rb\_pdl\_decidable})} The computable predicate $\mathsf{decideFinRbPdl}(\mathsf{spec}, \varphi)$ returns $\mathsf{true}$ if and only if $\varphi$ is satisfiable over $\mathsf{spec}$.
+  \item \emph{(Single-Exponential FMP, \texttt{finite\_rb\_pdl\_fmp\_injective})} Every satisfiable core formula $\varphi$ is satisfied in $\mathfrak{M}^*$, whose state space embeds injectively into $\mathrm{Fin}(2^{K \cdot |\varphi|})$.
+  \item \emph{(Faithful $\PDL$ Embedding and $\EXPTIME$-Completeness, \texttt{pdl\_embeds\_in\_fin\_rb\_pdl})} Standard $\PDL$ embeds faithfully into $1$-resource $\RBPDL$ (with trivial specification $\mathsf{pre} = \mathsf{true}$, $\mathsf{delta} = \mathrm{id}$). Since each Pratt elimination round executes in time polynomial in $2^{K \cdot |\varphi|} \cdot K \cdot |\varphi|$, satisfiability of regular $\RBPDL$ with a fixed effective finite table is in $\EXPTIME$. The trivial singleton case is $\EXPTIME$-complete.
+\end{enumerate}
+\end{theorem}
+
+\section{Bisimulation, Modal Structure, and Relative Expressivity}
+
+We now resolve the remaining structural and expressivity questions from Section~5 of~\cite{LiangWang2026}.
+
+\begin{definition}[$\RBPDL$-Bisimulation]\label{result-format-1}
+A relation $Z \subseteq S_1 \times S_2$ between two finite-resource models $M_1, M_2$ over $\mathsf{spec}$ is an \emph{$\RBPDL$-bisimulation} (\texttt{IsRbBisim}) if whenever $Z(s_1, s_2)$: (i) $V_1(p, s_1) \iff V_2(p, s_2)$ for all $p$; (ii) if $R_{1,a}(s_1, t_1)$ then $\exists t_2,\, R_{2,a}(s_2, t_2) \land Z(t_1, t_2)$; and (iii) symmetrically from $M_2$ to $M_1$.
+\end{definition}
+
+\begin{theorem}[$\RBPDL$-Bisimulation Invariance]\label{thm:bisim}
+If $Z$ is an $\RBPDL$-bisimulation between $M_1$ and $M_2$ with $Z(s_1, s_2)$, then for every surface $\RBPDL$ formula $\varphi$ and every resource $c \in \mathrm{Fin}\,K$,
+\[
+  M_1, s_1, c \models_{\mathrm{surf}} \varphi \iff M_2, s_2, c \models_{\mathrm{surf}} \varphi.
+\]
+\end{theorem}
+
+\begin{theorem}[Modal Interdefinability and Program Equivalence Hierarchy]\label{thm:modal}
+The modal and program-equivalence structure of $\RBPDL$ satisfies:
+\begin{enumerate}
+  \item \emph{(\texttt{boxD\_interdefinable\_under\_neg})} Whenever $\Theta_0$ contains $\top$ and a negation $\neg\theta$ of $\theta$, the guaranteed-bound modality is definable from the conditional-bound modality:
+  \[
+    [\pi \triangleright \theta]\psi \;\equiv\; [\pi, \neg\theta]\bot \land [\pi, \top]\psi.
+  \]
+  \item \emph{(\texttt{program\_equiv\_hierarchy}, cf.\ Example~3.14 of~\cite{LiangWang2026})} Strong resource equivalence (agreement on $\mathsf{pre}$, $\mathsf{delta}$, and $\mathsf{evalQ}$) implies $\RBPDL$ modal equivalence across all formulas, whereas functional equivalence (identical transition relation $R$ and preconditions $\mathsf{pre}$) does not: on a $1$-state model over $\mathrm{Fin}\,2$, keeping resource $0$ fixed vs.\ flipping it to $1$ is separated by $[a](\mathsf{cost} = 0)$.
+\end{enumerate}
+\end{theorem}
+
+\subsection*{Relative Expressivity Against $\NPDL$ and Test-Free Separation}
+
+Consider test-free $\NPDL$~\cite{ManoorkarPoiger2026} with regular programs $\pi ::= a \mid \pi_1 ; \pi_2 \mid \pi_1 \cup \pi_2 \mid \pi^*$ and graded modalities $\langle\pi\rangle_{\le k}\psi$ over $\Ninf$-weighted models $M = (S, R, V)$. In $1$-resource additive $\RBPDL$ over $\Ninf$ with quantitative atoms $\mathsf{cost}_1 = n$ and $\mathsf{cost}_1 < \infty$, define the compositional translation $\mathrm{tr}_c$ parameterized by current accumulated cost $c \in \mathbb{N}$:
+\[
+  \mathrm{tr}_c(\langle\pi\rangle_{\le k}\psi) := \bigvee_{j=0}^{k} \langle\pi, \mathsf{cost}_1 = c + j\rangle\, \mathrm{tr}_{c+j}(\psi).
+\]
+
+\begin{theorem}[$\NPDL$ Embedding and Strict Separation]\label{thm:npdl}
+Relative to test-free $\NPDL$ over $\Ninf$-weighted models:
+\begin{enumerate}
+  \item \emph{(Faithful Embedding, \texttt{npdl\_embeds\_in\_rb\_pdl})} For every $\Ninf$-weighted model $M$, state $s$, initial resource $c \in \mathbb{N}$, and test-free $\NPDL$ formula $\varphi$,
+  \[
+    M, s \models_{\NPDL} \varphi \iff M, s, c \models_{\RBPDL} \mathrm{tr}_c(\varphi).
+  \]
+  \item \emph{(Strict Expressivity Separation)} $\RBPDL$ over $\Ninf$ is strictly more expressive than test-free $\NPDL$: no test-free $\NPDL$ formula is equivalent to the bounded-termination formula $\langle a, \mathsf{cost}_1 < \infty \rangle p_0$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+For (1), path-cost translation invariance of additive transitions ensures $(s, 0) \xrightarrow{\pi} (t, m)$ iff $(s, c) \xrightarrow{\pi} (t, c + m)$ for all $c, m \in \mathbb{N}$. For (2), consider the $2$-state family $\{M_w\}_{w \in \Ninf}$ with a single $a$-edge from $s_0$ to $s_1$ of weight $w$ and $V(p_0) = \{s_1\}$. Every $\NPDL$ formula $\varphi$ has a finite maximum threshold $B(\varphi) \in \mathbb{N}$ and satisfies $M_w, s_0 \models_{\NPDL} \varphi \iff M_\infty, s_0 \models_{\NPDL} \varphi$ for all $w > B(\varphi)$, whereas $\langle a, \mathsf{cost}_1 < \infty \rangle p_0$ holds at $(M_w, s_0, 0)$ for every finite $w \in \mathbb{N}$ and fails at $(M_\infty, s_0, 0)$.
+\end{proof}
+
+Finally, in Definition~3.6--3.10 of~\cite{LiangWang2026}, tests $A?$ carry explicit test postconditions $\mathsf{post}_?$. When tests consume resources ($\mathsf{post}_?(c) = c + \mathsf{testCost}$):
+
+\begin{theorem}[Test-Free $\RBPDL$ Strict Separation]\label{thm:testfree}
+Every test-free $\RBPDL$ formula is invariant under changing $\mathsf{testCost}$, whereas $\langle p_0? \rangle(\mathsf{cost}_1 = 1)$ distinguishes $\mathsf{testCost} = 1$ from $\mathsf{testCost} = 0$ on a $1$-state model. Hence test-free $\RBPDL$ is strictly less expressive than full $\RBPDL$.
+\end{theorem}
+
+\paragraph{Scope of the time bound.} The finite tables must be accessible in polynomial time on occurring names. For each candidate relation and each program subterm, compute its Boolean matrix on pairs of types and resources by composition, union and transitive closure. Tests read type bits. Evaluate bounded obligations by scanning the resulting rows. Each round is polynomial in the number of configurations and the input length, and a changing round removes a type. The lower bound uses only the specification in the embedding, so it gives no hardness assertion for an arbitrary fixed table.
+
+\section{Verification and prior work}
+Earlier model checking results fix the model. The four counter reduction and finite resource analysis for satisfiability appear new. The hardness example uses a trivial specification. Lean checks the machine simulation, finite elimination and model bound, embeddings and separation witnesses. Effectivity, the machine undecidability result and runtime estimates are external to these checks. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\clearpage\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{LiangWang2026}
+X.~Liang and Y.~N.~W\'ang,
+\emph{Propositional Dynamic Logic for Resource-Bounded Programs},
+preprint, \texttt{arXiv:2612.09379v1} [cs.LO], December 2026.
+
+\bibitem{ManoorkarPoiger2026}
+K.~Manoorkar and W.~Poiger,
+\emph{Propositional Dynamic Logic with Program Costs},
+preprint, \texttt{arXiv:2611.02971v1} [cs.LO], November 2026.
+
+\bibitem{FischerLadner1979}
+M.~J.~Fischer and R.~E.~Ladner,
+\emph{Propositional dynamic logic of regular programs},
+Journal of Computer and System Sciences \textbf{18} (1979), no.~2, 194--211.
+
+\bibitem{Pratt1979}
+V.~R.~Pratt,
+\emph{Models of program logics},
+in Proc.\ 20th Annual Symposium on Foundations of Computer Science (FOCS), IEEE, 1979, pp.~115--122.
+
+\bibitem{HarelKozenTiuryn2000}
+D.~Harel, D.~Kozen, and J.~Tiuryn,
+\emph{Dynamic Logic},
+MIT Press, Cambridge, MA, 2000.
+
+\bibitem{Minsky1967}
+M.~L.~Minsky,
+\emph{Computation: Finite and Infinite Machines},
+Prentice-Hall, Englewood Cliffs, NJ, 1967.
+
+\end{thebibliography}
+
+\end{document}

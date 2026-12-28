@@ -1,0 +1,362 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+% With the paragraph skip below, leave two line returns before a heading and one after.
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title[Singleton rainbow 2-domination of P(6t,t)]{\LARGE\bfseries Singleton rainbow $2$-domination\\of the generalized Petersen graphs $P(6t,t)$}
+\author{Jacob Budnitz}
+\hypersetup{pdftitle={Singleton rainbow 2-domination of the generalized Petersen graphs P(6t,t)},pdfauthor={Jacob Budnitz}}
+\date{December 27, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{Luminal}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\setlength{\abovecaptionskip}{9pt}
+\newcommand{\cw}[2]{\ensuremath{\genfrac{}{}{0pt}{1}{\mathtt{#1}}{\mathtt{#2}}}}
+\newcommand{\sgam}{\widetilde{\gamma}_2}
+\begin{abstract}
+Colour some vertices of a graph red or blue, one colour each, so that every uncoloured vertex has both a red and a blue neighbour. The least possible number of coloured vertices is the singleton rainbow $2$-domination number of the graph. The generalized Petersen graph $P(6t,t)$ has outer vertices $u_i$ and inner vertices $v_i$ indexed modulo $6t$, with $u_i$ joined to $u_{i+1}$ and $v_i$, and $v_i$ joined to $v_{i+t}$. In 2026 Lange computed this number for $P(6t,t)$ with $2\le t\le 20$ and conjectured a formula for every $t\ge2$: the value is $18$ for $t=3$ and $5t+1+\lfloor t/8\rfloor+\lfloor (t+5)/8\rfloor$ otherwise. We prove the conjecture. The upper bound is given by explicit colourings, built by repeating one block of eight columns. The lower bound is computer-assisted: an integer potential on pairs of columns shows that at least $21t/4$ vertices are needed, and a finite analysis of the near-extremal colourings supplies the last unit when $t\equiv 0,3,4\pmod 8$. The computation takes a few seconds and was repeated by a second program using a different method. The full theorem has also been checked in Lean~4, where the finite computations are run as compiled code.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{Introduction}
+A \emph{singleton rainbow $2$-dominating function} of a graph $G$ is a map $f\colon V(G)\to\{0,1,2\}$ such that every vertex $x$ with $f(x)=0$ has a neighbour of value $1$ and a neighbour of value $2$. We call $1$ and $2$ colours and say that $x$ is uncoloured if $f(x)=0$. The weight of $f$ is the number of coloured vertices, and $\sgam(G)$ denotes the least weight. The parameter also appears as rainbow $2$-domination~\cite{Bonomo} and dual-server domination~\cite{Dual}. It differs from the classical $2$-rainbow domination number, where a vertex may carry both colours at cost two.
+
+For $t\ge2$ the generalized Petersen graph $P(6t,t)$ has vertices $u_i,v_i$ with $i\in\mathbb Z_{6t}$ and edges $u_iu_{i+1}$, $u_iv_i$ and $v_iv_{i+t}$. Lange~\cite{Lange} gave an algorithm that computes $\sgam(P(6t,t))$ in time linear in $t$, ran it for $2\le t\le20$, and proposed the general formula as Conjecture~25. The last of those runs took more than fourteen hours. We prove the formula.
+
+\begin{theorem}\label{main}
+For every integer $t\ge 2$ with $t\neq3$,
+\[
+\sgam(P(6t,t))=5t+1+\Big\lfloor\frac t8\Big\rfloor+\Big\lfloor\frac{t+5}8\Big\rfloor ,
+\]
+and $\sgam(P(18,3))=18$.
+\end{theorem}
+
+Writing $t=8k+r$ shows that the formula equals $\lceil 21t/4\rceil+\varepsilon(t)$, where $\varepsilon(t)=1$ if $t\equiv0,3,4\pmod 8$ and $\varepsilon(t)=0$ otherwise. The proof follows this form. The asymptotic density of coloured vertices is $\frac{21}{4}\cdot\frac1{12}=\frac{7}{16}$.
+
+\textbf{Earlier work.} The classical parameter was studied for generalized Petersen graphs by Shao et al.~\cite{Shao}, and for the family $P(ck,k)$ by Brezovnik, Rupnik Poklukar and \v{Z}erovnik~\cite{Brez}. According to Lange, the latter paper also treats the singleton version and obtains exact values for some subfamilies, but does not determine $\sgam(P(6t,t))$ for all $t$. We relied on that description, since we could not obtain the full text. Erve\v{s} and \v{Z}erovnik~\cite{EZ} studied three colours on $P(6k,k)$, which is the subject of Lange's Conjecture~26. That conjecture is not addressed here. We found no earlier proof of Conjecture~25 in searches made on December 27, 2026.
+
+\section{Columns}
+Arrange the vertices in $t$ columns and six rows. Column $i$ consists of the outer vertices $u_{i+jt}$ and the inner vertices $v_{i+jt}$ for rows $j\in\mathbb Z_6$. The inner vertices of a column form a $6$-cycle in the order of the rows. Within a row, $u_{i+jt}$ is adjacent to the outer vertices of columns $i-1$ and $i+1$. Continuing past the last column shifts the rows by one, because $u_{t+jt}=u_{(j+1)t}$.
+
+Let $\Sigma=\{0,1,2\}^6$, and define the rotation $\rho\colon\Sigma\to\Sigma$ by $(\rho a)_j=a_{j+1}$. A map $f$ on the vertices is the same as a sequence of outer columns $c_0,\dots,c_{t-1}\in\Sigma$ and inner columns $b_0,\dots,b_{t-1}\in\Sigma$. We extend the outer sequence to all integers by $c_{i+t}=\rho c_i$. The domination conditions say that for all $i$ and $j$,
+\begin{align}
+(c_i)_j=0&\ \Longrightarrow\ \{1,2\}\subseteq\{(c_{i-1})_j,(c_{i+1})_j,(b_i)_j\},\label{outer}\\
+(b_i)_j=0&\ \Longrightarrow\ \{1,2\}\subseteq\{(b_i)_{j-1},(b_i)_{j+1},(c_i)_j\}.\label{inner}
+\end{align}
+Both conditions for column $i$ involve only $c_{i-1},c_i,c_{i+1}$ and $b_i$. For $a,b,c\in\Sigma$ let $\mu(a,b,c)$ be the number of nonzero entries of $b$ plus the least number of nonzero entries of an inner column that satisfies \eqref{outer} and \eqref{inner} when $b$ is the outer column and $a,c$ are its neighbours. Put $\mu=\infty$ if there is none. Then
+\begin{equation}\label{sum}
+\sgam(P(6t,t))=\min\ \sum_{i=0}^{t-1}\mu(c_{i-1},c_i,c_{i+1}),
+\end{equation}
+where the minimum is over all sequences with $c_{i+t}=\rho c_i$.
+
+Let $\Gamma$ be the directed graph with vertex set $\Sigma^2$ and an arc $(a,b)\to(b,c)$ whenever $\mu(a,b,c)<\infty$. It has $531\,441$ vertices and $308\,915\,776$ arcs, the number of transitions reported in~\cite{Lange}. A sequence in \eqref{sum} is a walk of length $t$ in $\Gamma$ from some vertex $x$ to $\rho x$, where $\rho$ acts on both coordinates. We call this a \emph{twisted closed walk} of length $t$.
+
+\section{Upper bound}
+We write a column as \cw{abcdef}{ghijkl}, with the outer entries for rows $0,\dots,5$ above the inner entries. Let $B$ be the block of eight columns
+\[
+B=\ \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{001000}{020201}\ \cw{110110}{002002}\ \cw{000001}{201020}\ \cw{122210}{001002}\ \cw{000001}{201020}
+\]
+of weight $42$, shown in Figure~\ref{fig}. For each residue $r$ modulo $8$, Table~\ref{tab} gives an ending $E_r$ of length $\ell_r\equiv r\pmod 8$.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.92cm,y=0.5cm,every node/.style={font=\footnotesize}]
+\node[rotate=90] at (-1.45,-2.50) {outer vertices};
+\node at (-0.75,0.00) {$0$};
+\node at (-0.75,-1.00) {$1$};
+\node at (-0.75,-2.00) {$2$};
+\node at (-0.75,-3.00) {$3$};
+\node at (-0.75,-4.00) {$4$};
+\node at (-0.75,-5.00) {$5$};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (0,0.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (0,-1.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-2.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (0,-3.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (0,-4.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-5.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,0.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-1.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (1,-2.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-3.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-4.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-5.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (2,0.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (2,-1.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (2,-2.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (2,-3.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (2,-4.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (2,-5.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,0.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-1.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (3,-2.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-3.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-4.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-5.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (4,0.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (4,-1.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-2.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (4,-3.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (4,-4.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-5.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,0.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-1.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-2.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-3.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-4.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (5,-5.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (6,0.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (6,-1.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (6,-2.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (6,-3.00) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (6,-4.00) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (6,-5.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,0.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-1.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-2.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-3.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-4.00) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (7,-5.00) {1};
+\node[rotate=90] at (-1.45,-9.60) {inner vertices};
+\node at (-0.75,-7.10) {$0$};
+\node at (-0.75,-8.10) {$1$};
+\node at (-0.75,-9.10) {$2$};
+\node at (-0.75,-10.10) {$3$};
+\node at (-0.75,-11.10) {$4$};
+\node at (-0.75,-12.10) {$5$};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (0,-9.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (0,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (0,-12.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (1,-8.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-9.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (1,-10.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (1,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (1,-12.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (2,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (2,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (2,-9.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (2,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (2,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (2,-12.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (3,-8.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-9.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (3,-10.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (3,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (3,-12.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (4,-9.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (4,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (4,-12.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (5,-7.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (5,-9.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (5,-11.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (5,-12.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (6,-7.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (6,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (6,-9.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (6,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (6,-11.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (6,-12.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (7,-7.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-8.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,fill=black,text=white] at (7,-9.10) {1};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-10.10) {};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black,very thick,fill=black!18] at (7,-11.10) {2};
+\node[circle,inner sep=0pt,minimum size=0.40cm,draw=black!45] at (7,-12.10) {};
+\node at (0,1.05) {$0$};
+\node at (1,1.05) {$1$};
+\node at (2,1.05) {$2$};
+\node at (3,1.05) {$3$};
+\node at (4,1.05) {$4$};
+\node at (5,1.05) {$5$};
+\node at (6,1.05) {$6$};
+\node at (7,1.05) {$7$};
+\node at (-0.75,1.05) {row};
+\draw[dashed,black!60] (3.5,0.6)--(3.5,-12.7);
+\end{tikzpicture}
+\caption{The repeating block $B$. Columns $0$ to $7$ run from left to right. Black discs have colour $1$, shaded discs colour $2$, and empty circles are uncoloured. The right half is the left half with the rows shifted by three.}\label{fig}
+\end{figure}
+
+\begin{table}[ht]
+\centering\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}cclc@{}}
+\toprule
+$r$ & $\ell_r$ & ending $E_r$ & weight\\ \midrule
+0 & 8 & \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{001000}{020201}\ \cw{110110}{002002}\ \cw{000001}{201020}\ \cw{122200}{001022}\ \cw{000010}{210202} & 43\\
+\addlinespace[6pt]
+1 & 9 & \cw{110110}{002002}\ \cw{001100}{020021}\ \cw{200002}{010210}\ \cw{022022}{100100}\ \cw{000200}{201010}\ \cw{112021}{200100}\ \cw{000200}{201010}\ \cw{222002}{100120} & 48\\
+\addlinespace[2pt]
+ & & \cw{000010}{010202} & \\
+\addlinespace[6pt]
+2 & 10 & \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{001000}{020201}\ \cw{110110}{002002}\ \cw{002001}{201020}\ \cw{120210}{001002}\ \cw{000000}{011022} & 53\\
+\addlinespace[2pt]
+ & & \cw{222101}{010020}\ \cw{000010}{010202} & \\
+\addlinespace[6pt]
+3 & 11 & \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{001000}{020201}\ \cw{110110}{002002}\ \cw{000001}{201020}\ \cw{122210}{001002}\ \cw{000000}{011102} & 59\\
+\addlinespace[2pt]
+ & & \cw{200221}{011001}\ \cw{022000}{100102}\ \cw{000010}{210202} & \\
+\addlinespace[6pt]
+4 & 4 & \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{000010}{022201} & 22\\
+\addlinespace[6pt]
+5 & 5 & \cw{110110}{002002}\ \cw{011000}{200201}\ \cw{000122}{102001}\ \cw{222000}{001201}\ \cw{000010}{010202} & 27\\
+\addlinespace[6pt]
+6 & 14 & \cw{110110}{002002}\ \cw{011000}{200201}\ \cw{000022}{120100}\ \cw{202202}{010010}\ \cw{022000}{100120}\ \cw{000011}{210200}\ \cw{101101}{020020}\ \cw{010000}{202010} & 74\\
+\addlinespace[2pt]
+ & & \cw{101222}{020010}\ \cw{010000}{202010}\ \cw{101101}{020020}\ \cw{000010}{010202}\ \cw{222101}{010020}\ \cw{000010}{010202} & \\
+\addlinespace[6pt]
+7 & 7 & \cw{110110}{002002}\ \cw{001000}{020201}\ \cw{210122}{002001}\ \cw{101000}{020201}\ \cw{000010}{010202}\ \cw{222101}{010020}\ \cw{000010}{010202} & 37\\
+\addlinespace[6pt]
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\caption{Endings. A second line continues the same ending.}\label{tab}
+\end{table}
+
+\begin{lemma}\label{up}
+For $t\ge2$ the value in Theorem~\ref{main} is attained.
+\end{lemma}
+\begin{proof}
+For $t=\ell_r+8k$ with $k\ge0$, use the columns $B^kE_r$. By \eqref{outer} and \eqref{inner}, the conditions at a column depend only on that column and the outer columns on either side, with the row shift applied where the sequence wraps around. Every such triple of consecutive columns that occurs for some $k\ge 2$ occurs already for $k=2$. Hence it is enough to check $k=0,1,2$ for each of the eight residues, which is a finite inspection. The weight is $42k+w(E_r)$, and the last column of Table~\ref{tab} shows that $w(E_r)$ is the claimed value at $t=\ell_r$. The formula also increases by $42$ when $t$ increases by $8$. This covers every $t\ge2$ except $2,3,6$, for which Table~\ref{small} gives colourings.
+\end{proof}
+
+\begin{table}[ht]
+\centering\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}clc@{}}
+\toprule
+$t$ & columns & weight\\ \midrule
+2 & \cw{000120}{102001}\ \cw{210002}{102010} & 11\\
+\addlinespace[6pt]
+3 & \cw{020010}{101020}\ \cw{202101}{010020}\ \cw{022122}{100100} & 18\\
+\addlinespace[6pt]
+6 & \cw{002201}{210010}\ \cw{020000}{101020}\ \cw{200112}{012010}\ \cw{001000}{020201}\ \cw{110020}{002102}\ \cw{000201}{201010} & 32\\
+\addlinespace[6pt]
+\bottomrule
+\end{tabular}
+\vspace{6pt}
+\caption{Optimal colourings for the three remaining values of $t$.}\label{small}
+\end{table}
+
+\section{Lower bound}
+The computer-assisted statements of this section are collected in two lemmas. All quantities in them are integers.
+
+\begin{lemma}\label{pot}
+There is a function $H\colon\Sigma^2\to\{-7,\dots,0\}$ with $H(\rho x)=H(x)$ for all $x$ such that every arc $(a,b)\to(b,c)$ of\/ $\Gamma$ satisfies
+\[
+e(a,b,c):=4\mu(a,b,c)-21+H(a,b)-H(b,c)\ \ge 0 .
+\]
+\end{lemma}
+\begin{proof}
+Let $H(x)$ be the least value of $\sum(4\mu-21)$ over all walks in $\Gamma$ ending at $x$, including the empty walk. The Bellman--Ford iteration started from the zero function reaches a fixed point after six rounds, and the fixed point takes values in $\{-7,\dots,0\}$. The program then checks the inequality on all $308\,915\,776$ arcs and the invariance under $\rho$ on all vertices.
+\end{proof}
+
+We call $e$ the \emph{excess} of an arc, and an arc \emph{tight} if its excess is $0$. Consider a twisted closed walk of length $t$ and weight $w$. Its values of $H$ telescope to $H(x)-H(\rho x)=0$, so its total excess is
+\begin{equation}\label{excess}
+4w-21t\ \ge\ 0 .
+\end{equation}
+In particular $\sgam(P(6t,t))\ge\lceil21t/4\rceil$. This is the claimed value for $t\equiv1,2,5,6,7\pmod 8$.
+
+\begin{lemma}\label{struct}
+The tight arcs and the arcs of excess $1$ have the following properties.
+\begin{enumerate}
+\item[(a)] The closed walks of tight arcs run inside twelve pairwise disjoint directed cycles of length $8$, on $96$ vertices in total. Each of these vertices has exactly one tight arc to another of them, and no tight walk leaves this set and returns to it. No cycle is mapped to itself by $\rho$.
+\item[(b)] A walk of tight arcs that avoids these $96$ vertices has at most $9$ arcs.
+\item[(c)] For $t\in\{3,11,19,27\}$ there is no twisted closed walk of length $t$ with total excess $1$.
+\item[(d)] No twisted closed walk of length $3$ has weight less than $18$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+There are $751\,144$ tight arcs. For (a), repeatedly delete tight arcs whose head has no outgoing tight arc or whose tail has no incoming one. This never deletes an arc on a closed walk or on a walk joining two closed walks. The $96$ arcs that remain form the twelve cycles, and $\rho$ is applied to each. For (b), delete the $96$ vertices and remove arcs into sinks until none are left, which takes nine rounds. For (c), a walk of total excess $1$ has exactly one arc of excess $1$, and we may start the walk just after it. For each head $q$ of one of the $1\,012\,644$ arcs of excess $1$, taken up to rotation and exchange of colours, the program lists all endpoints $p$ of tight walks of length $t-1$ from $q$ and finds that $p\to\rho q$ is never an arc of excess $1$. For (d), all $3^{18}$ choices of three outer columns are examined.
+\end{proof}
+
+The twelve cycles form two families of six under rotation and exchange of colours. The block $B$ is a member of the first family. In that family $\rho^3$ maps each cycle to itself, as Figure~\ref{fig} shows, and in the second family $\rho^3$ does so after the colours are exchanged.
+
+\begin{proof}[Proof of Theorem~\ref{main}]
+By Lemma~\ref{up} and \eqref{excess}, only $t\equiv0,3,4\pmod 8$ remain, where we must show that the weight $\lceil 21t/4\rceil$ is impossible.
+
+Let $t\equiv0$ or $4\pmod 8$. Weight $21t/4$ would give a twisted closed walk from $x$ to $\rho x$ of total excess $0$, so all its arcs are tight. Following it with its images under $\rho,\dots,\rho^5$ gives a closed tight walk, which by Lemma~\ref{struct}(a) stays in one of the twelve cycles. That cycle contains both $x$ and $\rho x$. Since $\rho$ permutes the disjoint cycles, it maps this cycle to itself, a contradiction.
+
+Let $t\equiv3\pmod 8$. Then $21t\equiv3\pmod4$, and weight $\lceil21t/4\rceil$ corresponds to total excess $1$. We show by induction that no such walk exists. For $t\le27$ this is Lemma~\ref{struct}(c). Let $t\ge35$ and suppose there is one, starting just after its arc of excess $1$. Its first $t-1\ge34$ arcs form a tight walk $W$. By Lemma~\ref{struct}(a), the vertices of $W$ on the twelve cycles are consecutive in $W$ and lie on one cycle. Before and after them there are at most $10$ vertices each, by Lemma~\ref{struct}(b). So at least $t-20\ge15$ consecutive vertices of $W$ run around a cycle of length $8$. Removing one full turn leaves a twisted closed walk of length $t-8$ with total excess $1$, contradicting the induction hypothesis.
+
+This proves $\sgam(P(6t,t))\ge\lceil21t/4\rceil+1$ for $t\equiv0,3,4\pmod8$. For $t=3$, Lemma~\ref{struct}(d) gives the stronger bound $18$.
+\end{proof}
+
+\section{Verification}
+Two supplementary programs check the computational statements above. The first, \texttt{check\_lower.py}, recomputes $\mu$ and $H$ from their definitions and asserts each number in Lemmas~\ref{pot} and~\ref{struct}. It uses only integer arithmetic and runs in about ten seconds. The second, \texttt{check\_upper.py}, builds the graph $P(6t,t)$ itself and tests the colourings of Lemma~\ref{up} vertex by vertex for $2\le t\le600$, which includes the cases $k=0,1,2$ needed in the proof.
+
+\textbf{Lean.} The statement of Theorem~\ref{main}, for all $t\ge2$, has been proved in Lean~4.33.1 with Mathlib. The theorem is \texttt{srd\_generalizedPetersen}, and the file \texttt{Defs.lean} contains the definitions of the graph, of singleton rainbow $2$-dominating functions and of the minimum weight. The upper bound uses only the three standard axioms of Lean. The lower bound follows the argument above, with the column graph replaced by the smaller one described in the next paragraph. It depends on three finite computations that are evaluated by compiled code and not by the Lean kernel. Two of them check the potential and the structure of the tight arcs through \texttt{native\_decide}, one over $477\,040\,080$ transitions between columns and one over all $15\,625$ column states. The third excludes weight $17$ for $t=3$ through \texttt{bv\_decide}, which uses a SAT solver and a verified certificate checker. Trusting the lower bound therefore means trusting the Lean compiler as well as the kernel.
+
+An earlier C++ program, written before this argument was found, treats the problem differently. Its states record one outer column together with the colour that each uncoloured vertex still needs, $5^6$ states in all. For each of $1329$ starting states, representing all of them up to rotation and exchange of colours, it iterates the vector of least weights until that vector repeats after eight steps with an increase of exactly $42$. This happens within $22$ steps in every case, which determines $\sgam(P(6t,t))$ for all $t$, and the values agree with Theorem~\ref{main}. Both programs also agree with Lange's values for $2\le t\le20$. An integer programming solver confirmed the values $11$, $18$, $22$ and $32$ for $t=2,3,4,6$.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for recent conjectures that might be refuted, required a check that any result would be new, and chose to complete the proof of this conjecture. Budnitz's earlier project instructions, to prune searches by symmetry and to use reusable local programs, shaped the computation. The computations ran on Budnitz's computer.
+
+The research and writing were done under Budnitz's direction by Anthropic's Claude Opus~5.6, working in Claude Code. The model selected the conjecture, first as a candidate for a counterexample. It wrote the C++ program that showed the formula to be true, then the independent potential argument, the colourings, the verification scripts, the literature screening and this manuscript. It also wrote the Lean proof. No independent human review of the proof has been recorded.
+
+\begin{thebibliography}{9}
+\bibitem{Bonomo} F. Bonomo, B. Bre\v{s}ar, L. N. Grippo, M. Milani\v{c} and M. D. Safe, \emph{Domination parameters with number 2: interrelations and algorithmic consequences}, Discrete Appl. Math. \textbf{235} (2018), 23--50.
+\bibitem{Brez} S. Brezovnik, D. Rupnik Poklukar and J. \v{Z}erovnik, \emph{On 2-rainbow domination of generalized Petersen graphs $P(ck,k)$}, Mathematics \textbf{11} (2023), no.~10, 2271.
+\bibitem{Dual} M. Chellali, T. W. Haynes and S. T. Hedetniemi, \emph{Dual-server domination in graphs}, Discrete Appl. Math. \textbf{387} (2026), 251--259.
+\bibitem{EZ} R. Erve\v{s} and J. \v{Z}erovnik, \emph{On 3-rainbow domination number of generalized Petersen graphs $P(6k,k)$}, Symmetry \textbf{13} (2021), no.~10, 1860.
+\bibitem{Lange} P. Lange, \emph{Complexity, bounds, and exact algorithms for rainbow $k$-domination in regular graphs}, arXiv:2610.06906v1, 2026.
+\bibitem{Shao} Z. Shao, H. Jiang, P. Wu, S. Wang, J. \v{Z}erovnik, X. Zhang and J. Liu, \emph{On 2-rainbow domination of generalized Petersen graphs}, Discrete Appl. Math. \textbf{257} (2019), 370--384.
+\end{thebibliography}
+
+\end{document}

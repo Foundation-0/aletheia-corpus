@@ -1,0 +1,130 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\usepackage{tikz,float}
+\title{\LARGE\bfseries Recovering a Young diagram from\\unweighted clique energies}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\begin{document}
+\begin{abstract}
+A query specifies the size of a unit-weight clique on a fixed set of $n$ vertices and returns the lowest eigenvalue in an unknown irreducible sector of the swap Hamiltonian. We prove that exact recovery of the sector requires and suffices to use order $\sqrt n$ adaptive queries, whereas every predetermined list requires order $n$. Both orders persist with bounded error and for an oracle giving the highest eigenvalue. Returning both endpoints in a single reading leaves both orders unchanged. The separating weighted graph was already implicit in Alon and Kozma. Our bounds quantify what can be recovered using only unweighted cliques and one or both spectral endpoints per query.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{The inverse problem}
+Klep, Štrekelj and Volčič ask after Theorem 1.11 of \cite{KSV} whether graph spectra can distinguish the irreducible sectors of quantum Max $d$-cut. Their Definition 1.5 allows weights. Alon and Kozma \cite[§3.1, remark 1 after (5)]{AK} already give one weighted graph whose least eigenvalue strictly orders all partitions lexicographically. The weights decrease exponentially with the vertex index. We ask how many measurements suffice if every present edge has weight one and the experimenter can choose only the size of a clique.
+
+The unknown sector is a partition $\lambda\vdash n$. Set $G_k=K_k\sqcup(n-k)K_1$, for $1\le k\le n$. A query at $k$ returns the exact least eigenvalue of
+\[
+ H_k^\lambda=2\sum_{1\le i<j\le k}\bigl(I-\rho_\lambda((ij))\bigr),
+\]
+where $\rho_\lambda$ is the Specht representation. The graph has labeled vertices, but a change of labels conjugates the operator. Our model assumes access to the energy of the individual sector. It assigns no cost to preparing a sector or estimating an eigenvalue.
+
+\begin{theorem}\label{thm:main}
+For arbitrary partitions of $n$, the optimal worst-case number of queries is $\Theta(\sqrt n)$ when each rank may depend on earlier replies, and $\Theta(n)$ when all ranks must be selected in advance. These orders hold also for randomized algorithms with a worst-case query budget and success probability at least $2/3$ on each input. The same bounds hold whether one fixed endpoint or both endpoints are returned at each rank.
+\end{theorem}
+
+The theorem allows arbitrarily many rows, as in the qudit model when $d\ge n$. The upper bounds also apply to every row-restricted class. The lower bounds concern the stated clique family and the specified endpoint observations. In contrast, Vatter \cite{V} reconstructs a partition from the set of all subpartitions of one specified size. Such a set carries more information than its extremal content.
+
+\section{The quantity a clique measures}
+Number rows and columns from one. Write $F_\lambda(k)$ for the sum of $j-i$ over the first $k$ boxes $(i,j)$ read across rows, starting at the top. Set $F_\lambda(0)=0$.
+\begin{lemma}\label{lem:oracle}
+The smallest eigenvalue of $H_k^\lambda$ is $k(k-1)-2F_\lambda(k)$. The largest is $k(k-1)+2F_{\lambda'}(k)$, where $\lambda'$ is the transpose.
+\end{lemma}
+\begin{proof}
+Repeated Young branching gives exactly the diagrams $\nu\subseteq\lambda$ of size $k$ on restriction to $S_k$. Each can be reached by removing corners outside $\nu$. The transposition class sum acts on $\nu$ by its total content \cite[Lemma 3 and its proof]{AK}. If a subdiagram differs from the first $k$ boxes, choose the first unfilled row and transfer to its end the last box of the bottom occupied row. The earlier rows are full, so the addition is legal. The bottom row is strictly lower and has length at most the length of the receiving row before the move. Content strictly increases. Iteration gives the unique maximum. Transposition negates contents and gives the minimum.
+\end{proof}
+
+We may therefore query $F(k)$ directly. Querying every rank recovers the diagram. Two successive box contents increase by one within a row and decrease strictly at every transition to a new row. This also supplies an unweighted solution to the existence question using classical branching. We claim the quantitative query bounds as the contribution.
+
+\section{An adaptive reconstruction}
+Suppose $s$ boxes are known, comprising $h$ complete rows. The previous run of equal row lengths has already been completely recovered. If boxes remain, let $L$ be the next row length. Starting with a known upper bound $U$ on $L$, one query tests $L\ge x$ for $1\le x\le U\le n-s$ by checking
+\[
+ F(s+x)-F(s)=\binom{x}{2}-hx .
+\]
+If the row ends too soon, filling $x$ boxes across several rows gives strictly smaller content than the single-row continuation. This is the same transfer argument as in Lemma~\ref{lem:oracle}, now applied inside a hypothetical unconstrained first row.
+
+After finding $L$, one query decides whether the next $b$ rows all have length $L$, provided $bL\le n-s$. Compare $F(s+bL)-F(s)$ with
+\[
+ b\binom{L}{2}-L\bigl(bh+\tbinom{b}{2}\bigr).
+\]
+All remaining widths are at most $L$, and the $b$-by-$L$ rectangle uniquely maximizes the content of $bL$ boxes under that cap. If $bL>n-s$ the answer is already known. This test finds the multiplicity $m$ of $L$ and yields the next starting value $F(s+mL)$ without another query.
+
+For the first row use $U=n$. Later use the previous length minus one, reduced to $n-s$ when necessary. For the width test, try deficits $U-x$ starting at zero and doubling from one, capped at $U-1$. Bisect the resulting bracket. The cost is $O(1+\log(1+U-L))$. For multiplicity, double $b$ and then bisect, at cost $O(1+\log(1+m))$. These costs depend on the gaps and multiplicities actually encountered.
+
+Write $L_1>\cdots>L_r>0$ for the distinct lengths and $m_i$ for their multiplicities. There are at most $\sqrt{2n}$ distinct lengths. Put $L_{r+1}=0$, $a_i=L_i-L_{i+1}$. Independent choices $0\le v_i\le m_i$ give distinct partitions of size at most $n$ by using $v_i$ copies of $L_i$. Likewise choices $0\le u_i\le a_i$ give distinct partitions by taking $u_i$ copies of $i$, since $\sum_i i a_i=\sum_i L_i\le n$. Thus both $\prod_i(1+m_i)$ and $\prod_i(1+a_i)$ are bounded by $P(n)$, the number of partitions of all sizes up to $n$. For $t>0$ the Euler product gives
+\[
+ \log P(n)\le tn+\sum_{j\ge1}\frac{1}{j(e^{tj}-1)}
+ \le tn+t^{-1}\sum_{j\ge1}j^{-2}.
+\]
+Take $t=n^{-1/2}$. The first width costs $O(\log(n+1))$, and the subsequent deficit at step $i+1$ is at most $a_i$. Summing all search costs gives $O(\sqrt n)$.
+
+\section{Two diagrams with a local difference}
+Klep, Štrekelj and Volčič already give $A=(5,2,2)$ and $B=(4,4,1)$ as two diagrams with the same full-clique energy \cite[before Proposition 8.2]{KSV}. Both have nine boxes, three rows and total content six. Figure~\ref{fig:pair} shows why this published pair can hide a change from queries at other ranks.
+\begin{figure}[H]
+\centering\input{figure.tex}
+\caption{The two row-prefix content sums agree through rank four and again at rank nine. The four ranks in the shaded band distinguish the shapes. Equal final content and equal height make it possible to put the same rows below either choice.}\label{fig:pair}
+\end{figure}
+
+\emph{Predetermined ranks.}
+Prepend a row of length $p\ge5$ to either $A$ or $B$, then append $n-p-9$ singleton rows, for $p\le n-9$. The two profiles differ precisely at ranks $p+5,\ldots,p+8$. The preceding row shifts both content sums for $k$ local boxes by $-k$. Equal mass, height and total content make all later ranks agree. Taking $p=5,9,13,\ldots$ yields $M=\Theta(n)$ disjoint four-rank intervals. A successful fixed set must hit every interval. For randomized fixed queries, choose the interval uniformly and the member of the pair by a fair coin. With budget $q$, the probability of hitting the interval is at most $q/M$. Conditional on a miss, the two answers are indistinguishable. Average success is at most $1/2+q/(2M)$, giving the same order for bounded error.
+
+\emph{Adaptive ranks.}
+Stack $r$ independently chosen triples $A$ or $B$. To every row of triple $i$, counted from one, add $t_i=4(r-i)$ boxes. The smallest possible last width in a triple is $1+t_i$, equal to the largest possible first width of the next. Thus every bit vector yields a partition. A translated triple has mass $9+3t_i$, independent of the bit. Its total content also agrees for the two choices. Indeed lengthening each row by $t$ adds $t\sum_j w_j+3\binom{t}{2}-t\sum_j h_j$, with $w_j$ its original row widths and $h_j$ its zero-based row indices. Translating row indices together changes content by the common mass times the shift.
+
+The stack has size $6r^2+3r$. Choose the largest $r$ with this size at most $n$ and append enough singleton rows to reach $n$. A rank strictly inside one triple can reveal only that triple's bit. All boundary ranks and ranks after the stack are independent of every bit. Along a deterministic path of $q<r$ queries, there is at least one untouched bit. Flipping it preserves the complete transcript. Under the uniform distribution on the $2^r$ inputs, conditional on a transcript the untouched bits remain independent and fair. The success probability is at most $2^{-(r-q)}$. Fixing the coins of a randomized algorithm and averaging proves the adaptive lower bound. Finally, Lemma~\ref{lem:oracle} interchanges the extreme-energy models by conjugating the hidden partition. This proves the one-endpoint assertions.
+
+\section{Two endpoints in one reading}
+It remains to show that a pair of energies cannot evade the lower bounds. By Lemma~\ref{lem:oracle}, this pair is equivalent to $(F_\lambda(k),F_{\lambda'}(k))$. It suffices to control the change in the column reading order as well.
+
+In the moving example, the first column has height $H=n-p-5$ for either choice. Only columns two through five change. Together they have ten boxes, including four in the prepended row. They have identical total content in the column reading order, since transposition negates total content and all other columns coincide. Thus the second endpoint can differ only at ranks strictly between $H$ and $H+10$. Take $p=5,17,29,\ldots$ in the same range as before. The row windows for distinct pairs are disjoint. Their column windows are also disjoint because $H$ changes by twelve. A single joint query therefore distinguishes at most two candidate pairs. The preceding averaging argument, with hit probability at most $2q/M$, proves the linear fixed-rank bound.
+
+For the stacked construction, the changed columns of triple $i$ lie in the band $t_i+2,\ldots,t_i+5$. Earlier triples fill all four columns and later triples miss all four. The contribution of triple $i$ to these columns has six boxes for either choice, because column $t_i+1$ contains all three rows and the initial $t_i$ columns are full. The bands are disjoint. Their masses are fixed, and their total contents are invariant under any bit flip, by the translated identity and equality outside the band. Consequently they occupy fixed disjoint intervals in the column reading order and the column-prefix query sees at most one bit. A joint query can see at most two bits, one in each order. Under uniform independent bits, after $q$ adaptive queries at least $r-2q$ bits remain completely unobserved. For $2q<r$ average success is at most $1/2$, even after fixing arbitrary random coins. This proves Theorem~\ref{thm:main}.
+
+\clearpage
+\section{An example and verification}
+For the nine-box pair in Figure~\ref{fig:pair}, the common full-clique energy is $9\cdot8-2\cdot6=60$. At rank five the two least energies are $5\cdot4-2\cdot10=0$ and $5\cdot4-2\cdot5=10$. Thus an energy difference can reveal which diagram is present even when the two full-clique answers agree. In the lower-bound construction the experimenter also has to find the ranks at which such a difference can occur.
+Exact enumeration checks the reconstruction on all 28,628 nonempty partitions through size 30. Direct corner restriction checks 6,356 prefix values through size 14. A separate rational seminormal calculation builds the literal transposition sums and checks both endpoints through size seven. The supplied Lean file proves adaptive transcript indistinguishability, its counting consequences when one or several bits can affect a reply, and the translated content identity. The spectral reduction, reconstruction algorithm and asymptotic estimates above are written proofs. Priority for the query bounds is provisional. The original collision and weighted separation are prior work. OpenAI Codex assisted with the derivation, literature search, code and exposition. The manuscript has not undergone external peer review.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the review of Cinna Davis's public problem collection and directed the follow-up research and manuscript revision. OpenAI Codex assisted with developing the reconstruction bounds, checking endpoint examples, and writing the Lean query verification. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{AK} G. Alon and G. Kozma, Ordering the representations of $S_n$ using the interchange process, \emph{Canad. Math. Bull.} 56 (2013), 13--30. \href{https://arxiv.org/abs/1003.1710}{arXiv:1003.1710}.
+\bibitem{KSV} I. Klep, T. Štrekelj and J. Volčič, Quantum Max $d$-Cut via qudit swap operators, \emph{Quantum} 10 (2026), 2203. \href{https://doi.org/10.22331/q-2026-09-03-2203}{doi:10.22331/q-2026-09-03-2203}.
+\bibitem{V} V. Vatter, A sharp bound for the reconstruction of partitions, \emph{Electron. J. Combin.} 15 (2008), N23. \href{https://arxiv.org/abs/0806.3739}{arXiv:0806.3739}.
+\end{thebibliography}
+\end{document}

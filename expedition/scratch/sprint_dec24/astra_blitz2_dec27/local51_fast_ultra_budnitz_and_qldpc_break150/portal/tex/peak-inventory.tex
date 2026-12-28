@@ -1,0 +1,201 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,mathtools,xcolor,graphicx}
+
+\title{\LARGE\bfseries Peak inventory and the number of maximizing epochs}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\setlength{\emergencystretch}{3em}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+A periodic inventory construction realizes the backward distance to a chosen residue set. Combining several periods gives a reduction for peak evaluation and a separate counting argument for the integer epochs attaining the peak.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section*{Introduction}
+
+In the classical \emph{inventory staggering problem} \cite{Homer1966,Gallego1992,HochbaumRao2019,AlonSegev2025}, $n$ items are replenished under stationary order-size and stationary-interval (SOSI) policies. Each item $i \in \{1,\dots,n\}$ is specified by a positive integer cycle length $T_i$, a positive integer order quantity $H_i$, and a horizontal shift $\tau_i \in [0, T_i)$. At time $t \in \mathbb{R}$, item $i$'s inventory level is the sawtooth function
+\[
+I_i(\tau_i, t) \;=\; H_i \left(1 - \frac{t - \lfloor t \rfloor_{\mathcal{P}^i_{\tau_i}}}{T_i}\right),
+\]
+where $\lfloor t \rfloor_{\mathcal{P}^i_{\tau_i}}$ rounds $t$ down to the nearest replenishment epoch in $\tau_i + T_i \mathbb{Z}$. The joint inventory level $I_\Sigma(\tau, t) = \sum_{i=1}^n I_i(\tau_i, t)$ is periodic with cycle length $\Lambda = \operatorname{lcm}(T_1,\dots,T_n)$, and its peak storage requirement is
+\[
+I_{\max}(\tau) \;=\; \max_{t \in [0,\Lambda]} I_\Sigma(\tau, t).
+\]
+While finding an optimal shift vector $\tau$ minimizing $I_{\max}(\tau)$ is known to be strongly \textsf{NP}-hard \cite{Gallego1992,HochbaumRao2019}, Alon and Segev \cite[Sections~1 and~7]{AlonSegev2025} highlighted that the computational complexity of merely \emph{evaluating} $I_{\max}(\tau)$ for a \emph{fixed} shift vector $\tau$ remained open. They proved an exponential $2^{\Omega(\epsilon^2 n)}$ lower bound on random sampling complexity (Theorem~1.1), gave an $O(n^{O(n)} |\mathcal{I}|^{O(1)})$ exact ILP evaluation oracle (Theorem~4.1), and explicitly asked in Section~7 (\emph{Algorithmic/hardness results for peak evaluation?}) whether exact or approximate peak evaluation is $\#\mathrm{P}$-hard.
+
+We study fixed integer shifts. Deciding whether a given level is reached is strongly NP-complete. Exact evaluation uses an NP oracle. Counting the epochs at a prescribed level and counting the actual maximizers require separate arguments. We make no claim about approximation or priority.
+
+\section*{The Cyclic Backward-Distance Identity}
+
+For an integer period $T \ge 1$, integer shift $\tau \in \{0,\dots,T-1\}$, and integer epoch $t \in \mathbb{Z}$, let $\operatorname{el}_T(\tau, t) := (t - \tau) \bmod T \in \{0,\dots,T-1\}$ denote the elapsed time since the last replenishment of item $(T, H, \tau)$. Then $I(T, H, \tau, t) = \frac{H}{T}\bigl(T - \operatorname{el}_T(\tau, t)\bigr)$.
+
+\begin{lemma}[Cyclic Backward-Distance Identity]\label{lem:cyclic}
+Let $T \ge 1$ be an integer and let $S = \{a_0 < a_1 < \dots < a_{k-1}\} \subseteq \{0,\dots,T-1\}$ be any nonempty subset of residues. Define cyclic gaps $d_i := (a_i - a_{i-1}) \bmod T \in \{1,\dots,T\}$ (with $a_{-1} := a_{k-1}$, and $d_0 := T$ if $k=1$). Form the $k$-item common-period gadget $\mathcal{G}(T, S) = \{(T, d_i, a_i) : 0 \le i < k\}$. Then $\sum_{i=0}^{k-1} d_i = T$, and there is a constant $C_S = F_S(a_0) \in \mathbb{Q}_{>0}$ such that for every integer $t \in \mathbb{Z}$,
+\[
+F_S(t) \;:=\; \sum_{i=0}^{k-1} I(T, d_i, a_i, t) \;=\; C_S - \operatorname{dist}_{\leftarrow}(t \bmod T, S),
+\]
+where $\operatorname{dist}_{\leftarrow}(r, S) := \min_{s \in S} ((r - s) \bmod T) \in \{0,\dots,T-1\}$. In particular, $F_S(t) = C_S$ if and only if $(t \bmod T) \in S$, and $F_S(t) \le C_S - 1$ for every $(t \bmod T) \notin S$.
+\end{lemma}
+
+\begin{proof}
+Consider the scaled integer sum $G_S(t) := T \cdot F_S(t) = \sum_{i=0}^{k-1} d_i (T - \operatorname{el}_T(a_i, t))$. Stepping from $t$ to $t+1$: for every item $i$ with $(t+1) \bmod T \neq a_i$, we have $\operatorname{el}_T(a_i, t+1) = \operatorname{el}_T(a_i, t) + 1$, so its scaled inventory drops by $d_i$. If $(t+1) \bmod T = a_j$, then item $j$'s elapsed time resets from $T-1$ to $0$, so its scaled inventory changes by $+d_j(T-1) = -d_j + d_j T$. Summing over all $i$ and using $\sum_{i=0}^{k-1} d_i = T$:
+\begin{itemize}
+\item If $(t+1) \bmod T \notin S$, then $G_S(t+1) = G_S(t) - T$, i.e., $F_S(t+1) = F_S(t) - 1$.
+\item If $(t+1) \bmod T = a_j \in S$, then $G_S(t+1) = G_S(t) - T + d_j T$, i.e., $F_S(t+1) = F_S(t) + d_j - 1$.
+\end{itemize}
+Starting from any $a_{j-1} \in S$ and advancing $d_j$ steps to $a_j$: the first $d_j - 1$ steps avoid $S$ and drop $F_S$ by $1$ per step (total drop $-(d_j - 1)$), while the $d_j$-th step lands on $a_j$ and adds $+(d_j - 1)$. Hence $F_S(a_j) = F_S(a_{j-1})$ for all $j$, so all elements of $S$ share the common peak value $C_S := F_S(a_0)$, and for every $0 \le \delta < d_{j+1}$, $F_S(a_j + \delta) = C_S - \delta$.
+\end{proof}
+
+\begin{lemma}[Continuous-to-Discrete Equivalence for Integer Shifts]\label{lem:cont}
+If $\tau \in \mathbb{Z}_+^n$ is an integer shift vector with integer cycle lengths $T_1,\dots,T_n \in \mathbb{Z}_+$, then for every $n \in \mathbb{Z}$ and $\theta \in [0, 1)$, $I_\Sigma(\tau, n + \theta) \le I_\Sigma(\tau, n)$. Consequently, $I_{\max}^{\mathrm{cont}}(\tau) = I_{\max}^{\mathrm{disc}}(\tau)$.
+\end{lemma}
+
+\begin{proof}
+Because every replenishment epoch $\tau_i + k T_i$ is an integer, no replenishment occurs on the open interval $(n, n+1)$. Thus $\lfloor n + \theta \rfloor_{\mathcal{P}^i_{\tau_i}} = \lfloor n \rfloor_{\mathcal{P}^i_{\tau_i}}$, so $I_i(\tau_i, n+\theta) = I_i(\tau_i, n) - \frac{H_i}{T_i}\theta \le I_i(\tau_i, n)$ for every item $i$.
+\end{proof}
+
+\section{Decision, evaluation and counting}
+
+\begin{theorem}[Exact Complexity of Peak Inventory Evaluation]\label{thm:main}
+Let \textsc{Peak-Eval} denote the problem of computing $I_{\max}(\tau)$ given positive integer cycle lengths $T_1,\dots,T_n$, positive integer order sizes $H_1,\dots,H_n$, and an integer shift vector $\tau \in \mathbb{Z}_+^n$ with $0 \le \tau_i < T_i$.
+\begin{enumerate}
+\item The decision problem ``is $I_{\max}(\tau) \ge B$?'' is strongly \textsf{NP}-complete in both the discrete and continuous models, even when all $T_i, H_i = O(v^3 \log^3 v)$ and the upper bound obtained by summing gadget peaks has a unit gap.
+\item The function problem \textsc{Peak-Eval} is strongly \textsf{NP}-hard and belongs to $\mathrm{FP}^{\mathrm{NP}}$. In particular, \textsc{Peak-Eval} is not $\#\mathrm{P}$-hard unless $\mathrm{P}^{\#\mathrm{P}} = \mathrm{P}^{\mathrm{NP}}$ (collapsing the Polynomial Hierarchy to $\Delta_2^{\mathrm{P}}$).
+\item Counting epochs at a specified rational level is $\#\mathrm{P}$-complete. Counting epochs at the true maximum is $\#\mathrm{P}$-hard under polynomial-time metric reductions and belongs to $\#\mathrm{P}^{\mathrm{NP}}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+\textbf{Reduction from \textsc{3-SAT}.} Let $\Phi$ be a \textsc{3-SAT} formula on $v$ variables $x_1,\dots,x_v$ and $m$ clauses $c_1,\dots,c_m$, where each clause contains three distinct variables. Let $p_1 < p_2 < \dots < p_v$ be the first $v$ odd prime numbers; by the Prime Number Theorem, $p_v = O(v \log v)$, which is computable in polynomial time and bounded polynomially in unary. Set $\Lambda := \prod_{j=1}^v p_j$.
+\begin{itemize}
+\item \emph{Variable gadgets:} For each $j \in \{1,\dots,v\}$ with $p_j \ge 3$, include the $2$-item gadget $\mathcal{G}(p_j, \{0, 1\}) = \{(p_j, p_j - 1, 0), (p_j, 1, 1)\}$. By \resultref{Lemma}{lem:cyclic}, this gadget achieves its peak $C_{v,j} = p_j - 1 + 1/p_j$ if and only if $t \bmod p_j \in \{0, 1\}$, and drops by at least $1$ otherwise.
+\item \emph{Clause gadgets:} For each clause $c_\ell$ on distinct variables $(x_a, x_b, x_c)$, set $T_\ell := p_a p_b p_c = O(v^3 \log^3 v)$ and let $S_\ell \subseteq \{0,\dots,T_\ell - 1\}$ be the set of $7$ residues $r$ such that $(r \bmod p_a, r \bmod p_b, r \bmod p_c) \in \{0,1\}^3$ satisfies $c_\ell$. Include the $7$-item gadget $\mathcal{G}(T_\ell, S_\ell)$ of \resultref{Lemma}{lem:cyclic} with peak $C_{c,\ell}$.
+\end{itemize}
+The combined instance $\mathcal{I}_\Phi$ has at most $2v + 7m$ items, all with integer parameters $T_i, H_i, \tau_i \le p_v^3 = O(v^3 \log^3 v)$, and common cycle length $\Lambda = \prod_{j=1}^v p_j$ (since every $T_\ell \mid \Lambda$). Let $C_{\mathrm{tot}} := \sum_{p_j \ge 3} C_{v,j} + \sum_{\ell=1}^m C_{c,\ell}$.
+
+By \resultref{Lemma}{lem:cyclic}, every gadget contributes at most its peak at every epoch $t$, so $I_\Sigma(\tau_\Phi, t) \le C_{\mathrm{tot}}$ for all $t \in \mathbb{Z}$. Equality $I_\Sigma(\tau_\Phi, t) = C_{\mathrm{tot}}$ holds if and only if $t \bmod p_j \in \{0,1\}$ for all $j$ and the decoded assignment $\alpha_t(j) := (t \bmod p_j = 1)$ satisfies every clause $c_\ell$ of $\Phi$. If any gadget fails to hit its shift set, \resultref{Lemma}{lem:cyclic} guarantees $I_\Sigma(\tau_\Phi, t) \le C_{\mathrm{tot}} - 1$. By the Chinese Remainder Theorem for the pairwise coprime moduli $p_1,\dots,p_v$, each truth assignment $\alpha \in \{0,1\}^v$ corresponds to a \emph{unique} epoch $t \in \{0,\dots,\Lambda - 1\}$ with $t \bmod p_j = \alpha(j)$. Thus:
+\begin{itemize}
+\item $\Phi$ is satisfiable $\iff$ $I_{\max}(\tau_\Phi) = C_{\mathrm{tot}}$, while unsatisfiable $\Phi$ satisfies $I_{\max}(\tau_\Phi) \le C_{\mathrm{tot}} - 1$.
+\item The map $\alpha \mapsto t$ is a bijection between satisfying assignments of $\Phi$ and $\{t \in \{0,\dots,\Lambda-1\} : I_\Sigma(\tau_\Phi, t) = C_{\mathrm{tot}}\}$. For a specified level, guessing a fixed-width encoding of $t<\Lambda$ and comparing rational numbers exactly gives membership in $\#\mathrm{P}$.
+\end{itemize}
+For the decision problem take $B=\lfloor C_{\mathrm{tot}}\rfloor$. The unit gap puts every negative instance strictly below this integer. It is bounded by the sum of the item heights and can be computed exactly using polynomially many bits. The odd primes ensure that every variable contributes a period, including unused variables. Allow clauses on one or two variables by using the product of just their primes and the corresponding satisfying residues. A unit clause needs only one shift of height equal to its period. Thus the construction preserves the count for clauses of width at most three, after deleting tautologies and duplicate literals.
+
+To force the specified level to be attainable, encode
+\[
+ (y\land\Phi(x))\lor(\neg y\land\bigwedge_j\neg x_j)
+\]
+by a circuit with binary gates. Introduce a variable for each gate, impose its truth table by excluding each invalid tuple with one clause, and require the output to be true. Each input determines exactly one gate assignment. The extra branch supplies exactly one solution. Consequently the peak count minus one recovers the original count, even for an unsatisfiable input. This proves hardness for the unknown maximum. An NP oracle can test for a strictly higher epoch after the machine guesses $t$, giving the stated upper bound. Equality to an unknown optimum alone does not give an ordinary counting verifier.
+By \resultref{Lemma}{lem:cont}, the same strong \textsf{NP}-hardness holds identically for continuous peak evaluation.
+
+\textbf{Membership in \textsf{NP} and $\mathrm{FP}^{\mathrm{NP}}$.} For any integer-shift instance, \resultref{Lemma}{lem:cont} ensures $I_{\max}(\tau)$ is attained at an integer $t \in \{0,\dots,\Lambda-1\}$. Since $\Lambda \le \prod_{i=1}^n T_i$, $t$ has polynomial bit-length $\sum_{i=1}^n \log_2 T_i$, and $I_\Sigma(\tau, t) \ge B$ is verifiable in polynomial time, placing the decision problem in \textsf{NP}. Moreover, $\Lambda \cdot I_\Sigma(\tau, t) \in \{0, 1, \dots, \Lambda \sum_{i=1}^n H_i\}$ is a nonnegative integer of polynomial bit-length, so binary search over this integer range using $O(\sum_{i=1}^n \log T_i + \log \sum H_i)$ queries to an \textsf{NP} oracle computes $I_{\max}(\tau)$ exactly in $\mathrm{FP}^{\mathrm{NP}}$. By Toda's theorem~\cite{Toda} ($\mathrm{PH} \subseteq \mathrm{P}^{\#\mathrm{P}}$), $\#\mathrm{P}$-hardness of \textsc{Peak-Eval} would imply $\mathrm{PH} \subseteq \mathrm{P}^{\mathrm{NP}} = \Delta_2^{\mathrm{P}}$.
+\end{proof}
+
+
+Lean checks the cyclic arithmetic, Chinese remainder steps and a target-level correspondence assuming a valid encoding. The real-time argument, construction of the encoding, counting correction and complexity bounds are written proofs.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the work and set the verification and editorial standards. Google Gemini assisted with proof development, Lean formalization and drafting. OpenAI Codex replayed the formal files and revised the exposition. Codex separated the two counting problems, supplied the extra solution argument and checked the decision threshold.
+
+\begin{thebibliography}{9}
+\bibitem{AlonSegev2025}
+N.~Alon and D.~Segev, \emph{New Approximation Guarantees for The Inventory Staggering Problem}, \texttt{arXiv:2506.10339v1}, 2025.
+
+\bibitem{Gallego1992}
+G.~Gallego, D.~Shaw, and D.~Simchi-Levi, \emph{The complexity of the staggering problem and other classical inventory problems}, Operations Research Letters \textbf{12} (1992), no.~1, 47--52.
+
+\bibitem{HochbaumRao2019}
+D.~S. Hochbaum and S.~Rao, \emph{The replenishment schedule to minimize peak storage problem. The gap between the continuous and discrete versions of the problem}, Operations Research \textbf{67} (2019), no.~5, 1345--1361.
+
+\bibitem{Homer1966}
+E.~D. Homer, \emph{Space-limited aggregate inventories with phased deliveries}, Journal of Industrial Engineering \textbf{17} (1966), no.~6, 327.
+\bibitem{Toda} S. Toda, \emph{PP is as hard as the polynomial-time hierarchy}, SIAM J. Comput. 20 (1991), 865--877.
+\end{thebibliography}
+
+\end{document}

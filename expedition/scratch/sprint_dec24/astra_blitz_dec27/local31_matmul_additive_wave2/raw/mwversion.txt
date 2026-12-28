@@ -1,0 +1,1562 @@
+          On Why and How to Minimize the Arithmetic Complexity
+                of Fast Matrix Multiplication Algorithms
+                            Erik Mårtensson1,2 and Paul Stankovski Wagner1
+         1
+             Lund University, Lund, Sweden {erik.martensson,paul.stankovski_wagner}@eit.lth.se
+                                   2
+                                     Advenica AB, Malmö, Sweden
+
+
+     Abstract. Naively multiplying two 2 × 2 matri-         a valuable benchmark and facilitate future study of the
+ces requires eight multiplications and four additions.      arithmetic complexity of fast matrix multiplication.
+Strassen showed how to perform the same computation
+using seven multiplications and 18 additions. By chang-         1 Introduction Multiplying two n × n matrices
+ing basis, Karstadt and Schwartz lowered the number of
+                                                           directly from the definition requires O(nlog2 8 ) = O(n3 )
+additions to 12, which they showed to be optimal within
+                                                           operations. By finding a way of multiplying two 2 ×
+this generalized Karstadt-Schwartz (KS) framework.
+                                                           2 matrices using only seven instead of eight scalar
+     We present improved methods for optimizing the
+                                                           multiplications, in 1969 Strassen surprisingly showed
+number of additions in Strassen-type matrix multipli-
+                                                           that it is possible to perform matrix multiplication
+cation schemes for larger matrix sizes, and without any
+                                                           faster than by directly using the definition, presenting
+change of basis. Considering fast matrix generation
+                                                           an algorithm requiring only O(nlog2 7 ) operations [46].
+process holistically as consisting of scheme generation
+                                                           Seven multiplications were shown to be optimal in [48].
+and addition reduction, we discuss how to optimize both
+                                                                One branch of research has aimed to improve the
+parts of this pipeline. We indicate that minimizing ad-
+                                                           asymptotic performance of Strassen’s algorithm, grad-
+ditions during the generation process is advantageous.
+                                                           ually leading to asymptotically faster algorithms, cul-
+     We implement of our methods and use them to
+                                                           minating in the current record of O(n2.371339 ) [1]. Al-
+optimize the number of additions for schemes with
+                                                           though theoretically interesting, with the exception of
+dimensions up to (n, m, k) = (5, 7, 10). Our methods
+                                                           Pan’s algorithm [31], these algorithms are not fast in
+can handle larger dimensions than (what has been
+                                                           practical implementation.
+published within) the KS framework.
+                                                                Another branch of research aims at improving upon
+     We compare our results against solutions within the
+                                                           Strassen’s algorithm, while still finding practically fast
+KS framework on several large sets of schemes. We show
+                                                           algorithms. This is essentially done by searching for
+that our method performs better relative to the KS
+                                                           ways to multiply matrices slightly larger than 2 × 2,
+framework, the larger the matrix dimensions are. We
+                                                           using as few scalar multiplications as possible. Re-
+also apply our algorithms to a large number of schemes
+                                                           cent improvements include methods based on flip graph
+where we do not have apples-to-apples results in the KS
+                                                           search [2, 20, 22, 26, 33, 35] and machine learning meth-
+framework as a comparison.
+                                                           ods [12, 30]. Sedoglavic showed in [40] how to combine
+     We optimize the arithmetic complexity for two sets
+                                                           schemes into efficient schemes of larger dimension. He
+of thousands of schemes with the same rank. The
+                                                           keeps a table of the schemes with the lowest ranks for
+number of additions needed after optimization roughly
+                                                           dimensions from (2, 2, 2) to (32, 32, 32) at [41].
+follows a normal distribution. Thus, we need to generate
+                                                                When employing Strassen-type algorithms in prac-
+many solutions to minimize arithmetic complexity.
+                                                           tice, only a few recursive levels are typically utilized,
+     Finally, our results on a large set of schemes and
+                                                           and naive multiplication is performed below some (size)
+our extensive list of future research directions make for
+                                                           threshold [16]. The larger the dimensions of the
+                                                           Strassen-type algorithm, the fewer recursion levels are
+* This work was partially supported by the Wallenberg AI, used. Thus, while Strassen-type algorithms are asymp-
+Autonomous Systems and Software Program (WASP) funded
+by the Knut and Alice Wallenberg Foundation. Parts of this totically superior, they tend to be faster only by a fairly
+work were presented at the SIAM Conference on Applied and small constant factor in practice, compared to their
+Computational Discrete Algorithms (ACDA25) [28].           naive counterpart algorithm.
+
+
+                                                                                                            Copyright © 2026
+                                                                              Copyright for this paper is retained by authors
+     1.1 Why Minimize the Number of Addi-                          the dimensions of the matrix.
+tions? Strassen’s algorithm originally required 18 addi-                Beyond the algorithms covered by [4, 14], we also
+tions [46]. Winograd improved this number to 15 [36]1 ,            apply our algorithms to two sets of algorithms found
+which due to [8, 36] was thought to be optimal. In terms           in [2, 20, 26, 21] and [12, 30], respectively. We show that
+of the complexity of running Strassen’s algorithm, this            the optimized number of additions approximately grows
+improvement reduces the constant before the dominant               linearly with the product of the matrix dimensions.
+term from seven to six.                                                 Recently, in [34], some extensions to the method
+     Surprisingly, in [19] it was shown that by performing         presented in [28] were made, showing that further
+a change of basis – a method not considered in the                 improvements are still possible and strengthening our
+optimality results of [8, 36] – the number of additions            case that reduction without change of basis becomes
+can be reduced to 12. This number was shown to be                  more competitive against methods with change of basis,
+optimal within this updated framework in [19]. This,               as the matrix dimensions increase. In terms of reducing
+in turn, reduces the constant before the dominant term             the number of additions for a specific scheme, our main
+from six to five.                                                  focus in this work is to make a comprehensive and
+     In [39] Schwartz and Vaknin compared efficient im-            practical comparison of addition reduction with and
+plementations of naive matrix multiplication, Wino-                without a change of basis.
+grad’s form for matrix multiplication and a method us-
+                                                                        1.2.1 Searching Among a Large Set of
+ing a change of basis to optimize the number of addi-
+                                                                   Schemes We find two sets of thousands of matrix mul-
+tions. Roughly speaking, the improvement in runtime
+                                                                   tiplication schemes with the same rank [12, 13]. For
+of going from the naive algorithm to Winograd’s form
+                                                                   both sets we optimize the number of additions for ev-
+is similar to the improvement of going from Winograd’s
+                                                                   ery scheme and study the distribution of the reduced
+form to a method using a change of basis. Although
+                                                                   number of additions. We find that the optimized num-
+the latter does not improve the asymptotic behavior, it
+                                                                   ber of additions roughly follows a normal distribution.
+shows that minimizing the number of additions matters
+                                                                   Thus, in order to find a scheme with a truly low opti-
+in practical implementation. Also interesting to note
+                                                                   mized number of additions, we need a large number of
+in [39] is that their change-of-basis algorithm beats the
+                                                                   schemes.
+naive one already at the small dimension n = 96.
+                                                                          The 3 × 3 Setting. In terms of arithmetic com-
+     For larger matrices, optimizing the number of addi-
+                                                                   plexity, we manage to find three schemes for multiplying
+tions becomes more complicated but also more impor-
+                                                                   3 × 3 matrices using 61 additions, all matching the best
+tant as the number of recursive calls that can be made
+                                                                   result found within the KS framework [4]. We can find
+before resorting to the naive algorithm is lower. Al-
+                                                                   two more (sets of) works that optimize the number of
+though many papers have been written on minimizing
+                                                                   additions by searching a large set of schemes in the 3×3
+the number of multiplications, the study of the number
+                                                                   setting [29, 32, 45]3 . The works [29, 45] both generate
+of additions for fast matrix multiplication algorithms is
+                                                                   a large set of schemes for multiplying 3 × 3 matrices by
+relatively sparse. The approach of [19] was applied to a
+                                                                   modeling a scheme as a neural network, finding a scheme
+set of larger matrices in [4]. Recently, the approach was
+                                                                   with only 60 and only 59 additions, respectively. Per-
+extended to a larger set of schemes in [14]. These two
+                                                                   minov on the other hand starts from a 3 × 3 scheme
+works constitute our main point of comparison in this
+                                                                   and then searches its vast flip graph until he finds a
+paper.
+                                                                   scheme with a minimal arithmetic complexity, resulting
+     1.2 How to Minimize Additions In this work                    in a scheme with only 58 additions.
+we study the type of classical optimization2 of additions               Notice that the method of Perminov is different
+that lead to 15 additions in [36], but for larger matrix           from what we envision here, starting from a single
+sizes. We do better, worse, or identical to [4, 14],               scheme and searching a neighborhood, instead of gen-
+depending on the dimensions and the precise scheme.                erating schemes independently. It would, of course, be
+Surprisingly, we reduce the number of additions for                interesting to study the merging of Perminov’s local flip
+Laderman’s algorithm [25], from 74 in [4] down to 62,              graph search with some methods of generating many
+which we show to be optimal in our framework. In                   solutions, like in [29, 45].
+general, compared to [4, 14], we do better the larger                   Both of these methods result in fewer additions than
+                                                                   any of the schemes we study in this work, highlighting
+   1 Probert introduces the scheme in [36], but acknowledges
+                                                                   the importance of how schemes are generated and
+Winograd as the inventor of it.
+                                                                   possibly also post-processed.
+   2 The type of optimization used here is sometimes referred to
+
+as Common Subexpression Elimination (CSE).                           3 These works only provide a single scheme each, though.
+
+
+
+
+                                                                                                                    Copyright © 2026
+                                                                                      Copyright for this paper is retained by authors
+       The 4×4 Setting. In the 4×4 setting, we find a         algorithm for computing C performs the computations
+scheme using 162/161 additions in the standard/binary
+metric, which is better than the 165 additions achieved
+                                                              M1 = (α11
+                                                                     (1)        (1)               (1)       (1)
+                                                                         A11 + α12 A12 + · · · )(β11 B11 + β12 B12 + · · · ),
+by performing two layers of Strassen’s algorithm on
+Winograd’s form, which was the previous state-of-the-             ..
+                                                                   .
+art for general 4 × 4 schemes of rank 49.
+     There are also general schemes of rank 48 intro-         Mr = (α11
+                                                                     (r)        (r)               (r)       (r)
+                                                                         A11 + α12 A12 + · · · )(β11 B11 + β12 B12 + · · · ),
+duced using complex coefficients in [18, 30] and reduced                  (1)             (2)                   (r)
+                                                              C11 = γ11 M1 + γ11 M2 + · · · + γ11 Mr ,
+to rational coefficients in [10, 11], but the corresponding        ..
+arithmetic complexities of 341 and 355 in [10] and [11]             .
+respectively, likely make these schemes slow in practical                 (1)             (2)                   (r)
+                                                              Cnk = γnk M1 + γnk M2 + · · · + γnk Mr ,                             (2.1)
+implementations.
+     In the Z2 setting there are schemes of rank 47 [12,
+20]. For comparison, we achieve 199 additions for                         (l)       (l)   (l)
+                                                              where αij , βij , γij ∈ K. In this work we mainly
+the rank-47 scheme found by AlphaTensor [12], see             consider letting K = {−1, 0, 1}, which we call ternary
+Table 3.6.                                                    and denote by T. Multiple works [2, 12, 20, 26] show
+                                                              improvements for some dimensions when R = Z2 ,
+     1.3 Holistic FMM Pipeline Remarks Find-                  corresponding to setting K = {0, 1}, which we also
+ing a practically efficient fast matrix multiplication        consider. This setting has applications in algebraic and
+(FMM) scheme with both low rank and low arithmetic            algorithmic cryptanalysis [3, 17]. For many dimensions
+complexity boils down to a two-step pipeline, as illus-       improved solutions were found by considering larger
+trated in Figure 1.1. We need a procedure to generate         sets of K, such as arbitrary integers [20, 21], rational
+a large number of schemes of low rank. Next, we ap-           numbers [22, 42, 43] or even complex numbers [18, 30].
+ply reduction of additions to the entire set of generated         Given the dimensions (n, m, k), most previous
+schemes. The scheme with the lowest number of ad-             works have focused on minimizing the value r. This
+ditions is now a good candidate for an efficient matrix       work starts with a scheme specified as in (2.1), mini-
+multiplication algorithm.                                     mized with respect to r, and computes C using as few
+                                                              additions as possible.
+                      FMM Pipeline                                It is common to describe a fast matrix multi-
+                                                              plication algorithm in tensor form, as in, for exam-
+                                                              ple [2, 12, 20, 26]. However, for the context of our
+                                                              work, the form of (2.1) is more convenient to work with.
+                 FMM             Addition                     Translation between the two representations is straight-
+               Generation        Reduction                    forward.
+
+                                                                  2.2 Warm-up Example Consider the Wino-
+                                                              grad form of [36]. Given A and B, we compute
+Figure 1.1: Pipeline for generation of implementation
+efficient fast matrix multiplication algorithms.                                                                                
+                                                                  C11    C12                              A11     A12     B11    B12
+                                                                                    = C = AB =                                         .
+                                                                  C21    C22                              A21     A22     B21    B22
+     The sets we study in this work were generated using
+SAT solving and reinforcement learning, respectively. We can find C using 7 multiplications and 24 additions
+We leave details of how to construct a general approach by computing
+for FMM generation for future research. We have this as
+one of many future research directions in our extensive      M1 = A11 B11 ,
+list in Section 4.                                           M2 = A12 B21 ,
+    2 Method We introduce our optimization                              M3 = (A21 − A11 )(B12 − B22 ),
+method, starting with some necessary background                         M4 = (A21 + A22 )(B12 − B11 ),
+information.                                                            M5 = (A21 + A22 − A11 )(B11 + B22 − B12 ),
+                                                                        M6 = (A11 + A12 − A21 − A22 )B22 ,
+   2.1 Background Let A ∈ Rn×m , B ∈ Rm×k
+and C = AB ∈ Rn×k for some ring R. An r-rank                            M7 = A22 (B12 + B21 − B11 − B22 ),
+
+
+                                                                                                                        Copyright © 2026
+                                                                                          Copyright for this paper is retained by authors
+and                                                                 conveniently represent the problem on matrix form as
+                                                                                                        
+      C11 = M1 + M2 ,                                                                      g11 · · · g1q
+      C12 = M1                 + M4 + M5 + M6 ,                                     G =  ...   ..
+                                                                                                   .
+                                                                                                      ..  .
+                                                                                                       .            (2.2)
+                                                                                         
+
+      C21 = M1          + M3          + M5         + M7 ,                                      gp1    ···   gpq
+      C22 = M1          + M3 + M4 + M5 .            Now, the optimization process in Section 2.2 corre-
+                                                    sponds to iteratively transforming G by combining two
+However, some additions are re-used. By introducing columns in G to form a new additional column, directly
+and applying the substitution variables             corresponding to applying a variable substitution.
+                       M8 = M1 + M5 ,                                 2.4 Our Framework To reduce the search
+                          M9 = M3 + M8 ,                         space,  we make some limitations on the types of variable
+                                                                 substitutions we consider.
+we can now compute                                                    Specifically, our search space is spanned by repeated
+                                                                 applications of so-called saving substitutions, which we
+  C11 = M1 + M2 ,                                                define in Section 2.3. These substitutions only consider
+  C12 =                      M4      + M6         + M8 ,         adding terms that are explicitly included in at least two
+                                                                 of the sums in our minimization problem.
+  C21 =                                      M7         + M9 ,
+                                                                      For a concrete example where it is possible to
+  C22 =                      M4                         + M9 ,   improve upon our work, see Appendix B. However,
+                                                                 extending the search space to find such patterns makes
+saving 3 additions. While these savings are useful
+                                                                 the optimization problem considerably more involved.
+for the system of "C"-expressions, note that the same
+                                                                 We leave performing such extended search on the actual
+techniques are applicable for the systems of "A"- and
+                                                                 matrix multiplication schemes studied in this paper for
+"B"-expressions as well, which allows us to divide the
+                                                                 future work.
+overall minimization problem into three independent
+(atomic) minimization problems.                                       2.4.1 Combining Two Columns We first con-
+      Using the same technique, we can save 3 additions          sider addition of two columns i and j. The correspond-
+when computing all the A-expressions, and another 3              ing  case    for subtraction is analogous. By convention
+when computing the B-expressions, totaling 15 addi-              we  always     let i < j. Let us denote the substitution of
+tions, which is optimal within this search space [8, 36].      4 adding   columns         i and j by (i, j, +1). For each κ such
+      However, by performing a change of basis [19]              that  g κi   =   g κj  ̸ =   0 we say that we have a matching
+manages to use only 12 additions, which they in turn             pattern   between        column    i and column j on row κ. Now
+show to be optimal in their extended framework. The              consider    all  such     matching     patterns, and let us assume
+authors also study the performance of this approach              that  there     are   at    least two.    Introduce and apply the
+on larger matrices, where they do not make similar               variable    substitution       a q+1  :=  ai + aj , replacing all in-
+optimality claims.                                               stances    of  a i +  a   j  with  a q+1 We then save additions
+                                                                                                         .
+                                                                 compared to naively performing the addition once for
+      2.3 The Atomic Minimization Problem In
+                                                                 each such row. The number of additions we save is one
+this work we study the performance of classical opti-
+                                                                 less than the number of matching patterns. We refer
+mization methods like in Section 2.2, but for matrices
+                                                                 to a substitution that saves at least one operation as a
+larger than the 2×2 ones, to see how they scale with the
+                                                                 saving substitution.
+problem size compared to [4]. Each of the three atomic
+                                                                      In terms of our matrix representation in (2.2),
+problems above can be stated as instances of the follow-
+                                                                 adding columns i and j corresponds to setting gκi := 0
+ing general minimization problem. Given
+                                                                 and gκj := 0, for all matching rows κ. Then we create
+                    s1 = g11 a1 + · · · g1q aq ,                 a new column, which has the value 1 for each row κ
+                                                                 where gκi = gκj = 1, and value −1 for each row κ
+                         ..
+                          .                                      where gκi = gκj = −1, and 0 for the remaining rows.
+                                                                      The case for subtraction is analogous, denoting the
+                    sp = gp1 a1 + · · · gpq aq ,
+                                                                 substitution of subtracting columns i and j by (i, j, −1),
+where gij ∈ {−1, 0, 1}, compute s1 , . . . , sp using as and replacing all instances of ai − aj by aq+1 = ai − aj .
+few additions and subtractions as possible. We can In our matrix representation in (2.2), in the new column
+                                                                 we put value 1 for each row κ where gκi = 1 and
+   4 See further details of this example in Appendix A.          gκj = −1, and value −1 for each row κ where gκi = −1
+
+
+                                                                                                                       Copyright © 2026
+                                                                                         Copyright for this paper is retained by authors
+and gκj = 1, and 0 for the remaining rows. Also for                Proof. Consider the substitution (i, j, σ) applied
+subtraction, we refer to a substitution that saves at least to G and the set of saving substitutions S(G) =
+one operation as a saving substitution.                     {(k, l, σ ′ )|M (G, (k, l, σ ′ )) ≥ 2}5 . Let us denote the in-
+                                                            dex of the new column by t. Let m = M (G, (i, j, σ))
+    2.5 On the Potential of a Matrix A key
+                                                            denote the number of matching patterns for the substi-
+concept in our approach to solving the problem of
+                                                            tution (i, j, σ).
+minimizing the number of additions is the potential of
+                                                                   Performing the substitution (i, j, σ) means that for
+a matrix. We first need a couple of definitions.
+                                                            all the rows in i and j with a matching pattern, the
+    Definition 2.1 (Number of Matching Patterns). corresponding positions in G′ are set to 0. For the non-
+  The number of matching patterns in matrix G with zero entries in the new column, either the corresponding
+respect to the substitution (i, j, σ) is denoted            positions in G′ are equal to the corresponding values in
+                     M G, (i, j, σ) .
+                                                           columns i and j of G (in case σ = +1) or the one in
+                                                            column i is equal and one in column j is the opposite
+    If M G, (i, j, σ) ≥ 2, then (i, j, σ) is a saving sign (in case σ = −1).
+                      
+
+substitution, saving M G, (i, j, σ) − 1 operations.                The difference between G and G′ means that the
+    Definition 2.2 (Resulting Matrix). Given a only possible saving substitutions for G are the saving
+                                                                                                            ′
+
+matrix G and a saving substitution (i, j, σ), let substitutions              for G, plus substitutions of the form
+f G, (i, j, σ) denote the matrix G resulting from
+                                          ′                 (l, t, σ ′
+                                                                       ), where (k, l, σ ′ ) is a saving substitution of G,
+performing the substitution (i, j, σ) on the matrix G.      k ∈ {i, j} and l ̸∈ {i, j}6 .
+                                                                   To show that the potential of G′ is lower than
+    Definition 2.3 (Set of Saving Substitutions).           the potential of G by at least m − 1 additions, let us
+The set of all saving substitutions on matrix G is de- divide the set S(G) into three categories, depending on
+noted                                                       if they have zero, one or two overlaps in indices with the
+                                                            substitution (i, j, σ).
+                                                
+        S(G) := (i, j, σ) M G, (i, j, σ) ≥ 2 .
+                                            
+
+                                                               • For the substitution (i, j, σ) itself in G′ , this sub-
+    Given such a set, we now use P (G) to denote the               stitution obviously has zero matching patterns and
+potential of the matrix, which we define as follows.               the contribution to the potential with respect to
+    Definition 2.4 (Potential). Let G be a matrix.                 this substitution is thus m − 1 additions less for G′
+The potential of G, denoted P (G), is                              than for G. The substitution (i, j, −σ) can poten-
+                                                                 tially have fewer matching patterns in G′ than in
+                                                                   G and never more.
+                X
+                          M G, (i, j, σ) − 1          (2.3)
+                                         
+
+              (i,j,σ)∈S(G)
+                                                                    • For a substitution (k, l, σ ′ ), where k ̸∈ {i, j} and
+                                                                      l ̸∈ {i, j}, the number of matching patterns is
+                  X
+          =                  M G, (i, j, σ) − |S(G)|.
+                                          
+
+              (i,j,σ)∈S(G)                                            unchanged. Thus, this substitution contributes to
+                                                                      the potential in the same way in G′ as in G.
+     The potential is the sum of the number of saved
+additions for all saving substitutions. As shown in                 • Finally, let us cover the case of one of two indices
+Theorem 2.5 below, given our framework of saving                      matching. Let us w.l.o.g. assume that k = i
+substitutions – this is an upper limit of how many                    and l > j. All other cases where either k or l
+additions we can save, compared to performing all                     matches with either i or j - but the other one does
+additions naively. This number is typically an overly                 not - can be dealt with analogously. First of all,
+optimistic limit, as performing a substitution tends to               M (G′ , (k, l, σ ′ )) ≤ M (G, (k, l, σ ′ )), as we have set
+significantly reduce the number of matching patterns                  some positions of column k in G′ to zero. Consider
+for other substitutions. It is nonetheless a useful metric            the non-zero entries in column t. We have two
+to estimate how many more additions can be saved for                  cases.
+a given matrix G. We are now ready to introduce our
+main theorem of this work.                                                 – If M (G′ , (l, t, σ ′ )) ≤ 1, then we have not
+      Theorem 2.5. By applying a saving substitution                         created a new saving substitution involving
+(i, j, σ) to a matrix G, the resulting matrix G′ =              5 For readability, within this proof we let k denote a column of
+f (G, (i, j, σ)) has potential reduced by at least the num- the matrices G and G′ , instead of a dimension of a matrix.
+ber of additions saved by performing the substitution           6 Or, analogously, substitutions of the form (k, t, σ ′ ), where
+
+(i, j, σ).                                                  (k, l, σ ′ ) is a saving substitution of G, k ̸∈ {i, j} and l ∈ {i, j}.
+
+
+
+                                                                                                                     Copyright © 2026
+                                                                                       Copyright for this paper is retained by authors
+           column t. The number of additions saved
+           by performing (k, l, σ ′ ) on G′ is then upper
+                                                                        1  0             1                    1     0    1      0
+                                                                                                                               
+           limited by the number of additions saved by
+           performing the same substitution on G.
+                                                                       1  0             1                  1     0    1      0
+                                                                       1  0                                  1     0           0
+                                                                                                                               
+                                                                                        −1                            −1
+                                                                       1  0                                  1     0           0
+                                                                                                                               
+                                                                                        −1                            −1
+       – So let us assume that M (G′ , (l, t, σ ′ )) ≥ 2.              0
+                                                                      
+                                                                           1             1
+                                                                                                  
+                                                                                                             0     1    1      0
+                                                                                                                                  
+         For everyone of these matching patterns, there                0
+                                                                      
+                                                                           1             1
+                                                                                                  
+                                                                                                              0     1    1      0
+                                                                                                                                  
+                                                                    G=                    → G′ = 
+                                                                                                   
+         are corresponding positions in columns i and                  0  1            −1                  0     1   −1      0
+                                                                                                                                  .
+         j of G′ that are set to zero. No matter the                   0
+                                                                      
+                                                                           1
+                                                                                          
+                                                                                        −1
+                                                                                                   
+                                                                                                             0     1   −1      0
+                                                                                                                                  
+         sign σ of the current substitution, for each                  1
+                                                                      
+                                                                           1             1
+                                                                                                  
+                                                                                                             0     0    1      1
+                                                                                                                                  
+         matching pattern on a row κ, the substitu-                    1
+                                                                      
+                                                                           1             1
+                                                                                                  
+                                                                                                             0     0    1      1
+                                                                                                                                  
+         tion copies the value of gκi in G to gκt in                  
+                                                                      −1 −1             1
+                                                                                                  
+                                                                                                             0     0    1     −1
+                                                                                                                                  
+         G′ . Thus, for every match between columns l                  −1 −1             1                    0     0    1     −1
+         and t, the same value as in column t of G′
+         appears in column i of G. Therefore, ev-                     In this case we get
+         ery matching pattern of (l, t, σ ) in G had ′      ′
+
+         a corresponding matching pattern of (i, l, σ ′ )                 S(G) = {(0, 1, +1), (0, 2, +1), (0, 2, −1),
+         in G. It follows that M ((G, (i, l, σ ))) ≥      ′                         (1, 2, +1), (1, 2, −1)},
+         M (G′ , (i, l, σ ′ )) + M (G′ , (l, t, σ ′ )). Thus, the        S(G′ ) = {(0, 2, +1), (0, 2, −1), (1, 2, +1),
+         contribution of (i, l, σ ′ ) plus the new substitu-                        (1, 2, −1), (2, 3, +1), (2, 3, −1)},
+         tion (l, t, σ ′ ) to the potential of G′ ; is smaller
+         than or equal to the original contribution of increasing the number of saving substitutions by one.
+         (i, l, t) to G.                                          However, notice that the potential of G′ is 6, while the
+                                                                  potential is 15 for G. Thus, while the number of saving
+                                                                  substitutions is higher, the potential of the new matrix
+As the contribution of the substitution (i, j, σ) itself is is lower by at least 3 (the number of additions that
+reduced by m − 1 and we have a non-increased contri- the substitution (0, 1, +1) saved), in accordance with
+bution corresponding to every other saving substitution, Theorem 2.5.
+P (G) ≥ P (G′ ) + m − 1, as the theorem states.                       2.6 Formulation as Longest Path The prob-
+                                                                    lem of finding an algorithm that saves a maximum num-
+    An immediate implication of Theorem 2.5 is that -               ber of additions can be represented as finding the longest
+limiting the search space to saving substitutions - the             path in a directed, weighted tree.
+potential of a matrix is indeed an upper limit of how                    Each node represents a matrix. The root of the
+many additions can be saved on that matrix7 .                       tree is the initial matrix. For each node there is an
+                                                                    edge for each saving substitution. Each edge leads to a
+                                                                    node representing the matrix resulting from performing
+    2.5.1 On the Remaining Saving Substitu-                         that substitution. The weight of the edge is equal
+tions Typically, performing a saving substitution also              to the number of additions the substitution saves.
+lowers the number of remaining saving substitutions,                A leaf corresponds to a matrix that has no saving
+but this is not always the case. The following example              substitutions.
+shows that the number of saving substitutions can even                   As the potential of the resulting matrix decreases
+increase after performing a saving substitution. Con-               with each saving substitution – according to Theo-
+sider performing the substitution (0, 1, +1) to G below,            rem 2.5 – we are guaranteed to reach a leaf after a finite
+forming G′ .                                                        number of steps8 .
+                                                                         While finding the longest path for directed trees
+                                                                    is generally an easy problem, it becomes tricky in our
+                                                                    setting due to the enormous size of the tree.
+                                                                        2.7 Algorithms We have developed two types of
+                                                                    algorithms for solving our longest path problem. One
+
+    7 Even allowing for arbitrary substitutions, the potential is      8 Since by the time the potential is at zero, we cannot perform
+
+likely impossible to beat for most matrix schemes.                  any more saving substitutions.
+
+
+
+                                                                                                                      Copyright © 2026
+                                                                                        Copyright for this paper is retained by authors
+type that finds an optimal solution, but becomes too            those of [4, 14] for a range of algorithms in Sec-
+slow as the dimension grows. One that finds a good              tion 3.1.1.
+approximate solution much more quickly.
+                                                               • In Section 3.1.2 we cover how our algorithms per-
+     2.7.1 Exhaustive Search The most obvious ap-                 form on two larger sets of schemes, with the
+proach to solving the problem is to simply search the             schemes taken from [2, 20, 21, 26] and [12, 30]
+whole tree exhaustively for the best solution. While ex-          respectively. Our focus is on the performance of
+haustive search has the advantage of finding an optimal           our algorithms on the minimization problems intro-
+solution (within our framework), it has the disadvantage          duced in Section 2.3. Here we do not have reference
+of being too slow already at fairly moderate problem              results to compare with.
+sizes. However, it is useful for benchmarking the two
+greedy approaches in Section 2.7.2 on small dimensions.        • In Section 3.1.3 we show how we can improve
+     We speed up this process slightly with pruning. We           the arithmetic complexity of a recently intro-
+first find an approximate solution using the faster greedy        duced scheme for fast, structured matrix multipli-
+algorithms covered in Section 2.7.2. Throughout the               cation [37].
+search we discard a branch as soon as we can determine
+that it is unable to beat the performance of the greedy          In Section 3.2 we study the performance of our
+approach. This can be done since the potential of a          algorithm  on two large data sets of schemes in the 3 × 3
+node is an upper limit of the number of additions that       and  the 4 ×  4 settings, respectively.
+can be saved starting from that node, according to               In  Section  3.3 we study the correlation between the
+Theorem 2.5.                                                 arithmetic  complexity   of FMM schemes before and after
+                                                             reducing additions. We comment on how this can be
+     2.7.2 Greedy Vanilla and Potential A used to optimize the generation of FMM schemes.
+straightforward approach for solving the problem is a            We briefly mention the speed of – and the potential
+greedy one where we in each step choose the substitu- improvements of the speed of – the implementation of
+tion that saves the most number of additions. In case our algorithms for optimizing the number of additions in
+of a tie, we simply choose whichever such substitution Section 3.4. Finally, we illustrate the performance of the
+we found first. This approach we refer to as Greedy resulting optimized matrix multiplication algorithms in
+Vanilla.                                                     Sections 3.5 and 3.6.
+     An improvement over Greedy Vanilla is to take
+into consideration both the number of additions a                3.1 FMM Addition Reduction Here we apply
+substitution saves and the potential of the matrix that our reduction algorithms to a wide range of FMM
+remains after performing the substitution. In case of schemes.
+a tie with respect to this metric, we simply choose the          3.1.1 Comparison Against Previous Work
+first best substitution we found. More formally, letting The number of additions needed for our approaches
+G′ = f G, (i, j, σ) , we score the substitution (i, j, σ) as compared to [4] is covered in Table 3.1 below, for matrix
+                   
+
+                                                          multiplication schemes where (n, m, k) = (3, 3, 3). All
+             M (G, i, j, σ) − 1 + αP (G′ ).         (2.4) schemes use 23 scalar multiplications. We distinguish
+                           
+
+                                                          the different Grey schemes by the number of non-
+     Here α is a parameter which we can vary. The
+                                                          zero elements in the scheme specifications. The naive
+larger value of α, the more the algorithm prioritizes the
+                                                          number of additions corresponds to the number of
+potential of the remaining matrix over the number of
+                                                          additions needed if performing no optimization of the
+saved additions by the current substitution. We refer to
+                                                          number of additions. Notice that both Laderman and
+this greedy approach as Greedy Potential.
+                                                          Smirnov in their respective works point out that it is
+     While the idea is very simple, it performs surpris-
+                                                          possible to reduce the number of additions. The method
+ingly well. For all the matrix multiplication schemes
+                                                          of [4] requires a change of basis. While not affecting the
+where we are able to perform exhaustive search, Greedy
+                                                          leading coefficient, the cost of it is not 0. Thus, we
+Potential matches the exhaustive search. See Section 3
+                                                          mark our result as better also for Smirnov’s algorithm.
+for more details.
+                                                          For the Grey-221 scheme we were unable to run the
+     3 Results In Section 3.1 we apply our reduction exhaustive search due to the size of the search tree.
+algorithms to a large range of schemes, with and without       A couple of interesting observations can be made.
+comparisons against previous works.                       Our method performs particularly well for Laderman’s
+                                                          algorithm. Our algorithm’s performance compared
+  • We detail how our search algorithms compare to to [4] depends quite a lot on the precise scheme. Notice
+
+
+                                                                                                            Copyright © 2026
+                                                                              Copyright for this paper is retained by authors
+that for both methods, the number of additions varies         matches the results of Greedy Potential. Notice that
+a lot with the scheme, even though all the schemes            also in this setting, for all comparable schemes, our
+perform the same number of scalar multiplications. Also       methods do better compared to methods within the KS
+note that there is no clear relation between the naive        framework, the larger the matrix dimensions are.
+and the optimized number of additions. This relation is
+                                                                   3.1.2 Some Results for Larger Dimensions
+analyzed in more detail in Sections 3.2.1 and 3.3, where
+                                                              For schemes in this subsection we fail to find compar-
+we study thousands of 3 × 3 schemes.
+                                                              isons against the approach of [4, 14]. Here we com-
+     In [5] the authors show how to drastically reduce the
+                                                              pile two tables of how our methods perform on two
+leading coefficients of matrix multiplication algorithms
+                                                              sets of algorithms from [2, 20, 26] and one table of
+in some cases. Their method corresponds to the number
+                                                              how our methods perform over Z2 for the Deepmind
+of additions of a naive matrix multiplication algorithm.
+                                                              schemes [12, 30]. While we do not have reference re-
+However, as pointed out in [4], the method introduces
+                                                              sults to compare against, it is interesting to see how our
+a large number of lower-order terms, meaning that its
+                                                              method scales with the dimension. The naive number
+practical performance is unclear. Another method for
+                                                              of additions correspond to performing the algorithms
+reducing the coefficient for the dominant complexity
+                                                              of [2, 20, 26] and [12, 30] respectively, without optimiz-
+term is shown in [9], but also in this case the practical
+                                                              ing the number of additions. Notice of course that none
+runtime seems to not be faster due to larger memory
+                                                              of these works attempted to minimize the number of
+footprint and communication costs.
+                                                              additions.
+     We note that Schwartz et al. claim improvements
+                                                                      Flip Graph Schemes. Below in Table 3.4 al-
+over [4] in a recent patent application [38], the practical
+                                                              gorithms performed over Z are covered, while Table 3.5
+implications of which are currently unclear.
+                                                              covers algorithms performed over Z2 . Notice for both
+     We also have a look at other schemes where we have
+                                                              tables that even with specific values for (αA , αB , αC ),
+reference results from [4] in Table 3.2. For each scheme
+                                                              the results might vary slightly, depending on which or-
+the first three digits refer to the matrix dimensions
+                                                              der the algorithm processes the saving substitutions9 .
+(n, m, k) and the last refer to the number of scalar
+                                                                   Kauers and Moosbauer searched for matrix multi-
+multiplications. For some of the schemes, running the
+                                                              plication algorithms with coefficients in Z2 , resulting in
+brute-force method was not feasible. Notice the clear
+                                                              the algorithms labeled as Moosbauer Z2 in Table 3.5.
+trend that our algorithm tends to do better compared
+                                                              Using these solutions they attempted to transform them
+to [4], the larger the dimension is.
+                                                              into more general algorithms over Z, resulting in the al-
+     In our comparion, we include all schemes from Table
+                                                              gorithms labeled Moosbauer Z in Table 3.4. Most of
+2 of [4], except the three with fractional coefficients.
+                                                              these algorithms feature non-ternary coefficients. For
+Notice that [14] does not improve over [4] for the
+                                                              such schemes, in this work we only attempt to mini-
+schemes covered in Table 3.2, hence no reference to
+                                                              mize the number of additions and not the number of
+results from that work.
+                                                              scalar multiplications by non-ternary coefficients. We
+     Notice that for both Table 3.1 and Table 3.2, for
+                                                              leave optimization of the combined number of additions
+all cases where we were able to perform an exhaustive
+                                                              plus scalar multiplications for future work.
+search, we were able to confirm that Greedy Potential
+                                                                   To handle non-ternary coefficients, we have to
+is optimal within our framework.
+                                                              slightly generalize our saving substitutions. When
+     A final comparison between our work and previous
+                                                              adding columns i and j we now have a matching pattern
+works is in Table 3.3. Here we only used Greedy
+                                                              on row κ if gκi = gκj ̸= 0. When subtracting columns
+Potential. For each scheme we report one (possible)
+                                                              i and j we now have a matching pattern on row κ if
+triple of α values leading to our optimized number of
+                                                              gκi = −gκj ̸= 0. For both operations on rows κ with
+additions. The table includes most of the AlphaTensor
+                                                              matching patterns we store the value gκi in the new
+schemes [12] from Table A.1 of [14]. We removed
+                                                              column. For the other positions in the new column we
+the schemes with non-ternary coefficients. We have
+                                                              store the value 0.
+also added two Deepmind schemes with no reference
+                                                                   The two algorithms in Table 3.5 labeled as Adaptive
+results at the end of the table. Recently Google
+                                                              refer to the two algorithms over Z2 introduced in [2].
+Deepmind’s coding agent AlphaEvolve found a couple
+                                                              The two algorithms labeled as Moosbauer-Poole refer
+of new schemes with record-low ranks [30]. At the
+                                                              to the two algorithms over Z2 introduced in [26]. The
+end of the table we have gathered all ternary schemes
+                                                              first block of Table 3.5 covers algorithms from Table 3.4
+from AlphaEvolve, below the final horizontal line. We
+confirmed for the schemes 222-7, 223-11, 224-14, 225-
+                                                                 9 In case of a tie by the metric in (2.4), the algorithm chooses
+18, 226-21 and 233-15 that the exhaustive algorithm
+                                                              the first such saving substitution it finds.
+
+
+
+                                                                                                                 Copyright © 2026
+                                                                                   Copyright for this paper is retained by authors
+                                                        without change of basis  with
+                                         Naive            Greedy
+                                        additions   Vanilla Potential Exhaustive [4]
+                      Laderman [25]        98         70        62          62    74
+                      Smirnov [42]         84         68        68          68    68
+                      Grey-221 [6]        166         85         82          -    73
+                      Grey-152 [6]         97         64         63         63    61
+                      Grey-144 [6]         89         68         68         68    65
+                      Grey-143 [6]         88         66        64          64    65
+                      Grey-142 [6]         87         65        65          65    66
+
+Table 3.1: Comparison of the number of additions for 3 × 3 matrix multiplication algorithms. Recall that [4]
+assumes the KS framework while we do not. Results where we match the results of [4] are marked in bold, as our
+approach does not have the cost of changing basis.
+
+                                                                without change of basis  with
+                                               Naive              Greedy
+                                              additions     Vanilla Potential Exhaustive [4]
+                 Strassen-222-7 [46]             18           18         18         18    12
+                 Winograd-222-7 [36]             24           15         15         15    12
+                 Grey-322-11 [6]                 22           21         21         21    18
+                 Madan-232-11 [6]                22           22         22         22    18
+                 Grey-422-14 [6]                 48           37         37         37    28
+                 HopcroftKerr-323-15 [15]        55           44         43         43    39
+                 Grey-323-15 [6]                 64           44         44         44    39
+                 Grey-522-18 [6]                 53           40         40         40    32
+                 Grey-423-20 [42]                78           56         54         54    51
+                 Grey-423-20 [6]                 82           60         59         59    51
+                 Grey-423-20 [6]                 86           52        52          52    54
+                 Grey-423-20 [6]                 92           59        58          58     -
+                 Grey-423-20 [6]                104           60         59          -    56
+                 Grey-234-20 [6]                 96           63         62         62    58
+                 Grey-433-29 [6]                164           99        98           -   102
+                 Grey-343-29 [6]                167          103       101           -   105
+                 Smirnov-343-29 [43]            137           95        95           -   109
+                 Smirnov-353-36 [43]            199          132       129           -   139
+
+Table 3.2: Comparison of the number of additions. Recall that [4] assumes the KS framework while we do not.
+
+
+that are initially defined over Z, but then reduced to      greedy algorithm were optimal (within our framework)
+Z2 .                                                        for Moosbauer’s algorithms 223-11, 224-14 and 233-15.
+     The Moosbauer-Poole algorithms in Table 3.4 refer          Very recently, Kauers and Wood presented a longer
+to the two algorithms over Z introduced in [26]. No-        version [22] of their preliminary findings from [21].
+tice that for these two algorithms, when reducing the       There they introduced over 1,000 schemes of im-
+coefficients to Z2 , we get exactly the two corresponding   proved rank, spread across 29 different combinations of
+Moosbauer-Poole algorithms in Table 3.5.                    (n, m, k) values. Unfortunately, the majority of their
+     The Moosbauer-Poole-Kemper and Kauers-Wood-            schemes involve fractional coefficients. We leave study-
+Kemper algorithms in Table 3.4 refer to Kemper’s            ing these schemes for future work.
+reduction [23] of the Moosbauer-Poole [26] schemes and          Also very recently, Perminov introduced a large set
+the Kauers-Wood [21] schemes respectively, to ternary       of ternary schemes, some with record-breaking ranks
+coefficients.                                               in [33, 35]. We also leave studying these schemes for
+     In both tables we managed to confirm using exhaus-     future work.
+tive search that the solutions that we found using the
+
+
+                                                                                                           Copyright © 2026
+                                                                             Copyright for this paper is retained by authors
+                                                      without change of basis             with
+                                   Naive                      Greedy
+                                  additions    Vanilla Potential      αA , αB , αC         [14]
+                       222-7         22          16         16            0, 0, 0           12
+                       223-11        25          25         24            0, 0, 0           21
+                       224-14        48          36         36            0, 0, 0           31
+                       225-18        65          43         42            0, 0, 0           40
+                       226-21        54          49         45            0, 0, 0           42
+                       233-15        58          46         46            0, 0, 0           42
+                       234-20        88          62        60           0, 0.01, 0          60
+                       235-25       113          74        73           0.01, 0, 0          75
+                       244-26       122          94        94             0, 0, 0           96
+                       255-40       283         156        154          0.29, 0, 0         156
+                       355-58       369         238        222      0.26, 0.27, 0.08       300
+                       444-49       468         180        171     0.01, 0.01, 0.074       222
+                       455-76       549         322        310      0.26, 0.01, 0.11       437
+                       4510-152     1568        632        587      0.18, 0.01, 0.09         -
+                       557-134      918         554        529      0.09, 0.26, 0.17         -
+                       247-45       308         181        177          0, 0.26, 0           -
+                       248-51       354         197        190      0.38, 0.01, 0.15         -
+                       256-47       332         189        184        0.43, 0.01, 0          -
+                       333-23        95          65         64          0.01, 0, 0           -
+                       348-74       461         272        267          0, 0.29, 0           -
+                       445-61       455         248        238        0, 0.01, 0.12          -
+                       447-85       631         326        320        0.25, 0.25, 0          -
+                       555-93       846         401        387       0.01, 0.2, 0.08         -
+                       456-90*      771         384        366       0.2, 0.19, 0.01         -
+
+Table 3.3: Optimized number of additions in schemes found by AlphaTensor [12] above the horizontal line and
+schemes found by AlphaEvolve [30] below the horizontal line. All schemes have ternary coefficients. Recall that [14]
+assumes the KS framework while we do not. The scheme marked with a ’*’ is ternary due to a modification found
+by Kemper [23]. The notation 4510−152 should be read as a rank-152 scheme for dimensions (n, m, k) = (4, 5, 10).
+
+
+       Deepmind Schemes Over Z2 . We study the                  3.1.3 On Structured Matrix Multiplication
+arithmetic complexity of the schemes presented by          In [37], a new scheme for efficiently computing XX T
+Deepmind in [12, 30], in the Z2 setting and present the    is presented for X ∈ R4×4 , using a rank of 26. Notice
+results in Table 3.6.                                      that while XX T is a symmetric matrix, when applying
+     The top third of the table contains schemes from      the algorithm on a large matrix X, all submatrix
+the AlphaTensor paper by Deepmind [12], defined over       multiplications are non-symmetric. Thus, the algorithm
+Z2 . The results for the AlphaTensor schemes, originally   cannot be applied recursively.
+with coefficients outside Z2 , but then reduced modulo 2        The authors also optimize the arithmetic complex-
+by us is found in the middle part of the table. Finally,   ity, reducing it from the naive 139 additions to 100.
+the bottom part of the table contains algorithms from      Using our methods, we achieved 96 additions. By re-
+AlphaEvolve, with coefficients reduced modulo 2. For       ducing the scheme to Z2 , we managed to further reduce
+two of the schemes, our algorithm performed slightly       this to 93 additions.
+worse here than it did for ternary coefficients, see            We note the very recent work on fast, structured
+Table 3.3. Over Z2 , the Greedy Potential heuristic        matrix multiplication from [24]. We leave studying the
+simply fails to find the substitutions that it does over   arithmetic complexity of this work for the future.
+ternary coefficients. However, we can of course simply
+copy the solution we found over ternary coefficients,           3.2 Studying Two Large Sets of Schemes In
+replace all minus signs by plus signs and match the        this part we study two large sets of schemes, one set for
+result over Z2 .                                           multiplying 3 × 3 matrices in Section 3.2.1 and one set
+                                                           for multiplying 4 × 4 matrices in Section 3.2.2.
+
+
+                                                                                                           Copyright © 2026
+                                                                             Copyright for this paper is retained by authors
+                            Naive           Greedy          Improvement
+                        additions     Vanilla Potential       ops    %            αA , αB , αC
+                Moosbauer Z
+                223-11         42         31          31       11    26.2           0, 0, 0
+                224-14         99         66          65       34    34.3          0, 0, 0.2
+                225-18        130         79          77       53    40.7         0, 0.1, 0.1
+                233-15         76         48          48       28    36.8           0, 0, 0
+                234-20        161        100          99       62    38.5          0.4, 0, 0
+                235-25        199        106         103       96    48.2         0.3, 0.3, 0
+                244-26        319        175         173      146    45.8          0, 0.21, 0
+                245-33        359        177         172      187    52.1         0.2, 0, 0.1
+                255-40        682        323         313      369    54.1       0.1, 0.12, 0.06
+                266-56      1,133        442         419      714    63.0        0.2, 0.1, 0.08
+                334-29         202       107         105       97    48.0          0.1, 0.5, 0
+                335-36         370       181         176      194    52.4         0.1, 0.3, 0.1
+                336-42         728       274         264      464    63.7       0, 0.136, 0.065
+                344-38         401       205         198      203    50.6        0.2, 0.15, 0.2
+                345-47         714       284         276      438    61.3         0, 0.11, 0.08
+                346-56         795       325         319      476    59.9         0.25, 0, 0.09
+                355-58         689       331         326      363    52.7        0, 0.174, 0.07
+                356-71         950       399         386      564    59.4      0.255, 0.11, 0.14
+                444-49          629      335         325      304    48.3       0.22, 0.24, 0.12
+                445-62        1,175      501         476      699    59.5      0.18, 0.133, 0.08
+                446-74        1,187      488         467      720    60.7         0, 0.11, 0.06
+                455-76        1,107      469         451      656    59.2       0.17, 0.1, 0.104
+                456-93        1,522      567         542      980    64.4      0.21, 0.132, 0.053
+                555-97      1,710     729            701    1,009    59.0      0.1, 0.161, 0.061
+                555-97a     2,208     886            852    1,356    61.4      0.1, 0.087, 0.056
+                556-116     1,990     747            712    1,278    64.2      0.01, 0.119, 0.07
+                Moosbauer-Poole Z
+                555-93      1,031     450            427      604    58.6      0.15, 0.15, 0.01
+                666-153     2,261     739            712    1,549    68.5   0.1407, 0.0962, 0.0625
+                Moosbauer-Poole-Kemper T
+                555-93      1,013     442            425      588    58.0       0.18, 0.14, 0.08
+                666-153     2,232     704            681     1551    69.5       0.1, 0.11, 0.066
+                Kauers-Wood-Kemper T
+                456-90      1,082     418            404      678    62.7      0.14 , 0.02 , 0.08
+                466-106     1,292     478            464      828    64.1      0.16 , 0.08 , 0.02
+                556-110     1,325     511            492      833    62.9      0.18 , 0.12 , 0.08
+                557-127     1,518     577            566      952    62.7       0.0 , 0.1 , 0.08
+                566-130     1,666     625            603     1063    63.8      0.1 , 0.12 , 0.06
+                567-150     2,132     720            685     1447    67.8       0.14, 0.14, 0.04
+
+Table 3.4: Algorithms over Z. Comparison of how many additions schemes from [2, 20, 21, 26] need naively
+vs. after our optimizations. The two last blocks of schemes have ternary coefficients due to a reduction by
+Kemper [23].
+
+
+    3.2.1 Studying a Large Set of 3 × 3 Schemes            schemes, both in the regular metric and over Z2 . From
+In [13], Heule et al. present a set of more than 17,000    this set we found three schemes using only 61 additions,
+schemes for multiplying 3 × 3 matrices using 23 scalar     improving our previous result from [28].
+multiplications. All schemes have ternary coefficients.         Recently, Stapleton applied deep learning-based
+We apply the Greedy Potential algorithm to all of these    methods to discover a large set of 3 × 3 schemes with
+
+
+                                                                                                          Copyright © 2026
+                                                                            Copyright for this paper is retained by authors
+                                          Naive               Greedy        Improvement
+                                         additions      Vanilla Potential    ops    %           αA , αB , αC
+                                             Red.
+                               Moosbauer Z −−−→ Z2
+                               223-11      35             23        23      12      34.3           0, 0, 0
+                               224-14      69             46        43      26      37.7      0, 0.335, 0.005
+                               225-18     116             63        62      54      46.6        0, 0.255, 0
+                               233-15      76             48        48      28      36.8           0, 0, 0
+                               234-20     139             79        76      63      45.3      0, 0.145, 0.005
+                               235-25     196            101       100      96      49.0         0.25, 0, 0
+                               244-26     255            115       113      142     55.7        0, 0, 0.005
+                               245-33     289            135       132      157     54.3       0.26, 0.02 , 0
+                               255-40     546            226       218      328     60.1    0.135, 0.005, 0.055
+                               266-56     942            338       330      612     65.0       0, 0.07, 0.05
+                               334-29      201           107       104      97      48.3       0.01, 0.5, 0.01
+                               335-36      332           152       144      188     56.6     0.005, 0.005, 0.09
+                               336-42      681           244       234      447     65.6   0.2375, 0.105, 0.0575
+                               344-38      365           179       166      199     54.5      0.18, 0.185, 0.2
+                               345-47      668           254       242      426     63.8       0, 0.005, 0.07
+                               346-56      749           299       286      463     61.8     0.225, 0.005, 0.07
+                               355-58      608           266       255      353     58.1    0.005, 0.145, 0.075
+                               356-71      839           338       324      515     61.3     0.12, 0.005, 0.105
+                               444-49      470           200       196      274     58.3   0.0005, 0.084, 0.0005
+                               445-62      940           349       323      617     65.6   0.1715, 0.116, 0.055
+                               446-74     1,031          380       363      668     64.8     0.005, 0.12, 0.05
+                               455-76     1,015          388       372      643     63.3     0.145, 0.11, 0.005
+                               456-93     1,398          500       478      920     65.8   0.1825, 0.1275, 0.032
+                               555-97    1,233           462       440       793    64.3      0.14, 0.115, 0.07
+                               555-97a   1,760           592       564      1,196   68.0     0.065, 0.085, 0.025
+                               556-116   1,791           604       577      1,214   67.8   0.1376, 0.1085, 0.0436
+                               Moosbauer Z2
+                               226-21     162             74        71      91      56.2        0, 0, 0.105
+                               236-30     401            159       149      252     62.8     0.37, 0.125, 0.08
+                               246-39     709            253       242      467     65.9       0, 0.01, 0.07
+                               256-48     588            241       227      361     61.3     0.21, 0.105, 0.08
+                               266-56     948            332       327      621     65.5         0, 0, 0.05
+                               336-42      650           231       222      428     65.8      0.26, 0.09, 0.06
+                               346-56      747           293       278      469     62.8     0.18, 0.105, 0.06
+                               356-71      819           335       321      498     60.8     0.24, 0.105, 0.055
+                               366-85     1,020          415       385      635     62.3      0.22, 0.06, 0.03
+                               444-47      567           234       223       344    60.7      0.28, 0.13, 0.01
+                               445-60      817           293       281       536    65.6    0.167, 0.132, 0.046
+                               446-74     1,077          377       360       717    66.6     0.08, 0.065, 0.055
+                               456-93     1,409          506       465       944    67.0     0.23, 0.123, 0.042
+                               466-116    1,745          621       581      1,164   66.7   0.0002, 0.094, 0.0312
+                               555-95       808          418       402       406    50.2     0.17, 0.21, 0.005
+                               556-116     1,777         601       580      1,197   67.4     0.13, 0.005, 0.06
+                               566-144     2,325         815       764      1,561   76.1     0.1, 0.095, 0.0334
+                               666-164     2,948         925       871      2,077   70.5    0.1296, 0.103, 1/30
+                               Moosbauer-Poole Z2
+                               555-93      1,013         438       417       596    58.5      0.16, 0.16, 0.02
+                               666-153     2,232         712       679      1,553   69.6     0.09, 0.09, 0.062
+                               Adaptive Z2
+                               455-73      1,766         516       480      1,286   72.8     0.01, 0.072, 0.036
+                               555-94      1,563         509       492      1,071   68.5    0.11, 0.132, 0.0255
+                                                 Red.
+                               Kauers-Wood Z −−−→ Z2
+                               456-90    1,082     421             408       674    62.3      0.14, 0.08, 0.02
+                               456-90    1,049     406             398       651    62.1        0, 0.02, 0.04
+                               457-104   1,340     477             465       875    65.3       0.1, 0.06, 0.02
+                               466-106   1,292     474             455       837    64.8      0.16, 0.12, 0.06
+                               467-123   1,754     595             575      1179    67.2       0.0, 0.1, 0.02
+                               477-144   1,951     714             648      1303    66.8       0.1, 0.12, 0.02
+                               477-144   2,106     683             680      1426    67.7       0.02, 0.1, 0.02
+                               556-110   1,333     511             495       838    62.9       0.1, 0.12, 0.08
+                               556-110   1,325     511             496       829    62.6      0.16, 0.16, 0.08
+                               557-127   1,518     584             560       958    63.1        0, 0.18, 0.06
+                               557-127   1,554     584             568       986    63.4      0.02, 0.08, 0.06
+                               557-127   1,590     570             563      1027    64.6      0.02, 0.16, 0.06
+                               557-127   1,488     585             553       935    62.8      0.14, 0.14, 0.08
+                               557-127   1,600     562             553      1047    65.4      0.02, 0.18, 0.02
+                               557-127   1,589     571             559      1030    64.8        0, 0.16, 0.06
+                               557-128   1,539     583             566       973    63.2      0.14, 0.14, 0.06
+                               566-130   1,666     616             591      1075    64.5      0.14, 0.14, 0.06
+                               567-150   2,100     706             684      1416    67.4      0.02, 0.14, 0.04
+                               567-150   2,132     721             688      1444    67.7      0.14, 0.14, 0.04
+                               577-176   2,663     855             817      1846    69.3      0.06, 0.06, 0.04
+                               577-176   2,677     863             826      1851    69.1       0.12, 0.1, 0.02
+                               667-183   2,807     876             845      1962    69.9      0.11, 0.11, 0.05
+                               667-183   2,848     888             850      1998    70.2      0.11, 0.07, 0.03
+
+
+Table 3.5: Algorithms over Z2 . Comparison of how many additions are needed naively vs. after our optimizations,
+with scheme taken from [2, 20, 21, 26].
+
+
+
+                                                                                                                                    Copyright © 2026
+                                                                                                      Copyright for this paper is retained by authors
+                                             Naive          Greedy        Improvement
+                                          additions   Vanilla Potential    ops     %      αA , αB , αC
+                                AlphaTensor Z2
+                                222-7            24       15        15       9   37.5        0, 0, 0
+                                223-11           31       22        22       9   29.0        0, 0, 0
+                                224-14           69       36        36      33   47.8        0, 0, 0
+                                225-18           71       37        37      34   47.9        0, 0, 0
+                                233-15           71       45        44      27   38.0      0.01, 0, 0
+                                234-20           90       57        57      33   36.7        0, 0, 0
+                                235-25          118       73        72      46   39.0      0.01, 0, 0
+                                244-26          149       89        87      62   41.6      0.28, 0, 0
+                                245-33          190      109       107      83   43.7    0, 0.22, 0.13
+                                255-40          256      148       144     112   43.8    0.28, 0, 0.01
+                                333-23          112       68        67      45   40.2      0, 0.01, 0
+                                334-29          141       98        96      45   31.9      0.01, 0, 0
+                                335-36          230      127       122     108   47.0       0.2, 0, 0
+                                344-38          216      130       124      92   42.6    0.25, 0, 0.08
+                                345-47          287      171       161     126   43.9   0.23, 0.01, 0.01
+                                355-58          413      232       220     193   46.7   0.21, 0.23, 0.06
+                                444-47          340      210       199     141   41.5   0.01, 0.01, 0.15
+                                445-63          425      249       238     187   44.0   0.01, 0.18, 0.15
+                                455-76          549      325       310     239   43.5    0.19, 0.1, 0.1
+                                555-96          745      404       310     435   58.4    0.19, 0.1, 0.1
+                                              Red.
+                                AlphaTensor Z −−−→ Z2
+                                222-7            22     16          16       6   27.3        0, 0, 0
+                                223-11           25     24          24       1    4.0        0, 0, 0
+                                224-14           48     36          36      12   25.0        0, 0, 0
+                                225-18           65     42          42      23   35.4        0, 0, 0
+                                226-21           54     45          45       9   16.7        0, 0, 0
+                                227-25           65     51          51      14   21.5        0, 0, 0
+                                228-28           98     61          61      37   37.8        0, 0, 0
+                                233-15           58     46          46      12   20.7        0, 0, 0
+                                234-20           88     61          60      28   31.8      0, 0.01, 0
+                                235-25          113     74          73      40   35.4      0.01, 0, 0
+                                244-26          122     94          94      28   23.0        0, 0, 0
+                                245-33          200    114         113      87   43.5       0.3, 0, 0
+                                255-40          283    155         155     128   45.2        0, 0, 0
+                                333-23          102     67          67      35   34.3        0, 0, 0
+                                334-29          145     96          96      49   33.8        0, 0, 0
+                                335-36          178    113         111      67   37.6      0, 0.01, 0
+                                344-38          201    143         135      66   32.8   0.01, 0.34, 0.09
+                                345-47          288    176         165     123   42.7   0.21, 0.01, 0.08
+                                355-58          369    233         222     147   39.8   0.26, 0.27, 0.08
+                                359-105         660    384         370     290   43.9   0.09, 0.27, 0.08
+                                444-49          468    181         170     298   63.7    0.17, 0.17, 0.1
+                                445-63          472    249         238     234   49.6   0.16, 0.14, 0.12
+                                455-76          549    325         310     239   43.5    0.19, 0.1, 0.1
+                                459-139        1025    560         544     481   46.9    0.18, 0.14, 0.1
+                                4510-152       1568    633         587     981   62.6   0.18, 0.07, 0.07
+                                4511-169       1221    629         620     601   49.2   0.21, 0.19, 0.08
+                                555-98          638    367         354     284   44.5   0.34, 0.23, 0.08
+                                557-134         918    539         518     400   43.6   0.17, 0.25, 0.09
+                                579-234        2586    994         969    1617   62.5   0.15, 0.14, 0.01
+                                5710-257       3013   1089        1064    1949   64.7   0.14, 0.01, 0.04
+                                            Red.
+                                AlphaEvolve −−−→ Z2
+                                247-45         308       180       176     132   42.9       0, 0.21, 0
+                                248-51         354       190       183     171   48.3    0.34, 0.1, 0.15
+                                256-47         332       188       184     148   44.6     0.31, 0.01, 0
+                                333-23          95        65        64      31   32.6       0.01, 0, 0
+                                348-74         461       272      *268     193   41.9       0, 0.17, 0
+                                356-68         480       269       261     219   45.6   0.01, 0.01, 0.09
+                                357-80         650       354       347     303   46.6      0, 0.14, 0.1
+                                445-61         455       248       238     217   47.7      0, 0.01, 0.1
+                                447-85         631       325      *322     309   49.0     0.21, 0.01, 0
+                                456-90         771       375       358     413   53.6   0.19, 0.17, 0.01
+                                555-93         846       399       384     462   54.6   0.13, 0.18, 0.11
+
+
+Table 3.6: Results from applying Greedy Potential to a set of algorithms found by Deepmind [12, 30], all over
+Z2 . The top part consists of algorithm presented over Z2 in [12]. The middle part consists of schemes presented
+over various subsets of Z in [12], but reduced to Z2 by us. The bottom part consists of schemes presented over
+various subsets of Z in [30], but reduced to Z2 by us. The asterisks annotating two schemes mark that our Greedy
+algorithm performed worse than it did for the same scheme over ternary coefficients, see Table 3.3. Here, 4510,
+4511, 5710 are to be read as (n, m, k) = (4, 5, 10), (n, m, k) = (4, 5, 11) and (n, m, k) = (5, 7, 10), respectively.
+
+
+
+
+                                                                                                                           Copyright © 2026
+                                                                                             Copyright for this paper is retained by authors
+23 scalar multiplications [45]. Using the Greedy Po-        standard metric. In the binary metric, the best scheme
+tential algorithm he found a couple of schemes with an      requires 161 additions. Notice the difference here, unlike
+arithmetic complexity of 60. By further applying this       in the 3 × 3 case of Section Section 3.2.1. This is in line
+methodology, Mårtensson, Stankovski and Stapleton re-       with our observations in Sections 3.1.1 and 3.1.2. For
+ported a scheme with 59 additions in [29]. Finally, Per-    both the flip graph schemes and the Deepmind schemes,
+minov found a rank-23 scheme with only 58 additions by      the difference in performance between the Z setting and
+searching starting from a scheme with rank 23 and then      the Z2 increases with the dimension.
+searching its neighborhood within the flip graph [32].           The arithmetic complexity can naturally be com-
+     These improved results compared to what we found       pared with that of performing two levels of Strassen’s
+by studying the schemes found be Heule et al. highlight     algorithm, using Winograd’s form. At the second re-
+that to find a solution with low arithmetic complexity,     cursive level, 7 · 15 = 105 additions are then performed.
+it is not enough to just generate many schemes. The         At the first recursive level, 15 additions are performed,
+procedure with which the schemes are generated also         all of which involve four times more elements than the
+matters. We leave the details of how to achieve this        additions at the second level. Thus, the total arithmetic
+more generally for future work. Note that the work by       complexity is then 105 + 4 · 15 = 165.
+Perminov starts from a single scheme and searches a              To conclude the 3 × 3 and 4 × 4 settings, in order to
+local neighborhood, while the others methods we have        achieve a scheme with a very low arithmetic complexity,
+looked at generate schemes independently.                   a lot of schemes need to be generated. The method with
+     In Figure 3.2 we show the distribution of the opti-    which the schemes are generated also matters, of course.
+mized number of additions, for the schemes from [13].
+We also fit a normal distribution to better understand          3.3 How to Optimize FMM Generation Re-
+the behavior. We use a logarithmic scale on the y axis     call the FMM generation pipeline in Figure 1.1. It is not
+to better see the tail ends of the distribution. We note   immediately evident if minimization or maximization of
+that the normal distribution is a good approximation,      additions in FMM generation performs better in terms
+but that it overestimates probabilities for the tail ends  of global minimization of additions over the entire FMM
+of the distribution. Importantly for us, this means that   pipeline. Fewer additions give a lower addition count at
+(if we could keep sampling schemes from the same dis-      the start of the reduction process, while a higher ad-
+tribution) sampling a scheme with 60 additions is less     dition count provides much more alternatives in which
+likely than the model suggests. We do not attempt to       the reduction process can find reduction benefits.
+correct for this to estimate the probability of sampling        In Figure 3.3 we illustrate the connection between
+such a scheme.                                             the arithmetic complexity of the Heuele et al. schemes
+     Figure 3.2 is in the regular metric. In the binary    of Section 3.2.1 before and after optimizing the number
+metric, the mean number of additions is slightly lower.    of additions. We particularly note the tendency that
+However, we still do not find any scheme with 60           schemes of lower naive arithmetic complexity tend to
+additions among the Heule et al. schemes in the binary     also have lower optimized arithmetic complexity. Al-
+metric either.                                             though the data plotted in Figure 3.3 is specific to the
+                                                           FMM generation used for the schemes of Heule et al.,
+     3.2.2 Studying a Large Set of 4 × 4 Schemes and a deeper investigation of the general behavior of
+Deepmind provided more than 14,000 schemes of rank various classes of generation algorithms is indeed war-
+49 for multiplying 4 × 4 matrices [12]. We apply the ranted, we believe that it is likely that other FMM gen-
+Greedy Potential algorithm to all of these schemes. We eration methods will exhibit the same behavior.
+plot a frequency distribution for the optimized number          We conclude that it is advantageous to bias the
+of additions in Figure 3.1. We do not attempt to make FMM generation to output schemes of low (naive)
+a statistical model for the distributions. Both distribu- arithmetic complexity, making it more likely to find a
+tions are similar to a normal distributions. However, scheme of very low optimized arithmetic complexity. As
+for both settings, the distributions look roughly like a for how to concretely minimize additions during FMM
+normal distribution in logarithmic scale, and thus have generation, we leave that for future work.
+much steeper peaks than a normal distribution. For
+both settings, the bulk of the distribution is on the left      3.4 On the Implementation Runtime Run-
+side, but both have a lot of outliers requiring many more ning our single-threaded, non-optimized Python imple-
+additions. Trying to model the behavior in more detail mentation [27] with parameters according to Table 3.5
+is futile, as we do not have access to the details of how for the (n, m, k) = (6, 6, 6) scheme from [20] takes takes
+Deepmind generated and selected these schemes.             around 1,000 seconds on a basic laptop. The runtime is
+     The best scheme requires 162 additions in the significantly lower for the smaller problem sizes. Run-
+
+
+                                                                                                            Copyright © 2026
+                                                                              Copyright for this paper is retained by authors
+                  (a) Arithmetic over Z.                                   (b) Arithmetic over Z2 .
+
+Figure 3.1: Frequency distribution for the optimized number of additions needed in the Deepmind set of schemes
+for multiplying 4 × 4 matrices.
+
+
+
+
+Figure 3.2: A frequency distribution for the optimized
+number of additions needed in the Heuele et al. set
+of schemes for multiplying 3 × 3 matrices [13]. The Figure 3.3: Addition reduction heatmap, showing how
+parabola is a normal distribution approximation of the arithmetic complexities of FMM schemes before and
+frequencies.                                           after addition reduction relate.
+
+
+
+ning our corresponding single-threaded, non-optimized optimized implementations, respectively.
+C implementation [44] takes about 42 seconds. Paral-           Figure 3.4a covers algorithms from Table 3.4, Fig-
+lelized and optimized implementations may be orders of ure 3.4b covers algorithms from Table 3.5, Figure 3.4c
+magnitude faster.                                          covers algorithms from Table 3.3 and Figure 3.4d covers
+                                                           algorithms from Table 3.6.
+     3.5 Illustrating the Algorithm Performance                We notice in all cases that there is roughly a linear
+In Figure 3.4 we plot the performances of the algorithms relation between the number of additions for the naive
+from Tables 3.3, 3.4, 3.5 and 3.6. Each data point algorithm and the corresponding number of additions
+corresponds to one algorithm from [2, 20, 26] or [12, 30]. for the optimized algorithm, both before and after
+For an (n, m, k) algorithm the x-value is equal to nk(m− optimizing the number of additions. The deviations
+1), which corresponds to the number of additions the from the linear model are stronger in the algorithms over
+naive algorithm uses. The y-values correspond to the Z than Z2 , and stronger before optimizing the number
+number of additions used in naive and Greedy Potential- of additions than after doing so. In both metrics,
+
+
+                                                                                                           Copyright © 2026
+                                                                             Copyright for this paper is retained by authors
+both before and especially after optimization, the linear               Applying the Method to More/Larger In-
+model is a better approximation for the Deepmind                 stances. One obvious direction is simply to benchmark
+schemes than the flip graph schemes.                             our methods by applying them to more/larger instances.
+    The slopes before/after optimization are 3.88/12.3           Two obvious sets to consider are the schemes in Se-
+for Figure 3.4a, 3.83/12.5 for Figure 3.4b, 3.74/8.49            doglavic’s table [41] and the recent works by Permi-
+for Figure 3.4c and 3.59/9.16 for Figure 3.4d. No-               nov [33, 34, 35]. Doing this might require optimizing
+tice for both Figure 3.4a and Figure 3.4b that com-              the implementation and/or running it using more pow-
+pared to the conference version of the paper [28], the           erful resources.
+slopes are less steep both before and after optimiza-                   Hybrid Optimization Method. An interest-
+tion. For Figure 3.4a, this is due adding the schemes of         ing idea to study is whether a hybrid between classical
+Moosbauer-Poole [26], Kauers-Wood [21] and modifica-             optimization and the method based on basis change can
+tions of these by Kemper [23]. For Figure 3.4b, this is          outperform both approaches.
+due to adding the schemes of Moosbauer-Poole [26] and                   Extended Optimization Framework. While
+Kauers-Wood [21]. Furthermore, note for Figure 3.4a              it is possible to construct scheme structures for which
+that all these added schemes have only ternary coeffi-           our methods do not find the optimal solution (see Sec-
+cients. Thus, the figure understates the reduction in            tion 2.4 and Appendix B), a question is whether a corre-
+arithmetic complexity that these schemes achieve.                sponding extended framework is practically relevant to
+    Just like the recent trend of finding more efficient         matrix multiplication. Within such an extended frame-
+algorithms in terms of scalar multiplications in Z2 ,            work, it would be interesting to see if it is possible to
+notice for both the flip graph schemes and the Deepmind          similarly extend Theorem 2.5 to guide optimization.
+schemes that the slopes are less steep over Z2 than over                Non-Ternary Coefficients. For schemes with
+Z. These two improvements over algorithms over Z are             non-ternary coefficients, our current approach aims to
+synergetic.                                                      minimize the number of additions but ignores the costs
+                                                                 of scalar multiplications. Many schemes of record-
+    3.6 Illustrating Performance Differences                     low rank have non-ternary coefficients, so studying the
+Table 3.7 specifies the original Laderman algorithm for          practical impact of these scalar multiplications and
+performing a multiplication of two 3 × 3 matrices using          correspondingly realistic metrics is one path forward.
+23 multiplications and 98 additions. Table 3.8 shows                    A More Relevant Metric Comparing
+how Greedy Vanilla reduces this addition count to 70.            Schemes. Currently fast matrix multiplication
+Finally, Table 3.9 shows how Greedy Potential reduces            schemes are first compared in terms of rank and
+the addition count even further to 62. In Tables 3.7, 3.8        secondly in terms of arithmetic complexity as a tie-
+and 3.9 we use the compact indexing notation                     breaker. It would be interesting to develop a more
+  
+   C0   C1   C2
+                            
+                              A0   A1   A2
+                                           
+                                              B0   B1   B2
+                                                                relevant metric for practical comparison of schemes.
+  C3   C4   C5  = C = AB = A3   A4   A5  B3   B4   B5  .          Better Heuristics for Reduction. In this
+   C6   C7   C8               A6   A7   A8    B6   B7   B8       work we introduce an efficient greedy approach and a
+                                                                 slow exhaustive one. It would be interesting to find
+                                                                 heuristic methods that outperform our greedy approach,
+     4 Conclusions and Future Work We have
+                                                                 while being faster than our exhaustive method. Permi-
+shown that the classical method for optimizing the
+                                                                 nov’s heuristic in [34] is a first step in this direction.
+number of additions in Strassen-type algorithms can
+                                                                        Structured Matrices. In Section 3.1.3 we
+outperform the best results found (so far) within the
+                                                                 briefly mentioned the arithmetic complexity of perform-
+KS framework, with the general trend that the classical
+                                                                 ing a structured matrix multiplication. It is interesting
+method performs better when the dimensions of the
+                                                                 to study the corresponding situation for all construc-
+matrices are higher.
+                                                                 tions in [24].
+     For two different dimensions, we have studied two
+                                                                        Extending the Sedoglavic Table. Sedoglavic’
+large sets of schemes with the same rank. In both
+                                                                 table for minimimum rank of matrix multiplication
+settings we note that the optimized number of additions
+                                                                 schemes currently does not include optimized arithmetic
+roughly follows a normal distribution, implying that we
+                                                                 complexities. Extending it to include arithmetic com-
+need to generate a large number of solutions in order to
+                                                                 plexities too would be helpful. This would allow us to
+find one with a truly low arithmetic complexity.
+                                                                 make a plot, like the ones in Figure 3.4, which better
+     To facilitate further research into arithmetic com-
+                                                                 captures the underlying arithmetic complexity of matrix
+plexity, we provide a number of potential research direc-
+                                                                 multiplication as a function of the dimensions.
+tions. Some of these ideas have been scattered through-
+                                                                      Building larger schemes by combining smaller
+out the paper. We also list them here for convenience.
+
+
+                                                                                                                 Copyright © 2026
+                                                                                   Copyright for this paper is retained by authors
+    M0 = (A0 + A1 + A2 − A3 − A4 − A7 − A8 )B4                M17 = (A4 + A5 )(−B6 + B8 )
+    M1 = (A0 − A3 )(−B1 + B4 )                                M18 = A1 B3
+    M2 = A4 (−B0 + B1 + B3 − B4 − B5 − B6 + B8 )              M19 = A5 B7
+    M3 = (−A0 + A3 + A4 )(B0 − B1 + B4 )                      M20 = A3 B2
+    M4 = (A3 + A4 )(−B0 + B1 )                                M21 = A6 B1
+    M5 = A0 B0                                                M22 = A8 B8
+    M6 = (−A0 + A6 + A7 )(B0 − B2 + B5 )
+    M7 = (−A0 + A6 )(B2 − B5 )                                 C0 = M5 + M13 + M18
+    M8 = (A6 + A7 )(−B0 + B2 )                                 C1 = M0 + M3 + M4 + M5 + M11 + M13 + M14
+    M9 = (A0 + A1 + A2 − A4 − A5 − A6 − A7 )B5                 C2 = M5 + M6 + M8 + M9 + M13 + M15 + M17
+   M10 = A7 (−B0 + B2 + B3 − B4 − B5 − B6 + B7 )               C3 = M1 + M2 + M3 + M5 + M13 + M15 + M16
+   M11 = (−A2 + A7 + A8 )(B4 + B6 − B7 )                       C4 = M1 + M3 + M4 + M5 + M19
+   M12 = (A2 − A8 )(B4 − B7 )                                  C5 = M13 + M15 + M16 + M17 + M20
+   M13 = A2 B6                                                 C6 = M5 + M6 + M7 + M10 + M11 + M12 + M13
+   M14 = (A7 + A8 )(−B6 + B7 )                                 C7 = M11 + M12 + M13 + M14 + M21
+   M15 = (−A2 + A4 + A5 )(B5 + B6 − B8 )                       C8 = M5 + M6 + M7 + M8 + M22
+   M16 = (A2 − A5 )(B5 − B8 )
+
+
+
+Table 3.7: The original Laderman multiplication scheme with 98 additions. Here we use compact indexing
+notation.
+
+
+     t0 = A 0 − A 3               M4 = (A3 + A4 )(−u0 )                 M22 = A8 B8
+     t1 = A 0 − A 6               M5 = A0 B0
+     t2 = A 2 − A 4               M6 = t 5 u5                               v0 = M5 + M13
+     t3 = A 7 + A 8               M7 = −t1 (B2 − B5 )                       v1 = M 1 + M 3
+     t4 = A 1 + t 2               M8 = (A6 + A7 )(−u1 )                     v2 = M 6 + M 7
+     t5 = A 7 − t 1               M9 = (−A5 + t4 − t5 )B5                   v3 = M11 + M12
+                                 M10 = A7 (B7 + u4 − u5 )                   v4 = M15 + M16
+    u0 = B 0 − B 1               M11 = (−A2 + t3 )(−B7 + u2 )
+    u1 = B 0 − B 2               M12 = (A2 − A8 )(B4 − B7 )              C0 = M18 + v0
+    u2 = B 4 + B 6               M13 = A2 B6                             C1 = M0 + M3 + M4 + M11 + M14 + v0
+    u3 = B 5 − B 8               M14 = t3 (−B6 + B7 )                    C2 = M6 + M8 + M9 + M15 + M17 + v0
+    u4 = B 3 − u 2               M15 = (A5 − t2 )(B6 + u3 )              C3 = M 2 + v 0 + v 1 + v 4
+    u5 = B 5 + u 1               M16 = (A2 − A5 )u3                      C4 = M4 + M5 + M19 + v1
+                                 M17 = (A4 + A5 )(−B6 + B8 )             C5 = M13 + M17 + M20 + v4
+   M0 = (t0 − t3 + t4 )B4        M18 = A1 B3                             C6 = M10 + v0 + v2 + v3
+   M1 = t0 (−B1 + B4 )           M19 = A5 B7                             C7 = M13 + M14 + M21 + v3
+   M2 = A4 (−u0 − u3 + u4 )      M20 = A3 B2                             C8 = M5 + M8 + M22 + v2
+   M3 = (A4 − t0 )(B4 + u0 )     M21 = A6 B1
+
+
+
+Table 3.8: Laderman multiplication scheme reduced from 98 to 70 additions with Greedy Vanilla. Here we use
+compact indexing notation.
+
+
+                                                                                                             Copyright © 2026
+                                                                               Copyright for this paper is retained by authors
+       t0 = A 0 − A 3            M2 = A4 (B3 − u4 − u7 )         M22 = A8 B8
+       t1 = A 0 − A 6            M3 = t4 u4
+       t2 = A 2 − A 5            M4 = (A3 + A4 )(−u0 )             v0 = M3 + M5
+       t3 = A 2 − A 8            M5 = A0 B0                        v1 = M5 + M6
+       t4 = A 4 − t 0            M6 = t 6 u5                       v2 = M11 + M13
+       t5 = A 4 − t 2            M7 = −t1 (B2 − B5 )               v3 = M13 + M15
+       t6 = A 7 − t 1            M8 = (A6 + A7 )(−u1 )             v4 = M1 + v0
+       t7 = A 7 − t 3            M9 = (A1 − t5 − t6 )B5            v5 = M7 + v1
+                                M10 = A7 (B3 − u5 − u6 )           v6 = M12 + v2
+      u0 = B 0 − B 1            M11 = t7 u6                        v7 = M16 + v3
+      u1 = B 0 − B 2            M12 = t3 u2
+      u2 = B 4 − B 7            M13 = A2 B6                       C0 = M5 + M13 + M18
+      u3 = B 5 − B 8            M14 = (A7 + A8 )(−B6 + B7 )       C1 = M0 + M4 + M14 + v0 + v2
+      u4 = B 4 + u 0            M15 = t5 u7                       C2 = M8 + M9 + M17 + v1 + v3
+      u5 = B 5 + u 1            M16 = t2 u3                       C3 = M 2 + v 4 + v 7
+      u6 = B 6 + u 2            M17 = (A4 + A5 )(−B6 + B8 )       C4 = M4 + M19 + v4
+      u7 = B 6 + u 3            M18 = A1 B3                       C5 = M17 + M20 + v7
+                                M19 = A5 B7                       C6 = M10 + v5 + v6
+      M0 = (A1 − t4 − t7 )B4    M20 = A3 B2                       C7 = M14 + M21 + v6
+      M1 = t0 (−B1 + B4 )       M21 = A6 B1                       C8 = M8 + M22 + v5
+
+
+
+Table 3.9: Laderman multiplication scheme reduced from 98 to 62 additions with Greedy Potential using
+parameters (αA , αB , αC ) = (0.1, 0.1, 0.2). Here we use compact indexing notation.
+
+
+
+
+                                                                                                 Copyright © 2026
+                                                                   Copyright for this paper is retained by authors
+   (a) Flip graph schemes with arithmetic over Z.                   (b) Flip graph schemes with arithmetic over Z2 .
+
+
+
+
+    (c) Deepmind schemes with arithmetic over Z.                     (d) Deepmind schemes with arithmetic over Z2 .
+
+Figure 3.4: The number of additions for Strassen-type algorithms, as a function of the number of additions for a
+naive algorithm with the same dimensions.
+
+
+schemes is used extensively in the Sedoglavic table. The     batch encryption and batch signature generation using
+performance of the arithmetic complexity of such com-        Strassen’s algorithm were studied in [7] and [47], respec-
+posite constructions is currently unexplored.                tively. This connection deserves further study.
+       Systematic Method for Finding Better                       Many matrix multiplications in post-quantum cryp-
+Schemes. Finding an approach to generating a large           tography use matrices with various structures for effi-
+pool of candidate solutions for a specific rank would be     ciency reasons. Applying structured FMM algorithms
+helpful in locating a scheme of particularly low arith-      (similar to the one in Section 3.1.3) can be considered.
+metic complexity. Perminov’s work [34] is a step in                 Relation to Other Research Areas. The
+this direction, where he does local search in the flip       problem of minimizing the number of additions in linear
+graph. For 3 × 3 matrices, a method for generating           systems is both quite general and simple. Although
+many solutions is studied in [29, 45]. One possible com-     it has not been systematically studied in the context
+bined method is to generate good starting candidates as      of matrix multiplication, it might have been studied
+in [29, 45] and then search the flip graph locally around    elsewhere previously.
+those candidates as in [34] to find even better schemes.
+     For such a hybrid approach, it is also useful to gen-       References
+erate schemes with lower naive arithmetic complexity,
+                                                              [1] J. Alman, R. Duan, V. V. Williams, Y. Xu,
+as such schemes tend to have lower optimized arithmetic
+                                                                  Z. Xu, and R. Zhou, More asymmetry yields
+complexity (see Section 3.3).
+                                                                  faster matrix multiplication, in Proceedings of the
+       Applications in Post-Quantum Cryptog-
+                                                                  2025 Annual ACM-SIAM Symposium on Discrete
+raphy. There are some examples applying FMM al-
+                                                                  Algorithms (SODA), Society for Industrial and
+gorithms in post-quantum cryptography. Improving
+                                                                  Applied Mathematics, 2025, pp. 2005–2039.
+
+
+                                                                                                             Copyright © 2026
+                                                                               Copyright for this paper is retained by authors
+ [2] Y. Arai, Y. Ichikawa, and K. Hukushima, [13] M. J. H. Heule, M. Kauers, and M. Seidl,
+     Adaptive Flip Graph Algorithm for Matrix Multi-          Local search for fast matrix multiplication, in The-
+     plication, in Proceedings of the 2024 International      ory and Applications of Satisfiability Testing – SAT
+     Symposium on Symbolic and Algebraic Computa-             2019, M. Janota and I. Lynce, eds., Cham, 2019,
+     tion, ISSAC ’24, New York, NY, USA, 2024, Asso-          Springer International Publishing, pp. 155–163.
+     ciation for Computing Machinery, p. 292–298.
+                                                         [14] O. Holtz, A. Hsu, Y. Moran, O. Schwartz,
+ [3] G. V. Bard, Algebraic Cryptanalysis, Springer            and G. Wiernik, Alternative bases for new fast
+     Publishing Company, Incorporated, 1st ed., 2009.         matrix multiplication algorithms, in 2025 Proceed-
+                                                              ings of the Conference on Applied and Computa-
+ [4] G. Beniamini, N. Cheng, O. Holtz,
+                                                              tional Discrete Algorithms (ACDA), SIAM, 2025,
+     E. Karstadt, and O. Schwartz, Sparsify-
+                                                              pp. 322–334.
+     ing the Operators of Fast Matrix Multiplication
+     Algorithms. arXiv:2008.03759 [cs.DS], 2020.         [15] J. E. Hopcroft and L. R. Kerr, On Minimiz-
+ [5] G. Beniamini and O. Schwartz, Faster Ma-             ing the Number of Multiplications Necessary for
+     trix Multiplication via Sparse Decomposition, in     Matrix Multiplication, SIAM Journal on Applied
+     The 31st ACM Symposium on Parallelism in Algo-       Mathematics, 20 (1971), p. 30–36.
+     rithms and Architectures (SPAA ’19’), New York, [16] J. Huang, T. M. Smith, G. M. Henry, and
+     NY, USA, 2019, Association for Computing Ma-         R. A. Van De Geijn, Strassen’s Algorithm
+     chinery, p. 11–22.                                   Reloaded, in SC ’16: Proceedings of the Inter-
+ [6] A. R. Benson and G. Ballard, A framework for         national Conference for High Performance Com-
+     practical parallel fast matrix multiplication, ACM   puting, Networking, Storage and Analysis, 2016,
+     SIGPLAN Notices, 50 (2015), p. 42–53.                pp. 690–701.
+
+ [7] J. W. Bos, M. Ofner, J. Renes, T. Schnei- [17] A. Joux, Algorithmic Cryptanalysis, Chapman &
+     der, and C. van Vredendaal, The matrix                 Hall/CRC, 1st ed., 2009.
+     reloaded: Multiplication strategies in frodokem,
+     in Cryptology and Network Security, M. Conti, [18] I. Kaporin, Finding complex-valued solutions of
+     M. Stevens, and S. Krenn, eds., Cham, 2021,            brent equations using nonlinear least squares, Com-
+     Springer International Publishing, pp. 72–91.          put. Math. and Math. Phys., (2024), pp. 1881–
+                                                            1891.
+ [8] N. H. Bshouty, On the additive complexity of 2
+     × 2 matrix multiplication, Information Processing [19] E. Karstadt and O. Schwartz, Matrix Multi-
+     Letters, 56 (1995), pp. 329–335.                       plication, a Little Faster, J. ACM, 67 (2020).
+
+ [9] M. Cenk and M. A. Hasan, On the arith- [20] M. Kauers and J. Moosbauer, Flip Graphs for
+     metic complexity of Strassen-like matrix multiplica- Matrix Multiplication, in Proceedings of the 2023
+     tions, Journal of Symbolic Computation, 80 (2017),   International Symposium on Symbolic and Alge-
+     pp. 484–501.                                         braic Computation (ISSAC ’23), New York, NY,
+                                                          USA, 2023, Association for Computing Machinery,
+[10] J.-G. Dumas, C. Pernet, and A. Sedoglavic,           p. 381–388.
+     A non-commutative algorithm for multiplying 4x4
+     matrices using 48 non-complex multiplications. [21] M. Kauers and I. Wood, Consequences of
+     arXiv:2506.13242 [cs.DS], 2025.                      the moosbauer-poole algorithms. arXiv:2505.05896
+                                                          [cs.SC], 2025.
+[11]       , A more accurate rational non-commutative
+     algorithm for multiplying 4x4 matrices using 48 [22]      , Exploring the meta flip graph for matrix
+     multiplications. arXiv:2603.18699 [cs.DS], 2026.     multiplication. arXiv:2510.19787 [cs.SC], 2025.
+[12] A. Fawzi, M. Balog, A. Huang, T. Hu- [23] A. Kemper, Matrix multiplication.                  https://
+     bert, B. Romera-Paredes, M. Barekatain,          github.com/a1880/matrix-multiplication, 2025.
+     A. Novikov, F. J. R. Ruiz, J. Schrittwieser,
+     G. Swirszcz, D. Silver, D. Hassabis, and [24] K. Khoruzhii, P. Gelß, and S. Pokutta,
+     P. Kohli, Discovering faster matrix multiplica-  Faster algorithms for structured matrix multiplica-
+     tion algorithms with reinforcement learning, Na- tion via flip graph search. arXiv:2511.10786 [cs.CS],
+     ture, 610 (2022), pp. 47–53.                     2025.
+
+
+                                                                                                         Copyright © 2026
+                                                                           Copyright for this paper is retained by authors
+[25] J. D. Laderman, A Noncommutative Algorithm [37] D. Rybin, Y. Zhang, and Z.-Q. Luo, xxt can
+     for Multiplying 3 × 3 Matrices Using 23 Multiplica-      be faster. arXiv:2505.09814 [cs.DS], 2025.
+     tions, Bulletin of the American Mathematical So-
+     ciety, 82 (1976), pp. 126 – 128.                    [38] O. Schwartz, Y. Moran, and N. Vaknin,
+                                                              Arithmetic and Communication Minimizing
+[26] J. Moosbauer and M. Poole, Flip Graphs with              Fast Matrix Multiplication.          https://www.
+     Symmetry and New Matrix Multiplication Schemes.          freepatentsonline.com/y2025/0013718.html, 2025.
+     arXiv:2502.04514 [cs.SC], 2025.                          United States Patent Application 20250013718.
+[27] E. Mårtensson, GitHub – Python code repository [39] O. Schwartz and N. Vaknin, Pebbling Game
+     fmm_add_reduction. Available at                     and Alternative Basis for High Performance Matrix
+     github.com/ErikMaartensson/fmm_add_reduction,       Multiplication, SIAM Journal on Scientific Com-
+     last accessed on 2026–04–23, 2024.                  puting, 45 (2023), pp. C277–C303.
+[28] E. Mårtensson and P. S. Wagner, The number [40] A. Sedoglavic, A non-commutative algorithm for
+     of the beast: Reducing additions in fast matrix           multiplying (7 x 7) matrices using 250 multiplica-
+     multiplication algorithms for dimensions up to 666.       tions. working paper or preprint, Aug. 2017.
+     Cryptology ePrint Archive, Paper 2024/2063, 2024.
+                                                          [41]       , Yet another catalogue of fast matrix multi-
+[29] E. Mårtensson, P. S. Wagner, and J. Sta-                  plication algorithms., 2025. https://fmm.univ-lille.
+     pleton, A rank 23 algorithm for multiplying 3             fr/.
+     x 3 matrices with an arithmetic complexity of 59.
+     arXiv:2601.05272 [cs.SC], 2025.                      [42] A. Smirnov, The Bilinear Complexity and Practi-
+                                                               cal Algorithms for Matrix Multiplication, Comput.
+[30] A. Novikov, N. Vũ, M. Eisenberger,                       Math. and Math. Phys., 53 (2013), p. 1781–1795.
+     E. Dupont, P.-S. Huang, A. Z. Wagner,
+     S. Shirobokov, B. Kozlovskii, F. J. R. [43]                     , Several Bilinear Algorithms for Matrix Mul-
+     Ruiz, A. Mehrabian, M. P. Kumar, A. See,                  tiplication, 2017. Technical Report.
+     S. Chaudhuri, G. Holland, A. Davies,
+     S. Nowozin, P. Kohli, and M. Balog, AlphaE- [44] P. Stankovski Wagner, GitHub – C code repos-
+     volve: A coding agent for scientific and algorithmic      itory fmm_add_reduction. Available at
+     discovery, 2025.                                          github.com/werekorren/fmm_add_reduction, last
+                                                               accessed on 2026–04–23, 2024.
+[31] V. Y. Pan, Strassen’s algorithm is not optimal Tri-
+     linear technique of aggregating, uniting and can- [45] J. Stapleton, A 60-addition, rank-23 scheme for
+     celing for constructing fast algorithms for matrix        exact 3x3 matrix multiplication, 2025.
+     operations, in 19th Annual Symposium on Foun-
+                                                          [46] V. Strassen, Gaussian elimination is not optimal,
+     dations of Computer Science (FOCS 1978), 1978,
+                                                               Numer. Math., 13 (1969), p. 354–356.
+     pp. 166–176.
+                                                          [47] N. D. Türe and M. Cenk, Efficient batch
+[32] A. I. Perminov, A 58-addition, rank-23
+                                                               post-quantum signatures with crystals dilithium, in
+     scheme for general 3x3 matrix multiplication.
+                                                               Arithmetic of Finite Fields, S. Petkova-Nikova and
+     arXiv:2512.21980 [cs.DS], 2025.
+                                                               D. Panario, eds., Cham, 2025, Springer Nature
+[33]       , Fast matrix multiplication via ternary meta       Switzerland, pp. 237–257.
+     flip graphs. arXiv:2511.20317 [cs.SC], 2025.
+                                                          [48] S. Winograd, On multiplication of 2 × 2 matri-
+[34]       , Parallel heuristic exploration for additive       ces, Linear Algebra and its Applications, 4 (1971),
+     complexity reduction in fast matrix multiplication.       pp. 381–388.
+     arXiv:2512.13365 [cs.SC], 2025.
+[35]        , Fast matrix multiplication in small formats:
+       Discovering new schemes with an open-source flip
+       graph framework. arXiv:2603.02398 [cs.SC], 2026.
+[36] R. L. Probert, On the Additive Complexity of
+     Matrix Multiplication, SIAM Journal on Comput-
+     ing, 5 (1976), pp. 187–203.
+
+
+                                                                                                          Copyright © 2026
+                                                                            Copyright for this paper is retained by authors
+    A Illustrating Example This example illus- naively each time. The system resulting from applying
+trates the different parts of Section 2.3, using the ex- the saving substitution to (A.1) can be written on
+ample from Section 2.2.                                  matrix form as
+    The three problems refer to computing
+                                                                                                       
+                                                                                                        M1
+                 A11                                                                                   M2 
+                                                                         1 1 0 0 0 0 0 0 
+                                                                                                 
+                     A12                                      C11                                      M3 
+                                                                                                            
+                                                            C12  0 0 0 1 0 1 0 1 M4 
+               − A11        + A21                           C21  = 0 0 1 0 0 0 1 1 M5  .
+                                                                                                 
+                              A21 + A22                                  0 0 1 1 0 0 0 1 
+                                                                                                       
+                                                              C22                                      M6 
+                                                                                                            
+               − A11        + A21 + A22                                                                M7 
+                 A11 + A12 − A21 − A22                                                                  M8
+                                                                                                             (A.2)
+                                   A22
+                                                             Notice that this substitution added a column to the
+                                                         matrix with 1s for each row where the sum M1 + M5
+                                                         occurred. Also notice that we now have zeros on the
+                  B11                                    corresponding positions of columns 1 and 5.
+                         B21                                 Now, we see that the sum M3 + M8 occurs twice.
+                                                         Thus, performing the saving substitution M9 = M3 +
+                         B12 +     − B22                 M8 on (A.2) saves one addition and results in the system
+              − B11 + B12
+                 B11 − B12 +          + B22                                                         
+                                                                                                     M1
+                                 B22                                                               M2 
+              − B11 + B12 + B21 − B22
+                                                                                                    
+                                                                                                  M3 
+                                                                     1 1 0 0 0 0 0 0 0 
+                                                              
+                                                          C11                                      M4 
+                                                                                                         
+    and                                                 C12  = 0 0 0 1 0 1 0 1 0 M5  .
+                                                                                                    
+                                                        C21  0 0 0 0 0 0 1 0 1  
+                                                                                                   M6 
+                                                          C22        0 0 0 1 0 0 0 0 1            M7 
+                                                                                                         
+    C11 = M1 + M2 ,                                                                                 
+                                                                                                   M8 
+    C12 = M1              + M4 + M5 + M6 ,
+                                                                                                     M9
+    C21 = M1        + M3       + M5      + M7 ,                                                         (A.3)
+    C22 = M1        + M3 + M4 + M5 .                      Studying (A.3) we see that there are no more saving
+                                                      substitutions. This completes our optimization process.
+    using a minimum number of additions and subtrac- Translating back to "additive" form we get
+tions10 . The three problems can be written on matrix
+form. For example, the last problem can be written as  C11 = M1 + M2 ,
+                                                                    C12 =                    M4       + M6           + M8 ,
+                                                  
+                                               M1                   C21 =                                    + M7           + M9 ,
+                                             M2 
+            1         1   0   0   0   0   0                       C22 =                                                     + M9 ,
+       
+   C11                                                                                      M4
+  C12  1           0   0   1   1   1   0  M3 
+                                                  
+  C21  = 1                                            (A.1)
+                                             M4  .
+                      0   1   0   1   0   1                      which matches the example from Section 2.2.
+       
+                                                  
+                                              M5 
+   C22      1         0   1   1   1   0   0  
+                                             
+                                               M6                      B An Example Where Saving Substitutions
+                                               M7                  Cannot Find the Optimal Solution Consider the
+                                                                   following problem11 . Minimize the number of additions
+    Now, performing the saving substitution M8 =
+                                                                   needed to compute
+M1 + M5 means that we replace each occurrence of
+M1 + M5 by M8 . As the sum exists three times, this
+saves us two additions compared to computing the sum
+                                                                     11 We would like to thank an anonymous reviewer of the
+  10 Notice that the ’A’ and ’B’ cases include some single terms   conference version of our paper [28] for finding this example where
+that require no actual computations, like A11 .                    the optimal solution lies outside our framework.
+
+
+
+                                                                                                                      Copyright © 2026
+                                                                                        Copyright for this paper is retained by authors
+C1   =   M1    + M2       +   M3    +   M4
+C2   =   M1    + M2       +   M3
+C3   =   M1    + M2                 + M4            (B.1)
+C4   =   M1               + M3      + M4
+C5   =             M2     + M3      + M4
+
+      Using saving substitutions, it is fairly easy to
+determine that we need seven additions to compute
+C1 , . . . , C5 . However, only six additions and subtrac-
+tions suffice in the following way.
+
+                 T1   =   M1    +    M2
+                 C2   =   T1    +    M3
+                 C1   =   C2    +    M4
+                                                    (B.2)
+                 C3   =   C1    −    M3
+                 C4   =   C1    −    M2
+                 C5   =   C1    −    M1
+     The secret to the improvement lies in computing
+C1 in the third variable substitution and then using the
+fact that C4 and C5 can be computed by subtracting M2
+and M1 from C1 respectively. There we use a sum (C1 )
+and remove the respective terms that were not present
+in C4 and C5 .
+     The methodology of using saving substitutions can-
+not find this type of saving, as it only builds sums by
+adding/subtracting terms that are explicitly present in
+the sum.
+     Also notice that computing C1 does not make
+computing C3 cheaper, as we can also compute C3 as
+T1 + M4 .
+
+
+
+
+                                                                                           Copyright © 2026
+                                                             Copyright for this paper is retained by authors
+

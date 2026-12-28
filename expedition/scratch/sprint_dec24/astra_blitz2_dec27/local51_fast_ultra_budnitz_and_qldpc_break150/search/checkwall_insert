@@ -1,0 +1,21 @@
+
+def obstructions():
+    # These cycles have different prescribed cancellations from graph6.
+    data = json.loads((ROOT/'data/search_obstructions.json').read_text())
+    require([x['twist'] for x in data] == [0, 2], 'wrong obstructed templates')
+    for item in data:
+        units = [tuple(int(i == j) for i in range(6)) for j in range(6)]
+        mats = [template(6, item['twist'], u) for u in units]
+        mat, pi = mats[0]
+        terms, blocks = item['terms'], item['blocks']
+        require(len(terms) == 23 and all(0 <= j < 36 and len(t) == 6 for j,t in terms),
+                'invalid symbolic support')
+        for i, row in enumerate(mat):
+            syndrome = Counter(tuple(t[k]-m[i][j] for k,(m,_) in enumerate(mats))
+                               for j, t in terms if j in row)
+            require(all(c % 2 == 0 for c in syndrome.values()), 'nonzero syndrome')
+            require(sum(pi[j] in blocks for j in row) % 2 == 0, 'dual syndrome')
+        require(sum(j in blocks for j, _ in terms) % 2 == 1, 'even intersection')
+    print(json.dumps(dict(w=6, universal_upper=23, twists=[x['twist'] for x in data])))
+
+

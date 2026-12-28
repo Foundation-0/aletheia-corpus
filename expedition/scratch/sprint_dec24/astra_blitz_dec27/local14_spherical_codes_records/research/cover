@@ -1,0 +1,66 @@
+
+def roots : List Root :=
+  let q := reps.map Row.root
+  q ++ q.map (fun x => ⟨neg x.a,neg x.b,neg x.c,neg x.d⟩)
+
+def holeCheck (x y : Root) : Bool :=
+  decide (x = y) || nonneg (plus ⟨0,2⟩ (neg (prod x y)))
+
+theorem geometry : roots.length = 120 ∧ roots.Nodup ∧
+    roots.all (fun x => decide (prod x x = ⟨4,0⟩)) = true ∧
+    roots.all (fun x => roots.all (holeCheck x)) = true := by
+  decide +kernel
+
+theorem omitted (l : List Root) (sub : l ⊆ roots) (short : l.length < 120) :
+    ∃ x ∈ roots, x ∉ l ∧ ∀ y ∈ l, nonneg (plus ⟨0,2⟩ (neg (prod x y))) = true := by
+  obtain ⟨n,nd,_,hc⟩ := geometry
+  have e : ∃ x ∈ roots, x ∉ l := by
+    apply Classical.byContradiction
+    intro h
+    have hh : roots ⊆ l := by
+      intro x hx
+      exact Classical.byContradiction (fun hn => h ⟨x,hx,hn⟩)
+    have le := nd.length_le_of_subset hh
+    omega
+  obtain ⟨x,hx,hn⟩ := e
+  refine ⟨x,hx,hn,?_⟩
+  intro y hy
+  have hd : x ≠ y := fun eq => hn (eq.symm ▸ hy)
+  have h := List.all_eq_true.mp (List.all_eq_true.mp hc _ hx) y (sub hy)
+  simpa only [holeCheck, decide_eq_false hd, Bool.false_or] using h
+
+def mag (i j : Nat) (s : Int) : Int := if i = j then s*109 else s*45
+def orbit : List Vec := (List.range 4).flatMap fun i =>
+  [1,-1].flatMap fun a => [1,-1].flatMap fun b =>
+  [1,-1].flatMap fun c => [1,-1].map fun d =>
+    ⟨mag i 0 a, mag i 1 b, mag i 2 c, mag i 3 d⟩
+
+theorem supportData : orbit.all (fun x => code64.any (fun y => decide (x = y))) = true ∧
+    code64.all (fun v => decide (dot v ⟨1,1,0,0⟩ ≤ 154)) = true ∧
+    code64.any (fun v => decide (dot v ⟨1,1,0,0⟩ = 154)) = true ∧
+    11858 * 8978 = 5929 * 17956 ∧
+    nonneg ⟨4*5929-8978,-8978⟩ = true ∧ nonneg ⟨8978-4*5929,8978⟩ = false := by
+  decide +kernel
+
+theorem sq (a : Int) : 0 ≤ a*a := by
+  by_cases h : 0 ≤ a
+  · exact Int.mul_nonneg h h
+  · have t : a ≤ 0 := by omega
+    exact Int.mul_nonneg_of_nonpos_of_nonpos t t
+
+-- One coordinate attains the largest magnitude. No ordering of the
+-- other three is needed. The displayed identity also holds over the reals.
+theorem support (m x y z : Int) (hx : 0 ≤ x) (hy : 0 ≤ y) (hz : 0 ≤ z)
+    (ux : x ≤ m) (uy : y ≤ m) (uz : z ≤ m) :
+    11858 * (m*m + x*x + y*y + z*z) ≤ (109*m + 45*(x+y+z))^2 := by
+  have a := sq (m-x-y-z)
+  have b := Int.mul_nonneg hx (Int.sub_nonneg.mpr ux)
+  have c := Int.mul_nonneg hy (Int.sub_nonneg.mpr uy)
+  have d := Int.mul_nonneg hz (Int.sub_nonneg.mpr uz)
+  have e := Int.mul_nonneg hx hy
+  have f := Int.mul_nonneg hx hz
+  have g := Int.mul_nonneg hy hz
+  have eq : (109*m + 45*(x+y+z))^2 - 11858 * (m*m+x*x+y*y+z*z) =
+      23*((m-x-y-z)*(m-x-y-z)) + 9856*(x*(m-x)+y*(m-y)+z*(m-z)) +
+      4004*(x*y+x*z+y*z) := by grind
+  omega

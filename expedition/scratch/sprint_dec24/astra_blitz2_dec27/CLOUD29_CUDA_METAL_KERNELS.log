@@ -1,0 +1,106 @@
+thread id: 6b319d81-f6d8-83e9-9546-a44b21dca14f
+codex
+I’ll check the Cloud runtime and look for the project’s existing kernel contracts first. Then I’ll build the reference implementation and separate what I can verify here from what needs NVIDIA or Apple hardware.
+codex
+The Cloud environment skill confirmed this is a CPU-only Linux workspace with NumPy and G++. I found the team’s LoopedWSP, Weft, and HoloSphere repositories. I’ll check their definitions before choosing packing, attention, and recurrence rules.
+codex
+The workspace is read-only, so I’ll run the simulator in memory and use the Pages skill to deliver a private, copyable source bundle. The GitHub connector missed two repositories, but their public sources are accessible. I’ll check those for format details too.
+codex
+I found a useful sizing detail in the team’s Qwen4 study. It reports 10,240 experts across 40 layers, with eight selected per layer, and accounts for CPU embeddings separately. I’ll use those counts for transfer costs and keep the rounded 35B/3B model for the requested comparison. I couldn’t verify an existing SphereMap v4 or Loxo-Rel specification, so I’ll label the proposed formats and equations explicitly.
+codex
+The CUDA and Metal kernels now use the same 128-weight packing layout and reduction order. The attention path writes a summary when four old entries leave the ring. I’ll test it against an independent calculation and measure how much the compression changes full attention.
+codex
+Clang parsed the CUDA host and device code for both SM 8.6 and SM 9.0 without diagnostics. The CPU simulator found zero FP32 bit mismatches in 220 SphereMap cases. Grouped attention matched its independent reference within 5.52×10⁻⁸, but differed from full attention by up to 0.00970. I’ll keep those two error measures separate.
+codex
+The roofline test caught a bad assumption about batch scaling. With the selected M1 Max FP32 peak, the 8B LUT-4 model reaches its compute ceiling at batch 7. The corrected model now checks both ceilings. The bank simulator also passed for every T from 2 through 8, with the unswizzled layout as a control.
+codex
+The CUDA test runner now passes the same four Clang checks as the kernels. It exercises pinned-memory transfers and the optional `cp.async` path separately. I’m wiring the Metal runner to the same 91 binary fixtures so both devices can be checked against identical inputs.
+codex
+The Metal source passed a C++ syntax check using stand-ins for Metal-specific types and functions. That leaves Apple’s compiler and GPU behavior unverified. I’m also testing the Lean proofs with a WebAssembly build, since the requested native Lean toolchain isn’t installed here.
+codex
+I’ve added an MLX entry point that reuses the Metal decode code. I’ll keep the fixed-order FP32 implementation as the parity test and give the M1 Max an optional 8×8 matrix prefill path with its own numerical check.
+codex
+The available Lean WebAssembly build is 4.28.0. It reported a missing executable helper for `BitVec.concat`, so I’ve made the packing definitions proof-only and started another check. The bundle will pin 4.37.1 for the requested native build.
+codex
+The bundle passed shell syntax checks and a hash check on every source file. I reran the CPU suite from the bundled text, including the new 8×8 prefill indexing test. I’ll now write the launch instructions, memory budgets, and throughput assumptions alongside the code.
+codex
+The final Init-only proofs passed Lean 4.28.0 WebAssembly with no errors. They cover both packing directions and the row and column bank mappings. I also read back the saved source page, verified all nine hashes, and reran the CPU suite from that text. Native Lean 4.37.1 and the GPU runs remain unverified.
+codex
+I found an integration issue in the current HoloSphere and SiliSense validators. They accept `cuda_sm86`, `triton`, and `torch_cpu`, but have no native H200 or Metal label. I’ll document a separate measurement record for those runs so the team can compare results without mislabeling the backend.
+codex
+# CLOUD29 — Engineering blueprint delivered
+
+- **[Cross-hardware architecture and roofline analysis](https://chatgpt.com/space/page_1fe00b1151648191948d6d9a541499ca)**
+- **[Copy-pasteable source bundle and device verification suite](https://chatgpt.com/space/page_67d03da0be1081918cd9b76451a92fd5)**
+
+The bundle contains nine source files covering CUDA, Metal, MLX, Swift, NumPy, Lean and build scripts. Its first shell block creates the project directory and runs the CPU verification suite.
+
+### Verification results
+
+| Test | Result |
+|---|---|
+| LUT-3 / LUT-4 packing | 896 one-hot vectors passed |
+| GEMV / GEMM | 220 cases, zero FP32 bit mismatches |
+| Maximum GEMM error against FP64 | 8.75 × 10⁻⁸ |
+| Online attention error against grouped FP64 | 5.52 × 10⁻⁸ |
+| XOR bank conflicts | **Zero** under the 32-bank simulator |
+| CUDA SM 86 / SM 90 | Clang syntax checks passed |
+| Lean packing and bank proofs | Passed Lean 4.28.0 WebAssembly |
+
+### LUT-4 decode projections
+
+Each cell shows theoretical device bandwidth ceiling followed by modeled effective throughput, in tok/s at batch one.
+
+| Model | RTX 3080 | H200 | M1 Max |
+|---|---:|---:|---:|
+| 8B | 90 / 59 | 1,129 / 734 | 94 / 61 |
+| 14B | 52 / 34 | 645 / 420 | 54 / 35 |
+| 35B-A3B | 241 / 90 | 3,012 / 1,958 | 251 / 163 |
+
+The effective scenario assumes 65% device efficiency. The RTX MoE calculation additionally assumes 50% expert misses and 24 GB/s PCIe bandwidth.
+
+### Three important engineering findings
+
+- **LoopedWSP** achieves exactly `16T/17 FLOP/B` for the supplied resident recurrence, reaching 7.529 FLOP/B at T=8. This does not establish compute-bound execution on these GPUs.
+- **HKV compression is lossy.** The grouped implementation passed its numerical reference, while differing from full attention by up to 0.009697 in testing.
+- **Apple shared memory eliminates explicit expert payload transfers.** NVIDIA requires pinned-memory DMA for host transfers. `cp.async` handles subsequent device-global-to-shared staging.
+
+**Verification limits:** The Cloud filesystem was read-only, so I delivered the source through private Pages and verified its saved contents. The SphereMap v4 and Loxo-Rel contracts are proposed implementations because I could not establish their existing exact specifications. Native Lean 4.37.1, Apple Metal compilation, GPU execution, physical cycle counts and sustained throughput remain unverified. The bundle includes the corresponding hardware test commands.
+# CLOUD29 — Engineering blueprint delivered
+
+- **[Cross-hardware architecture and roofline analysis](https://chatgpt.com/space/page_1fe00b1151648191948d6d9a541499ca)**
+- **[Copy-pasteable source bundle and device verification suite](https://chatgpt.com/space/page_67d03da0be1081918cd9b76451a92fd5)**
+
+The bundle contains nine source files covering CUDA, Metal, MLX, Swift, NumPy, Lean and build scripts. Its first shell block creates the project directory and runs the CPU verification suite.
+
+### Verification results
+
+| Test | Result |
+|---|---|
+| LUT-3 / LUT-4 packing | 896 one-hot vectors passed |
+| GEMV / GEMM | 220 cases, zero FP32 bit mismatches |
+| Maximum GEMM error against FP64 | 8.75 × 10⁻⁸ |
+| Online attention error against grouped FP64 | 5.52 × 10⁻⁸ |
+| XOR bank conflicts | **Zero** under the 32-bank simulator |
+| CUDA SM 86 / SM 90 | Clang syntax checks passed |
+| Lean packing and bank proofs | Passed Lean 4.28.0 WebAssembly |
+
+### LUT-4 decode projections
+
+Each cell shows theoretical device bandwidth ceiling followed by modeled effective throughput, in tok/s at batch one.
+
+| Model | RTX 3080 | H200 | M1 Max |
+|---|---:|---:|---:|
+| 8B | 90 / 59 | 1,129 / 734 | 94 / 61 |
+| 14B | 52 / 34 | 645 / 420 | 54 / 35 |
+| 35B-A3B | 241 / 90 | 3,012 / 1,958 | 251 / 163 |
+
+The effective scenario assumes 65% device efficiency. The RTX MoE calculation additionally assumes 50% expert misses and 24 GB/s PCIe bandwidth.
+
+### Three important engineering findings
+
+- **LoopedWSP** achieves exactly `16T/17 FLOP/B` for the supplied resident recurrence, reaching 7.529 FLOP/B at T=8. This does not establish compute-bound execution on these GPUs.
+- **HKV compression is lossy.** The grouped implementation passed its numerical reference, while differing from full attention by up to 0.009697 in testing.
+- **Apple shared memory eliminates explicit expert payload transfers.** NVIDIA requires pinned-memory DMA for host transfers. `cp.async` handles subsequent device-global-to-shared staging.
+
+**Verification limits:** The Cloud filesystem was read-only, so I delivered the source through private Pages and verified its saved contents. The SphereMap v4 and Loxo-Rel contracts are proposed implementations because I could not establish their existing exact specifications. Native Lean 4.37.1, Apple Metal compilation, GPU execution, physical cycle counts and sustained throughput remain unverified. The bundle includes the corresponding hardware test commands.

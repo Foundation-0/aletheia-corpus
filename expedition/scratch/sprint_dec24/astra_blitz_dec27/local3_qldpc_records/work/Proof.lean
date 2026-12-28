@@ -1,0 +1,17 @@
+import Init
+#check Nat.xor_eq_zero_iff
+#check Nat.xor_left_comm
+#check Nat.xor_zero
+#check Nat.zero_xor
+#check Nat.zero_and
+#check Nat.xor_right_comm
+#check Nat.xor_left_inj
+#check Nat.xor_right_inj
+#check Bool.and_eq_true
+#check List.all_cons
+#check beq_iff_eq
+#check bne_iff_ne
+#check Nat.xor_cancel_right
+#check Nat.xor_cancel_left
+#check Nat.xor_self
+#check List.foldr_cons

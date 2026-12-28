@@ -1,0 +1,35 @@
+import Init
+noncomputable section
+set_option Elab.async false
+set_option maxHeartbeats 0
+set_option maxRecDepth 4096
+
+def allB (f : Nat → Bool) (k : Nat) : Bool :=
+  Nat.rec true (fun i b => (f i && b)) k
+
+-- Each 264-bit row has a degree byte and space for 16 pairs of bytes.
+-- A pair names the neighbour and the port leading back from it.
+-- The proof below reasons about the decoded functions directly.
+def byte (g i : Nat) := Nat.mod (Nat.shiftRight g i) 256
+def deg (g i : Nat) := byte g (264*i)
+def hop (g i p : Nat) := byte g (264*i+8+16*p)
+def rev (g i p : Nat) := byte g (264*i+16+16*p)
+def dest (r k : Nat) := byte r (8*k)
+
+-- Direct neighbours have route label i. All two-step paths through j
+-- to a vertex other than i must have label j. A return to i must
+-- use the reverse port q. This also rules out repeated neighbours.
+def localOK (g n r i p : Nat) : Bool :=
+  let j := hop g i p
+  let q := rev g i p
+  Nat.ble j.succ n && (!(Nat.beq j i) &&
+   (Nat.ble q.succ (deg g j) && (Nat.beq (hop g j q) i &&
+   (Nat.beq (rev g j q) p && (Nat.beq (dest r j) i &&
+    allB (fun u =>
+     let k := hop g j u
+     Bool.rec (motive := fun _ => Bool) (Nat.beq (dest r k) j) (Nat.beq u q) (Nat.beq k i)) (deg g j))))))
+
+-- The route rows run in decreasing vertex order.
+def check (g n : Nat) : List Nat → Nat → Bool
+ | [], k => Nat.beq k 0
+ | r :: rs, k => allB (localOK g n r (k-1)) (deg g (k-1)) && check g n rs (k-1)

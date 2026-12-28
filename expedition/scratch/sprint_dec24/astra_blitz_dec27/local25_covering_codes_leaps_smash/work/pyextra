@@ -1,0 +1,69 @@
+def require(cond):
+    if not cond:
+        raise ValueError("invalid uniform certificate")
+
+
+def nat(part):
+    value = int(part)
+    require(0 <= value <= 10**15 and str(value) == part)
+    return value
+
+
+def uniform(intervals, table, tree):
+    lines = Path(tree).read_bytes().decode("ascii").split("\n")
+    require(len(lines) == 274 and lines[-1] == "")
+    require(lines[0] == "q\tn\tR\tpath\tcosts\tleaves")
+    pending = {}
+    seen = set()
+    keys = {tuple(item[:3]) for item in intervals}
+    require(len(keys) == len(intervals) == 11)
+    for line in lines[1:-1]:
+        a, b, c, tag, raw, leaf = line.split("\t")
+        key = q, n, r = (nat(a), nat(b), nat(c))
+        require(key in keys and tag.startswith("r") and (key, tag) not in seen)
+        seen.add((key, tag))
+        width = q - sum(nat(i) for i in tag[1:])
+        cols = r + 2 - len(tag)
+        w = list(map(nat, raw.split(",")))
+        require(3 <= cols <= 6 and len(w) == cols+1 and min(w[:2]) > 0)
+        branches = (w[0]+w[1]-1)//w[1]
+        require(1 <= branches <= min(10, width))
+        if cols == 3:
+            pairs = leaf.split(",")
+            require(len(pairs) == branches)
+        else:
+            require(leaf == "-")
+        for j in range(branches):
+            deficit = w[0]-j*w[1]
+            s = width-j
+            if cols > 3:
+                child = pending.pop((key, tag+str(j)))
+                require(s*child[0] >= deficit)
+                for i in range(2, cols+1):
+                    rhs = child[i-1]+(s-1)*(child[i] if i < cols else 0)
+                    require(w[i] >= rhs)
+            else:
+                lam, cost = map(nat, pairs[j].split(":"))
+                require(lam <= w[3] and 2*deficit+s*cost <= 2*lam*s**3)
+                # Enumerate every possible pair of incident degrees.
+                required = max(lam*(3*s*(x+y)-4*x*y)-2*w[2]*max(x,y)
+                               for x in range(s+1) for y in range(s+1))
+                require(required == cost)
+        pending[key, tag] = w
+    rows = ["q\tn\tR\ttable\tupper\tlower\tm\tnumerator\tdenominator\n"]
+    for q, n, r, lo, hi in intervals:
+        w = pending.pop(((q, n, r), "r"))
+        m = len(w)-1
+        p = n-m
+        num = q**p*w[0]
+        den = sum(comb(p, j)*(q-1)**j*w[max(0, n-r-p+j)] for j in range(p+1)
+                  if n-r-p+j <= m)
+        lower = (num+den-1)//den
+        require(lo < lower <= hi)
+        rows.append("\t".join(map(str, (q,n,r,lo,hi,lower,m,num,den)))+"\n")
+    out = "".join(rows)
+    require(not pending and Path(table).read_bytes() == out.encode("ascii"))
+    return out
+
+
+

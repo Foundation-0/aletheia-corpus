@@ -1,0 +1,75 @@
+private theorem split {a b : Bool} (h : (a && b) = true) :
+    a = true ∧ b = true := by
+  cases a <;> cases b <;> first | contradiction | exact ⟨rfl, rfl⟩
+
+def every {α : Type} (p : α → Bool) : List α → Bool
+  | [] => true
+  | x :: xs => p x && every p xs
+
+theorem atMember {α : Type} {p : α → Bool} {xs : List α}
+    (h : every p xs = true) : ∀ x ∈ xs, p x = true := by
+  induction xs with
+  | nil => exact fun _ hx => nomatch hx
+  | cons x xs ih =>
+    have s := split (a := p x) (b := every p xs) h
+    intro y hy
+    cases hy with
+    | head => exact s.1
+    | tail _ ht => exact ih s.2 _ ht
+
+def increasing : List Nat → Bool
+  | [] => true
+  | x :: xs => every (Nat.ble (x+1)) xs && increasing xs
+
+theorem ordered {xs : List Nat} (h : increasing xs = true) :
+    xs.Pairwise (· < ·) := by
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih =>
+    have s := split (a := every (Nat.ble (x+1)) xs) (b := increasing xs) h
+    exact .cons (fun y hy => Nat.le_of_ble_eq_true (atMember s.1 y hy)) (ih s.2)
+
+def normal (k m : Nat) : List Nat → Bool
+  | [] => false
+  | x :: xs => (x == 0) && ((xs.length == k) &&
+      (increasing (x :: xs) && every (fun a => Nat.ble a m) (x :: xs)))
+
+theorem regular {xs : List Nat} {k m : Nat} (h : normal k m xs = true) :
+    xs.length = k+1 ∧ xs.head? = some 0 ∧
+    xs.Pairwise (· < ·) ∧ ∀ x ∈ xs, x ≤ m := by
+  cases xs with
+  | nil => contradiction
+  | cons x xs =>
+    change ((x == 0) && ((xs.length == k) &&
+        (increasing (x :: xs) && every (fun a => Nat.ble a m) (x :: xs)))) = true at h
+    have a := split h
+    have b := split a.2
+    have c := split b.2
+    exact ⟨congrArg Nat.succ (Nat.eq_of_beq_eq_true b.1),
+      congrArg some (Nat.eq_of_beq_eq_true a.1), ordered c.1,
+      fun y hy => Nat.le_of_ble_eq_true (atMember c.2 y hy)⟩
+
+def found (m : Nat) : List Nat → Bool
+  | [] => false
+  | x :: xs => bif x == m then true else found m xs
+
+theorem occurs {m : Nat} {xs : List Nat} (h : found m xs = true) : m ∈ xs := by
+  induction xs with
+  | nil => contradiction
+  | cons x xs ih =>
+    cases e : x == m with
+    | true =>
+      have eq := Nat.eq_of_beq_eq_true e
+      exact eq ▸ List.Mem.head xs
+    | false =>
+      change (bif x == m then true else found m xs) = true at h
+      rw [e] at h
+      exact .tail x (ih h)
+
+theorem shapeOf {rows : List (List Nat)} {n k m : Nat}
+    (size : rows.length = n) (ok : every (normal k m) rows = true)
+    (top : found m rows.flatten = true)
+    (count : (allDistances rows).length = n * k * (k+1) / 2) :
+    Shape rows n k m :=
+  ⟨size, fun r hr => regular (atMember ok r hr), occurs top, count⟩
+

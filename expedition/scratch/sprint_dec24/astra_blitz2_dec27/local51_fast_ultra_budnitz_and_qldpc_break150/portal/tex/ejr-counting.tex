@@ -1,0 +1,105 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage{graphicx}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{\LARGE\bfseries Counting EJR\texorpdfstring{$^+$}{+} committees with few approvers}
+\date{December 5, 2026}
+\begin{document}
+\begin{abstract}
+Counting committees that satisfy extended justified representation plus is polynomial-time computable if each candidate has at most one approver and is \(\#\mathsf P\)-complete under polynomial-time Turing reductions if each has at most two. The hard instances all have a voter-to-seat ratio strictly between one and two. A second construction with three approvers per candidate gives a single-query reduction.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{The counting question}
+Let $A_i$ be voter $i$'s approval ballot among $m$ candidates and let $W$ be a committee of $k$ candidates in an election with $n>0$ voters and $1\le k\le m$. Write $u_i=|A_i\cap W|$. Under EJR$^+$ \cite{bp}, for each omitted candidate $c$ and each $1\le\ell\le k$, fewer than $\ell n/k$ voters who approve $c$ may have $u_i<\ell$. The candidate's approval score counts its approvers. A candidate may have low score even if individual ballots are long.
+
+Boehmer, Glessen and Peters ask about extending counting results for justified representation (JR) to EJR$^+$ \cite[\S3.4]{bgp}. Our result addresses exact counting with the number of voters unrestricted. Their separate question of fixed-parameter tractability in the voter count remains open.
+\begin{theorem}
+Exact counting of EJR$^+$ committees is in polynomial time at maximum approval score one. At maximum score two it is \(\#\mathsf P\)-complete under polynomial-time Turing reductions.
+\end{theorem}
+For the upper complexity bound, each size-$k$ subset has a unique bit vector; its EJR$^+$ predicate can be checked in polynomial time by counting underserved approvers.
+
+\section{One approver}
+The nonempty ballots are pairwise disjoint. Set $q=\lfloor k/n\rfloor$. A voter with any omitted approved candidate needs at least $q$ approved winners: at level $u_i+1\le q$ that voter alone would witness a violation. Conversely, one voter cannot witness a violation at a level exceeding $q$. Thus the number selected from ballot $i$ of size $b_i$ must be at least $\min(b_i,q)$; when $b_i<q$ the entire ballot is required. If $b_0$ candidates have no approvers, the exact count is
+\[
+ [z^k](1+z)^{b_0}\prod_{i=1}^n
+ \left(\sum_{j=\min(b_i,q)}^{b_i}\binom{b_i}{j}z^j\right).
+\]
+Truncating each multiplication at degree $k$ gives a polynomial-time algorithm. The integer coefficients have $O(m+1)$ bits.
+
+\section{Two approvers}
+Start with a bipartite graph $G$ on $2r$ vertices, $r$ in each part, with $r\ge1$. We may return zero immediately if $G$ has fewer than $r$ edges. Counting perfect matchings in this input class is the zero-one permanent problem \cite[Thm.~1]{valiant}.
+
+Create an original voter and a private voter for each vertex, and one extra voter $z$. An edge candidate is approved by its two original endpoints. A pendant candidate for each vertex is approved by its original voter and that vertex's private voter. Call these the real candidates. Add $d$ distinct padding candidates approved only by $z$. Set $n=4r+1$ and $K=2r+1$ seats. Since $1<n/K<2$, only level one can fail, and it fails exactly when an omitted two-approver candidate has two unrepresented supporters.
+
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.72\linewidth]{ejr-counting.png}
+\caption{A selected edge candidate represents two original voters. A pendant represents just one. At the minimum cover size, covering every original voter therefore gives a perfect matching.}
+\label{fig:construction}
+\end{figure}
+
+If an original voter has no approved winner, its pendant candidate is omitted and its private voter is unrepresented. This pair witnesses a violation. Conversely, covering every original voter represents at least one supporter of every two-approver candidate, and a singleton cannot witness a violation. The padding choices therefore leave the coverage requirement unchanged.
+
+Let $D_j$ count size-$j$ subsets of real candidates covering every original voter. A cover using $r$ candidates must consist solely of original edges: the $2r$ original voters require two different, previously uncovered endpoints from each of the $r$ choices. Hence $D_r$ counts exactly the perfect matchings of $G$.
+
+For $d=0,\ldots,r+1$ let $F_d$ count EJR$^+$ committees in the corresponding election. Separating the choice of padding candidates gives
+\[
+ F_d=\sum_{i=0}^d\binom di D_{K-i}.
+\]
+Starting with $F_0=D_K$, subtract the contributions of $i<d$ at each successive query. The coefficient of $D_{K-d}$ is one. The last query recovers $D_r$. There are $r+2$ explicit elections of polynomial size, and all counts and intermediate sums use polynomially many bits. The zero-padding query permits the extra voter to cast an empty ballot, as allowed by the model.
+
+\section{A single-query variant and prior work}
+Bredereck et al.\ reduce perfect matchings to JR counting using one universally approved candidate \cite[Thm.~1]{bred}. In their election a matching omitting that candidate gives each original voter one approved winner. For $r\ge2$ all voters then witness a level-two EJR$^+$ violation. This accounts for the change of construction.
+
+A single query suffices at maximum score three. Give each vertex a marker approved by that vertex and by the same two extra voters, keep the edge candidates and set $k=r\ge2$. The quota is $2+2/r$. Only an omitted marker with all three approvers unrepresented can violate EJR$^+$. Every committee containing a marker passes; every edge-only committee passes exactly when it is a perfect matching. For $b=|E(G)|$ and $M$ perfect matchings, the answer is $\binom{b+2r}{r}-\binom{b}{r}+M$.
+
+\section{Checking the reduction}
+On a six-cycle the two-support construction has $r=3$ and $K=7$. Direct enumeration gives $F_0,\ldots,F_4=582,1053,1734,2667,3896$. Successive subtraction gives $D_7,\ldots,D_3=582,471,210,42,2$. The last count is the two alternating perfect matchings. This check exercises the committee-size constraint and the direction of the binomial inversion.
+
+Lean verifies the one-support quota test, the two-support oracle identities and their matching coefficient, and the three-support counting identity. The complexity conclusions use Valiant's published hardness theorem and the polynomial resource bounds above. Priority for the sparse reductions remains unresolved.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz proposed extending the research program to formal questions in the analytical humanities and set the standards for verification and review. He requested an explanatory figure in the manuscript. OpenAI Codex assisted with developing the counting algorithm and the hardness reduction. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{bgp} N. Boehmer, L. Glessen and J. Peters, \emph{Understanding the impact of proportionality in approval-based multiwinner elections}, AAAI 2026, \href{https://arxiv.org/abs/2511.09479}{extended version}.
+\bibitem{bred} R. Bredereck, P. Faliszewski, A. Kaczmarczyk and R. Niedermeier, \emph{An experimental view on committees providing justified representation}, \href{https://doi.org/10.24963/ijcai.2019/16}{IJCAI 2019}, 109--115.
+\bibitem{bp} M. Brill and J. Peters, \emph{Robust and verifiable proportionality axioms for multiwinner voting}, \href{https://arxiv.org/abs/2302.01989}{2023}.
+\bibitem{valiant} L. G. Valiant, \emph{The complexity of computing the permanent}, \href{https://doi.org/10.1016/0304-3975(79)90044-6}{Theoret. Comput. Sci. 8} (1979), 189--201.
+\end{thebibliography}
+\end{document}

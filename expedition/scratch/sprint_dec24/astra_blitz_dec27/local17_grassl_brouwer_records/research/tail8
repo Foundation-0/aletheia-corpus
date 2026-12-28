@@ -1,0 +1,43 @@
+ r=stoi(argv[1]);ext=stoi(argv[2]);generate();int target=stoi(argv[3]),steps=stoi(argv[4]);mt19937 rng(stoul(argv[5]));
+ const int m=reps.size(),B=(m+63)/64;
+ int T=0;for(auto &k:keys)for(int z:k)T=max(T,z);
+ cerr<<"T "<<T<<" bytes "<<8LL*B*m<<endl;
+ vector<vector<U>> masks(T+1,vector<U>(B)),adj(m,vector<U>(B));
+ for(int i=0;i<m;i++)for(int z:keys[i])masks[z][i/64]|=1ULL<<(i%64);
+ int minD=m,maxD=0;long long sum=0;
+ for(int i=0;i<m;i++){
+  auto &f=adj[i];for(int z:keys[i])for(int j=0;j<B;j++)f[j]|=masks[z][j];
+  int d=0;for(U &b:f)b=~b,d+=pc(b);
+  if(m%64)f.back()&=(1ULL<<(m%64))-1;
+  minD=min(d,minD);maxD=max(d,maxD);sum+=d;
+ }
+ cerr<<"degrees "<<minD<<" "<<sum/m<<" "<<maxD<<endl;
+ int best=0;V sol;
+ for(int iter=0;iter<steps;iter++){
+  V current;
+  if(iter%4&&sol.size()>3){
+    current=sol;shuffle(current.begin(),current.end(),rng);
+    current.resize(rng()%(current.size()-2)+1);
+  }
+  vector<U> avail(B,~U(0));
+  if(m%64)avail.back()&=(1ULL<<(m%64))-1;
+  for(int i:current)for(int j=0;j<B;j++)avail[j]&=adj[i][j];
+  for(;;){
+   int tot=0;for(U u:avail)tot+=pc(u);
+   if(!tot)break;
+   int tries=min({tot,1+int(rng()%8),iter%2?8:2}),deg=-1,pick=-1;
+   while(tries--){
+    int k=rng()%tot,j=0;while(k>=pc(avail[j]))k-=pc(avail[j++]);U u=avail[j];while(k-->0)u&=u-1;
+    int p=j*64+__builtin_ctzll(u),d=0;
+    for(int t=0;t<B;t++)d+=pc(avail[t]&adj[p][t]);
+    if(d>deg)deg=d,pick=p;
+   }
+   current.push_back(pick);for(int j=0;j<B;j++)avail[j]&=adj[pick][j];
+  }
+  if((int)current.size()>best){
+    best=current.size();cerr<<"best "<<best<<" iter "<<iter<<endl;
+    ofstream f(argv[6]);for(int i:current)f<<hex<<reps[i]<<"\n";
+    sol=current;if(best>=target)return 0;
+  }else if(best==(int)current.size()||rng()%40==0)sol=current;
+ }
+}

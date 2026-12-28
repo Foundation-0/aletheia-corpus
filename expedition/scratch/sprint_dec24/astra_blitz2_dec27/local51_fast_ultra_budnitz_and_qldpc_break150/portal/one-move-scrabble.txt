@@ -1,0 +1,155 @@
+     THE DICTIONARY IN ONE-MOVE SCRABBLE
+                                              JACOB BUDNITZ
+
+
+       Abstract. A player may hold arbitrarily many tiles, including blanks. With a listed dictionary the
+       best legal move can be found in polynomial time. A finite automaton also permits polynomial time
+       over a fixed alphabet. With a growing alphabet even an acyclic automaton makes the score threshold
+       problem NP-complete on an empty row. The distinction is how many words the input can describe
+       and how many tile counts the algorithm must track.
+
+
+Which dictionary is given?
+
+Demaine and Hearn [2, Section 5.3] asked how to maximize a single move and suggested hardness.
+Lampis, Mitsou and Sołtys [6, Section 5] returned to the question for a growing rack. Their hardness
+results concern play over multiple turns. The distinction below concerns three explicit input models.
+Classical move generators already use automata and perpendicular letter tests [1, 4]. The count
+constraint also has a direct precedent in the commutative membership problem of Kopczyński [5,
+Theorem 9.1].
+
+The rectangular board is given cell by cell. Each occupied cell has a letter and a fixed score, possibly
+zero for an old blank. Each empty cell j has letter and word multipliers ℓj , mj . A rack specifies counts
+ra of regular tiles of value va for each letter a, and b blanks worth zero that may represent any letter.
+All numbers are nonnegative integers in binary. The alphabet is listed.
+
+A move fills at least one empty cell along a row or column. The resulting maximal main word must
+have no gaps, include all newly placed tiles and belong to the dictionary. The move touches the old
+board by overlap or orthogonal adjacency, or covers a designated starting cell on an empty board.
+Each perpendicular word of length at least two through a new tile must also belong to the dictionary.
+We require a main word of length at least two. A single tile making just one word uses that word’s
+orientation. If isolated one-letter openings are allowed, test them separately.
+
+Score each formed word by summing old scores and new scores with letter multipliers, then multiplying
+by the product of new word multipliers. Add a specified bonus if the number placed reaches a specified
+threshold. A move forming two words through one tile scores both words once.
+
+
+The price of using a blank
+
+Fix a maximal span and orientation. Check its ends, connectivity and whether it uses a tile. Let M
+be the product of new word multipliers. A perpendicular word at a new square contains no other new
+square. Consequently its old letters and their scores are already known. If Ij indicates such a word,
+the total for any legal spelling is
+                                               ∑
+                                         K+           ℓj (M + Ij mj )tj ,
+                                              j new
+
+
+where tj is the actual tile score. The constant K includes the bonus, the old main scores times M and
+the old perpendicular sums times their respective mj . A blank still activates the word multipliers.
+
+  Date: December 14, 2026.
+
+
+                                                        1
+Theorem 1: For a dictionary given as a list of words, a highest scoring move or a report of infeasibility
+can be computed in polynomial time, even with a growing alphabet.
+
+Proof. Enumerate each word at each board cell in both orientations. Check the geometry, old letters
+and all perpendicular words by direct lookup. If the spelling needs
+                                                                  ∑ na new copies of letter a, it needs
+at least da = max(0, na − ra ) blanks for that letter. Reject if a da > b. Otherwise assign blanks to
+the da positions of a with the smallest losses ℓj (M + Ij mj )va . Fill the others with regular tiles. This
+fits the rack. Replacing surplus blanks by regular tiles never hurts, and exchanging a larger blank loss
+for a smaller one preserves legality. Thus the assignment is optimal.
+
+On an H by W board with D listed words, at most 2HW D placements require testing. Sorting losses
+and even scanning the whole dictionary for each lookup take polynomial time. Retain the best feasible
+placement.                                                                                         □
+
+For example, two new copies of a letter worth four on a span with M = 2 and unit letter multipliers
+cost eight and sixteen points to blank if only the second forms a cross with multiplier two. A single
+regular copy belongs on the second square.
+
+
+Reading a dictionary one letter at a time
+
+Theorem 2: For a deterministic finite automaton over a fixed alphabet the same optimization problem
+is polynomial-time solvable.
+
+Proof. Enumerate all horizontal and vertical intervals, at most HW (H + W ). For each geometrically
+eligible span of length n, test each letter at each new position against its perpendicular context by
+running the automaton. Cap every rack count at n.
+
+After each prefix store the maximum variable score for each automaton state, vector of regular counts
+used and blank count used. Initially only the starting state with zero counts and score zero is reachable.
+An old tile advances on its fixed letter without charge. At a new position advance on each allowed
+letter with a defined transition, using either an available regular copy or an available blank. Increment
+the corresponding count and add the term above. Keep only the largest score per resulting state.
+
+All continuations depend only on these data and the prefix length. Induction gives the optimum
+for each reachable entry, since every legal next choice is tried and every update is legal. Add K at
+accepting entries and use predecessor pointers to recover the move. With q states and k letters each
+layer has at most q(n + 1)k+1 entries. Products have bit length bounded by the sum of factor bit
+lengths plus a constant, and summation adds only logarithmic overhead. This also justifies binary
+arithmetic in the preceding proof.                                                                □
+
+
+One row can encode a path
+
+Theorem 3: For a variable alphabet and an acyclic partial deterministic automaton, reaching a given
+score is NP-complete even with unit values and multipliers, no blanks and no bonus.
+
+Proof. A placement with tile choices is a polynomial certificate. For hardness take a directed graph
+with n ≥ 2 vertices. Give each vertex its own letter and one tile, and use an empty row of length n.
+
+
+                                                    2
+A start state reads v into (1, v). From (i, u) for i < n, letter v leads to (i + 1, v) exactly when uv is
+an arc. Only layer n accepts. Thus the dictionary consists of walks with n vertex occurrences. It uses
+1 + n2 states and at most n + (n − 1)|E| transitions.
+
+Every accepted placement fills the row, covers the start and scores n. The rack forbids repetitions,
+so the word is a directed Hamiltonian path. Conversely such a path gives a legal move reaching
+threshold n. Directed Hamiltonian path is NP-complete [3]. All numerical quantities in the reduction
+are polynomially bounded.                                                                          □
+
+Kopczyński already used Hamiltonian circuits and all-one letter counts for commutative regular gram-
+mars. Layering the walk and imposing its counts through the rack transfer that idea to an acyclic
+game dictionary. We claim no priority for the underlying count reduction. The compact dictionary
+can describe exponentially many words, so the hardness statement has no implication of hardness for
+a listed dictionary.
+
+
+Verification
+
+Lean 4.36.0 checks the blank-loss bound and prefix selection lemmas, candidate count, span recurrence
+soundness and completeness, state bound, layered automaton and Hamiltonian equivalence on the
+unit span. The board reduction, assembly of the greedy assignment, complexity analysis and source
+comparison are written arguments. The Python tests compare 150 listed cases, 120 automaton cases
+and 200 graph cases against exhaustive checks.
+
+
+Author contributions and use of AI
+
+Jacob Budnitz supplied the mathematical manuscript and verification materials, requested indepen-
+dent priority review and directed the revision and publication. The original manuscript credits Google
+Gemini with assistance on the proofs, programs, Lean formalization and text. OpenAI Codex revised
+the model and proofs, compared earlier work and replayed the code and Lean audit.
+
+
+References
+
+[1] A. Appel and G. Jacobson, The world’s fastest Scrabble program, Commun. ACM 31 (1988), 572–578.
+[2] E. Demaine and R. Hearn, Playing games with algorithms, Games of No Chance III (2009), Section 5.3, p. 26.
+[3] M. Garey and D. Johnson, Computers and Intractability, Freeman, 1979.
+[4] S. Gordon, A faster Scrabble move generation algorithm, Software: Practice and Experience 24 (1994), 219–232.
+[5] E. Kopczyński, Complexity of problems for commutative grammars, arXiv:1003.4105.
+[6] M. Lampis, V. Mitsou and K. Sołtys, Scrabble is PSPACE-complete, arXiv:1201.5298.
+
+
+
+
+                                                         3
+

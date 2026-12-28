@@ -1,0 +1,252 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Boolean quotients by involutions}
+\author{Jacob Budnitz}
+\date{December 27, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+We give a Lean formalization of the integral homology formula for reversal and a separate geometric proof. For a permutation with $k\ge1$ disjoint transpositions and no longer cycles,
+we identify the homotopy type of the proper part of the Boolean orbit
+poset as an $(n-k-1)$-fold suspension of real projective $(k-1)$-space.
+For reversal this answers Question 3.8 of Hallam and Machacek and gives
+the integral homology predicted in their Conjecture 3.5. The key step
+is to take orbits of chains before passing to orbits of their maxima.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{Introduction}
+Let $B_n$ be the subsets of $[n]=\{1,\ldots,n\}$ ordered by inclusion.
+Let $w$ be an involution with $k\ge1$ transpositions, put $G=\langle w\rangle$
+and write $P=B_n/G$. Thus $[A]\le[B]$ if $A\subseteq gB$ for some $g\in G$.
+A bar removes the minimum and maximum. Write $K(X)=|\Delta(X)|$ for
+the realization of the complex of nonempty chains of a finite poset $X$.
+
+Taking orbits of vertices can lose information about edges. For reversal on
+$[4]$, consider the upper set $\{1,2,4\}$.
+The two chains from $\{1\}$ and $\{4\}$ to this set have identical orbit
+vertices, yet reversal sends the upper set to $\{1,3,4\}$. The edges are
+therefore distinct in the geometric quotient.
+
+Hallam and Machacek \cite{HM} ask whether these two quotient constructions
+nevertheless have the same homotopy type for reversal. We prove this
+for every involution.
+
+AE Studio \cite{AE} filed a proof on December 18, 2026, covering even
+invariant order-convex subposets. Their argument also uses the fiber
+lemma. The contribution here is a machine-checked proof of the integral
+homology formula for reversal. It works directly with augmented chains,
+orbits and exact sequences, without assuming the geometric comparison.
+\begin{theorem}\label{main}
+The orbit projection induces a homotopy equivalence
+\[
+ K(\overline B_n)/G \longrightarrow K(\overline P).
+\]
+The source is homeomorphic to $\Sigma^{n-k-1}\mathbb{R}P^{k-1}$,
+where $\Sigma$ denotes unreduced suspension and $\Sigma^0 X=X$.
+\end{theorem}
+
+The proof separates the two assertions. A subdivision makes the fibers of
+a comparison map accessible to the poset fiber theorem. The eigenspaces
+of the permutation then determine the geometric quotient.
+
+For example, reversal on $[6]$ has three transpositions. The resulting
+space is homotopy equivalent to $\Sigma^2\mathbb{R}P^2$. Its only
+nonzero reduced integral homology group is $\mathbb Z/2\mathbb Z$
+in degree three. This is the first case in which the reduced Euler
+characteristic misses a nonzero group.
+
+The restriction to involutions matters. A three-cycle on $[3]$ acts
+transitively on each proper rank, so its proper orbit poset is a
+two-element chain. Its order complex is an interval. In contrast,
+the geometric action rotates the hexagon $K(\overline B_3)$, whose
+quotient is again a circle.
+\newpage
+\section{The comparison map}
+For a $G$-invariant subposet $U\subseteq\overline B_n$, let $Q(U)$ be
+the orbits of nonempty chains in $U$, ordered by inclusion of representatives.
+The order is transitive by translating the middle representative and
+antisymmetric by chain length.
+\begin{lemma}\label{lift}
+There is a natural homeomorphism $K(U)/G\cong K(Q(U))$.
+\end{lemma}
+\begin{proof}
+The vertices of the barycentric subdivision of $K(U)$ are chains $C$.
+Send each to $[C]$ and extend linearly. A strict flag stays strict since
+chain lengths increase. Any flag of orbits lifts by choosing its largest
+representative $C$ and working downwards, translating each successive
+representative into the one just chosen.
+
+Inside $C$ a subchain is determined by the cardinalities of its members,
+since each cardinality occurs at most once. These cardinalities are
+constant on an orbit. Thus after fixing $C$ the entire lift is unique.
+Points with equal images have the same positive barycentric coordinates
+on the same flag of orbits, so they differ by a single group element.
+The induced continuous bijection is a homeomorphism by compactness
+and Hausdorffness.
+\end{proof}
+
+Put $X=\overline B_n$. The map $f:Q(X)\to\overline P$ given by
+$f([C])=[\max C]$ preserves order since inclusion of chains orders
+their maxima. For $[B]\in\overline P$ set
+\[
+ U_B=(\varnothing,B]\cup(\varnothing,wB],\qquad D=B\cap wB.
+\]
+The lower fiber over $[B]$ is exactly $Q(U_B)$. Indeed, the maximum
+lies in one of the two ideals precisely when the entire chain lies there.
+By \resultref{Lemma}{lift} its realization is $K(U_B)/G$.
+
+View $K(U_B)$ as the barycentric subdivision of the union of the two
+closed simplex faces on $B$ and $wB$. If $D\ne\varnothing$, the barycenter
+of the common face is fixed. Straight lines to it stay in each face,
+giving an equivariant contraction which descends to the quotient.
+If $D=\varnothing$, the faces are disjoint and exchanged, so the
+quotient is a single simplex. Thus every lower fiber is contractible.
+
+Quillen's fiber lemma \cite[Proposition 1.6]{Q} now gives a homotopy
+equivalence $K(f)$. Under \resultref{Lemma}{lift} this map is homotopic
+to the map in \resultref{Theorem}{main}. On a subdivided
+simplex with largest chain $C$, both maps land in the simplex of orbit
+vertices of $C$. Linear interpolation there agrees on common faces
+and is invariant under $G$. This proves the first assertion.
+\newpage
+\section{The sphere quotient and integral homology}
+The space $K(\overline B_n)$ subdivides the boundary of the standard
+$(n-1)$-simplex. Radial projection from its barycenter identifies this
+boundary equivariantly with the unit sphere in $\sum x_j=0$.
+Each transposition supplies one negative eigenvector, the difference
+of its coordinate vectors. The fixed space in the hyperplane has dimension
+$a=n-k-1$, since the all-ones direction has been removed.
+
+For $a>0$ the sphere is the join $S^{a-1}*S^{k-1}$ by splitting a unit
+vector into its two orthogonal components and using their squared lengths
+as weights. Only the second factor changes sign. Quotienting therefore
+gives $S^{a-1}*\mathbb{R}P^{k-1}$, the $a$-fold suspension. For $a=0$
+the action is antipodal on the whole sphere. This completes
+\resultref{Theorem}{main}.
+
+\begin{corollary}\label{hom}
+For reversal $w(j)=n+1-j$, put $c=\lceil n/2\rceil$. For $n\ge2$
+and $i\ge0$ one has
+\[
+\widetilde H_i(K(\overline P);\mathbb Z)\cong
+\begin{cases}
+\mathbb Z & i=n-2,\quad n\bmod4\in\{0,1\},\\
+\mathbb Z/2\mathbb Z & c\le i<n-2,\quad i\equiv c\pmod 2,\\
+0 & \text{otherwise}.
+\end{cases}
+\]
+\end{corollary}
+\begin{proof}
+Here $k=\lfloor n/2\rfloor$ and $a=c-1$. In the usual cellular structure
+of $\mathbb{R}P^{k-1}$ the boundary in positive degree $j$ is multiplication
+by $1+(-1)^j$ \cite[Example 2.42]{H}. Hence the positive odd degrees
+below $k-1$ contribute order two, and an odd top degree contributes
+a free copy of $\mathbb Z$. Shifting by $c-1$ gives the displayed groups,
+since $k-1$ is odd precisely when $n\bmod4\in\{0,1\}$.
+\end{proof}
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the project and set the verification protocol.
+Google Gemini in Antigravity assisted with the proof, computational tests,
+critical review and initial Lean formalization. OpenAI Codex repaired the
+Lean proofs, checked the statement against the conjecture and drafted
+this paper. The Lean formalization proves \resultref{Corollary}{hom}
+by a chain calculation. The geometric argument is separate.
+
+\begin{thebibliography}{9}
+\bibitem{AE} AE Studio, \emph{The Boolean algebra modulo an involution:
+Question 3.8 and Conjectures 3.5 and 3.7 of Hallam and Machacek},
+\href{https://isitsolved.com/journal/d52116160e30}{Is It Solved, iis:2612.01598}, December 18, 2026.
+\bibitem{HM} J. Hallam and J. Machacek, \emph{The Boolean algebra and its quotient by the long element}, arXiv:2612.27754 (2026).
+\bibitem{H} A. Hatcher, \emph{Algebraic Topology}, Cambridge University Press, 2002.
+\bibitem{Q} D. Quillen, \emph{Homotopy properties of the poset of nontrivial $p$-subgroups of a group}, Adv. Math. \textbf{28} (1978), 101--128.
+\end{thebibliography}
+\end{document}

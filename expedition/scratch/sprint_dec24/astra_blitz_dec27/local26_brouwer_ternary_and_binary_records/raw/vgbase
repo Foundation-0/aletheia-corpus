@@ -1,0 +1,119 @@
+# Five constant-dimension codes of dimension four and subspace distance at least four
+
+Craig Vander Galien · Version 1.0 · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+
+Each archive gives a lower bound on `A_q(n,4;4)`, the largest number of
+four-dimensional subspaces of GF(q)ⁿ with pairwise subspace distance at least
+four. The binary codes of lengths 9 and 10 and the ternary code of length 9
+attain the [Etzion–Silberstein upper bound (2013, Theorem 11)][es] **among
+codes containing a lifted maximum rank distance (LMRD) code**. No unrestricted
+maximum is claimed.
+
+| Archive | Bound | Earlier lower bound | Lower bound here | LMRD ceiling attained |
+|---|---|---:|---:|---:|
+| `q2_n9_d4_k4.txt.xz` | A₂(9,4;4) | [37,265][b9] | 38,969 | 38,969 |
+| `q2_n10_d4_k4.txt.xz` | A₂(10,4;4) | [301,213][b10] | 314,245 | 314,245 |
+| `q2_n11_d4_k4.txt.xz` | A₂(11,4;4) | [2,383,085][kurz] | 2,524,205 | — |
+| `q2_n12_d4_k4.txt.xz` | A₂(12,4;4) | [19,748,694][li] | 20,236,413 | — |
+| `q3_n9_d4_k4.txt.xz` | A₃(9,4;4) | [14,585,908][t9] | 14,675,608 | 14,675,608 |
+
+The length-9 and length-10 comparisons use archived Bayreuth tables.
+For length 11, [Kurz, Example 5.31][kurz] gives the comparison using 333
+in the last term. For length 12 it comes from [Li and Fu, Table II][li].
+The live Bayreuth table was unavailable during the December 2026 review.
+Some paywalled 2026 papers could not be read. Priority remains open.
+
+## Reading a file
+
+Decompress with `xz -dc`. Each ASCII line encodes one generator matrix in
+reduced row echelon form. The four rows appear left to right, separated by
+single spaces. Each row has n digits in 0 through q−1, one per coordinate.
+Every line ends in LF. There is no header. The codeword is the row space
+over GF(q). The first line of the binary length-9 file is
+
+```text
+100000000 010000000 001000000 000100000
+```
+
+## Construction
+
+Write the ambient space as X ⊕ Y, with X the first four coordinates and
+m = n − 4 the dimension of Y. Start with q^(3m) graphs of linear maps
+X → Y forming a lifted MRD code. For each two-space B in Y, choose a spread
+of X, a collection of two-spaces that partitions its nonzero vectors.
+For each member A of that spread, choose maps f from A to Y/B and add the
+four-spaces of pairs (x,y) with x in A and y + B = f(x).
+
+For fixed A and B, different maps have differences of rank two. For the
+same A and distinct B and B′ meeting in dimension one, the two sets of maps
+remain disjoint modulo B + B′. This prevents any two additions from sharing
+a three-space. The ternary construction uses a separate basis of Y for each
+spread to satisfy these conditions. See the [coset construction of Heinlein
+and Kurz][coset] for background.
+
+The last component lies wholly in Y. At length 11 it is the dual of the
+[333-word code of Heinlein, Kiermaier, Kurz and Wassermann][hkkw]. At length
+12 it is the [4,797-word construction of Etzion and Silberstein][es].
+For m = 5 at most one word fits in Y. For binary m = 6 the maximum is 21
+by duality with a two-spread. In these two cases the total reaches
+
+```text
+q^(3m) + ((q^m - 1)(q^m - q) / ((q^2 - 1)(q^2 - q))) * (q^2 + 1) * q^(m - 2) + A_q(m,4;4).
+```
+
+## Verification
+
+Run in Bash from the directory containing all eight files. Use a C++17
+compiler and XZ Utils. On systems without `sha256sum`, use `shasum -a 256 -c SHA256SUMS`.
+The pipelines stream the matrices without writing expanded copies to disk.
+
+```bash
+set -euo pipefail
+sha256sum -c SHA256SUMS
+c++ -O3 -std=c++17 cdverify.cpp -o cdverify
+xz -dc q2_n9_d4_k4.txt.xz  | ./cdverify 2 9 38969
+xz -dc q2_n10_d4_k4.txt.xz | ./cdverify 2 10 314245
+xz -dc q2_n11_d4_k4.txt.xz | ./cdverify 2 11 2524205
+xz -dc q2_n12_d4_k4.txt.xz | ./cdverify 2 12 20236413
+xz -dc q3_n9_d4_k4.txt.xz  | ./cdverify 3 9 14675608
+```
+
+The verifier takes q, n and the expected word count. It checks the input
+format, count and rank. For every word it enumerates the kernels of all
+nonzero linear forms up to scalar multiples. These are the 15 binary or
+40 ternary three-spaces in that word. Each reduced basis has a unique
+index determined by its pivots and free entries. A bit table records every
+index seen, using at most 81 MiB for these files.
+
+A repeated three-space would mean an intersection of dimension at least
+three, including the case of a duplicate word. With no repetitions,
+d(U,V) = 8 − 2 dim(U ∩ V) ≥ 4 for every pair. The graph count measures
+words projecting bijectively onto X. In every file it equals q^(3m),
+the maximum possible since different graph maps must differ on every
+three-space of X. This checks the LMRD hypothesis.
+
+Expected verifier output, in command order
+
+```text
+PASS q=2 n=9 words=38969 rank=4 graphs=32768 planes=584535 repeats=0 distance>=4
+PASS q=2 n=10 words=314245 rank=4 graphs=262144 planes=4713675 repeats=0 distance>=4
+PASS q=2 n=11 words=2524205 rank=4 graphs=2097152 planes=37863075 repeats=0 distance>=4
+PASS q=2 n=12 words=20236413 rank=4 graphs=16777216 planes=303546195 repeats=0 distance>=4
+PASS q=3 n=9 words=14675608 rank=4 graphs=14348907 planes=587024320 repeats=0 distance>=4
+```
+
+## Responsibility and AI use
+
+Craig Vander Galien directed the work and takes responsibility for this
+deposit. OpenAI Codex (GPT-6.3 Astra) found the codes. Anthropic Claude
+(Opus 5.5) independently re-verified them with its own code. The verifier
+provided here adapts its exhaustive three-space check (Method A).
+
+[es]: https://arxiv.org/abs/1102.2593
+[b9]: https://web.archive.org/web/20260315055013id_/https://subspacecodes.uni-bayreuth.de/table/2/9/4/4/
+[b10]: https://web.archive.org/web/20250718014623id_/http://subspacecodes.uni-bayreuth.de/table/2/10/4/4/
+[t9]: https://web.archive.org/web/20241110153522id_/http://subspacecodes.uni-bayreuth.de/table/3/9/4/4/
+[kurz]: https://epub.uni-bayreuth.de/id/eprint/8787/1/chap_subspace_codes_arxiv.pdf#page=50
+[li]: https://arxiv.org/pdf/2502.12518v1#page=36
+[coset]: https://arxiv.org/abs/1512.07634
+[hkkw]: https://arxiv.org/pdf/1708.06224v5#page=14

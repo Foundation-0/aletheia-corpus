@@ -1,0 +1,28 @@
+from itertools import combinations_with_replacement as cmb
+from pathlib import Path
+p=Path("deliverable/lean/Threshold.lean")
+s=p.read_text()
+s=s.replace('[37,29,7,6,5,4,3,2,1]','[46,38,14,7,5,4,3,2,1]').replace('System seed 4 25','System seed 4 26').replace('l.sum = 118','l.sum = 145').replace('(w := 37)','(w := 46)')
+a,b,c=s.index('theorem small_pay'),s.index('  by_cases h0'),s.index('theorem base')
+w=s[a:b].replace('7*n','5*n').replace('min 7','min 5').replace('119','146').replace('7*(','5*(')
+w=w.replace('theorem seed_cover','set_option maxHeartbeats 1200000 in\ntheorem seed_cover')
+d=(7,14,38,46)
+y=0
+while y<146:
+ n,l=max((sum(l)+5*(4-k),l) for k in range(5) for l in cmb(d,k) if sum(l)<=y)
+ if n<145:w+=f'  by_cases h{n} : y ≤ {n}\n  · '
+ else:w+='  '
+ w+=f'exact tile {list(l)} (by decide) (by decide) (by simp; omega) (by simp; omega)\n'
+ y=n+1
+s=s[:a]+w+'\n'+s[c:]
+a=s.index('theorem positive_coins')
+b=s.index('theorem ordinary_holes')
+f=s[a:b]
+s=s[:a]+s[b:]
+s=s.replace('def offset',f+'def offset')
+a=s.index('          have cp :')
+b=s.index('          simpa using',a)
+s=s[:a]+'          have cp : 0 < c := positive_coins rest _ hc\n'+s[b:]
+s=s.replace('def digits', 'def digits',1)
+s=s.replace('/-! Exact distinct coverage',Path('maximal').read_text()+'\n/-! Exact distinct coverage')
+p.write_text(s)

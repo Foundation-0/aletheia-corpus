@@ -1,0 +1,102 @@
+import Init
+
+/- A coordinate certificate for the full ordered product of symmetric matrices.
+   Rows and tensor positions are zero based. Wire numbers start at one. -/
+namespace Symmetric
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+structure Term where
+  a : List Int
+  b : List Int
+  c : List Int
+
+structure Stage where
+  gates : List (Nat × Int)
+  picks : List Nat
+
+structure Scheme where
+  terms : List Term
+  left : Stage
+  right : Stage
+  finish : Stage
+
+def reduce (binary : Bool) (x : Int) : Int :=
+  if binary then x % 2 else x
+
+def sym (i j : Nat) : Nat :=
+  let r := min i j
+  let s := max i j
+  if r == 0 then s else if r == 1 then 2 + s else 5
+
+-- Coefficient of A[i] B[j] in the entry at row k / 3 and column k % 3.
+def target (i j k : Nat) : Int :=
+  (List.range 3).foldl (fun acc t =>
+    if sym (k / 3) t == i && sym t (k % 3) == j then acc + 1 else acc) 0
+
+def coefficient (s : Scheme) (binary : Bool) (i j k : Nat) : Int :=
+  reduce binary (s.terms.foldl (fun acc t =>
+    acc + t.a.getD i 0 * t.b.getD j 0 * t.c.getD k 0) 0)
+
+def Identity (s : Scheme) (binary : Bool) : Prop :=
+  ∀ i j k : Nat, i < 6 → j < 6 → k < 9 → coefficient s binary i j k = target i j k
+
+def allCoefficients (s : Scheme) (binary : Bool) : Bool :=
+  (List.range 6).all fun i => (List.range 6).all fun j =>
+    (List.range 9).all fun k => decide (coefficient s binary i j k = target i j k)
+
+theorem fromCoordinates (s : Scheme) (b : Bool) (h : allCoefficients s b = true) :
+    Identity s b := by
+  intro i j k hi hj hk
+  unfold allCoefficients at h
+  have u := List.all_eq_true.mp h i (List.mem_range.mpr hi)
+  have v := List.all_eq_true.mp u j (List.mem_range.mpr hj)
+  exact of_decide_eq_true (List.all_eq_true.mp v k (List.mem_range.mpr hk))
+
+def valid (d n : Nat) (p : Stage) (binary : Bool) : Bool :=
+  p.picks.length == n &&
+  p.picks.all (fun x => 0 < x && x ≤ d + p.gates.length) &&
+  p.gates.zipIdx.all fun (g, i) =>
+    0 < g.1 && g.1 ≤ d + i && 0 < g.2.natAbs && g.2.natAbs ≤ d + i &&
+    g.1 != g.2.natAbs && (!binary || 0 < g.2)
+
+def run (p : Stage) (binary : Bool) (inputs : List Int) : List Int :=
+  let wires := p.gates.foldl (fun a g =>
+    let x := a.getD (g.1 - 1) 0
+    let y := a.getD (g.2.natAbs - 1) 0
+    a ++ [reduce binary (if g.2 < 0 then x - y else x + y)]) inputs
+  p.picks.map fun k => wires.getD (k - 1) 0
+
+def basis (n k : Nat) : List Int :=
+  (List.range n).map fun i => if i == k then 1 else 0
+
+def legalRow (b : Bool) (n : Nat) (r : List Int) : Bool :=
+  r.length == n && r.any (· != 0) &&
+    r.all (fun x => x == 0 || x == 1 || (!b && x == -1))
+
+-- Evaluate every column of every linear map on the corresponding basis vector.
+def implements (s : Scheme) (b : Bool) : Bool :=
+  valid 6 15 s.left b && valid 6 15 s.right b && valid 15 9 s.finish b &&
+  s.terms.all (fun t => legalRow b 6 t.a && legalRow b 6 t.b && legalRow b 9 t.c) &&
+  (List.range 6).all (fun i =>
+    (run s.left b (basis 6 i) == s.terms.map (fun t => t.a.getD i 0)) &&
+    (run s.right b (basis 6 i) == s.terms.map (fun t => t.b.getD i 0))) &&
+  (List.range 15).map (fun r => run s.finish b (basis 15 r)) == s.terms.map Term.c
+
+def cost (s : Scheme) : Nat × Nat × Nat :=
+  (s.left.gates.length, s.right.gates.length, s.finish.gates.length)
+
+def additions (s : Scheme) : Nat :=
+  s.left.gates.length + s.right.gates.length + s.finish.gates.length
+
+def nonzeros (s : Scheme) : Nat :=
+  s.terms.foldl (fun a t => a + (t.a ++ t.b ++ t.c).countP (· != 0)) 0
+
+-- In characteristic two a distinct requested non-unit row needs its own gate.
+-- The third component counts rows of the transposed output map.
+def forced (rows : List (List Int)) : Nat :=
+  let modTwo := rows.map (fun r => r.map (reduce true))
+  (modTwo.eraseDups.filter (fun r => 1 < r.countP (· != 0))).length
+
+def distinctSums (s : Scheme) : Nat × Nat × Nat :=
+  (forced (s.terms.map Term.a), forced (s.terms.map Term.b), forced (s.terms.map Term.c))

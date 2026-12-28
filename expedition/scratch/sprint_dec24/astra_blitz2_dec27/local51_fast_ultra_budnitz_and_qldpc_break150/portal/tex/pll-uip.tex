@@ -1,0 +1,390 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\IEL}{\mathrm{IEL}}
+\newcommand{\IELm}{\mathrm{IEL}^{-}}
+\newcommand{\IELn}[1]{\mathrm{IEL}^{-}_{#1}}
+\newcommand{\PLL}{\mathrm{PLL}}
+\newcommand{\IPC}{\mathrm{IPC}}
+\newcommand{\Gm}{\mathsf{G}^{-}}
+\newcommand{\Gsys}{\mathsf{G}}
+\newcommand{\seq}{\Rightarrow}
+\title{\LARGE\bfseries Cut and uniform interpolants in intuitionistic epistemic logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Uniform interpolation asks for a strongest consequence or weakest sufficient condition omitting one letter. Li exhibited two failures in intuitionistic epistemic logic without factivity and proposed a sequent calculus. We prove cut admissible for that calculus and compute interpolants for the same formulas when iterations of the box stabilize at a prescribed bound. This gives no general interpolation theorem for those extensions.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Intuitionistic Epistemic Logic $\IEL$ and its reflection-free base $\IELm$, introduced by Artemov and Protopopescu~\cite{ArtemovProtopopescu2016}, enrich intuitionistic propositional calculus $\IPC$ with a modality $\Box$ satisfying the distribution axiom $K$: $\Box(\varphi \to \psi) \to (\Box\varphi \to \Box\psi)$ and co-reflection $\varphi \to \Box\varphi$ (with $\IEL$ adding intuitionistic reflection $\Box\varphi \to \neg\neg\varphi$, equivalently $\Box\bot \to \bot$). Adding the idempotence axiom $\Box\Box\varphi \to \Box\varphi$ to $\IELm$ yields Propositional Lax Logic ($\PLL$)~\cite{FairtloughMendler1997}, while adding $\Box^{n+1}\varphi \to \Box^n\varphi$ ($n \ge 1$) yields the family of bounded-idempotence logics $\IELn{n}$ with $\IELn{1} = \PLL$.
+
+A logic $L$ has the \emph{right} (or \emph{post-}) \emph{uniform interpolation property} ($\mathrm{UIP}$) if for every formula $\varphi$ and propositional variable $p$ there exists a $p$-free formula $\psi$ (a \emph{uniform post-interpolant} of $\varphi$ with respect to $p$) such that for every $p$-free formula $\chi$,
+\[
+  \vdash_L \varphi \to \chi \iff \vdash_L \psi \to \chi.
+\]
+Dually, $\theta$ is a \emph{uniform pre-interpolant} of $\varphi$ with respect to $p$ if $\theta$ is $p$-free and $\vdash_L \chi \to \varphi \iff \vdash_L \chi \to \theta$ for all $p$-free $\chi$. Pitts~\cite{Pitts1992} established $\mathrm{UIP}$ for $\IPC$ via terminating sequent calculi; Ghilardi and Zawadowski~\cite{GhilardiZawadowski1995} characterized $\mathrm{UIP}$ algebraically and showed that $\mathrm{S4}$ fails $\mathrm{UIP}$; and recent proof-theoretic work by Iemhoff~\cite{Iemhoff2022} and van der Giessen~\cite{vanDerGiessen2022} analyzed $\mathrm{UIP}$ across intuitionistic modal logics.
+
+In November 2026, Xin Li~\cite{XinLi2026} proved that every logic $L$ with $\IELm \subseteq L \subseteq \IEL$ fails both post- and pre-$\mathrm{UIP}$, via the explicit witnesses
+\[
+  \varphi_{\mathrm{post}} := ((q \to p) \land (\Box p \to p)) \land (p \to r), \qquad
+  \varphi_{\mathrm{pre}} := \varphi_{\mathrm{post}} \to r.
+\]
+Two open items were explicitly highlighted in~\cite{XinLi2026}:
+\begin{enumerate}
+  \item \emph{Explicit Conjecture (Section~0.2.2):} ``We do not require a sequent calculus for $\IELm$ here, but we conjecture it could be obtained from $\Gsys$ by omitting $(U)$ and adding the initial sequents $\Gamma, \bot \seq \chi$.'' (Here $\Gsys$ is the cut-free sequent calculus for $\IEL$ of Krupski and Yatmanov~\cite{KrupskiYatmanov2016}.)
+  \item \emph{Open Problem (Section~0.6):} Whether $\PLL = \IELm + (\Box\Box\varphi \to \Box\varphi)$ has $\mathrm{UIP}$ (and how the counterexample behaves in bounded-idempotence extensions $\IELn{n}$).
+\end{enumerate}
+
+The full $\mathrm{UIP}$ question for arbitrary $\PLL$ formulas is left open here. Iemhoff's August 2026 revision of~\cite{Iemhoff2022} retracted her 2022 $\mathsf{G4iLL}$-based proof of $\mathrm{UIP}$ for $\PLL$ due to an incompleteness witness, and ongoing mechanization efforts~\cite{FereeEtAl2024} record full $\mathrm{UIP}$ for $\PLL$ as open. In this paper we completely resolve the Section~0.2.2 conjecture on $\Gm$ and give a sharp, complete characterization of Li's counterexample formulas and approximation hierarchy across all $\IELn{n}$ ($n \ge 1$) and $\PLL$.
+
+\begin{theorem}[Main Results]\label{thm:main}
+\begin{enumerate}
+  \item \emph{(Cut-Free Sequent Calculus $\Gm$ for $\IELm$)} Let $\Gm$ be obtained from the Krupski--Yatmanov calculus $\Gsys$ by omitting $(U)$ and adding $(\bot L): \Gamma,\bot \seq \chi$. Then $\Gm$ satisfies height-preserving weakening, invertibility, and contraction, admits both multiplicative and additive cut, and is sound and cut-free complete for $\IELm$:
+  \[
+    \Gm \vdash \Gamma \seq \chi \iff \vdash_{\IELm} \Bigl(\bigwedge \Gamma\Bigr) \to \chi.
+  \]
+  Consequently, $\IELm$ is consistent, enjoys the disjunction property, and is strictly weaker than $\IEL$: $\not\vdash_{\IELm} \Box\bot \to \bot$.
+  \item \emph{(Exact Uniform Interpolant Recovery in $\IELn{n}$ and $\PLL$)} For every $n \ge 1$ and every substitution-closed extension $L \supseteq \IELn{n}$ (in particular $L = \PLL$ for $n=1$), with $p \neq q$ and $p \neq r$:
+  \begin{itemize}
+    \item $\Box^n q \to r$ is an exact uniform post-interpolant of $\varphi_{\mathrm{post}}$ with respect to $p$ in $L$;
+    \item $(\Box^n q \to r) \to r$ is an exact uniform pre-interpolant of $\varphi_{\mathrm{pre}}$ with respect to $p$ in $L$.
+  \end{itemize}
+  \item \emph{(Sharp Stabilization and Strict Hierarchy)} For every $n \ge 1$ and $q \neq r$, the approximation sequence $\psi_k := \Box^k q \to r$ stabilizes at $k = n$ in $\IELn{n}$ ($\vdash_{\IELn{n}} \psi_n \leftrightarrow \psi_k$ for all $k \ge n$), is strictly strengthening below $n$ ($\not\vdash_{\IELn{n}} \psi_i \to \psi_j$ whenever $0 \le i < j \le n$), and the logics $\IELn{n}$ form a strictly descending infinite chain:
+  \[
+    \IELm \subsetneq \cdots \subsetneq \IELn{n+1} \subsetneq \IELn{n} \subsetneq \cdots \subsetneq \IELn{1} = \PLL.
+  \]
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, Hilbert Systems, and Kripke Semantics}
+
+Fix a countable set of propositional variables $\mathrm{Var} = \mathbb{N}$. Formulas are generated by
+\[
+  \varphi ::= p \mid \bot \mid \varphi_1 \land \varphi_2 \mid \varphi_1 \lor \varphi_2 \mid \varphi_1 \to \varphi_2 \mid \Box \varphi \qquad (p \in \mathbb{N}),
+\]
+with $\neg\varphi := \varphi \to \bot$, $\top := \bot \to \bot$, and $\Box^0\varphi := \varphi$, $\Box^{k+1}\varphi := \Box(\Box^k\varphi)$.
+
+The Hilbert system $\IELm$ is axiomatized by all standard intuitionistic propositional axioms ($\varphi \to (\psi \to \varphi)$, $(\varphi \to (\psi \to \chi)) \to ((\varphi \to \psi) \to (\varphi \to \chi))$, conjunction introduction and projections, disjunction injections and elimination, and ex falso $\bot \to \varphi$), the modal axioms
+\[
+  (K)\quad \Box(\varphi \to \psi) \to (\Box\varphi \to \Box\psi), \qquad
+  (\mathrm{CoR})\quad \varphi \to \Box\varphi,
+\]
+and the sole inference rule Modus Ponens (MP): from $\varphi \to \psi$ and $\varphi$, infer $\psi$. (Necessitation from $\vdash \varphi$ to $\vdash \Box\varphi$ is immediate from $(\mathrm{CoR})$ and MP.) For each $n \ge 1$, the logic $\IELn{n}$ adds the axiom schema
+\[
+  (\mathrm{Stab}_n)\quad \Box^{n+1}\varphi \to \Box^n\varphi,
+\]
+so $\IELn{1} = \PLL$. Notice that $\IELn{n+1} \subseteq \IELn{n}$ because $\Box^{n+2}\varphi \to \Box^{n+1}\varphi$ is the instance of $(\mathrm{Stab}_n)$ at $\Box\varphi$.
+
+\begin{definition}[$\IELn{n}$-Frame and Model]\label{def:frame}
+For $n \ge 1$, an \emph{$\IELn{n}$-frame} is a triple $\mathcal{F} = (W, \le, R)$ where $(W, \le)$ is a preorder (reflexive and transitive), $R \subseteq W \times W$ satisfies:
+\begin{enumerate}
+  \item $R \subseteq {\le}$ \emph{(co-reflexivity inclusion)};
+  \item $({\le} \circ R) \subseteq R$, i.e., $u \le v$ and $v R w$ imply $u R w$ \emph{(persistence)};
+  \item $R^n \subseteq R^{n+1}$, where $R^0$ is equality and $R^{k+1} = R \circ R^k$ \emph{(stabilization)}.
+\end{enumerate}
+A model $\mathfrak{M} = (\mathcal{F}, V)$ equips $\mathcal{F}$ with a $\le$-monotone valuation $V : \mathrm{Var} \to \mathcal{P}(W)$. Forcing $\mathfrak{M}, w \Vdash \varphi$ is standard for intuitionistic connectives, with
+\[
+  \mathfrak{M}, w \Vdash \Box\varphi \iff \forall v \in W,\; w R v \implies \mathfrak{M}, v \Vdash \varphi.
+\]
+\end{definition}
+
+By induction on $k$, $\mathfrak{M}, w \Vdash \Box^k\varphi$ if and only if $\mathfrak{M}, v \Vdash \varphi$ for all $v$ with $w R^k v$. Persistence of forcing along $\le$ holds for all formulas by $({\le} \circ R) \subseteq R$; axiom $(\mathrm{CoR})$ holds by $R \subseteq {\le}$; axiom $(K)$ holds by $({\le} \circ R) \subseteq R$; and $(\mathrm{Stab}_n)$ holds by $R^n \subseteq R^{n+1}$. Thus every $\IELn{n}$-theorem is valid on every $\IELn{n}$-model.
+
+\section{Resolution of the $\IELm$ Sequent Calculus Conjecture}
+
+We represent sequents $\Gamma \seq \chi$ using finite lists (ordered multisets) $\Gamma$ of antecedent formulas and a single succedent formula $\chi$. Write $\Box\Delta := [\Box\delta \mid \delta \in \Delta]$ and say that $\Pi$ is \emph{unboxed} if no element of $\Pi$ has outermost connective $\Box$.
+
+\begin{definition}[Sequent Calculus $\Gm$]\label{def:gminus}
+The calculus $\Gm$ is obtained from Krupski and Yatmanov's calculus $\Gsys$~\cite{KrupskiYatmanov2016} by omitting the reflection rule $(U)$ ($\Gamma \seq \Box\bot / \Gamma \seq \chi$) and adding $(\bot L)$. Its initial sequents and inference rules are:
+\begin{align*}
+  &(\mathrm{Id})\;\; \Gamma, p \seq p \qquad
+  (\bot L)\;\; \Gamma, \bot \seq \chi \\[4pt]
+  &(\land L)\;\; \frac{\Gamma, \alpha, \beta \seq \chi}{\Gamma, \alpha \land \beta \seq \chi} \qquad
+  (\land R)\;\; \frac{\Gamma \seq \alpha \quad \Gamma \seq \beta}{\Gamma \seq \alpha \land \beta} \\[4pt]
+  &(\lor L)\;\; \frac{\Gamma, \alpha \seq \chi \quad \Gamma, \beta \seq \chi}{\Gamma, \alpha \lor \beta \seq \chi} \qquad
+  (\lor R_1)\;\; \frac{\Gamma \seq \alpha}{\Gamma \seq \alpha \lor \beta} \qquad
+  (\lor R_2)\;\; \frac{\Gamma \seq \beta}{\Gamma \seq \alpha \lor \beta} \\[4pt]
+  &(\to L)\;\; \frac{\Gamma, \alpha \to \beta \seq \alpha \quad \Gamma, \beta \seq \chi}{\Gamma, \alpha \to \beta \seq \chi} \qquad
+  (\to R)\;\; \frac{\Gamma, \alpha \seq \beta}{\Gamma \seq \alpha \to \beta} \\[4pt]
+  &(R_\Box)\;\; \frac{\Pi, \Box\Delta, \Delta \seq \alpha}{\Pi, \Box\Delta \seq \Box\alpha} \quad (\Pi \text{ unboxed}).
+\end{align*}
+We write $\Gm \vdash_h \Gamma \seq \chi$ to mean that $\Gamma \seq \chi$ has a $\Gm$-derivation of height at most $h$ (counting each rule application as $1$ plus the maximum premise height, with axioms at height $0$).
+\end{definition}
+
+Note that $(\to L)$ retains its principal formula $\alpha \to \beta$ in the left premise, and $(R_\Box)$ explicitly separates the antecedent into its unboxed part $\Pi$ and its boxed part $\Box\Delta$, unpacking $\Delta$ into the premise while preserving both $\Pi$ and $\Box\Delta$. In the Lean formalization, antecedent contexts are manipulated up to list inclusion ($\Gamma \subseteq \Gamma'$, meaning every formula in $\Gamma$ occurs in $\Gamma'$), which automatically subsumes exchange and weakening.
+
+\begin{lemma}[Structural Properties of $\Gm$]\label{lem:structural}
+The following hold for all formulas and contexts:
+\begin{enumerate}
+  \item \emph{(General Identity)} $\Gm \vdash \Gamma, \varphi \seq \varphi$ for every formula $\varphi$.
+  \item \emph{(Height-Preserving Weakening)} If $\Gm \vdash_h \Gamma \seq \chi$ and $\Gamma \subseteq \Gamma'$, then $\Gm \vdash_h \Gamma' \seq \chi$.
+  \item \emph{(Height-Preserving Invertibility)}
+    \begin{itemize}
+      \item If $\Gm \vdash_h \Gamma, \alpha \land \beta \seq \chi$, then $\Gm \vdash_h \Gamma, \alpha, \beta \seq \chi$.
+      \item If $\Gm \vdash_h \Gamma, \alpha \lor \beta \seq \chi$, then $\Gm \vdash_h \Gamma, \alpha \seq \chi$ and $\Gm \vdash_h \Gamma, \beta \seq \chi$.
+      \item If $\Gm \vdash_h \Gamma \seq \alpha \to \beta$, then $\Gm \vdash_h \Gamma, \alpha \seq \beta$.
+    \end{itemize}
+  \item \emph{(Height-Preserving Contraction)} If $\Gm \vdash_h \Gamma, \varphi, \varphi \seq \chi$, then $\Gm \vdash_h \Gamma, \varphi \seq \chi$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}[Proof Sketch]
+(1) proceeds by structural induction on $\varphi$; for $\varphi = \Box\alpha$, split $\Gamma$ into its unboxed part $\Pi$ and boxed part $\Box\Delta$, apply the induction hypothesis to $\Pi, \Box\Delta, \Box\alpha, \Delta, \alpha \seq \alpha$, and close with $(R_\Box)$. (2) is proved by induction on $h$: in the $(R_\Box)$ case, split $\Gamma' = \Pi' \cup \Box\Delta'$ into unboxed and boxed parts; since $\Pi \subseteq \Pi'$ and $\Delta \subseteq \Delta'$, the premise context embeds into $\Pi', \Box\Delta', \Delta'$, so the induction hypothesis applies directly at height $h-1$. (3) is proved by induction on $h$ (using (2) when the inverted formula is passive in $(R_\Box)$, since $\alpha \land \beta$ and $\alpha \lor \beta$ are unboxed, and $\alpha \to \beta$ cannot be the succedent of $(R_\Box)$). (4) follows immediately from (2) because the set of elements of $(\Gamma, \varphi, \varphi)$ equals that of $(\Gamma, \varphi)$.
+\end{proof}
+
+\begin{theorem}[Cut-Admissibility for $\Gm$]\label{thm:cut}
+Both the multiplicative and additive cut rules are admissible in $\Gm$:
+\[
+  \frac{\Gm \vdash \Gamma \seq \varphi \quad \Gm \vdash \Delta, \varphi \seq \chi}{\Gm \vdash \Gamma, \Delta \seq \chi}
+  \qquad\text{and}\qquad
+  \frac{\Gm \vdash \Gamma \seq \varphi \quad \Gm \vdash \Gamma, \varphi \seq \chi}{\Gm \vdash \Gamma \seq \chi}.
+\]
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+The additive form follows from the multiplicative form by height-preserving contraction (\resultref{Lemma}{lem:structural}(4)). For multiplicative cut, we proceed by lexicographic induction on $(\mathrm{rk}(\varphi), h_1 + h_2)$, where $\mathrm{rk}(\varphi)$ is the connective count of $\varphi$, $\Gm \vdash_{h_1} \Gamma \seq \varphi$, and $\Gm \vdash_{h_2} \Delta, \varphi \seq \chi$.
+\begin{itemize}
+  \item \emph{Axiom cases:} If the left premise is $(\bot L)$, then $\bot \in \Gamma$ and $(\bot L)$ gives $\Gamma, \Delta \seq \chi$. If the left premise is $(\mathrm{Id})$ with $\varphi = p \in \Gamma$, weakening the right premise via $\Delta, p \subseteq \Gamma, \Delta$ gives $\Gamma, \Delta \seq \chi$. Symmetric reasoning handles axioms on the right premise.
+  \item \emph{Left-commutative cases:} If the left premise ends with $(\land L)$, $(\lor L)$, or $(\to L)$, permute the cut upward into its premises (decreasing $h_1 + h_2$).
+  \item \emph{Right-commutative cases:} If the right premise ends with a rule where $\varphi$ is not principal—including $(\land R)$, $(\lor R_i)$, $(\to R)$, or a left rule on a formula in $\Delta$—permute the cut upward (decreasing $h_1 + h_2$).
+  \item \emph{Principal connective cases ($\land, \lor, \to$):} When $\varphi$ is principal on both sides, apply height-preserving invertibility (or the subderivations of the rule) and reduce to cuts on strictly smaller rank $\mathrm{rk}(\alpha), \mathrm{rk}(\beta) < \mathrm{rk}(\varphi)$. For $\varphi = \alpha \to \beta$, the right premise $(\to L)$ has left subderivation $\Delta, \alpha \to \beta \seq \alpha$ (cut at lower $h_1 + h_2$ with $\Gamma \seq \alpha \to \beta$ to obtain $\Gamma, \Delta \seq \alpha$), which is then cut against the inverted left premise $\Gamma, \alpha \seq \beta$ (rank $\mathrm{rk}(\alpha)$), and finally cut against $\Delta, \beta \seq \chi$ (rank $\mathrm{rk}(\beta)$).
+  \item \emph{Modal case ($\varphi = \Box\alpha$):} The left premise ends in $(R_\Box)$ with $\Gamma = \Pi_1, \Box\Delta_1$ and premise $\Pi_1, \Box\Delta_1, \Delta_1 \seq \alpha$ (height $h_1 - 1$). If the right premise also ends in $(R_\Box)$ with $\Delta, \Box\alpha = \Pi_2, \Box\Delta_2, \Box\alpha$ and premise $\Pi_2, \Box\Delta_2, \Box\alpha, \Delta_2, \alpha \seq \gamma$ (height $h_2 - 1$), we first cut $\Gamma \seq \Box\alpha$ (height $h_1$) against $\Pi_2, \Box\Delta_2, \Box\alpha, \Delta_2, \alpha \seq \gamma$ (height $h_2 - 1$) at lower height sum $h_1 + h_2 - 1$ to eliminate $\Box\alpha$, obtaining $\Pi_1, \Box\Delta_1, \Pi_2, \Box\Delta_2, \Delta_2, \alpha \seq \gamma$. We then cut $\Pi_1, \Box\Delta_1, \Delta_1 \seq \alpha$ against this sequent at strictly smaller rank $\mathrm{rk}(\alpha) < \mathrm{rk}(\Box\alpha)$, obtaining $\Pi_1, \Pi_2, \Box\Delta_1, \Box\Delta_2, \Delta_1, \Delta_2 \seq \gamma$, and close with $(R_\Box)$ to deduce $\Gamma, \Delta \seq \Box\gamma$.
+\end{itemize}
+\end{proof}
+
+\begin{theorem}[Soundness, Cut-Free Completeness, and Corollaries]\label{thm:gminus_complete}
+For every finite context $\Gamma$ and formula $\chi$:
+\begin{enumerate}
+  \item \emph{(Equivalence)} $\Gm \vdash \Gamma \seq \chi \iff \vdash_{\IELm} (\bigwedge \Gamma) \to \chi$ (in particular, $\Gm \vdash \emptyset \seq \chi \iff \vdash_{\IELm} \chi$).
+  \item \emph{(Consistency)} $\not\vdash_{\IELm} \bot$.
+  \item \emph{(Disjunction Property)} If $\vdash_{\IELm} \alpha \lor \beta$, then $\vdash_{\IELm} \alpha$ or $\vdash_{\IELm} \beta$.
+  \item \emph{(Strict Separation from $\IEL$)} $\not\vdash_{\IELm} \Box\bot \to \bot$, hence $\IELm \subsetneq \IEL$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+For soundness ($\Rightarrow$), we induct on the $\Gm$-derivation; the $(R_\Box)$ step uses $(K)$, $(\mathrm{CoR})$, and the $\IELm$-derivable distribution $\Box(\alpha \land \beta) \leftrightarrow (\Box\alpha \land \Box\beta)$ to lift $\vdash_{\IELm} (\bigwedge \Pi \land \bigwedge \Box\Delta \land \bigwedge \Delta) \to \alpha$ to $\vdash_{\IELm} (\bigwedge \Pi \land \bigwedge \Box\Delta) \to \Box\alpha$ (using $\pi \to \Box\pi$ for $\pi \in \Pi$ and $\Box\delta \to \Box\Box\delta$ for $\delta \in \Delta$). For completeness ($\Leftarrow$), every $\IELm$ axiom is directly derivable in $\Gm$ (using \resultref{Lemma}{lem:structural}(1) and $(R_\Box)$ for $(K)$ and $(\mathrm{CoR})$), and Modus Ponens is simulated by additive cut (\resultref{Theorem}{thm:cut}).
+
+Corollaries (2)--(4) follow immediately by inspecting the last rule of a cut-free $\Gm$-derivation:
+\begin{itemize}
+  \item No rule of $\Gm$ can derive $\emptyset \seq \bot$.
+  \item Any derivation of $\emptyset \seq \alpha \lor \beta$ must end in $(\lor R_1)$ or $(\lor R_2)$.
+  \item Any derivation of $\emptyset \seq \Box\bot \to \bot$ inverts (\resultref{Lemma}{lem:structural}(3)) to $\Box\bot \seq \bot$, which matches no initial sequent or inference rule of $\Gm$ (in contrast to $\Gsys$, where $(U)$ derives $\Box\bot \seq \bot$).
+\end{itemize}
+\end{proof}
+
+\section{Uniform Interpolant Recovery and Sharp Stabilization in $\IELn{n}$ and $\PLL$}
+
+Xin Li's proof~\cite{XinLi2026} that every logic $L$ with $\IELm \subseteq L \subseteq \IEL$ lacks $\mathrm{UIP}$ relies on the witnesses
+\[
+  \varphi_{\mathrm{post}}(p,q,r) := ((q \to p) \land (\Box p \to p)) \land (p \to r), \qquad
+  \varphi_{\mathrm{pre}}(p,q,r) := \varphi_{\mathrm{post}}(p,q,r) \to r,
+\]
+with $p \neq q$ and $p \neq r$. In $\IELm$, the implications $\varphi_{\mathrm{post}} \to (\Box^k q \to r)$ are derivable for every $k \in \mathbb{N}$, yet no single $p$-free formula implies all $\Box^k q \to r$ while being implied by $\varphi_{\mathrm{post}}$.
+
+We now show that in every bounded-idempotence extension $\IELn{n}$ ($n \ge 1$)—and in particular in $\PLL = \IELn{1}$—this obstruction collapses completely at depth $n$: the substitution $\sigma(p) := \Box^n q$ makes both conjuncts $q \to \Box^n q$ and $\Box(\Box^n q) \to \Box^n q$ derivable in $\IELn{n}$, turning $\Box^n q \to r$ and $(\Box^n q \to r) \to r$ into exact uniform interpolants.
+
+\begin{theorem}[Exact Uniform Interpolant Recovery in $\IELn{n}$ and $\PLL$]\label{thm:recovery}
+Let $n \ge 1$, let $p, q, r \in \mathbb{N}$ with $p \neq q$ and $p \neq r$, and let $L$ be any substitution-closed logic extending $\IELn{n}$ (i.e., $\IELn{n} \subseteq L$, $L$ is closed under Modus Ponens, and $\vdash_L \varphi \implies \vdash_L \sigma(\varphi)$ for every uniform substitution $\sigma$). Write $\psi_k := \Box^k q \to r$.
+\begin{enumerate}
+  \item \emph{(Exact Uniform Post-Interpolant)} For every $p$-free formula $\chi$,
+  \[
+    \vdash_L \varphi_{\mathrm{post}} \to \chi \iff \vdash_L (\Box^n q \to r) \to \chi.
+  \]
+  \item \emph{(Exact Uniform Pre-Interpolant)} For every $p$-free formula $\chi$,
+  \[
+    \vdash_L \chi \to \varphi_{\mathrm{pre}} \iff \vdash_L \chi \to ((\Box^n q \to r) \to r).
+  \]
+  \item \emph{(Specialization to $\PLL$)} In $\PLL = \IELn{1}$, $\Box q \to r$ is an exact uniform post-interpolant of $\varphi_{\mathrm{post}}$ with respect to $p$, and $(\Box q \to r) \to r$ is an exact uniform pre-interpolant of $\varphi_{\mathrm{pre}}$ with respect to $p$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+First, in $\IELm$ (hence in $L$), we prove by induction on $k$ that $\vdash_{\IELm} \varphi_{\mathrm{post}} \to (\Box^k q \to r)$. The base case $k = 0$ is immediate from $q \to p$ and $p \to r$. For $k+1$, from $\varphi_{\mathrm{post}} \to (\Box^k q \to p)$ (proved by a parallel induction using $(\mathrm{CoR})$, $(K)$, and $\Box p \to p$), applying $(\mathrm{CoR})$ and $(K)$ yields $\Box\varphi_{\mathrm{post}} \to (\Box^{k+1} q \to \Box p)$, and composing with $\varphi_{\mathrm{post}} \to \Box\varphi_{\mathrm{post}}$ and $\Box p \to p$ gives $\varphi_{\mathrm{post}} \to (\Box^{k+1} q \to p)$, hence $\varphi_{\mathrm{post}} \to (\Box^{k+1} q \to r)$.
+
+Now consider the substitution $\sigma$ with $\sigma(p) = \Box^n q$ and $\sigma(v) = v$ for all $v \neq p$. Since $p \neq q, r$ and $\chi$ is $p$-free, we have $\sigma(\chi) = \chi$ and
+\[
+  \sigma(\varphi_{\mathrm{post}}) = ((q \to \Box^n q) \land (\Box^{n+1} q \to \Box^n q)) \land (\Box^n q \to r).
+\]
+In $\IELn{n}$ (hence in $L$), both $q \to \Box^n q$ (by $n$-fold co-reflection) and $\Box^{n+1} q \to \Box^n q$ (by $(\mathrm{Stab}_n)$) are theorems. Therefore $\vdash_L (\Box^n q \to r) \to \sigma(\varphi_{\mathrm{post}})$.
+
+For (1): if $\vdash_L (\Box^n q \to r) \to \chi$, composing with $\vdash_L \varphi_{\mathrm{post}} \to (\Box^n q \to r)$ gives $\vdash_L \varphi_{\mathrm{post}} \to \chi$. Conversely, if $\vdash_L \varphi_{\mathrm{post}} \to \chi$, substitution-closure yields $\vdash_L \sigma(\varphi_{\mathrm{post}}) \to \chi$, and composing with $\vdash_L (\Box^n q \to r) \to \sigma(\varphi_{\mathrm{post}})$ gives $\vdash_L (\Box^n q \to r) \to \chi$.
+
+For (2): since $\varphi_{\mathrm{pre}} = \varphi_{\mathrm{post}} \to r$ and $\vdash_L \varphi_{\mathrm{post}} \to (\Box^n q \to r)$, contraposition in $\IPC$ gives $\vdash_L ((\Box^n q \to r) \to r) \to \varphi_{\mathrm{pre}}$. Conversely, if $\vdash_L \chi \to \varphi_{\mathrm{pre}}$, applying $\sigma$ yields $\vdash_L \chi \to (\sigma(\varphi_{\mathrm{post}}) \to r)$, and composing with $\vdash_L (\Box^n q \to r) \to \sigma(\varphi_{\mathrm{post}})$ yields $\vdash_L \chi \to ((\Box^n q \to r) \to r)$. Statement (3) is the case $n = 1$.
+\end{proof}
+
+Next, we prove that the depth bound $n$ in \resultref{Theorem}{thm:recovery} is exact, and that the logics $\IELn{n}$ form a strictly descending infinite chain above $\IELm$. For each $m \ge 1$, define the $(m+1)$-world linear Kripke frame $\mathcal{F}_m = (\{0, 1, \dots, m\}, \le, R_m)$ by standard order $u \le v$ and
+\[
+  u R_m v \iff u < v \lor (u = m \land v = m).
+\]
+An induction on $k \ge 1$ shows that $u R_m^k v \iff \min(u + k, m) \le v$. Consequently:
+\begin{itemize}
+  \item $R_m \subseteq {\le}$ and $({\le} \circ R_m) \subseteq R_m$;
+  \item $R_m^m = R_m^{m+1}$ (since $\min(u + m, m) = m = \min(u + m + 1, m)$ for all $u \le m$), so $\mathcal{F}_m$ is a valid $\IELn{m}$-frame.
+\end{itemize}
+
+\begin{theorem}[Sharp Stabilization and Strict Hierarchy]\label{thm:sharp}
+Let $n \ge 1$ and $q \neq r$, and set $\psi_k := \Box^k q \to r$.
+\begin{enumerate}
+  \item \emph{(Stabilization at $n$)} For every $k \ge n$, $\vdash_{\IELn{n}} \Box^k q \leftrightarrow \Box^n q$ and hence $\vdash_{\IELn{n}} \psi_n \leftrightarrow \psi_k$.
+  \item \emph{(Sharpness Below $n$)} For all $0 \le i < j \le n$, $\not\vdash_{\IELn{n}} \psi_i \to \psi_j$.
+  \item \emph{(Strict Descending Hierarchy)} For every $n \ge 1$, $\IELn{n+1} \subsetneq \IELn{n}$: specifically, $\IELn{n+1} \subseteq \IELn{n}$, $\vdash_{\IELn{n}} \Box^{n+1} q \to \Box^n q$, and $\not\vdash_{\IELn{n+1}} \Box^{n+1} q \to \Box^n q$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+(1) Induction on $k \ge n$ using $(\mathrm{CoR})$ and $(\mathrm{Stab}_n)$ gives $\vdash_{\IELn{n}} \Box^k q \leftrightarrow \Box^n q$, from which $\psi_n \leftrightarrow \psi_k$ follows in $\IPC$.
+
+(2) Equip $\mathcal{F}_n$ with the monotone valuation $V(q) = \{n\}$ and $V(r) = \{w \mid n - i \le w\}$. Using $u R_n^k v \iff \min(u+k, n) \le v$, one verifies for every $0 \le k \le n$ and $x \le n$ that
+\[
+  (\mathcal{F}_n, V), x \Vdash \Box^k q \iff n - k \le x.
+\]
+Hence at world $0$, $\psi_i = \Box^i q \to r$ is forced (every $x$ forcing $\Box^i q$ satisfies $n - i \le x$ and thus forces $r$), whereas at $x = n - j \ge 0$, world $x$ forces $\Box^j q$ yet fails to force $r$ because $n - j < n - i$. Thus $(\mathcal{F}_n, V), 0 \not\Vdash \psi_i \to \psi_j$, and soundness yields $\not\vdash_{\IELn{n}} \psi_i \to \psi_j$.
+
+(3) Equip $\mathcal{F}_{n+1}$ with $V(q) = \{n+1\}$. At world $0$, every $v$ with $0 R_{n+1}^{n+1} v$ satisfies $v = n+1$, so $0 \Vdash \Box^{n+1} q$. However $0 R_{n+1}^n n$ holds while $n \not\Vdash q$, so $0 \not\Vdash \Box^n q$. Soundness for $\IELn{n+1}$ yields $\not\vdash_{\IELn{n+1}} \Box^{n+1} q \to \Box^n q$.
+\end{proof}
+
+\begin{remark}[Status of Full $\mathrm{UIP}$ for $\PLL$]\label{result-format-1}
+\resultref{Theorem}{thm:recovery} rules out any direct adaptation of Xin Li's counterexample to $\PLL$ or $\IELn{n}$, because the single-variable modal fixpoint $q \to p, \Box p \to p$ collapses to $\Box^n q$ in $\IELn{n}$. Whether arbitrary $\PLL$ formulas admit uniform interpolants remains an open problem: following the August 2026 erratum to~\cite{Iemhoff2022}, no complete terminating G4-style calculus or semantic bisimulation-quantifier elimination is currently known for $\PLL$~\cite{FereeEtAl2024}, while all low-depth positive modal operators we tested on finite $\PLL$-frames stabilize quickly.
+\end{remark}
+
+
+\section{Verification and prior work}
+Li proposed the calculus and supplied the interpolation witnesses. Likely priority concerns the cut proof and the exact recovery bounds for those witnesses only. Lean checks cut, equivalence with the Hilbert system, the two witness interpolants and strictness of the iteration hierarchy. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\clearpage\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{XinLi2026}
+X.~Li,
+\emph{The Failure of the Uniform Interpolation Property of Intuitionistic Epistemic Logic $\IEL$},
+preprint, \texttt{arXiv:2611.38896v1} [cs.LO], November 2026.
+
+\bibitem{ArtemovProtopopescu2016}
+S.~Artemov and T.~Protopopescu,
+\emph{Intuitionistic epistemic logic},
+Review of Symbolic Logic \textbf{9} (2016), no.~2, 266--298.
+
+\bibitem{KrupskiYatmanov2016}
+V.~N.~Krupski and A.~Yatmanov,
+\emph{Sequent calculus for propositional intuitionistic epistemic logic},
+in Logical Foundations of Computer Science (LFCS 2016), Lecture Notes in Computer Science, vol.~9537, Springer, 2016, pp.~187--201.
+
+\bibitem{FairtloughMendler1997}
+M.~Fairtlough and M.~Mendler,
+\emph{Propositional lax logic},
+Information and Computation \textbf{137} (1997), no.~1, 1--33.
+
+\bibitem{Iemhoff2022}
+R.~Iemhoff,
+\emph{Proof theory for lax logic},
+preprint, \texttt{arXiv:2209.08976v2} [math.LO], September 2022 (revised August 2026).
+
+\bibitem{Pitts1992}
+A.~M.~Pitts,
+\emph{On an interpretation of second order quantification in first order intuitionistic propositional logic},
+Journal of Symbolic Logic \textbf{57} (1992), no.~1, 33--52.
+
+\bibitem{GhilardiZawadowski1995}
+S.~Ghilardi and M.~Zawadowski,
+\emph{Undefinability of propositional quantifiers in the modal system $\mathrm{S4}$},
+Studia Logica \textbf{55} (1995), no.~2, 259--271.
+
+\bibitem{vanDerGiessen2022}
+I.~van der Giessen,
+\emph{Uniform Interpolation and Admissible Rules: Proof-Theoretic Investigations into (Intuitionistic) Modal Logics},
+Ph.D.\ thesis, Utrecht University, 2022.
+
+\bibitem{FereeEtAl2024}
+H.~F\'{e}r\'{e}e, I.~van der Giessen, S.~van Gool, and I.~Shillito,
+\emph{Mechanised uniform interpolation for modal logics $\mathrm{K}$, $\mathrm{GL}$, and $\mathrm{iSL}$},
+in Automated Reasoning (IJCAR 2024), Lecture Notes in Computer Science, vol.~14740, Springer, 2024, pp.~41--60; see also \texttt{github.com/fairflow/lax-logic-in-lean} (status of $\PLL$ uniform interpolation, 2026).
+
+\end{thebibliography}
+
+\end{document}

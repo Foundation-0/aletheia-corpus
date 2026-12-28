@@ -1,0 +1,373 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\Kfin}{\mathsf{K}^{\mathrm{fin}}(\#)}
+\newcommand{\KGfour}{\mathsf{KG4}^{\mathrm{fin}}(\#)}
+\newcommand{\Sfour}{\mathbf{S4}^{\mathrm{fin}}(\#)}
+\newcommand{\Sfourtwo}{\mathbf{S4.2}^{\mathrm{fin}}(\#)}
+\newcommand{\axT}{\mathsf{T}}
+\newcommand{\axFour}{\mathsf{4}}
+\newcommand{\axGS}{\mathsf{GS}}
+\newcommand{\axCD}{\mathsf{CD}}
+\newcommand{\axFC}{\mathsf{FC}}
+\newcommand{\Dia}{\Diamond}
+\newcommand{\Boxm}{\Box}
+\newcommand{\llbracket}{[\![}
+\newcommand{\rrbracket}{]\!]}
+\title{\LARGE\bfseries Counting successors on reflexive transitive frames}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+In modal counting logic a formula can compare the numbers of successors satisfying different conditions. Can finitely many schemes added to the base calculus capture all validities on reflexive transitive frames with finite successor sets? We show that they cannot, even if confluence is required. A weighted frame mimics ordinary confluent frames for any fixed finite list but falsifies a valid formula using more variables.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Modal counting logic $\mathcal{L}(\#)$ extends classical propositional logic with the qualitative comparative counting modality $\#\varphi \succsim \#\psi$, interpreted on image-finite Kripke frames $(W, R)$ as the cardinality inequality $|\{y \in R(x) : y \models \varphi\}| \ge |\{y \in R(x) : y \models \psi\}|$. The strict comparison $\#\varphi \succ \#\psi$ is defined as $(\#\varphi \succsim \#\psi) \land \neg(\#\psi \succsim \#\varphi)$, the equality comparison $\#\varphi \approx \#\psi$ as $(\#\varphi \succsim \#\psi) \land (\#\psi \succsim \#\varphi)$, and the standard modal operators as $\Dia\varphi \coloneqq (\#\varphi \succ \#\bot)$ and $\Boxm\varphi \coloneqq \neg\Dia\neg\varphi$.
+
+In \cite{Feng2026}, Jiaxi Feng established completeness for the base image-finite modal counting system $\Kfin$ (consisting of normality, invariance, totality, comparison transitivity, monotonicity, nonnegativity, and the finite-cancellation schemas $\axFC_m$ for $m \ge 1$, together with modus ponens and necessitation) and obtained finite extensions over $\Kfin$ for several frame classes, including transitive frames via $\KGfour = \Kfin + (\axFour) + (\axGS)$, where $\axGS$ is the Grzegorczyk-style comparison stabilization schema
+\[
+\axGS:\quad \Dia\gamma \to \Dia\bigl(\gamma \land [\Boxm(\gamma \to \alpha) \lor \Boxm(\gamma \to \neg\alpha)]\bigr)
+\qquad (\alpha \text{ of the form } \#\varphi \succsim \#\psi).
+\]
+Feng left open the axiomatization of reflexive transitive ($\mathbf{S4}$) frames and their confluent ($\mathbf{S4.2}$) subclasses. Specifically, Section~7 Open Problem~(1) of \cite{Feng2026} asks:
+
+Can finitely many further schemes axiomatize the reflexive transitive and confluent cases?
+
+In Section~1, Feng further remarks that \emph{``conditions such as reflexivity and transitivity may require axioms beyond $\axT + (\axFour) + \axGS$.''}
+
+We confirm both the Section~7 conjecture and the Section~1 remark completely.
+
+\begin{theorem}[Non-finite axiomatizability of $\Sfour$ and $\Sfourtwo$]\label{thm:main}
+Let $\Gamma$ be any finite list of formulas in $\mathcal{L}(\#)$ valid on all image-finite $\mathbf{S4.2}$ Kripke frames, and let $n = \mathrm{maxVarBound}(\Gamma)$ be an upper bound on the propositional variable indices occurring in $\Gamma$. Setting $L = n + 2$, the formula $\psi_L$ is valid on every image-finite $\mathbf{S4}$ Kripke frame, yet the finite weighted frame $\mathcal{F}_L$ validates every formula in $\Gamma$ (and every substitution instance of $\Kfin$) while falsifying $\psi_L$. Consequently, neither $\Sfour$, nor $\Sfourtwo$, nor any intermediate modal counting logic admits a finite axiomatization over $\Kfin$.
+\end{theorem}
+
+\begin{theorem}[Incompleteness of $\Kfin + \axT + (\axFour) + \axGS$ for $\Sfour$]\label{thm:bonus}
+The Cluster Decomposition Axiom
+\[
+\axCD:\quad \Boxm(\gamma \to \Boxm\gamma) \land \Boxm(p \to \gamma) \land \Boxm(q \to \gamma) \land \Boxm\bigl(\gamma \to (\#p \approx \#q)\bigr) \to (\#p \approx \#q)
+\]
+is valid on every image-finite $\mathbf{S4}$ Kripke frame, yet is falsified on an explicit $3$-world reflexive transitive weighted frame $F_3$ that validates $\Kfin$, $\axT$, $(\axFour)$, and $\axGS$.
+\end{theorem}
+
+Our proof of \resultref{Theorem}{thm:main} combines two new ingredients:
+\begin{enumerate}
+\item \textbf{A telescoping cluster-decomposition obstruction on $\mathbf{S4}$ Kripke frames.} On any image-finite $\mathbf{S4}$ frame, an upward-closed region $U$ decomposes into maximal clusters whose internal worlds share identical successor sets. A chain of $L$ telescoping equalities $\#(A \lor S_k) \approx \#S_{k+1}$ ($0 \le k < L-1$) and $\#(A \lor S_{L-1}) \approx \#(B \lor S_0)$ across a two-layer upward-closed partition forces $|R(x) \cap B| = L \cdot |R(x) \cap A| > |R(x) \cap A|$ whenever $R(x) \cap A \neq \emptyset$.
+\item \textbf{A local $\mathbf{S4.2}$ Kripke realization of $\mathcal{F}_L$ via tie-breaking perturbations.} On the finite weighted frame $\mathcal{F}_L$ (with $L$ pivot worlds and $2^{L-1}$ payload worlds in its maximal cluster $C_2$), base-$B$ weight encoding restricts every zero-sum indicator-difference tie in $C_1$ to the $L$ canonical telescoping equations $e_0, \dots, e_{L-1}$, while $C_2$ has no nontrivial ties at all. Given any valuation $V$ using fewer than $n = L - 2$ propositional variables, pigeonhole yields two distinct payload worlds $i \neq j$ with identical $n$-variable truth values, hence a separating bit $k^\star < L - 1$ whose tie $e_{k^\star}$ is unreachable by $n$-variable definable sets. Two nonnegative integer perturbation vectors $\xi^{(k^\star)}, \eta^{(k^\star)}$ annihilate every remaining tie $e_k$ ($k \neq k^\star$) and allow $\mathcal{F}_L$ to be unfolded into a genuine image-finite $\mathbf{S4.2}$ Kripke model preserving all $n$-variable counting comparisons.
+\end{enumerate}
+
+\section{Semantics and Weighted Frames}
+
+Fix propositional variables $\{p_0, p_1, \dots\}$. Formulas $\varphi \in \mathcal{L}(\#)$ are generated by
+\[
+\varphi \Coloneqq \bot \mid p_i \mid \neg\varphi \mid (\varphi \land \psi) \mid (\#\varphi \succsim \#\psi),
+\]
+with standard abbreviations for $\lor, \to, \leftrightarrow$, strict comparison $\#\varphi \succ \#\psi$, equality $\#\varphi \approx \#\psi$, $\Dia\varphi \coloneqq (\#\varphi \succ \#\bot)$, and $\Boxm\varphi \coloneqq \neg\Dia\neg\varphi$. We say $\varphi$ \emph{uses variables below $n$} (written $\mathrm{usesVars}(n,\varphi)$) if every variable $p_i$ occurring in $\varphi$ satisfies $i < n$.
+
+\begin{definition}\label{result-format-1}
+An \emph{image-finite Kripke frame} is a pair $(W, R)$ where for each $x \in W$, the successor set $R(x)$ is given by a duplicate-free finite list. It is an $\mathbf{S4}$ frame if $R$ is reflexive and transitive, and an $\mathbf{S4.2}$ frame if in addition $R$ is confluent ($\forall x,y,z,\, xRy \land xRz \implies \exists w,\, yRw \land zRw$).
+\end{definition}
+
+\begin{definition}\label{result-format-2}
+A \emph{finite weighted frame} is a finite type $W$ (with a duplicate-free enumeration) equipped with a weight function $S : W \times W \to \mathbb{N}$. Its accessibility relation is $x R_S y \iff S(x,y) > 0$. Under a valuation $V : \mathbb{N} \to \mathcal{P}(W)$, counting comparisons are evaluated by
+\[
+(W, S, V), x \models (\#\varphi \succsim \#\psi) \iff \sum_{\substack{y \in W \\ y \models \varphi}} S(x,y) \;\ge\; \sum_{\substack{y \in W \\ y \models \psi}} S(x,y).
+\]
+\end{definition}
+
+Because $\mu_x(A) = \sum_{y \in A} S(x,y)$ is a nonnegative additive measure on $\mathcal{P}(W)$, every finite weighted frame validates all axioms and inference rules of $\Kfin$ (including all finite cancellation schemas $\axFC_m$).
+
+\section{Cluster Decomposition on \texorpdfstring{$\mathbf{S4}$}{S4} Frames and Proof of \resultref{Theorem}{thm:bonus}}
+
+The following linear identity on image-finite $\mathbf{S4}$ Kripke frames is the engine behind both \resultref{Theorem}{thm:bonus} and the soundness of $\psi_L$.
+
+\begin{lemma}[Cluster Decomposition, \texttt{cluster\_decomp\_linear}]\label{lem:cluster}
+Let $(W, R)$ be an image-finite $\mathbf{S4}$ frame, let $x \in W$, and let $f : W \to \mathbb{Z}$ be any integer-valued function. Suppose $U \subseteq W$ is $R$-upward-closed ($\forall u \in U, \forall v,\, uRv \implies v \in U$), $\mathrm{supp}(f) \cap R(x) \subseteq U$, and
+\[
+\forall y \in R(x) \cap U,\quad \sum_{z \in R(y)} f(z) = 0.
+\]
+Then $\sum_{z \in R(x)} f(z) = 0$.
+\end{lemma}
+
+\begin{proof}
+We induct on the cardinality $|R(x) \cap U|$. If $R(x) \cap U = \emptyset$, then $f(z) = 0$ for all $z \in R(x)$ and the sum is $0$. Otherwise, pick $y \in R(x) \cap U$ minimizing $|R(y) \cap U|$. Since $U$ is upward-closed and $R$ is transitive, $R(y) \subseteq R(x) \cap U$. For every $z \in R(y)$, transitivity gives $R(z) \subseteq R(y)$, and minimality of $|R(y) \cap U|$ forces $R(z) = R(y)$. Thus $C = R(y)$ is a maximal cluster in $R(x) \cap U$, and by hypothesis $\sum_{z \in C} f(z) = \sum_{z \in R(y)} f(z) = 0$.
+
+Define $f'(z) = 0$ for $z \in C$ and $f'(z) = f(z)$ for $z \notin C$, and set $U' = U \setminus C$ (or restrict to $R(x) \cap U \setminus C$). For any $w \in R(x) \cap U \setminus C$, either $R(w) \cap C = \emptyset$ (so $\sum_{z \in R(w)} f'(z) = \sum_{z \in R(w)} f(z) = 0$) or $R(w) \cap C \neq \emptyset$, in which case transitivity implies $C \subseteq R(w)$ and therefore
+\[
+\sum_{z \in R(w)} f'(z) = \sum_{z \in R(w)} f(z) - \sum_{z \in C} f(z) = 0 - 0 = 0.
+\]
+Since $|R(x) \cap U \setminus C| < |R(x) \cap U|$ (as $y \in C$ by reflexivity), the induction hypothesis gives $\sum_{z \in R(x)} f'(z) = 0$, whence $\sum_{z \in R(x)} f(z) = \sum_{z \in R(x)} f'(z) + \sum_{z \in C} f(z) = 0$.
+\end{proof}
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:bonus}]
+For any image-finite $\mathbf{S4}$ model and world $x$ satisfying the antecedent of $\axCD$, let $U = \llbracket \gamma \rrbracket$ and $f(z) = \mathbf{1}_{\llbracket p \rrbracket}(z) - \mathbf{1}_{\llbracket q \rrbracket}(z)$. By the antecedent, $U$ is upward-closed, $\mathrm{supp}(f) \cap R(x) \subseteq U$, and $\sum_{z \in R(y)} f(z) = 0$ for every $y \in R(x) \cap U$. \resultref{Lemma}{lem:cluster} yields $\sum_{z \in R(x)} f(z) = 0$, i.e., $x \models (\#p \approx \#q)$ (\texttt{axiomCD\_valid\_S4}).
+
+For the countermodel, define $F_3 = (\{0, 1, 2\}, S_3)$ with weight matrix
+\[
+S_3 = \begin{pmatrix} 1 & 2 & 1 \\ 0 & 1 & 1 \\ 0 & 1 & 1 \end{pmatrix}.
+\]
+Its accessibility relation is the reflexive transitive preorder $0 < \{1, 2\}$, so $F_3 \models \axT$ (\texttt{frameF3\_valid\_T}) and $F_3 \models (\axFour)$ (\texttt{frameF3\_valid\_4}). Since rows $1$ and $2$ of $S_3$ are identical, any weak comparison $\alpha = (\#\varphi \succsim \#\psi)$ has the same truth value at $1$ and $2$. Hence $F_3 \models \axGS$ (\texttt{frameF3\_valid\_GS}): if $w \models \Dia\gamma$, then either some $y \in \{1,2\}$ satisfies $\gamma$ (witnessing $\axGS$ since $R_{S_3}(y) = \{1,2\}$ has constant $\alpha$-truth), or $\gamma$ holds only at $0$ (in which case $w = 0$ and $\gamma \to \alpha$ or $\gamma \to \neg\alpha$ holds everywhere in $R_{S_3}(0)$).
+
+Finally, under $V(\gamma) = \{1,2\}$, $V(p) = \{1\}$, and $V(q) = \{2\}$, the antecedent of $\axCD$ holds at $0$ because $S_3(1,1) = S_3(1,2) = 1$ and $S_3(2,1) = S_3(2,2) = 1$, whereas $S_3(0,1) = 2 \neq 1 = S_3(0,2)$ falsifies $\#p \approx \#q$ at $0$ (\texttt{tg4\_gs\_incomplete\_for\_s4}).
+\end{proof}
+
+\section{The Separating Formula \texorpdfstring{$\psi_L$}{psi\_L} and Weighted Frame \texorpdfstring{$\mathcal{F}_L$}{F\_L}}
+
+Fix $L \ge 2$. Let $g_1, g_2, a, b, s_0, \dots, s_{L-1}$ denote the propositional variables $p_0, p_1, p_2, p_3, p_4, \dots, p_{3+L}$. Define the $L$ telescoping comparison equations
+\[
+E_k \coloneqq \begin{cases}
+\#(a \lor s_k) \approx \#s_{k+1} & (0 \le k < L - 1), \\
+\#(a \lor s_{L-1}) \approx \#(b \lor s_0) & (k = L - 1),
+\end{cases}
+\]
+and define the separating formula
+\begin{align*}
+\psi_L \coloneqq \Bigl[&\Boxm(g_2 \to \Boxm g_2) \;\land\; \Boxm\bigl(g_1 \to \Boxm(g_1 \lor g_2)\bigr) \;\land\; \Boxm\neg(g_1 \land g_2) \\
+&\land\; \Boxm(a \to g_1) \;\land\; \Boxm(b \to g_1) \;\land\; \bigwedge_{k=0}^{L-1} \Boxm(s_k \to g_2) \\
+&\land\; \Boxm\Bigl(g_1 \to \bigwedge_{k=0}^{L-1} E_k\Bigr) \;\land\; \Dia a\Bigr] \;\longrightarrow\; (\#b \succ \#a).
+\end{align*}
+
+\begin{proposition}[$\mathbf{S4}$-validity of $\psi_L$, \texttt{psiL\_valid\_S4}]\label{prop:psiL-valid}
+For every $L \ge 2$, $\psi_L$ is valid on every image-finite $\mathbf{S4}$ Kripke frame.
+\end{proposition}
+
+\begin{proof}
+Suppose $x$ satisfies the antecedent of $\psi_L$ in an image-finite $\mathbf{S4}$ model. Put $G_1 = \llbracket g_1 \rrbracket$, $G_2 = \llbracket g_2 \rrbracket$, $A = \llbracket a \rrbracket$, $B = \llbracket b \rrbracket$, and $S_k = \llbracket s_k \rrbracket$. By the first three conjuncts, $U = G_1 \cup G_2$ is upward-closed on $R(x)$, while $G_1$ and $G_2$ are disjoint on $R(x)$. Consequently, at every $y \in R(x) \cap G_1$, the sets $A \cap R(y)$ and $S_k \cap R(y)$ are disjoint, as are $B \cap R(y)$ and $S_0 \cap R(y)$, so the $L$ equations $E_k$ give
+\[
+|R(y) \cap A| + |R(y) \cap S_k| = |R(y) \cap S_{k+1}| \;\;(k < L-1), \quad |R(y) \cap A| + |R(y) \cap S_{L-1}| = |R(y) \cap B| + |R(y) \cap S_0|.
+\]
+Telescoping these $L$ identities cancels all $|R(y) \cap S_k|$ and yields $|R(y) \cap B| = L \cdot |R(y) \cap A|$ for every $y \in R(x) \cap G_1$. On the other hand, for every $y \in R(x) \cap G_2$, upward closure of $G_2$ and disjointness of $G_1, G_2$ imply $R(y) \cap A = R(y) \cap B = \emptyset$, so $|R(y) \cap B| = 0 = L \cdot |R(y) \cap A|$ trivially.
+
+Thus the integer function $f(z) = \mathbf{1}_B(z) - L \cdot \mathbf{1}_A(z)$ has $\mathrm{supp}(f) \cap R(x) \subseteq U$ and satisfies $\sum_{z \in R(y)} f(z) = 0$ for every $y \in R(x) \cap U$. By \resultref{Lemma}{lem:cluster}, $|R(x) \cap B| = L \cdot |R(x) \cap A|$. Since $x \models \Dia a$, we have $|R(x) \cap A| \ge 1$, and because $L \ge 2$, $|R(x) \cap B| \ge 2|R(x) \cap A| > |R(x) \cap A|$, whence $x \models (\#b \succ \#a)$.
+\end{proof}
+
+\subsection*{Construction of \texorpdfstring{$\mathcal{F}_L$}{F\_L}}
+
+Let $N = 2^{L-1}$, $B = 4L^2 + 10L + 10$, and $S_{\mathrm{base}} = B^{N+3}$. The world set of $\mathcal{F}_L$ is
+\[
+W_L = \{\mathrm{root}\} \;\sqcup\; \{\mathrm{c1a}, \mathrm{c1b}\} \;\sqcup\; \{\mathrm{piv}_0, \dots, \mathrm{piv}_{L-1}\} \;\sqcup\; \{\mathrm{pay}_0, \dots, \mathrm{pay}_{N-1}\}.
+\]
+For each $k \in \{0, \dots, L-1\}$, let $\mathrm{bit}(k, j) \in \{0,1\}$ be the $k$-th binary digit of $j < N$ (note that $\mathrm{bit}(L-1, j) = 0$ for all $j < 2^{L-1}$), and define the payload bit-sum
+\[
+P_k \coloneqq \sum_{\substack{0 \le j < N \\ \mathrm{bit}(k,j) = 1}} B^{j+2}.
+\]
+Since $P_k < B^{N+2} < S_{\mathrm{base}}$, we define three strictly positive weight vectors on their respective upper cones:
+\begin{align*}
+w_{C_2}(\mathrm{piv}_k) &= S_{\mathrm{base}} + k - P_k, & w_{C_2}(\mathrm{pay}_j) &= B^{j+2}, & w_{C_2}(u) &= 0 \;\; (u \notin C_2), \\
+w_{C_1}(\mathrm{c1a}) &= 1, & w_{C_1}(\mathrm{c1b}) &= L, & w_{C_1}(\mathrm{root}) &= 0, \\
+w_{C_1}(u) &= w_{C_2}(u) \;\; (u \in C_2), \\
+w_{\mathrm{root}}(\mathrm{root}) &= 1, & w_{\mathrm{root}}(\mathrm{c1a}) &= 2, & w_{\mathrm{root}}(\mathrm{c1b}) &= 1, \\
+w_{\mathrm{root}}(u) &= (2L+2)\,w_{C_2}(u) \;\; (u \in C_2).
+\end{align*}
+The weight matrix $S_L(u, \cdot)$ of $\mathcal{F}_L$ equals $w_{\mathrm{root}}$ for $u = \mathrm{root}$, $w_{C_1}$ for $u \in C_1 = \{\mathrm{c1a}, \mathrm{c1b}\}$, and $w_{C_2}$ for $u \in C_2 = \{\mathrm{piv}_k\} \cup \{\mathrm{pay}_j\}$. Notice that by construction, for every $k < L$,
+\[
+w_{C_2}(\mathrm{piv}_k) + P_k = S_{\mathrm{base}} + k.
+\]
+
+\begin{proposition}[Falsification of $\psi_L$ on $\mathcal{F}_L$, \texttt{frameL\_not\_valid\_psiL}]\label{prop:falsify}
+For every $L \ge 2$, $\mathcal{F}_L \not\models \psi_L$.
+\end{proposition}
+
+\begin{proof}
+Define the valuation $V$ on $W_L$ by $V(g_1) = C_1$, $V(g_2) = C_2$, $V(a) = \{\mathrm{c1a}\}$, $V(b) = \{\mathrm{c1b}\}$, and
+\[
+V(s_k) = \{\mathrm{piv}_k\} \cup \{\mathrm{pay}_j : \mathrm{bit}(k, j) = 1\} \qquad (0 \le k < L).
+\]
+Then at every $u \in C_1$, the $w_{C_1}$-weight of $V(s_k)$ is $w_{C_2}(\mathrm{piv}_k) + P_k = S_{\mathrm{base}} + k$. Hence for $k < L-1$,
+\[
+w_{C_1}(a \lor s_k) = 1 + (S_{\mathrm{base}} + k) = S_{\mathrm{base}} + (k + 1) = w_{C_1}(s_{k+1}),
+\]
+and for $k = L - 1$,
+\[
+w_{C_1}(a \lor s_{L-1}) = 1 + (S_{\mathrm{base}} + L - 1) = L + S_{\mathrm{base}} = w_{C_1}(b \lor s_0).
+\]
+Thus all conjuncts of the antecedent of $\psi_L$ hold at $\mathrm{root}$, yet $w_{\mathrm{root}}(b) = 1 < 2 = w_{\mathrm{root}}(a)$, falsifying $\#b \succ \#a$ at $\mathrm{root}$.
+\end{proof}
+
+\section{Exact Tie Classification and Local \texorpdfstring{$\mathbf{S4.2}$}{S4.2} Kripke Realization}
+
+The key arithmetic property of $\mathcal{F}_L$ is that its base-$B$ weight design completely rigidifies all zero-sum ties for indicator differences $c : W_L \to \{-1, 0, 1\}$.
+
+\begin{lemma}[Rigidity of $w_{C_1}$ and $w_{C_2}$, \texttt{wC1\_tie\_classify}, \texttt{wC2\_no\_ties}]\label{lem:ties}
+Let $L \ge 2$ and let $c : W_L \to \{-1, 0, 1\}$.
+\begin{enumerate}
+\item If $\sum_{u \in W_L} c(u)\, w_{C_2}(u) = 0$, then $c(u) = 0$ for all $u \in C_2$.
+\item If $\sum_{u \in W_L} c(u)\, w_{C_1}(u) = 0$, then either $c(u) = 0$ for all $u \in C_1 \cup C_2$, or there exist a unique index $k_0 \in \{0, \dots, L-1\}$ and a sign $\sigma \in \{-1, +1\}$ such that
+\begin{align*}
+c(\mathrm{c1a}) &= \sigma, & c(\mathrm{c1b}) &= \begin{cases} 0 & \text{if } k_0 + 1 < L, \\ -\sigma & \text{if } k_0 = L - 1, \end{cases} \\
+c(\mathrm{piv}_k) &= \sigma(\delta_{k,k_0} - \delta_{k,(k_0+1)\bmod L}), & c(\mathrm{pay}_j) &= \sigma\bigl(\mathrm{bit}(k_0, j) - \mathrm{bit}((k_0+1)\bmod L, j)\bigr).
+\end{align*}
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}[Proof sketch]
+Expand $\sum_{u} c(u)\, w_{C_1}(u) = 0$ in base $B = 4L^2 + 10L + 10$. The coefficient of $S_{\mathrm{base}} = B^{N+3}$ is $\sum_{k=0}^{L-1} c(\mathrm{piv}_k)$, which must vanish since all lower-order terms have absolute value strictly less than $B^{N+3}/2$. For each $j < N$, the coefficient of $B^{j+2}$ is
+\[
+c(\mathrm{pay}_j) - \sum_{k : \mathrm{bit}(k,j) = 1} c(\mathrm{piv}_k),
+\]
+which must also vanish. Since $c(\mathrm{pay}_j) \in \{-1, 0, 1\}$ for all $j < 2^{L-1}$, every subset sum $\sum_{k \in S} c(\mathrm{piv}_k)$ for $S \subseteq \{0, \dots, L-2\}$ must lie in $\{-1, 0, 1\}$. This forces the multiset $\{c(\mathrm{piv}_0), \dots, c(\mathrm{piv}_{L-1})\}$ to be either all zeros or a single $+1$ and a single $-1$. Finally, the remainder term modulo $B^2$ is
+\[
+c(\mathrm{c1a}) + L\,c(\mathrm{c1b}) + \sum_{k=0}^{L-1} k\,c(\mathrm{piv}_k) = 0.
+\]
+For $w_{C_2}$, the $c(\mathrm{c1a})$ and $c(\mathrm{c1b})$ terms are absent, so $\sum_k k\,c(\mathrm{piv}_k) = 0$ forces all $c(\mathrm{piv}_k) = 0$ and hence all $c(\mathrm{pay}_j) = 0$. For $w_{C_1}$, the only nontrivial solutions are adjacent steps $k_0 \to (k_0 + 1) \bmod L$ with sign $\sigma = c(\mathrm{c1a}) \in \{\pm 1\}$, yielding the exact classification above.
+\end{proof}
+
+\subsection*{Perturbation vectors and Kripke unfolding}
+
+Now let $n \ge 0$, set $L = n + 2$, and fix any valuation $V$ on $W_L$. Since there are $2^{L-1} = 2^{n+1} > 2^n$ payload worlds and only $2^n$ truth assignments to the first $n$ propositional variables $p_0, \dots, p_{n-1}$, the pigeonhole principle (\texttt{payload\_pigeonhole}) yields two distinct indices $i \neq j < 2^{L-1}$ such that $V(p_m, \mathrm{pay}_i) \iff V(p_m, \mathrm{pay}_j)$ for all $m < n$.
+
+Since $i \neq j < 2^{L-1}$, their binary expansions differ at some bit; in fact, there exists a \emph{separating index} $k^\star < L - 1$ (\texttt{exists\_separating\_kStar}) such that
+\[
+\mathrm{bit}(k^\star, i) - \mathrm{bit}(k^\star + 1, i) \;\neq\; \mathrm{bit}(k^\star, j) - \mathrm{bit}(k^\star + 1, j).
+\]
+(Proof: if the difference were equal for all $k < L - 1$, downward induction from bit $L-1$—where both $i$ and $j$ have bit $0$—would force $\mathrm{bit}(k, i) = \mathrm{bit}(k, j)$ for all $k < L - 1$, contradicting $i \neq j$.)
+
+Consequently, no indicator difference $c = \mathbf{1}_A - \mathbf{1}_B$ of sets $A, B$ invariant under swapping $\mathrm{pay}_i \leftrightarrow \mathrm{pay}_j$ can realize the $k^\star$-th tie of \resultref{Lemma}{lem:ties}(2). To absorb all remaining ties $k_0 \neq k^\star$, define two nonnegative integer perturbation vectors $\xi^{(k^\star)}, \eta^{(k^\star)} : W_L \to \mathbb{N}$ by
+\[
+\xi^{(k^\star)}(u) = \begin{cases}
+1 & u = \mathrm{c1a}, \\
+k - (k^\star + 1) & u = \mathrm{piv}_k,\; k > k^\star, \\
+k + L - (k^\star + 1) & u = \mathrm{piv}_k,\; k \le k^\star, \\
+0 & \text{otherwise},
+\end{cases}
+\qquad
+\eta^{(k^\star)}(u) = \begin{cases}
+1 & u = \mathrm{c1b}, \\
+1 & u = \mathrm{piv}_k,\; k > k^\star, \\
+0 & \text{otherwise}.
+\end{cases}
+\]
+Direct telescoping (\texttt{dotW\_xi\_eq\_zero\_of\_tie}, \texttt{dotW\_eta\_eq\_zero\_of\_tie}) shows that for every $k_0 \neq k^\star$, the $k_0$-th tie $c$ of \resultref{Lemma}{lem:ties}(2) satisfies
+\[
+\langle c, \xi^{(k^\star)} \rangle = 0 \qquad \text{and} \qquad \langle c, \eta^{(k^\star)} \rangle = 0.
+\]
+Moreover, $|\langle c, \xi^{(k^\star)} \rangle| < T$ and $|\langle c, \eta^{(k^\star)} \rangle| < T$ for $T = L^2 + 10$ (\texttt{dotW\_xi\_bound}, \texttt{dotW\_eta\_bound}).
+
+\begin{theorem}[Local $\mathbf{S4.2}$ Kripke realization, \texttt{frameL\_local\_S42\_realization}]\label{thm:realize}
+For every $n \ge 0$ and every valuation $V$ on $\mathcal{F}_{n+2}$, there exist an image-finite $\mathbf{S4.2}$ Kripke model $\mathcal{M}_K = (W_K, R_K, V_K)$ and a surjection $\pi : W_K \twoheadrightarrow W_{n+2}$ such that for every formula $\varphi$ with $\mathrm{usesVars}(n, \varphi)$ and every $x \in W_K$,
+\[
+\mathcal{M}_K, x \models \varphi \iff (\mathcal{F}_{n+2}, V), \pi(x) \models \varphi.
+\]
+\end{theorem}
+
+\begin{proof}[Proof outline]
+Set $L = n + 2$, $T = L^2 + 10$, $m_0 = 2TL$, $K_A = 4TL - T$, and $K_B = TL$. Choose $k^\star < L - 1$ separating the $n$-variable-indistinguishable payload pair $(\mathrm{pay}_i, \mathrm{pay}_j)$. We build a finite $\mathbf{S4.2}$ Kripke frame $(W_K, R_K)$ with projection $\pi : W_K \to W_L$ as a disjoint union of seven finite blocks:
+\begin{itemize}
+\item $R_0$: $m_0$ copies of $\mathrm{root}$, seeing all of $W_K$;
+\item $A_1$: $K_A$ copies of $\mathrm{c1a}$, where the $r$-th copy sees itself, a private block $A_2(r)$ of $\xi^{(k^\star)}(\mathrm{piv}_k)$ copies of each $\mathrm{piv}_k$ ($k < L$), and the shared pools $D_1 \cup D_2$;
+\item $B_1$: $K_B$ copies of $\mathrm{c1b}$, where the $r$-th copy sees itself, a private block $B_2(r)$ of $\eta^{(k^\star)}(\mathrm{piv}_k)$ copies of each $\mathrm{piv}_k$ ($k < L$), and $D_1 \cup D_2$;
+\item $D_1$: $T \cdot w_{C_1}(\mathrm{c1a}) = T$ copies of $\mathrm{c1a}$ and $T \cdot w_{C_1}(\mathrm{c1b}) = TL$ copies of $\mathrm{c1b}$, seeing $D_1 \cup D_2$;
+\item $D_2$: $T \cdot w_{C_2}(u)$ copies of each $u \in C_2$, forming the unique final cluster (hence $R_K$ is reflexive, transitive, and confluent: \texttt{realizeFrame\_isS42});
+\item $E_2$: $\mathrm{extra}_{C_2}(u) = m_0(2L+2)w_{C_2}(u) - \bigl(T w_{C_2}(u) + K_A \xi^{(k^\star)}(u) + K_B \eta^{(k^\star)}(u)\bigr)$ filler copies of each $u \in C_2$, seeing themselves and $D_2$ (and visible from $R_0$).
+\end{itemize}
+Set $V_K(p, x) \iff V(p, \pi(x))$. The counts of $\pi$-fibers visible from each block of $W_K$ are:
+\begin{itemize}
+\item From $R_0$: exact scalar multiple $m_0 \cdot w_{\mathrm{root}}$ (since $K_A + T = 4TL = 2 m_0$, $K_B + TL = 2TL = m_0$, and the $C_2$ fibers sum to $m_0(2L+2)w_{C_2}$).
+\item From $D_1$: exact scalar multiple $T \cdot w_{C_1}$.
+\item From $A_1$: $T \cdot w_{C_1} + \xi^{(k^\star)}$. For any $\{\mathrm{pay}_i, \mathrm{pay}_j\}$-invariant $A, B$, if $\langle \mathbf{1}_A - \mathbf{1}_B, w_{C_1} \rangle \neq 0$, then $T > |\langle \mathbf{1}_A - \mathbf{1}_B, \xi^{(k^\star)} \rangle|$ preserves the strict sign; if $\langle \mathbf{1}_A - \mathbf{1}_B, w_{C_1} \rangle = 0$, then by \resultref{Lemma}{lem:ties}(2) and the choice of $k^\star$, the tie must have $k_0 \neq k^\star$, whence $\langle \mathbf{1}_A - \mathbf{1}_B, \xi^{(k^\star)} \rangle = 0$ and the tie is preserved exactly!
+\item From $B_1$: $T \cdot w_{C_1} + \eta^{(k^\star)}$, preserving all $\{\mathrm{pay}_i, \mathrm{pay}_j\}$-invariant comparisons identically via $\eta^{(k^\star)}$.
+\item From $A_2(r)$, $B_2(r)$, $E_2$, $D_2$: either $T \cdot w_{C_2}$ or $T \cdot w_{C_2} + e_u$ (a single self-world $u \in C_2$). Since $w_{C_2}$ has no nontrivial ties (\resultref{Lemma}{lem:ties}(1)) and $T > 1$, every comparison is preserved identically.
+\end{itemize}
+Structural induction on $\varphi$ with $\mathrm{usesVars}(n, \varphi)$ (which guarantees that all definable subsets of $W_L$ are $\{\mathrm{pay}_i, \mathrm{pay}_j\}$-invariant) completes the proof.
+\end{proof}
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:main}]
+Let $\Gamma$ be any finite list of $\mathbf{S4.2}^{\mathrm{fin}}$-valid formulas, let $n = \mathrm{maxVarBound}(\Gamma)$, and let $L = n + 2$. By \resultref{Proposition}{prop:psiL-valid}, $\psi_L$ is valid on every image-finite $\mathbf{S4}$ Kripke frame. By \resultref{Proposition}{prop:falsify}, $\mathcal{F}_L \not\models \psi_L$. Yet for every $\gamma \in \Gamma$, $\mathrm{usesVars}(n, \gamma)$ holds, so by \resultref{Theorem}{thm:realize} and surjectivity of $\pi$, $\mathcal{F}_L \models \gamma$ (\texttt{frameL\_validates\_n\_var\_S42}). Combining these gives \texttt{no\_finite\_axiomatization\_s4\_s42}.
+\end{proof}
+
+
+\section{Verification and prior work}
+Feng conjectured that no finite list of additional schemes suffices. The weighted frames here give a likely first proof for both frame classes. The counting language and base rules are due to Feng. Lean checks the separating formula, local realization, nonderivability for any finite list of schemes valid on confluent frames and failure of the proposed smaller calculus. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{Feng2026}
+J.~Feng, \emph{Completeness for Modal Counting on Several Frame Classes}, arXiv:2612.10277v1 [cs.LO], December 7, 2026.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,19 @@
+# Independent Blinded Verification Audit — 67 Brouwer Upper-Bound Improvements & 15 Ultra-Frontier CSS qLDPC Codes (`kd^2/n` up to `66.25`)
+
+You are an independent adversarial auditor verifying TWO untrusted submission packages before repository publication (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=2`). Do NOT modify any file inside either source directory! Copy them to `$HOME/.cache/aletheia-snaps/audit_brouwer67_qldpc15/` (`chmod -R u+w` on cleanup, delete completely before finishing!).
+
+## Package A: 67 Brouwer Upper-Bound Improvements (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local26_brouwer_ternary_and_binary_records/deliverable` & `deliverable.tar.gz`)
+## Package B: 15 Ultra-Frontier CSS qLDPC Codes (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local27_qldpc_ultra_frontier/deliverable` & `deliverable.tar.gz`)
+
+## Mandatory 7-Point Adversarial Audit Checklist (For BOTH Package A AND Package B!)
+1. **Archive & Checksum Integrity:** Verify `sha256sum -c SHA256SUMS` exits 0 in BOTH sandboxes (`35/35` for A, `60/60` for B) AND after extracting BOTH tarballs. Confirm ZERO `.lake/`, `__pycache__/`, `.pyc`, `.o`, `.html`, or build junk in either `deliverable/`.
+2. **Independent Zero-Shared-Code Mathematical & Computational Audit:**
+   - **Package A:** Independently check the dual/upper-bound certificates for the 32 constant-weight and 35 unrestricted Brouwer table cuts, run C++ and 3-mode Python oracles + 16 corruption rejections. Verify `RESULTS.md` honestly caveats the 35 unrestricted bounds against earlier literature.
+   - **Package B:** Write a fresh short Python verifier checking ALL 15 CSS codes (`352..496` qubits, `w=5..8`): exact `H_X H_Z^T == 0 (mod 2)`, max check weight `<= w`, exact `k = n - rank(H_X) - rank(H_Z)`, AND verify ALL 30 explicit minimum-weight logical witnesses (`H_Z x = 0`, `x not in rowspace(H_X)`, `wt(x) == d_X`; same for `z`)! Run the submission's 3-mode Python verifier + corruption rejections (do NOT re-run the 4.7-billion-node unsymmetrized C++ tree from scratch if it exceeds 5 minutes; spot-check 2 smaller codes in C++ and verify the full C++ build & logs!).
+3. **Lean 4.37.1 Clean Rebuild & Fresh Kernel Check (`Init`-only):**
+   - For BOTH A (7 fresh replays) and B (`CyclicChecks`, 254 theorems): confirm `lean-toolchain` is `v4.37.1`, ONLY `Init` imported (NO Mathlib, NO `sorry`, NO custom `axiom`), run `lake build --wfail` (`RC=0`), inspect `#print axioms`, and run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` (`RC=0`).
+   - **CRITICAL RAM SAFETY RULE:** NEVER invoke bare `leanchecker`, `leanchecker --help`, or `leanchecker --version`! ONLY run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` inside each sandbox's `lean/` directory!
+4. **Honest Scope Check:** Confirm both READMEs honestly state baselines and keep global priority open (and B clearly distinguishes what Lean proves vs exact executable branching).
+5. **External Prose & Hygiene Gate:** Run `python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py"` with `--dupes --strict` on public docs of both packages (`0` failures, `0` warnings). Scan all files in both `deliverable/` trees for `/home/`, `/Users/`, internal IDs (`LOCAL26`, `LOCAL27`, `LPI-`, `SOP-`, `Track S`, `EXP-Q`, `AUDIT-`, `CS-`), or secrets (`0` hits).
+6. **Clean Teardown:** Remove `$HOME/.cache/aletheia-snaps/audit_brouwer67_qldpc15/` completely (`chmod -R u+w` first) and confirm BOTH source `deliverable/` trees still pass `sha256sum -c SHA256SUMS` untouched.
+7. **Verdict Receipt:** Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/AUDIT_FLASH_LOCAL26_LOCAL27_VERDICT.md` (`<= 40 lines`) with explicit `7/7 PASS` or `FAIL` tables for BOTH Package A and Package B, exact counts, both `SHA256SUMS` digests, and any defects found.

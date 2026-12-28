@@ -1,0 +1,72 @@
+from pathlib import Path
+p=Path('deliverable/lean/Threshold.lean')
+s=Path('preTail.lean').read_text()
+a=s.index('theorem ordinary (')
+b=s.index('theorem restricted (')
+c=s.index('/-- Debit')
+intro="""/-- Agreement from N onward permits arbitrary finite edits below N. -/
+def Tail (D : Row) (t b N : Nat) (A : Nat → Prop) : Prop :=
+  ∀ u, N ≤ u → (basis D t b u ↔ A u)
+
+variable {A : Nat → Prop} {N : Nat}
+
+theorem late (sys : System D t b) (M y : Nat) (hy : scale D t b M ≤ y) :
+    ∃ i, M ≤ scale D t b i ∧ scale D t b i ≤ y ∧ y < scale D t b (i+1) := by
+  obtain ⟨i,l,u⟩ := locate sys y (by have := scale_bound sys M; omega)
+  refine ⟨i,?_,l,u⟩
+  have ll := scale_bound sys i
+  by_cases h : i < M
+  · have := mono sys (show i+1 ≤ M from h); omega
+  · omega
+
+theorem anchor (sys : System D t b) (tail : Tail D t b N A) {k : Nat}
+    (hk : k < b + D.length) : A (scale D t b N + k) := by
+  have := scale_bound sys N
+  apply (tail _ (by omega)).mp
+  refine .inr ⟨N,.inl ⟨by omega,?_⟩⟩
+  rw [large_width]
+  unfold start at this
+  omega
+
+"""
+o=s[a:b].replace('theorem ordinary (sys : System D t b) : Cofinite (Exact (basis D t b) (t+1)) := by','''theorem ordinary (sys : System D t b) (tail : Tail D t b N A) :
+    Cofinite (Exact A (t+1)) := by
+  let u := scale D t b N
+  let pad := t*u
+  have mem : A u := by
+    have bp := sys.bp
+    simpa [u] using anchor sys tail (k:=0) (by omega)''')
+o=o.replace('⟨start b D.length t + t,','⟨scale D t b (N+pad) + pad,').replace('⟨i,le,lt⟩ := locate sys (y-t)', '⟨i,later,le,lt⟩ := late sys (N+pad) (y-pad)').replace('y-t','y-pad')
+o=o.replace('  have tx := Nat.mul_le_mul_left t xp\n  rw [Nat.mul_one] at tx','  have tx : pad ≤ t*x := Nat.mul_le_mul_left t (by unfold u x; have tp := sys.tp; have := Nat.mul_le_mul_right u tp; rw [Nat.one_mul] at this; change u ≤ pad at this; exact Nat.le_trans this (Nat.le_trans (Nat.le_add_left _ _) later))')
+o=o.replace('List.replicate t 1','List.replicate t u').replace('List.sum_replicate_nat,Nat.mul_one]; omega','List.sum_replicate_nat]; unfold pad at *; omega').replace('exact .inl ⟨by decide,by unfold start; omega⟩','exact mem')
+o=o.replace('exact .inr ⟨i,.inr ⟨c,s hp,rfl⟩⟩','exact (tail _ (by omega)).mp (.inr ⟨i,.inr ⟨c,s hp,rfl⟩⟩)')
+r=s[b:c].replace('(sys : System D t b) :','(sys : System D t b) (tail : Tail D t b N A) :').replace('Distinct (basis D t b)','Distinct A')
+r=r.replace('let pad := digits (T-1)','let pad := (List.range (T-1)).map (scale D t b N + ·)').replace(':= digit_len _',':= by simp [pad]').replace('  have ps : pad.sum = tri (T-1) := total _','  have pn : pad.Nodup := add_nodup _ List.nodup_range')
+r=r.replace('⟨start b D.length t + pad.sum,','⟨scale D t b (N+pad.sum+b*b+1) + pad.sum,').replace('⟨i,le,lt⟩ := locate sys','⟨i,later,le,lt⟩ := late sys (N+pad.sum+b*b+1)')
+r=r[:r.index('  have psmall')] + '''  have psmall : ∀ a ∈ pad, A a ∧ a < x := by
+    intro a ha
+    refine ⟨?_, by have := mem_le ha; omega⟩
+    obtain ⟨j,hj,rfl⟩ := List.mem_map.mp ha
+    have h := List.mem_range.mp hj
+    apply anchor sys tail
+    unfold T at h
+    omega
+  have early : pad.sum+b*b < x := by omega
+''' +r[r.index('  have wide'):]
+r=r[:r.index('  · have nd :')]+'  · '+r[r.index('refine ⟨(y-pad.sum)'):]
+r=r.replace('⟨?_,nd _⟩','⟨?_,pn⟩').replace('exact .inl (psmall _ v)','exact (psmall _ v).1')
+r=r.replace('exact .inr ⟨i,.inr ⟨c,hc,by rw [e]⟩⟩','exact (tail _ (by omega)).mp (.inr ⟨i,.inr ⟨c,hc,by rw [e]⟩⟩)')
+s=s[:a]+intro+o+r+s[c:]
+s=s.replace('a < x+X → basis D t b a :=\n    fun _ l u => .inr ⟨i,.inl ⟨l,u⟩⟩','a < x+X → A a :=\n    fun _ l v => (tail _ (by omega)).mp (.inr ⟨i,.inl ⟨l,v⟩⟩)')
+s=s.replace('theorem ordinary_holes (sys : System D t b) : Holes (Exact (basis D t b))','theorem ordinary_holes (sys : System D t b) (tail : Tail D t b N A) : Holes (Exact A)').replace('theorem restricted_holes (sys : System D t b) :\n    Holes (Distinct (basis D t b))','theorem restricted_holes (sys : System D t b) (tail : Tail D t b N A) :\n    Holes (Distinct A)')
+s=s.replace('intro N w\n  let i := N+w+1','intro M w\n  let i := N+M+w+1').replace('have xl : N+w < x','have xl : N+M+w < x')
+s=s.replace('exact classify sys i (mem a ha)', 'by_cases lateA : N ≤ a\n  · exact classify sys i ((tail _ lateA).mpr (mem a ha))',1).replace('top)\n\ntheorem restricted_holes','top)\n  · exact .inl (by omega)\n\ntheorem restricted_holes')
+s=s.replace('exact classify sys i (mem a ha) (by omega))','by_cases lateA : N ≤ a\n      · exact classify sys i ((tail _ lateA).mpr (mem a ha)) (by omega)\n      · exact .inl (by omega))')
+s=s.replace('theorem transfer (sys', '''theorem robust (sys : System D t b) (tail : Tail D t b N A)
+    (pos : ∀ a, A a → 0 < a) : Realizes A (t+1) (b+D.length) :=
+  ⟨pos, ordinary sys tail, ordinary_holes sys tail, restricted sys tail, restricted_holes sys tail⟩
+
+theorem transfer (sys''')
+s=s.replace('⟨fun _ => positive sys, ordinary sys, ordinary_holes sys,\n    restricted sys, restricted_holes sys⟩','robust sys (N:=0) (fun _ _ => Iff.rfl) (fun _ => positive sys)')
+s=s.replace('#print axioms transfer', '#print axioms robust\n#print axioms transfer')
+p.write_text(s)

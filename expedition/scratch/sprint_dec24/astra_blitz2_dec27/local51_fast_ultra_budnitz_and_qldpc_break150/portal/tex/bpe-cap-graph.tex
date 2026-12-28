@@ -1,0 +1,93 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb,graphicx,float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title[Hardness in the number of new token spellings]{\LARGE\bfseries Hardness in the number\\of new token spellings}
+\date{December 5, 2026}
+\begin{document}
+\raggedbottom
+\begin{abstract}
+In a presegmented corpus, several ordered pairs of tokens can produce the same spelling. If a training budget charges once per new spelling, deciding whether a sequence of merges achieves a target saving is W[1]-hard in the budget. This holds for full and partial merges, both when training stops at capacity and when free merges may continue. The reduction uses one underlying character and rows of at most three initial atoms. On the constructed input the exact shortfall from a target equals the fewest graph edges induced by a prescribed number of vertices. An exact algorithm for this training objective must therefore account for more than the number of new spellings to obtain a fixed-parameter guarantee, unless FPT equals W[1].
+\end{abstract}
+\maketitle\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{Two splits can buy the same token}
+A row is a fixed sequence of nonempty initial strings. A merge chooses an ordered pair and joins adjacent occurrences within rows. Full execution replaces a maximal left-to-right set of disjoint occurrences in every row. Partial execution may choose any disjoint subset. Savings count erased boundaries with the row's weight. The dictionary remembers every spelling created, even after its last occurrence disappears. The budget $B$ counts distinct spellings outside the initial dictionary. Under closure at capacity one can still apply rules producing existing spellings. Under immediate stopping, creating the $B$th spelling ends the sequence. Either convention permits stopping early. These are the models of He \cite{he}.
+
+\begin{theorem}
+For each of the four combinations above, deciding whether the saving reaches a given integer is W[1]-hard parameterized by $B$, even for explicit unary rows of at most three atoms over an irreducible initial dictionary. The ordinary decision problem on these instances is NP-complete.
+\end{theorem}
+Irreducibility means that no initial string is a concatenation of two or more initial strings. The number of distinct initial strings may grow. W[1]-hardness concerns running times of the form $f(B)N^c$ with one exponent $c$ for all budgets. It leaves open algorithms polynomial for each separately fixed $B$.
+
+\section{From independent vertices to saved boundaries}
+Take a simple graph on vertices $1,\ldots,n$ with $m$ edges and a requested size $1\le k\le n$. Put $L=n+2$ and $A=3m+n+2$. Write a unary string as its length. Make one row $(L+u,L)$ for each vertex $u$, of weight $A-\deg(u)$. For each edge $uv$, with $u<v$, make the unit-weight row $(L+u,L,L+v)$. A choice of vertex $u$ is represented by the new length $p_u=2L+u$. All initial lengths belong to $[L,2L)$, which proves irreducibility. The length of an entire edge row is at least $3L$, above every $p_u$.
+
+\begin{figure}[H]
+\centering\includegraphics[width=.73\linewidth]{bpe-cap-graph-figure.pdf}
+\caption{Choosing either endpoint removes one boundary in an edge row. The two possible first merges overlap. The same vertex spelling can be produced on either side of the middle atom across different rows.}
+\end{figure}
+
+Use closure at capacity with $B=k$. For any $k$-vertex set $S$, perform every rule $(L+u,L)$ for $u\in S$, followed by every rule $(L,L+u)$ for $u\in S$ that has an occurrence. This is a legal sequence of full merges and hence also of partial merges. The first pass collects the selected vertex rows. An edge loses exactly one boundary if it meets $S$, including when both endpoints lie in $S$. All outputs are selected vertex spellings. The total saving is therefore
+\[
+  \sum_{u\in S}(A-\deg(u))+
+  |\{e:e\cap S\ne\varnothing\}|= kA-|E(S)|,
+\]
+where $E(S)$ denotes the edges internal to $S$. For example, for the complete graph on four vertices, $k=2$ gives $A=24$ and saves exactly 47 boundaries. The two chosen vertices share one edge.
+
+Consider any partial history under the cap. If it creates fewer than $k$ vertex spellings, its savings from vertex rows are at most $(k-1)A$ and all edge rows together save at most $2m$. This is smaller than $kA-m$, which every $k$-vertex choice can achieve. Otherwise all $k$ slots are vertex spellings. A whole edge row cannot then form. Its single possible saving requires an endpoint spelling, so its contribution is bounded above by the same edge-coverage count as in the displayed formula. The full schedule attains this upper bound. Thus in both execution modes the optimum is exactly
+\[
+  kA-\min_{|S|=k}|E(S)|.
+\]
+It reaches $kA$ exactly when the graph has an independent set of size $k$.
+
+\section{Making the last operation count}
+For immediate stopping give the instance $k+1$ slots and add the two-atom row $(L+n+1,L)$ of weight $H=(n+2)A+2m+1$. Its product $2L+n+1$ is different from every vertex spelling and shorter than an edge row. Its new initial atom still has length less than $2L$. All other rows together save at most $nA+2m<H$. Every optimum therefore collects this last row, leaving at most $k$ vertex or edge spellings. Conversely the closure schedule can complete all its free merges before merging this row once. It follows that the optimum is exactly $H+kA-\min_{|S|=k}|E(S)|$.
+
+Downey and Fellows proved that independent set parameterized by $k$ is W[1]-complete \cite{df}. Our target budgets are $k$ and $k+1$. Atom lengths, all weights, and the number of rows are polynomial in the graph size. Integer weights can be expanded into repeated rows. Even for partial merges on expanded inputs, the same per-copy upper bounds apply and the full schedule attains them. A productive partial or full step erases at least one input boundary, so a polynomial-length certificate describes all chosen operations and replacements. This also gives NP membership.
+
+\textbf{Prior work and verification.} He proved a linear-time one-slot closure algorithm and asked about larger caps in Section 10(4) \cite{he}. The additive encoding of vertices and edges is due to earlier work. Kastreva et al., Reduction 3, use vertex lengths, a common middle length and their sums for unary direct segmentation, with a budget that includes the number of vertices \cite{kas}. Baliga, Xie and Byju use related lengths and a paid base dictionary for unary optimal segmentation after pair generation \cite{bxb}. Ion et al., Theorems 7.1 and 7.3, give unary hardness results with further base-building costs \cite{ion}. Our reduction uses given atom boundaries, balances the vertex weights against degrees, and reserves one spelling for the final operation. Priority for the parameter-preserving result in these four models is provisional.
+
+Lean checks the graph threshold for profiles satisfying the proved savings bounds, the full two-pass schedule on an arbitrary edge row, and the upper bound for every partition of each edge row using only selected vertex spellings. The written proof connects histories to these bounds and handles the final weighted row and parameterized reduction. A separate audit enumerated full histories for all simple graphs through four vertices at the tested budgets, and partial histories through three vertices.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with developing the hardness reduction and checking its parameters. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{he} X. He, \emph{Greedy byte-pair encoding under spelling ambiguity}, November 2026, Sections 7 and 10(4). \href{https://doi.org/10.5281/zenodo.24560649}{Zenodo 24560649}.
+\bibitem{df} R. G. Downey and M. R. Fellows, \emph{Fixed-parameter tractability and completeness II: On completeness for W[1]}, Theoretical Computer Science 141 (1995), 109--131.
+\bibitem{kas} V. Kastreva, P. Whittington, D. Komm and T. Pimentel, \emph{Tokenisation over bounded alphabets is hard}, ICLR 2026. \href{https://arxiv.org/abs/2511.15709}{arXiv:2511.15709}.
+\bibitem{bxb} K. Baliga, A. Xie and A. Byju, \emph{Pair-merge tokenisation is hard to approximate on binary strings and strongly NP-hard on unary datasets}, November 2026. \href{https://arxiv.org/abs/2611.13568}{arXiv:2611.13568}.
+\bibitem{ion} A. R. Ion, R. Mateiu, A. Miclaus and A. Popa, \emph{How hard is tokenisation? Algorithms and complexity beyond NP-hardness}, November 2026. \href{https://arxiv.org/abs/2611.12348}{arXiv:2611.12348}.
+\end{thebibliography}
+\end{document}

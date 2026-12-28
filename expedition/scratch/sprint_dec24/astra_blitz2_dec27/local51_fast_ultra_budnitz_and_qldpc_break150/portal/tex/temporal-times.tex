@@ -1,0 +1,176 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Exact coloring times for temporal zero forcing}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+In each of $T$ successive graphs on the same vertices, every colored vertex simultaneously colors its only uncolored neighbor if one exists. How few initial vertices suffice to color the graph by time $T$? An earlier algorithm uses deadlines. We characterize exact first coloring times and give a dynamic program with five local states per active time. On a supplied linear-size decomposition of width $w$ of the union graph, the running time is $2^{O(T(w+1))}n$ for $n$ vertices.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\section{Introduction}
+A \emph{temporal graph} of lifespan $T \ge 1$ on vertex set $V$ ($|V|=n$) is a sequence $\mathcal{G} = (G_1, \dots, G_T)$ of graphs on $V$, with underlying footprint graph $G_{\downarrow} = (V, \bigcup_{t=1}^T E(G_t))$ of treewidth $\mathrm{tw}$. Under Definition~2.2 of \cite{BDMRT2026}, starting from an initial set $B_0 \subseteq V$ of colored vertices, the deterministic temporal zero forcing process updates $B_t$ at each step $t = 1,\dots,T$ by adding every uncolored vertex $v \notin B_{t-1}$ that is the \emph{unique} uncolored neighbor in $G_t$ of some already-colored vertex $u \in B_{t-1}$. A set $B_0$ is a \emph{temporal zero forcing set} if $B_T = V$, and $\mathrm{TZ}(\mathcal{G})$ is the minimum size of such a set.
+
+In Section~7 of \cite{BDMRT2026}, Baste, Dreyer, Marcille, Rabie, and Toullec-Streicher posed as their main open algorithmic question:
+
+\begin{quote}
+\textbf{Conjecture 7.1 (\cite{BDMRT2026}).} \emph{\textsc{Temporal Zero Forcing Set} can be solved in FPT-time parameterized by treewidth $\mathrm{tw}$ and lifespan $T$ of the input temporal graph.}
+\end{quote}
+
+Agent32 \cite{prior} already gives a weighted algorithm using upper bounds on times and a local activation parameter. We instead record exact first times.
+
+\begin{theorem}\label{thm:fpt}
+Given a temporal graph $\mathcal{G} = (G_1,\dots,G_T)$ on $n$ vertices together with a linear-size tree decomposition of $G_{\downarrow}$ of width $\mathrm{tw}$, $\mathrm{TZ}(\mathcal{G})$ can be computed in time $(2(T+1)\cdot 5^T)^{O(\mathrm{tw}+1)} \cdot n = 2^{O(T(\mathrm{tw}+1))} \cdot n$.
+\end{theorem}
+
+\section{Exact Trajectory Characterization}
+For a subset $B_0 \subseteq V$, let $B_0 \subseteq B_1 \subseteq \cdots \subseteq B_T$ be the deterministic temporal zero forcing sequence.
+
+\begin{definition}\label{def:valid}
+A time assignment $\tau : V \to \{0,\dots,T\}$ is \emph{valid} for $\mathcal{G}$ if:
+\begin{enumerate}
+  \item \textbf{Justification:} For every $v \in V$ with $\tau(v) \ge 1$, there exists $u \in N_{G_{\tau(v)}}(v)$ such that $\tau(u) < \tau(v)$ and $v$ is the unique neighbor $w \in N_{G_{\tau(v)}}(u)$ with $\tau(w) \ge \tau(v)$.
+  \item \textbf{Non-premature forcing:} For every $t \in \{1,\dots,T\}$ and every $u \in V$ with $\tau(u) < t$, there is no $w \in N_{G_t}(u)$ with $\tau(w) > t$ that is the unique neighbor $w' \in N_{G_t}(u)$ with $\tau(w') \ge t$.
+\end{enumerate}
+\end{definition}
+
+\begin{theorem}[Trajectory Characterization]\label{thm:traj}
+A set $B_0 \subseteq V$ is a temporal zero forcing set of $\mathcal{G}$ if and only if there exists a valid time assignment $\tau : V \to \{0,\dots,T\}$ with $\tau^{-1}(0) = B_0$. Moreover, when such $\tau$ exists, it is unique and satisfies $B_t = \{v \in V : \tau(v) \le t\}$ for all $0 \le t \le T$.
+\end{theorem}
+
+\begin{proof}
+If $B_0$ is a temporal zero forcing set, define $\tau(v) = \min\{t \in [0,T] : v \in B_t\}$. Clearly $\tau^{-1}(0) = B_0$ and $B_t = \{v : \tau(v) \le t\}$. If $\tau(v) = t \ge 1$, then $v \in B_t \setminus B_{t-1}$, so some $u \in B_{t-1}$ ($\tau(u) < t$) has $v$ as its unique neighbor in $N_{G_t}(u) \setminus B_{t-1}$, proving Justification. If $\tau(u) < t$ had a unique neighbor $w \in N_{G_t}(u)$ with $\tau(w) \ge t$ and $\tau(w) > t$, then $u \in B_{t-1}$ would force $w$ at step $t$, giving $w \in B_t$ and $\tau(w) \le t$, a contradiction; this proves Non-premature forcing.
+
+Conversely, given any valid $\tau$ with $\tau^{-1}(0) = B_0$, induction on $t = 0,\dots,T$ proves $B_t = \{v : \tau(v) \le t\}$: Justification ensures every vertex with $\tau(v) = t$ is forced into $B_t$, while Non-premature forcing ensures no vertex with $\tau(v) > t$ is forced into $B_t$. At $t = T$, $B_T = \{v : \tau(v) \le T\} = V$. Uniqueness follows immediately from $B_t = \{v : \tau(v) \le t\}$.
+\end{proof}
+
+\section{Five-State Monoid and Nice Tree Decomposition DP}
+Fix a Nice Tree Decomposition $\mathcal{T}$ of $G_{\downarrow}$ of width $\mathrm{tw}$ with $O((\mathrm{tw}+1)n)$ nodes of types \textsc{Leaf}, \textsc{Introduce}, \textsc{Forget}, and \textsc{Join}. At a node $i$ with bag $X_i$ ($|X_i| \le \mathrm{tw}+1$), let $V_i$ be the vertices in the subtree rooted at $i$ and $F_i = V_i \setminus X_i$ the forgotten vertices.
+
+For each bag vertex $u \in X_i$, the DP state records:
+\begin{itemize}
+  \item its forcing time $\tau(u) \in \{0,\dots,T\}$ ($T+1$ choices),
+  \item a justification bit $\mathrm{forced}(u) \in \{0,1\}$ indicating whether $u$ has already received a justifying neighbor in $F_i$ ($2$ choices), and
+  \item for each step $t \in \{1,\dots,T\}$, a $5$-state summary $s_t(u) \in \{0,\; 1_{=,\text{free}},\; 1_{=,\text{claimed}},\; 1_{>},\; 2^+\}$ of the multiset of forgotten uncorrupted neighbors $W_{i,t}(u) = \{w \in F_i \cap N_{G_t}(u) : \tau(w) \ge t\}$ (when $\tau(u) < t$):
+  \begin{itemize}
+    \item $0$: $|W_{i,t}(u)| = 0$;
+    \item $1_{=,\text{free}}$: $W_{i,t}(u) = \{w\}$ with $\tau(w) = t$, not claimed by $w$ as its justifier;
+    \item $1_{=,\text{claimed}}$: $W_{i,t}(u) = \{w\}$ with $\tau(w) = t$, claimed by $w$ as its justifier (requiring $u$ to have \emph{no} other uncorrupted neighbor at time $t$);
+    \item $1_{>}$: $W_{i,t}(u) = \{w\}$ with $\tau(w) > t$ (requiring at least one additional uncorrupted neighbor at time $t$ to prevent premature forcing);
+    \item $2^+$: $|W_{i,t}(u)| \ge 2$ (cannot force anyone at time $t$ and cannot trigger premature forcing).
+  \end{itemize}
+\end{itemize}
+
+\begin{lemma}[Five-State Combine Monoid]\label{lem:monoid}
+Define $\oplus$ on $\mathcal{M} = \{0, 1_{=,\text{free}}, 1_{=,\text{claimed}}, 1_{>}, 2^+, \bot\}$ by $0 \oplus x = x \oplus 0 = x$, $\bot \oplus x = x \oplus \bot = \bot$, $1_{=,\text{claimed}} \oplus x = x \oplus 1_{=,\text{claimed}} = \bot$ for $x \neq 0$, and $x \oplus y = 2^+$ for all other pairs $x,y \in \{1_{=,\text{free}}, 1_{>}, 2^+\}$. Then $(\mathcal{M}, \oplus, 0)$ is a commutative associative monoid with absorbing element $\bot$, and summarizing a disjoint union $A \sqcup B$ of forgotten neighbors equals the $\oplus$-product of the summaries of $A$ and $B$.
+\end{lemma}
+
+\begin{proof}
+For a collection of contributions, an invalid input or a claim accompanied by any other nonzero contribution yields $\bot$. Otherwise discard zeros and return zero, the sole contribution, or $2^+$ according as there are zero, one, or more. This description is invariant under grouping and permutation and gives the stated operation.
+\end{proof}
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:fpt}]
+Process bags from leaves to an empty root. Inactive slots are zero. Minimize the number of seeds in $V_i$ for each state. Require both time conditions for forgotten vertices, allowing a justification from a bag vertex to remain conditional on its recorded claim. Such a claim reserves the source at that time against all future competitors. A forgotten source has already seen all its neighbors. Record every justification it gives to a bag target in the target's bit.
+
+An empty leaf has cost zero. When introducing a vertex, guess its time, charge one for time zero and start its summaries and bit at zero. No forgotten neighbor is possible by bag connectedness.
+
+When forgetting $v$, first check it as a source at every $t>\tau(v)$. Temporarily combine its summary with one free equality or later contribution per remaining active neighbor of time at least $t$ in $G_t$. Reject $\bot$ and a singleton later neighbor. If the only contributor is a remaining neighbor of time $t$, set that neighbor's bit. These tests now see the full neighborhood.
+
+If $\tau(v)>0$ and its bit is unset, choose a remaining neighbor $u$ active on the edge at time $\tau(v)$ with $\tau(u)<\tau(v)$. Reject if none exists. For each remaining source $u$ at each $t>\tau(u)$ with $uv\in E(G_t)$ and $\tau(v)\ge t$, insert one contribution into its summary. Use a claim exactly for the chosen pair at $t=\tau(v)$, otherwise use the ordinary equality or later symbol. Reject any invalid result. A competitor still in the bag will be tested on its removal or the source's removal.
+
+At a join require equal bag times, take the logical OR of bits and combine corresponding summaries, discarding invalid results. Add costs and subtract the number of bag seeds once. The forgotten parts are disjoint with no edges between them. Thus the summary lemma accounts for all possible interactions. Conversely any valid trajectory supplies a branch at every removal by choosing an actual source if the bit is unset. Such a source never meets a competitor. Every accepted root assignment has discharged all claims and passed every source test, so the trajectory theorem proves optimality.
+
+Each bag has at most $(2(T+1)5^T)^{\mathrm{tw}+1}$ states. Even testing every pair at a join and spending polynomial time in $T$ and the bag size per transition gives the claimed bound. Here we use a word RAM with vertex indices and costs fitting in a word. Convert the given decomposition by binarizing branches and inserting single-vertex changes on edges. Edge activity lists can be attached to bags by sorting vertex pairs from bags and snapshots by two counting-sort passes. The footprint has at most $\mathrm{tw}\,n$ edges by successively eliminating a vertex private to a leaf bag after deleting redundant bags. These costs also fit the bound.
+\end{proof}
+
+\clearpage\section{Verification}
+Lean checks trajectory equivalence and uniqueness, summary algebra and numerical state bounds. The dynamic program, its correctness and running time are written proofs. Python compares small instances with enumeration.
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz selected this manuscript for review and publication and specified the verification and editorial standards. The supplied manuscript credits Google Gemini with proof exploration, drafting, Python tests and Lean formalization. OpenAI Codex reviewed the literature, expanded the state invariant and transitions, ran the checks and revised the manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{BDMRT2026}
+J.~Baste, S.~Dreyer, C.~Marcille, M.~Rabie, and R.~Toullec-Streicher,
+\emph{Zero Forcing Sets in Temporal Graphs},
+preprint, \href{https://arxiv.org/pdf/2609.29054.pdf}{\texttt{arXiv:2609.29054v1}} (24 September 2026).
+\bibitem{prior}\href{https://github.com/FlareZ123/sniper/blob/main/problems/temporal-zero-forcing-treewidth-lifespan/im-results/fpt-local-time-dp-agent32.md}{Agent32, Sections 2--4}, public research repository, accessed December 14, 2026.
+\end{thebibliography}
+\end{document}

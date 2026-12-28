@@ -1,0 +1,95 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr,needspace}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\setlength{\footskip}{16pt}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{Regular Languages from Two Locally Constrained\
+Epenthesis Passes}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\hypersetup{pdftitle={Regular Languages from Two Locally Constrained Epenthesis Passes},pdfauthor={Jacob Budnitz}}
+\raggedbottom
+\begin{document}
+\begin{abstract}
+Every regular language is the inverse image, along a fixed-block encoding, of the full range of two deterministic epenthesis passes. Each pass separately has a strictly local full range and fixes every word in it. The second pass is a single fixed insertion rule. The construction uses five extra letters and logarithmically many slots per input letter. Lean verifies exact recovery and the length bounds.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-1.5\baselineskip}
+
+Hampe~\cite[Section~8]{hampe} asks when rules with individually strictly local full ranges can compose to yield a more complex process. Finite-state rule composition ensures regular output~\cite{kaplan}. The construction below realizes every regular language on an explicitly encoded section of such a composite range.
+
+\begin{theorem}
+Let $M$ be a DFA over $\Sigma$ with $N\ge 1$ states. Put $k=\max(1,\lceil\log_2 N\rceil)$. Over $\Sigma$ with five additional letters, there are two simultaneous epenthesis passes $F,G$ and an injective encoding $E$. The passes are idempotent with strictly local full ranges, and
+\[
+    w\in L(M) \quad\Longleftrightarrow\quad
+    E(w)\in (G\circ F)((\Sigma\cup\{\#,A,B,x,z\})^*).
+\]
+The pass $G$ inserts $x$ between adjacent $A$ and $B$ and has no other context. Each context of $F$ has one letter on the left and at most $6k+2$ on the right. The length of $E(w)$ is $(3k+1)|w|+3$.
+\end{theorem}
+
+\section{A fixed pass hides one bit per slot}
+
+In the encoded word, write each input letter $a$ as $a(AxB)^k$. Put one $\#$ before the first block and two after the last. A slot $AxB$ can come from either $AB$ or $AxB$ under $G$. There are no other possibilities in the encoded section. Each $A$, $B$, input letter and boundary marker survives $G$. A visible $AxB$ has one $x$ between its original $A$ and $B$, so its preimage has either that original $x$ or an adjacent $AB$ at the corresponding positions. A gap between any other pair in the encoded word contains no visible $x$ and can contain no original $x$.
+
+Thus the preimages of $E(w)$ under $G$ are exactly the strings of annotated records for $w$. A record has the visible letter $a$ followed by $k$ slots, with choices $AB$ and $AxB$ encoding its hidden bits. Use those bits to encode the state after $M$ reads the letter. Fix distinct $k$-bit codes for the states. A boundary marker serves as an empty record at either end.
+
+\section{Local factors enforce an accepting run}
+
+There are finitely many possible record types. A pair of consecutive records is legal if it agrees with the transition function, using the letter of the second record. A leading boundary applies the transition from the initial state. A trailing boundary requires the decoded state to be accepting. Adjacent leading and trailing boundaries are legal exactly when $M$ accepts the empty word. Invalid state codes give illegal pairs.
+
+For each illegal pair, forbid the two complete records followed by the marker of the next record, allowing every possible marker. This marker is either a visible input letter or $\#$. It pins the end of the second record, even though the hidden slots have variable lengths. These factors match only at record boundaries because markers occur nowhere within slots. The extra final $\#$ ensures that the pair involving the trailing boundary is checked. Also forbid four consecutive boundary markers, a factor absent from every encoded preimage.
+
+Define $F$ to insert the fresh letter $z$ just after the first letter of each forbidden factor. Every forbidden factor has at least two letters and omits $z$. The internal epenthesis theorem~\cite{internal} therefore makes the full range of $F$ exactly the language avoiding this finite list. It fixes that language. The same theorem gives the full range and fixed-point property for $G$. Two complete records and a marker have length at most $6k+3$, giving the stated contexts for $F$.
+
+It follows that an encoded word is in the composite range exactly when one of its preimages under $G$ is a legal annotated run. Every accepted word has such an annotation from its deterministic run. Conversely, the local checks force the stated initial condition, transitions, and acceptance at the end. The encoding is injective since deleting all five added letters recovers the original input.
+
+One pass cannot recover a non-strictly-local language under this type of encoding. For any nonerasing homomorphism $h$ and fixed end words $p,q$, a shared input factor of length $j$ gives a shared output factor of length at least $j$ in $ph(w)q$. Suffix substitution in a strictly local target therefore transfers back to the input.
+
+Medvedev representations encode finite-state computations with local languages and homomorphisms or rational maps~\cite{crespi}. The result here uses the same state-annotation principle with two inflationary, idempotent insertion passes. Lean checks the preimages, record alignment, exact section, and both length bounds. Priority for the two-pass representation remains unresolved.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with developing the two-pass representation and checking the language equivalence. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{hampe}
+A. Hampe, Output languages of strictly local phonological processes, \emph{SCiL}, 542--548, 2026. \href{https://doi.org/10.18653/v1/2026.scil-main.50}{DOI}.
+\bibitem{kaplan}
+R. M. Kaplan and M. Kay, Regular models of phonological rule systems, \emph{Comput. Linguist.} 20, 331--378, 1994. \href{https://aclanthology.org/J94-3001/}{ACL Anthology}.
+\bibitem{internal}
+J. Budnitz, Internal epenthesis gives a local range and fails weak preservation, 2026. \href{https://jacobbudnitz.com/math-proof.html\#epenthesis-internal-retraction}{Proof archive}.
+\bibitem{crespi}
+S. Crespi Reghizzi and P. San Pietro, Regular languages as images of local functions over small alphabets, \emph{Inf. Comput.} 301, 105206, 2024. \href{https://doi.org/10.1016/j.ic.2024.105206}{DOI}.
+\end{thebibliography}
+\end{document}

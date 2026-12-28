@@ -1,0 +1,1142 @@
+    Subﬁeld-Linear Covering Codes, Residual-Fiber
+       Patching, and Iterated Shell-Convolution
+                 Semideﬁnite Bounds
+                                       Katsutoshi Hashimoto
+                              Independent Researcher, Kyoto, Japan
+                 E-mail: ramuza0113@gmail.com ORCID: 0009-0009-8292-5085
+
+                                          December 6, 2026
+
+
+                                                Abstract
+         Let Kq (n, R) denote the minimal cardinality of a q-ary code of length n with covering
+     radius at most R in the Hamming space ([q]n , dH ). When q = pm (m ≥ 2) is a proper
+     prime power, the ambient space (Fpm )n ∼ = Fmn p   carries an Fp -vector space structure strictly
+     ﬁner than its Fq -linear subspace structure, while on the dual side the nonbinary Hamming
+     scheme admits both Chvátal–Gomory integer rounding of shell-convolved linear covering
+     inequalities and block-diagonal Terwilliger-algebra semideﬁnite relaxations.
+         In this paper we develop constructive algebraic upper-bound reductions and exact ra-
+     tional semideﬁnite lower-bound certiﬁcates for covering codes over ﬁnite ﬁelds and gen-
+     eral alphabets. All 65 audited declarations—comprising the general theorems on block-
+     wise splicing, Kéri’s subnormality minimum-distance obstruction, additive and Fp -subﬁeld
+     syndrome-preimage codes, residual-ﬁber patching, diagonal-quotient translation lifts, q-ary
+     Van Wee excess inequalities, exact two-point Hamming sphere intersections, and iterated
+     shell-convolution Chvátal–Gomory rounding, together with 31 concrete two-round lower-
+     bound certiﬁcates—are formally veriﬁed from ﬁrst principles in the Lean 4 theorem prover
+     (Mathlib, zero sorry declarations, zero native_decide reductions, and standard founda-
+     tional axioms only). Heuristic WalkSAT searches and interior-point semideﬁnite computa-
+     tions lie outside the trusted kernel and are independently certiﬁed on CPU by standalone
+     zero-ﬂoat Python scripts using exact ﬁnite-ﬁeld syndrome dynamic programming, exhaustive
+     residual-ﬁber distance evaluation, and exact rational diagonal-pivot LDLT factorizations.
+         On the constructive side, we prove that Fp -subﬁeld-linear coset codes C = H −1 (S) ⊆
+     (Fpm )n realize fractional powers |C| = |S| · q n−r/m and establish a residual-ﬁber patching
+     theorem (C = H −1 (S) ∪ Cpatch with H(Cpatch ) ∩ S = ∅) that reduces covering veriﬁcation
+     over q n words to syndrome dynamic programming on pr elements plus distance evaluation
+     on |Usyn | · pmn−r residual words. Applying this method over F8 = F23 and F9 = F32 yields
+     four improved upper bounds: K8 (9, 4) ≤ 2,672 (previously 2,944), K9 (8, 5) ≤ 81 (previously
+     120), K9 (9, 4) ≤ 4,982 (previously 5,103), and K9 (10, 5) ≤ 3,382 (improving the September
+     2026 bound 3,393 of Marosi). On the dual side, we embed proof-carrying multi-round shell-
+     convolution Chvátal–Gomory derivation DAGs alongside the base sphere-covering inequality
+     into the q-ary Terwilliger algebra, obtaining nine improved lower bounds—K3 (9, 2) ≥ 133,
+     K3 (10, 4) ≥ 19, K3 (12, 3) ≥ 283, K4 (6, 1) ≥ 229, K4 (10, 3) ≥ 314, K4 (11, 4) ≥ 152,
+     K6 (7, 2) ≥ 534, K8 (7, 2) ≥ 2,018, and K9 (7, 2) ≥ 3,556—together with exact rational LDLT
+     certiﬁcates on 32 parameter sets over q ∈ {3, 4, 5} improved numerically by Gijswijt and
+     Polak (2026), matching their 512-bit integer values on 29 instances and certifying double-
+     precision bounds strictly above Kéri’s tables on the remaining three.
+
+Keywords: covering codes, covering radius, ﬁnite ﬁelds, subﬁeld-linear codes, Terwilliger al-
+gebra, semideﬁnite programming, Chvátal–Gomory cuts, formal veriﬁcation, Lean 4.
+MSC 2020: 94B75, 11T71, 90C22, 05E30, 68V20.
+
+
+
+                                                    1
+Preprint, December 6, 2026                                                                                 2
+
+
+1     Introduction
+Let [q] = {0, 1, . . . , q − 1} be a ﬁnite alphabet of size q ≥ 2, and let dH (x, y) = |{i ∈ {1, . . . , n} :
+xi 6= yi }| denote the Hamming distance on [q]n . The covering radius of a nonempty subset
+C ⊆ [q]n is the smallest integer R ≥ 0 such that every word x ∈ [q]n lies within Hamming
+distance at most R of at least one codeword c ∈ C; equivalently,
+                                ∪
+                         [q]n =    BR (c),     BR (c) := {x ∈ [q]n : dH (x, c) ≤ R}.
+                             c∈C
+
+The fundamental extremal quantity of covering theory is Kq (n, R), the minimum cardinality
+|C| of an R-covering code C ⊆ [q]n [3]. Covering codes over prime and prime-power alphabets
+govern football pool systems, data compression with distortion R, syndrome source coding,
+write-once memories, and degree–diameter Cayley constructions over ﬁnite ﬁelds [13, 3, 6].
+    Comprehensive tables of upper and lower bounds on Kq (n, R) have been maintained by
+Kéri [17] (see also [15], and Florath [7] for a recent Lean 4 formalization of elementary q-
+ary covering-code foundations and small witness replay), synthesizing direct algebraic con-
+structions, simulated annealing and tabu searches [21, 22, 23], blockwise amalgamation and
+q-normality/subnormality [19, 14, 16], matrix/coset methods over Fq [4, 5], and classical excess
+and linear-inequality lower bounds [25, 2, 26, 12, 27]. Over the past year, two major advances
+have reshaped the computational and convex-optimization landscape of q-ary covering codes:
+
+    1. Matrix-method semideﬁnite hierarchies over q ∈ {2, 3, 4, 5}. Extending Schrijver’s
+       Terwilliger-algebra method for binary codes [24] and Gijswijt’s nonbinary block-
+       diagonalization [8, 9], Gijswijt and Polak [10] introduced a four-point/three-point pos-
+       itive semideﬁnite hierarchy for Kq (n, R) incorporating linear covering inequalities. While
+       they combined Van Wee inequalities with semideﬁnite programming in the binary case
+       q = 2, they explicitly solved only the sphere-covering variant (without Van Wee or iterated
+       Chvátal–Gomory inequalities) for q ∈ {3, 4, 5} [10, Appendix B], and reported numerical
+       ﬂoating-point solver outputs without exact rational dual certiﬁcates.
+
+    2. Large-q Terwilliger bounds and structured local searches. In September 2026, Marosi [20]
+       extended exact rational Terwilliger-algebra lower-bound certiﬁcates to alphabets 6 ≤ q ≤
+       21 and established 26 upper bounds via WalkSAT local search, GPU Yates-transform
+       large-neighbourhood search over [q]n , and structured searches over cosets of Fq -linear
+       [n, k]q codes (|C| = cq k ) and h1i-shift-invariant codes. However, two structural limitations
+       left key parameter regimes open. First, over a proper prime-power alphabet q = pm (m ≥
+       2), any Fq -linear coset union has size cq k = cpmk , missing Fp -subﬁeld-linear subspaces
+       C0 ⊆ (Fpm )n ∼  = Fmn
+                           p   of fractional Fq -dimension k = (mn − r)/m as well as hybrid codes
+       that patch a small uncovered syndrome set with explicit codewords without evaluating
+       full q n -element transforms. Second, on the lower-bound side, Marosi’s
+                                                                           ∑n certiﬁcate validator
+       enforced the condition mind≤R λd ≥ β on linear inequalities           d=0 λd Ad (u) ≥ β [20],
+       which rejects every Chvátal–Gomory and Van Wee excess inequality (where λR < β is
+       compensated by λR+1 > 0). Consequently, classical excess bounds over q ∈ {6, 7, 8, 9}
+       exceeded the sphere-only Terwilliger SDP on multiple instances.
+
+Summary of Contributions
+This paper resolves both limitations within a formally veriﬁed theoretical and algorithmic frame-
+work:
+
+    1. Generalized blockwise splicing and non-subnormality of nonbinary perfect
+       codes (Section 2). We formulate a general m-part distance-proﬁle splicing theorem
+       in ([q]n1 +n2 , dH ) (Theorem 2.2) and give a complete self-contained proof and pure-kernel
+Preprint, December 6, 2026                                                                          3
+
+
+     formalization of Kéri’s minimum-distance obstruction (q−1)d ≤ qR+q−1 for q-subnormal
+     codes (Theorem 2.3), establishing that for all q ≥ 3 and R ≥ 1 no code of minimum dis-
+     tance d ≥ 2R + 1—and in particular no nonbinary perfect code—admits a q-subnormal
+     partition (Corollary 2.4).
+
+  2. Fp -subﬁeld-linear coset dilation, residual-ﬁber patching, and diagonal-quotient
+     covering (Section 3). Identifying (Fpm )n ∼     = Fmn
+                                                         p  as an Fp -vector space, Theorem 3.1
+     characterizes the covering radius of additive preimage codes C = H −1 (S) via syndrome
+     R-ball dilation in Frp , realizing fractional powers |C| = |S| · q n−r/m and yielding an in-
+     ﬁnite family of subﬁeld-compressed 1-covering codes over Fpm (Proposition 3.3) as well
+     as the pure F3 -linear code witnessing K9 (8, 5) ≤ 81 (improving 120 by 32.50%). Theo-
+     rem 3.5 introduces subﬁeld-syndrome residual-ﬁber patching C = H −1 (S) ∪ Cpatch : when
+     H(Cpatch ) ∩ S = ∅, covering certiﬁcation over q n words reduces to exact dynamic pro-
+     gramming on pr syndromes together with direct distance evaluation on |Usyn | · pmn−r
+     residual words. Over F8 and F9 (up to 910 = 3,486,784,401 ambient words), this
+     yields K8 (9, 4) ≤ 2,672 (previously 2,944), K9 (9, 4) ≤ 4,982 (previously 5,103), and
+     K9 (10, 5) ≤ 3,382 (strictly improving Marosi’s September 2026 bound 3,393). Theo-
+     rem 3.6 further establishes an exact quotient covering criterion under the free diagonal
+     h1m+1 i-translation action.
+
+  3. Exact sphere-intersection recursions and the iterated shell-convolution
+     Chvátal–Gomory hierarchy (Section 4). Starting from general q-ary linear cover-
+     ing inequalities and Chvátal–Gomory integer ceiling division (Proposition 4.1), we prove
+     from ﬁrst principles both the q-ary Van Wee 1-ball excess inequality (Theorem 4.2) and
+                                                                                       dH (u,c)
+     an exact two-point Hamming sphere intersection theorem |Sk (u) ∩ Sj (c)| = αk,j            (q, n)
+     (Theorem 4.3). Convolving any valid covering inequality against nonnegative shell weights
+     w0 , . . . , ws ∈ N and applying integer ceiling division yields an arbitrary-depth Chvátal–
+     Gomory cutting-plane hierarchy on local distance distributions (Theorem 4.4). Already at
+     depth 2 (without semideﬁnite programming), pure-kernel integer arithmetic proves 31 con-
+     crete bounds in Certificates.lean, six of which (K3 (12, 2) ≥ 1,912, K3 (13, 2) ≥ 5,043,
+     K3 (14, 3) ≥ 1,533, K4 (8, 1) ≥ 2,726, K4 (10, 1) ≥ 34,891, and K5 (9, 2) ≥ 3,349) strictly
+     exceed the sphere-only Terwilliger SDP of Gijswijt and Polak [10].
+
+  4. Multi-inequality Terwilliger-algebra SDP with proof-carrying rational LDLT
+     certiﬁcates (Section 5). Theorem 5.1 embeds any ﬁnite family of proof-DAG-
+     veriﬁed
+     ∑        Chvátal–Gomory covering inequalities—always retaining base sphere covering
+        ℓ≤R ℓ (v) ≥ 1—into the block-diagonal Terwilliger algebra of ([q] , dH ), paired with
+            A                                                                   n
+
+     exact rational diagonal-pivot LDLT dual certiﬁcates. Column-equilibrated interior-point
+     solving followed by exact rational rounding establishes nine new lower bounds across
+     q ∈ {3, 4, 6, 8, 9} (including K3 (9, 2) ≥ 133, K3 (10, 4) ≥ 19, and K3 (12, 3) ≥ 283, the last
+     improving Chen and Honkala’s 1990 bound 282) and provides exact rational certiﬁcates
+     on 32 parameter sets over q ∈ {3, 4, 5} improved numerically in [10] (matching their 512-
+     bit integer values on 29 cells and certifying double-precision bounds strictly above [17] on
+     the remaining three).
+
+  5. First-principles Lean 4 formalization and standalone zero-ﬂoat veriﬁcation
+     (Section 6). We detail the exact trust boundary between the 65 pure-kernel Lean 4 dec-
+     larations (complemented by 50 upstream certiﬁcates contributed to the Leaps in Bounds
+     ternary covering repository [18]) and our standalone zero-ﬂoat Python veriﬁcation suite.
+Preprint, December 6, 2026                                                                            4
+
+
+2     Preliminaries, Blockwise Splicing, and Subnormality Ob-
+      structions
+For integers q ≥ 1 and n ≥ 0, write W (q, n) := [q]n (represented in Lean 4 as Word q n :=
+Fin n -> Fin q). For c ∈ W (q, n) and i, R ∈ N, the Hamming sphere of radius i and closed
+Hamming ball of radius R are
+
+        Si (c) := {x ∈ W (q, n) : dH (x, c) = i}, BR (c) := {x ∈ W (q, n) : dH (x, c) ≤ R}.
+                                            ( )            ( )
+When q ≥ 1, |Si (c)| = Vq= (n, i) := ni (q − 1)i (with ni = 0 for i > n) and |BR (c)| =
+                ∑ R (n )
+                  i=0 i (q − 1) . A ﬁnite set C ⊆ W (q, n) satisﬁes IsCovering(R, C) if ∀x ∈
+Vq (n, R) :=                    i
+
+W (q, n), ∃c ∈ C, dH (x, c) ≤ R. Following [18], we write LowerBound(q, n, R, k) for the uni-
+versally quantiﬁed proposition that every R-covering code C ⊆ W (q, n) satisﬁes |C| ≥ k, and
+UpperBound(q, n, R, k) for the existential proposition ∃C ⊆ W (q, n), IsCovering(R, C) ∧ |C| ≤
+k. Immediately from these deﬁnitions (LowerBound.le_of_upperBound in Basic.lean), any
+valid lower bound k and valid upper bound ` satisfy k ≤ `.
+
+2.1    Generalized Distance-Proﬁle Blockwise Splicing
+For x ∈ W (q, n1 ) and y ∈ W (q, n2 ), let xky ∈ W (q, n1 + n2 ) denote coordinate concatenation
+(concatWord). Disjointness of the ﬁrst n1 and last n2 coordinates yields strict additivity of
+Hamming distance (hammingDist_concatWord):
+Lemma 2.1 (hammingDist_concatWord). For all x1 , x2 ∈ W (q, n1 ) and y1 , y2 ∈ W (q, n2 ),
+
+                            dH (x1 ky1 , x2 ky2 ) = dH (x1 , x2 ) + dH (y1 , y2 ).
+
+Proof. Partition {1, . . . , n1 + n2 } into I1 = {1, . . . , n1 } and I2 = {n1 + 1, . . . , n1 + n2 }. A
+coordinate t ∈ I1 diﬀers between x1 ky1 and x2 ky2 if and only if x1,t 6= x2,t , whereas t = n1 + j ∈
+I2 diﬀers if and only if y1,j 6= y2,j . Since I1 ∩ I2 = ∅, the set of diﬀering coordinates has
+cardinality dH (x1 , x2 ) + dH (y1 , y2 ).
+
+   Classical amalgamated direct sums [19, 14, 16] partition two constituent codes into q accept-
+able subsets matched one-to-one. Abstracting the covering condition to an arbitrary m-indexed
+family of head and tail blocks yields a clean unifying splicing principle:
+Theorem 2.2 (Generalized m-Part Blockwise Splicing; blockwiseSplice_upperBound). Let
+C1 , . . . , Cm ⊆ W (q, n1 ) and B1 , . . . , Bm ⊆ W (q, n2 ) be ﬁnite families of blocks. Deﬁne the
+spliced code
+                                   ∪m
+                       S(C, B) :=        {ckb : c ∈ Cj , b ∈ Bj } ⊆ W (q, n1 + n2 ).
+                                   j=1
+
+If for every pair (x, y) ∈ W (q, n1 ) × W (q, n2 ) there exist an index j ∈ {1, . . . , m} and codewords
+c ∈ Cj , b ∈ Bj satisfying dH (x, c) + dH (y, b) ≤ R, then S(C, B) has covering radius at most R
+and
+                                                              ∑m
+                           Kq (n1 + n2 , R) ≤ |S(C, B)| ≤         |Cj | · |Bj |.                     (1)
+                                                                 j=1
+
+In particular, taking m = 1 and R = R1 + R2 recovers submultiplicativity under direct sums
+(directSum_upperBound): Kq (n1 + n2 , R1 + R2 ) ≤ Kq (n1 , R1 )Kq (n2 , R2 ).
+Proof. Every z ∈ W (q, n1 + n2 ) decomposes uniquely as z = xky with x ∈ W (q, n1 ) and
+y ∈ W (q, n2 ). Choosing j ∈ {1, . . . , m}, c ∈ Cj , and b ∈ Bj with dH (x, c) + dH (y, b) ≤ R, we
+have ckb ∈ S(C, B) and, by Lemma 2.1, dH (z, ckb) = dH (x, c) + dH (y, b) ≤ R. Subadditivity of
+cardinality over the m-fold union and |Cj × Bj | = |Cj | · |Bj | give (1).
+Preprint, December 6, 2026                                                                     5
+
+
+2.2   Minimum-Distance Obstruction to q-Subnormality
+Following Lobstein and van Wee [19] and Kéri [16], an R-covering code C ⊆ W (q, n) is called
+q-subnormal (IsSubnormal in BlockwiseAmalgamation.lean) if C admits q pairwise disjoint
+nonempty subsets P1 , . . . , Pq ⊆ C such that
+
+                                                ∑
+                                                q
+                          ∀x ∈ W (q, n),              dH (x, Pj ) ≤ qR + q − 1,               (2)
+                                                j=1
+
+where dH (x, Pj ) := minc∈Pj dH (x, c) (under the alternative convention [19] permitting empty
+parts Pj = ∅ with dH (x, ∅) := n, Theorem 2.3 and Corollary 2.4 remain valid for every code
+with |C| ≥ 2 since d ≤ n). In the binary case q = 2, every linear perfect code (including the
+binary Hamming codes and the [23, 12, 7]2 Golay code) is 2-normal and hence 2-subnormal [3].
+Over nonbinary alphabets q ≥ 3, the situation reverses completely [16]:
+
+Theorem        2.3      (Minimum-Distance              Bound       for    q-Subnormal  Codes;
+subnormal_minDist_bound). Let q ≥ 1, and let C ⊆ W (q, n) be a code with minimum
+pairwise Hamming distance at least d (that is, dH (a, b) ≥ d for all distinct a, b ∈ C). If C
+admits a q-subnormal partition P1 , . . . , Pq at covering radius R, then
+
+                                         (q − 1)d ≤ qR + q − 1.                               (3)
+
+Proof. Since P1 is nonempty, choose an element x0 ∈∑     P1 ⊆ C. By (2) applied to x = x0 , there
+exist representatives cj ∈ Pj (1 ≤ j ≤ q) such that qj=1 dH (x0 , cj ) ≤ qR + q − 1. For every
+index j ∈ {2, . . . , q}, disjointness P1 ∩ Pj = ∅ implies cj 6= x0 ; since both x0 and cj belong
+to C, the minimum-distance hypothesis gives dH (x0 , cj ) ≥ d. Summing over the q − 1 indices
+j ∈ {2, . . . , q} and dropping the nonnegative term dH (x0 , c1 ) ≥ 0 yields
+
+                                 ∑
+                                 q                       ∑
+                                                         q
+                    (q − 1)d ≤         dH (x0 , cj ) ≤         dH (x0 , cj ) ≤ qR + q − 1.
+                                 j=2                     j=1
+
+Corollary 2.4 (Non-Subnormality of Nonbinary Perfect Codes; perfect_not_subnormal). For
+every alphabet size q ≥ 3 and every covering radius R ≥ 1, no code C ⊆ W (q, n) of minimum
+distance d ≥ 2R + 1 admits a q-subnormal partition at radius R. In particular, no nonbinary
+perfect R-covering code (such as the q-ary Hamming codes for q ≥ 3 or the [11, 6, 5]3 ternary
+Golay code) is q-subnormal.
+
+Proof. Suppose C has minimum distance at least 2R + 1 and is q-subnormal at radius R. By
+Theorem 2.3, (q − 1)(2R + 1) ≤ qR + q − 1. Expanding the left-hand side gives
+
+               (q − 1)(2R + 1) = 2qR − 2R + q − 1 = (qR + q − 1) + (q − 2)R.
+
+Since q ≥ 3 and R ≥ 1, we have (q − 2)R ≥ 1 > 0, contradicting (q − 1)(2R + 1) ≤ qR + q − 1.
+Every perfect R-error-correcting code has covering radius R and minimum distance 2R + 1,
+whence the second assertion follows.
+
+    Corollary 2.4 explains structurally why amalgamated direct sums are unavailable for small-
+radius nonbinary seed codes with large minimum distance on prime-power alphabets q ∈ {8, 9},
+forcing [17] to fall back on unamalgamated direct-sum bounds (marked (f) in [17]). Overcoming
+this barrier requires working directly inside the prime-subﬁeld additive geometry of (Fpm )n .
+Preprint, December 6, 2026                                                                          6
+
+
+3     Subﬁeld-Linear Covering Codes and Residual-Fiber Patching
+Throughout this section, let q = pm where p is prime and m ≥ 1 is an integer, and ﬁx an Fp -basis
+                                                                              ∼
+ω0 , . . . , ωm−1 of Fq = Fpm inducing an additive group isomorphism ι : Fq −→ Fm p and coordi-
+                     ∼
+natewise (Fq ) −  n  → Fp . More generally, our Lean 4 formalization in SubfieldLinear.lean
+                         mn
+
+and ResidualPatch.lean works over any pair of ﬁnite additive commutative groups (A, Syn),
+specializing to A = Fm   p (|A| = p = q) and Syn = Fp (|Syn| = p ).
+                                   m                  r         r
+
+
+
+3.1   Additive Syndrome Dilation and Fractional Prime-Power Sizes
+Let H : An → Syn be an additive group homomorphism, and let S ⊆ Syn be a nonempty ﬁnite
+subset of target syndromes. Deﬁne the syndrome-preimage code
+
+                              H −1 (S) := {c ∈ An : H(c) ∈ S} ⊆ An ,                              (4)
+
+and write wt(e) := dH (e, 0) = |{j ∈ {1, . . . , n} : ej 6= 0}| for the A-ary Hamming weight on An
+(note carefully that when A = Fpm with m ≥ 2, wt(e) counts nonzero blocks ej ∈ Fm      p \ {0}, not
+nonzero Fp -coordinates).
+
+Theorem            3.1       (Subﬁeld-Linear        Coset       Covering      Criterion;
+syndromePreimage_isAlphabetCovering, card_syndromePreimage_mul_eq). Let A and
+Syn be ﬁnite additive commutative groups, let H : An → Syn be an additive homomorphism,
+and let S ⊆ Syn be a subset.
+
+ (a) Covering criterion. Suppose that for every syndrome y ∈ Syn there exist s ∈ S and an
+     error word e ∈ An with wt(e) ≤ R such that y = s + H(e). Then H −1 (S) has covering
+     radius at most R in (An , dH ).
+
+ (b) Exact coset-ﬁber cardinality. If H is surjective, then every ﬁber H −1 ({y}) (y ∈ Syn) has
+     the same cardinality as ker H = H −1 ({0}), and
+
+                                      |H −1 (S)| · |Syn| = |S| · |A|n .                           (5)
+
+      In particular, when A = Fpm (q = pm ) and Syn = Frp with H ∈ Fr×mn  p of full Fp -row rank
+      r ≤ mn,
+                               |H −1 (S)| = |S| · pmn−r = |S| · q n−r/m .                    (6)
+
+Proof. For (a), let x ∈ An be arbitrary and apply the hypothesis to y = H(x) ∈ Syn to
+obtain s ∈ S and e ∈ An with wt(e) ≤ R and H(x) = s + H(e). Set c := x − e ∈ An .
+Because H is an additive homomorphism, H(c) = H(x) − H(e) = s ∈ S, so c ∈ H −1 (S).
+Moreover, for each coordinate j ∈ {1, . . . , n}, xj = xj − ej if and only if ej = 0, whence
+dH (x, x − e) = dH (e, 0) = wt(e) ≤ R (hammingDist_sub_self_left).
+    For (b), surjectivity of H furnishes for each y ∈ Syn an element zy ∈ An with
+H(zy ) = y. The translation map c 7→ c − zy deﬁnes a bijection H −1 ({y}) ⊔           → ker H with
+inverse k 7→      k  + z   (card_fiber_eq_card_ker).        Partitioning H −1 (S) =           −1 ({s})
+              ⊔          y                                                              s∈S H
+and An = y∈Syn H −1 ({y}) into pairwise disjoint ﬁbers gives |H −1 (S)| = |S| · | ker H| and
+|A|n = |Syn| · | ker H|, and multiplying the ﬁrst identity by |Syn| yields |H −1 (S)| · |Syn| =
+|S| · (|Syn| · | ker H|) = |S| · |A|n . Substituting |A| = pm and |Syn| = pr gives (6).
+
+Remark 3.2 (Structural comparison with Fq -linear and Zq -submodule codes). When q = pm
+with m ≥ 2, any Fq -linear subspace C0 ⊆ Fnq has Fp -codimension r ≡ 0 (mod m) and size
+q k = pmk , so a single Fq -linear code cannot take intermediate prime-power sizes pt with m ∤ t
+(such as 211 = 2,048 for q = 8 or 35 = 243, 37 = 2,187 for q = 9). Likewise, in Znq (q = pm ), the
+cyclic ring Zpm has non-elementary additive torsion of exponent pm , whereas (Fpm , +) ∼= Zm
+                                                                                           p has
+Preprint, December 6, 2026                                                                               7
+
+
+exponent p. Even when m | r (so pmn−r = q n−r/m is an integer power of q), an Fp -linear check
+matrix H = [B1 | · · · | Bn ] ∈ Fr×mn
+                                    p    assigns to each coordinate j an arbitrary Fp -linear block
+Bj ∈ Fr×m
+       p       rather than  restricting B j to the matrix representation of Fq -multiplication; the
+number of distinct row spaces (equivalently, distinct kernel subspaces ker(H)) increases from
+∏r/m−1 qn −qi         ∏     pmn −pi
+  i=0    q r/m −q i
+                    to r−1
+                        i=0 pr −pi .
+    Before introducing residual-ﬁber patching, we record an unconditional inﬁnite family il-
+lustrating how Fp -subﬁeld block grouping realizes fractional q-powers across all proper prime
+powers q = pm :
+
+Proposition 3.3 (Inﬁnite Subﬁeld-Block 1-Covering Family over Fpm ). Let q = pm with p
+prime and m ≥ 2. For every integer r ≥ m + 1, write r = am + b with a ≥ 1 and 0 ≤ b < m,
+and set                 ⌈ r    ⌉ { a
+                         p −1        (q − 1)/(q − 1)       if b = 0,
+                nq,r :=          =                                                    (7)
+                          q−1        p (q − 1)/(q − 1) + 1 if 1 ≤ b < m.
+                                      b  a
+
+Then for every
+           ∪n block length      n ≥ nq,r , there exist m-dimensional Fp -subspaces U1 , . . . , Un ≤ Frp
+satisfying j=1 Uj = Frp ; taking Bj ∈ Fr×m   p     with column span Uj and H = [B1 | · · · | Bn ] ∈
+Fr×mn
+ p      gives an F p -linear code ker Fp (H) ⊆  (F     n
+                                                   pm ) of q-ary covering radius 1 and cardinality
+
+
+                             Kq (n, 1) ≤ | kerFp (H)| = pmn−r = q n−r/m .
+
+Moreover, whenever 1 ≤ b < m (m ∤ r) and n = nq,r , every Fq -linear 1-covering code Clin ⊆ Fnq
+has Fq -codimension at most a = br/mc and therefore satisﬁes |Clin | ≥ q n−a = pb · | kerFp (H)|.
+                     ∪
+Proof. Whenever nj=1 Uj = Frp , the columns of H = [B1 | · · · | Bn ] span Frp , so rankFp (H) = r
+and H : (Fpm )n → Frp is surjective. Taking S = {0} ⊆ Frp , every y ∈ Frp \ {0} lies in some
+Uj = im(Bj ), so y = H(e) for e ∈ (Fpm )n supported solely at coordinate j (wt(e) = 1).
+Theorem 3.1(a)–(b) then gives covering radius at most 1 (exact radius 1 since r ≥ m + 1 implies
+| kerFp (H)| < q n ) and cardinality pmn−r = q n−r/m .
+      It suﬃces to construct nq,r m-subspaces covering Frp (padding by repeats for n > nq,r ;
+compare Beutelspacher [1]). If b = 0, the (q a − 1)/(q − 1) one-dimensional Fq -subspaces of Fqa ∼      =
+Fp partition Fp \{0}. For 1 ≤ b < m, we induct on a ≥ 1. When a = 1 (r = m+b, nq,r = p +1),
+  am               r                                                                                 b
+
+ﬁx an (m − b)-dimensional Fp -subspace W ≤ Fm+b        p     ; the quotient Fm+b
+                                                                              p   /W ∼= (Fpb )2 is covered
+by its pb + 1 one-dimensional Fpb -lines L0 , . . . , Lpb , whose preimages in Fm+bp  have Fp -dimension
+                                m+b                                         ′
+(m−b)+b = m and union Fp . For the inductive step a ≥ 2, set r = (a−1)m+b > m, identify
+Frp = V ′ ⊕ Fm           ′                                                             ′                  ′
+             p with V := Fpr′ , and ﬁx an injective Fp -linear map τ : Fp ,→ V . For each α ∈ V
+                                                                                m
+    ′                                                               ′                       ′
+(pr = pb q a−1 choices), let Γα := {(ατ (u), u) : u ∈ Fm    p } ≤ V ⊕ Fp . Any (w, u) ∈ V × (Fp \ {0})
+                                                                         m                         m
+
+has τ (u) ∈ F×pr ′
+                   invertible in the ﬁeld Fpr′ and thus lies in Γwτ (u)−1 , while V ′ × {0} is covered by
+                                                                                        −1 a
+nq,r′ subspaces Uℓ′ × {0} by the inductive hypothesis, totaling pb q a−1 + nq,r′ = pb qq−1 + 1 = nq,r
+subspaces. Finally, any [n, n − s]q 1-covering code satisﬁes n ≥ (q − 1)/(q − 1) by sphere
+                                                                          s
+
+                                                                  + 1 = q q−1−1 , forcing s ≤ a and
+                                                             a −1          a+1
+covering; for 1 ≤ b < m, pb ≤ pm−1 < q implies nq,r < q qq−1
+|Clin | ≥ q n−a = pb pmn−r .
+
+    Even when m | r, unlocking general Fp -linear blocks Bj ∈ Fr×m
+                                                               p   strictly outperforms Fq -
+linear matrix constructions at higher covering radii:
+
+Example 3.4 (Pure F3 -Subﬁeld-Linear Improvement K9 (8, 5) ≤ 81). Over q = 9 = 32 (p =
+3, m = 2) at length n = 8 and covering radius R = 5, Kéri’s table [17] records 39 ≤ K9 (8, 5) ≤
+120, and Marosi [20] found no improvement at (9, 8, 5). Searching over full-rank F3 -check
+matrices H = [B1 | · · · | B8 ] ∈ F12×16
+                                    3     (r = 12, S = {0}), we obtain an explicit rank-12
+matrix H (archived in certificates/upper_K9_8_5_UB81.json.xz) whose 8 × 8 = 64 nonzero
+coordinate syndromes {Bj u : 1 ≤ j ≤ 8, u ∈ F23 \ {0}} generate the entire syndrome space F12 3
+Preprint, December 6, 2026                                                                       8
+
+
+(312 = 531,441 elements) within 5 block-additions. By Theorem 3.1, C = kerF3 (H) ⊆ F89 has
+covering radius 5 and exact size 316−12 = 81, improving the previous upper bound 120 by 39
+codewords (32.50%).
+
+3.2   Subﬁeld-Syndrome Residual-Fiber Patching and Diagonal-Quotient Lifts
+When the syndrome space Frp is slightly too large to be 100% covered at radius R by |S| cosets,
+traditional coset methods must either decrease r (multiplying |H −1 (S)| by p) or add another full
+coset (increasing |H −1 (S)| by pmn−r ). Instead, if |S| cosets leave only a tiny subset Usyn ⊆ Frp
+of syndromes uncovered (say 4 ≤ |Usyn | ≤ 78 out of pr ∼ 105 –106 ), the uncovered words in
+(Fpm )n do not ﬁll the whole ambient space: they are conﬁned exclusively to the |Usyn | aﬃne
+ﬁbers H −1 (Usyn ) of total cardinality |Usyn | · pmn−r  q n . Covering those few residual ﬁbers
+directly with a small explicit patch set Cpatch ⊆ (Fpm )n achieves two simultaneous gains: (i)
+|Cpatch | can be much smaller than a full coset pmn−r , and (ii) exact covering certiﬁcation never
+needs to inspect all q n ambient words.
+
+Theorem            3.5          (Subﬁeld-Syndrome         Residual-Fiber       Patching;
+residualPatch_isAlphabetCovering, card_residualPatch_mul_eq). Let A and Syn be
+ﬁnite additive commutative groups, let H : An → Syn be an additive homomorphism, and let
+S, Usyn ⊆ Syn and Cpatch ⊆ An be ﬁnite subsets.
+
+ (a) Residual covering reduction. Suppose that:
+
+       (i) every syndrome y ∈ Syn \ Usyn satisﬁes y = s + H(e) for some s ∈ S and e ∈ An
+           with wt(e) ≤ R; and
+      (ii) every residual word x ∈ An with H(x) ∈ Usyn satisﬁes dH (x, w) ≤ R for some
+           w ∈ Cpatch .
+
+      Then the patched code C := H −1 (S) ∪ Cpatch has covering radius at most R in (An , dH ).
+
+ (b) Exact disjoint cardinality. If H is surjective and H(w) ∈
+                                                             / S for every w ∈ Cpatch , then
+     H −1 (S) ∩ Cpatch = ∅ and
+
+                        |H −1 (S) ∪ Cpatch | · |Syn| = |S| · |A|n + |Cpatch | · |Syn|.         (8)
+
+      For A = Fpm (q = pm ) and Syn = Frp with rankFp (H) = r, this gives |C| = |S| · pmn−r +
+      |Cpatch |, and exact certiﬁcation of IsCovering(R, C) requires only O(n(q − 1)pr ) syndrome
+      operations plus |Usyn | · pmn−r · |Cpatch | Hamming distance evaluations.
+
+Proof. For (a), let x ∈ An . If H(x) ∈ Usyn , hypothesis (ii) yields w ∈ Cpatch ⊆ C with
+dH (x, w) ≤ R. If H(x) ∈  / Usyn , hypothesis (i) yields s ∈ S and e ∈ An with wt(e) ≤ R and
+H(x) = s + H(e); then x − e ∈ H −1 (S) ⊆ C and dH (x, x − e) = wt(e) ≤ R.
+    For (b), if w ∈ H −1 (S) ∩ Cpatch , then H(w) ∈ S, contradicting H(w) ∈/ S. Thus H −1 (S)
+                               −1                     −1
+and Cpatch are disjoint, so |H (S) ∪ Cpatch | = |H (S)| + |Cpatch |; multiplying by |Syn| and
+substituting (5) yields (8).
+
+    We also record a complementary quotient reduction along the free diagonal translation
+subgroup h1m+1 i ≤ Am+1 (ResidualPatch.lean), formalizing and characterizing the h1i-shift-
+invariant decomposition C0 ∪ C1 employed computationally in [20, Section 4.3] over arbitrary
+additive alphabets A (including composite alphabets such as q = 6):
+
+Theorem 3.6 (Diagonal h1m+1 i-Quotient Covering Criterion; card_diagLift_eq,
+diagLift_union_isAlphabetCovering). Let A be a ﬁnite additive commutative group
+and m ≥ 0. Deﬁne the diagonal lift diagLift(Q0 ) := {(t, q1 + t, . . . , qm + t) : q ∈ Q0 , t ∈
+A} ⊆ Am+1 of a quotient code Q0 ⊆ Am , and let π : Am+1 → Am be the projection
+Preprint, December 6, 2026                                                                                9
+
+
+π(x0 , x1 , . . . , xm ) := (x1 − x0 , . . . , xm − x0 ). Then | diagLift(Q0 )| = |Q0 | · |A|. Moreover, for
+any auxiliary set C1 ⊆ Am+1 , if every x ∈ Am+1 not covered at radius R by C1 admits q ∈ Q0
+and a ∈ A such that
+
+                           1a̸=0 + |{j ∈ {1, . . . , m} : π(x)j − qj 6= a}| ≤ R,                        (9)
+
+then diagLift(Q0 ) ∪ C1 has covering radius at most R in (Am+1 , dH ).
+Proof. If (t1 , q (1) + t1 ) = (t2 , q (2) + t2 ), comparing coordinate 0 gives t1 = t2 , and cancelling t1
+on coordinates 1, . . . , m gives q (1) = q (2) ; hence (q, t) 7→ (t, q + t) is injective on Q0 × A and
+| diagLift(Q0 )| = |Q0 | · |A|. Given x ∈ Am+1 not covered by C1 , choose q ∈ Q0 and a ∈ A
+satisfying (9), and set c := (x0 + a, q1 + x0 + a, . . . , qm + x0 + a) ∈ diagLift(Q0 ). At coordinate 0,
+x0 6= x0 +a if and only if a 6= 0. For 1 ≤ j ≤ m, xj 6= qj +(x0 +a) if and only if (xj −x0 )−qj 6= a,
+i.e., π(x)j − qj 6= a. Summing over all m + 1 coordinates gives dH (x, c) ≤ R.
+
+3.3    Algorithmic Search and Four Improved Prime-Power Upper Bounds
+To construct codes via Theorem 3.5 over q = pm ∈ {8, 9}, we proceed in two stages:
+    1. Syndrome-space simulated annealing on H and S. Fixing an Fp -codimension r and coset
+       count |S| ∈ {1, 2} such that |S| · pmn−r lies comfortably below the best published upper
+       bound, we optimize full-rank matrices H = [B1 | · · · | Bn ] ∈ Fr×mn
+                                                                       p    (ﬁxing standard unit
+       pivot columns across blocks to reduce GLr (Fp )-symmetry) and coset centers S ⊆ Frp via
+       single-column Fp -mutations to minimize the uncovered syndrome count |Usyn |. Evaluating
+       |Usyn | via R-step breadth-ﬁrst dynamic programming on Frp takes < 5 ms for pr ≤ 65,536,
+       independent of q n .
+    2. Residual-ﬁber greedy set cover and WalkSAT local polishing. Once |Usyn | is small, reduced
+       row-echelon factorization of H over Fp enumerates the exact aﬃne residual ﬁbers Rwords =
+       H −1 (Usyn ) (|Rwords | = |Usyn | · pmn−r ). We initialize Cpatch ⊆ (Fpm )n \ H −1 (S) by greedy
+       set cover against Rwords and iteratively remove one codeword at a time, applying focused
+       WalkSAT single-coordinate mutations on Cpatch (tracking exact coverage counts on Rwords
+       in cache-resident integer arrays) until all words in Rwords are covered within radius R.
+    Table 1 summarizes the four improved upper bounds established by Theorems 3.1 and 3.5.
+Notably, for K9 (10, 5) the ambient space has 910 = 3,486,784,401 words: whereas Marosi’s
+GPU large-neighbourhood search required 91 GB of memory per transform over [9]10 to reach
+3,393 [20] (improving Kéri’s bound 3,969), our rank-13 F3 -check matrix H ∈ F13×20
+                                                                                 3     with S =
+{0} covers 1,594,245 of the 313 = 1,594,323 syndromes using a core of size 37 = 2,187, leaving
+|Usyn | = 78 residual ﬁbers (78 × 2,187 = 170,586 residual words), which are covered at radius
+5 by |Cpatch | = 1,195 codewords for a total size of 2,187 + 1,195 = 3,382. Likewise, at K9 (9, 4)
+(|S| = 2, 311 = 177,147 syndromes), 177,143 syndromes are covered by a core of size 4,374,
+leaving |Usyn | = 4 ﬁbers (8,748 residual words) patched by 608 codewords (4,374 + 608 = 4,982
+vs. 5,103); and at K8 (9, 4) (89 = 134,217,728 words), a rank-16 F2 -check matrix H ∈ F16×272
+leaves |Usyn | = 7 out of 216 = 65,536 syndromes (14,336 residual words), patched by 624
+codewords to achieve 2,048 + 624 = 2,672 (reducing Kéri’s bound 2,944 by 272, or 9.24%).
+
+
+4     Exact Sphere-Intersection Recursions and the Iterated Shell-
+      Convolution Chvátal–Gomory Hierarchy
+We now turn to lower bounds on Kq (n, R) over an arbitrary alphabet size q ≥ 2 (requiring no
+ﬁeld or group structure on [q]). For a code C ⊆ W (q, n), a point u ∈ W (q, n), and any i ∈ N,
+let
+                        Ai (u) := |C ∩ Si (u)| = |{c ∈ C : dH (u, c) = i}|
+Preprint, December 6, 2026                                                                                10
+
+
+Table 1: Improved upper bounds on Kq (n, R) over prime-power alphabets F8 = F23
+and F9 = F32 certiﬁed via Theorems 3.1 and 3.5.          All witnesses are archived in
+certificates/upper_K*.json.xz and veriﬁed in zero-ﬂoat integer arithmetic.
+ Parameter    Subﬁeld      Fp -Codim r Core + Patch           Previous Best UB          New UB        ∆ (%)
+ K8 (9, 4)    F 2 ⊂ F 23       16       2,048 + 624    2,944 (Kéri [17] (direct sum))     2,672 −272 (9.24%)
+ K9 (8, 5)    F 3 ⊂ F 32       12          81 + 0      120 (Kéri [17] (lengthening))         81 −39 (32.50%)
+ K9 (9, 4)    F 3 ⊂ F 32       11       4,374 + 608    5,103 (Kéri [17] (direct sum))     4,982 −121 (2.37%)
+ K9 (10, 5)   F 3 ⊂ F 32       13      2,187 + 1,195        3,393 (Marosi [20])           3,382 −11 (0.32%)
+
+
+denote the local distance distribution of C around u (sphereCount C u i, with Ai (u) = 0 for
+i > n). Following Chen and Honkala [2], a pair (λ, β) with λ = (λ0 , . . . , λn ) ∈ Nn+1 and β ∈ N
+                      ∑n covering inequality if every R-covering code C ⊆ W (q, n) and every
+is a valid (q, n, R)-linear
+u ∈ W (q, n) satisfy i=0 λi Ai (u) ≥ β.
+
+4.1     Linear Covering Inequalities, Chvátal–Gomory Rounding, and the q-ary
+        Van Wee Bound
+Write da/De := b(a + D − 1)/Dc (ceilDiv a D) for integer ceiling division with a ∈ N and
+D ≥ 1.
+Proposition      4.1    (Double Counting and Chvátal–Gomory Ceiling Rounding;
+card_mul_ge_of_linear_ineq, chvatal_gomory_round). Let q ≥ 1 and C ⊆ W (q, n).
+       ∑
+ (a) If ni=0 λi Ai (u) ≥ β holds for every u ∈ W (q, n), then
+                                                 ∑
+                                                 n    ( )
+                                                        n
+                                   β · q ≤ |C| ·
+                                        n
+                                                   λi      (q − 1)i .          (10)
+                                                        i
+                                                         i=0
+                                                   ∑n
+ (b) For any integer divisor D ≥ 1, if B ≤             i=0 wi Ai (u) with B, wi ∈ N, then since Ai (u) ∈ N,
+                                                        ∑n
+                                            dB/De ≤           dwi /DeAi (u).                            (11)
+                                                        i=0
+
+Proof.
+∑       For (a), double-counting
+                         ∑                         ) c) ∈ i W (q, n) × C with dH (u, c) = i gives
+                                          pairs ((u,
+                                                 n
+             A i (u) =          |S i (c)| = |C|  i (q − 1) (sum_sphereCount_eq). Summing β ≤
+∑u∈W
+  n
+       (q,n)                c∈C
+
+                                                     ∑ (10). For (b), wi ≤ Ddwi /De and Ai (u) ≥ 0
+                  over all q words u ∈ W (q, n) yields
+                            n
+  i=0 λi Ai (u) ∑
+imply B ≤ D ni=0 dwi /DeAi (u); since Y := ni=0 dwi /DeAi (u) is an integer, B ≤ DY implies
+dB/De ≤ Y (ceilDiv_le_of_le_mul).
+   Applying Proposition 4.1 to 1-balls B1 (u) yields a self-contained proof of Van Wee’s q-ary
+excess bound [25, 26] (ChvatalGomoryBounds.lean):
+Theorem 4.2 (General q-ary Van Wee Linear Covering Inequality; qary_van_wee_raw,
+lowerBound_of_vanWee). Let q ≥ 1, n, R ∈ N, and let C ⊆ W (q, n) be an R-covering code.
+Deﬁne                                
+                                     
+                                      1 + n(q − 1) if i < R,
+                                     
+                                     
+                                     1 + R(q − 1) if i = R,
+                       νq,n,R (i) :=
+                                     
+                                      R+1          if i = R + 1,
+                                     
+                                     
+                                     0             if i ≥ R + 2.
+Then for every u ∈ W (q, n) and every integer divisor D ≥ 1,
+                           ⌈              ⌉ R+1
+                                             ∑ ⌈ νq,n,R (i) ⌉
+                             1 + n(q − 1)
+                                           ≤                  Ai (u).                                   (12)
+                                  D                   D
+                                                       i=0
+Preprint, December 6, 2026                                                                            11
+
+
+                                      ∑ R, every v ∈ B1 (u) belongs to BR (c) for at least one
+Proof. Since C covers W (q, n) at radius
+c ∈ C, so 1 + n(q − 1) = |B1 (u)| ≤ c∈C |B1 (u) ∩ BR (c)|. Fix c ∈ C and set d = dH (u, c)
+(card_ball_one_inter_le):
+
+   • If d < R, then |B1 (u) ∩ BR (c)| ≤ |B1 (u)| = 1 + n(q − 1).
+
+   • If d = R, let ∆ = {j : uj 6= cj } (|∆| = R). A word v ∈ B1 (u) either equals u or diﬀers
+     from u at a unique coordinate j0 . If j0 ∈
+                                              / ∆, then uj0 = cj0 6= vj0 , so dH (v, c) = R + 1 > R.
+     Thus j0 ∈ ∆ and vj0 ∈ [q] \ {uj0 }, giving at most 1 + R(q − 1) choices.
+
+   • If d = R + 1, then u ∈ / BR (c), so any v ∈ B1 (u) ∩ BR (c) diﬀers from u at a unique
+     coordinate j0 ∈ ∆ (|∆| = R + 1) and must satisfy vj0 = cj0 (otherwise dH (v, c) ≥ R + 1),
+     giving at most R + 1 choices.
+
+   • If d ≥ R + 2, the triangle inequality gives B1 (u) ∩ BR (c) = ∅.
+                                                              ∑
+Grouping codewords by i = dH (u, c) gives 1 + n(q − 1) ≤ ni=0 νq,n,R (i)Ai (u), and Proposi-
+tion 4.1(b) yields (12).
+
+    Note that setting D = 1 + R(q − 1) unconditionally gives dνq,n,R (R)/De = 1 and dνq,n,R (R +
+1)/De = d(R + 1)/(1 + R(q − 1))e = 1 for all q ≥ 2 and R ≥ 0 (specializing to D = R + 1
+when q = 2, or choosing D = R + 1 whenever R + 1 divides 1 + R(q − 1) as in [25, 26]); more
+importantly, keeping (12) as a local linear inequality in Ai (u) allows it to be iterated and fed
+directly into Terwilliger semideﬁnite relaxations.
+
+4.2    Exact Two-Point Sphere Intersections and Multi-Round Shell Convolu-
+       tion
+To generalize Theorem 4.2 to arbitrary shell radii k ≥ 0 and multiple Chvátal–Gomory rounds,
+we ﬁrst formalize the exact intersection numbers of the q-ary Hamming association scheme
+(ShellConvolution.lean). Deﬁne recursively for q ∈ N:
+
+                  σq (0, ks , js ) = 1ks =0∧js =0 ,
+             σq (s + 1, ks , js ) = σq (s, ks , js ) + (q − 1)1ks >0∧js >0 σq (s, ks − 1, js − 1),
+                  δq (0, kd , jd ) = 1kd =0∧jd =0 ,
+             δq (d + 1, kd , jd ) = 1jd >0 δq (d, kd , jd − 1) + 1kd >0 δq (d, kd − 1, jd )
+                                    + (q − 2)1kd >0∧jd >0 δq (d, kd − 1, jd − 1),
+
+and set
+                                      ∑
+                                      k ∑
+                                        j
+                      i
+                     αk,j (q, n) :=                 σq (n − i, ks , js ) δq (i, k − ks , j − js ).   (13)
+                                      ks =0 js =0
+
+Theorem 4.3 (Exact Two-Point Hamming Sphere Intersection; card_hammingSphere_inter).
+For every q ≥ 2, every n, k, j ∈ N, and every pair of words u, c ∈ W (q, n) at Hamming distance
+i = dH (u, c),
+                                   |Sk (u) ∩ Sj (c)| = αk,j
+                                                        i
+                                                            (q, n).
+
+Proof. We induct on n. For n = 0, W (q, 0) is a singleton with i = 0, and both sides equal
+1k=0∧j=0 . For the inductive step from n to n + 1, decompose each word of W (q, n + 1) into its
+initial coordinate and length-n tail, writing u = (u0 , u′ ) and c = (c0 , c′ ) with u′ , c′ ∈ W (q, n),
+and inspect v = (v0 , v ′ ) ∈ S := Sk (u) ∩ Sj (c):
+Preprint, December 6, 2026                                                                                           12
+
+
+  • Case 1: u0 = c0 . Here i = dH (u′ , c′ ) and (n + 1) − i = (n − i) + 1. Partition S according
+    to whether v0 = u0 (1 choice, contributing |Sk (u′ ) ∩ Sj (c′ )| = αk,j
+                                                                        i (q, n)) or v 6= u (q − 1
+                                                                                      0    0
+    choices when k > 0 and j > 0, since v0 6= u0 = c0 increments both dH (v, u) and dH (v, c)
+    by 1, contributing (q − 1)αk−1,j−1
+                                    i     (q, n), and 0 otherwise). Substituting the recursion for
+    σq ((n − i) + 1, ·, ·) into (13) matches this sum (twoPtVol_succ_same).
+
+  • Case 2: u0 6= c0 . Here i = dH (u′ , c′ ) + 1 and (n + 1) − i = n − dH (u′ , c′ ). Because q ≥ 2, [q]
+    partitions into {u0 }, {c0 }, and [q]\{u0 , c0 } of size q−2. Accordingly, S = S1 tS2 tS3 where:
+    v0 = u0 (|S1 | = 1j>0 αk,j−1
+                              i−1
+                                    (q, n)), v0 = c0 (|S2 | = 1k>0 αk−1,j
+                                                                      i−1
+                                                                           (q, n)), and v0 ∈  / {u0 , c0 }
+    (|S3 | = (q − 2)1k>0∧j>0 αk−1,j−1 (q, n)). Substituting the recursion for δq ((i − 1) + 1, ·, ·)
+                                 i−1
+
+    into (13) matches |S1 | + |S2 | + |S3 | (twoPtVol_succ_diff).
+
+Theorem                4.4        (Iterated   Shell-Convolution      Chvátal–Gomory          Step;
+shell_convolution_cg_step,         ∑ lowerBound_of_twoRoundCG). Let q ≥ 2, n, s ∈ N, D ≥ 1, and
+let (λ, β) ∈ Nn+1 × N satisfy nj=0 λj Aj (v) ≥ β for all v ∈ W (q, n). For any shell weight vector
+w = (w0 , . . . , ws ) ∈ Ns+1 , deﬁne
+
+                  ∑
+                  s          ∑
+                             n                                                     ∑
+                                                                                   s        ( )
+                                                                                             n
+          Mi :=         wk             i
+                                   λj αk,j (q, n)   (0 ≤ i ≤ n),         B := β          wk     (q − 1)k .          (14)
+                                                                                             k
+                  k=0        j=0                                                   k=0
+
+Then for every word u ∈ W (q, n),
+
+                                                         ∑
+                                                         n
+                                          dB/De ≤              dMi /DeAi (u).                                       (15)
+                                                         i=0
+                                                                                ∑n
+Proof. Fix u ∈ W (q, n). For each k ∈ {0, . . . , s}, summing β ≤                  j=0 λj Aj (v) over all v ∈ Sk (u)
+and exchanging summation order with c ∈ C yields
+          ( )            ∑    ∑ ∑
+                                n
+           n
+        β     (q − 1)k =   β≤     λj |{c ∈ C : dH (v, c) = j}|
+           k
+                              v∈Sk (u)         v∈Sk (u) j=0
+                                               ∑ n ∑                              ∑ n
+                                                                                   ∑            d (u,c)
+                                           =             λj |Sk (u) ∩ Sj (c)| =                  H
+                                                                                            λj αk,j       (q, n),
+                                               c∈C j=0                            c∈C j=0
+
+
+                                                         ∑k ≥ 0, summing over 0 ≤ k ≤ s,
+where the last equality uses Theorem 4.3. Multiplying by w
+and grouping codewords c ∈ C by i = dH (u, c) gives B ≤ ni=0 Mi Ai (u). Applying Proposi-
+tion 4.1(b) with divisor D ≥ 1 yields (15).
+
+Remark 4.5 (Strength of pure 2-round shell-convolution rounding). Starting from the base
+                              (0)
+sphere-covering indicator λj = 1j≤R , β (0) = 1, a single application of Theorem 4.4 with
+                                                                  1,j summed over j ≤ R equals
+s1 = 1, w1 = (1, 1) recovers Theorem 4.2 identically (α0,ji + αi
+
+νq,n,R (i)), while allowing s1 ≥ 2 incorporates 2-sphere and 3-sphere excess constraints; apply-
+ing a second round (w2 , D2 ) (lowerBound_of_twoRoundCG) compounds non-divisibility slacks
+across concentric shells. In Certificates.lean, 31 concrete bounds are proved inside the pure
+Lean 4 kernel via lowerBound_of_twoRoundCG, including K3 (12, 2) ≥ 1,912, K3 (13, 2) ≥ 5,043,
+K3 (14, 3) ≥ 1,533, K4 (8, 1) ≥ 2,726, K4 (10, 1) ≥ 34,891, and K5 (9, 2) ≥ 3,349—showing that
+two-round integer shell-convolution rounding alone exceeds the sphere-only Terwilliger SDP
+values (1,898, 4,803, 1,501, 2,695, 34,255, and 3,280) reported in [10] without invoking any
+semideﬁnite solver (while classical multi-excess bounds in [2, 17] remain slightly higher on those
+six instances; full global improvements obtained by combining shell-convolution cuts with the
+Terwilliger SDP are given in Table 2).
+Preprint, December 6, 2026                                                                                                                   13
+
+
+5     Multi-Inequality Terwilliger-Algebra Semideﬁnite Bounds
+      and Exact Rational Dual Certiﬁcates
+While Proposition 4.1(a) extracts a scalar bound from a single linear covering inequality by
+averaging over W (q, n), embedding a collection of valid Chvátal–Gomory inequalities into the
+block-diagonal Terwilliger algebra of (W (q, n), dH ) captures three-point positive semideﬁnite
+correlations among codewords simultaneously.
+
+5.1        Block-Diagonal Terwilliger Relaxation with Proof-Carrying CG DAGs
+Let Aut(q, n) = Sq oSn denote the full automorphism group of (W (q, n), dH ), acting by coordinate
+permutations and independent symbol permutations on each coordinate. Because every σ ∈
+Aut(q, n) is an isometry of (W (q, n), dH ), if C ⊆ W (q, n) is an R-covering code then σ(C) is
+                                                           σ(C)
+also an R-covering code with |σ(C)| = |C| and Aℓ (v) = |σ(C) ∩ Sℓ (v)|.
+    Let Ωn denote the set of Aut(q, n)-orbits of ordered triples (u, v, w) ∈ W (q, n)3 . As shown
+by Gijswijt, Schrijver, and Tanaka [9] (see also [8, 10, 20]), for q ≥ 3 each orbit in Ωn is uniquely
+indexed up to S3 -symmetry on (u, v, w) by a quadruple (i, j, t, p) generated from 5-part com-
+positions (i1 , i2 , i3 , i4 , i5 ) of n (counting coordinates of types (a, a, a), (a, a, b), (a, b, a), (b, a, a),
+and (a, b, c) for distinct a, b, c ∈ [q], matching ijtp_of in scripts/verify_all_records.py),
+where i = i3 + i4 + i5 = dH (u, v), j = i2 + i4 + i5 = dH (u, w), t = i4 + i5 , and p = i4 (for
+q = 3, compositions with i5 > 0 have multiplicity γ(i1 , . . . , i5 ) = 0; in the variables below we
+retain all orbit keys and weight the objective by γ ≥ 0, which leaves the dual lower bound
+completely valid and uniform across q ≥ 3). Let Vn denote the resulting set of canonical orbit
+keys κ(i, j, t, p), with M := |Vn | variables x ∈ RVn , where for an R-covering code C ⊆ W (q, n)
+the canonical feasible point is the Reynolds average
+
+                              (C)                 1               ∑
+                          xκ(u,v,w) :=                                     1{u,v,w}⊆σ(C) ∈ [0, 1].                                        (16)
+                                             | Aut(q, n)|
+                                                              σ∈Aut(q,n)
+
+                (C)                         (C)
+Note that xκ(0,0,0,0) = |C|/q n , xκ(0,m,0,0) averages 1{u,w}⊆σ(C) at distance dH (u, w) = m, and
+
+    ∑                                                ∑                                                    (                              )
+                                                                                                                         n
+           cν x(C)
+               ν   = |C|3 ,         cν :=                             q (q − 1)
+                                                                       n          i+j−t
+                                                                                          (q − 2)   t−p
+                                                                                                                                           . (17)
+                                                                                                              i1 , i 2 , i 3 , i 4 , i 5
+    ν∈Vn                                    (i1 ,...,i5 )∈Comp5 (n)
+                                                   κ(i,j,t,p)=ν
+
+
+    Let L = {(λ(0) , β (0) ), (λ(1) , β (1) ), . . . , (λ(K) , β (K) )} be a ﬁnite list of valid (q, n, R)-linear
+                                                                                                            (0)
+covering inequalities derived via Theorem 4.4 from the base sphere-covering inequality λℓ =
+1ℓ≤R , β (0) = 1. Following Gijswijt and Polak [10, Proposition 2.4 and Section 4], for every
+(λ(r) , β (r) ) ∈ L and every σ ∈ Aut(q, n), since σ(C) is an R-covering code, every word z ∈
+                     ∑      (r)
+W (q, n) satisﬁes nℓ=0 λℓ |σ(C) ∩ Sℓ (z)| ≥ β (r) . Multiplying this nonnegative residual by 1,
+by 1u∈σ(C) (ﬁxing dH (u, z) = d), and by 1{u,w}⊆σ(C) (ﬁxing the triangle type of (u, w, z)) and
+averaging over σ ∈ Aut(q, n) produces exact integer linear inequalities Lk (x)+c0,k ≥ 0 (1 ≤ k ≤
+Nlin ) on x(C) , while the block-diagonalization of the Terwilliger algebra of (W (q, n), dH ) together
+with bordered Lasserre inequality blocks on the leading two              ∑ inequalities r ∈ {0, 1} [8, 9, 10, 20]
+produces symmetric aﬃne matrix blocks Xb (x) = Xb,0 + ν∈Vn xν Xb,ν  0 (1 ≤ b ≤ Npsd ) with
+integer entries satisfying Xb (x(C) )  0.
+
+Theorem 5.1 (Soundness of Proof-Carrying Rational Terwilliger Dual Certiﬁcates). Let q ≥ 3
+                                                        Npsd
+and n, R ∈ N. Suppose a certiﬁcate tuple (D, L, y, {Yb }b=1  , Nnum , Nden ) satisﬁes:
+
+  (a) Chvátal–Gomory proof DAG validity. D is a directed acyclic derivation in which node 0
+      is (1ℓ≤R , 1), every subsequent node is obtained from an earlier node via Theorem 4.4 with
+Preprint, December 6, 2026                                                                          14
+
+
+      explicit integer weights w ∈ Ns+1 and divisor D ≥ 1 (optionally divided through by an
+      exact common divisor g ≥ 1), and L is a subset of nodes of D containing node 0.
+
+ (b) Exact nonnegative and PSD dual multipliers. y ∈ ZN         lin
+                                                              ≥0 has nonnegative integer entries,
+     and each integer symmetric matrix Yb ∈ Zsb ×sb (1 ≤ b ≤ Npsd ) admits an exact rational
+     complete-diagonal-pivot factorization Pb Yb PbT = Lb Db LT   b with unit lower-triangular Lb ∈
+     Qsb ×sb and nonnegative diagonal Db = diag(d1 , . . . , dsb ) ≥ 0 (where any zero pivot dr = 0
+     has identically vanishing remaining Schur-complement row and column).
+                                          ∑Nlin                         ∑Npsd
+ (c) Exact
+     ∑       dual domination. Writing       k=1 yk (Lk (x) + c0,k ) +     b=1 tr(Yb Xb (x)) = d0 +
+             d
+       ν∈Vn ν νx  with d  ,
+                         0 νd ∈ Z, the integers N den ≥  1  and   N num := −d0 satisfy
+
+                                    Nden cν − dν ≥ 0    for all ν ∈ Vn .                          (18)
+
+Then every R-covering code C ⊆ W (q, n) satisﬁes Nden |C|3 ≥ Nnum . Consequently, if an integer
+K ≥ 1 satisﬁes (K − 1)3 Nden < Nnum , then Kq (n, R) ≥ K.
+
+Proof. Let C ⊆ W (q, n) be any R-covering code, and let x = x(C) ∈ RV≥0    n
+                                                                             be its Reynolds orbit
+point (16). By induction along the DAG D using Theorem 4.4, every inequality (λ(r) , β (r) ) ∈ L
+holds for every σ(C) (σ ∈ Aut(q, n)), so Lk (x)+c0,k ≥ 0 for all 1 ≤ k ≤ Nlin . By Gijswijt’s block-
+diagonalization of the Terwilliger algebra [8, 9], Xb (x)  0 for all 1 ≤ b ≤ Npsd . Condition (b)
+certiﬁes over Q that yk ≥ 0 and Yb = PbT Lb Db LT  b Pb  0; since the trace inner product of two
+positive semideﬁnite
+          ∑           matrices is nonnegative,  tr(Y b Xb (x)) ≥ 0. Summing over k and b yields
+0 ≤ d0 + ν∈Vn dν xν . Because xν ≥ 0 and dν ≤ Nden cν for every ν ∈ Vn by (18),
+                                       ∑                    ∑
+                     Nnum = −d0 ≤            dν xν ≤ Nden          cν xν = Nden |C|3 .
+                                      ν∈Vn                  ν∈Vn
+
+If |C| ≤ K − 1, then Nden |C|3 ≤ (K − 1)3 Nden < Nnum , a contradiction. Hence |C| ≥ K.
+
+Remark 5.2 (Necessity of retaining base sphere covering alongside CG cuts). In Theorem 5.1(a),
+requiring node 0 (λ(0) = 1ℓ≤R , β (0) = 1) to remain in L is essential. A Chvátal–Gomory or Van
+Wee inequality typically assigns λR+1 > 0: for instance, at (q, n, R) = (3, 3, 1), the ternary
+repetition code C = {000, 111, 222} (|C| = 3 < K3 (3, 1) = 5) has covering radius 2 > 1,
+yet every uncovered word u (each permutation of {0, 1, 2}) satisﬁes A2 (u) = 3 and therefore
+satisﬁes the rounded Van Wee inequality 3A0 (u) + A1 (u) + A2 (u) ≥ 3 everywhere on [3]3 ; if
+λ(0) were omitted from L, its Reynolds point x(C) would be feasible for the entire Terwilliger
+SDP
+∑R with
+      (n) objective  |C|3 = 27. Retaining λ(0) enforces the complement matrix-cut inequality
+  ℓ=1 ℓ (q−1) (xκ(0,0,0,0) −xκ(0,ℓ,0,0) ) ≥ 1−xκ(0,0,0,0) (and hence Vq (n, R)xκ(0,0,0,0) ≥ 1), cutting
+               ℓ
+
+oﬀ x(C) while L \ {λ(0) } eliminates fractional excess slacks across shells R and R + 1.
+
+5.2   Column-Equilibrated SDP Rounding and Nine Improved Lower Bounds
+In the primal Terwilliger SDP, the orbit objective coeﬃcients ( nc)ν in (17) span up to seven orders
+of magnitude (from q n at ν = κ(0, 0, 0, 0) to q n (q − 1)2n ...     on generic triples). Rescaling
+primal variables via x̃ν := (cν / minµ cµ )xν normalizes the objective vector to 1 ∈ RM , allowing
+a single-threaded interior-point solve (Clarabel [11] at gap tolerance 10−13 ) to converge in
+0.8–78 s per parameter set. Projecting the dual blocks onto the positive semideﬁnite cone,
+scaling the normalized dual multipliers by 258 , and setting Nden := max(1, maxν:dν >0 ddν /cν e)
+(giving compact denominators 266 ≤ Nden ≤ 2.16 × 1010 ) produces exact integer certiﬁcates
+(y, {Yb }, Nnum , Nden ) veriﬁed by complete-diagonal-pivot LDLT factorization over Q.
+    Table 2 presents the nine strict lower-bound improvements over all prior literature, including
+Kéri [17], Chen and Honkala [2], Gijswijt and Polak [10], and Marosi [20]. In particular:
+Preprint, December 6, 2026                                                                        15
+
+
+    • For q = 3, K3 (9, 2) ≥ 133 and K3 (10, 4) ≥ 19 strictly improve the Terwilliger SDP
+      bounds 132 (131.8916) and 18 (17.9976) of Gijswijt and Polak [10], while K3 (12, 3) ≥ 283
+      (282.8148) improves the 1990 linear-inequality bound 282 of Chen and Honkala [2] (where
+      the sphere-only SDP gave only 281.6598).
+
+    • For q = 4, K4 (6, 1) ≥ 229 and K4 (10, 3) ≥ 314 improve Kéri’s excess bounds 228 and 313
+      (where the sphere-only SDP gave 226.59 and 310.69), and K4 (11, 4) ≥ 152 improves the
+      bound 150 of [10] by +2.
+
+    • For q ∈ {6, 8, 9}, K6 (7, 2) ≥ 534 (+6 over 528), K8 (7, 2) ≥ 2,018 (+34 over 1,984),
+      and K9 (7, 2) ≥ 3,556 (+20 over 3,536) strictly improve Kéri’s excess bounds on cells
+      unimproved by Marosi’s September 2026 sphere-only SDP [20].
+
+In addition, Table 3 lists 32 parameter sets over q ∈ {3, 4, 5} improved numerically in [10]
+without exact dual certiﬁcates: our archive provides exact rational LDLT certiﬁcates matching
+the 512-bit integer values of [10] on 29 instances and certifying double-precision bounds strictly
+above Kéri’s tables [17] on the remaining three (K4 (10, 2) ≥ 2,459, K5 (8, 1) ≥ 12,085, and
+K5 (10, 3) ≥ 1,214, versus uncertiﬁed 512-bit values 2,460, 12,134, and 1,215 in [10]).
+
+Table 2: Nine improved lower bounds on Kq (n, R) certiﬁed via Theorem 5.1 us-
+ing multi-round Chvátal–Gomory proof DAGs and exact rational LDLT dual matrices
+(certificates/lower_K*.json.xz). Here (Nnum /Nden )1/3 is the decimal approximation of
+the exact rational cube-root bound and |L| is the number of active covering inequalities.
+        Parameter    Prev. LB   Previous Source       (Nnum /Nden )1/3   New LB       ∆    |L|
+        K3 (9, 2)         132   Gijswijt–Polak [10]       132.042424       133        +1   5
+        K3 (10, 4)         18   Gijswijt–Polak [10]        18.004093       19         +1   5
+        K3 (12, 3)        282   Chen–Honkala [2]          282.814751       283        +1   5
+        K4 (6, 1)         228   Kéri [17] (excess)        228.214779       229        +1   5
+        K4 (10, 3)        313   Kéri [17] (excess)        313.647267       314        +1   5
+        K4 (11, 4)        150   Gijswijt–Polak [10]       151.244295       152        +2   5
+        K6 (7, 2)         528   Kéri [17] (excess)        533.041488       534        +6   5
+        K8 (7, 2)       1,984   Kéri [17] (excess)       2017.532801      2,018      +34   5
+        K9 (7, 2)       3,536   Kéri [17] (excess)       3555.129307      3,556      +20   5
+
+
+
+6     Formal Veriﬁcation in Lean 4 and Zero-Float Certiﬁcation
+To eliminate any possibility of logical, indexing, or ﬂoating-point rounding error, our veriﬁca-
+tion architecture enforces a strict separation between unveriﬁed discovery algorithms and exact
+mathematical proof checkers:
+
+    1. Pure-kernel Lean 4 library (covering-codes-lean4).             Built against Lean 4
+       (v4.35.0) and Mathlib (v4.35.0), our formal library comprises seven modules:
+
+        • Basic.lean:   Deﬁnitions of Word, IsCovering, LowerBound, UpperBound,
+          sphereVol, ballVol, and consistency lemma LowerBound.le_of_upperBound.
+        • BlockwiseAmalgamation.lean:     Proofs of Lemma                    2.1,     Theorem    2.2,
+          directSum_upperBound, Theorem 2.3, and Corollary 2.4.
+        • SubfieldLinear.lean and ResidualPatch.lean: Proofs of Theorems 3.1, 3.5,
+          and 3.6 over general ﬁnite additive commutative groups.
+        • ChvatalGomoryBounds.lean and ShellConvolution.lean:                     Proofs of Proposi-
+          tion 4.1 and Theorems 4.2, 4.3, and 4.4.
+Preprint, December 6, 2026                                                                             16
+
+
+
+Table 3: Exact rational LDLT dual certiﬁcates (32 parameter sets over q ∈ {3, 4, 5}) on instances
+improved numerically in Gijswijt and Polak [10], all strictly exceeding Kéri’s tables [17] (listed
+under Kéri LB; 29 match the 512-bit integer values of [10], while K4 (10, 2), K5 (8, 1), and
+K5 (10, 3) certify double-precision bounds).
+ Parameter    Kéri LB   (Nnum /Nden )1/3   Cert. LB   Parameter    Kéri LB   (Nnum /Nden )1/3   Cert. LB
+ K3 (7, 2)         26           26.4109          27   K4 (8, 3)         44           45.0263          46
+ K3 (8, 1)        402          402.9462         403   K4 (9, 2)        751          774.4658         775
+ K3 (8, 2)         54           57.4973          58   K4 (9, 3)        110          115.3227         116
+ K3 (8, 3)         14           15.5975          16   K4 (9, 4)         26           26.6698          27
+ K3 (9, 1)      1,060         1063.9728       1,064   K4 (10, 2)     2,412         2458.7976       2,459
+ K3 (9, 3)         27           30.1036          31   K4 (10, 4)        59           61.0996          62
+ K3 (10, 3)        57           60.4272          61   K4 (11, 5)        36           36.5900          37
+ K3 (11, 3)       117          128.2650         129   K5 (5, 1)        160          161.0327         162
+ K3 (11, 4)        30           33.2216          34   K5 (7, 1)      2,722         2764.7282       2,765
+ K3 (11, 5)        11           11.9664          12   K5 (7, 2)        225          235.3610         236
+ K3 (12, 4)        62           64.7824          65   K5 (8, 1)     11,945        12084.6714      12,085
+ K3 (12, 5)        18           20.5320          21   K5 (8, 2)        821          860.1300         861
+ K4 (6, 2)         32           32.9104          33   K5 (8, 3)        109          110.2427         111
+ K4 (7, 1)        762          775.0768         776   K5 (9, 3)        330          353.3173         354
+ K4 (7, 2)         84           87.6391          88   K5 (10, 3)     1,163         1213.1139       1,214
+ K4 (8, 2)        240          250.8773         251   K5 (10, 4)       162          176.2303         177
+
+
+
+         • Certificates.lean: 31 concrete LowerBound theorems proved by pure kernel re-
+           duction via lowerBound_of_twoRoundCG.
+
+      Running lake env lean scripts/verify_axioms.lean conﬁrms that all 65 au-
+      dited declarations compile with zero sorry declarations, zero Lean.ofReduceBool
+      (native_decide) reductions, zero compiler warnings, and depend solely on Lean’s stan-
+      dard foundational axioms (propext, Classical.choice, Quot.sound). In addition,
+      specializing ShellConvolution.lean to LeapsInBounds.TernaryCoveringCode yields
+      48 pure-kernel lower-bound certiﬁcates and 2 explicit codeword upper-bound witnesses
+      (K3 (10, 5) ≤ 12 and K3 (12, 7) ≤ 6) contributed upstream to the Leaps in Bounds reposi-
+      tory [18].
+
+  2. Standalone zero-ﬂoat Python veriﬁer (scripts/verify_all_records.py). All
+     4 upper-bound witnesses in Table 1 and all 41 exact rational semideﬁnite dual
+     certiﬁcates in Tables 2 and 3 (9 + 32 = 41 compressed .json.xz ﬁles) are
+     independently veriﬁed from scratch using only Python’s exact integer arithmetic,
+     fractions.Fraction, and integer numpy arrays (zero ﬂoating-point operations anywhere
+     in scripts/verify_all_records.py). For each upper-bound witness, the script checks
+     rankFp (H) = r, computes the exact syndrome R-ball dilation in Frp , veriﬁes disjointness
+     H(Cpatch )∩S = ∅, enumerates all |Usyn |·pmn−r residual words via reduced row-echelon ker-
+     nel vectors, and conﬁrms minw∈Cpatch dH (x, w) ≤ R on every residual word. For each lower-
+     bound certiﬁcate, the script re-veriﬁes every node of the Chvátal–Gomory proof DAG D
+     via exact integer ceiling arithmetic, reconstructs the integer Terwilliger linear forms and
+     block matrices Xb (x) independently from 5-part compositions, veriﬁes Yb  0 via exact
+     rational complete-diagonal-pivot LDLT factorization over Q, checks Nden cν − dν ≥ 0 for
+     all ν ∈ Vn , and conﬁrms (K − 1)3 Nden < Nnum via exact integer binary search.
+
+
+Funding
+This research received no speciﬁc grant from any funding agency in the public, commercial, or
+not-for-proﬁt sectors.
+Preprint, December 6, 2026                                                                       17
+
+
+Declaration of Competing Interest
+The author declares that he has no known competing ﬁnancial interests or personal relationships
+that could have appeared to inﬂuence the work reported in this paper.
+
+
+Data and Code Availability
+The complete Lean 4 formalization,            all 45 compressed certiﬁcate archives
+(certificates/*.json.xz) with SHA-256 digests (verified_records_master.json), and
+the standalone zero-ﬂoat veriﬁcation script (scripts/verify_all_records.py) are openly
+available under the MIT License at https://github.com/ramuza0113-sketch/covering-c
+odes-lean4 and permanently archived on Zenodo (Software DOI: 10.5281/zenodo.24867132;
+Preprint DOI: 10.5281/zenodo.24867073).
+
+
+Declaration of Generative AI and AI-Assisted Technologies in
+the Writing Process
+During the preparation of this work, the author used an AI coding and research assistant (Google
+Gemini / Antigravity) to assist in exploring problem formulations, implementing heuristic ﬁnite-
+ﬁeld simulated-annealing/WalkSAT search and Clarabel semideﬁnite rounding scripts, drafting
+Lean 4 proof tactics, and polishing the English exposition. To preclude any mathematical, logi-
+cal, or numerical error arising from AI assistance, every theoretical result (65 declarations across
+7 modules) was formally veriﬁed inside the Lean 4 kernel (v4.35.0 with Mathlib v4.35.0, zero
+sorry, zero native_decide, and standard axioms only), and all 45 upper-bound witnesses and
+exact rational LDLT dual certiﬁcates were independently veriﬁed in exact zero-ﬂoat integer
+and rational arithmetic. After using these tools, the author reviewed, veriﬁed, and edited all
+content and takes full responsibility for the content of the publication.
+
+
+References
+ [1] A. Beutelspacher, “On t-covers in ﬁnite projective spaces,” Journal of Geometry, vol. 12,
+     no. 1, pp. 10–16, 1979 (see also “Partitions of ﬁnite vector spaces: an application of the
+     Frobenius number in geometry,” Archiv der Mathematik, vol. 31, pp. 202–208, 1978).
+
+ [2] W. Chen and I. S. Honkala, “Lower bounds for q-ary covering codes,” IEEE Transactions
+     on Information Theory, vol. 36, no. 3, pp. 664–671, 1990.
+
+ [3] G. Cohen, I. Honkala, S. Litsyn, and A. Lobstein, Covering Codes, North-Holland Mathe-
+     matical Library, vol. 54. Amsterdam: Elsevier, 1997.
+
+ [4] A. A. Davydov, “Constructions and families of covering codes and saturated sets of points in
+     projective geometry,” IEEE Transactions on Information Theory, vol. 41, no. 6, pp. 2071–
+     2080, 1995.
+
+ [5] A. A. Davydov and P. R. J. Östergård, “Linear codes with covering radius R = 2, 3 and
+     codimension tR,” IEEE Transactions on Information Theory, vol. 47, no. 1, pp. 416–421,
+     2001.
+
+ [6] A. A. Davydov, M. Giulietti, S. Marcugini, and F. Pambianco, “Linear nonbinary covering
+     codes and saturating sets in projective spaces,” Advances in Mathematics of Communica-
+     tions, vol. 5, no. 1, pp. 119–147, 2011.
+Preprint, December 6, 2026                                                                  18
+
+
+ [7] A. Florath, “Formal foundations and proof-carrying certiﬁcates for q-ary covering codes in
+     Lean 4,” arXiv preprint arXiv:2606.09600, June 2026.
+
+ [8] D. Gijswijt, Matrix Algebras and Semideﬁnite Programming Techniques for Codes, Ph.D.
+     dissertation, University of Amsterdam, 2005.
+
+ [9] D. Gijswijt, A. Schrijver, and H. Tanaka, “New upper bounds for nonbinary codes based on
+     the Terwilliger algebra and semideﬁnite programming,” Journal of Combinatorial Theory,
+     Series A, vol. 113, no. 8, pp. 1719–1731, 2006.
+
+[10] D. Gijswijt and S. Polak, “Semideﬁnite lower bounds for covering codes,” IEEE
+     Transactions on Information Theory, vol. 72, no. 9, pp. 6599–6614, 2026 (preprint
+     arXiv:2504.01932).
+
+[11] P. J. Goulart and Y. Chen, “Clarabel: An interior-point solver for conic programs with
+     quadratic objectives,” arXiv preprint arXiv:2405.12762, 2024.
+
+[12] L. Habsieger, “Lower bounds for q-ary coverings by spheres of radius one,” Journal of
+     Combinatorial Theory, Series A, vol. 67, no. 2, pp. 199–222, 1994.
+
+[13] H. O. Hämäläinen, I. S. Honkala, S. N. Litsyn, and P. R. J. Östergård, “Football pools—a
+     game for mathematicians,” The American Mathematical Monthly, vol. 102, no. 7, pp. 579–
+     588, 1995.
+
+[14] I. S. Honkala, “On (k, t)-subnormal covering codes,” IEEE Transactions on Information
+     Theory, vol. 37, no. 4, pp. 1203–1206, 1991.
+
+[15] G. Kéri and P. R. J. Östergård, “Bounds for covering codes over large alphabets,” Designs,
+     Codes and Cryptography, vol. 37, no. 1, pp. 45–60, 2005.
+
+[16] G. Kéri, “On the normality of (non-mixed and mixed) optimal covering codes,” in Pro-
+     ceedings of the 19th International Symposium on Mathematical Theory of Networks and
+     Systems (MTNS 2010), Budapest, Hungary, 2010, pp. 2139–2141.
+
+[17] G. Kéri, “Tables for bounds on covering codes,” online tables, Institute for Computer
+     Science and Control (SZTAKI), Budapest, updated Nov. 2011, https://old.sztaki.hu/
+     ~keri/codes/.
+
+[18] D. Munro et al., Leaps in Bounds: A Collaborative Repository of Formally Veriﬁed and
+     Certiﬁed Bounds in Discrete Mathematics, https://leapsinbounds.org/ (https://gi
+     thub.com/daniel-munro/leaps-in-bounds), 2026.
+
+[19] A. C. Lobstein and G. J. M. van Wee, “On normal and subnormal q-ary codes,” IEEE
+     Transactions on Information Theory, vol. 35, no. 6, pp. 1291–1295, 1989.
+
+[20] M. Marosi, “New upper and lower bounds on covering codes Kq (n, R) for alphabets of size
+     5 ≤ q ≤ 21,” arXiv preprint arXiv:2608.19872, Sept. 2026.
+
+[21] P. R. J. Östergård, “Upper bounds for q-ary covering codes,” IEEE Transactions on In-
+     formation Theory, vol. 37, no. 3, pp. 660–664, 1991.
+
+[22] P. R. J. Östergård, “Constructing covering codes by tabu search,” Journal of Combinatorial
+     Designs, vol. 5, no. 1, pp. 71–80, 1997.
+
+[23] P. R. J. Östergård and M. K. Kaikkonen, “New upper bounds for binary covering codes,”
+     Discrete Mathematics, vol. 178, no. 1–3, pp. 165–179, 1998.
+Preprint, December 6, 2026                                                                19
+
+
+[24] A. Schrijver, “New code upper bounds from the Terwilliger algebra and semideﬁnite pro-
+     gramming,” IEEE Transactions on Information Theory, vol. 51, no. 8, pp. 2859–2866,
+     2005.
+
+[25] G. J. M. van Wee, “Improved sphere bounds on the covering radius of codes,” IEEE
+     Transactions on Information Theory, vol. 34, no. 2, pp. 237–245, 1988.
+
+[26] G. J. M. van Wee, “Bounds on packings and coverings by spheres in q-ary and mixed
+     Hamming spaces,” Journal of Combinatorial Theory, Series A, vol. 57, no. 1, pp. 117–129,
+     1991.
+
+[27] Z. Zhang and C. Lo, “Linear inequalities for covering codes: Part II—Triple covering
+     inequalities,” IEEE Transactions on Information Theory, vol. 38, no. 6, pp. 1648–1662,
+     1992.
+

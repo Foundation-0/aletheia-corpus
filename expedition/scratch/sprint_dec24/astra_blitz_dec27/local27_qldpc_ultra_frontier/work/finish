@@ -1,0 +1,33 @@
+
+-- Verify the entire orbit with a shared reduced basis.
+def walk (f : Nat → Nat) (ok : Nat → Bool) : Nat → Nat → Nat
+  | 0, x => x
+  | m+1, x => if ok x then walk f ok m (f x) else 0
+
+theorem walkSound (f : Nat → Nat) (ok : Nat → Bool) (m x : Nat)
+    (h : walk f ok m x ≠ 0) :
+    ∀ i, i < m → ok (Nat.rec x (fun _ y => f y) i) = true := by
+  induction m generalizing x with
+  | zero => intro i hi; omega
+  | succ m ih =>
+    rw [walk] at h
+    split at h
+    · rename_i hx
+      intro i hi
+      cases i with
+      | zero => exact hx
+      | succ i =>
+        have shift (j : Nat) :
+            Nat.rec x (fun _ y => f y) (j+1) = Nat.rec (f x) (fun _ y => f y) j := by
+          induction j with
+          | zero => rfl
+          | succ k hk => exact congrArg f hk
+        rw [shift]
+        exact ih _ h i (by omega)
+    · contradiction
+
+def orbit (n p b d : Nat) (a h : List Nat) (v : Nat) :=
+  let basis := echelon a
+  let ok := fun x => x < 2^n && weight 16 x == d && orth [x] h && normal basis x != 0
+  walk (spin p b) ok p v == v && v != 0
+

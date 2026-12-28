@@ -1,0 +1,1048 @@
+Exact Tensor Rank and Border Rank of 3 × 3 Symmetric Matrix
+ Multiplication Across All Fields and a General Lower Bound in
+                      Arbitrary Dimension
+                                              Dustin Reed
+                                           Omniforge Labs
+                                      ORCID: 0009-0001-3463-3143
+
+                                    2026-12-20       (Version 2.0.1)
+
+
+                                                 Abstract
+         Let µn : Symn (K) × Symn (K) → Mn (K), µn (A, B) = AB, denote the full ordered
+     bilinear product of two independent symmetric n × n matrices over a field K. For n = 3,
+     the structure tensor of µ3 has format 6 × 6 × 9; across the 24 tested Koszul flattenings (6
+     mode permutations and p ∈ {1, 2, 3, 4}), the strongest resulting border-rank lower bound is
+     10. We determine both the geometric border rank RK (µ3 ) over an algebraic closure K and
+     the exact base-field tensor rank RK (µ3 ) for every field K:
+                                                               (
+                                                                15 if K ∼
+                                                                        = F2 ,
+                         RK (µ3 ) = 14 (∀K),        RK (µ3 ) =
+                                                                14 if |K| ≥ 3.
+
+     Combining our lower bound RF2 (µ3 ) ≥ 15 with the integer rank-15 scheme published by
+     Khoruzhii, Gelß, and Pokutta [12], we obtain RA (µ3 ) = 15 for every commutative ring A
+     admitting a unital ring homomorphism A → F2 ; in particular RZ (µ3 ) = 15 > 14 = RQ (µ3 ).
+     Our proof combines four components: (i) a universal parametric 9 + 4 + 1 = 14-term
+     staircase decomposition establishing RK (µ3 ) ≤ 14 whenever |K| ≥ 4, paired with explicit
+     rank-14 schemes over Z[1/6] and F3 ; (ii) an all-characteristic Borel-fixed border-apolarity
+     reduction (requiring only the three multidegrees (1, 1, 0), (2, 0, 0), (2, 1, 0)), complete weight-
+     flag exhaustion of 4-dimensional Borel-fixed subspaces across characteristic 0, odd prime
+     characteristics, and characteristic 2, a uniform direct-sum projection argument eliminating
+     continuous projective families, and a 21 × 21 symmetric-form dimension obstruction via the
+     polarized quadratic Jordan pairing (char(K) ̸= 2) and an explicit symmetrized quotient
+     isomorphism (char(K) = 2); (iii) an exact finite-field proof of RF2 (µ3 ) = 15 via the 128-
+     orbit classification of [14, 9, d ≥ 3] binary linear codes, the coupled-mode Tight-Slice Support
+     Lemma, and exhaustive refutation; and (iv) an explicit {−1, 0, 1}-entry 450 × 450 non-hook
+     Young flattening bound RC (µ3 |Sym20 ×Sym3 ) ≥ 12 together with the arbitrary-dimension lower
+     bound RK (µn ) ≥ n2 +2n−2 for all n ≥ 3 and every field K with char(K) ̸= 2. Theorems 1.3
+     and 1.6 and Corollary 1.7 (for RA (µ3 ) = 15) are formalized end-to-end in standalone zero-
+     Mathlib Core Lean 4; Theorems 1.1, 1.2, and 1.5 pair formalized Core Lean 4 algebraic,
+     polynomial, and modular certificates with manuscript-level geometric or representation-
+     theoretic arguments and independent symbolic/C11 verifiers (Section 7). All results have
+     been internally verified and have not yet undergone external academic peer review.
+
+
+1    Introduction
+Determining the exact tensor rank RK (T ) over a base field K and the geometric border rank
+RK (T ) over an algebraic closure K of small matrix multiplication tensors is a central problem in
+algebraic complexity theory and algebraic geometry [14, 7]. For ordinary matrix multiplication
+M⟨u,v,w⟩ , exact border ranks over C are known in only a handful of small formats, including
+
+                                                     1
+RC (M⟨2,2,2⟩ ) = 7 [13], RC (M⟨2,2,3⟩ ) = 10, and RC (M⟨2,3,3⟩ ) = 14 via border apolarity [6, 8]. Over
+small finite fields, base-field tensor rank can strictly exceed both border rank and extension-
+field tensor rank: for example, RF2 (M⟨2,3,3⟩ ) = 15 [11] and RF3 (M⟨2,3,3⟩ ) = 15 [16], whereas
+RC (M⟨2,3,3⟩ ) = 14 [8].
+    In structured linear algebra, a natural companion family is the full ordered bilinear product
+of two independent symmetric n × n matrices,
+                    µn : Symn (K) × Symn (K) −→ Mn (K),         µn (A, B) = AB,
+whose structure tensor has format n+1       × n+1  × n2 . Because AB is not symmetric in general,
+                                                
+                                        2      2
+µn is distinct from the symmetrized Jordan product AB + BA [15], from matrix-by-transpose
+multiplication AT A [9], and from symmetric matrix–vector multiplication [18]. Non-Koszul
+Young flattenings have also been studied for GL(V )-invariant tensors arising from constant-
+rank matrix spaces [17] and irreducible triple products [10], whereas µ3 has variable output
+slice ranks {3, 4, 5, 6} and reducible output space M3 .
+    Explicit low-rank schemes for structured matrix multiplication formats have been   Pn investi-
+                                                                                              2
+gated via flip-graph search [12], and the square-pyramidal upper bound S(n) =            k=1 k =
+n(n + 1)(2n + 1)/6 holds constructively over any commutative ring with 6 invertible (formalized
+in lean/Thm14/SymSymUnits.lean), giving RQ (µ2 ) ≤ 5, RQ (µ3 ) ≤ 14, and RQ (µ4 ) ≤ 30. At
+n = 2, RK (µ2 ) = RK (µ2 ) = 5 for char(K) ̸= 2. At n = 3, µ3 shares format 6 × 6 × 9 with
+rectangular matrix multiplication M⟨2,3,3⟩ and upper-by-lower triangular multiplication U3 ×L3 ,
+yet differs sharply in slice geometry and rank (Remark 1.9). Across the 24 tested Koszul flat-
+tenings of µ3 (6 mode permutations and p ∈ {1, 2, 3, 4}), the strongest resulting border-rank
+lower bound is 10.
+    This Version 2.0.1 is a verification, formalization, low-memory engineering, and exposi-
+tion revision of Version 2.0.0 (DOI 10.5281/zenodo.25465027; concept DOI 10.5281/zenodo.
+25414118, extending v1.0.0 25414119, v1.1.0 25431818, and v1.1.1 25436860). All five pub-
+lished JSON mathematical witnesses and all nine arbitrary-dimension Core Lean 4 source files
+(lean/Thm14/) are preserved byte-for-byte. The principal refinements in Version 2.0.1 are: (1) an
+explicit weight-flag invariant-subspace exhaustion lemma with prime-minor stability certificates,
+overlap accounting, direct-sum continuous-family proofs, and the simplified three-Grassmannian
+border-apolarity reduction; (2) a scoped Theorem 1.3 matching the exact formalized binary-
+rank statement, with extension-field comparisons and the unital ring-homomorphism hypothesis
+placed in Corollary 1.4; (3) independent GL5 (F2 ) pairwise-inequivalence certification in Python
+and exact backtracking GL5 (F2 )-isomorphism + orbit-stabilizer completeness certification in
+the secondary C11 verifier, exact Burnside enumeration, zero-symmetry exhaustive C11 verifi-
+cation, reproducible positive-control and 4,719-embedding ablation modes, and 39 permanent
+regression tests; and (4) a bounded-memory modular refactoring of lean/Mu3F2/ verifying full
+clean compilation and leanchecker--fresh replay within strict memory limits; and (5) Corol-
+lary 1.7, which combines the integer rank-15 scheme of [12] (independently re-verified on all 324
+coordinates) with Theorem 1.3 to determine RA (µ3 ) = 15 for every commutative ring A with
+a unital homomorphism A → F2 , formalized in Core Lean 4. This resolves the question of the
+exact integral rank, which Version 2.0.0 incorrectly listed as open (see ERRATA.md).
+
+Main Results
+Throughout, RK (T ) denotes the exact tensor rank of T over a field K (or over a commutative
+ring A, i.e., the minimum number of pure tensors in A6 ⊗A A6 ⊗A A9 summing to T ), while
+RK (T ) denotes the geometric border rank over an algebraic closure K of K.
+Theorem 1.1 (All Characteristics ̸= 2: Exact Border Rank and Tensor Rank 14). For every
+field K with char(K) ̸= 2 (characteristic 0 and every odd prime characteristic p ≥ 3),
+                                RK (µ3 ) = RK (µ3 ) = RK (µ3 ) = 14.
+
+                                                  2
+Theorem 1.2 (Characteristic 2 Geometric Border Rank 14 and Universal |K| ≥ 4 Rank-14
+Upper Bound). For every field K of characteristic 2,
+                                    RK (µ3 ) = RK (µ3 ) = 14.
+Moreover, for every field K with |K| ≥ 4 (of any characteristic, including every finite
+characteristic-2 extension F2k with k ≥ 2 and every infinite characteristic-2 field),
+                                         RK (µ3 ) = 14.
+Theorem 1.3 (Exact Binary Tensor Rank over F2 ). The tensor rank of full ordered 3 × 3
+symmetric matrix multiplication over F2 is exactly 15:
+                                         RF2 (µ3 ) = 15.
+Both the upper bound RF2 (µ3 ) ≤ 15 and the lower bound RF2 (µ3 ) ≥ 15 are formalized end-
+to-end in standalone zero-Mathlib Core Lean 4 (Mu3F2. Audit. exact_ rank_ mu3_ F2_ eq_ 15 in
+lean/ Mu3F2/ Mu3F2/ Statement. lean ).
+Corollary 1.4 (All-Field Dichotomy, Extension-Field Separation, and Integral-Ring Lower
+Bound). Combining Theorems 1.1, 1.2, and 1.3:
+  1. RK (µ3 ) = 14 for every field K.
+  2. RK (µ3 ) = 15 if and only if K ∼ = F2 , and RK (µ3 ) = 14 for every field K with |K| ≥ 3. In
+     particular, µ3 exhibits strict base-field versus extension-field rank separation over F2 :
+                  RF2 (µ3 ) = 15 > 14 = RF4 (µ3 ) = RF8 (µ3 ) = RF2 (µ3 ) = RF2 (µ3 ).
+
+  3. For every commutative ring A admitting a unital ring homomorphism φ : A → F2 (in
+     particular A = Z and A = Z[1/p] for every odd prime p),
+                       RA (µ3 ) ≥ RF2 (µ3 ) = 15 > 14 = RQ (µ3 ) = RZ[1/6] (µ3 ),
+     with equality RA (µ3 ) = 15 by Corollary 1.7.
+Theorem 1.5 (Explicit Non-Hook Young Flattening Bound). Let Sym20 (C3 ) = {A ∈ Sym3 (C) :
+tr(A) = 0} denote the 5-dimensional space of traceless symmetric 3 × 3 matrices. The non-hook
+Young flattening
+             Φ(2,2)→(2,2,1) µ3 |Sym20 ×Sym3 : S(2,2) (C5 ) ⊗ M3∗ −→ S(2,2,1) (C5 ) ⊗ Sym3
+                                           
+
+is represented by an explicit {−1, 0, 1}-entry 450 × 450 integer matrix with exact rank-1 denom-
+inator 40 that is invertible modulo 3 (hence Z-injective and of full rank 450 over Q and C),
+proving                                                         
+                                                            450
+                          RC (µ3 ) ≥ RC µ3 |Sym20 ×Sym3 ≥          = 12.
+                                                              40
+Theorem 1.6 (Universal Arbitrary-Dimension Exact Lower Bound for char(K) ̸= 2). Let K
+be any field with char(K) ̸= 2 (requiring neither algebraic closure nor Jordan normal form).
+Then for every integer n ≥ 3,
+                                   RK (µn ) ≥ n2 + 2n − 2.
+In particular, RK (µ3 ) ≥ 13, RK (µ4 ) ≥ 22, RK (µ5 ) ≥ 33, and RK (µ6 ) ≥ 46. Combined with
+the all-n square-pyramidal upper bound over domains with 6 invertible, this yields the two-sided
+rational rank window
+                                             n(n + 1)(2n + 1)
+                    n2 + 2n − 2 ≤ RQ (µn ) ≤                     (∀n ≥ 3),
+                                                     6
+giving 22 ≤ RQ (µ4 ) ≤ 30, 33 ≤ RQ (µ5 ) ≤ 55, and 46 ≤ RQ (µ6 ) ≤ 91. This theorem and its
+rational rank windows are formalized end-to-end and preserved byte-for-byte from Version 1.1.0
+in lean/ Thm14/ VerifyLowerBound. lean .
+
+                                                3
+Corollary 1.7 (Exact Rank over Commutative Rings with a Unital Map to F2 ). Let A be a
+commutative ring admitting a unital ring homomorphism A → F2 . Then
+
+                                                      RA (µ3 ) = 15.
+
+In particular RZ (µ3 ) = 15 > 14 = RQ (µ3 ). The upper bound is the base change along Z → A
+of the integer rank-15 scheme of Khoruzhii, Gelß, and Pokutta [12, Table 3, row ss, n = 3];
+the lower bound is Theorem 1.3. Both directions are formalized in Core Lean 4 (Mu3F2. Audit.
+exact_ ring_ rank_ mu3_ eq_ 15 and Mu3F2. Audit. exact_ int_ rank_ mu3_ eq_ 15 in lean/ Mu3F2/
+Mu3F2/ RingRank15. lean ).
+
+Remark 1.8 (Attribution). The constructive upper bound RZ (µ3 ) ≤ 15 is due to [12], who
+obtained it by Hensel lifting of an F2 scheme and released it as ss-333-rank15-rec-0-0-0-z.txt
+in the repository github.com/khoruzhii/flip-cpd (MIT License); [12] makes no lower-bound or
+optimality claim. Our contribution to Corollary 1.7 is the matching lower bound (Theorem 1.3),
+the resulting exact value, an independent re-verification of the published integer scheme, and
+the Core Lean 4 formalization of the combined statement. A verbatim copy of the scheme
+and its license notice is redistributed in third_party/kgp_flip_cpd/. Taking A = Z(2) shows
+moreover that every rank-14 decomposition of µ3 over Q (such as the rank-14 Q-scheme of [12]
+or certs/ss3_rank14_q.json) involves at least one coefficient with even denominator.
+
+ Field / Ring K                   RK (µ3 ) RK (µ3 )       Upper-Bound Witness        Lower-Bound Mechanism
+ F2                                 14       15            ss3_rank15_f2.json        128-code exhaustion (Thm. 1.3)
+ F3                                 14       14            ss3_rank14_f3.json        Jordan pairing + flags (Thm. 1.1)
+ F4 , F8 , F2k (k ≥ 2)              14       14           Q(α, γ) / f4,f8.json       Divided-power Borel (Thm. 1.2)
+ char(K) = 2, |K| = ∞               14       14             Q(α, γ) (Prop. 2.1)      Divided-power Borel (Thm. 1.2)
+ char(K) ̸= 2, |K| ≥ 5              14       14        ss3_rank14_q.json / Q(α, γ)   Jordan pairing + flags (Thm. 1.1)
+ Ring A, unital A → F2 (e.g. Z)     —        15              Z-scheme of [12]        Reduction to F2 (Cor. 1.7)
+
+
+Table 1: Field-by-field summary of RK (µ3 ) and RK (µ3 ) across every field K and commutative
+rings admitting a unital homomorphism to F2 .
+
+Remark 1.9 (Comparison with U3 ×L3 and M⟨2,3,3⟩ ). Although µ3 , U3 ×L3 , and M⟨2,3,3⟩ all have
+format 6 × 6 × 9, they are pairwise non-isomorphic over every field K (including char(K) = 2).
+Because 9 ̸= 6, any tensor isomorphism (even allowing mode permutations) preserves the unique
+9-dimensional mode and therefore the minimum rank of nonzero slices in that mode: 1 for U3 ×L3
+(output entry (0, 2) gives u02 ℓ22 ), 2 for M⟨2,3,3⟩ (each slice I2 ⊗ B has even rank 2 rank(B)),
+and 3 for µ3 (Proposition 6.1 for char(K) ̸= 2, and direct exhaustion of all 511 nonzero slices
+in Section 4 for char(K) = 2). Their ranks also separate within matching base fields:
+                                         u00 u01 u02                   
+                                                                  ℓ00 0 0
+     Over Z, Q, and C: writing U =        0  u11 u12   and L = 10 11
+                                                                  ℓ   ℓ 0   , the product U L uses 1
+                                                  0     0 u22                ℓ20 ℓ21 ℓ22
+      product u00 ℓ00 , 2 products u02 ℓ22 , u12 ℓ22 , 3 products u22 ℓ20 , u22 ℓ21 , u22 ℓ22 , and 7 Strassen
+      multiplications over Z for the 2 × 2 block ( uu01        u02
+                                                            11 u12 )
+                                                                     ℓ10 ℓ11
+                                                                     ℓ20 ℓ21 , yielding RQ (U3 × L3 ) ≤
+      RZ (U3 × L3 ) ≤ 13 < 14 = RC (µ3 ) = RQ (µ3 ). On the 450 × 450 flattening of Theorem 1.5,
+      exact Q computation gives rank 336 on the traceless projection Ptr of U3 × L3 and rank
+      337 on the specified explicit projection Pgen defined in verify/verify_young_flattening_
+      lb12.py (both giving bound ⌈·/40⌉ = 9), versus full rank 450 (bound 12) on µ3 |Sym2 ×Sym .
+                                                                                                         0     3
+
+
+    Over F3 : Theorem 1.1 gives RF3 (µ3 ) = 14, whereas Wang [16] proves RF3 (M⟨2,3,3⟩ ) = 15,
+     yielding the strict same-field separation RF3 (µ3 ) = 14 < 15 = RF3 (M⟨2,3,3⟩ ).
+
+    Over F2 and F4 : Theorem 1.3 gives RF2 (µ3 ) = 15 = RF2 (M⟨2,3,3⟩ ) [11], while Theorem 1.2
+     gives RK (µ3 ) = 14 already over F4 and F8 (and every |K| ≥ 4).
+
+
+                                                            4
+2     Universal Parametric Rank-14 Construction for |K| ≥ 4
+We first prove the constructive upper bound RK (µ3 ) ≤ 14 simultaneously for every field K with
+|K| ≥ 4. For any field K with |K| ≥ 4, because 0 ̸= −1 in K (in characteristic 2, −1 = 1), the
+complement K \ {0, −1} has cardinality |K| − 2 ≥ 2. Hence there exist two distinct elements
+α, γ ∈ K \ {0, −1}, for which all five quantities
+
+                             α,         γ,   1 + α,       1 + γ,         γ−α
+
+are nonzero and hence invertible in K.
+
+Proposition 2.1 (Parametric 9 + 4 + 1 = 14 Staircase Decomposition). Let R be any com-
+mutative ring containing elements α, γ ∈ R such that α, γ, 1 + α, 1 + γ, and γ − α are units in
+R. Then µ3 : Sym3 (R) × Sym3 (R) → M3 (R) admits an explicit exact bilinear decomposition of
+rank 14 over R.
+
+Proof. Define the symmetric 3 × 3 matrix Q and its trailing 2 × 2 Schur complement S:
+                                            
+                              1    1      1                       
+                                                              α α
+                      Q := 1 1 + α 1 + α ,
+                                                    S :=           .
+                                                              α γ
+                              1 1+α 1+γ
+
+Because det(Q) = det(S) = α(γ − α) is a unit in R, Q is invertible over R with explicit inverse
+                                                                    
+                                        (α + 1)(γ − α) α − γ 0
+                               1
+                     Q−1 =                 α−γ            γ     −α .
+                            α(γ − α)
+                                               0          −α      α
+
+All entries of Q lie in {1, 1 + α, 1 + γ} and all entries of S lie in {α, γ}, so every entry of Q and
+S is a unit in R.
+    Given arbitrary A, B ∈ Sym3 (R), apply the invertible symmetric change of variables b :=
+Q−1 BQ−1 ∈ Sym3 (R), so that (AQb)Q = AB. Compute the following 9 + 4 + 1 = 14 bilinear
+products of linear forms in A and b (hence in A and B):
+                                                                   (3)
+    1. Level 3 (9 products): For 0 ≤ i, a ≤ 2, set Pia := (AQ)ia (bQ)ai . The weighted
+                  (3)                     (3)           P2      (3)          P2    (3)
+       residual Ria := QP
+       P                       P ia − Pia satisfies
+                          ia (AQb)                  P a=0 Ria = 0 and i=0 Ria = 0 because
+          a Qia (AQb)ia =    a  k (AQ)ik bka Qai =     k (AQ)ik (bQ)ki (using symmetry of Q and b),
+                                                   (3)
+       and symmetrically for columns. Thus R is recovered linearly from its trailing 2 × 2
+                     (3)
+       submatrix Ri+1,a+1 (0 ≤ i, a ≤ 1).
+
+    2. Level 2 (4 products):   P Let At , bt ∈ Sym2 (R) be the trailing   P 2 × 2 submatrices of
+       A, b, and let mA (i) := 2k=0 Ai+1,k = (AQ)i+1,0 and mb (a) := 2k=0 ba+1,k = (bQ)a+1,0
+       (i, a ∈ {0, 1}). Since Qi+1,a+1 = 1 + Sia , we have (AQ)i+1,a+1 = mA (i) + (At S)ia and
+       (AQb)i+1,a+1 = mA (i)mb (a) + (At Sbt )ia . Applying the universal polynomial identity over
+       Z[m, u, v, x, y, p],
+                                                  
+             m (m + 1)(uv + p) − (u + x)(v + y) = (mu − x)(mv − y) + (m + 1)(mp − xy),
+
+       with m = Sia , u = mA (i), v = mb (a), x = (At S)ia , y = (bt S)ai , and p = (At Sbt )ia gives
+                                  (3)                                           (2)
+                          Sia Ri+1,a+1 = edgeA (i, a) edgeb (a, i) + Qi+1,a+1 Ria ,
+
+                                                                                                 (2)
+       where edgeA (i, a) := Sia mA (i) − (At S)ia , edgeb (a, i) := Sai mb (a) − (bt S)ai , and Ria :=
+                                                                          (2)
+       Sia (At Sbt )ia − (At S)ia (bt S)ai . Computing the 4 products Pia := edgeA (i, a) edgeb (a, i)
+       (0 ≤ i, a ≤ 1) leaves only R(2) .
+
+                                                      5
+    3. Level 1 (1 product): By symmetry of S, At , bt , R(2) has zero row and column sums,
+           (2)      (2)    (2)       (2)
+       so R00 = R11 = −R01 = −R10 . Direct expansion over Z[α, γ] yields the exact rank-1
+       cancellation
+               (2)                                      
+             R11 = γ α(A12 + A22 )b12 + (αA12 + γA22 )b22 − (αA12 + γA22 )(αb12 + γb22 )
+                 = α(γ − α) A12 b12 ,
+
+      which is a single bilinear product P (1) := A12 · α(γ − α)b12 whose total denominator
+                                                                   
+
+      divides αγ(1 + α)(1 + γ)(γ − α).
+                                    (3)              (2)                   (2)
+Reconstructing R(2) from P (1) , Ri+1,a+1 = (Pia + Qi+1,a+1 Ria )/Sia , the first row and column
+                                                           (3)       (3)
+of R(3) by zero row/column sums, (AQb)ia = (Pia + Ria )/Qia , and finally AB = (AQb)Q
+expresses all 9 entries of AB as R-linear combinations of the 14 products.
+
+The ring-level algebraic identity of Proposition 2.1 (taking α, γ and five unit hypotheses ex-
+plicitly) is formalized in Wave5.AllFields14.mu3_rank_le_14_of_two_units (lean/Wave5/Wave5/
+Mu3AllFields14.lean) and cross-checked in verify/verify_parametric_rank14_all_fields.py;
+the cardinality inference |K| ≥ 4 =⇒ ∃ α, γ is the elementary step above. Specializ-
+ing to F8 = F2 [x]/(x3 + x + 1) with (α, γ) = (x, x2 ) yields certs/ss3_rank14_f8.json (mu3_
+rank_le_14_GF8). Together with the explicit witnesses over Z[1/6] (certs/ss3_rank14_q.json,
+Wave5.mu3_rank_le_14_Zinv6), F3 (certs/ss3_rank14_f3.json, Wave5.mu3_rank_le_14_GF3), and
+F4 (certs/ss3_rank14_f4.json, Wave5.mu3_rank_le_14_GF4), this establishes RK (µ3 ) ≤ 14 for
+every field K with |K| ≥ 3.
+
+
+3     All-Characteristic Border Apolarity and Weight-Flag Ex-
+      haustion (Theorems 1.1 and 1.2)
+We establish the universal geometric border-rank lower bound RK (µ3 ) ≥ 14 for every alge-
+braically closed field K of arbitrary characteristic. Set U ∗ = Sym3 (K) (dim = 6), V ∗ =
+Sym3 (K) (dim = 6), and W = M3 (K) (dim = 9), viewing µ3 ∈ U ⊗ V ⊗ W with contraction
+map TW : U ∗ ⊗ V ∗ → W , X ⊗ Y 7→ XY . We define S 2 (U ∗ ) as the 21-dimensional space of
+homogeneous degree-2 polynomials on U (basis monomials xa xb for 0 ≤ a ≤ b ≤ 5). Crucially,
+in this monomial basis the cross-term xa xb (a < b) has coefficient 1 rather than 2, so evaluation
+at {ea : 0 ≤ a ≤ 5} ∪ {ea + eb : 0 ≤ a < b ≤ 5} yields 21 linearly independent functionals on
+S 2 (U ∗ ) over every field, including characteristic 2.
+
+3.1    Three-Grassmannian Border-Apolarity Reduction in Arbitrary Charac-
+       teristic
+Lemma 3.1 (GL3 -Equivariance and Divided-Power Borel Action). The connected algebraic
+group GL3 (K) acts on U ∗ × V ∗ × W by
+
+                        g · (X, Y, M ) = gXg T , g −T Y g −1 , gM g −1 ,
+                                                                      
+
+making TW : U ∗ ⊗ V ∗ → W GL3 -equivariant in every characteristic. Let B = T ⋉ UB ⊂
+GL3 (K) be the upper-triangular Borel subgroup. Because K is infinite, every B-stable subspace
+of a rational B-module decomposes as a direct sum of weight spaces under the diagonal torus
+         ×
+T = (K )3 . Moreover, for each of the three positive roots (i, j) ∈ {(0, 1), (1, 2), (0, 2)}, the
+one-parameter subgroup gij (s) = I + sEij ∈ UB (K) acts on U ∗ ⊗ V ∗ by a polynomial of degree
+at most 4 in s:
+                                                                                          4
+                                                                                                    (ij)
+                                                                                          X
+                                          T                −T                −1
+                                                                                                sd Md (X ⊗ Y ).
+                                                                                 
+       gij (s) · (X ⊗ Y ) = gij (s)Xgij (s)       ⊗ gij (s)      Y gij (s)            =
+                                                                                          d=0
+
+
+                                                      6
+Because K is infinite, a subspace I ⊆ ker(TW ) is UB -stable if and only if it is invariant under
+                                                  (ij)
+all 12 positive-degree divided-power operators Md (d ∈ {1, 2, 3, 4}). Passing to the annihilator
+E = annker(TW )∗ (I), I is B-stable if and only if E is weight-homogeneous and invariant under
+                                       (ij)         (ij)
+the 12 transposed dual operators Dd           := (Md |ker TW )T (since gij (s)−1 = gij (−s) traverses the
+same one-parameter subgroup).
+Proposition 3.2 (Three-Grassmannian Border-Apolarity Reduction — Arbitrary Character-
+istic). Let K be an algebraically closed field of arbitrary characteristic, let 1 ≤ r ≤ 21, and
+suppose RK (µ3 ) ≤ r, i.e., µ3 ∈ σ
+                                 br (Seg(PU × PV × PW )). Define the compact projective product
+of three Grassmannians
+             Gr(3) := Gr(36 − r, U ∗ ⊗V ∗ ) × Gr(21 − r, S 2 U ∗ ) × Gr(126 − r, S 2 U ∗ ⊗V ∗ )
+and its closed projective GL3 -invariant incidence subvariety
+                n                                                                              o
+       Xr(3) := (I110 , I200 , I210 ) ∈ Gr(3) : I110 ⊆ ker(TW ), I110 · U ∗ + I200 ⊗ V ∗ ⊆ I210 .
+                              (3)
+Then the B-fixed locus (Xr )B is nonempty.
+Proof. For each tuple z = (um , vm , wm )rm=1 ∈ (U ×V ×W )r , consider the three evaluation maps
+                                r                               r                                   r
+      ev110 (z) : U ∗ ⊗ V ∗ → K ,      ev200 (z) : S 2 U ∗ → K ,       ev210 (z) : S 2 U ∗ ⊗ V ∗ → K ,
+evaluating polynomials in multidegrees (1, 1, 0), (2, 0, 0), and (2, 1, 0) at the r points (um , vm ).
+In every characteristic (including characteristic 2), the embeddings Seg(P5 ×P5 ) ⊂ P35 , v2 (P5 ) ⊂
+P20 (via the 21 quadratic monomials xa xb , a ≤ b), and Seg(v2 (P5 ) × P5 ) ⊂ P125 are lin-
+early non-degenerate. Since r ≤ 21, the simultaneous full-rank condition rank(ev110 (z)) =
+rank(ev200 (z)) = rank(ev210 (z)) = r defines a nonempty (hence dense) Zariski-open subset
+egen ⊆ (U × V × W )r of an irreducible affine variety (at r = 13, an explicit integer 13-
+U
+point configuration achieving full rank (13, 13, 13) over Q, F2 , F3 , and every prime p > 3 is
+certified in verify/verify_all_fields_border_apolarity.py). On U             egen , the kernels I(z) :=
+                                                        (3)
+(ker ev110 (z), ker ev200 (z), ker ev210 (z)) lie in Gr and satisfy the bilinear containment rela-
+                                                            ∗                   ∗
+tions ker Pev  110 (z) ⊆ ker(TΣ(z) ) and ker ev110 (z) · U + ker ev200 (z) ⊗ V ⊆ ker ev210 (z), where
+             r
+Σ(z) = m=1 um ⊗ vm ⊗ wm .
+                             (3)
+     Let Z ⊂ σ  br (Seg)×Gr be the Zariski closure of the graph {(Σ(z), I(z)) : z ∈ U     egen }. Because
+  (3)
+Gr is a projective variety, the first projection π1 : Z → σ   br (Seg) is proper and hence closed; since
+Σ(U egen ) is dense in σ br (Seg), π1 (Z) = σ br (Seg). The containment and multiplication-incidence
+                                                       (3)
+equations are closed conditions on σ      br (Seg) × Gr , so the nonempty projective fiber π1−1 (µ3 ) is
+                    (3)
+contained in Xr . Since µ3 is GL3 -fixed and B ⊂ GL3 (K) is a connected solvable algebraic
+                                                                                      (3)
+group, Borel’s fixed-point theorem [4] yields a B-fixed point in π1−1 (µ3 ) ⊆ Xr (cf. [6, 8]).
+
+Remark 3.3 (Relation to the Five-Grassmannian Formulation). In Version 2.0.0, border apolar-
+                                                           (5)
+ity was phrased using the five-Grassmannian product Gr adding Gr(21−r, S 2 V ∗ ) and Gr(126−
+r, U ∗ ⊗S 2 V ∗ ). Because our obstruction uses only the side-U incidence I110 ·U ∗ +I200 ⊗V ∗ ⊆ I210 ,
+                 (5)    (3)
+projecting Xr → Xr shows that Proposition 3.2 suffices directly and simplifies the geometric
+setup while remaining compatible with the existing side-U Core Lean 4 certificates.
+
+3.2     Complete Weight-Flag Invariant-Subspace Exhaustion
+                 (3)
+To rule out (X13 )B ̸= ∅, we must exhaust all 4-dimensional weight-homogeneous D-invariant
+subspaces E = annker(TW )∗ (I110 ) ⊆ ker(TW )∗ over K without assuming rationality over the
+prime field. Observing that individual nonzero matrix entries of raising operators survive re-
+duction modulo p does not by itself guarantee constancy of matrix ranks across characteristics;
+the following lemma provides a rigorous rank-certified exhaustion over every field.
+
+                                                       7
+Lemma 3.4 (Weight-Flag Invariant-Subspace Exhaustion Across All Characteristics). Let
+K be an algebraically closed field. Construct the integral contraction matrix TW (9 × 36,
+unimodular rank 9 via 9 unit pivot columns), its weight-homogeneous integral kernel basis
+K ∈ Z36×27 (dim ker(TW ) = 27 over every field), and the 12 transposed divided-power oper-
+ators D0 , . . . , D11 ∈ Z27×27 on ker(TW )∗ . Then:
+  1. Every d-dimensional weight-homogeneous D-invariant subspace E ⊆ ker(TW )∗ admits a
+     D-invariant weight-homogeneous flag 0 = F0 ⊊ F1 ⊊ · · · ⊊ Fd = E with dim(Fk+1 /Fk ) =
+     1, where each Fk+1 = Fk ⊕ ⟨v⟩ is generated by a weight vector v ∈ (ker TW )∗w satisfying
+     Dm v ∈ Fk for all 0 ≤ m ≤ 11.
+  2. Defining for each partial D-invariant subspace F and weight w the admissible extension
+     quotient
+
+                  Q(F, w) := v ∈ (ker TW )∗w : Dm v ∈ F for all 0 ≤ m ≤ 11 Fw ,
+                                                                          
+
+     the exact counts of D-invariant subspaces at dimensions 1, 2, 3 are (1, 2, 5) when char(K) ̸=
+     2, and (1, 4, 10) when char(K) = 2, with dim Q(F, w) ≤ 1 at all intermediate steps d ∈
+     {0, 1, 2}.
+  3. At the final step d = 3 → 4, dim Q(F, w) ≤ 2 always, and every 4-dimensional weight-
+     homogeneous D-invariant subspace E ⊆ ker(TW )∗ over K belongs to the following complete
+     list (accounting explicitly for overlaps between 1-dimensional extensions and projective
+     lines):
+         If char(K) ̸= 2: exactly 4 strictly isolated discrete subspaces (4A-1, 4A-2, 4B, 4C)
+          outside all projective families, together with a single continuous projective line P1 (K)
+          at weight (−1, 0, 1) (4A-3([a : b]), EA ([a : b]) = Soc2 ⊕ ⟨ae4 + be5 ⟩, including both
+          t = 0 and t = ∞). The 6 one-dimensional final extensions consist of the 4 isolated
+          subspaces plus the 2 boundary points t ∈ {0, ∞} of P1 (K).
+         If char(K) = 2: exactly 14 strictly isolated F2 -rational discrete subspaces outside both
+          projective families, together with two continuous projective lines P1 (K): Family A
+          at weight (−1, 0, 1) (EA ([a : b]) = span(e0 , e1 , e3 , ae4 + be5 )) and Family B at weight
+          (0, 0, 0) (EB ([a : b]) = span(e0 , e2 , e9 , ae12 + be14 )). The 18 one-dimensional final ex-
+          tensions consist of the 14 isolated subspaces plus the 2 coordinate points (t ∈ {0, ∞})
+          on each line; over F2 itself, each line has 3 rational points (t ∈ {0, 1, ∞}), yielding
+          14 + 3 + 3 = 20 distinct F2 -rational 4-dimensional D-invariant subspaces (F2Case0 –
+          F2Case19 ).
+
+Proof. For part (1), under the diagonal torus T , each basis vector Eab ∈ U ∗ ⊗ V ∗ has weight
+                                                                           (ij)
+w(a, b) = (wt(a) − wt(b)) ∈ Z3 , and each positive-degree operator Dd shifts torus weights
+strictly by −d(ei − ej ) (0 ≤ i < j ≤ 2, d ≥ 1). Equipping weights with the linear functional
+                                                                        (ij)
+ℓ(w0 , w1 , w2 ) = 2w0 +w1 −w2 (or reverse lexicographic order), every Dd strictly decreases ℓ(w)
+by d(ℓ(ei ) − ℓ(ej )) > 0. Therefore, in any nonzero weight-homogeneous D-invariant quotient
+E/Fk , any nonzero homogeneous vector v ∈ Ew \ Fk of minimal ℓ(w) satisfies Dm v ∈ Fk for
+all m, so Fk+1 = Fk ⊕ ⟨v⟩ is weight-homogeneous and D-invariant. By induction on k, every E
+arises from the recursive weight-flag tree starting at F0 = 0.
+    For parts (2) and (3), at each node F (represented by a basis matrix over the prime field) and
+each weight w, Q(F, w) is computed by solving the homogeneous linear system (LDm )|w v =
+0 (∀m) where L annihilates F , and taking the quotient modulo Fw . Crucially, because all
+equations have coefficients in the prime field, dim Q(F, w) is invariant under arbitrary field
+extensions k ,→ K; whenever dim Q(F, w) = 1 the unique 1-dimensional extension over K
+is already prime-field rational, whereas dim Q(F, w) = 2 parametrizes a complete P1 (K) of
+extensions over K (no higher-dimensional extensions occur).
+
+                                                  8
+    To certify rank invariance across all odd primes p > 3 simultaneously, verify/verify_all_
+fields_border_apolarity.py executes the exact recursive flag tree over Q (starting from integral
+TW , K, Dm ) and, at every single RREF / nullspace / multiplication-span rank step (218 matrices
+in total), explicitly extracts a full-rank square pivot minor and factors its exact rational numera-
+tor and denominator. Every observed prime factor across all 218 pivot minors lies in {2, 3}. Be-
+cause a nonzero rational minor whose numerator and denominator are supported solely on {2, 3}
+remains a unit modulo every prime p > 3, every selected pivot set, reduced row-echelon system,
+and nullspace basis specializes identically from Q to Fp (and hence to Fp ) for all p > 3, proving
+that the entire flag tree, intermediate counts (1, 2, 5), overlap structure, and multiplication-
+span ranks are identical for characteristic 0 and every prime p > 3. Characteristics p = 3 and
+p = 2 are recomputed directly over exact F3 and F2 in the same verifier (and independently
+corroborated for char 2 via the Lean 4 weight-closure certificates deadM1_0..6, deadM2_0..4, and
+mult3_w000_e13_hits_5_const1_weights in Wave5/BorderApolarityFbar2.lean).
+
+3.3   Uniform Elimination of Discrete Cases and Continuous Projective Fam-
+      ilies
+Proposition 3.5 (Uniform Multiplication-Span Lower Bound dim(U ∗ ·I110 ) ≥ 110). Over every
+algebraically closed field K (of any characteristic), every 4-dimensional weight-homogeneous
+D-invariant subspace E ⊆ ker(TW )∗ from Lemma 3.4 has annihilator I110 = E ⊥ ∩ ker(TW )
+(dim I110 = 23) satisfying
+                                    dimK (U ∗ · I110 ) ≥ 110.
+
+Proof. We establish the bound by two complementary, independently verified routes:
+
+  1. Direct-sum projection for projective families (covering all [a : b] ∈ P1 (K) uniformly,
+     including t = ∞): Let E([a : b]) = F ⊕ ⟨ax + by⟩ ⊂ H := F ⊕ ⟨x, y⟩ (dim F = 3,
+     dim H = 5) be a continuous P1 family from Lemma 3.4. Its common annihilator Icommon :=
+     H ⊥ ∩ ker(TW ) (dim = 22) is contained in I110 ([a : b]) for every [a : b] ∈ P1 (K), and
+     I110 ([a : b]) = Icommon ⊕ ⟨βg1 − αg2 ⟩ for two complementary generators g1 , g2 ∈ F ⊥ \ H ⊥
+     with (α, β) ̸= (0, 0).
+
+         For the weight-(−1, 0, 1) family (present in every characteristic, including
+          char 0, char 3, and char 2): exact computation (verify/verify_all_fields_
+          border_apolarity.py, with all Q-pivot minors supported on {2, 3}) establishes
+          dim(U ∗ · Icommon ) = 107. Projecting U ∗ · g1 and U ∗ · g2 into the 19-dimensional
+          quotient (S 2 U ∗ ⊗ V ∗ )/(U ∗ · Icommon ) gives two subspaces P1 , P2 of dimensions 4 and
+          3 whose joint sum P1 + P2 has dimension 7 = 4 + 3, hence P1 ∩ P2 = {0}. For any
+          (α, β) ̸= (0, 0), the projected map u 7→ α u · g1 + β u · g2 composes with projection
+          onto P1 (if α ̸= 0) or P2 (if β ̸= 0), which has rank at least min(4, 3) = 3. Therefore
+          dim(U ∗ · I110 ([a : b])) ≥ 107 + 3 = 110 for every [a : b] ∈ P1 (K), including t = 0 and
+          t = ∞.
+         For the characteristic-2 weight-(0, 0, 0) family (Family B): the common subspace
+          Icommon already satisfies dimF2 (U ∗ · Icommon ) = 110, so dim(U ∗ · I110 ([a : b])) ≥ 110
+          for all [a : b] ∈ P1 (K) (also mechanized over every char-2 ring in FamB_rows_110_
+          indep_all_t).
+
+  2. Standalone Core Lean 4 right-inverse certificates: In Wave5/BorderApolarityMu3.lean
+     (char ̸= 2), explicit right-inverses certify split linear independence of ≥ 110 rows over
+     every commutative ring of characteristic ̸= 2 (denominator d ∈ {1, 2}) for all 5 discrete
+     cases (4A-1, 4A-2, 4A-3(∞), 4B, 4C), together with a 110 × 110 unimodular right-
+     inverse L(t) over Z[t] (det = −1) certifying 4A-3(t) for all t in any commutative ring
+     (Table 2). In Wave5/BorderApolarityFbar2.lean and BorderApolarityFbar2Cases.lean
+
+                                                 9
+       (char = 2), explicit Boolean right-inverses certify dim(U ∗ · Ik ) ∈ {110, 111, 112, 113, 114}
+       across all 20 F2 -rational spaces (F2Case0–F2Case19), alongside FamA_rows_110_indep_all_t
+       (det = 1 over F2 [t]) and FamB_rows_110_indep_all_t.
+
+
+
+                     ⊥ (char ̸= 2) dim(U ∗ · I
+      Candidate E = I110                      110 ) Den./Det. Ring Scope Lean 4 Certificate (Wave5.BorderMu3)
+
+      4A-1 (Soc2 + e2 )                 ≥ 111        d=2        Z[1/2]   Case4A1 rows 111 indep char ne 2
+      4A-2 (Soc2 + e9 )                 ≥ 111        d=1          Z      Case4A2 rows 111 indep universal
+      4A-3(∞) (Soc2 + e5 )              ≥ 111        d=1          Z      Case4A3inf rows 111 indep universal
+      4B (avoid e3 )                    ≥ 110        d=2        Z[1/2]   Case4B rows 110 indep char ne 2
+      4C (avoid e1 )                    ≥ 111        d=1          Z      Case4C rows 111 indep universal
+      4A-3(t) (∀t)                      ≥ 110      det = −1      Z[t]    P1 4A3 rows 110 indep universal
+
+
+Table 2: Core Lean 4 side-U split-independence certificates for all Borel-fixed c = 4 candidates
+in char ̸= 2.
+
+
+3.4     The 21 × 21 Symmetric-Matrix Obstruction and Proofs of Theorems 1.1
+        and 1.2
+Proposition 3.6 (Final Dimension Contradiction in Every Characteristic). Let K be an
+                                                                                         (3)
+algebraically closed field of arbitrary characteristic, and let (I110 , I200 , I210 ) ∈ X13 , so that
+dim I110 = 23, dim I200 = 8, and dim I210 = 113. Then necessarily dim(U ∗ · I110 ) ≤ 109.
+Proof. Let Mall := U ∗ · ker(TW ) ⊆ S 2 (U ∗ ) ⊗ V ∗ (dim = 126). We construct a linear surjection
+                         6
+π : S 2 (U ∗ ) ⊗ V ∗ → K with ker(π) = Mall and an invertible map S ∈ GL6 (K) such that,
+                       6
+writing Φq : V ∗ → K for Y 7→ π(q ⊗ Y ), the map q 7→ Mq := SΦq is a linear isomorphism
+           ∼
+S 2 (U ∗ ) −
+           → Sym6 (K):
+    Case char(K) ̸= 2 (Polarized Quadratic Jordan Pairing): Define π :
+                                              6
+     S 2 (U ∗ ) ⊗ V ∗ → Sym3 (K) ∼     = K by (Ea ⊙ Eb ) ⊗ Ey 7→ Ea Ey Eb + Eb Ey Ea .
+     Over Z, Wave5/BorderApolarityMu3.lean certifies that Mall has split rank 120
+     (A_kerTW_120_indep_universal), π(Mall ) = 0 (pi_vanishes_on_A_kerTW), and π has
+     a right-inverse with denominator 2 (pi_rank_6), so ker(π) = Mall . Pairing Φq (Y ) with
+     Z ∈ V ∗ via Ψq (Y, Z) := tr(Z · Φq (Y )) (with factor 12 on diagonal pairs a = b) yields
+     a symmetric 6 × 6 matrix Mq (trJordanPair_symmetric_yz). The 21 × 21 matrix Π21
+     representing q 7→ Mq satisfies Π21 Ncert = 2I21 over Z (Wave5.Pi21_two_power_inverse),
+     and in the integral bases of verify/verify_all_fields_border_apolarity.py has exact
+     determinant | det Π21 | = 221 , hence is an isomorphism whenever char(K) ̸= 2.
+
+    Case char(K) = 2 (Symmetrized Quotient Isomorphism): The trace pairing de-
+     generates modulo 2, so we solve directly over F2 for the 6-dimensional quotient π2 :
+     S 2 (U ∗ ) ⊗ V ∗ → F62 with ker(π2 ) = Mall,2 (A_kerTW2_120_indep, piF2_vanishes_on_A_
+     kerTW2, piF2_rank_6 in Wave5/BorderApolarityFbar2.lean) and for the unique (up to
+     F×2 = {1}) invertible 6 × 6 matrix S ∈ GL6 (F2 ) (Smat_rank_6) such that Mq := SΦq
+     satisfies MqT = Mq for all q ∈ S 2 (U ∗ ) (Smat_symmetrizes_piF2). Both Sym21_F2_rank_21
+     and verify/verify_all_fields_border_apolarity.py (det = 1 mod 2) certify that q 7→ Mq
+                                        ∼
+     is a linear isomorphism S 2 (U ∗ ) −
+                                        → Sym6 (F2 ), which remains an isomorphism after scalar
+     extension to any characteristic-2 field K.
+                                                                                                                6
+   Now suppose for contradiction that dim(U ∗ · I110 ) ≥ 110, and set L := π(I210 ) ⊆ K .
+Because U ∗ · I110 ⊆ I210 ∩ Mall = I210 ∩ ker(π), the rank–nullity theorem yields
+
+         dim(L) = dim(I210 ) − dim(I210 ∩ ker π) ≤ 113 − dim(U ∗ · I110 ) ≤ 113 − 110 = 3.
+
+                                                        10
+                              6
+Hence WL := S(L) ⊆ K has dimension d ≤ 3. For every q ∈ I200 , the incidence relation
+I200 ⊗V ∗ ⊆ I210 implies colspace(Φq ) ⊆ L, and therefore colspace(Mq ) = S(colspace(Φq )) ⊆ WL .
+Choose P ∈ GL6 (K) mapping WL into span(e0 , . . . , ed−1 ). Then rows d, . . . , 5 of P Mq vanish, so
+rows d, . . . , 5 of P Mq P T vanish. Because Mq = MqT implies (P Mq P T )T = P MqT P T = P Mq P T
+in every characteristic (with no division by 2), columns d, . . . , 5 of P Mq P T also vanish. Thus
+q 7→ P Mq P T maps I200 injectively into the space of symmetric d × d matrices padded by zeros,
+forcing                                                      
+                                                d+1       3+1
+                                8 = dim I200 ≤        ≤             = 6,
+                                                 2          2
+a contradiction.
+
+Completion of Proofs of Theorems 1.1 and 1.2. By Lemma 3.4 and Propositions 3.5 and 3.6,
+   (3)
+(X13 )B = ∅ over every algebraically closed field K. Proposition 3.2 therefore yields RK (µ3 ) ≥
+14 for every field K. Pairing with the constructive rank-14 upper bounds of Section 2 (RK (µ3 ) ≤
+14 for every field K with |K| ≥ 3, including K) completes the proofs of both Theorem 1.1 and
+Theorem 1.2.
+
+
+4     Exact Binary Tensor Rank RF2 (µ3 ) = 15 (Theorem 1.3 and
+      Corollary 1.4)
+Unlike the border-rank lower bounds of Section 3, Theorem 1.3 is an elementary finite-field
+theorem whose entire proof—from the raw 6 × 6 × 9 Boolean tensor definition to the refutation
+of rank ≤ 14—is formalized end-to-end in standalone Core Lean 4 (lean/Mu3F2/, declaration
+Mu3F2.Audit.exact_rank_mu3_F2_eq_15) and independently corroborated by two separate C11
+programs and a standalone Python verifier.
+
+4.1    Upper Bound, W -Slice Spectrum, and Tight-Slice Support Lemma
+The upper bound RF2 (µ3 ) ≤ 15 is established by the explicit 15-term F2 bilinear decomposition
+in certs/ss3_rank15_f2.json and Mu3F2.Basic.mu3_f2_rank_le_15, matching all 6 × 6 × 9 = 324
+tensor coordinates identically.
+    Now suppose for contradiction that µ3 has tensor rank at most 14 over F2 . Padding any
+decomposition
+P13              of rank < 14 with zero rank-1 terms yields a rank-14 representation µ3 =
+         ⊗     ⊗                 6         9                                                   ∗
+      u
+   r=0 r   v r   w r (ur , vr ∈ F2 , wr ∈ F2 ). For each nonzero output functional c ∈ M3 (F2 ) \ {0}
+(511 nonzero slices), define the contracted 6 × 6 binary matrix
+
+                         X                                           8
+                                                                     X
+             Tc :=                   ur vrT ∈ F6×6
+                                               2 ,       (Tc )ab =         ck µ3 (a, b, k)   (mod 2).
+                     r∈supp(cT W )                                   k=0
+
+Direct computation over all 511 nonzero slices (Mu3F2.Slices) yields the exact F2 -rank spectrum
+
+                                  {3 : 50,    4 : 175,    5 : 182,    6 : 104}.
+
+                                             matrices abT ∈ M3 (F2 )∗ together with the GL3 (F2 )-
+The 50 rank-3 slices consist of the 49 rank-1P
+invariant trace slice I3 , because tr(AB) = 2i=0 Aii Bii has rank 3 over F2 .
+Lemma
+P13      4.1 (Mode-W Linear Code Reduction and Tight-Slice Support Lemma). Let µ3 =
+  r=0 ur ⊗ vr ⊗ wr over F2 .
+
+    1. For every c ∈ M3 (F2 )∗ \ {0}, wt(cT W ) ≥ rankF2 (Tc ) ≥ 3. Hence c 7→ cT W : F92 ,→ F14 2 is
+       injective, its image CW := rowspace(W ) ⊆ F14 2 is  a  binary [14, 9, d ≥ 3] linear code,  and
+                                                 ∼           ∗
+       the inverse linear isomorphism ψ : CW −   → M3 (F2 ) satisfies rankF2 (Tψ(x) ) ≤ wt(x) for
+       every x ∈ CW \ {0}.
+
+                                                         11
+  2. (Tight-Slice Support Lemma.) Whenever a nonzero codeword x ∈ CW is tight, i.e.,
+     wt(x) = rankF2 (Tψ(x) ) = k, the sets {ur : r ∈ supp(x)} and {vr : r ∈ supp(x)} are bases
+     of colspace(Tψ(x) ) and rowspace(Tψ(x) ), respectively. In particular, for every coordinate
+     r ∈ supp(x),
+
+                  ur ∈ colspace(Tψ(x) ) \ {0}     and      vr ∈ rowspace(Tψ(x) ) \ {0}.
+
+Proof. Since Tc is a sum of wt(cT W ) rank-1 matrices, rank(Tc ) ≤ wt(cT W ), proving (1). When
+wt(x) = rank(Tψ(x) ) = k, the k vectors {ur : r ∈ supp(x)} span a space containing the k-
+dimensional space colspace(Tψ(x) ), so they form a basis of colspace(Tψ(x) ) (formalized in Mu3F2.
+Basic.rank_and_tight_slice), and symmetrically for vr .
+
+4.2   Complete 128-Orbit Classification of [14, 9, d ≥ 3] Binary Linear Codes
+The dual code CW  ⊥ has dimension 14 − 9 = 5, so any 5 × 14 parity-check matrix H has rank 5.
+
+Because d(CW ) ≥ 3, every column of H is nonzero and no two columns coincide, so the 14
+columns form a spanning subset P ⊂ F52 \ {0} of cardinality 14. Permuting the 14 rank-1
+                                                        ⊥ acts on P by GL (F ) without altering
+terms (S14 ) fixes P as a set, while changing basis of CW                5 2
+CW = ker H.
+
+Proposition 4.2 (Complete 128-Orbit Classification). Up to the action of GL5 (F2 ), there are
+exactly 128 spanning subsets P ⊂ F52 \ {0} of cardinality 14 (i.e., exactly 128 permutation-
+equivalence classes of binary [14, 9, d ≥ 3] linear codes).
+
+Proposition 4.2 is established by three distinct verification routes with clearly separated roles:
+
+  1. Kernel-checked inductive extension in Lean 4 (Mu3F2. CodesCheckA/ B/ C1/ C2 , Mu3F2.
+     Codes128 ) and primary C11 (verify/ prove_ mu3_ f2_ rank15. c ): Every single-point
+     extension P ∪ {x} from cardinality k = 5 to k = 14 is mapped by an explicit invertible
+     pair (g, g −1 ) ∈ GL5 (F2 ) (7,254 verified transitions) to its canonical orbit representative,
+     certifying completeness of the 128-code list inside Lean 4 (decomp14_to_canon128).
+
+  2. Exact Burnside’s lemma enumeration and exact GL5 (F2 )-completeness (verify/ verify_
+     f2_ burnside_ and_ exhaust. c ): Enumerating all |GL5 (F2 )| = 9,999,360 invertible 5 ×
+                                            for each g the coefficient [x14 ] c (1 + xlen(c) ) across
+                                                                              Q
+     5 binary matrices and computing P
+     the cycles of g on F52 \ {0} yields g∈GL5 (F2 ) |Fix14 (g)| = 1,289,917,440, hence exactly
+     1,289,917,440/9,999,360 = 129 total GL5 (F2 )-orbits on 14-subsets of F52 \ {0}. Any non-
+     spanning 14-subset lies in a 4-dimensional hyperplane (15 nonzero points) and therefore
+     omits a single point of that hyperplane; since GL5 (F2 ) acts transitively on hyperplane-
+     and-point pairs, there is exactly 1 non-spanning orbit, leaving exactly 129 − 1 = 128
+     spanning orbits. Before running exhaustion, the same standalone C11 binary strictly
+     parses its input, verifies 14 distinct nonzero points and full F52 span per mask, rejects exact
+     duplicates, computes exact stabilizer orders |StabGL5 (F2 ) (Pi )| and certifies exact pairwise
+     GL5 (F2 )-inequivalence by exactP   basis-extension backtracking (without hardcoding any15file
+     hash or ordering), and verifies 128                                               31
+                                                                                                   
+                                          i=1 |GL  (F
+                                                  5 2 )|/|Stab(P i )| = 265,182,060 =  14 − 31 14 .
+
+  3. Pairwise GL5 (F2 )-inequivalence and orbit-stabilizer summation (verify/ verify_ mu3_ f2_
+     rank15_ independent. py ): Define an iterative coloring on F52 initialized by c0 (x) = 1x∈P ,
+     refined at round t + 1 by mapping x via a shared canonical dictionary to the tuple
+     (ct (x), multiset{(ct (y), ct (x ⊕ y)) : y ∈ F52 }). Because every g ∈ GL5 (F2 ) is a bijection
+     satisfying g(x ⊕ y) = g(x) ⊕ g(y), the multiset of final point colors is a GL5 (F2 )-invariant
+     of P . Four refinement rounds separate all 128 published spanning representatives into 128
+     distinct signatures (fail-closed on any collision), proving pairwise GL5 (F2 )-inequivalence;
+
+
+                                                12
+      independently computing stabilizers then confirms the exact orbit-stabilizer spanning-set
+      count
+                      128                                              
+                      X       |GL5 (F2 )|                        31      15
+                                                = 265,182,060 =     − 31     .
+                          |StabGL5 (F2 ) (Pi )|                  14      14
+                           i=1
+
+
+4.3    Symmetry Group G and Independent Exhaustive Refutation
+For every g ∈ GL3 (F2 ) (|GL3 (F2 )| = 168), the map (A, B, C) 7→ (gAg T , g −T Bg −1 , gCg −1 )
+preserves µ3 . Adjoining matrix transpose (A, B, C) 7→ (B, A, C T ) yields the semidirect product
+symmetry group G = GL3 (F2 ) ⋊ Z2 of order 336 acting on M3 (F2 )∗ , preserving rank(Tc ) and
+transforming (colspace(Tc ), rowspace(Tc )) equivariantly (Mu3F2.Symmetry).
+   In the Core Lean 4 formalization (lean/Mu3F2/), the 128 codes are partitioned by maximum
+weight-3 coordinate incidence dmax (CW ) := maxr |{x ∈ CW : wt(x) = 3, r ∈ supp(x)}| (Table 3):
+
+  1. 55 codes with dmax ≥ 5: Exhausting all 63 × 63 = 3,969 nonzero pairs (u, v) ∈ (F62 \
+     {0})2 proves maxu,v̸=0 |{c : rank(Tc ) = 3, u ∈ colspace(Tc ), v ∈ rowspace(Tc )}| = 4
+     (Mu3F2.Refute55), immediately ruling out dmax ≥ 5 by Lemma 4.1(2).
+
+  2. 72 codes with dmax ∈ {3, 4}: Choosing a coordinate attaining dmax yields 9 canonical
+     G-orbits of ordered 4-cliques (out of 2,520) and 21 canonical G-orbits of ordered 3-cliques
+     (out of 5,544; Mu3F2.CheckOrbits). Extending to a 9-element code basis and pruning
+     via injectivity, rank(Tψ(x) ) ≤ wt(x), and tight-slice U/V annihilator intersection (elim6_
+     sound) refutes all 72 codes in 5,357 internal nodes (Mu3F2.Check72_*).
+
+  3. 1 unique [14, 9, 4] code (0x06696996): Using the verified 192-element stabilizer H192 :=
+     StabAut (V4 )|V4 containing H24 := StabAut (V3 )|V3 (Mu3F2.CheckD4Sym*), all 56 depth-4 (G×
+     H192 )-orbits are refuted in 792 internal nodes (Mu3F2.CheckD4Roots_*, Mu3F2.CheckD4).
+
+Zero-Shared-Code Independent Exhaustion: To verify Theorem 1.3 without relying on
+the Lean refutation trees, symmetry group G, automorphism group H192 , or pigeonhole short-
+cut, verify/verify_f2_burnside_and_exhaust.c reconstructs µ3 directly from symmetric matrix
+units and runs an elementary one-vector-at-a-time basis-extension search enforcing only injec-
+tivity, rank(Tψ(x) ) ≤ wt(x), and nonempty tight-slice U/V intersections across all 128/128
+spanning codes. Across 25,883,421 recursive nodes, zero rank-14 embeddings survive.
+
+  Code Class (128 total)      Count          Symmetry Used           Internal Nodes Core Lean 4 Modules (v2.0.1)
+  dmax ≥ 5                       55        None (pigeonhole)         0 (algebraic)   Mu3F2.Refute55
+  dmax ∈ {3, 4}                  72        G (9 / 21 orbits)             5,357       Mu3F2.Check72_*
+  Unique d = 4 (0x06696996)       1       G × H192 (56 orbits)            792        CheckD4Sym*, CheckD4Roots_*
+  Total                          128   Exhaustive (all128_covered)       6,149       Mu3F2.Statement
+
+
+Table 3: Partition and Core Lean 4 refutation of all 128 binary [14, 9, d ≥ 3] codes for Theo-
+rem 1.3.
+
+Remark 4.3 (Reproducible Positive Control and Single-Mode Coding Ablation). Both verify/
+prove_mu3_f2_rank15.c and verify/verify_mu3_f2_rank15_independent.py provide explicit --
+positive-control and --ablation-no-tight-intersection modes:
+
+    Three-level positive control on the single packaged rank-15 witness certs/ss3_rank15_
+     f2.json: (L1) direct exact reconstruction of all 324/324 tensor entries (rejecting single-
+     bit tampering); (L2) verification of all 511/511 nonzero slices, confirming rank(Tc ) ≤
+     wt(cT W ) and exact membership ur ∈ colspace(Tc ) \ {0}, vr ∈ rowspace(Tc ) \ {0} across
+     all 70 tight slices; and (L3) exhaustive DFS on the witness’s [15, 9, 3] binary linear code
+     under the identical pruning constraints, recovering 2 valid G-canonical embeddings.
+
+                                                        13
+     Single-mode coding ablation: Disabling tight-slice U/V intersections past the G-canonical
+      root cliques (enforcing only injectivity and rank(Tψ(x) ) ≤ wt(x) for depths d∗ . . . 8) across
+      the 72 codes with dmax ∈ {3, 4} leaves exactly 4,719 G-reduced surviving linear embed-
+      dings across 20/72 codes (726,388 search nodes; identical in C11 and Python). Because
+      this count is quotiented by G = GL3 (F2 ) ⋊ Z2 at the root clique (whose nontrivial sta-
+      bilizers vary across cliques), it need not be divisible by |GL3 (F2 )| = 168, whereas un-
+      quotiented embeddings admit a free GL3 (F2 ) action by conjugation. Within this tested
+      single-mode relaxation (rank-weight and injectivity constraints alone past the G-canonical
+      root cliques), rank 14 cannot be ruled out without coupled-mode tight-slice U/V intersec-
+      tions; we make no broader claim beyond this tested relaxation (cf. classical single-mode
+      coding bounds [5, 7]).
+
+Proof of Corollary 1.4. Parts (1) and (2) follow directly from Theorems 1.1, 1.2, and 1.3. For
+part (3), every entry of the structure tensor µ3 lies in {0, 1}. Given any unital ring ho-
+momorphism
+PR              φ : A → F2 (sending 0A 7→ 0 and 1A 7→ 1) and any rank-R decomposition
+  t=1 ut ⊗ v t ⊗ wt = µ3 over A, applying φ entrywise preserves {0, 1} and yields a valid rank-
+≤ R bilinear decomposition of µ3 over F2 , forcing R ≥ RF2 (µ3 ) = 15.
+
+Proof of Corollary 1.7. Upper bound. Write a1 , . . . , a6 and b1 , . . . , b6 for the coordinates of
+A, B ∈ Sym3 in the packed basis (0, 0), (0, 1), (0, 2), (1, 1), (1, 2), (2, 2) and c3i+k+1 = (AB)ik ;
+in these coordinates the structure tensor    P of µ3 has exactly 27 nonzero entries, all equal to 1
+(one for each triple (i, j, k) in (AB)ik = j Aij Bjk ), which
+                                                           P matchesPthe convention of [12]. The
+scheme
+P        of [12, Table 3]  consists  of 15 products m r = (  α urα aα )( β vrβ bPβ ) and outputs cγ =
+   r wrγ mr with all urα , vrβ , wrγ ∈ {−1, 0, 1}. Exact integer evaluation of      r urα vrβ wrγ for all
+6·6·9 = 324 coordinates reproduces µ3 (verify/verify_kgp_integer_rank15_ring_corollary.py;
+kernel-checked in Mu3F2.Ring.checkKGP_ok). Since Z is initial among commutative rings, apply-
+ing the unique ring homomorphism Z → A to all coefficients gives a 15-term decomposition
+over A, so RA (µ3 ) ≤ 15 for every commutative ring A. Lower bound. Corollary 1.4(3). For
+A = Z, reduction modulo 2 is a unital ring homomorphism Z → F2 , and RQ (µ3 ) = 14 is
+Theorem 1.1.
+
+Remark 4.4 (Formalization of Corollary 1.7). In lean/Mu3F2/Mu3F2/RingRank15.lean, com-
+mutative rings are modelled by the class Lean.Grind.CommRing of the Lean 4 core library;
+HasRankLeRingAR asserts an R-term decomposition of µ3 in A6 ⊗ A6 ⊗ A9 , and a unital ring
+homomorphism A → F2 is a structure ToF2A (a map to Bool sending 0 7→ false, 1 7→ true,
++ 7→ xor, · 7→ &&). The reduction theorem ToF2.reduce maps any A-decomposition to an
+F2 -decomposition in the sense of Mu3F2.HasExactRankF2, so the lower bound is obtained directly
+from Mu3F2.Audit.exact_rank_mu3_F2_eq_15; the integer specialization uses reduction modulo 2
+(intToF2). The statement RQ (µ3 ) = 14 used in the comparison is Theorem 1.1, whose lower
+bound is not formalized end-to-end (Table 4).
+
+
+5    Explicit Non-Hook Young Flattening Bound (Theorem 1.5)
+For context, across all 24 tested Koszul flattenings of µ3 (6 mode permutations and p ∈
+{1, 2, 3, 4}), exact Q rank evaluation yields lower bound 7 in 2 cases, 8 in 6 cases, 9 in 8 cases,
+and 10 in 8 cases (strongest bound 10). On the full 6-dimensional space Sym3 (C), the hook
+flattening S(2,1) (C6 ) ⊗ M3∗ → S(2,1,1) (C6 ) ⊗ Sym3 (dimensions 70 → 105, rank-1 denominator
+50) has exact Q rank 504, yielding RC (µ3 ) ≥ ⌈504/50⌉ = 11.
+
+Proof of Theorem 1.5. Restricting the first factor to the 5-dimensional traceless subspace
+Sym20 (C3 ) yields a non-hook Young flattening [14, 17, 10]. Realize S(2,2) (Q5 ) = ker(∧ :
+
+
+
+                                                   14
+Sym2 (Λ2 Q5 ) → Λ4 Q5 ) (dim = 50) and S(2,2,1) (Q5 ) = ker(G : Λ3 Q5 ⊗ Λ2 Q5 → Λ4 Q5 ⊗ Q5 )
+(dim = 75), with Pieri map
+                                  
+              ϕx (a ∧ b) ⊙ (c ∧ d) = (x ∧ a ∧ b) ⊗ (c ∧ d) + (x ∧ c ∧ d) ⊗ (a ∧ b),
+
+yielding the 450 × 450 Young flattening Φ(2,2)→(2,2,1) (µ3 |Sym20 ×Sym3 ) : S(2,2) (C5 ) ⊗ M3∗ →
+S(2,2,1) (C5 ) ⊗ Sym3 (dimensions 50 · 9 = 450 → 75 · 6 = 450). In Wave5/YoungFlattening450.lean
+(and Wave5/SwarMod3.lean), all combinatorial index tables, Plücker and Garnir kernels, and
+coordinate maps Cx (x ∈ {0, . . . , 4}) are constructed directly from Wave5.mu3 and Ptr . Core
+Lean 4 theorems certify rank(Cx ) = 40 for every basis vector x ∈ {0, . . . , 4} (Cx_rank_ge_40_0–
+Cx_rank_ge_40_4 and upper rank 40, matching Gelfand–Tsetlin branching 20 + 20 = 40; by
+GL5 -equivariance, rank(ϕv ) = 40 for every nonzero v ∈ C5 ). An explicit mod-3 left-inverse of
+the unreduced {−1, 0, 1}-entry 450 × 450 integer matrix Φ450 (Phi450_mod3_left_inv) implies
+Z-injectivity (Phi450_z_injective) and hence det(Φ450 ) ̸= 0 over Z, Q, C. By rank subadditiv-
+ity and lower semicontinuity of matrix rank, RC (µ3 ) ≥ RC (µ3 |Sym20 ×Sym3 ) ≥ ⌈450/40⌉ = 12.
+This is independently confirmed over exact Q (and modulo 1,000,003 and 1,000,033) in
+verify/verify_young_flattening_lb12.py.
+
+
+6     Universal Arbitrary-Dimension Exact Lower Bound (Theo-
+      rem 1.6)
+Following the matrix-space and substitution-method framework [1, 7, 3], Theorem 1.6 establishes
+RK (µn ) ≥ n2 + 2n − 2 for every n ≥ 3 and every field K with char(K) ̸= 2, proved completely
+without Jordan normal form or algebraic closure and preserved byte-for-byte from Version 1.1.0
+in lean/Thm14/VerifyLowerBound.lean.
+    For any output functional C ∈ Mn (K), pairing with tr(C T AB) on Symn (K) × Symn (K)
+has left kernel equal to ker(MC ), where MC : Symn (K) → Symn (K) is defined by MC (A) :=
+C T A + AC.
+
+Proposition 6.1 (Grassmann Extraction and Zero-JNF Slice Classification — Lemma A). Let
+K be any field with char(K) ̸= 2 and n ≥ 3.
+
+    1. If RK (µn ) ≤ n2 + k, there exist subspaces WA , WB ⊆ Symn (K) of codimension at
+       most k and a basis {C1 , . . . , Cn2 } of Mn (K) satisfying codimWA (ker MCj ∩ WA ) ≤ 1 and
+       codimWB (ker MC T ∩ WB ) ≤ 1.
+                        j
+
+
+    2. For every nonzero C ∈ Mn (K): rank(MC ) ≥ n with equality when rank(C) = 1 (Type I);
+       if rank(C) ≥ 2 then rank(MC ) ≥ 2n − 2; and if rank(C) ≥ 2 with rank(MC ) = 2n − 2,
+       then C is Type II (rank(C) = 2, tr(C) = 0, Sym2 (ker C T ) ⊆ ker MC ), Type III (n = 3
+       only, C 2 = λI3 , λ ∈ K × ), or Type IV (n = 4 only, tr(C) = 0, C 2 = λI4 , λ ∈ K × ).
+
+Taking k = 2n − 3 yields: (i) all compatible Type I slices lie in a subspace of dimension at
+most 2n (SymSymLowerBoundGe4.lean); (ii) for n ≥ 5, Grassmann’s formula forces all compatible
+Type II slices to share a single (n−2)-plane, giving total compatible span ≤ 4n−1√< n2 , while at
+n = 4 exhausting all four geometric configurations (including split and non-split λ regimes for
+Type IV) bounds the compatible span strictly below 16; and (iii) at n = 3, excluding Type III
+slices directly over K, Pillar 1 (SymSymLowerBoundPillar1.lean) forces both WA and WB to be
+K-congruent to the diagonal net, and Pillar 2 (SymSymLowerBound.lean) refutes (diag, Q diag QT )
+in both Case 2a and Case 2b, supplemented at n = 3 by verify/verify_all_char_ne2_lb13.py.
+
+
+
+
+                                                15
+7     Formal Verification Coverage, Resource Governance, and
+      Open Problems
+All three Lean 4 formalization suites in the companion archive (lean/Wave5/, lean/Mu3F2/,
+and lean/Thm14/) use standalone zero-Mathlib Core Lean 4 (v4.36.0) with zero sorry, zero
+admit, zero native_decide, zero custom axioms, zero warnings under lake--wfailbuild,
+standard axioms strictly ⊆ {propext, Classical.choice, Quot.sound}, and independent
+lakeenvleanchecker--fresh kernel replay. Table 4 summarizes the exact verification boundary
+for every principal claim (full eight-column matrix in VERIFICATION_COVERAGE.md; per-module
+wall times and peak RSS measurements in RESOURCE_REQUIREMENTS.md).
+
+Result                 Lean Suite / Modules       Principal Declarations            Formalization Boundary
+Thm. 1.1 (char ̸= 2,   lean/Wave5/: Mu3Certs,     mu3_rank_le_14_Zinv6,             Upper bounds fully formalized;
+R = R = 14)            BorderApolarityMu3         mu3_rank_le_14_GF3,               lower-bound algebraic
+                                                  Pi21_two_power_inverse,           certificates mechanized,
+                                                  Case4A1..4C, P1_4A3_rows_110_     connected via Prop. 3.2,
+                                                  indep_universal                   Lem. 3.4 (verify_all_fields_
+                                                                                    border_apolarity.py), and
+                                                                                    Prop. 3.6
+Thm. 1.2 (char = 2     lean/Wave5/:               mu3_rank_le_14_of_two_units,      Parametric ring identity
+R = 14; |K| ≥ 4        Mu3AllFields14,            mu3_rank_le_14_GF4,               formalized (cardinality step
+R = 14)                BorderApolarityFbar2,      mu3_rank_le_14_GF8,               |K| ≥ 4 in prose); char-2
+                       BorderApolarity-           Sym21_F2_rank_21,                 lower-bound algebraic
+                       Fbar2Cases                 FamA/B_rows_110_indep_all_t,      certificates connected via
+                                                  F2Case0..19                       Prop. 3.2, Lem. 3.4, and
+                                                                                    Prop. 3.6
+Thm. 1.3               lean/Mu3F2/ (65 files,     Mu3F2.Audit.exact_rank_mu3_       Fully formalized end-to-end
+(RF2 (µ3 ) = 15)       refactored low-memory)     F2_eq_15                          in Core Lean 4 + independent
+                                                                                    Burnside, exact GL5
+                                                                                    completeness & zero-symmetry
+                                                                                    C11 + color-refinement Python
+                                                                                    + 39 regression tests
+Cor. 1.4 (All-field    Synthesizes                Derived from above declarations   Direct logical synthesis + unital
+dichotomy &            Thms. 1.1–1.3                                                homomorphism specialization
+RA ≥ 15)                                                                            A → F2
+Cor. 1.7               lean/Mu3F2/:               Mu3F2.Audit.exact_ring_rank_      Fully formalized in Core
+(RA (µ3 ) = 15,        RingRank15                 mu3_eq_15, Mu3F2.Audit.exact_     Lean 4 (upper bound: scheme
+RZ (µ3 ) = 15)                                    int_rank_mu3_eq_15                of [12]; lower bound: Thm. 1.3)
+                                                                                    + verify_kgp_integer_rank15_
+                                                                                    ring_corollary.py; the
+                                                                                    comparison RQ = 14 relies on
+                                                                                    Thm. 1.1
+Thm. 1.5 (Young        lean/Wave5/: SwarMod3,     Cx_rank_ge_40_0..4,               Mod-3 inverse, Z-injectivity, and
+450 × 450 ≥ 12)        YoungFlattening450         Phi450_mod3_left_inv,             basis rank 40 mechanized;
+                                                  Phi450_z_injective                GL5 -equivariance & rank
+                                                                                    subadditivity in prose + exact Q
+                                                                                    SymPy
+Thm. 1.6 (RK (µn ) ≥   lean/Thm14/ (9 files,      SymSymLowerBound.symSym_          Fully formalized end-to-end
+n2 + 2n − 2)           preserved byte-for-byte)   exact_rank_ge, ss_all_n_exact_    in Core Lean 4 +
+                                                  rank_window_qfield                supplementary n = 3 SymPy
+                                                                                    check
+
+
+Table 4: Master Theorem-to-Evidence summary and explicit formalization boundaries across
+all three standalone zero-Mathlib Core Lean 4 (v4.36.0) suites in Version 2.0.1.
+
+
+Bounded-Memory Formal Verification. In Version 2.0.0, monolithic proof modules in
+lean/Mu3F2/ exhausted memory during single-threaded compilation (CheckD4Roots2 reached
+8,229,536 KiB ≈ 7.85 GiB peak RSS before out-of-memory termination on a 9.7 GiB host,
+and CheckD4Sym likewise terminated with exit code 137). In Version 2.0.1, lean/Mu3F2/ is refac-
+tored into 65 modules using first-order pure-Bool evaluators (eliminating decide and higher-
+
+                                                         16
+order closures from hot loops), balanced binary-tree orbit tables, candidate-chunked refutation
+certificates, and decoupled parity-check imports, while preserving Mu3F2/Statement.lean byte-
+for-byte. The companion runner verify_low_memory.sh builds and replays all three suites se-
+rially with LEAN_NUM_THREADS=1 and per-module RSS logging (serial Mu3F2 peak 1,556.0 MiB
+across 65 modules in 64m27s, every module below 2 GiB, and 1,586.8 MiB during fresh
+kernel replay in 22m30s; Wave5 peak 3,380.5 MiB; Thm14 peak 1,550.7 MiB; full table in
+RESOURCE_REQUIREMENTS.md).
+
+AI-Assisted Development and Peer-Review Disclosure. Automated computational
+software and AI-assisted development tools were used during mathematical exploration, proof
+engineering, Lean 4 formalization, and verification script construction. Every mathematical
+statement, Lean proof, C11/Python computation, witness certificate, and bibliographic
+reference has been independently verified deterministically and remains the full responsibility
+of the author. All results in this release are internally verified in Core Lean 4, C11, and
+Python/SymPy and have not yet undergone external academic peer review.
+
+Open Problems. A natural open problem remains (the exact integral rank, listed as open
+in Version 2.0.0, is settled by Corollary 1.7):
+
+  1. Higher-dimensional symmetric matrix multiplication (µ4 ): Theorem 1.6 yields the rational
+     rank window 22 ≤ RQ (µ4 ) ≤ 30. Determining the exact tensor rank and border rank of
+     µ4 remains open.
+
+
+References
+ [1] M. D. Atkinson and S. Lloyd, Large spaces of matrices of bounded rank, Quart. J. Math.
+     Oxford Ser. (2) 31 (1980), no. 3, 253–262.
+
+ [2] M. Bläser, On the complexity of the multiplication of matrices of small formats, J. Com-
+     plexity 19 (2003), no. 1, 43–60.
+
+ [3] M. Bläser, Fast Matrix Multiplication, Theory of Computing Library, Graduate Surveys 5
+     (2013), 1–60 (DOI 10.4086/toc.gs.2013.005).
+
+ [4] A. Borel, Groupes linéaires algébriques, Ann. of Math. (2) 64 (1956), 20–82.
+
+ [5] R. W. Brockett and D. Dobkin, On the optimal evaluation of a set of bilinear forms, Linear
+     Algebra Appl. 19 (1978), no. 3, 207–235.
+
+ [6] W. Buczyńska and J. Buczyński, Apolarity, border rank, and multigraded Hilbert scheme,
+     Duke Math. J. 170 (2021), no. 16, 3659–3702 (arXiv:1910.01944).
+
+ [7] P. Bürgisser, M. Clausen, and M. A. Shokrollahi, Algebraic Complexity Theory, Springer,
+     1997.
+
+ [8] A. Conner, A. Harper, and J. M. Landsberg, New lower bounds for matrix multiplication
+     and det3 , Forum of Mathematics, Pi 11 (2023), e17 (arXiv:1911.07981).
+
+ [9] J.-G. Dumas, C. Pernet, and A. Sedoglavic, On fast multiplication of a matrix
+     by its transpose, Proc. ISSAC 2020, pp. 162–169 (DOI 10.1145/3373207.3404021,
+     arXiv:2001.04109).
+
+[10] S. V. Gondi, Border rank lower bounds for families of GL(V )-invariant tensors,
+     arXiv:2508.17845 (2025).
+
+
+                                               17
+[11] J. E. Hopcroft and L. R. Kerr, On minimizing the number of multiplications necessary for
+     matrix multiplication, SIAM J. Appl. Math. 20 (1971), no. 1, 30–36.
+
+[12] K. Khoruzhii, P. Gelß, and S. Pokutta, Faster algorithms for structured matrix multi-
+     plication via flip graph search, Proc. ISSAC 2026, pp. 227–236 (arXiv:2511.10786v2,
+     CC BY 4.0); schemes and code at github.com/khoruzhii/flip-cpd (MIT License; com-
+     mit 9eeb17f), file data/schemes paper/ss-333-rank15-rec-0-0-0-z.txt.
+
+[13] J. M. Landsberg, The border rank of the multiplication of two by two matrices is seven, J.
+     Amer. Math. Soc. 19 (2006), no. 2, 447–459.
+
+[14] J. M. Landsberg, Tensors: Geometry and Applications, AMS Graduate Studies in Mathe-
+     matics 128, 2012.
+
+[15] E. Solomonik, J. Demmel, and T. Hoefler, Communication lower bounds of bilinear algo-
+     rithms for symmetric tensor contractions, SIAM J. Sci. Comput. 43 (2021), no. 5, A3328–
+     A3356 (arXiv:1707.04618).
+
+[16] C. Wang, A Lower Bound of 21 for 3 × 3 Matrix Multiplication over F2 , preprint,
+     arXiv:2609.06725 (2026).
+
+[17] D. Wu, Border rank bounds for GL(V )-invariant tensors arising from matrices of constant
+     rank, arXiv:2405.05895 (2024).
+
+[18] K. Ye and L.-H. Lim, Fast structured matrix computations: tensor rank and Cohn–Umans
+     method, Found. Comput. Math. 18 (2018), no. 1, 45–95 (arXiv:1601.00292).
+
+
+
+
+                                              18
+

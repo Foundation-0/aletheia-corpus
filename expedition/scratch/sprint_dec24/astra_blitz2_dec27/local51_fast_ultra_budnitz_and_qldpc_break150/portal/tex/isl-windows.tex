@@ -1,0 +1,251 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,xcolor,microtype}
+\newcommand{\Zip}{\mathsf{ListZipper}}
+\newcommand{\ISL}{\mathrm{ISL}}
+\newcommand{\extend}{\mathsf{extend}}
+\newcommand{\extract}{\mathsf{extract}}
+\title{\LARGE\bfseries How much context does a local string map need?}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+For a length-preserving input strictly local map of order $k$, a rule that writes one symbol at each position may need $k-1$ neighbours on each side. This bound is attainable. Allowing a string at each position changes the bound to at most $k+1$ on nonempty words.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+
+\sloppy
+\section{Introduction}
+
+In computational phonology, Input Strictly Local ($\ISL$-$k$) functions~\cite{CH2018} form the foundational subregular class of string-to-string transductions capturing local phonological processes such as consonant assimilation, deletion, and epenthesis. Recently, Jang~\cite{Jang2026} modeled Finnish morphophonology using coKleisli arrows of Huet's $\Zip$ comonad (and a $(\mathsf{DeletionSet} \times \Zip)$ Writer comonad for deletions) and proposed a window bound of $k+1$ for input strictly local functions of order $k$~\cite[Section~6, p.~107]{Jang2026}.
+
+The subtlety lies in the interaction between the deterministic left-to-right state window of an $\ISL$-$k$ transducer and its \emph{final-output function} $\sigma(q) \in \Delta^*$, which allows even a \emph{strictly length-preserving} $\ISL$-$k$ transducer to buffer output symbols and emit them up to $k - 1$ positions later.
+
+\subsection{Summary of results}
+
+We establish the following results for fixed windows, counting the focus in the width:
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+$\ISL$-$k$ subclass ($k \ge 1$) & CoKleisli target & Window $(L, R)$ & Total size \\
+\midrule
+General (length-changing) & $\Zip(\Sigma) \to \Delta$ or Writer & Impossible (even $k = 1$) & --- \\
+General (length-changing) & Monoidal $\Zip(\Sigma) \to \Delta^*$ & $(k - 1, 1)$ & $k + 1$ \\
+Synchronized ($\sigma \equiv \varepsilon$, $|\omega| = 1$) & Pure $\Zip(\Sigma) \to \Delta$ & $(k - 1, 0)$ & $k$ \\
+Strictly length-preserving & Pure $\Zip(\Sigma) \to \Delta$ & $(k - 1, k - 1)$ (tight) & $2k - 1$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+In particular, for pure character-level coKleisli arrows $\Zip(\Sigma) \to \Delta$ on strictly length-preserving $\ISL$-$k$ functions, Jang's $k + 1$ bound holds for $k \in \{1, 2\}$ (since $2k - 1 \le k + 1$) and is \textbf{false for every $k \ge 3$} (since $2k - 1 > k + 1$).
+
+\section{Preliminaries: ListZipper Comonad and $\ISL$-$k$ Transducers}
+
+\begin{definition}[ListZipper Comonad and Windows]\label{def:zipper}
+A $\Zip$ over an alphabet $A$ is a triple $z = (l, c, r) \in A^* \times A \times A^*$ representing the nonempty string $\mathrm{toList}(z) = l^{\mathrm{rev}} \cdot c \cdot r$ focused at $c$. The comonad operations are $\extract(l, c, r) = c$ and $\extend(f)(l, c, r)$ applying $f$ at every shifted focus of $z$; they satisfy the three comonad laws $\extend(\extract) = \mathrm{id}$, $\extract \circ \extend(f) = f$, and $\extend(g) \circ \extend(f) = \extend(g \circ \extend(f))$ (\texttt{zipper\_L1}, \texttt{zipper\_L2}, \texttt{zipper\_L3}). For any nonempty $w = a_0 \cdots a_{n-1} \in A^+$, let $\mathsf{applyZipper}(f, w) = \mathrm{toList}(\extend(f)(\varepsilon, a_0, a_1 \cdots a_{n-1}))$, whose $i$-th entry is $f(\mathsf{focusAt}(w, i))$ where $\mathsf{focusAt}(w, i) = ((a_0 \cdots a_{i-1})^{\mathrm{rev}}, a_i, a_{i+1} \cdots a_{n-1})$.
+
+A coKleisli arrow $f : \Zip(A) \to B$ has \emph{window $(L, R)$} (total window size $L + 1 + R$) if $f(z_1) = f(z_2)$ whenever $\mathrm{take}_L(z_1.\mathrm{left}) = \mathrm{take}_L(z_2.\mathrm{left})$, $z_1.\mathrm{focus} = z_2.\mathrm{focus}$, and $\mathrm{take}_R(z_1.\mathrm{right}) = \mathrm{take}_R(z_2.\mathrm{right})$.
+\end{definition}
+
+Note that $\mathrm{take}_L(z.\mathrm{left})$ has length $< L$ precisely at string-initial positions $i < L$, and $\mathrm{take}_R(z.\mathrm{right})$ has length $< R$ precisely at string-final positions $n - 1 - i < R$; thus window $(L, R)$ faithfully captures truncated boundary contexts.
+
+\begin{definition}[$\ISL$-$k$ Transducer~\cite{CH2018}]\label{def:isl}
+Fix $k \ge 1$ and alphabets $A, B$. Let $\rtimes \notin A$ be a start-of-string marker (represented by $\mathsf{none}$ in $\mathsf{Option}\,A$). An $\ISL$-$k$ transducer $T = (\omega, \sigma)$ has state set $Q = (A \cup \{\rtimes\})^{k-1}$, initial state $q_0 = \rtimes^{k-1}$, deterministic shift transition $\delta(q, a) = \mathrm{suff}_{k-1}(q \cdot a)$, transition output $\omega : Q \times A \to B^*$, and final output $\sigma : Q \to B^*$. On $w = a_0 \cdots a_{n-1} \in A^*$, setting $q_i = \delta^*(q_0, a_0 \cdots a_{i-1})$, the transduction is
+\[
+T(w) = \omega(q_0, a_0) \cdot \omega(q_1, a_1) \cdots \omega(q_{n-1}, a_{n-1}) \cdot \sigma(q_n).
+\]
+We say $T$ is \emph{strictly length-preserving} if $|T(w)| = |w|$ for all $w \in A^*$.
+\end{definition}
+
+For any prefix $u \in A^*$, the state $q = \delta^*(q_0, u)$ is determined solely by $\mathrm{take}_{k-1}(u^{\mathrm{rev}})$ via $\mathsf{stateOfLeft}_k(l) = \rtimes^{(k-1) - |\mathrm{take}_{k-1}(l)|} \cdot (\mathrm{take}_{k-1}(l))^{\mathrm{rev}}$ (\texttt{stateOfLeft\_eq\_runState}).
+
+\section{General and Synchronized $\ISL$-$k$ Functions}
+
+\begin{theorem}\label{thm:imposs}
+The $\ISL$-$1$ epenthesis transducer $\omega(q, a) = aa$, $\sigma(q) = \varepsilon$ over $\{0, 1\}$ cannot be realized on $\{0, 1\}^+$ by any pure coKleisli arrow $f : \Zip(\{0, 1\}) \to \{0, 1\}$ or any $(\mathsf{DeletionSet} \times \Zip)$ Writer arrow $f : \Zip(\{0, 1\}) \to \{\mathsf{false}, \mathsf{true}\} \times \{0, 1\}$ (of any window size).
+\end{theorem}
+\begin{proof}
+For every $w \in \{0, 1\}^+$, $|\mathsf{applyZipper}(f, w)| = |w|$ and $|\mathsf{applyWriter}(f, w)| \le |w|$, whereas $T(1) = 11$ has length $2 > 1$.
+\end{proof}
+
+\begin{theorem}\label{thm:monoidal}
+For every $k \ge 1$ and every $\ISL$-$k$ transducer $T = (\omega, \sigma)$ over $(A, B)$, define $f_T : \Zip(A) \to B^*$ by
+\[
+f_T(z) = \begin{cases}
+\omega(\mathsf{stateOfLeft}_k(z.\mathrm{left}), z.\mathrm{focus}) \cdot \sigma(\delta(\mathsf{stateOfLeft}_k(z.\mathrm{left}), z.\mathrm{focus})) & \text{if } \mathrm{take}_1(z.\mathrm{right}) = \varepsilon, \\
+\omega(\mathsf{stateOfLeft}_k(z.\mathrm{left}), z.\mathrm{focus}) & \text{otherwise}.
+\end{cases}
+\]
+Then $f_T$ has window $(k - 1, 1)$ (total window size $k + 1$) and $\mathrm{concat}(\mathsf{applyZipper}(f_T, w)) = T(w)$ for all $w \in A^+$.
+\end{theorem}
+\begin{proof}
+At each position $i < n - 1$, $\mathrm{take}_1(z_i.\mathrm{right}) \ne \varepsilon$, so $f_T(z_i) = \omega(q_i, a_i)$. At the final position $i = n - 1$, $\mathrm{take}_1(z_{n-1}.\mathrm{right}) = \varepsilon$, so $f_T(z_{n-1}) = \omega(q_{n-1}, a_{n-1}) \cdot \sigma(q_n)$. Concatenating over $i = 0, \dots, n - 1$ recovers $T(w)$ identically.
+\end{proof}
+
+\begin{theorem}\label{thm:sync}
+If $T = (\omega, \sigma)$ is an $\ISL$-$k$ transducer ($k \ge 1$) with $|\omega(q, a)| = 1$ and $\sigma(q) = \varepsilon$ for all $q, a$, then $f_{\mathrm{sync}}(z) = \omega(\mathsf{stateOfLeft}_k(z.\mathrm{left}), z.\mathrm{focus})[0]$ has window $(k - 1, 0)$ (total window size $k$) and satisfies $\mathsf{applyZipper}(f_{\mathrm{sync}}, w) = T(w)$ for all $w \in A^*$.
+\end{theorem}
+
+\section{General Strictly Length-Preserving $\ISL$-$k$: Exact Window $2k - 1$}
+
+We now prove that for general strictly length-preserving $\ISL$-$k$ functions, the exact tight window size for pure $\Zip(A) \to B$ arrows is $2k - 1$.
+
+\begin{lemma}[State-Potential Bound, \texttt{lp\_sigma\_bound}]\label{lem:pot}
+Let $T = (\omega, \sigma)$ be a strictly length-preserving $\ISL$-$k$ transducer ($k \ge 1$). For every $w \in A^*$ and $a \in A$, letting $q = \delta^*(q_0, w)$, we have
+\[
+|\omega(q, a)| + |\sigma(\delta(q, a))| = |\sigma(q)| + 1 \qquad \text{and} \qquad |\sigma(q)| \le k - 1.
+\]
+\end{lemma}
+\begin{proof}
+Comparing $|T(wa)| = |w| + 1$ with $|T(w)| = |w|$ yields the potential identity $|\omega(q, a)| + |\sigma(\delta(q, a))| = |\sigma(q)| + 1$, whence $|\sigma(\delta(q, a))| \le |\sigma(q)| + 1$. Since $|\sigma(q_0)| = |T(\varepsilon)| = 0$, induction on $|w|$ gives $|\sigma(\delta^*(q_0, w))| \le |w|$. Because $\delta^*(q_0, w) = \delta^*(q_0, \mathrm{suff}_{k-1}(w))$ and $|\mathrm{suff}_{k-1}(w)| \le k - 1$, it follows that $|\sigma(q)| \le k - 1$ for every reachable state $q$.
+\end{proof}
+
+\begin{theorem}\label{thm:upper}
+Let $T = (\omega, \sigma)$ be any strictly length-preserving $\ISL$-$k$ transducer ($k \ge 1$) with $d_0 \in B$. Define $f_{\mathrm{lp}} : \Zip(A) \to B$ by
+\[
+f_{\mathrm{lp}}(z) = \Bigl(\mathsf{emit}\bigl(T, q, z.\mathrm{focus} \cdot v_1\bigr) \cdot \sigma\bigl(\delta^*(q, z.\mathrm{focus} \cdot v_1)\bigr)\Bigr)\bigl[|\sigma(q)|\bigr],
+\]
+where $q = \mathsf{stateOfLeft}_k(z.\mathrm{left})$ and $v_1 = \mathrm{take}_{k-1}(z.\mathrm{right})$ (defaulting to $d_0$ if out of bounds). Then $f_{\mathrm{lp}}$ has window $(k - 1, k - 1)$ (total window size $2k - 1$) and satisfies $\mathsf{applyZipper}(f_{\mathrm{lp}}, w) = T(w)$ for all $w \in A^*$.
+\end{theorem}
+\begin{proof}
+Fix $w = u \cdot c \cdot v$ with $|u| = i$, $v_1 = \mathrm{take}_{k-1}(v)$, $v_2 = \mathrm{drop}_{k-1}(v)$, and $q = \delta^*(q_0, u)$. Since $|\mathsf{emit}(T, q_0, u)| + |\sigma(q)| = |T(u)| = i$, the $i$-th character of $T(w)$ sits at offset $|\sigma(q)|$ inside $\mathsf{emit}(T, q, c \cdot v_1) \cdot \mathsf{emit}(T, q_{\mathrm{mid}}, v_2) \cdot \sigma(\delta^*(q_0, w))$, where $q_{\mathrm{mid}} = \delta^*(q, c \cdot v_1)$.
+If $|v| < k - 1$, then $v_1 = v$ and $v_2 = \varepsilon$, so this suffix equals $\mathsf{emit}(T, q, c \cdot v_1) \cdot \sigma(q_{\mathrm{mid}})$ verbatim.
+If $|v| \ge k - 1$, then $|c \cdot v_1| = k$, so by \resultref{Lemma}{lem:pot},
+\[
+|\mathsf{emit}(T, q, c \cdot v_1)| = |\sigma(q)| + k - |\sigma(q_{\mathrm{mid}})| \ge |\sigma(q)| + 1 > |\sigma(q)|.
+\]
+Hence offset $|\sigma(q)|$ lies strictly inside $\mathsf{emit}(T, q, c \cdot v_1)$, so appending $\sigma(q_{\mathrm{mid}})$ instead of $\mathsf{emit}(T, q_{\mathrm{mid}}, v_2) \cdot \sigma(\delta^*(q_0, w))$ leaves index $|\sigma(q)|$ unchanged.
+\end{proof}
+
+\begin{theorem}\label{thm:lower}
+For every $k \ge 2$, define the binary $\ISL$-$k$ transducer $T_k = (\omega_k, \sigma_k)$ on $\{0, 1\}$ using $\phi(q) = \text{number of trailing } 0\text{'s in } q$:
+\[
+\sigma_k(q) = 0^{\phi(q)}, \qquad
+\omega_k(q, a) = \begin{cases}
+a \cdot 0^{L - 1} & \text{if } q = 0^{k-1}, \\
+1^L & \text{if } q = 1^{k-1} \text{ and } a = 1, \\
+0^L & \text{otherwise},
+\end{cases}
+\]
+where $L = \phi(q) + 1 - \phi(\delta(q, a)) \ge 0$ (and $L \ge 1$ when $q = 0^{k-1}$). Then:
+\begin{enumerate}
+\item $T_k$ is strictly length-preserving on all of $\{0, 1\}^*$.
+\item Any coKleisli arrow $g : \Zip(\{0, 1\}) \to \{0, 1\}$ with window $(L, R)$ realizing $T_k$ on $\{0, 1\}^+$ must satisfy $L \ge k - 1$ and $R \ge k - 1$, hence total window size $L + 1 + R \ge 2k - 1$.
+\item Consequently, for every $k \ge 3$, $T_k$ cannot be realized by any pure coKleisli arrow of window size $\le k + 1$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Since $\phi(\delta(q, a)) \le \phi(q) + 1$ for all $q, a$ and $\phi(\rtimes^{k-1}) = 0$, the emission lengths telescope: $|\mathsf{emit}(T_k, q_0, w)| + \phi(\delta^*(q_0, w)) = |w|$, proving~(1).
+
+For~(2), consider index $i = k - 1$ in strings of length $2k - 1$:
+\begin{itemize}
+\item \emph{Left radius}: Compare $w_L^{(0)} = 0 \cdot 1^{2k - 2}$ and $w_L^{(1)} = 1 \cdot 1^{2k - 2}$. At index $i = k - 1$, their zippers agree on focus $1$, the entire right context $1^{k-1}$, and the nearest $k - 2$ left neighbors $1^{k-2}$. Yet $(T_k(w_L^{(0)}))_{k-1} = 0$ (for $k = 2$, $\omega_2(0, 1) = 10$ puts $0$ at index $1$; for $k \ge 3$, $q_{k-1} = 0 1^{k-2}$ has $\phi = 0$ and $\omega_k(0 1^{k-2}, 1) = 0$) whereas $(T_k(w_L^{(1)}))_{k-1} = 1$ (since $q_{k-1} = 1^{k-1}$ and $\omega_k(1^{k-1}, 1) = 1$). Hence $L \ge k - 1$.
+\item \emph{Right radius}: Compare $w_R^{(a)} = 1^{k-1} \cdot 0^{k-1} \cdot a$ for $a \in \{0, 1\}$. At index $i = k - 1$, their zippers agree on the entire left context $1^{k-1}$, focus $0$, and the nearest $k - 2$ right neighbors $0^{k-2}$. Before the final symbol $a$, the prefix $u = 1^{k-1} 0^{k-1}$ of length $2k - 2$ reaches state $0^{k-1}$ with $\phi(0^{k-1}) = k - 1$, so $|\mathsf{emit}(T_k, q_0, u)| = (2k - 2) - (k - 1) = k - 1$. Thus index $k - 1$ of $T_k(w_R^{(a)})$ is the first character of $\omega_k(0^{k-1}, a) = a \cdot 0^{L-1}$, which equals $a$. Hence $R \ge k - 1$.
+\end{itemize}
+Therefore $L + 1 + R \ge 2k - 1$, which strictly exceeds $k + 1$ for all $k \ge 3$.
+\end{proof}
+
+
+\section{Evidence and priority}
+The answer depends on the output type. A string-valued rule can append final output, but a single-symbol rule may need a window of width 2k minus 1. The matching delay example appears new under these conventions. Lean checks the length obstruction, string and synchronous constructions, the length-preserving upper bound and a binary lower bound for fixed left and right radii. The comparison to Jang is in prose. The supplement records the exact Lean declarations and their axioms.
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research project and set its review, verification and publication criteria. The supplied research materials credit Gemini with assistance on the mathematical arguments, formalization and drafting. OpenAI Codex checked the sources, replayed the proofs and revised the exposition and priority assessment.
+\begin{thebibliography}{9}
+
+\bibitem{Jang2026}
+Y.~Jang,
+\emph{Comonadic Morphophonology: A Compositional Framework for Context-Dependent Morphological Rules in Finnish},
+Proceedings of the Society for Computation in Linguistics (SCiL) 2026, pp.~100--112, Association for Computational Linguistics, 2026; preprint \texttt{arXiv:2605.28484v1}.
+
+\bibitem{CH2018}
+J.~Chandlee and J.~Heinz,
+\emph{Strict locality and phonological maps},
+Linguistic Inquiry \textbf{49} (2018), no.~1, 23--60.
+
+\bibitem{CU2010}
+S.~Capobianco and T.~Uustalu,
+\emph{A categorical outlook on cellular automata},
+Proceedings of the Second Symposium on Cellular Automata ``Journ\'ees Automates Cellulaires'' (JAC 2010), TUCS Lecture Notes \textbf{13} (2010), 88--99.
+
+\end{thebibliography}
+
+\end{document}

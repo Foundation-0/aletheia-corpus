@@ -1,0 +1,29 @@
+def projectionTest (p : Int) (columns d : Nat) (a b : Matrix) (v : Row)
+    (blocks : List Nat) : Bool :=
+  decide v.Nodup && (v.length == d) && checkCycle p columns b v &&
+    (a.all fun x => !(parity (projects blocks) x)) && parity (projects blocks) v
+
+theorem projected_logical {p : Int} {columns d : Nat} {a b : Matrix} {v : Row}
+    {blocks : List Nat} (h : projectionTest p columns d a b v blocks = true) :
+    logical p columns d a b v := by
+  simp only [projectionTest, Bool.and_eq_true_iff] at h
+  obtain ⟨⟨⟨⟨hn, hl⟩, hc⟩, hp⟩, ho⟩ := h
+  refine ⟨(Bool.and_eq_true_iff.mp hc).1, of_decide_eq_true hn, beq_iff_eq.mp hl,
+    checked_cycle hc, ?_⟩
+  intro hspan
+  have hz : ∀ x ∈ a, parity (projects blocks) x = false := by
+    intro x hx
+    simpa only [Bool.not_eq_true'] using List.all_eq_true.mp hp x hx
+  rw [projection_annihilates hz hspan] at ho
+  contradiction
+
+def Code.projectCheck (c : Code) (d : Nat) (x z : Row) (bx bz : List Nat) : Bool :=
+  decide (0 < c.period) && exchanges c.table && partition c.period c.xRows c.zRows &&
+  projectionTest c.period c.table.length d c.xRows c.zRows x bx &&
+  projectionTest c.period c.table.length d c.zRows c.xRows z bz
+
+theorem Code.projectSound {c : Code} {d : Nat} {x z : Row} {bx bz : List Nat}
+    (h : c.projectCheck d x z bx bz = true) : c.certified d x z := by
+  simp only [projectCheck, Bool.and_eq_true_iff] at h
+  obtain ⟨⟨⟨⟨hp, he⟩, hc⟩, hx⟩, hz⟩ := h
+  exact ⟨of_decide_eq_true hp, he, partition_css hc, projected_logical hx, projected_logical hz⟩

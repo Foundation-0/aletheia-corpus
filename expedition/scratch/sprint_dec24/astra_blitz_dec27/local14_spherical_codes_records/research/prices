@@ -1,0 +1,76 @@
+
+-- In the basis 1, phi with phi = (1 + sqrt 5)/2.
+def neg (x : Quad) : Quad := ⟨-x.a,-x.b⟩
+def nonneg (x : Quad) : Bool :=
+  let a := 2*x.a + x.b
+  let b := x.b
+  if b ≥ 0 then decide (a ≥ 0 ∨ a*a ≤ 5*b*b)
+  else decide (a ≥ 0 ∧ 5*b*b ≤ a*a)
+
+def powerQ (x : Quad) : Nat → Quad
+  | 0 => ⟨1,0⟩
+  | n+1 => times x (powerQ x n)
+
+def correctPrices (r : Dual) : Bool :=
+  decide (r.prices.length = 8) &&
+  (List.range 8).all (fun i =>
+    let z := spectrum.getD i ⟨4,0⟩
+    let w := powerQ (plus ⟨4,0⟩ (neg z)) r.power
+    let num : Quad := ⟨1000000*2^r.power,0⟩
+    let fits := fun n => nonneg (plus num (neg (times ⟨n,0⟩ w)))
+    fits (price r i) && !(fits (price r i + 1)))
+
+structure Vec where
+  a : Int
+  b : Int
+  c : Int
+  d : Int
+  deriving DecidableEq
+
+def dot (x y : Vec) := x.a*y.a + x.b*y.b + x.c*y.c + x.d*y.d
+
+def pairCheck (r m : Int) : List Vec → Bool
+  | [] => true
+  | x::xs =>
+    decide (dot x x = r) && xs.all (fun y => decide (dot x y ≤ m)) && pairCheck r m xs
+
+def shell (l : List Vec) (n : Nat) (r m : Int) : Bool :=
+  decide (l.length = n) && decide (0 < m ∧ m < r) && pairCheck r m l &&
+  l.any (fun x => l.any (fun y => decide (dot x y = m)))
+
+def opposite (v : Vec) : Vec := ⟨-v.a,-v.b,-v.c,-v.d⟩
+def axes : List (Vec → Int) := [Vec.a, Vec.b, Vec.c, Vec.d]
+
+-- Antipodal closure cancels all odd monomials. Test the entire second
+-- moment matrix and exhibit a fourth moment that fails.
+def strengthThree (l : List Vec) (r : Int) : Bool :=
+  l.all (fun x => l.any (fun y => decide (y = opposite x))) &&
+  (List.range 4).all (fun i => (List.range 4).all (fun j =>
+    let u := axes.getD i Vec.a
+    let v := axes.getD j Vec.a
+    decide (4 * mass l (fun x => u x * v x) = if i = j then (l.length : Int)*r else 0))) &&
+  decide (8 * mass l (fun x => x.a^4) ≠ (l.length : Int)*r*r)
+
+def charge (r : Int) (k : Nat) (x y : Vec) :=
+  let b := (2*(r-dot x y))^k
+  (1000000*r^k+b-1)/b
+
+def upper (r : Int) (k : Nat) : List Vec → Int
+  | [] => 0
+  | x::xs => mass xs (charge r k x) + upper r k xs
+
+def Beats (u : Dual) (r : Int) (c : List Vec) : Prop :=
+  valid u = true ∧ correctPrices u = true ∧
+  ∀ l : List Point, l.length = c.length → simple l → domain u l →
+    2 * upper r u.power c < cost u l
+
+theorem compareBound (u : Dual) (r : Int) (c : List Vec)
+    (hv : valid u = true) (hp : correctPrices u = true)
+    (h : u.den * (2 * upper r u.power c) < objective u c.length) : Beats u r c := by
+  refine ⟨hv,hp,?_⟩
+  intro l hn hl ha
+  have g := delsarte u hv l hl ha
+  rw [hn] at g
+  have ht := Int.lt_of_lt_of_le h g
+  simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at hv
+  exact Int.lt_of_mul_lt_mul_left ht (Int.le_of_lt hv.1.1.1.1.1.1)

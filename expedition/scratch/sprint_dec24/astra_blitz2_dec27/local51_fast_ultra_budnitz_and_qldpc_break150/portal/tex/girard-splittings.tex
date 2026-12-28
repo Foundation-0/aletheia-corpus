@@ -1,0 +1,396 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\GA}{\mathsf{GA}}
+\newcommand{\Ph}{\mathbf{Ph}}
+\newcommand{\cl}{\operatorname{cl}}
+\newcommand{\Var}{\mathbf{V}}
+\newcommand{\Fg}{\operatorname{Fg}}
+\newcommand{\negop}{\mathop{\sim}}
+\newcommand{\sZero}{\mathsf{s}_0}
+\newcommand{\sTop}{\mathsf{s}_\top}
+\newcommand{\sA}{\mathsf{s}}
+\title{\LARGE\bfseries No splitting algebras in the variety of Girard algebras}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Girard algebras interpret multiplicative and additive operations of linear logic. Does any nontrivial algebra generate a variety with a greatest subvariety of the ambient class avoiding that algebra? Earlier work excluded a family of minimal varieties. We exclude every nontrivial algebra by putting it in a join of varieties while ensuring that no single member of the family contains it.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Girard algebras are bounded commutative involutive residuated lattices $\mathbf{A} = \langle A, \vee, \wedge, \cdot, \to, 0, 1, \bot, \top \rangle$ with involutive negation $\negop x := x \to 0$; they form a variety $\GA$ providing the algebraic semantics of classical propositional linear logic without exponentials~\cite{Girard1987,AglianoNedeljkovic2026}. In their recent paper \emph{Linear Logic via algebra I: Girard algebras}~\cite{AglianoNedeljkovic2026}, Aglian\`o and Nedeljkovic investigated the structure of the subvariety lattice $\Lambda(\GA)$, showing that $\Lambda(\GA)$ has continuum many atoms $\mathsf{U}_r$ ($r \in [0,1]$) generated by simple Girard algebras whose $0$-generated subalgebras form chains, and proving in Corollary~3.27 that none of these atoms are completely join-prime. At the end of Section~4 (Remark~4.3), they posed the following open problem:
+
+Does any Girard algebra split the variety lattice?
+
+
+Recall that a pair $(U, V)$ in a complete lattice $L$ is a \emph{splitting pair} if $V \not\le U$ and every $W \in L$ satisfies either $V \le W$ or $W \le U$~\cite{McKenzie1972}. In any complete lattice, the upper member $V$ of a splitting pair is necessarily \emph{completely join-prime}: $V \neq \bot$ and whenever $V \le \bigvee_{i \in I} W_i$, there exists $i \in I$ with $V \le W_i$. In a subvariety lattice $\Lambda(\mathcal{V})$, a \emph{splitting algebra} is an algebra $\mathbf{A} \in \mathcal{V}$ whose generated subvariety $\Var(\mathbf{A})$ is the upper member of a splitting pair (equivalently, $\Var(\mathbf{A})$ is completely join-prime in $\Lambda(\mathcal{V})$).
+
+We completely settle the open problem of~\cite{AglianoNedeljkovic2026} by showing that the suspicion is correct in the strongest possible sense.
+
+\begin{theorem}[Main Result]\label{thm:main}
+In the subvariety lattice $\Lambda(\GA)$ of Girard algebras:
+\begin{enumerate}
+  \item For every nontrivial Girard algebra $\mathbf{A}$, the generated subvariety $\Var(\mathbf{A})$ is not completely join-prime in $\Lambda(\GA)$.
+  \item No subvariety $V \in \Lambda(\GA)$ is completely join-prime.
+  \item There are no splitting pairs $(U, V)$ in $\Lambda(\GA)$ at all.
+\end{enumerate}
+\end{theorem}
+
+By contrast with Heyting algebras (where the $2$-element Boolean algebra $\mathbf{2}$ and every finite subdirectly irreducible algebra with projective properties split $\Lambda(\mathsf{HA})$) or integral commutative residuated lattices (where $\mathbf{2}$ splits the lattice of subvarieties), the absence of integrality ($x \le 1$) and the presence of the non-integral constant $0$ allow us to attach an arbitrary nilpotent ``tag'' of exact index $n+1$ via a commutative monoid amalgam, uniformly for \emph{every} nontrivial Girard algebra $\mathbf{A}$ (including $\mathbf{2}$ itself, every Sugihara-like or chain Girard algebra, and even infinite free algebras $\mathbf{F}_V(\omega)$).
+
+The proof proceeds in three clean steps, closely inspired by Lafont's phase-space representation~\cite{Lafont1997} and the filter-quotient method of Kowalski and Ono~\cite{KowalskiOno2000}:
+\begin{enumerate}
+  \item For any nontrivial Girard algebra $\mathbf{A}$ and integer $n \ge 3$, we build a commutative monoid $M_n(\mathbf{A})$ amalgamating an $n$-level graded copy of $A \setminus \{\bot\}$ with a nilpotent tag branch $S_n$ of index $n$, together with a dualizing subset $D_n \subseteq M_n(\mathbf{A})$. Its phase space $\mathbf{B}_n(\mathbf{A}) := \Ph(M_n(\mathbf{A}), D_n)$ is a simple Girard algebra in which every element $X \not\ge 1_{\mathbf{B}_n}$ satisfies $(X \wedge 1_{\mathbf{B}_n})^{n+1} = \bot_{\mathbf{B}_n}$.
+  \item The constant term $w := \negop(0 \cdot \top) \wedge 1$ satisfies $w^n \neq \bot$ and $w^{n+1} = \bot$ in $\mathbf{B}_n(\mathbf{A})$, and $\mathbf{B}_n(\mathbf{A})$ models the single-variable-free separation identity $((w^n \to \bot) \wedge 1)^{n+1} \approx \bot$. From these two identities, at most one $n \ge 3$ can satisfy $\Var(\mathbf{A}) \le \Var(\mathbf{B}_n(\mathbf{A}))$.
+  \item For every $k \ge 3$, the coordinatewise map $a \mapsto (v_{k+i}(a))_{i \ge 0}$ induces an injective Girard algebra homomorphism from $\mathbf{A}$ into the filter quotient of $\prod_{i \ge 0} \mathbf{B}_{k+i}(\mathbf{A})$ generated by $\mathbf{e} = (\mathbf{e}_{k+i})_{i \ge 0}$. Hence $\Var(\mathbf{A}) \le \bigvee_{i \ge 0} \Var(\mathbf{B}_{k+i}(\mathbf{A}))$. Choosing $k$ strictly above the at-most-one index $n_0$ where $\Var(\mathbf{A}) \le \Var(\mathbf{B}_{n_0}(\mathbf{A}))$ immediately refutes complete join-primeness of $\Var(\mathbf{A})$.
+\end{enumerate}
+
+\section{Preliminaries: Girard Algebras and Phase Spaces}
+
+\begin{definition}[Girard Algebra]\label{result-format-1}
+A \emph{Girard algebra} is an algebra $\mathbf{A} = \langle A, \vee, \wedge, \cdot, \to, 0, 1, \bot, \top \rangle$ of type $(2,2,2,2,0,0,0,0)$ such that:
+\begin{enumerate}
+  \item $\langle A, \vee, \wedge, \bot, \top \rangle$ is a bounded lattice with induced partial order $x \le y \iff x \vee y = y$;
+  \item $\langle A, \cdot, 1 \rangle$ is a commutative monoid;
+  \item residuation holds: $x \cdot y \le z \iff x \le y \to z$ for all $x,y,z \in A$;
+  \item involution holds: $\negop\negop x = x$ for all $x \in A$, where $\negop x := x \to 0$.
+\end{enumerate}
+\end{definition}
+
+We call $\mathbf{A}$ \emph{nontrivial} if $\bot \neq \top$. Standard consequences of residuation and involution (all verified in Section~1 of \texttt{GirardSplittings.lean}) include:
+\[
+  \negop 0 = 1, \quad \negop 1 = 0, \quad \negop \bot = \top, \quad \negop \top = \bot,
+\]
+\[
+  x \cdot \bot = \bot, \quad x \to y = \negop(x \cdot \negop y), \quad x \vee y = \negop(\negop x \wedge \negop y),
+\]
+as well as $1 \neq \bot$ and $\top \not\le 0$ whenever $\mathbf{A}$ is nontrivial (if $1 = \bot$, then $\top = \top \cdot 1 = \top \cdot \bot = \bot$, contradicting $\bot \neq \top$). For $x, y \in A$, we write $x \leftrightarrow y := (x \to y) \wedge (y \to x)$, and $x^m$ for the $m$-fold monoid power with $x^0 = 1$ and $x^{m+1} = x^m \cdot x$.
+
+\begin{definition}[Subvarieties and Splitting Pairs]\label{result-format-2}
+Let $\mathcal{E}$ be the set of equations $s \approx t$ in the signature of Girard algebras over countably many variables $\{x_0, x_1, \dots\}$. For a Girard algebra $\mathbf{A}$, let $\mathrm{Eq}(\mathbf{A}) = \{e \in \mathcal{E} : \mathbf{A} \models e\}$. A \emph{subvariety} $V \in \Lambda(\GA)$ is an equational theory closed under $\GA$-consequence (equivalently, a set of equations closed under deduction from the Girard algebra axioms), ordered by reverse inclusion of equational theories: $U \le V \iff \mathrm{Th}(V) \subseteq \mathrm{Th}(U)$. The complete join of a family $\{W_i\}_{i \in I}$ is given by $\mathrm{Th}(\bigvee_{i \in I} W_i) = \bigcap_{i \in I} \mathrm{Th}(W_i)$, and $\Var(\mathbf{A})$ has theory $\mathrm{Eq}(\mathbf{A})$.
+\end{definition}
+
+For any subvariety $V \in \Lambda(\GA)$, the Lindenbaum--Tarski free algebra $\mathbf{F}_V(\omega)$ is obtained by quotienting the term algebra by $s \sim_V t \iff (s \approx t) \in \mathrm{Th}(V)$; it satisfies $\Var(\mathbf{F}_V(\omega)) = V$ (\texttt{ofAlg\_freeAlg}), and if $V$ is nontrivial ($V \neq \bot_{\Lambda(\GA)}$), then $\mathbf{F}_V(\omega)$ is a nontrivial Girard algebra (\texttt{freeAlg\_nontrivial}). Moreover, if $(U, V)$ is a splitting pair in $\Lambda(\GA)$, then $V$ is completely join-prime (\texttt{splittingPair\_completelyJoinPrime}): indeed, $V \not\le U$ forces $V \neq \bot_{\Lambda(\GA)}$, and if $V \le \bigvee_{i \in I} W_i$ while $V \not\le W_i$ for every $i \in I$, then the splitting condition yields $W_i \le U$ for all $i \in I$, whence $V \le \bigvee_{i \in I} W_i \le U$, contradiction.
+
+We next recall Lafont's phase-space construction~\cite{Lafont1997}, which produces a complete Girard algebra from any commutative monoid with a designated subset.
+
+\begin{proposition}[Phase-Space Girard Algebra]\label{prop:phase}
+Let $(M, \cdot, 1_M)$ be a commutative monoid and $D \subseteq M$ an arbitrary subset. For $X, Y \subseteq M$, define
+\[
+  X^{\perp} := \{m \in M : \forall x \in X,\; x \cdot m \in D\}, \qquad \cl(X) := X^{\perp\perp}, \qquad X \cdot_M Y := \{x \cdot y : x \in X,\; y \in Y\}.
+\]
+Let $\Ph(M, D) := \{X \subseteq M : \cl(X) = X\}$ be the set of $\perp\perp$-closed subsets of $M$. Equipped with
+\[
+  X \le Y \iff X \subseteq Y, \qquad X \wedge Y := X \cap Y, \qquad X \vee Y := \cl(X \cup Y),
+\]
+\[
+  X \cdot Y := \cl(X \cdot_M Y), \qquad X \to Y := \{m \in M : \forall x \in X,\; m \cdot x \in Y\},
+\]
+\[
+  0 := D^{\perp\perp} = D \text{ (if } D = \cl(D)\text{; in general } 0 := \{1_M\}^{\perp} = D\text{)}, \quad 1 := D^{\perp}, \quad \bot := \cl(\emptyset), \quad \top := M,
+\]
+the structure $\Ph(M, D)$ is a Girard algebra (\texttt{PhaseSpace.phaseAlg}). In particular, $D = \{1_M\}^{\perp}$ is always closed, $\negop X = X^{\perp}$, and $X^{\perp} = \cl(X)^{\perp}$ for every $X \subseteq M$.
+\end{proposition}
+
+\section{The Perturbed Phase Space \texorpdfstring{$\mathbf{B}_n(\mathbf{A})$}{Bn(A)} and Simplicity}
+
+Fix a nontrivial Girard algebra $\mathbf{A}$ (so $\bot_A \neq \top_A$, $1_A \neq \bot_A$, and $\top_A \not\le_A 0_A$) and an integer $n \ge 3$. We construct a commutative monoid $M_n(\mathbf{A})$ that amalgamates two branches over $\{z, 1_M\}$: an $n$-level graded copy of $A \setminus \{\bot_A\}$ and an $(n+2)$-element nilpotent tag branch $S_n$.
+
+\begin{definition}[Amalgamated Monoid $M_n(\mathbf{A})$ and Dualizing Set $D_n$]\label{def:Mn}
+Let $S_n := \{\sZero, \sTop\} \cup \{\sA_0, \dots, \sA_{n-1}\}$, and define the carrier set
+\[
+  M_n(\mathbf{A}) := \{z,\; 1_M\} \;\sqcup\; ((A \setminus \{\bot_A\}) \times \{0, \dots, n-1\}) \;\sqcup\; S_n.
+\]
+Define a binary operation $\cdot$ on $M_n(\mathbf{A})$ with identity $1_M$ and absorbing zero $z$ by setting:
+\begin{itemize}
+  \item on the $\mathbf{A}$-branch: for $a, b \in A \setminus \{\bot_A\}$ and $i, j \in \{0, \dots, n-1\}$,
+  \[
+    (a, i) \cdot (b, j) := \begin{cases}
+      (a \cdot_A b,\; i + j - n) & \text{if } a \cdot_A b \neq \bot_A \text{ and } i + j \ge n, \\
+      z & \text{otherwise};
+    \end{cases}
+  \]
+  \item on the $S_n$-branch:
+  \begin{align*}
+    \sTop \cdot \sTop &:= \sTop, & \sTop \cdot \sZero &:= \sA_0, & \sTop \cdot \sA_k &:= \sA_k, \\
+    \sZero \cdot \sZero &:= z, & \sZero \cdot \sA_k &:= z, & \sA_i \cdot \sA_j &:= \begin{cases} \sA_{i+j-n} & \text{if } i + j \ge n, \\ z & \text{otherwise}; \end{cases}
+  \end{align*}
+  \item across branches: $(a, i) \cdot s := z$ and $s \cdot (a, i) := z$ for all $(a,i)$ and $s \in S_n$.
+\end{itemize}
+Define the dualizing subset $D_n \subseteq M_n(\mathbf{A})$ by
+\[
+  D_n := \{z,\; \sZero\} \;\cup\; \{(a, i) : a \in A \setminus \{\bot_A\},\; a \le_A 0_A,\; 0 \le i < n\}.
+\]
+Finally, define the Girard algebra $\mathbf{B}_n(\mathbf{A}) := \Ph(M_n(\mathbf{A}), D_n)$.
+\end{definition}
+
+\begin{lemma}[Monoid Laws]\label{lem:monoid}
+$(M_n(\mathbf{A}), \cdot, 1_M)$ is a commutative monoid.
+\end{lemma}
+
+\begin{proof}
+Commutativity and the identity law for $1_M$ are immediate from commutativity of $\cdot_A$ and addition. For associativity $(x \cdot y) \cdot u = x \cdot (y \cdot u)$, the only non-immediate cases are triples lying entirely in the $\mathbf{A}$-branch or entirely in $S_n$. On the $\mathbf{A}$-branch, both $((a,i)\cdot(b,j))\cdot(c,k)$ and $(a,i)\cdot((b,j)\cdot(c,k))$ equal $(a \cdot_A b \cdot_A c,\; i+j+k-2n)$ if $a \cdot_A b \cdot_A c \neq \bot_A$ and $i+j+k \ge 2n$ (note that since $i,j,k \le n-1$, the inequality $i+j+k \ge 2n$ implies both $i+j \ge n$ and $j+k \ge n$, and $a \cdot_A b \cdot_A c \neq \bot_A$ implies $a \cdot_A b \neq \bot_A$ and $b \cdot_A c \neq \bot_A$ because $\bot_A$ is absorbing), and equal $z$ otherwise. On $S_n$, the analogous index arithmetic holds for triples of $\sA_i$'s, while any product involving $\sZero$ and another element of $\{\sZero, \sA_k\}$ is $z$ on both sides (in particular $(\sTop \cdot \sZero) \cdot \sA_k = \sA_0 \cdot \sA_k = z = \sTop \cdot (\sZero \cdot \sA_k)$ since $0 + k < n$), and $\sTop$ acts as an idempotent identity on $\sA_k$.
+\end{proof}
+
+Define the \emph{nilpotency degree} $\nu : M_n(\mathbf{A}) \to \mathbb{N}$ on non-identity, non-$\sTop$ elements by $\nu(z) = 0$, $\nu(\sZero) = 0$, $\nu((a,i)) = i + 1 \le n$, and $\nu(\sA_i) = i + 1 \le n$. Whenever two elements $x, y \in M_n(\mathbf{A}) \setminus \{1_M, \sTop\}$ satisfy $\nu(x) \le p$ and $\nu(y) \le q$, their product satisfies $\nu(x \cdot y) \le \max(0, p + q - n)$. By induction on $m$, any $m$-fold product of elements of $M_n(\mathbf{A}) \setminus \{1_M, \sTop\}$ has $\nu \le \max(0, n - (m - 1))$; in particular, any $(n+1)$-fold product equals $z$.
+
+\begin{theorem}[Uniform Nilpotency and Simplicity of $\mathbf{B}_n(\mathbf{A})$]\label{thm:simple}
+For every $X \in \mathbf{B}_n(\mathbf{A})$ with $1_{\mathbf{B}_n} \not\le X$, we have
+\[
+  (X \wedge 1_{\mathbf{B}_n})^{n+1} = \bot_{\mathbf{B}_n}.
+\]
+In particular, $\mathbf{B}_n(\mathbf{A})$ is a simple Girard algebra (\texttt{Bn\_simple\_nilpotent}).
+\end{theorem}
+
+\begin{proof}
+First note that $1_M \in 1_{\mathbf{B}_n} = D_n^{\perp}$ (since $1_M \cdot d = d \in D_n$ for all $d \in D_n$), whereas $\sTop \notin 1_{\mathbf{B}_n}$ because $\sZero \in D_n$ and $\sZero \cdot \sTop = \sA_0 \notin D_n$. Now suppose $1_{\mathbf{B}_n} \not\le X$. If $1_M \in X$, then $1_{\mathbf{B}_n} = \cl(\{1_M\}) \subseteq \cl(X) = X$, contradiction. Thus $1_M \notin X \wedge 1_{\mathbf{B}_n}$ and $\sTop \notin X \wedge 1_{\mathbf{B}_n}$. Hence every element of $X \wedge 1_{\mathbf{B}_n}$ lies in $M_n(\mathbf{A}) \setminus \{1_M, \sTop\}$. By the degree bound above, every $(n+1)$-fold monoid product of elements of $X \wedge 1_{\mathbf{B}_n}$ equals $z$. Since $z \in \bot_{\mathbf{B}_n}$ (as $z \cdot m = z \in D_n$ for all $m \in M_n(\mathbf{A})$) and $\cl$ preserves inclusion of iterated products, $(X \wedge 1_{\mathbf{B}_n})^{n+1} \subseteq \cl(\{z\}) = \bot_{\mathbf{B}_n}$.
+\end{proof}
+
+\section{Exact Nilpotency Index of \texorpdfstring{$w$}{w} and Uniqueness}
+
+Consider the variable-free Girard term
+\[
+  w := \negop(0 \cdot \top) \wedge 1,
+\]
+and for each $n \ge 3$ the variable-free separation equation
+\[
+  \varepsilon_n : \quad ((w^n \to \bot) \wedge 1)^{n+1} \approx \bot.
+\]
+
+\begin{lemma}[Exact Nilpotency Index of $w$ in $\mathbf{B}_n(\mathbf{A})$]\label{lem:w}
+In $\mathbf{B}_n(\mathbf{A})$ ($n \ge 3$):
+\begin{enumerate}
+  \item $w^n \neq \bot_{\mathbf{B}_n}$ (\texttt{Bn\_w\_pow\_n\_ne\_bot});
+  \item $w^{n+1} = \bot_{\mathbf{B}_n}$ (\texttt{Bn\_models\_w\_pow\_succ\_bot});
+  \item $\mathbf{B}_n(\mathbf{A}) \models \varepsilon_n$ (\texttt{Bn\_models\_sepEq}).
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+We first show $\sA_{n-1} \in w_{\mathbf{B}_n} = (D_n \cdot M_n(\mathbf{A}))^{\perp} \cap D_n^{\perp}$.
+\begin{itemize}
+  \item For $\sA_{n-1} \in D_n^{\perp}$: every $d \in D_n$ is one of $z$, $\sZero$, or $(a, i)$, and in every case $d \cdot \sA_{n-1} = z \in D_n$.
+  \item For $\sA_{n-1} \in (D_n \cdot M_n(\mathbf{A}))^{\perp}$: it suffices to check $d \cdot m \cdot \sA_{n-1} \in D_n$ for all $d \in D_n$ and $m \in M_n(\mathbf{A})$. If $d = z$ or $d = (a, i)$, then $d \cdot m \cdot \sA_{n-1} = z \in D_n$. If $d = \sZero$, then $d \cdot m \in \{z, \sZero, \sA_0\}$; multiplying by $\sA_{n-1}$ gives $z \in D_n$ in all three cases (for $\sA_0 \cdot \sA_{n-1}$, note $0 + (n-1) < n$).
+\end{itemize}
+By induction on $k \in \{1, \dots, n\}$, we obtain $\sA_{n-k} \in (w_{\mathbf{B}_n})^k$, since $\sA_{n-k} \cdot \sA_{n-1} = \sA_{n-(k+1)}$ whenever $k < n$. Taking $k = n$ yields $\sA_0 \in (w_{\mathbf{B}_n})^n$. On the other hand, $\sA_0 \notin \bot_{\mathbf{B}_n} = M_n(\mathbf{A})^{\perp}$ because $\sTop \cdot \sA_0 = \sA_0 \notin D_n$. Therefore $(w_{\mathbf{B}_n})^n \neq \bot_{\mathbf{B}_n}$, proving~(1).
+
+For~(2), we show $1_M \notin w_{\mathbf{B}_n}$, i.e., $1_{\mathbf{B}_n} \not\le w_{\mathbf{B}_n}$. Since $\sZero \in D_n$ and $\sTop \in M_n(\mathbf{A})$, we have $\sA_0 = \sZero \cdot \sTop \in D_n \cdot M_n(\mathbf{A}) \subseteq 0_{\mathbf{B}_n} \cdot \top_{\mathbf{B}_n}$, yet $\sA_0 \cdot 1_M = \sA_0 \notin D_n$. Thus $1_M \notin (0_{\mathbf{B}_n} \cdot \top_{\mathbf{B}_n})^{\perp} = \negop(0_{\mathbf{B}_n} \cdot \top_{\mathbf{B}_n})$, so $1_{\mathbf{B}_n} \not\le w_{\mathbf{B}_n}$. Since $w_{\mathbf{B}_n} \le 1_{\mathbf{B}_n}$, \resultref{Theorem}{thm:simple} immediately yields $(w_{\mathbf{B}_n})^{n+1} = \bot_{\mathbf{B}_n}$.
+
+For~(3), because $(w_{\mathbf{B}_n})^n \neq \bot_{\mathbf{B}_n}$, residuation gives $1_{\mathbf{B}_n} \not\le (w_{\mathbf{B}_n})^n \to \bot_{\mathbf{B}_n}$. Applying \resultref{Theorem}{thm:simple} to $X = (w_{\mathbf{B}_n})^n \to \bot_{\mathbf{B}_n}$ gives $((X \wedge 1_{\mathbf{B}_n})^{n+1}) = \bot_{\mathbf{B}_n}$, which is precisely $\mathbf{B}_n(\mathbf{A}) \models \varepsilon_n$.
+\end{proof}
+
+\begin{theorem}[Uniqueness of Containment]\label{thm:unique}
+Let $\mathbf{A}$ be any nontrivial Girard algebra, and let $n, m \ge 3$. If $\Var(\mathbf{A}) \le \Var(\mathbf{B}_n(\mathbf{A}))$ and $\Var(\mathbf{A}) \le \Var(\mathbf{B}_m(\mathbf{A}))$, then $n = m$ (\texttt{not\_in\_V\_Bn\_unique}).
+\end{theorem}
+
+\begin{proof}
+Suppose for contradiction that $n \neq m$; without loss of generality, $n < m$ (so $n + 1 \le m$). By \resultref{Lemma}{lem:w}(2), $\mathbf{B}_n(\mathbf{A}) \models w^{n+1} \approx \bot$. Since $\Var(\mathbf{A}) \le \Var(\mathbf{B}_n(\mathbf{A}))$, it follows that $\mathbf{A} \models w^{n+1} \approx \bot$. Because $w \le 1$ in every Girard algebra, $w^m \le w^{n+1} = \bot$, so $\mathbf{A} \models w^m \approx \bot$, whence $\mathbf{A} \models (w^m \to \bot) \wedge 1 \approx 1$. On the other hand, by \resultref{Lemma}{lem:w}(3), $\mathbf{B}_m(\mathbf{A}) \models \varepsilon_m$, and since $\Var(\mathbf{A}) \le \Var(\mathbf{B}_m(\mathbf{A}))$, we also have $\mathbf{A} \models \varepsilon_m$. Substituting $(w^m \to \bot) \wedge 1 = 1$ into $\varepsilon_m$ yields $1_A = 1_A^{m+1} = \bot_A$, contradicting the nontriviality of $\mathbf{A}$.
+\end{proof}
+
+\section{Almost-Embedding and Direct-Product Filter Quotient}
+
+Fix a nontrivial Girard algebra $\mathbf{A}$ and $n \ge 3$. Inside $\mathbf{B}_n(\mathbf{A})$, define the perturbation element and the approximate embedding $v_n : A \to \mathbf{B}_n(\mathbf{A})$ by
+\[
+  \mathbf{e}_n := \cl(\{(1_A, n-1)\}), \qquad V_a := \{z\} \cup \{1_M : 1_A \le_A a\} \cup \{(x, k) : x \in A \setminus \{\bot_A\},\; x \le_A a,\; 0 \le k < n\},
+\]
+\[
+  v_n(a) := \cl(V_a).
+\]
+Notice that $(1_A, n-1) \in 1_{\mathbf{B}_n}$ (for any $(b, i) \in D_n$, $(b, i) \cdot (1_A, n-1)$ is either $z \in D_n$ or $(b, i-1) \in D_n$ since $b \le_A 0_A$), so $\mathbf{e}_n \le 1_{\mathbf{B}_n}$. Moreover, $(1_A, n-1) \cdot (1_A, n-1) = (1_A, n-2)$, so $\mathbf{e}_n^2 = \cl(\{(1_A, n-2)\})$.
+
+\begin{lemma}[Exact Membership at Positive Levels]\label{lem:mem}
+For every $a \in A$, every $x \in A \setminus \{\bot_A\}$, and every $k \in \{1, \dots, n-1\}$:
+\begin{enumerate}
+  \item $(x, k) \in v_n(a) \iff x \le_A a$;
+  \item $1_M \in v_n(a) \iff 1_A \le_A a$;
+  \item $(x, k) \in V_a^{\perp} \iff x \le_A \negop a$.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+For~(1), $(\Leftarrow)$ is immediate from $V_a \subseteq \cl(V_a) = v_n(a)$. For $(\Rightarrow)$, if $\negop a = \bot_A$ then $a = \top_A$ and $x \le_A \top_A$ holds trivially. Otherwise $\negop a \neq \bot_A$, and one checks directly that $(\negop a, n-1) \in V_a^{\perp}$: for any $(u, i) \in V_a$, $u \le_A a$ implies $u \cdot_A \negop a \le_A a \cdot_A \negop a \le_A 0_A$, and for $1_M \in V_a$, $1_A \le_A a$ implies $\negop a \le_A \negop 1_A = 0_A$. Since $(x, k) \in V_a^{\perp\perp}$ and $k + (n-1) \ge n$, the product $(\negop a, n-1) \cdot (x, k)$ lies in $D_n$, forcing $x \cdot_A \negop a \le_A 0_A$, hence $x \le_A \negop\negop a = a$.
+
+For~(2), if $1_M \in v_n(a)$, then since $(1_A, n-1) \in 1_{\mathbf{B}_n}$ and $v_n(a) \cdot 1_{\mathbf{B}_n} = v_n(a)$, we get $(1_A, n-1) = 1_M \cdot (1_A, n-1) \in v_n(a)$; since $n - 1 \ge 1$, part~(1) gives $1_A \le_A a$.
+
+For~(3), $(\Leftarrow)$ holds by the same monotonicity check as in~(1). Conversely, if $(x, k) \in V_a^{\perp}$ and $a \neq \bot_A$, then testing against $(a, n-1) \in V_a$ (since $k + (n-1) \ge n$) forces $x \cdot_A a \le_A 0_A$, i.e., $x \le_A \negop a$; if $a = \bot_A$, then $\negop a = \top_A$ and $x \le_A \top_A$ is trivial.
+\end{proof}
+
+\begin{lemma}[$\mathbf{e}_n^2$-Almost-Homomorphism and Non-Collapse]\label{lem:almost}
+For all $a, b \in A$ and every constant $c \in \{\bot, 0, 1, \top\}$:
+\begin{align*}
+  \mathbf{e}_n^2 &\le v_n(c) \leftrightarrow c_{\mathbf{B}_n}, &
+  \mathbf{e}_n^2 &\le (\negop v_n(a)) \leftrightarrow v_n(\negop a), \\
+  \mathbf{e}_n^2 &\le (v_n(a) \wedge v_n(b)) \leftrightarrow v_n(a \wedge b), &
+  \mathbf{e}_n^2 &\le (v_n(a) \cdot v_n(b)) \leftrightarrow v_n(a \cdot b).
+\end{align*}
+Furthermore, if $1_A \not\le_A a$ and $1 \le r < n$, then $\mathbf{e}_n^r \not\le v_n(a)$.
+\end{lemma}
+
+\begin{proof}
+To verify $\mathbf{e}_n^2 \le X \to Y$, it suffices by $\cl(\{(1_A, n-2)\}) = \mathbf{e}_n^2$ to show that $(1_A, n-2) \cdot u \in Y$ for every $u \in X$. Notice that multiplication by $(1_A, n-2)$ sends $z$, every $s \in S_n$, and every $(x, k)$ with $k \le 1$ to $z \in Y$ (since every closed set contains $z$), sends $1_M$ to $(1_A, n-2)$, and shifts $(x, k)$ with $k \ge 2$ down to $(x, k - 2)$. Because $k \ge 2$ satisfies $k \ge 1$, \resultref{Lemma}{lem:mem} characterizes membership of $1_M$ and $(x, k)$ in $v_n(a)$ and in $\negop v_n(a) = V_a^{\perp}$ purely in terms of $\le_A$, immediately yielding the four constant equivalences as well as the equivalences for $\negop$ and $\wedge$.
+
+For multiplication, $v_n(a) \cdot v_n(b) \le v_n(a \cdot b)$ holds directly from $V_a \cdot_M V_b \subseteq V_{a \cdot b}$. In the reverse direction, given $u \in v_n(a \cdot b)$, the non-trivial cases are $u = 1_M$ (so $1_A \le_A a \cdot_A b$) and $u = (x, k)$ with $k \ge 2$ (so $x \le_A a \cdot_A b$), and in both cases we must show $(y, j) \in v_n(a) \cdot v_n(b)$ for $y \le_A a \cdot_A b$ and $j \le n - 2$. Since $y \neq \bot_A$, we have $a, b, a \cdot_A b \neq \bot_A$, and $(a \cdot_A b, n-2) = (a, n-1) \cdot (b, n-1) \in V_a \cdot_M V_b$. For any $w \in (V_a \cdot_M V_b)^{\perp}$: if $w = 1_M$ then $a \cdot_A b \le_A 0_A$ so $y \le_A 0_A$; if $w = (r, m)$ with $m + j \ge n$ then $m + (n-2) \ge n$ (as $j \le n - 2$), so $w \cdot (a \cdot_A b, n-2) \in D_n$ gives $r \cdot_A (a \cdot_A b) \le_A 0_A$, whence $r \cdot_A y \le_A 0_A$. Thus $(y, j) \in \cl(V_a \cdot_M V_b) = v_n(a) \cdot v_n(b)$.
+
+Finally, by induction on $r \in \{1, \dots, n\}$, $(1_A, n - r) \in \mathbf{e}_n^r$. If $1 \le r < n$, then $n - r \ge 1$; hence $\mathbf{e}_n^r \le v_n(a)$ would force $(1_A, n - r) \in v_n(a)$, contradicting $1_A \not\le_A a$ by \resultref{Lemma}{lem:mem}(1).
+\end{proof}
+
+Now fix any integer $k \ge 3$ and form the direct product $\mathbf{P}_k := \prod_{i \ge 0} \mathbf{B}_{k+i}(\mathbf{A})$ with element $\mathbf{e} := (\mathbf{e}_{k+i})_{i \ge 0} \le 1_{\mathbf{P}_k}$. Define on $\mathbf{P}_k$ the equivalence relation and preorder
+\[
+  x \equiv_{\mathbf{e}} y \iff \exists m \in \mathbb{N},\; \mathbf{e}^m \le_{\mathbf{P}_k} x \leftrightarrow y, \qquad
+  x \leqslant_{\mathbf{e}} y \iff \exists m \in \mathbb{N},\; \mathbf{e}^m \le_{\mathbf{P}_k} x \to y.
+\]
+Since $\mathbf{e} \le 1_{\mathbf{P}_k}$, the powers $\mathbf{e}^m$ form a descending chain, and standard residuated-lattice congruence arithmetic (using $(x \leftrightarrow y) \cdot (z \leftrightarrow w) \le (x \cdot z) \leftrightarrow (y \cdot w)$ and $(x \leftrightarrow y) \wedge (z \leftrightarrow w) \le (x \wedge z) \leftrightarrow (y \wedge w)$) shows that $\equiv_{\mathbf{e}}$ is a Girard algebra congruence on $\mathbf{P}_k$, giving the filter quotient $\mathbf{Q}_k := \mathbf{P}_k / {\equiv_{\mathbf{e}}}$ (\texttt{quotAlg}).
+
+\begin{theorem}[Filter-Quotient Embedding]\label{thm:embed}
+For every nontrivial Girard algebra $\mathbf{A}$ and every $k \ge 3$, the map $\overline{v} : \mathbf{A} \to \mathbf{Q}_k$ defined by $\overline{v}(a) := [(v_{k+i}(a))_{i \ge 0}]_{\equiv_{\mathbf{e}}}$ is an injective Girard algebra homomorphism (\texttt{barV\_injective}). Consequently,
+\[
+  \Var(\mathbf{A}) \le \bigvee_{i \ge 0} \Var(\mathbf{B}_{k+i}(\mathbf{A})) \qquad (\texttt{alg\_le\_iSup\_Bn}).
+\]
+\end{theorem}
+
+\begin{proof}
+By \resultref{Lemma}{lem:almost}, $\mathbf{e}^2$ bounds the equivalence between $\overline{v}$ and the operations $\bot, 0, 1, \top, \negop, \wedge, \cdot$ in every coordinate $k + i$, so $\overline{v}$ preserves all of them in $\mathbf{Q}_k$. Because $x \vee y = \negop(\negop x \wedge \negop y)$ and $x \to y = \negop(x \cdot \negop y)$ hold identically in all Girard algebras, $\overline{v}$ also preserves $\vee$ and $\to$, making $\overline{v}$ a Girard algebra homomorphism.
+
+For injectivity, suppose $\overline{v}(a) = \overline{v}(b)$. Then $1_{\mathbf{Q}_k} \le_{\mathbf{Q}_k} \overline{v}(a) \to \overline{v}(b) = \overline{v}(a \to b)$, so there exists $m \in \mathbb{N}$ such that $\mathbf{e}^m \le_{\mathbf{P}_k} 1_{\mathbf{P}_k} \to (v_{k+i}(a \to b))_{i \ge 0}$, i.e., $(\mathbf{e}_{k+i})^m \le v_{k+i}(a \to b)$ for all $i \ge 0$. Since $\mathbf{e}_{k+i} \le 1_{\mathbf{B}_{k+i}}$, we have $(\mathbf{e}_{k+i})^{m+1} \le (\mathbf{e}_{k+i})^m \le v_{k+i}(a \to b)$. Taking $i = m + 2$ gives $1 \le m + 1 < k + m + 2 = k + i$, so \resultref{Lemma}{lem:almost} forces $1_A \le_A a \to b$, i.e., $a \le_A b$. By symmetry, $b \le_A a$, hence $a = b$.
+
+Since $\mathbf{A}$ embeds into a homomorphic image of $\prod_{i \ge 0} \mathbf{B}_{k+i}(\mathbf{A})$, every equation satisfied by all $\mathbf{B}_{k+i}(\mathbf{A})$ is satisfied by $\mathbf{A}$, i.e., $\Var(\mathbf{A}) \le \bigvee_{i \ge 0} \Var(\mathbf{B}_{k+i}(\mathbf{A}))$.
+\end{proof}
+
+\section{Proof of the Main Theorem}
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:main}]
+(1) Let $\mathbf{A}$ be any nontrivial Girard algebra. By \resultref{Theorem}{thm:unique}, there is at most one integer $n_0 \ge 3$ such that $\Var(\mathbf{A}) \le \Var(\mathbf{B}_{n_0}(\mathbf{A}))$. Choose $k := n_0 + 1$ if such an $n_0$ exists, and $k := 3$ otherwise. Then $k \ge 3$ and $\Var(\mathbf{A}) \not\le \Var(\mathbf{B}_{k+i}(\mathbf{A}))$ for every $i \ge 0$. Yet \resultref{Theorem}{thm:embed} gives $\Var(\mathbf{A}) \le \bigvee_{i \ge 0} \Var(\mathbf{B}_{k+i}(\mathbf{A}))$. Thus $\Var(\mathbf{A})$ is not completely join-prime in $\Lambda(\GA)$ (\texttt{no\_splitting\_algebra\_in\_GA}).
+
+(2) Let $V \in \Lambda(\GA)$ be any subvariety. If $V = \bot_{\Lambda(\GA)}$, then $V$ is not completely join-prime by definition. Otherwise $V$ is nontrivial, so its Lindenbaum--Tarski free algebra $\mathbf{F}_V(\omega)$ is a nontrivial Girard algebra satisfying $\Var(\mathbf{F}_V(\omega)) = V$. Applying~(1) to $\mathbf{A} = \mathbf{F}_V(\omega)$ shows that $V$ is not completely join-prime (\texttt{no\_completely\_join\_prime\_in\_GA}).
+
+(3) If $(U, V)$ were a splitting pair in $\Lambda(\GA)$, then $V$ would be completely join-prime in $\Lambda(\GA)$, contradicting~(2) (\texttt{no\_splitting\_pair\_in\_GA}).
+\end{proof}
+
+\begin{remark}[Contrast with Integral and Weakly Associative Subvarieties]\label{result-format-3}
+Notice that the construction $\mathbf{B}_n(\mathbf{A})$ is \emph{never} integral, because $\sTop \notin 1_{\mathbf{B}_n}$ (since $\sTop \cdot \sZero = \sA_0 \notin D_n$), and indeed the non-integrality $0 \cdot \top \not\le 0$ is what makes $w = \negop(0 \cdot \top) \wedge 1 < 1$ nontrivial in $\mathbf{B}_n(\mathbf{A})$. Consequently, the proof does not contradict the existence of splitting algebras in proper integral subvarieties such as Boolean algebras or MV-algebras, nor does it contradict the splitting results for bounded involutive residuated lattices with extra axioms~\cite{DaveyKowalskiTaylor2021}; rather, it shows that within the full variety $\GA$, every nontrivial Girard algebra can be approximated by arbitrarily high-index non-integral simple phase spaces.
+\end{remark}
+
+
+\section{Verification and prior work}
+The earlier result excludes a family of atoms. Likely priority for excluding every nontrivial algebra by a family of separating varieties. Phase spaces and filter quotients are established tools. Lean checks the phase construction, nilpotency, quotient embedding and absence of completely join prime elements and splitting pairs. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{AglianoNedeljkovic2026}
+P.~Aglian\`o and M.~Nedeljkovic,
+\emph{Linear Logic via algebra I: Girard algebras},
+preprint, \texttt{arXiv:2610.16804v1} [math.LO], October 2026.
+
+\bibitem{Girard1987}
+J.-Y.~Girard,
+\emph{Linear logic},
+Theoretical Computer Science \textbf{50} (1987), no.~1, 1--101.
+
+\bibitem{Lafont1997}
+Y.~Lafont,
+\emph{The finite model property for various fragments of linear logic},
+Journal of Symbolic Logic \textbf{62} (1997), no.~4, 1202--1208.
+
+\bibitem{McKenzie1972}
+R.~McKenzie,
+\emph{Equational bases and nonmodular lattice varieties},
+Transactions of the American Mathematical Society \textbf{174} (1972), 1--43.
+
+\bibitem{KowalskiOno2000}
+T.~Kowalski and H.~Ono,
+\emph{Splitting in the variety of residuated lattices},
+Algebra Universalis \textbf{44} (2000), 283--298.
+
+\bibitem{DaveyKowalskiTaylor2021}
+B.~A.~Davey, T.~Kowalski, and C.~J.~Taylor,
+\emph{Subdirectly irreducible involutive commutative residuated lattices},
+Algebra Universalis \textbf{82} (2021), Paper No.~47.
+
+\end{thebibliography}
+
+\end{document}

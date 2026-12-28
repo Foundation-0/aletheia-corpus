@@ -1,0 +1,291 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\LGP}{\mathsf{LGP(S4)}}
+\newcommand{\LGPc}{\mathsf{LGP}^{\mathrm{c}}\mathsf{(S4)}}
+\newcommand{\GLGP}{\mathcal{G}\mathsf{LGP(S4)}}
+\newcommand{\LP}{\mathsf{LP}}
+\newcommand{\Sfour}{\mathsf{S4}}
+\newcommand{\Eseq}{\mathcal{E}_{\mathrm{seq}}}
+\newcommand{\App}{\operatorname{App}}
+\newcommand{\Ra}{\Rightarrow}
+\title{\LARGE\bfseries Cut and evidence in Gentzen logic of proofs}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+In a logic of proofs the terms attached to formulas record deductions. Can ordinary possible worlds interpret the Gentzen rules while preserving exactly their theorems? The original calculus fails modus ponens, so no semantics with classical implication and ordinary validity can do so. After adding cut and weakening we obtain completeness for evidence models and can use a single world for countermodels.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Artemov's Logic of Proofs $\LP$~\cite{Artemov2001} refines the modal logic $\Sfour$ by replacing modal operators $\Box A$ with explicit proof assertions $t{:}A$, where proof terms $t$ encode Hilbert-style derivations. Epistemic semantics for $\LP$ was established by Mkrtychev~\cite{Mkrtychev1997} via single-world evidence models and generalized by Fitting~\cite{Fitting2005} to possible-world models $(W, R, \mathcal{E}, V)$ over reflexive-transitive $\Sfour$ frames.
+
+Recently, Ren-June Wang~\cite{Wang2026} introduced a proof-theoretic generalization $\LGP$ whose proof terms represent \emph{Gentzen-style sequent deductions} rather than Hilbert proofs. Its proof system $\GLGP$ is a cut-free sequent calculus on \emph{exponential sequents} $\Gamma \Ra \Delta \,^t$, where every sequent carries a term exponent $t$ tracing its derivation tree across $22$ rules (initial sequents, $8$ structural rules, $10$ sentential rules, and $4$ proof-term rules $\mathbf{L}, !, \mathbf{D}^0, \mathbf{D}^1$). Wang established the subformula and subterm properties, decidability, internalization, and direct rule-by-rule Proof Realization of cut-free $\Sfour$ sequent proofs. In Section~7 (Conclusion) of~\cite{Wang2026}, Wang posed the open semantic problem:
+
+Can one give a possible world semantics for the logic?
+
+
+Developing a Fitting/Mkrtychev semantics for $\LGP$ requires addressing two phenomena that do not arise in Hilbert-style $\LP$. First, because $\GLGP$ is cut-free and its $!$-rule uses the premise exponent $t$ as an interior subterm of $\App(!\vec{s}, t){:}B$, we discover that cut-free $\GLGP$ is \emph{not} closed under Modus Ponens or Cut: any sound classical possible-world semantics must validate cut consequences that are not cut-free derivable. Second, because proof terms in $\LGP$ encode \emph{sequent} derivations rather than single-formula Hilbert steps, the evidence component of a Fitting model naturally splits into two tiers: a Gentzen sequent-evidence relation $\Eseq(w, \Gamma, \Delta, t)$ closed compositionally under all $22$ Gentzen constructors, coupled via the $!$-bridge rule to a formula-evidence relation $\mathcal{E}(w, A, t)$ that governs truth of $t{:}A$.
+
+\begin{theorem}[Main Results]\label{thm:main}
+Let $\GLGP$ be Wang's cut-free sequent calculus~\cite{Wang2026} and $\LGPc$ its cut-closure (adjoining Cut and structural weakening on sequents while keeping Wang's exact proof-term syntax and $!$-rule unchanged).
+\begin{enumerate}
+  \item \emph{(Cut-Free No-Go Theorem)} There exist explicit formulas $A_0, B_0$ such that $\vdash_{\GLGP} \Ra A_0$ and $\vdash_{\GLGP} \Ra A_0 \to B_0$, yet $\not\vdash_{\GLGP} \Ra B_0$. Consequently, no classical possible-world semantics can be simultaneously sound and complete for cut-free $\GLGP$, and $\LGPc$ strictly extends $\GLGP$.
+  \item \emph{(Soundness and Strong Completeness)} For every set of formulas $\Phi$ and every formula $A$,
+  \[
+    \Phi \vdash_{\LGPc} A \iff \Phi \models_{\mathrm{Fit}} A \iff \Phi \models_{\mathrm{Mkr}} A,
+  \]
+  where $\models_{\mathrm{Fit}}$ denotes consequence over Fitting $\LGP$-models and $\models_{\mathrm{Mkr}}$ denotes consequence over $1$-world Mkrtychev $\LGP$-models.
+  \item \emph{(Sharp Finite Model Property)} Every $\LGPc$-consistent set of formulas $\Phi$ is satisfiable in a $1$-world Fitting (= Mkrtychev) $\LGP$-model ($|W| = 1$).
+  \item \emph{(Semantic Forgetful Projection and Strict Refinement of $\Sfour$)} Every Fitting $\LGP$-model projects to an $\Sfour$ Kripke model, and every $\Sfour$ Kripke model lifts to a universal Fitting $\LGP$-model preserving truth under the forgetful translation $(\cdot)^\circ$. Hence $\vdash_{\LGPc} A \implies \models_{\Sfour} A^\circ$, while $x{:}(p \to p)$ and $x{:}p \to y{:}p$ ($x \neq y$) have $\Sfour$-valid projections yet are falsified in explicit $1$-world Fitting/Mkrtychev countermodels.
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, $\GLGP$, and the Cut-Free No-Go Theorem}
+
+Following Section~3 of~\cite{Wang2026}, proof terms $s, t$ and formulas $A, B$ of $\LGP$ are generated over countable sets of constants $c \in \mathbb{N}$, variables $x \in \mathbb{N}$, and propositional atoms $p \in \mathbb{N}$ by:
+\begin{align*}
+  s, t &::= c \mid x \mid \mathbf{E}_L t \mid \mathbf{E}_R t \mid \mathbf{R}_L t \mid \mathbf{R}_R t \mid \mathbf{W}_L t \mid \mathbf{W}_R t \mid \mathbf{T}_L t \mid \mathbf{T}_R t \\
+       &\quad \mid \mathbf{N}_L t \mid \mathbf{N}_R t \mid \mathbf{J}^0_L t \mid \mathbf{J}^1_L t \mid \mathbf{J}_R s t \mid \mathbf{A}_L s t \\
+       &\quad \mid \mathbf{A}^0_R t \mid \mathbf{A}^1_R t \mid \mathbf{I}_L s t \mid \mathbf{I}_R t \\
+       &\quad \mid \mathbf{L} t \mid \mathbf{D}^0 t \mid \mathbf{D}^1 t \mid !t \mid s \cdot t \mid s + t, \\
+  A, B &::= p \mid \neg A \mid A \wedge B \mid A \vee B \mid A \to B \mid t{:}A.
+\end{align*}
+For a list of terms $\vec{s} = [s_1, \dots, s_n]$, the eigen-term abbreviation is $\App(!\vec{s}, t) := !s_n \cdot (!s_{n-1} \cdot (\dots (!s_1 \cdot t)\dots))$ with $\App([], t) := t$.
+
+The cut-free calculus $\GLGP$ derives exponential sequents $\Gamma \Ra \Delta \,^t$ (where $\Gamma, \Delta$ are finite sequences of formulas) from initial sequents $A \Ra A \,^c$ via the $8$ structural rules ($\mathbf{E}_L, \mathbf{E}_R, \mathbf{R}_L, \mathbf{R}_R, \mathbf{W}_L, \mathbf{W}_R, \mathbf{T}_L, \mathbf{T}_R$), the $10$ classical sentential rules ($\mathbf{N}_L, \mathbf{N}_R, \mathbf{J}^0_L, \mathbf{J}^1_L, \mathbf{J}_R, \mathbf{A}_L, \mathbf{A}^0_R, \mathbf{A}^1_R, \mathbf{I}_L, \mathbf{I}_R$), and the $4$ proof-term rules:
+\begin{gather*}
+  \frac{A, \Gamma \Ra \Delta \,^t}{s{:}A, \Gamma \Ra \Delta \,^{\mathbf{L}t}}\;\mathbf{L}, \qquad
+  \frac{s_1{:}A_1, \dots, s_n{:}A_n \Ra B \,^t}{s_1{:}A_1, \dots, s_n{:}A_n \Ra \App(!\vec{s}, t){:}B \,^{!t}}\;!, \\[6pt]
+  \frac{\Gamma \Ra \Delta, s{:}A \,^t}{\Gamma \Ra \Delta, (s+u){:}A \,^{\mathbf{D}^0 t}}\;\mathbf{D}^0, \qquad
+  \frac{\Gamma \Ra \Delta, u{:}A \,^t}{\Gamma \Ra \Delta, (s+u){:}A \,^{\mathbf{D}^1 t}}\;\mathbf{D}^1.
+\end{gather*}
+Note that every assumption-free $\GLGP$ derivation is automatically schematic in Wang's sense, since every leaf is an initial sequent $A \Ra A \,^c$ of arity $(1,1)$.
+
+\begin{lemma}[Exponent Dot-Freeness and Empty-Antecedent Obstruction]\label{lem:dotfree}
+\begin{enumerate}
+  \item For every assumption-free derivation $\vdash_{\GLGP} \Gamma \Ra \Delta \,^u$, the exponent $u$ is not of the form $s_1 \cdot s_2$.
+  \item For any terms $s_1, s_2$, formula $C$, and sequence $\Delta$ whose entries are all equal to $(s_1 \cdot s_2){:}C$, there is no derivation $\vdash_{\GLGP} \;\Ra \Delta \,^u$.
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+Part~(1) is immediate by case analysis on the last rule of $\GLGP$: no rule introduces $\cdot$ as the outermost constructor of the conclusion exponent. For Part~(2), induct on a derivation of $\;\Ra \Delta \,^u$. Initial sequents and all left rules require a nonempty antecedent; right structural rules ($\mathbf{E}_R, \mathbf{R}_R, \mathbf{W}_R, \mathbf{T}_R$) preserve the empty antecedent and the invariant that every succedent formula equals $(s_1 \cdot s_2){:}C$; right sentential rules and $\mathbf{D}^0, \mathbf{D}^1$ produce a principal formula whose outermost connective or term constructor is not $\cdot$. The only remaining rule is $!$ with $n = 0$, which yields $\;\Ra t{:}C \,^{!t}$ from $\;\Ra C \,^t$; matching $t{:}C = (s_1 \cdot s_2){:}C$ forces $t = s_1 \cdot s_2$, contradicting Part~(1).
+\end{proof}
+
+\begin{theorem}[Failure of Modus Ponens and Cut in Cut-Free $\GLGP$]\label{thm:nogo}
+Set $A_0 := (\mathbf{I}_R c_0){:}(p \to p)$ and $B_0 := (!(\mathbf{I}_R c_0) \cdot \mathbf{L} c_1){:}(p \to p)$. Then:
+\begin{enumerate}
+  \item $\vdash_{\GLGP} \;\Ra A_0 \,^{!\mathbf{I}_R c_0}$ and $\vdash_{\GLGP} \;\Ra A_0 \to B_0 \,^{\mathbf{I}_R !\mathbf{L} c_1}$, yet $\not\vdash_{\GLGP} \;\Ra B_0 \,^u$ for every term $u$.
+  \item For any semantic relation ${\Vdash} \subseteq W \times \mathrm{Form}$ that interprets implication classically ($w \Vdash A \to B \iff (w \Vdash A \implies w \Vdash B)$) and is sound for cut-free $\GLGP$, every world $w \in W$ satisfies $w \Vdash B_0$. Hence no classical possible-world semantics can be both sound and complete for cut-free $\GLGP$.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+For~(1), derive $\;\Ra A_0$ from $p \Ra p \,^{c_0}$ by $\mathbf{I}_R$ and $!$ ($n=0$), and derive $\;\Ra A_0 \to B_0$ from $(p \to p) \Ra (p \to p) \,^{c_1}$ by $\mathbf{L}$, $!$ ($n=1$), and $\mathbf{I}_R$. Non-derivability of $\;\Ra B_0$ is immediate from \resultref{Lemma}{lem:dotfree}(2). Part~(2) follows because soundness makes $A_0$ and $A_0 \to B_0$ true at every $w \in W$, forcing $w \Vdash B_0$ by classical implication.
+\end{proof}
+
+To obtain a cut-closed logic matching possible-world validity while preserving Wang's exact proof-term calculus, we define $\LGPc$ inductively on unexponentiated sequents $\Gamma \Ra \Delta$ by three clauses: (i) every cut-free $\GLGP$-derivable sequent is derivable in $\LGPc$; (ii) $\LGPc$ is closed under Cut ($\Gamma \Ra \Delta, A$ and $A, \Theta \Ra \Psi$ yield $\Gamma, \Theta \Ra \Delta, \Psi$); and (iii) $\LGPc$ is closed under structural weakening/permutation/contraction ($\Gamma \subseteq \Gamma'$ and $\Delta \subseteq \Delta'$ preserve derivability). For a set of formulas $\Phi$, write $\Phi \vdash_{\LGPc} A$ iff there exists a finite list $\Gamma \subseteq \Phi$ with $\vdash_{\LGPc} \Gamma \Ra A$, and call $\Phi$ \emph{consistent} iff there is no finite $\Gamma \subseteq \Phi$ with $\vdash_{\LGPc} \Gamma \Ra \emptyset$. By \resultref{Theorem}{thm:nogo}, $\vdash_{\LGPc} \;\Ra B_0$ (cutting $A_0$ between $\;\Ra A_0$ and $A_0 \Ra B_0$), so $\LGPc$ strictly extends $\GLGP$.
+
+\section{Fitting and Mkrtychev Semantics for $\LGP$}
+
+In Fitting's semantics for Hilbert-style $\LP$~\cite{Fitting2005}, an evidence function $\mathcal{E}(w, A)$ is closed under modus ponens ($\cdot$), positive introspection ($!$), and sum ($+$). For Gentzen-style $\LGP$, proof terms denote \emph{sequent} derivations, which interact with formula-level justification assertions $t{:}A$ precisely through the $!$-rule and $\mathbf{D}$-rules. This yields a natural two-tier evidence structure.
+
+\begin{definition}[Fitting $\LGP$-Model]\label{def:fitting}
+A \emph{Fitting $\LGP$-model} is a tuple $\mathcal{M} = (W, R, V, \Eseq, \mathcal{E})$ where:
+\begin{enumerate}
+  \item $(W, R)$ is a reflexive and transitive Kripke frame (an $\Sfour$ frame), and $V : W \times \mathbb{N} \to \{\top, \bot\}$ is a propositional valuation;
+  \item $\Eseq(w, \Gamma, \Delta, t)$ is a \emph{Gentzen sequent-evidence relation} closed under all $22$ proof-term constructors of $\GLGP$ at each world $w \in W$ (for example, $\Eseq(w, [A], [A], c)$, $\Eseq(w, A::\Gamma, \Delta, t) \implies \Eseq(w, (s{:}A)::\Gamma, \Delta, \mathbf{L}t)$, and $\Eseq(w, \vec{s}{:}\vec{A}, [B], t) \implies \Eseq(w, \vec{s}{:}\vec{A}, [\App(!\vec{s}, t){:}B], !t)$);
+  \item $\mathcal{E}(w, A, t)$ is a \emph{formula-evidence relation} satisfying, for all $w, v \in W$, formulas $A, A_i, B$, and terms $s, s_i, u, t$:
+  \begin{itemize}
+    \item \emph{($R$-Monotonicity)} $w R v \land \mathcal{E}(w, A, t) \implies \mathcal{E}(v, A, t)$;
+    \item \emph{(Sum Closure)} $\mathcal{E}(w, A, s) \lor \mathcal{E}(w, A, u) \implies \mathcal{E}(w, A, s + u)$;
+    \item \emph{(Gentzen Application / $!$-Bridge)} If $\Eseq(w, [s_1{:}A_1, \dots, s_n{:}A_n], [B], t)$ and $\mathcal{E}(w, A_i, s_i)$ for all $1 \le i \le n$, then $\mathcal{E}(w, B, \App(!\vec{s}, t))$.
+  \end{itemize}
+\end{enumerate}
+Truth $\mathcal{M}, w \Vdash A$ is defined recursively as usual for Boolean connectives, and for justification formulas by:
+\[
+  \mathcal{M}, w \Vdash t{:}A \iff \mathcal{E}(w, A, t) \;\land\; \forall v \in W,\; (w R v \implies \mathcal{M}, v \Vdash A).
+\]
+A \emph{Mkrtychev $\LGP$-model} is the $1$-world specialization with $W = \{*\}$ and $R = \{(*,*)\}$ (so $R$-monotonicity is vacuous and $*\Vdash t{:}A \iff \mathcal{E}(*, A, t) \land (* \Vdash A)$).
+\end{definition}
+
+Notice that no syntactic provability predicate $\vdash$ appears in \resultref{Definition}{def:fitting}: $\Eseq$ is specified purely compositionally by closure under the $22$ Gentzen term constructors.
+
+\begin{theorem}[Soundness]\label{thm:soundness}
+If $\vdash_{\GLGP} \Gamma \Ra \Delta \,^t$, then $\Eseq(w, \Gamma, \Delta, t)$ holds at every world $w$ of every Fitting $\LGP$-model $\mathcal{M}$. Consequently, if $\vdash_{\LGPc} \Gamma \Ra \Delta$, then for every Fitting $\LGP$-model $\mathcal{M}$ and $w \in W$, $(\forall A \in \Gamma,\, \mathcal{M}, w \Vdash A) \implies (\exists B \in \Delta,\, \mathcal{M}, w \Vdash B)$. In particular, $\Phi \vdash_{\LGPc} A \implies \Phi \models_{\mathrm{Fit}} A \implies \Phi \models_{\mathrm{Mkr}} A$.
+\end{theorem}
+\begin{proof}
+The first claim is an immediate structural induction on $\GLGP$ derivations matching the $22$ closure clauses of $\Eseq$. Soundness of $\GLGP$ follows by induction on derivations: initial, structural, and sentential rules are classical; $\mathbf{L}$ uses reflexivity of $R$; $\mathbf{D}^0, \mathbf{D}^1$ use Sum Closure; and the $!$-rule uses $\Eseq$ plus the $!$-Bridge for admissibility $\mathcal{E}(w, B, \App(!\vec{s}, t))$, together with $R$-monotonicity, transitivity of $R$, and the induction hypothesis at every $R$-successor $v$ for modal truth $\forall v,\, w R v \implies \mathcal{M}, v \Vdash B$. Closure under Cut and structural weakening preserves sequent validity directly.
+\end{proof}
+
+\section{Strong Completeness and Sharp Finite Model Property}
+
+A key observation enabling the multi-world canonical $\Sfour$ frame construction is that $\GLGP$ derives \emph{single-step Gentzen positive introspection} directly from an initial sequent and the $!$-rule:
+\[
+  \frac{t{:}A \Ra t{:}A \,^{c_0}}{t{:}A \Ra (!t \cdot c_0){:}(t{:}A) \,^{!c_0}}\;!.
+\]
+(This complements Wang's Example~1~\cite{Wang2026}, which derives the double-application realization $x{:}p \to (!x \cdot !\mathbf{L}c){:}(!x \cdot \mathbf{L}c){:}p$, also verified in our Lean formalization along with axioms $T$ and $K$.)
+
+Because the languages of proof terms and formulas are countable (explicitly witnessed via Cantor pairing in Lean), standard Lindenbaum extension shows that every $\LGPc$-consistent set $\Phi$ extends to a maximally consistent set (MCS) $\Gamma \supseteq \Phi$ satisfying the standard Boolean equivalences and closure under $\vdash_{\LGPc}$.
+
+\begin{definition}[Canonical Fitting and Mkrtychev Models]\label{def:canonical}
+\begin{enumerate}
+  \item The \emph{canonical Fitting $\LGP$-model} $\mathcal{M}^c = (W^c, R^c, V^c, \Eseq^c, \mathcal{E}^c)$ has world set $W^c := \{\Gamma \subseteq \mathrm{Form} \mid \Gamma \text{ is an MCS}\}$, accessibility
+  \[
+    \Gamma R^c \Delta \iff \forall A,\, (\exists t,\, (t{:}A) \in \Gamma) \implies A \in \Delta,
+  \]
+  valuation $V^c(\Gamma, p) \iff p \in \Gamma$, sequent evidence $\Eseq^c(\Gamma, \Lambda, \Pi, u) \iff \vdash_{\GLGP} \Lambda \Ra \Pi \,^u$, and formula evidence $\mathcal{E}^c(\Gamma, A, t) \iff (t{:}A) \in \Gamma$.
+  \item For any fixed MCS $\Gamma$, the \emph{canonical Mkrtychev model} $\mathcal{M}_\Gamma$ is the $1$-world specialization with $V(p) \iff p \in \Gamma$, $\Eseq(\Lambda, \Pi, u) \iff \vdash_{\GLGP} \Lambda \Ra \Pi \,^u$, and $\mathcal{E}(A, t) \iff (t{:}A) \in \Gamma$.
+\end{enumerate}
+\end{definition}
+
+\begin{lemma}[Well-Definedness and Truth Lemma]\label{lem:truth}
+$\mathcal{M}^c$ is a Fitting $\LGP$-model, each $\mathcal{M}_\Gamma$ is a Mkrtychev $\LGP$-model, and for every formula $A$ and every $\Gamma \in W^c$:
+\[
+  \mathcal{M}^c, \Gamma \Vdash A \iff A \in \Gamma \iff \mathcal{M}_\Gamma \Vdash A.
+\]
+\end{lemma}
+\begin{proof}
+For $\mathcal{M}^c$: reflexivity of $R^c$ follows from $\vdash_{\GLGP} t{:}A \Ra A \,^{\mathbf{L} c_0}$; $R^c$-monotonicity of $\mathcal{E}^c$ and transitivity of $R^c$ both follow from Gentzen positive introspection $\vdash_{\GLGP} t{:}A \Ra (!t \cdot c_0){:}(t{:}A) \,^{!c_0}$ (if $(t{:}A) \in \Gamma$ and $\Gamma R^c \Delta$, then $(!t \cdot c_0){:}(t{:}A) \in \Gamma$, so $(t{:}A) \in \Delta$); Sum Closure follows from $\mathbf{D}^0, \mathbf{D}^1$; and the $!$-Bridge follows directly from the $!$-rule of $\GLGP$ since $\Gamma$ is closed under $\vdash_{\LGPc}$. The Truth Lemma proceeds by structural induction on $A$: for $t{:}A$, if $\mathcal{M}^c, \Gamma \Vdash t{:}A$ then $\mathcal{E}^c(\Gamma, A, t)$ holds, which is literally $(t{:}A) \in \Gamma$; conversely, if $(t{:}A) \in \Gamma$ then $\mathcal{E}^c(\Gamma, A, t)$ holds and for every $\Delta$ with $\Gamma R^c \Delta$ we have $A \in \Delta$, hence $\mathcal{M}^c, \Delta \Vdash A$ by the induction hypothesis. The proof for $\mathcal{M}_\Gamma$ is identical, using reflexivity $(t{:}A) \in \Gamma \implies A \in \Gamma$ at the single world $*$.
+\end{proof}
+
+\begin{theorem}[Strong Completeness and Sharp FMP]\label{thm:completeness}
+For every set of formulas $\Phi$ and formula $A$,
+\[
+  \Phi \vdash_{\LGPc} A \iff \Phi \models_{\mathrm{Fit}} A \iff \Phi \models_{\mathrm{Mkr}} A.
+\]
+Moreover, every $\LGPc$-consistent set $\Phi$ is satisfiable in a $1$-world Fitting (= Mkrtychev) $\LGP$-model.
+\end{theorem}
+\begin{proof}
+Soundness is \resultref{Theorem}{thm:soundness}. Conversely, if $\Phi \not\vdash_{\LGPc} A$, then $\Phi \cup \{\neg A\}$ is $\LGPc$-consistent, hence extends by Lindenbaum's Lemma to an MCS $\Gamma$. By \resultref{Lemma}{lem:truth}, both $(\mathcal{M}^c, \Gamma)$ and the $1$-world model $\mathcal{M}_\Gamma$ satisfy every formula in $\Phi$ while falsifying $A$. The same construction on any consistent $\Phi$ yields the $1$-world model $\mathcal{M}_\Gamma$ witnessing the sharp Finite Model Property ($|W| = 1$).
+\end{proof}
+
+\section{Semantic Forgetful Projection and Strict Refinement of $\Sfour$}
+
+Let $(\cdot)^\circ : \mathrm{Form}_{\LGP} \to \mathrm{Form}_{\Sfour}$ be the forgetful translation replacing every subformula $t{:}A$ with $\Box A^\circ$. Every Fitting $\LGP$-model $\mathcal{M} = (W, R, V, \Eseq, \mathcal{E})$ projects immediately to its underlying reflexive-transitive $\Sfour$ Kripke model $\mathcal{M}^\circ = (W, R, V)$. Conversely, given any $\Sfour$ Kripke model $\mathcal{K} = (W, R, V)$, define its \emph{universal-evidence lift} $\mathcal{K}^\top = (W, R, V, \Eseq^\top, \mathcal{E}^\top)$ by setting $\Eseq^\top \equiv \top$ and $\mathcal{E}^\top \equiv \top$ everywhere. Clearly $\mathcal{K}^\top$ is a Fitting $\LGP$-model, and a straightforward induction on $A$ yields:
+\[
+  \mathcal{K}^\top, w \Vdash_{\LGP} A \iff \mathcal{K}, w \Vdash_{\Sfour} A^\circ \qquad (\forall w \in W).
+\]
+
+\begin{theorem}[Semantic Projection and Strict Refinement of $\Sfour$]\label{thm:projection}
+\begin{enumerate}
+  \item Every Fitting-valid (hence every $\LGPc$-provable and every $\GLGP$-provable) formula $A$ projects to an $\Sfour$-valid formula: $\models_{\mathrm{Fit}} A \implies \models_{\Sfour} A^\circ$.
+  \item $\LGPc$ is a strict semantic refinement of $\Sfour$: both $F_1 := x_0{:}(p \to p)$ and $F_2 := x_0{:}p \to x_1{:}p$ have $\Sfour$-valid projections $\Box(p \to p)$ and $\Box p \to \Box p$, yet neither is valid in Fitting or Mkrtychev $\LGP$-models.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Part~(1) is immediate from the universal-evidence lift $\mathcal{K}^\top$. For Part~(2), fix any variable index $k \in \mathbb{N}$ and define the $1$-world Mkrtychev model $\mathcal{M}_{\neg x_k}$ with $V(p) = \top$ for all $p$, $\Eseq(\Lambda, \Pi, u) \iff (u \text{ is not a variable})$, and $\mathcal{E}(A, t) \iff (t \neq x_k)$. Every $\GLGP$ constructor outputs a non-variable term, so $\Eseq$ satisfies all $22$ Gentzen closure conditions; $s + u \neq x_k$ gives Sum Closure; and for any $\Eseq(\vec{s}{:}\vec{A}, [B], t)$, the term $\App(!\vec{s}, t)$ is either an application (if $|\vec{s}| \ge 1$) or $t$ (if $|\vec{s}| = 0$), neither of which is a variable, giving the $!$-Bridge. Now $\mathcal{M}_{\neg x_0} \not\Vdash x_0{:}(p \to p)$ because $\neg\mathcal{E}(p \to p, x_0)$, while $\mathcal{M}_{\neg x_1} \Vdash x_0{:}p$ (as $x_0 \neq x_1$ and $V(p) = \top$) yet $\mathcal{M}_{\neg x_1} \not\Vdash x_1{:}p$, falsifying $F_2$.
+\end{proof}
+
+
+\section{Verification and prior work}
+Wang asks for possible worlds. The obstruction for the original rules and the semantics for their cut closure appear new. The two systems have different theorems. Lean checks the failure of modus ponens, soundness and completeness for the extended calculus, the single world construction and projection results. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{Wang2026}
+R.-J.~Wang,
+\emph{A proof-theoretic generalization of the Logic of Proofs to sequent calculus},
+preprint, \texttt{arXiv:2612.05405v1} [math.LO], December 2026.
+
+\bibitem{Artemov2001}
+S.~N.~Artemov,
+\emph{Explicit provability and constructive semantics},
+Bulletin of Symbolic Logic \textbf{7} (2001), no.~1, 1--36.
+
+\bibitem{Mkrtychev1997}
+A.~Mkrtychev,
+\emph{Models for the logic of proofs},
+in Logical Foundations of Computer Science (LFCS 1997), Lecture Notes in Computer Science, vol.~1234, Springer, 1997, pp.~266--275.
+
+\bibitem{Fitting2005}
+M.~Fitting,
+\emph{The logic of proofs, semantically},
+Annals of Pure and Applied Logic \textbf{132} (2005), no.~1, 1--25.
+
+\end{thebibliography}
+
+\end{document}

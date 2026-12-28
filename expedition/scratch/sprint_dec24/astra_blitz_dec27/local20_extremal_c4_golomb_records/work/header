@@ -1,0 +1,161 @@
+import Init
+
+set_option maxRecDepth 4096
+set_option maxHeartbeats 3000000
+
+namespace Girth
+
+/-- Sum of the degrees at vertices 0 through n-1. -/
+def degreeSum (f : Nat → List Nat) : Nat → Nat
+  | 0 => 0
+  | n+1 => (f n).length + degreeSum f n
+
+/-- An undirected simple graph on [0,n) with m edges. Every edge is
+    counted at both ends. Only the first n lists represent vertices. -/
+structure Simple (f : Nat → List Nat) (n m : Nat) : Prop where
+  distinct : ∀ i, i < n → (f i).Nodup
+  noLoop : ∀ i, i < n → i ∉ f i
+  bounded : ∀ i, i < n → ∀ j ∈ f i, j < n
+  symmetric : ∀ i, i < n → ∀ j ∈ f i, i ∈ f j
+  size : degreeSum f n = 2 * m
+
+/-- The neighbours of a vertex form an independent set. Two distinct
+    neighbours share only that vertex as a common neighbour. -/
+structure Witness (f : Nat → List Nat) (n m : Nat) : Prop extends Simple f n m where
+  noTriangle : ∀ i, i < n → ∀ j ∈ f i, ∀ k ∈ f i, k ∉ f j
+  noSquare : ∀ i, i < n → ∀ j ∈ f i, ∀ k ∈ f i, j ≠ k →
+    ∀ w ∈ f j, w ∈ f k → w = i
+
+def Attainable (n m : Nat) := ∃ f, Witness f n m
+
+/-- Each list occupies 128 bits, starting with a length byte. -/
+def unpack : Nat → Nat → List Nat
+  | 0, _ => []
+  | k+1, v => (v % 256) :: unpack k (v >>> 8)
+
+def lists (code i : Nat) :=
+  let v := code >>> (128*i)
+  unpack (v % 256) (v >>> 8)
+
+/-- An independent 192-bit row supplied for fast lookup. -/
+def row (table i : Nat) := (table >>> (192*i)) &&& (2^192 - 1)
+
+def bit (x : Nat) := (1 : Nat) <<< x
+
+def mask : List Nat → Nat
+  | [] => 0
+  | x :: xs => bit x ||| mask xs
+
+private theorem bit_iff (x y : Nat) : (bit x).testBit y = true ↔ x = y := by
+  simp [bit, Nat.shiftLeft_eq, Nat.testBit_two_pow]
+
+private theorem mem_mask (xs : List Nat) (y : Nat) :
+    (mask xs).testBit y = true ↔ y ∈ xs := by
+  induction xs with
+  | nil => simp [mask]
+  | cons x xs ih =>
+    rw [mask, Nat.testBit_or, Bool.or_eq_true, bit_iff, ih, List.mem_cons, eq_comm (a := x)]
+
+def valid (n : Nat) : List Nat → Bool
+  | [] => true
+  | x :: xs => (x+1).ble n && (!(mask xs).testBit x && valid n xs)
+
+private theorem valid_spec {n : Nat} {xs : List Nat} (h : valid n xs = true) :
+    xs.Nodup ∧ ∀ j ∈ xs, j < n := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [valid, Bool.and_eq_true, Bool.not_eq_true'] at h
+    obtain ⟨hn, hb⟩ := ih h.2.2
+    refine ⟨List.nodup_cons.mpr ⟨fun hx => ?_, hn⟩, ?_⟩
+    · have z := (mem_mask xs x).mpr hx
+      simp [z] at h
+    · intro j hj
+      rcases List.mem_cons.mp hj with rfl | rest
+      · exact Nat.le_of_ble_eq_true h.1
+      · exact hb _ rest
+
+/-- At vertex i, start with i and its neighbours marked. Each next
+    neighbourhood must intersect the marked set in exactly {i}. -/
+def scan (r : Nat → Nat) (i : Nat) : List Nat → Nat → Bool
+  | [], _ => true
+  | x :: xs, seen =>
+    ((r x &&& seen) == bit i) && scan r i xs (r x ||| seen)
+
+private theorem scan_spec {r : Nat → Nat} {i : Nat} {xs : List Nat} {s : Nat}
+    (hs : s.testBit i = true) (h : scan r i xs s = true) :
+    (∀ x ∈ xs, (r x).testBit i = true ∧
+      ∀ y, (r x).testBit y = true → s.testBit y = true → y = i) ∧
+    (∀ x ∈ xs, ∀ z ∈ xs, x ≠ z → ∀ y,
+      (r x).testBit y = true → (r z).testBit y = true → y = i) := by
+  induction xs generalizing s with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [scan, Bool.and_eq_true, beq_iff_eq] at h
+    have inter (y : Nat) : (r x).testBit y = true ∧ s.testBit y = true ↔ i = y := by
+      rw [← Bool.and_eq_true, ← Nat.testBit_and, h.1, bit_iff]
+    have right (y : Nat) (hy : s.testBit y = true) : (r x ||| s).testBit y = true := by
+      simp [Nat.testBit_or, hy]
+    have left (y : Nat) (hy : (r x).testBit y = true) : (r x ||| s).testBit y = true := by
+      simp [Nat.testBit_or, hy]
+    obtain ⟨h1, h2⟩ := ih (right i hs) h.2
+    constructor
+    · intro z hz
+      rcases List.mem_cons.mp hz with rfl | rest
+      · exact ⟨((inter i).mpr rfl).1, fun y u v => ((inter y).mp ⟨u,v⟩).symm⟩
+      · exact ⟨(h1 z rest).1, fun y u v => (h1 z rest).2 y u (right y v)⟩
+    · intro z hz w hw ne y u v
+      rcases List.mem_cons.mp hz with rfl | zt <;> rcases List.mem_cons.mp hw with rfl | wt
+      · exact False.elim (ne rfl)
+      · exact (h1 w wt).2 y v (left y u)
+      · exact (h1 z zt).2 y u (left y v)
+      · exact h2 z zt w wt ne y u v
+
+def checkRow (f : Nat → List Nat) (r : Nat → Nat) (n i : Nat) :=
+  (mask (f i) == r i) && (valid n (f i) && (!(r i).testBit i &&
+    scan r i (f i) (bit i ||| r i)))
+
+def every (p : Nat → Bool) : Nat → Bool
+  | 0 => true
+  | k+1 => p k && every p k
+
+private theorem every_spec {p : Nat → Bool} {n : Nat} (h : every p n = true) :
+    ∀ i, i < n → p i = true := by
+  induction n with
+  | zero => intro i hi; exact False.elim (Nat.not_lt_zero i hi)
+  | succ n ih =>
+    rw [every, Bool.and_eq_true] at h
+    intro i hi
+    rcases Nat.eq_or_lt_of_le (Nat.le_of_lt_succ hi) with rfl | lt
+    · exact h.1
+    · exact ih h.2 i lt
+
+theorem sound (f : Nat → List Nat) (r : Nat → Nat) (n m : Nat)
+    (h : every (checkRow f r n) n = true)
+    (size : degreeSum f n = 2 * m) : Witness f n m := by
+  have checked := every_spec h
+  simp only [checkRow, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at checked
+  have adj (i : Nat) (hi : i < n) (j : Nat) : (r i).testBit j = true ↔ j ∈ f i := by
+    rw [← (checked i hi).1, mem_mask]
+  have bounded (i : Nat) (hi : i < n) := (valid_spec (checked i hi).2.1).2
+  have noLoop (i : Nat) (hi : i < n) : i ∉ f i := by
+    intro hmem
+    have hh := (adj i hi i).mpr hmem
+    have hz := (checked i hi).2.2.1
+    simp [hh] at hz
+  have localFacts (i : Nat) (hi : i < n) :=
+    scan_spec (by simp [Nat.testBit_or, bit_iff]) (checked i hi).2.2.2
+  refine ⟨⟨fun i hi => (valid_spec (checked i hi).2.1).1, noLoop, bounded, ?_, size⟩, ?_, ?_⟩
+  · intro i hi j hj
+    exact (adj j (bounded i hi j hj) i).mp ((localFacts i hi).1 j hj).1
+  · intro i hi j hj k hk hkj
+    have e := ((localFacts i hi).1 j hj).2 k
+      ((adj j (bounded i hi j hj) k).mpr hkj)
+      (by simp [Nat.testBit_or, (adj i hi k).mpr hk])
+    exact noLoop i hi (e ▸ hk)
+  · intro i hi j hj k hk hne w hw hv
+    exact (localFacts i hi).2 j hj k hk hne w
+      ((adj j (bounded i hi j hj) w).mpr hw) ((adj k (bounded i hi k hk) w).mpr hv)
+
+#print axioms sound
+

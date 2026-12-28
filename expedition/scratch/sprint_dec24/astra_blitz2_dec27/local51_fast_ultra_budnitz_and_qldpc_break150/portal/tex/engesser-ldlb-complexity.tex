@@ -1,0 +1,186 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\LDLB}{\mathsf{LDLB}}
+\newcommand{\KD}{\mathsf{KD45}}
+\newcommand{\DNCOP}{\mathsf{DNCOP}}
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\PSPACE}{\mathsf{PSPACE}}
+\newcommand{\SigTwo}{\Sigma_2^{\mathsf{P}}}
+\newcommand{\Ob}{\bigcirc}
+\newcommand{\Fb}{\mathsf{F}}
+\newcommand{\Bel}{\mathsf{B}}
+\title{\LARGE\bfseries The complexity of belief and deontic detachment}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+How hard is it to decide whether a collection of beliefs, obligations and prohibitions can hold together? In the logic of Engesser and Ciabattoni, a conditional obligation takes effect whenever its condition holds, and similarly for prohibitions. We prove that satisfiability is NP-complete for one agent and PSPACE-complete for two or more. For one agent we also ask whether a decision keeps the worst possible cost within budget given what the agent believes. On decision-sound instances the problem is $\Sigma_2^p$-complete without a locality restriction.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+
+\sloppy
+\section{Introduction}
+In \emph{A Simple Doxastic Deontic Logic for Norm-Guided Decision Making} (PRIMA 2026, \texttt{arXiv:2610.00668v1}), Engesser and Ciabattoni combine multi-agent $\KD$ doxastic logic with conditional obligation/prohibition atoms $\Ob(\omega\mid\varphi)$, $\Fb(\omega\mid\varphi)$ and detached atoms $\Ob\omega$, $\Fb\omega$ constrained by global semantic detachment at every world:
+\[
+w\models \Ob(\omega\mid\varphi) \text{ and } w\models\varphi \implies w\models\Ob\omega,\qquad
+w\models \Fb(\omega\mid\varphi) \text{ and } w\models\varphi \implies w\models\Fb\omega.
+\]
+Section 7 conjectures $\PSPACE$-completeness for satisfiability by analogy with multi-agent belief logic and asks how to optimise beyond local instances. We distinguish the number of agents in the first question and study the subjective threshold version of the second.
+  
+\section{Syntax, Semantics, and Conservative Extension}
+Let $Ag$ be a finite set of agents. Here $\omega$ ranges over objective atoms generated from propositions by the four normative constructors, while the condition $\varphi$ may be any formula. The Lean datatype allows a larger syntax. All lower-bound formulas use the restricted grammar. Formulas of $\LDLB_{Ag}$ are generated from propositional variables $p_n$ ($n\in\mathbb{N}$), negation $\neg\varphi$, conjunction $\varphi\wedge\psi$, belief modalities $\Bel_a\varphi$ ($a\in Ag$), detached obligation/prohibition atoms $\Ob\omega$, $\Fb\omega$, and conditional obligation/prohibition atoms $\Ob(\omega\mid\varphi)$, $\Fb(\omega\mid\varphi)$. An $\LDLB_{Ag}$ model $M=(W,R,V)$ consists of a nonempty set of worlds $W$, serial, transitive, and Euclidean relations $R_a\subseteq W\times W$ for each $a\in Ag$, and an interpretation $V$ of atoms satisfying the global detachment rules at every $w\in W$.
+
+\begin{theorem}[Conservative Extension]\label{result-format-1}
+Every pure $\KD_{Ag}$ formula $\varphi$ is $\KD_{Ag}$-satisfiable if and only if it is $\LDLB_{Ag}$-satisfiable.
+\end{theorem}
+\begin{proof}
+Given a $\KD$ model $(W,R,V_{\mathrm{prop}})$, set $V(w,\alpha)=\mathrm{False}$ for every deontic atom $\alpha$; both global detachment conditions hold vacuously. The converse forgets the deontic valuation.
+\end{proof}
+
+\section{Sharp Agent-Count Dichotomy for $\LDLB$-Satisfiability}
+
+\begin{theorem}[Single-Agent Small Model and $\NP$-Completeness]\label{result-format-2}
+For $|Ag|=1$, an $\LDLB_1$ formula $\psi$ is satisfiable if and only if it is satisfied in a finite $\LDLB_1$ model of cardinality at most $|\mathrm{subforms}(\psi)|+2$. Consequently, $\LDLB_1$-satisfiability is $\NP$-complete.
+\end{theorem}
+\begin{proof}
+Given $(M,w_0)\models\psi$, pick one $R$-successor $w_{\mathrm{ser}}$ of $w_0$ by seriality, and for each $\Bel\chi\in\mathrm{subforms}(\psi)$ false at $w_0$, pick a witness $w_\chi$ with $R(w_0,w_\chi)$ and $w_\chi\not\models\chi$. Restricting $W$ to $\{w_0,w_{\mathrm{ser}}\}\cup\{w_\chi\}$ preserves $\KD$ frame properties (all worlds in the cluster see exactly the cluster), preserves truth of all subformulas of $\psi$, and preserves detachment after setting all unmentioned normative atoms false. Include the detached counterpart of each conditional in the subformula list, counting occurrences. Then every retained true conditional has its trigger and conclusion checked. Guessing such a polynomial-size model and verifying $\KD$, detachment, and truth of $\psi$ places $\LDLB_1$-satisfiability in $\NP$; $\NP$-hardness is immediate from propositional SAT.
+\end{proof}
+
+To prove the $\PSPACE$ upper bound for arbitrary finite $|Ag|\ge 2$ without triggering an $\mathsf{EXPTIME}$ blowup from global detachment, we define a \emph{bounded-depth Hintikka tree} of depth $\le \mathrm{md}(\psi)$ over the subformula closure $\mathrm{cl}=\mathrm{subforms}(\psi)$ (closed under taking components of $\neg,\wedge,\Bel_a$, and both components of $\Ob(\omega\mid\varphi)$ and $\Fb(\omega\mid\varphi)$). Each node carries a truth assignment $L:\mathrm{cl}\to\{0,1\}$ respecting local Boolean consistency and local detachment for subformulas within its remaining modal-depth budget $b$, together with nonempty $j$-child clusters for every agent $j\neq\mathrm{parentAg}$ satisfying $\KD$ introspection, box propagation, and diamond witnessing.
+
+\begin{theorem}[Bounded-Depth Hintikka Tree Characterization]\label{result-format-3}
+For any finite agent type $Ag$ and formula $\psi$, $\psi$ is $\LDLB_{Ag}$-satisfiable if and only if there exists a Hintikka tree $T$ of depth $\le \mathrm{md}(\psi)$ over $\mathrm{subforms}(\psi)$ whose root label satisfies $L(\psi)=\mathrm{true}$.
+\end{theorem}
+\begin{proof}
+The forward direction unravels any pointed model $(M,w_0)$ up to depth $\mathrm{md}(\psi)$, selecting at most $|\mathrm{subforms}(\psi)|+1$ successors per agent at each step. For the converse, take worlds $W = \mathrm{TreeNode}(T)\cup\{w_\emptyset\}$, where $w_\emptyset$ is an \emph{empty-norm sink world} with $V(w_\emptyset,\alpha)=\mathrm{False}$ for all atoms $\alpha$ and $R_a(w_\emptyset,y)\iff y=w_\emptyset$. Whenever a node $u$ reaches budget $0$ (leaves of $T$), only transitions for agents other than the incoming agent jump to $w_\emptyset$. Because $V(w_\emptyset,\cdot)=\mathrm{False}$, global detachment holds vacuously at $w_\emptyset$, while at every tree node $u$ every subformula in $\mathrm{cl}$ of modal depth $\le \mathrm{budget}(u)$ agrees with $L_u$ by induction on formula structure (with $\KD$ cluster transitions handling same-agent introspection). Since verifying a depth-$\le\mathrm{md}(\psi)$ Hintikka tree requires only a single root-to-leaf branch in memory, $\LDLB_{Ag}$-satisfiability is in $\PSPACE$ for every finite $Ag$.
+\end{proof}
+
+\begin{theorem}[$\PSPACE$-Hardness for $|Ag|\ge 2$]\label{result-format-4}
+For every fixed finite agent set of size at least two, satisfiability is $\PSPACE$-complete.
+\end{theorem}
+\begin{proof}
+For the space bound, at each positive budget guess a cluster of at most one witness per false box plus one serial witness per outgoing agent. For every relevant box require its value to equal universal truth of its operand in that cluster. Each member uses the same cluster for that agent, including at budget zero. This realizes serial, transitive and Euclidean relations. Check retained conditional atoms together with their triggers and detached counterparts, setting every unretained atom false. A depth-first check stores polynomially many labels per level and polynomially many levels. Nondeterministic polynomial space equals polynomial space.
+
+For hardness translate a prenex quantified Boolean formula from the matrix backwards. At level $k$ alternate agents $a$ by parity. Conjoin persistence for every earlier variable $x$, namely $(x\to B_a x)\land(\neg x\to B_a\neg x)$. For continuation $C$ append $\Diamond_a C$ at an existential level and
+\[
+ \Diamond_a x_k\land\Diamond_a\neg x_k\land B_a C
+\]
+at a universal level, where $\Diamond_a=\neg B_a\neg$. Reading witnesses gives a winning strategy by induction since earlier values persist. Conversely build fresh sibling clusters from a winning strategy, with one chosen child or both universal children. Give each sibling the whole cluster as its successors for the incoming agent. The next agent differs, so its outgoing cluster is free. Fill unused relations at each world by a self-loop when that world has no prescribed successor set for the agent. The resulting relations satisfy $\KD$ and induction verifies the translation. Each continuation occurs once, giving quadratic overhead in symbols. The Lean translation uses two copies at universal steps and establishes semantic equivalence only.
+\end{proof}
+
+\section{Complexity Jump for Non-Local $\DNCOP$s}
+In Section~6 of Engesser and Ciabattoni (2026), \emph{local} $\DNCOP$s fix a single subjective belief state, reducing subjective optimization to weighted partial MaxSAT ($\NP$-optimization). Dropping locality requires evaluating a decision $d$ against \emph{all} subjectively compatible $\KD$ belief models $(M,w)$ simultaneously (worst-case violation $\max_{(M,w)\models\mathrm{SubjCompat}(\Delta,d)}\mathrm{viol}(\Delta,M,w)$).
+
+\begin{theorem}[$\SigTwo$-Completeness of Non-Local $\DNCOP$s]\label{result-format-5}
+Given any closed $\exists\vec{x}\forall\vec{y}\,\Phi(\vec{x},\vec{y})$ instance with $|\vec{x}|=p$, $|\vec{y}|=q$, define the single-agent $\DNCOP$ $\Delta_\Phi$ with decision atoms $\{0,\dots,p-1\}$, a fresh atom $u=p_{p+q}$ forced false ($\Bel\neg u$), and a single weight-$1$ conditional obligation $\Ob(u\mid\neg\Phi)$. Take the fixed facts and beliefs specified in the proof. Then
+\begin{enumerate}
+\item $\Delta_\Phi$ is \emph{decision-sound}: every choice $d\in\{0,1\}^p$ admits an objectively compatible $\LDLB_1$ model.
+\item $\exists\vec{x}\forall\vec{y}\,\Phi(\vec{x},\vec{y})$ is true if and only if there exists a choice $d$ with $0$ worst-case violation across all subjectively compatible $\LDLB_1$ models of $\Delta_\Phi$.
+\end{enumerate}
+On decision-sound single-agent instances without a locality restriction, the subjective threshold problem is $\SigTwo$-complete.
+\end{theorem}
+
+\begin{proof}
+Use the vocabulary of Definitions 14--18 with unrestricted decisions, $N=\Ob(u\mid\neg\Phi)$, fixed true atoms $N,\Bel N,\Bel\neg u$ and fixed false atoms $u$ and all $y$ variables. Include each decision atom and both choice beliefs. Fixing the $y$ variables objectively closes the vocabulary and adds no subjective belief. This last completion is external to the Lean construction. A reflexive singleton with the chosen decisions, all $y$ false, $u$ false, $N$ and $\Ob u$ true witnesses objective compatibility. Subjectively only fixed beliefs and the choices remain, with reflexivity at the designated world. Thus $N$ holds and $u$ fails. Every $y$ assignment is possible by the same singleton construction. The sole cost is one exactly when $\Phi$ fails.
+
+For membership guess a decision satisfying the Boolean constraint. A counterexample of cost above budget has a polynomial witness by the small-model argument applied to the compatibility formulas and all norm, trigger and content formulas together. Keep the designated reflexive world and sum the violated weights in binary. Excluding such a witness gives the required existential-universal bound.
+\end{proof}
+
+\section{Scope and prior work}
+The pure modal bounds are classical. The extension to global detachment and the subjective decision problem address Section 7 of Engesser and Ciabattoni. The latter result concerns a threshold under a promise of decision soundness. It does not separate complexity classes. Lean checks conservativity, the model bound, tree equivalence, a two-agent QBF equivalence and the core zero-cost reduction. The polynomial formula encoding, vocabulary completion, algorithms and complexity classifications are written proofs. The supplement gives declaration types and axiom reports for Lean 4.36.0.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the project and set the verification and editorial requirements. Google Gemini assisted with proof development, Lean formalisation and the initial manuscript. OpenAI Codex compared the source statements, replayed the proofs and revised the arguments and presentation.
+
+\begin{thebibliography}{9}
+\bibitem{EC26}
+T.~Engesser and A.~Ciabattoni,
+\emph{A Simple Doxastic Deontic Logic for Norm-Guided Decision Making},
+PRIMA 2026, Springer, DOI~\texttt{10.1007/978-3-032-46902-1\_20},
+\texttt{arXiv:2610.00668v1} (2026).
+
+\bibitem{HM92}
+J.~Y.~Halpern and Y.~Moses,
+\emph{A guide to completeness and complexity for modal logics of knowledge and belief},
+Artificial Intelligence \textbf{54}(3) (1992), 319--379.
+\end{thebibliography}
+
+\end{document}

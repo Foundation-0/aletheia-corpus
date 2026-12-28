@@ -1,0 +1,234 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\hypersetup{pdftitle={A Finite Attainment Criterion for Polytope Coverings},pdfauthor={Jacob Budnitz}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title[Finite attainment for polytopes]{\LARGE\bfseries A Finite Attainment Criterion for Polytope Coverings}
+\author{Jacob Budnitz}
+\date{December 24, 2026}
+\makeatletter
+\renewcommand{\@setdate}{\@date}
+\makeatother
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+
+\begin{abstract}
+We characterize when a finite subset of a polytope has the same
+homothetic covering radius as the entire polytope. The criterion tests
+whether a second tuple of centers can improve the tight facet
+inequalities of a covering tuple simultaneously at every target point.
+For rational polytopes this gives a decision procedure by linear real
+quantifier elimination. Lean checks the equivalence for real facet
+data, through a general result about finite families of affine tests.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{The criterion}
+
+Let \(P\) be a bounded full-dimensional polytope with the origin in its
+interior, written
+\[
+ P=\{x\in\mathbb R^n: a_j\cdot x\le1 \text{ for }1\le j\le f\}.
+\]
+Fix \(m\ge1\). Write \(r=\Gamma_m(P)\) for the least radius at
+which \(m\) closed translates of a dilate of \(P\) cover \(P\),
+and let \(\rho_m(W;P)\) be the corresponding infimum for
+covering \(W\subseteq P\). Choose \(R\) so that
+\(P\subseteq[-R,R]^n\), and put
+\(C=[-(1+r)R,(1+r)R]^{mn}\).
+
+\begin{theorem}\label{thm:criterion}
+There exists a finite \(W\subseteq P\) with
+\(\rho_m(W;P)=\Gamma_m(P)\) if and only if there are no tuples
+\(p,q\in C\) satisfying the following condition. For every \(x\in P\),
+some \(i\in\{1,\ldots,m\}\) satisfies, for every \(j\),
+\begin{align}
+  a_j\cdot(x-p_i)&\le r,\label{eq:weak}\\
+  a_j\cdot(x-p_i)=r\quad&\Longrightarrow\quad
+  a_j\cdot(x-q_i)<r.\label{eq:tight}
+\end{align}
+\end{theorem}
+
+Condition \eqref{eq:weak} requires the first tuple to cover \(P\).
+The second tuple specifies a direction from \(p\). Along that direction
+the selected copy immediately improves all its tight inequalities at
+\(x\). The selected copy may depend on \(x\).
+Working in the affine hull, the criterion also applies to polytopes
+of positive affine dimension in a higher-dimensional ambient space.
+
+\begin{proof}
+At any radius \(0<t\le r\), if a copy centered at \(c\) covers
+\(x\in P\), then \(c=x-ty\) for some \(y\in P\). In particular,
+each coordinate of \(c\) lies in \([-(1+r)R,(1+r)R]\). Copies
+outside this box can be replaced by copies centered at zero in a
+cover of any subset of \(P\). A finite \(W\) has radius \(r\)
+precisely when no tuple in \(C\) covers it with all the inequalities
+strict at radius \(r\). Indeed, the full polytope is covered at \(r\),
+and finitely many strict inequalities have a positive common slack
+after choosing a covering copy at each point.
+
+Suppose that \(p,q\) satisfy \eqref{eq:weak}--\eqref{eq:tight}.
+Fix a finite \(W\subseteq P\) and choose one qualifying copy for
+each point of \(W\). Along the segment \((1-t)p+tq\), every tight
+test in these choices becomes strict for \(t>0\). Each already
+strict test remains strict for all sufficiently small \(t>0\).
+Take a common \(t\) for the finitely many tests. This covers \(W\)
+strictly at radius \(r\), so its covering radius is below \(r\).
+
+Conversely, suppose no such pair exists. Fix \(p\in C\).
+The comparisons between \(a_j\cdot(x-p_i)\) and \(r\) have
+finitely many joint sign patterns as \(x\) ranges over \(P\).
+Choose a set \(W_p\) with one representative of every realized
+pattern. There is an open neighborhood \(U_p\) of \(p\) in
+which every test that exceeds \(r\) at a representative still
+exceeds \(r\). If a tuple \(q\in U_p\cap C\) covered \(W_p\)
+strictly at radius \(r\), the chosen copy at each representative
+would have no violated test at \(p\) and would make every
+tight test strict at \(q\). For another point with the same
+pattern the same copy satisfies \eqref{eq:weak}. For its tight
+tests the value of \(a_j\cdot x\) equals the representative's,
+so it also satisfies \eqref{eq:tight}. This produces a forbidden
+pair \(p,q\). Therefore \(W_p\) blocks every tuple in \(U_p\cap C\).
+Compactness of \(C\) supplies finitely many such neighborhoods
+covering \(C\). The union of their representative sets is a
+finite witness.
+\end{proof}
+
+\section{Deciding the criterion for rational input}
+
+After passing to the affine hull and translating a rational
+interior point to zero, choose rational facet normals and a rational
+box bound \(R\). Compute \(r\) by eliminating the target and
+center variables from the formula asserting that every point of
+\(P\) lies in one of \(m\) closed translates at a proposed
+radius. The feasible positive radii form \([r,\infty)\).
+Liu, He, and Wu establish attainment and rationality and explain
+this elimination for the covering-radius formula.
+
+At this rational \(r\), quantify \(p,q\) existentially in \(C\)
+and \(x\) universally in \(P\). The choices of \(i\) and the
+tests indexed by \(j\) are finite disjunctions and conjunctions.
+All atomic comparisons in \eqref{eq:weak}--\eqref{eq:tight}
+are rational affine inequalities or equalities in the quantified
+coordinates. Linear real quantifier elimination decides the
+sentence. A false sentence gives finite attainment and a true
+one rules it out, in each case by \resultref{Theorem}{thm:criterion}.
+This gives a decision for every rational pair \((P,m)\);
+the criterion itself holds for real facet data.
+
+\section{Prior work and verification}
+
+\href{https://doi.org/10.3390/math14234364}{Liu, He, and Wu}
+ask which pairs \((P,m)\) admit finite attainment. Their
+Theorem~1 characterizes attainment by bounded cardinalities of
+witness sets for radii approaching \(\Gamma_m(P)\).
+Their Proposition~4 gives a triangle for which finite
+attainment fails, and Theorem~4 gives a positive crosspolytope
+example. Their formulation for computing \(\Gamma_m(P)\)
+and the treatment of linear real quantifier elimination by
+\href{https://arxiv.org/abs/0803.1575}{Monniaux}
+supply the elimination used here.
+\href{https://doi.org/10.4230/LIPIcs.MFCS.2025.33}{Cardinal, Goaoc, and Wajsbrot}
+study hitting and covering affine families for a prescribed
+number of representatives. The new criterion avoids an
+unknown witness size and uses two tuples of \(m\) centers.
+The literature reviewed yielded no earlier equivalent test using
+the tight facet inequalities.
+
+Lean 4.36.0 with Mathlib v4.36.0 checks both directions of
+the general equivalence for continuous affine tests on a compact
+convex set of parameters and the specialization to bounded
+polytopes described by real facet normals. The specialized
+statement assumes the proposed positive radius is attained and
+checks the exact-radius equivalence for the finite set and for
+all positive candidate radii. The quantifier-elimination step
+uses the cited algorithmic theorem. The Lean source contains no
+implementation of quantifier elimination. The two main
+declarations use only \texttt{propext}, \texttt{Classical.choice},
+and \texttt{Quot.sound}.
+\end{document}

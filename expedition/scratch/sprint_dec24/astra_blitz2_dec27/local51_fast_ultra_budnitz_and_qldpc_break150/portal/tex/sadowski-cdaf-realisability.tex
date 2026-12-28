@@ -1,0 +1,233 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\gr}{\mathsf{gr}}
+\newcommand{\co}{\mathsf{co}}
+\newcommand{\pr}{\mathsf{pr}}
+\newcommand{\AF}{\mathit{AF}}
+\newcommand{\val}{\mathit{val}}
+\newcommand{\NP}{\mathsf{NP}}
+\newcommand{\PTIME}{\mathsf{P}}
+\title{\LARGE\bfseries Single-context realisability in argumentation frameworks}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+A directed graph records which arguments can attack one another. A context selects the attacks that count as defeats. Can a single ranking of the values attached to arguments reproduce exactly the same sets of accepted arguments? We prove that deciding this is NP-complete for grounded semantics and NP-hard for complete and preferred semantics. For the grounded case, if the arguments outside the desired set induce an acyclic graph, two graph tests give a linear-time decision procedure.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+
+\sloppy
+\section{Introduction}
+
+Context-dependent argumentation frameworks (CDAFs), introduced by Sadowski and Chudziak~\cite{SadowskiChudziak2026}, equip a fixed Dung argumentation graph $\langle \mathcal{A}, R \rangle$ with a finite set of contexts $\mathcal{C}$ and a defeat function $\delta \colon \mathcal{C} \times R \to \{0,1\}$ selecting the operative defeats $R_c = \{(a,b) \in R : \delta(c,(a,b)) = 1\}$ in each context $c \in \mathcal{C}$. A central question of~\cite{SadowskiChudziak2026} is when a CDAF reduces to a value-based argumentation framework (VAF)~\cite{BenchCapon2003}: while full defeat-relation representability admits a polynomial-time partition-refinement decision procedure, \emph{single-context realisability} asks only whether some VAF audience $p$ over $\langle \mathcal{A}, R \rangle$ reproduces the $\sigma$-extensions of a given context $\AF_c = \langle \mathcal{A}, R_c \rangle$, i.e., $\sigma(\langle \mathcal{A}, R_p \rangle) = \sigma(\AF_c)$.
+
+In Table~1 and Section~6 of~\cite{SadowskiChudziak2026}, the authors establish upper bounds of $\NP$ for grounded single-context realisability and $\Sigma_3^p$ for preferred single-context realisability, observe by exhaustive search that acyclicity of $R|_{G \times G}$ is necessary but not sufficient for grounded realisability (with smallest counterexamples on $3$ arguments and $4$ attacks), and pose two explicit open problems:
+\begin{enumerate}
+  \item whether a structural characterisation of grounded single-context realisability can lower the $\NP$ upper bound; and
+  \item establishing matching or nontrivial lower bounds for the realisability problems across semantics.
+\end{enumerate}
+
+Our results are as follows.
+\begin{itemize}
+  \item \textbf{\resultref{Theorem}{thm:unified} (Unified Hardness \& Grounded $\NP$-Completeness):} Grounded single-context realisability is $\NP$-complete, and both complete and preferred single-context realisability are $\NP$-hard. The reduction is linear-size ($4n+m+3$ arguments), loopless, has $R|_{G \times G} = \emptyset$, uses a single $3$-cycle outside $G$, and needs at most $5$ values.
+  \item \textbf{\resultref{Theorem}{thm:dichotomy} (Acyclic-Outside Linear-Time Dichotomy):} When $R|_{B \times B}$ is acyclic ($B = \mathcal{A} \setminus G$), grounded single-context realisability holds if and only if $R|_{G \times G}$ is acyclic and every $b \in B$ has a latent attacker in $G$ ($B \subseteq R^+(G)$), decidable in $O(|\mathcal{A}| + |R|)$ time. Thus the complexity jumps from linear time at $0$ cycles outside $G$ to $\NP$-complete at $1$ cycle outside $G$.
+  \item \textbf{\resultref{Proposition}{prop:small} ($3$-Argument Obstruction and Non-Monotone Rank Witness):} We exhibit a $3$-argument, $4$-attack obstruction where $R|_{G \times G} = \emptyset$ yet $G$ is not realisable, and a $3$-argument framework where every audience ranking $G$ above $B$ fails while an audience ranking $B$ strictly above $G$ realises $G$.
+\end{itemize}
+
+\section{Preliminaries}
+
+Let $\langle \mathcal{A}, R \rangle$ be a finite argumentation framework~\cite{Dung1995}. For $E \subseteq \mathcal{A}$, $E$ is \emph{conflict-free} if $R \cap (E \times E) = \emptyset$, \emph{defends} $a \in \mathcal{A}$ if every $b$ with $(b,a) \in R$ is attacked by some $c \in E$, is \emph{admissible} if it is conflict-free and defends all its members, is \emph{complete} if it is admissible and contains every argument it defends, is \emph{preferred} if it is $\subseteq$-maximal admissible, and is \emph{grounded} if it is the unique $\subseteq$-least complete extension~\cite{Baroni2018}.
+
+A VAF audience over $\langle \mathcal{A}, R \rangle$ consists of a set of values $V$, a value assignment $\val \colon \mathcal{A} \to V$, and a strict total order $\succ$ on $V$. The induced defeat relation is
+\[
+  R_{\val,\succ} \;=\; \{ (a,b) \in R : \val(b) \not\succ \val(a) \}.
+\]
+For a finite value set $V$, $(\val, \succ)$ is order-isomorphic to a rank function $r \colon \mathcal{A} \to \mathbb{N}$ with $R_r = \{(a,b) \in R : r(a) \ge r(b)\}$. Given a context $\AF_c = \langle \mathcal{A}, R_c \rangle$ with $R_c \subseteq R$, single-context $\sigma$-realisability asks whether there exists $(\val, \succ)$ such that $\sigma(\langle \mathcal{A}, R_{\val,\succ} \rangle) = \sigma(\AF_c)$.
+
+\section{Unified Reduction and NP-Completeness}
+
+Let $\varphi = C_1 \wedge \dots \wedge C_m$ be a CNF formula over variables $x_1, \dots, x_n$ with every clause $C_j$ non-empty. We construct a loopless argumentation framework $\AF_\varphi = \langle \mathcal{A}_\varphi, R_\varphi \rangle$, target set $G_\varphi \subseteq \mathcal{A}_\varphi$, and context defeat relation $R_c \subseteq R_\varphi$ as follows:
+\begin{itemize}
+  \item \textbf{Arguments ($\lvert \mathcal{A}_\varphi \rvert = 4n + m + 3$):} three global cycle nodes $s_1, s_2, s_3$; for each variable $i \in \{1,\dots,n\}$, two target nodes $g_{i,1}, g_{i,2} \in G_\varphi$ and two literal nodes $t_i, f_i \notin G_\varphi$; and for each clause $j \in \{1,\dots,m\}$, a clause node $c_j \notin G_\varphi$. Set $G_\varphi = \{g_{i,1}, g_{i,2} : 1 \le i \le n\}$.
+  \item \textbf{Latent attacks ($R_\varphi$):} the odd $3$-cycle $s_1 \to s_2 \to s_3 \to s_1$; suppression guards $s_1 \to t_i$ and $s_1 \to f_i$ for all $i$; variable cycles $g_{i,1} \to t_i \to g_{i,2} \to f_i \to g_{i,1}$ for all $i$; and clause attacks $t_i \to c_j$ whenever $x_i \in C_j$ and $f_i \to c_j$ whenever $\neg x_i \in C_j$.
+  \item \textbf{Context defeat relation ($R_c \subseteq R_\varphi$):} obtained from $R_\varphi$ by deleting all attacks incident to $G_\varphi$ (retaining $s_1 \to s_2 \to s_3 \to s_1$, all $s_1 \to t_i, f_i$, and all literal-to-clause attacks).
+\end{itemize}
+
+By inspection, $R_\varphi$ is irreflexive (loopless), $R_\varphi|_{G_\varphi \times G_\varphi} = \emptyset$, and the sole directed cycle of $R_\varphi$ inside $B_\varphi = \mathcal{A}_\varphi \setminus G_\varphi$ is $s_1 \to s_2 \to s_3 \to s_1$.
+
+\begin{lemma}[Context Semantics and Unattacked Upper-Bound Criterion]\label{lem:context}
+If every argument in $G$ is unattacked in a defeat relation $D$ and every $D$-admissible set satisfies $E \subseteq G$, then $\gr(\langle \mathcal{A}, D \rangle) = G$, $\co(\langle \mathcal{A}, D \rangle) = \{G\}$, and $\pr(\langle \mathcal{A}, D \rangle) = \{G\}$. Consequently, for every non-empty-clause CNF formula $\varphi$, the context $\AF_c = \langle \mathcal{A}_\varphi, R_c \rangle$ satisfies $\gr(\AF_c) = G_\varphi$ and $\co(\AF_c) = \pr(\AF_c) = \{G_\varphi\}$.
+\end{lemma}
+
+\begin{proof}
+If $G$ is unattacked in $D$, then $G$ is admissible and contained in every complete extension. If $G$ defends $a$, then $G \cup \{a\}$ is admissible (any $D$-attack from $G \cup \{a\}$ into $G$ is impossible, and any $D$-attack into $a$ is countered by $G$, which itself cannot be attacked), so $a \in G$. Thus $G$ is complete, hence grounded, and since every admissible set is contained in $G$, $\{G\}$ is both the complete and preferred extension family.
+
+In $R_c$, every node of $G_\varphi$ is isolated (unattacked). For any $R_c$-admissible set $E$: none of $s_1, s_2, s_3$ can lie in $E$ because each has a unique attacker in the odd $3$-cycle; no literal $t_i, f_i$ can lie in $E$ because $s_1$ attacks it and $s_3 \notin E$ is the sole attacker of $s_1$; and no clause $c_j$ can lie in $E$ because $C_j$ is non-empty, so some literal $L$ attacks $c_j$ while $L$'s sole attacker in $R_c$ is $s_1 \notin E$. Thus $E \subseteq G_\varphi$.
+\end{proof}
+
+\begin{theorem}[Unified Equivalence and $\NP$-Completeness]\label{thm:unified}
+For every CNF formula $\varphi$ with non-empty clauses, the following are equivalent:
+\begin{enumerate}
+  \item $\varphi$ is satisfiable;
+  \item $(\AF_\varphi, G_\varphi)$ is grounded-realisable (equivalently, grounded-realisable with at most $5$ values);
+  \item $(\AF_\varphi, \{G_\varphi\})$ is complete-realisable (equivalently, with at most $5$ values);
+  \item $(\AF_\varphi, \{G_\varphi\})$ is preferred-realisable (equivalently, with at most $5$ values).
+\end{enumerate}
+Consequently, grounded single-context realisability is $\NP$-complete, and complete and preferred single-context realisability are $\NP$-hard—even on loopless frameworks with $R|_{G \times G} = \emptyset$, a single $3$-cycle outside $G$, and at most $5$ values.
+\end{theorem}
+
+\begin{proof}
+\emph{($1 \Rightarrow 2,3,4$ with $5$ values).} Given a satisfying assignment $\tau$, define $r \colon \mathcal{A}_\varphi \to \{0,1,2,3,4\}$ by $r(s_1) = r(s_2) = r(s_3) = 4$, $r(c_j) = 0$, and for each variable $i$:
+\[
+  (r(g_{i,1}),\, r(t_i),\, r(g_{i,2}),\, r(f_i)) \;=\;
+  \begin{cases}
+    (1, 2, 3, 0) & \text{if } \tau(x_i) = \textsf{true},\\
+    (3, 0, 1, 2) & \text{if } \tau(x_i) = \textsf{false}.
+  \end{cases}
+\]
+In $R_r$, every $g \in G_\varphi$ is unattacked: when $\tau(x_i) = \textsf{true}$, both $(t_i, g_{i,2})$ ($2 < 3$) and $(f_i, g_{i,1})$ ($0 < 1$) are suppressed; symmetrically when $\tau(x_i) = \textsf{false}$. Moreover, $s_1 \to s_2 \to s_3 \to s_1$ (all rank $4$) and $s_1 \to t_i, f_i$ (rank $4 \ge 2, 0$) are all active, so no admissible set $E$ contains any $s_k, t_i, f_i$. For each clause $C_j$, pick a satisfied literal $L \in C_j$: then $r(L) = 2 \ge 0 = r(c_j)$, so $(L, c_j) \in R_r$, while the attack from $G_\varphi$ into $L$ has rank $1 < 2$ and is suppressed, leaving $s_1 \notin E$ as the sole active attacker of $L$. Hence $c_j \notin E$. Thus every admissible set satisfies $E \subseteq G_\varphi$, and \resultref{Lemma}{lem:context} yields $\gr(R_r) = G_\varphi$ and $\co(R_r) = \pr(R_r) = \{G_\varphi\}$.
+
+\emph{($2,3,4 \Rightarrow 1$).} Let $(\val, \succ)$ be any VAF audience under which $G_\varphi$ is admissible and no clause node $c_j$ is defended by $G_\varphi$ in $D = R_{\val,\succ}$. (This holds whenever $G_\varphi$ is complete, hence whenever $\gr(D) = G_\varphi$ or $\co(D) = \{G_\varphi\}$; and it also holds whenever $G_\varphi$ is preferred, since $c_j$ has no attacks to or from $G_\varphi$, so if $G_\varphi$ defended $c_j$ then $G_\varphi \cup \{c_j\}$ would be a strictly larger admissible set.) Define the undefeated set $U = \{u \in \mathcal{A}_\varphi : \neg \exists a \in G_\varphi,\, (a,u) \in D\}$.
+
+For any variable $i$, if $t_i \in U$ then $(g_{i,1}, t_i) \notin D$, forcing $\val(t_i) \succ \val(g_{i,1})$; and since $g_{i,2} \in G_\varphi$ is defended by $G_\varphi$ while $t_i \notin D^+(G_\varphi)$, we must also have $(t_i, g_{i,2}) \notin D$, forcing $\val(g_{i,2}) \succ \val(t_i)$. Symmetrically, $f_i \in U$ forces $\val(g_{i,1}) \succ \val(f_i) \succ \val(g_{i,2})$. By transitivity and irreflexivity of $\succ$, $t_i$ and $f_i$ cannot both belong to $U$. For every clause $C_j$, since $G_\varphi$ does not defend $c_j$, some attacker $x$ of $c_j$ in $D$ lies in $U$; since $c_j$'s only latent attackers are the literals of $C_j$, at least one literal of $C_j$ lies in $U$. Setting $\tau(x_i) = \textsf{true}$ iff $t_i \in U$ therefore satisfies every clause of $\varphi$.
+\end{proof}
+
+\section{Acyclic outside graphs}
+
+Our reduction places exactly one directed cycle inside $B = \mathcal{A} \setminus G$. We now consider the entire acyclic outside case.
+
+\begin{theorem}[Acyclic-Outside Linear-Time Characterisation]\label{thm:dichotomy}
+Let $\langle \mathcal{A}, R \rangle$ be a finite argumentation framework, $G \subseteq \mathcal{A}$, and $B = \mathcal{A} \setminus G$. If $R|_{B \times B}$ is acyclic ($0$ cycles outside $G$), then $G$ is grounded single-context realisable if and only if
+\[
+  R|_{G \times G} \text{ is acyclic} \qquad \text{and} \qquad \forall b \in B,\; \exists a \in G,\; (a,b) \in R.
+\]
+In particular, grounded single-context realisability on frameworks with acyclic $R|_{B \times B}$ is decidable in $O(|\mathcal{A}| + |R|)$ time.
+\end{theorem}
+
+\begin{proof}
+\emph{Necessity.} Suppose $(\val, \succ)$ realises $\gr(R_{\val,\succ}) = G$. Conflict-freeness of $G$ forces $\val(b) \succ \val(a)$ for every $(a,b) \in R|_{G \times G}$, so $R|_{G \times G}$ is acyclic. Let $t \colon B \to \mathbb{N}$ be a topological ordering of $R|_{B \times B}$ (so $(x,y) \in R|_{B \times B} \implies t(x) < t(y)$). We prove by strong induction on $t(b)$ that every $b \in B$ is attacked by some $a \in G$ in $D = R_{\val,\succ}$ (hence in $R$). Since $b \notin G$ and $G$ is complete, $G$ does not defend $b$ in $D$, so there exists $x$ with $(x,b) \in D$ that is not defeated by $G$ in $D$. If $x \in G$, we are done; if $x \in B$, then $(x,b) \in R|_{B \times B}$ gives $t(x) < t(b)$, so by the induction hypothesis $x$ is defeated by $G$ in $D$, a contradiction.
+
+\emph{Sufficiency.} Let $t_G \colon G \to \mathbb{N}$ be a topological ordering of $R|_{G \times G}$, and define $r(a) = t_G(a) + 1$ for $a \in G$ and $r(b) = 0$ for $b \in B$. Every $(a',a) \in R|_{G \times G}$ satisfies $r(a') < r(a)$ and every $(b,a) \in R \cap (B \times G)$ satisfies $r(b) = 0 < r(a)$, so $G$ is unattacked in $R_r$. Conversely, every $b \in B$ has a latent attacker $a \in G$, and $r(a) \ge 1 > 0 = r(b)$ makes $(a,b) \in R_r$. Hence no admissible set $E$ can contain any $b \in B$ (since $E$ cannot counter-attack an unattacked $a \in G$), and \resultref{Lemma}{lem:context} gives $\gr(R_r) = G$.
+\end{proof}
+
+\section{$3$-Argument Phenomena}
+
+\begin{proposition}\label{prop:small}
+\leavevmode
+\begin{enumerate}
+  \item \textbf{$3$-argument obstruction:} Let $\mathcal{A} = \{0,1,2\}$, $R = \{(0,1), (1,0), (1,2), (2,0)\}$, and $G = \{0\}$. Then $R|_{G \times G} = \emptyset$ is acyclic, yet $G$ is not grounded-realisable by any VAF audience (since $R|_{B \times B} = \{(1,2)\}$ is acyclic and $2 \notin R^+(G)$).
+  \item \textbf{Non-monotone rank necessity:} Let $\mathcal{A} = \{0,1,2\}$, $R = \{(0,1), (1,0), (2,0)\}$, and $G = \{2\}$. Every audience with $r(2) \ge r(0)$ fails to realise $\gr(R_r) = \{2\}$ (because $2$ defeats $0$ and defends $1$, forcing $1 \in \gr(R_r)$), whereas the non-monotone ranking $r = (1,1,0)$ (placing $B$ strictly above $G$) realises $\gr(R_r) = \{2\}$ by suppressing $(2,0)$ so the cycle $0 \leftrightarrow 1$ keeps both $0$ and $1$ undecided.
+\end{enumerate}
+\end{proposition}
+
+For membership guess a rank in $\{1,\dots,|\mathcal A|\}$ per argument, compressing unused ranks, and compute the grounded extension. The same check works with five ranks. For a context the target is computed before guessing the ranks. Each literal occurrence contributes one edge, so the construction has linear size. In the first example the context retaining just the mutual attacks on $0,1$ would isolate $2$. For the first example, to obtain the stated target $\{0\}$ one would need a cycle on $1,2$ or an attack from $0$ to $2$. Thus this example concerns a supplied target only, outside the context promise.
+
+\section{Scope and prior work}
+Sadowski and Chudziak already report the three-argument obstruction size in Section 4. The new claims concern hardness and the acyclic case. The linear test assumes a supplied target. For a context, compute its grounded extension first by propagating unattacked vertices and deleting their defeated neighbours, processing each edge a constant number of times. Lean checks the context, reduction equivalence, acyclic criterion and example properties. Size, cycle count, the complexity conclusions and the translation from a context to a target are written arguments. The supplement gives declaration types and axiom reports for Lean 4.36.0.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the project and set the verification and editorial requirements. Google Gemini assisted with proof development, Lean formalisation and the initial manuscript. OpenAI Codex compared the source statements, replayed the proofs and revised the arguments and presentation.
+
+\begin{thebibliography}{9}
+
+\bibitem{Baroni2018}
+P.~Baroni, M.~W.~A.~Caminada, and M.~Giacomin,
+\emph{Abstract argumentation frameworks and their semantics},
+in Handbook of Formal Argumentation, L.~van~der~Torre, S.~Villata, and D.~M.~Gabbay (eds.), College Publications, 2018, pp.~159--236.
+
+\bibitem{BenchCapon2003}
+T.~J.~M.~Bench-Capon,
+\emph{Persuasion in practical argument using value-based argumentation frameworks},
+Journal of Logic and Computation \textbf{13} (2003), no.~3, 429--448.
+
+\bibitem{Dung1995}
+P.~M.~Dung,
+\emph{On the acceptability of arguments and its fundamental role in nonmonotonic reasoning, logic programming and $n$-person games},
+Artificial Intelligence \textbf{77} (1995), no.~2, 321--357.
+
+\bibitem{SadowskiChudziak2026}
+A.~Sadowski and J.~A.~Chudziak,
+\emph{From Contexts to Values: Context-Dependent Defeat in Abstract Argumentation},
+SAFA '26: Proceedings of the Sixth International Workshop on Systems and Algorithms for Formal Argumentation, 2026; \texttt{arXiv:2608.15536v2}.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,793 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz,booktabs,array,mathtools}
+\usetikzlibrary{positioning}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\norm}[1]{\left\|#1\right\|}
+\newcommand{\eqr}[1]{\hyperref[#1]{(\ref*{#1})}}
+
+\hypersetup{pdftitle={Certified Circle Packings in a Regular Hexagon},pdfauthor={Jacob Budnitz}}
+\makeatletter\def\@setdate{\@date}\makeatother
+\title{\LARGE\bfseries Certified Circle Packings in a Regular Hexagon}
+\author{Jacob Budnitz}
+\date{December 20, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\patchcmd{\abstract}{\abstractname.}{\abstractname:}{}{\PackageError{archive}{Abstract punctuation patch failed}{}}
+\newcommand{\tile}{\mathcal T}
+\newcommand{\rev}{\operatorname{rev}}
+\newcommand{\sfw}[1]{\mathtt{#1}}
+\newcommand{\sgnB}{\operatorname{sgn}}
+\emergencystretch=1em
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}We give rational centers and radii for 119 packings of equal disks in a regular hexagon of circumradius one. Each radius exceeds the corresponding published Packomania value. The largest relative gain is $0.1292\%$ for 495 disks. Integer inequalities certify containment even though the apothem is irrational.\end{abstract}\maketitle
+\setlength{\parskip}{3pt}
+\section{The hexagon}
+Let $R(N)$ denote the largest common radius of $N$ disks with disjoint interiors contained in the regular hexagon with vertices $(\cos(k\pi/3),\sin(k\pi/3))$ for $0\le k<6$. In particular,
+\[
+ R(495)\ge 0.03824316934270003477.
+\]
+\begin{center}
+\begin{tikzpicture}[x=2.74cm,y=2.74cm]
+\draw[thick] (0:1)--(60:1)--(120:1)--(180:1)--(240:1)--(300:1)--cycle;
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.955829793,-0.000018703) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.917602823,0.066229759) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.911756343,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.879656498,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.879359653,0.132468871) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.873513173,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.841429527,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.841116484,0.198707983) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.835270004,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.835270004,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.803186358,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.803170159,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.802873315,0.264947096) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.797026834,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.797026834,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.764943189,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.764943189,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.764630145,0.331186208) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.758783665,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.758783665,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.758783665,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.726700019,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.726700019,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.726683821,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.726386976,0.397425320) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.720540496,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.720540496,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.720540496,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.688456850,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.688456850,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.688456850,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.688143807,0.463664433) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.682297326,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.682297326,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.682297326,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.682297326,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.650213681,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.650213681,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.650213681,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.650197482,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.649900637,0.529903545) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.644054157,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.644054157,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.644054157,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.644054157,-0.540029946) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.611970511,0.456751468) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.611970511,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.611970511,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.611970511,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.611657468,0.596142657) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.605810988,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.605810988,-0.606269058) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.605810988,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.605810988,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.605810988,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573727342,0.522990580) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573727342,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573727342,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573727342,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573711143,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.573414299,0.662381770) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.567567818,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.567567818,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.567567818,-0.672508171) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.567567818,-0.540029946) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.567567818,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535484173,0.589229693) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535484173,0.456751468) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535484173,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535484173,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535484173,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.535171129,0.728620882) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.606269058) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.738747283) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.529324649,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497241003,0.655468805) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497241003,0.522990580) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497241003,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497241003,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497241003,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.497224805,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.496927960,0.794859994) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.540029946) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.672508171) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.804986395) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.491081480,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.589229693) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.721707917) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.456751468) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.458997834,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.606269058) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.738747283) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.452838310,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.427889665,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420754665,0.655468805) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420754665,0.522990580) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420754665,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420754665,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420754665,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.420738466,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.418071140,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.414595141,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.414595141,-0.672508171) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.414595141,-0.540029946) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.414595141,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.414595141,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382609194,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382511495,0.589229693) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382511495,0.456751468) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382511495,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382511495,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.382511495,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.379827971,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.376351972,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.376351972,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.376351972,-0.606269058) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.376351972,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.376351972,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.357514111,0.797824910) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344366025,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344268326,0.522990580) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344268326,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344268326,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344268326,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.344252127,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.341584801,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.341584801,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.338108802,-0.540029946) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.338108802,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.338108802,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.338108802,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306433906,0.733332271) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306122856,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306025157,0.456751468) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306025157,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306025157,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.306025157,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.303341632,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.303341632,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.299865633,-0.473790834) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.299865633,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.299865633,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.299865633,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.287138556,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267879686,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267879686,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267781987,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267781987,0.390512356) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267781987,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.267765789,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.265098463,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.265098463,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.265098463,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.261622464,-0.407551721) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.261622464,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.261622464,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229636517,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229636517,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229636517,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229538818,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229538818,0.324273243) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.229538818,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.226855293,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.226855293,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.226855293,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.223379294,-0.341312609) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.223379294,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.223379294,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.215585701,0.800757266) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191393348,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191393348,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191393348,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191295649,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191295649,0.258034131) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.191279450,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.188612124,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.188612124,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.188612124,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.188612124,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.185136125,-0.275073497) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.185136125,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153375677,0.733182853) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153150178,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153150178,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153150178,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153052479,0.191795019) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.153052479,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.150368955,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.150368955,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.150368955,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.150368955,-0.364108448) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.146892956,-0.208834384) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.146892956,-0.076356160) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.144032846,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114907009,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114907009,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114907009,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114907009,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114809310,0.125555906) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.114793111,-0.006931668) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.112125785,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.112125785,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.112125785,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.112125785,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.112125785,-0.297869336) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.108649786,-0.142595272) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076663840,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076663840,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076663840,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076663840,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076663840,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.076566141,0.059316794) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.073882616,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.073882616,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.073882616,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.073882616,-0.364108448) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.073882616,-0.231630223) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.072051654,0.801919749) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.068494838,-0.077497345) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038420670,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038420670,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038420670,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038420670,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038420670,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.038307317,-0.007220225) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.297869336) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.035639446,-0.165391111) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000181819,0.729490774) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000177501,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000177501,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000177501,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000177501,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000177501,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (-0.000070463,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.002603723,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.002603723,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.002603723,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.002603723,-0.364108448) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.002603723,-0.231630223) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.005281595,-0.097676492) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065668,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065668,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065668,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065668,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065668,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.038065669,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.297869336) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.040846892,-0.165391111) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.071915360,0.801932647) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.076308838,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.079090062,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.079090062,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.079090062,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.079090062,-0.364108448) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.079090062,-0.231630223) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.111873443,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.114552007,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.117333231,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.117333231,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.117333231,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.117333231,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.117333231,-0.297869336) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.143901184,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.150116613,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152251416,0.735060130) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795176,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795176,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795176,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795177,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795177,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.152795177,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.155576400,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.155576400,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.155576400,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.155576400,-0.364108448) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.188359782,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.188359782,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.191038346,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.193819570,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.193819570,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.193819570,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.193819570,-0.430347560) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.215470823,0.800801745) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.226602951,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.226602951,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.229281515,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.232062739,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.232062739,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.232062739,-0.496586673) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.264846121,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.264846121,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.264846121,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524684,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524684,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524685,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524685,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524685,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.267524685,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.270305908,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.270305908,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.270305908,-0.562825785) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.287040462,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.303089290,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.303089290,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.303089290,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305339301,0.733690437) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.305767854,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.308549078,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.308549078,-0.629064897) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.341332459,-0.534446408) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.341332459,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.341332459,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.341332459,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.344011023,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.346792247,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.346792247,-0.695304010) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.357460134,0.797928762) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.379575629,-0.600685520) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.379575629,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.379575629,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.379575629,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254192,0.725572596) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.382254193,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.385035416,-0.761543122) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.417818798,-0.666924633) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.417818798,-0.534446408) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.417818798,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.417818798,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.417818798,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,0.659333484) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.420497362,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.423278586,-0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.427879805,0.827782234) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.456061967,-0.733163745) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.456061967,-0.600685520) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.456061967,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.456061967,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.456061967,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458679390,0.728630236) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,0.593094372) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.458740531,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.799402858) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.666924633) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.534446408) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.494305137,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496922560,0.662391123) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496922560,0.794869348) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496983701,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496983701,0.526855259) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496983701,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496983701,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.496983701,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.532548306,-0.733163745) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.532548306,-0.600685520) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.532548306,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.532548306,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.532548306,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535165729,0.596152011) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535165729,0.728630236) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535226870,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535226870,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535226870,0.460616147) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535226870,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.535226870,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.570791475,-0.666924633) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.570791475,-0.534446408) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.570791475,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.570791475,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.570791475,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573408898,0.529912899) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573408898,0.662391123) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573470039,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573470039,0.394377035) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573470039,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.573470039,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.609034645,-0.600685520) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.609034645,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.609034645,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.609034645,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611652068,0.463673786) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611652068,0.596152011) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611713209,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611713209,0.328137922) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611713209,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.611713209,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.647277814,-0.534446408) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.647277814,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.647277814,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.647277814,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.649895237,0.397434674) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.649895237,0.529912899) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.649956378,0.261898810) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.649956378,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.649956378,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.685520984,-0.468207296) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.685520984,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.685520984,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.688138406,0.331195562) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.688138406,0.463673786) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.688199547,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.688199547,0.195659698) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.688199547,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.723764153,-0.401968183) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.723764153,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.723764153,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.726381576,0.264956449) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.726381576,0.397434674) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.726442717,0.129420585) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.726442717,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.762007322,-0.335729071) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.762007322,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.764624745,0.198717337) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.764624745,0.331195562) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.764685886,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.764685886,0.063181473) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.800250492,-0.269489959) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.800250492,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.802867914,0.132478225) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.802867914,0.264956449) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.802929055,-0.003057639) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.838493661,-0.203250846) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.841111084,0.198717337) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.841111084,0.066239112) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.841172225,-0.069296752) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.876736830,-0.137011734) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.879354253,0.132478225) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.879354253,0.000000000) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.917597422,-0.066239112) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.917597422,0.066239112) circle[radius=0.10478628cm];
+\draw[ResultBlue,line width=.22pt,fill=ResultBlue!13] (0.955840592,-0.000000000) circle[radius=0.10478628cm];
+\end{tikzpicture}\end{center}
+{\small Figure 1. All 495 disks at the stated radius. The top and bottom sides are horizontal.}
+\section{Certification}
+\begin{theorem}For each population on pages 2 through 5, $R(N)\ge r>b+10^{-12}$, where $r$ is the certified radius and $b$ the listed comparison.\end{theorem}
+\begin{proof}
+Put $S=10^{20}$, $R=Sr$ and write each center as $(X,Y)/S$. The maximum projection onto the six outward unit normals is
+$\max\{|Y|,(\sqrt3|X|+|Y|)/2\}/S$. Adding $r$ must give at most the apothem $\sqrt3/2$. With $|X|\le S$ both right sides before squaring are nonnegative, so the two remaining tests are exactly
+\[
+ (2R+2|Y|)^2\le3S^2,\qquad (2R+|Y|)^2\le3(S-|X|)^2 .
+\]
+For every pair we require $(X_i-X_j)^2+(Y_i-Y_j)^2\ge4R^2$. The certificates establish these inequalities, $|X|\le S$, the counts, positivity and the strict comparisons for the supplied integers. Division by $S$ gives the claimed packings.
+\end{proof}
+\newpage\section{Populations 198 through 333}
+The table gives the old radius $b$, the feasible radius $r$ and $10^6(r/b-1)$ in parts per million. The last column is rounded to two decimal places.
+\begin{center}\small\renewcommand{\arraystretch}{1.06}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+$N$ & Listed $b$ & Certified $r$ & Gain (ppm)\\
+\midrule
+198 & 0.060005393023 & 0.06000541771637276803 & 0.41\\
+203 & 0.059100628167 & 0.05910067443947618896 & 0.78\\
+206 & 0.058832667786 & 0.05883361174902229117 & 16.04\\
+218 & 0.057070036964 & 0.05707140992895189080 & 24.06\\
+223 & 0.056480223984 & 0.05648031140115570767 & 1.55\\
+246 & 0.053791462568 & 0.05379146294757812926 & 0.01\\
+263 & 0.052316608814 & 0.05231848904437846838 & 35.94\\
+266 & 0.052214807001 & 0.05221872032341014676 & 74.95\\
+272 & 0.051272372042 & 0.05127791370544060812 & 108.08\\
+273 & 0.051147575057 & 0.05114877393043233186 & 23.44\\
+274 & 0.051034358399 & 0.05103908992167573240 & 92.71\\
+277 & 0.050788865717 & 0.05079148108980894676 & 51.50\\
+281 & 0.050376299900 & 0.05038519026935445477 & 176.48\\
+282 & 0.050260905545 & 0.05027244042016000111 & 229.50\\
+291 & 0.049569989248 & 0.04957006618655204676 & 1.55\\
+292 & 0.049447712721 & 0.04944850015453034676 & 15.92\\
+301 & 0.048727074840 & 0.04872734364566674676 & 5.52\\
+302 & 0.048654783226 & 0.04865594267827976027 & 23.83\\
+303 & 0.048579462930 & 0.04858323458031854642 & 77.64\\
+305 & 0.048464199472 & 0.04846431168095378128 & 2.32\\
+307 & 0.048398528237 & 0.04839866791405763858 & 2.89\\
+308 & 0.048387401816 & 0.04838744981474710980 & 0.99\\
+313 & 0.047836379036 & 0.04783755947985855427 & 24.68\\
+315 & 0.047721794068 & 0.04772653838549494660 & 99.42\\
+318 & 0.047621895986 & 0.04762219253465823241 & 6.23\\
+321 & 0.047408561987 & 0.04741206613453166468 & 73.91\\
+324 & 0.047319095150 & 0.04731939099435233437 & 6.25\\
+326 & 0.047273995636 & 0.04727538939964549112 & 29.48\\
+332 & 0.046506163435 & 0.04651019962094555159 & 86.79\\
+333 & 0.046404710892 & 0.04642242562706868652 & 381.74\\
+\bottomrule
+\end{tabular*}\end{center}
+\section{Search and certification}
+The search used translated and rotated sections of triangular lattices and configurations from neighboring populations. At a trial radius, a limited-memory BFGS procedure reduced overlap and boundary penalties. For 463 disks we use the first 463 centers from the 464-disk file. The numerical stopping test plays no role in the proof.
+
+For fixed decimal centers, the largest integer $R$ allowed by a pair is half the integer square root of its squared distance in grid units, rounded down. Applying the same operations to the wall inequalities and taking the minimum gives the certified header of each coordinate file. This step recovers a small amount of unused clearance without changing the centers.
+\newpage\section{Populations 334 through 401}
+The table gives the old radius $b$, the feasible radius $r$ and $10^6(r/b-1)$ in parts per million. The last column is rounded to two decimal places.
+\begin{center}\small\renewcommand{\arraystretch}{1.06}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+$N$ & Listed $b$ & Certified $r$ & Gain (ppm)\\
+\midrule
+334 & 0.046328736475 & 0.04633826637668873525 & 205.70\\
+336 & 0.046194695478 & 0.04620031641385074676 & 121.68\\
+338 & 0.046093672711 & 0.04609446605311500765 & 17.21\\
+339 & 0.046063586405 & 0.04606391038959034280 & 7.03\\
+342 & 0.045778043914 & 0.04577892966712722177 & 19.35\\
+344 & 0.045654810069 & 0.04565533290528768833 & 11.45\\
+345 & 0.045586292571 & 0.04558646266962404496 & 3.73\\
+347 & 0.045486324928 & 0.04548794192577955265 & 35.55\\
+348 & 0.045454070531 & 0.04545416436576480202 & 2.06\\
+354 & 0.045029976078 & 0.04503021350334103866 & 5.27\\
+357 & 0.044920723489 & 0.04492205335550031460 & 29.60\\
+359 & 0.044845707965 & 0.04484582767920548370 & 2.67\\
+369 & 0.044167231063 & 0.04416778325338568914 & 12.50\\
+370 & 0.044141403381 & 0.04414617806803534676 & 108.17\\
+371 & 0.044126243000 & 0.04412654356506664676 & 6.81\\
+376 & 0.043771515367 & 0.04377151973320958573 & 0.10\\
+378 & 0.043629103226 & 0.04362932470112283179 & 5.08\\
+380 & 0.043546197237 & 0.04355115576050722051 & 113.87\\
+381 & 0.043501638684 & 0.04350734572348699000 & 131.19\\
+382 & 0.043484528596 & 0.04348655016942086601 & 46.49\\
+383 & 0.043479925851 & 0.04347993277210273609 & 0.16\\
+386 & 0.043302751694 & 0.04330841362003736110 & 130.75\\
+387 & 0.043275634106 & 0.04327867913712038018 & 70.36\\
+388 & 0.043247408326 & 0.04326125515985297060 & 320.18\\
+392 & 0.043188747428 & 0.04319001909386277881 & 29.44\\
+393 & 0.043187863145 & 0.04318799820704248341 & 3.13\\
+398 & 0.042573624416 & 0.04257942137324503728 & 136.16\\
+399 & 0.042510789560 & 0.04251270789367490823 & 45.13\\
+400 & 0.042456850707 & 0.04246045292187752914 & 84.84\\
+401 & 0.042379543745 & 0.04238289187387227920 & 79.00\\
+\bottomrule
+\end{tabular*}\end{center}
+\newpage\section{Populations 403 through 452}
+The table gives the old radius $b$, the feasible radius $r$ and $10^6(r/b-1)$ in parts per million. The last column is rounded to two decimal places.
+\begin{center}\small\renewcommand{\arraystretch}{1.06}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+$N$ & Listed $b$ & Certified $r$ & Gain (ppm)\\
+\midrule
+403 & 0.042273679596 & 0.04228040228474884676 & 159.03\\
+405 & 0.042202834884 & 0.04220283694204323874 & 0.05\\
+406 & 0.042177409518 & 0.04217761658499334676 & 4.91\\
+409 & 0.041940122207 & 0.04195706473406999363 & 403.97\\
+410 & 0.041875151742 & 0.04189030995926475195 & 361.99\\
+411 & 0.041834943557 & 0.04184643813074541662 & 274.76\\
+412 & 0.041782376539 & 0.04178919298849634676 & 163.14\\
+414 & 0.041714834809 & 0.04171512821643087316 & 7.03\\
+416 & 0.041664999875 & 0.04166519284791112287 & 4.63\\
+417 & 0.041647045993 & 0.04164805473243327247 & 24.22\\
+420 & 0.041516741354 & 0.04151678804756655272 & 1.12\\
+422 & 0.041309283242 & 0.04131220919662433689 & 70.83\\
+423 & 0.041270110290 & 0.04127321724473084478 & 75.28\\
+424 & 0.041236199200 & 0.04123628366340435856 & 2.05\\
+425 & 0.041223636925 & 0.04122969174725001903 & 146.88\\
+426 & 0.041185663925 & 0.04118810855203664676 & 59.36\\
+427 & 0.041172238906 & 0.04117429711535561223 & 49.99\\
+429 & 0.041139098498 & 0.04113961283672834001 & 12.50\\
+430 & 0.041136349218 & 0.04113634956302808145 & 0.01\\
+433 & 0.040763893501 & 0.04079849654552272625 & 848.87\\
+435 & 0.040713862579 & 0.04072249357606205221 & 211.99\\
+436 & 0.040666424046 & 0.04067397401759010618 & 185.66\\
+438 & 0.040581545399 & 0.04058686674972684676 & 131.13\\
+442 & 0.040540720551 & 0.04054072284179574220 & 0.06\\
+445 & 0.040287810918 & 0.04028860537641594676 & 19.72\\
+447 & 0.040166599805 & 0.04019960362064964993 & 821.67\\
+448 & 0.040145525553 & 0.04014753292927902305 & 50.00\\
+449 & 0.040117614677 & 0.04012604640619728984 & 210.18\\
+450 & 0.040066377334 & 0.04007577628349709494 & 234.58\\
+452 & 0.040013164245 & 0.04001716566143274676 & 100.00\\
+\bottomrule
+\end{tabular*}\end{center}
+\newpage\section{Populations 453 through 1045}
+The table gives the old radius $b$, the feasible radius $r$ and $10^6(r/b-1)$ in parts per million. The last column is rounded to two decimal places.
+\begin{center}\small\renewcommand{\arraystretch}{1.06}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+$N$ & Listed $b$ & Certified $r$ & Gain (ppm)\\
+\midrule
+453 & 0.040005939743 & 0.04000602164225360799 & 2.05\\
+458 & 0.039822214748 & 0.03982838051563224676 & 154.83\\
+459 & 0.039803325012 & 0.03980571953094344676 & 60.16\\
+463 & 0.039755247498 & 0.03975881404614324676 & 89.71\\
+464 & 0.039754203122 & 0.03975881404614324676 & 115.99\\
+465 & 0.039754125189 & 0.03975415573314049149 & 0.77\\
+470 & 0.039235831759 & 0.03923922924024439693 & 86.59\\
+471 & 0.039170829985 & 0.03918130144705223196 & 267.33\\
+472 & 0.039127173854 & 0.03913691098878344676 & 248.86\\
+474 & 0.039055886786 & 0.03906649198102744676 & 271.54\\
+475 & 0.038995808157 & 0.03899982576562531139 & 103.03\\
+476 & 0.038978111518 & 0.03897864766996684676 & 13.76\\
+477 & 0.038914736134 & 0.03892549632264224676 & 276.51\\
+478 & 0.038899536016 & 0.03890280540691782535 & 84.05\\
+482 & 0.038694736238 & 0.03871326750388545511 & 478.91\\
+483 & 0.038633936275 & 0.03866199168670918209 & 726.19\\
+484 & 0.038591250232 & 0.03861466569200134676 & 606.76\\
+485 & 0.038567024444 & 0.03856744269771734676 & 10.84\\
+486 & 0.038544792388 & 0.03855571905565604676 & 283.48\\
+487 & 0.038538149723 & 0.03853826643242254676 & 3.03\\
+488 & 0.038486973306 & 0.03848811974076290498 & 29.79\\
+489 & 0.038462421429 & 0.03846666591731075957 & 110.35\\
+490 & 0.038447566425 & 0.03844845168259476806 & 23.03\\
+494 & 0.038333754562 & 0.03833576878644972197 & 52.54\\
+495 & 0.038193821379 & 0.03824316934270003477 & 1292.04\\
+496 & 0.038170057077 & 0.03817924137377403329 & 240.62\\
+497 & 0.038128443885 & 0.03812849609191242862 & 1.37\\
+500 & 0.038078642760 & 0.03807959835860945561 & 25.10\\
+1045 & 0.026515772122 & 0.02651858681074839260 & 106.15\\
+\bottomrule
+\end{tabular*}\end{center}
+\section{Comparison and reproducibility}
+We used E. Specht's \href{https://www.packomania.com/chx/chx.html}{regular hexagon table}, updated 15 December 2026. From its 990 entries we took every population at least as large as the proposed size, since deleting disks preserves feasibility. For every row here the maximum among eligible entries occurs at $N$ itself (with a tie at 267 for 266). The extra $10^{-12}$ in the theorem allows one full unit in the last displayed place.
+
+P. Amore, \href{https://doi.org/10.1063/5.0140644}{\emph{Circle packing in regular polygons}}, Physics of Fluids 35 (2023), 027130, studied hexagons through 400 disks. The comparison here concerns the public table. Global optimality and precedence over unpublished submissions remain open.
+
+Run \texttt{sh check.sh} with Lean 4.36.0 and Python 3. The Lean checker checks that the centers are sorted by the first coordinate and uses that order to skip distant pairs. The independent Python check enumerates all 9,743,547 pairs. External table transcription is separate.
+
+\small Jacob Budnitz directed the project. Gemini assisted with the search and initial verification. OpenAI Codex checked the data, constructed the Lean certificates and prepared the manuscript.
+\end{document}

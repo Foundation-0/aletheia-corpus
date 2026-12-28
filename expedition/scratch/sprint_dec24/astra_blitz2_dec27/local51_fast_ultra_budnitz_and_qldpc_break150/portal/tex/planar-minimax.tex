@@ -1,0 +1,191 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,tikz}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Trees with the smallest maximum noncrossing dependency length}
+\author{Jacob Budnitz}
+\date{December 15, 2026}
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Place a tree's vertices in a line and sum the spans of its edges. Require that edges never alternate their endpoints and, in the rooted version, that no edge straddle the root. Earlier algorithms compute the largest such sum on a given tree. Which trees of a specified size make that maximum smallest? We give a polynomial-time recurrence for both minimax values and a recursive description of all minimizing trees. Keeping track of the change of root allows optimization over tree shapes without listing all trees.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\section{The two optimization problems}
+A word order is a bijection from the vertices of a tree to $1,\ldots,n$. Its length is the sum of absolute position differences over edges. Call an order planar if no pair of edges has alternating endpoints. Call it projective for a specified root if it is planar and no edge has the root strictly between its endpoints. Write $F(A)$ for the maximum projective length of a rooted tree $A$, and $P(T)$ for the maximum planar length of a free tree $T$.
+
+Alemany-Puig \cite[Eq.~5.14--5.15 and Section 6.6]{thesis} asks for the minima of $P$ and $F$ over trees of size $n$. Table 5.1 gives the planar values through 20 vertices. We use two results for a fixed tree from \cite[Corollary 4.3 and Theorem 5.1]{fixed}. If the child trees $A_i$ have nonincreasing sizes $s_1,\ldots,s_k$, then
+\[
+ F(A)=\sum_{i=1}^k\bigl(F(A_i)+(k-i+1)s_i\bigr),
+ \qquad P(T)=\max_{u\in V(T)}F(T^u).
+\]
+Here $T^u$ denotes the tree rooted at $u$. Each child size contributes once for its own edge and once for every later child. Equivalently the local contribution is the sum of the sizes plus the sum of the larger size in every unordered pair.
+
+\begin{theorem}\label{result-format-1}
+The recurrences below compute both minima for every $n\ge1$ in time polynomial in $n$. Keeping all transitions attaining the selected final states generates precisely the minimizing shapes, allowing repetitions. A single minimizing tree can be recovered in polynomial time.
+\end{theorem}
+
+\section{The rooted minimum}
+Let $H(1)=0$. For $m>1$ set
+\[
+ H(m)=\min_{\substack{s_1\ge\cdots\ge s_k\ge1\\\sum s_i=m-1}}
+ \sum_{i=1}^k\bigl(H(s_i)+(k-i+1)s_i\bigr).
+\]
+Replacing a child by a better tree of the same size improves the whole score. Conversely every sequence of minimizing children is realizable. Thus the recurrence gives the rooted minimum by induction. To avoid enumerating partitions, fix $k$ and append sizes one at a time. For each child count used, total size used and last size, retain the least partial sum. Start with total zero and last size $m-1$.
+
+\section{The cost of changing the root}
+For the planar problem use a centroid as the initial root. Every tree admits one, since moving into an oversized component strictly decreases the size of any subsequent component exceeding half the tree. Each proper descendant subtree has at most $n/2$ vertices. Throughout, $n$ is the size of the final tree.
+
+For a descendant subtree $A$ with top $u$ and size $m$ define
+\[
+ X(A)=\max_{v\in A}\bigl(F(T^v)-F(T^u)\bigr).
+\]
+The maximum includes $u$. The key is that the exterior of $A$ affects $X$ only through its size. Allow also $A=T$, with exterior size zero.
+
+\begin{lemma}\label{result-format-2}
+Let child $i$ have top $v_i$, size $s_i$ and $j_i$ children of its own. Put $p_i=\sum_{r<i}s_r$. Then
+\begin{align*}
+ \delta_i&=F(T^{v_i})-F(T^u)\\
+ &=(j_i+1)(n-s_i)-p_i-(k-i+1)s_i-(n-m),\\
+ X(A)&=\max\bigl(\{0\}\cup\{\delta_i+X(A_i):1\le i\le k\}\bigr).
+\end{align*}
+\end{lemma}
+\begin{proof}
+Cut $uv_i$. Both internal scores of the resulting components, rooted at the cut endpoints, occur on both sides of the comparison. For the old root, inserting the size-$s_i$ child adds its own size and its pair contributions with all siblings. These give $p_i+(k-i+1)s_i$ within $A$. If the exterior is present it is another sibling of size $n-m\ge m$, contributing an additional $n-m$. For the new root, the opposite component has size $n-s_i\ge s_i$, hence contributes that size $j_i+1$ times. Ties have no effect on pair maxima. Subtracting gives the formula. Paths of root changes telescope, giving the second identity. Induction from leaves now proves the claimed independence of exterior shape.
+\end{proof}
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+\foreach \y in {-1,0,1}{
+\draw[thick] (0,0)--(1.8,\y)--(3.6,\y);
+\fill[teal] (1.8,\y) circle(3pt) (3.6,\y) circle(3pt);
+\node[right] at (3.8,\y) {$19$};}
+\fill (0,0) circle(3pt);
+\node[left] at (-.12,0) {$15$};
+\node[above] at (1.8,0) {$19$};
+\end{tikzpicture}
+
+Figure 1. Root scores on the seven-vertex subdivided star. Every vertex except the center has score 19.
+\end{center}
+
+\section{The planar recurrence and reconstruction}
+For $m\le\lfloor n/2\rfloor$ and then for $m=n$, form tables indexed by $m$ and child count $k$. The entries are all attainable pairs $(F,X)$. The one-vertex base has the single pair $(0,0)$ for $k=0$. For larger sizes use the same prefix indices as in the rooted problem, starting with the pair $(0,0)$ and size limit $\min(m-1,\lfloor n/2\rfloor)$. At step $i$ choose a positive size $s_i$ no larger than the previous limit, without exceeding total $m-1$. Choose any child count $j_i$ and pair $(g,y)$ from that child's table. Replace the current pair $(f,x)$ by
+\[
+ \bigl(f+g+(k-i+1)s_i,\ \max(x,y+\delta_i)\bigr).
+\]
+Update the prefix sum and limit. Keep exactly the completed sequences of $k$ children totaling $m-1$. The answer is the smallest $F+X$ over the final tables of size $n$.
+
+Every attachment gives a tree, and at size $n$ the limit guarantees a centroid. Conversely ordering children by size represents every centroid-rooted tree. The lemma and the fixed-tree formula prove by induction that all and only the correct pairs occur. Following every recorded predecessor of every optimal final pair therefore describes all minimizing trees after forgetting the centroid. The rooted construction uses the same argument with minimizing predecessors alone.
+
+There are a constant number of integer indices per state or transition. Each size and count is at most $n$, each score at most $n^2$ in magnitude. Indeed partial scores sum nonnegative terms and each gain is a difference of two full scores. Incomplete prefixes can be discarded whenever the remaining total cannot be filled by the remaining number of positive parts under the current limit. Thus even storing all transitions costs polynomial space and time. Enumerating the output can of course take longer. For one witness or the value alone, componentwise smaller pairs at identical indices dominate larger ones since future changes depend only on the sizes and counts. The program uses this pruning.
+
+\section{A numerical check}
+On the tree in Figure 1, the center has child sizes $2,2,2$. The three child scores are one each and the local contribution is $6+4+2=12$. Moving to a neighbor gains $2\cdot5-6=4$. The next move to the leaf gains $6-1-5=0$. In particular, omitting the exterior size five at the second step would give a spurious increase. This is a check of the change of root independently of the minimization.
+
+The following values extend the planar comparison beyond Table 5.1 of \cite{thesis}. The supplement also evaluates returned trees by rerooting independently at every vertex.
+\[
+\begin{array}{c|rrrrr}
+ n&20&21&22&23&24\\\hline
+ \min F&78&82&87&95&102\\
+ \min P&124&128&141&153&161
+\end{array}
+\]
+\clearpage
+\section{Verification and priority}
+Lean checks the arithmetic of rerooting, maximization over branch gains and dominance of partial scores. The graph interpretation, exhaustive construction and polynomial bound are written proofs. Python checks small orders independently and reproduces Table 5.1. We found no earlier proof of this general result in the sources reviewed. Priority remains provisional.
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the search in linguistics, requested that each candidate be tested through resolution or failure, and set the verification and publication standards. OpenAI Codex derived the recurrences, detected and corrected an omitted exterior term by comparison with the published table, implemented independent checks, formalized the stated lemmas and drafted this paper.
+
+\begin{thebibliography}{9}
+\bibitem{thesis} L. Alemany-Puig, \href{https://doi.org/10.5821/dissertation-2117-424527}{Theory, algorithms and applications of linear arrangements of trees}, Ph.D. thesis, Universitat Polit\`ecnica de Catalunya, 2024.
+\bibitem{fixed} L. Alemany-Puig, J. L. Esteban and R. Ferrer-i-Cancho, \href{https://arxiv.org/abs/2206.06924}{The maximum linear arrangement problem for trees under projectivity and planarity}, Inform. Process. Lett. (2023), 106400.
+\end{thebibliography}
+\end{document}

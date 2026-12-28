@@ -1,0 +1,190 @@
+-- A step on every circulant block moves its final bit to the first position.
+def endBits (p : Nat) : Nat → Nat
+  | 0 => 0
+  | n+1 => (endBits p n <<< p) ^^^ (1 <<< (p-1))
+
+def spin (p blocks v : Nat) :=
+  let top := v &&& endBits p blocks
+  ((v ^^^ top) <<< 1) ^^^ (top >>> (p-1))
+
+def closedRows (p blocks : Nat) (a : List Nat) :=
+  a.all fun x => a.contains (spin p blocks x)
+
+theorem spinLinear (p b x y : Nat) :
+    spin p b (x ^^^ y) = spin p b x ^^^ spin p b y := by
+  unfold spin
+  dsimp only
+  rw [Nat.and_xor_distrib_right, Nat.shiftRight_xor_distrib]
+  have shuffle (i j k l : Nat) :
+      (i ^^^ j) ^^^ (k ^^^ l) = (i ^^^ k) ^^^ (j ^^^ l) := by
+    rw [← Nat.xor_assoc, swapLast i j k, Nat.xor_assoc]
+  rw [shuffle x y, Nat.shiftLeft_xor_distrib, shuffle]
+
+theorem reverseSpan (a b : List Nat) :
+    span (a.reverse ++ b) = a.foldl extend (span b) := by
+  induction a generalizing b with
+  | nil => rfl
+  | cons u a ih =>
+    rw [List.reverse_cons, List.append_assoc, List.singleton_append, ih, List.foldl_cons]
+    rfl
+
+theorem zeroSpan (a : List Nat) : span a 0 := by
+  induction a with
+  | nil => rfl
+  | cons _ _ ih => exact Or.inl ih
+
+theorem pushRows (p b : Nat) (a t : List Nat)
+    (h : ∀ q ∈ t, spin p b q ∈ a) (v : Nat) (hv : span t v) :
+    span a (spin p b v) := by
+  induction t generalizing v with
+  | nil =>
+    change v = 0 at hv
+    subst v
+    simpa [spin] using zeroSpan a
+  | cons q t ih =>
+    have ht := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
+    rcases hv with e | e
+    · exact ht _ e
+    · have hh := ht _ e
+      rw [spinLinear] at hh
+      exact (flip a _ (h q (by simp)) _).mp hh
+
+theorem spinPreserves (p b : Nat) (a : List Nat) (h : closedRows p b a = true) :
+    ∀ v, rowSpace a v → rowSpace a (spin p b v) := by
+  have eq : span a.reverse = rowSpace a := by
+    simpa only [List.append_nil, rowSpace, span] using reverseSpan a []
+  rw [← eq]
+  intro v hv
+  apply pushRows p b a.reverse a.reverse _ v hv
+  simp only [closedRows, List.all_eq_true, List.contains_iff_mem] at h
+  simpa using h
+
+-- Abstract exact search. A label contains all pairings with a kernel basis.
+-- Its XOR is zero precisely for stabilisers when restricted to cycles.
+namespace Search
+variable {α : Type}
+def total (c : α → Nat) : List α → Nat
+  | [] => 0
+  | q :: qs => c q ^^^ total c qs
+
+theorem permTotal (c : α → Nat) {a b : List α} (h : a.Perm b) :
+    total c a = total c b := by
+  induction h with
+  | nil => rfl
+  | cons _ _ ih => simp only [total, ih]
+  | swap x y l => simp only [total, ← Nat.xor_assoc, Nat.xor_comm (c x) (c y)]
+  | trans _ _ ih jh => exact ih.trans jh
+
+theorem forced (c : α → Nat) (qs : List α) (i : Nat)
+    (h : (total c qs).testBit i = true) : ∃ q ∈ qs, (c q).testBit i = true := by
+  induction qs with
+  | nil => simp [total] at h
+  | cons a l ih =>
+    cases e : (c a).testBit i with
+    | true => exact ⟨a,by simp,e⟩
+    | false =>
+      simp [total,Nat.testBit_xor,e] at h
+      obtain ⟨q,hq,hh⟩ := ih h
+      exact ⟨q,List.mem_cons_of_mem _ hq,hh⟩
+
+-- If no qubit can cover two chosen checks, each consumes a distinct slot.
+theorem packed [DecidableEq α] (c : α → Nat) (qs : List α) (I : List Nat) (hn : I.Nodup)
+    (odd : ∀ i ∈ I, (total c qs).testBit i = true)
+    (sep : ∀ q ∈ qs, ∀ i ∈ I, ∀ j ∈ I, (c q).testBit i = true →
+      (c q).testBit j = true → i = j) : I.length ≤ qs.length := by
+  induction I generalizing qs with
+  | nil => simp
+  | cons i I ih =>
+    obtain ⟨q,hq,hit⟩ := forced c qs i (odd i (by simp))
+    obtain ⟨hi,hn'⟩ := List.nodup_cons.mp hn
+    have small := ih (qs.erase q) hn' (by
+      intro j hj
+      have hh := odd j (by simp [hj])
+      have off : (c q).testBit j = false := by
+        cases e : (c q).testBit j with
+        | false => rfl
+        | true =>
+          have ij := sep q hq i (by simp) j (by simp [hj]) hit e
+          exact (hi (ij.symm ▸ hj)).elim
+      rw [permTotal c (List.perm_cons_erase hq), total, Nat.testBit_xor, off] at hh
+      simpa using hh) (fun r hr a ha b hb =>
+        sep r (List.mem_of_mem_erase hr) a (by simp [ha]) b (by simp [hb]))
+    have pos := List.length_pos_of_mem hq
+    rw [List.length_erase_of_mem hq] at small
+    simp only [List.length_cons]
+    omega
+
+def minimal (c l : α → Nat) (size : Nat) : Prop :=
+  ∀ xs, xs.Nodup → total c xs = 0 → total l xs ≠ 0 → size ≤ xs.length
+
+-- Closed rules out all completions to a globally shortest logical support.
+def Closed (c l : α → Nat) (live : α → Prop) (s z used left : Nat) : Prop :=
+  ∀ xs : List α, xs.Nodup → (∀ q ∈ xs, live q) → xs.length ≤ left →
+    total c xs = s → total l xs ≠ z → minimal c l (used + xs.length) → False
+
+theorem stabiliserCut (c l : α → Nat) (live : α → Prop) (u b : Nat) (h : 0 < u) :
+    Closed c l live 0 0 u b := by
+  intro xs hn _ _ hs hz hm
+  have := hm xs hn hs hz
+  omega
+
+theorem oddCut (c l : α → Nat) (live : α → Prop) (s z u b i : Nat)
+    (hi : s.testBit i = true) (dead : ∀ q, live q → (c q).testBit i = false) :
+    Closed c l live s z u b := by
+  intro xs _ hv _ hs _ _
+  rw [← hs] at hi
+  obtain ⟨q,hq,h⟩ := forced c xs i hi
+  rw [dead q (hv q hq)] at h
+  contradiction
+
+theorem packingCut [DecidableEq α] (c l : α → Nat) (live : α → Prop) (s z u b : Nat)
+    (I : List Nat) (hn : I.Nodup) (odd : ∀ i ∈ I, s.testBit i = true)
+    (sep : ∀ q, live q → ∀ i ∈ I, ∀ j ∈ I, (c q).testBit i = true →
+      (c q).testBit j = true → i = j) (h : b < I.length) :
+    Closed c l live s z u b := by
+  intro xs _ hv hl hs _ _
+  rw [← hs] at odd
+  exact Nat.not_lt_of_ge (Nat.le_trans (packed c xs I hn odd
+    (fun q hq => sep q (hv q hq))) hl) h
+
+-- The excluded child keeps the same budget. Iterating this rule along an
+-- odd check partitions completions by the first available qubit they use.
+theorem branch [DecidableEq α] (c l : α → Nat) (live : α → Prop) (s z u b : Nat) (q : α)
+    (takeQ : Closed c l (fun j => live j ∧ j ≠ q) (s ^^^ c q) (z ^^^ l q) (u+1) b)
+    (skipQ : Closed c l (fun j => live j ∧ j ≠ q) s z u (b+1)) :
+    Closed c l live s z u (b+1) := by
+  intro xs hn hv hl hs hz hm
+  by_cases h : q ∈ xs
+  · have he := List.perm_cons_erase h
+    have len := he.length_eq
+    simp only [List.length_cons] at len
+    apply takeQ (xs.erase q) (hn.erase q)
+    · intro j hj
+      exact ⟨hv j (List.mem_of_mem_erase hj),fun e => hn.not_mem_erase (e ▸ hj)⟩
+    · omega
+    · rw [← hs, permTotal c he, total, Nat.xor_comm (c q), cancel]
+    · intro eq
+      apply hz
+      rw [permTotal l he, total, eq, Nat.xor_comm (l q), cancel]
+    · rwa [show u+1+(xs.erase q).length = u+xs.length by omega]
+  · exact skipQ xs hn (fun j hj => ⟨hv j hj,fun e => h (e ▸ hj)⟩) hl hs hz hm
+
+theorem rootBound (c l : α → Nat) (b : Nat)
+    (roots : ∀ q, Closed c l (fun j => j ≠ q) (c q) (l q) 1 b)
+    (xs : List α) (hn : xs.Nodup) (hs : total c xs = 0) (hz : total l xs ≠ 0)
+    (hm : minimal c l xs.length) : b+2 ≤ xs.length := by
+  cases xs with
+  | nil => exact (hz rfl).elim
+  | cons q qs =>
+    by_cases h : qs.length ≤ b
+    · obtain ⟨hq,hnd⟩ := List.nodup_cons.mp hn
+      apply False.elim
+      apply roots q qs hnd (fun j hj e => hq (e ▸ hj)) h
+      · rw [total, Nat.xor_comm] at hs
+        rw [← cancel (total c qs) (c q), hs, Nat.zero_xor]
+      · intro e
+        exact hz (by rw [total,e,Nat.xor_self])
+      · simpa [Nat.add_comm] using hm
+    · simp only [List.length_cons]
+      omega
+end Search

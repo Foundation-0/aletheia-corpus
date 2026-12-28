@@ -1,0 +1,11 @@
+import Init
+#check List.all_eq_true
+#check List.mem_range
+#check List.getD
+#check List.all_eq_true_iff
+#check List.range
+#check List.replicate
+#check List.zip
+#check Bool.and_eq_true
+#check of_decide_eq_true
+#check Int.natAbs

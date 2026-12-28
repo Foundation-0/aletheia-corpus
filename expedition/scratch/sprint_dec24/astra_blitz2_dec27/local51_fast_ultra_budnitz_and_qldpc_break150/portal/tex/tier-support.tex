@@ -1,0 +1,296 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,mathtools,xcolor,graphicx}
+\newcommand{\lbound}{\rtimes}
+\newcommand{\rbound}{\ltimes}
+\newcommand{\Supp}{\operatorname{Supp}}
+\newcommand{\TSL}{\mathrm{TSL}}
+\newcommand{\pTSL}{\mathrm{pTSL}}
+\title{\LARGE\bfseries Support languages of probabilistic tier grammars}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\setlength{\emergencystretch}{3em}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+We study which strings receive positive probability under a probabilistic tier projection. Persistence conditions on admissible factors give deterministic support grammars. We also verify Mayer's three-symbol counterexample to a general translation.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{Introduction}
+
+Tier-based strictly local ($\TSL$) grammars, introduced by Heinz, Rawal, and Tanner~\cite{HeinzRawalTanner2011}, model long-distance phonotactic dependencies by projecting a subset $T \subseteq \Sigma$ of salient segments onto a tier and forbidding a finite set $G$ of contiguous $k$-factors on the boundary-padded tier $\lbound \pi_T(w) \rbound$. To capture gradient phonological acceptability---such as probabilistic blocker transparency or variable tier membership---Mayer~\cite{Mayer2021} introduced probabilistic tier-based strictly local ($\pTSL$) grammars. In a $\pTSL$-$k$ grammar $(\pi_P, G)$, each symbol $s \in \Sigma$ is assigned a projection probability $P_{\mathrm{proj}}(s) \in [0,1]$, inducing a distribution over projected tiers $t$ of a word $w \in \Sigma^*$ by independent coin flips at each token. The acceptability of $w$ is the probability that a randomly projected tier avoids all forbidden factors in $G$.
+
+A word $w$ lies in the \emph{support} $\Supp(\pi_P, G)$ if and only if it has positive acceptability, equivalently if and only if there exists at least one realizable tier projection $t$ of $w$ (one keeping every token with $P_{\mathrm{proj}}(s)=1$, dropping every token with $P_{\mathrm{proj}}(s)=0$, and freely keeping or dropping each token with $0 < P_{\mathrm{proj}}(s) < 1$) such that no $g \in G$ occurs as a contiguous factor of $\lbound t \rbound$.
+
+In Appendix~A.1 of~\cite{Mayer2021} (pp.~48--49), Mayer examined when the support of a $\pTSL$ grammar coincides with a classical $\TSL$ language, formulating a conjecture and a companion open problem:
+\begin{enumerate}
+    \item \emph{Mayer's Conjecture (p.~48):} If every symbol occurring in every $g \in G$ (other than $\lbound, \rbound$) satisfies $P_{\mathrm{proj}}(s) = 1$, then $\Supp(\pi_P, G) = L_{\TSL}(T_+, G)$ where $T_+ = \{s \in \Sigma \mid P_{\mathrm{proj}}(s) > 0\}$.
+    \item \emph{Companion Open Question (p.~49):} Identify additional subclasses of $\pTSL$ grammars for which support-equivalent $\TSL$ grammars can always be constructed, and delineate the boundary against non-$\TSL$ $\pTSL$ supports.
+\end{enumerate}
+
+We prove Mayer's conjecture and give three subclasses with equivalent deterministic grammars. Mayer already proved the separation at all widths for his three-symbol example. We include a formal verification.
+
+\section{Preliminaries}
+
+Let $\Sigma$ be an alphabet and let $\widehat{\Sigma} = \Sigma \sqcup \{\lbound, \rbound\}$ denote the padded alphabet. For any word $u \in \Sigma^*$, write $\mathrm{pad}(u) = \lbound u \rbound \in \widehat{\Sigma}^*$. A word $g \in \widehat{\Sigma}^*$ is a \emph{factor} of $x \in \widehat{\Sigma}^*$, written $g \sqsubseteq x$, if $x = p g s$ for some $p, s \in \widehat{\Sigma}^*$.
+
+\begin{definition}[Classical $\TSL$ grammar]\label{result-format-1}
+A $\TSL$ grammar over $\Sigma$ is a pair $(T, G)$ where $T \subseteq \Sigma$ is a tier alphabet and $G \subseteq \widehat{\Sigma}^*$ is a finite set of forbidden factors. Let $\pi_T : \Sigma^* \to T^*$ be the string homomorphism erasing symbols outside $T$. A word $w \in \Sigma^*$ is accepted by $(T, G)$ if no $g \in G$ satisfies $g \sqsubseteq \mathrm{pad}(\pi_T(w))$. When every $g \in G$ has length at most $k$, $(T, G)$ is a $\TSL$-$k$ grammar.
+\end{definition}
+
+\begin{definition}[Probabilistic $\TSL$ grammar and support]\label{result-format-2}
+A $\pTSL$ grammar over $\Sigma$ is determined by a three-way partition of $\Sigma$ induced by $P_{\mathrm{proj}} : \Sigma \to [0,1]$:
+\[
+    T_0 = \{s \in \Sigma \mid P_{\mathrm{proj}}(s) = 0\}, \quad
+    T_{\mathrm{opt}} = \{s \in \Sigma \mid 0 < P_{\mathrm{proj}}(s) < 1\}, \quad
+    T_1 = \{s \in \Sigma \mid P_{\mathrm{proj}}(s) = 1\},
+\]
+together with a finite set $G \subseteq \widehat{\Sigma}^*$ of forbidden factors. Write $T_+ = T_{\mathrm{opt}} \cup T_1 = \{s \in \Sigma \mid P_{\mathrm{proj}}(s) > 0\}$. A string $t \in \Sigma^*$ is a \emph{positive-probability projection} of $w \in \Sigma^*$ (written $t \in \Pi_P(w)$) if $t$ is obtained from $w$ by deterministically deleting every token in $T_0$, deterministically retaining every token in $T_1$, and independently retaining or deleting each token in $T_{\mathrm{opt}}$. The \emph{support} of $(\pi_P, G)$ is
+\[
+    \Supp(\pi_P, G) = \bigl\{ w \in \Sigma^* \;\big|\; \exists\, t \in \Pi_P(w),\; \forall\, g \in G,\; g \not\sqsubseteq \mathrm{pad}(t) \bigr\}.
+\]
+\end{definition}
+
+Two canonical extremal projections lie in $\Pi_P(w)$ for every $w \in \Sigma^*$: the \emph{maximal projection} $\pi_{\max}(w) = \pi_{T_+}(w)$ (retaining every optional token) and the \emph{minimal projection} $\pi_{\min}(w) = \pi_{T_1}(w)$ (deleting every optional token).
+
+\begin{lemma}[Extremal projections]\label{lem:extremal}
+For every $w \in \Sigma^*$, both $\pi_{T_+}(w) \in \Pi_P(w)$ and $\pi_{T_1}(w) \in \Pi_P(w)$.
+\end{lemma}
+\begin{proof}
+By induction on $w$: $\pi_{T_+}(w)$ retains every symbol in $T_1 \cup T_{\mathrm{opt}}$ and erases $T_0$; $\pi_{T_1}(w)$ retains every symbol in $T_1$ and erases $T_0 \cup T_{\mathrm{opt}}$. Both choices are valid at every token.
+\end{proof}
+
+\section{Proof of Mayer's Conjecture}\label{sec:conjecture}
+
+Say that a padded factor $g \in \widehat{\Sigma}^*$ is \emph{always-projected} if every letter $s \in \Sigma$ occurring in $g$ belongs to $T_1$ (boundaries $\lbound, \rbound$ are unrestricted). The crux of Mayer's conjecture is that deleting optional tokens cannot break an always-projected contiguous factor.
+
+\begin{lemma}[Factor persistence under projection]\label{lem:persist}
+Let $g \in \widehat{\Sigma}^*$ be always-projected. If $g \sqsubseteq \mathrm{pad}(\pi_{T_+}(w))$, then $g \sqsubseteq \mathrm{pad}(t)$ for every $t \in \Pi_P(w)$.
+\end{lemma}
+
+\begin{proof}
+Inspecting the boundary positions in $\mathrm{pad}(u) = \lbound u \rbound = p g s$ yields four exhaustive cases:
+\begin{enumerate}
+    \item $g = \mathrm{pad}(v)$ with $u = v$ ($p = s = \varepsilon$);
+    \item $g = \lbound v$ for a prefix $v$ of $u$ ($p = \varepsilon$, $u = v u'$);
+    \item $g = v \rbound$ for a suffix $v$ of $u$ ($s = \varepsilon$, $u = u' v$);
+    \item $g = v$ for an interior factor $v$ of $u$ ($u = u_1 v u_2$).
+\end{enumerate}
+Let $w \in \Sigma^*$ and $t \in \Pi_P(w)$. Because every token of $w$ in $T_1$ is retained in $t$ and every token in $T_0$ is erased in both $\pi_{T_+}(w)$ and $t$, we decompose $w$ along the positions corresponding to $v$ in $\pi_{T_+}(w)$. Since every symbol of $v$ lies in $T_1$, no token of $T_{\mathrm{opt}}$ can occur inside the segment of $\pi_{T_+}(w)$ matching $v$; hence between consecutive tokens of $v$ in $w$ there can only be tokens of $T_0$, which are erased in $t$ as well.
+\begin{itemize}
+    \item In Case~(1), $\pi_{T_+}(w) = v \in T_1^*$, so $w$ contains no tokens from $T_{\mathrm{opt}}$; thus $t = v$ is the unique projection in $\Pi_P(w)$, and $g = \mathrm{pad}(t)$.
+    \item In Case~(2), $\pi_{T_+}(w) = v u'$ with $v \in T_1^*$. The corresponding prefix of $w$ contains only $T_1 \cup T_0$ tokens, so it projects deterministically to $v$ in $t$, making $v$ a prefix of $t$ and hence $\lbound v \sqsubseteq \mathrm{pad}(t)$.
+    \item In Case~(3), symmetrically, the corresponding suffix of $w$ contains only $T_1 \cup T_0$ tokens, so $v$ is a suffix of $t$ and $v \rbound \sqsubseteq \mathrm{pad}(t)$.
+    \item In Case~(4), the substring of $w$ matching $v$ contains only $T_1 \cup T_0$ tokens, so $v$ occurs contiguously in $t$ and hence $v \sqsubseteq \mathrm{pad}(t)$.
+\end{itemize}
+In all four cases $g \sqsubseteq \mathrm{pad}(t)$.
+\end{proof}
+
+\begin{theorem}[Mayer's Conjecture, SCiL 2021 Appendix~A.1]\label{thm:mayer}
+Let $(\pi_P, G)$ be a $\pTSL$ grammar in which every $g \in G$ is always-projected. Then
+\[
+    \Supp(\pi_P, G) = L_{\TSL}(T_+, G).
+\]
+In particular, if $(\pi_P, G)$ is $\pTSL$-$k$, then $(T_+, G)$ is a support-equivalent $\TSL$-$k$ grammar.
+\end{theorem}
+
+\begin{proof}
+($\supseteq$) If $w \in L_{\TSL}(T_+, G)$, then $\mathrm{pad}(\pi_{T_+}(w))$ avoids every $g \in G$. By \resultref{Lemma}{lem:extremal}, $\pi_{T_+}(w) \in \Pi_P(w)$, so $w \in \Supp(\pi_P, G)$.
+
+($\subseteq$) Contrapositively, suppose $w \notin L_{\TSL}(T_+, G)$. Then some $g \in G$ satisfies $g \sqsubseteq \mathrm{pad}(\pi_{T_+}(w))$. Since $g$ is always-projected, \resultref{Lemma}{lem:persist} implies $g \sqsubseteq \mathrm{pad}(t)$ for every $t \in \Pi_P(w)$, so $w \notin \Supp(\pi_P, G)$.
+\end{proof}
+
+The proof of \resultref{Theorem}{thm:mayer} only invokes \resultref{Lemma}{lem:persist} on factors $g \in G$ that actually occur in $\mathrm{pad}(\pi_{T_+}(w))$, yielding an immediate sharpening:
+
+\begin{corollary}[Extended active-factor equivalence]\label{cor:active}
+If every $g \in G$ that occurs as a factor of $\mathrm{pad}(\pi_{T_+}(w))$ for some $w \in \Sigma^*$ is always-projected, then $\Supp(\pi_P, G) = L_{\TSL}(T_+, G)$.
+\end{corollary}
+
+\section{Additional TSL-Equivalent Subclasses}\label{sec:subclasses}
+
+Addressing Mayer's open question on p.~49 of~\cite{Mayer2021}, we identify three sufficient conditions, some overlapping, of $\pTSL$ grammars that always admit support-equivalent classical $\TSL$ grammars.
+
+\subsection{A nonmandatory letter in each forbidden factor}
+
+\begin{theorem}[Strengthened triviality subclass]\label{thm:trivial}
+Suppose every forbidden factor contains at least one letter outside $T_1$. Then $\Supp(\pi_P,G)=\Sigma^*=L_{\TSL}(\emptyset,\emptyset)$.
+\end{theorem}
+
+\begin{proof}
+The minimal projection $\pi_{T_1}(w)$ is possible for every word. Its padded form contains no letter outside $T_1$, so every forbidden factor is absent. This includes Mayer's case in which all letters of each forbidden factor are optional or never projected, provided each factor contains a letter.
+\end{proof}
+
+\subsection{Unitary Always-Projected Plus Arbitrary Mixed Factors}
+
+Let $G_1 = \{ g \in G \mid g \text{ is always-projected} \}$. When optional symbols appear in forbidden factors, dropping all optional symbols via $\pi_{T_1}$ automatically avoids every factor in $G \setminus G_1$, while single-letter factors $[a]$ with $a \in T_1$ cannot be broken by retaining optional symbols.
+
+\begin{theorem}[Unitary always-projected + arbitrary mixed factors]\label{thm:unitary}
+Let $(\pi_P, G)$ be a $\pTSL$ grammar such that every always-projected factor $g \in G_1$ is a single letter $[a]$ with $a \in T_1$, while $G \setminus G_1$ may contain arbitrary factors involving symbols outside $T_1$. Then
+\[
+    \Supp(\pi_P, G) = L_{\TSL}(T_1, G_1).
+\]
+\end{theorem}
+
+\begin{proof}
+($\supseteq$) If $w \in L_{\TSL}(T_1, G_1)$, consider $t = \pi_{T_1}(w) \in \Pi_P(w)$. Since $t \in T_1^*$, no factor in $G \setminus G_1$ (each containing a symbol outside $T_1$) can occur in $\mathrm{pad}(t)$, and by hypothesis no $g \in G_1$ occurs in $\mathrm{pad}(t)$. Thus $w \in \Supp(\pi_P, G)$.
+
+($\subseteq$) Suppose $w \notin L_{\TSL}(T_1, G_1)$. Then some $[a] \in G_1$ with $a \in T_1$ occurs in $\mathrm{pad}(\pi_{T_1}(w))$, so $a$ occurs in $w$. Because $a \in T_1$, $a$ is deterministically retained in every projection $t \in \Pi_P(w)$, so $[a] \sqsubseteq \mathrm{pad}(t)$ for every $t \in \Pi_P(w)$, giving $w \notin \Supp(\pi_P, G)$.
+\end{proof}
+
+\subsection{Complete Collapse of $\pTSL$-$1$}
+
+For window size $k = 1$, every forbidden factor $g \in G$ has length at most~$1$ (either $\varepsilon$, $\lbound$, $\rbound$, or a single letter $[a]$ with $a \in \Sigma$).
+
+\begin{theorem}[Complete $\pTSL$-$1$ collapse]\label{thm:ptsl1}
+Every $\pTSL$-$1$ grammar $(\pi_P, G)$ is support-equivalent to a classical $\TSL$-$1$ grammar:
+\begin{itemize}
+    \item if $G$ contains $\varepsilon$, $\lbound$, or $\rbound$, then $\Supp(\pi_P, G) = \emptyset = L_{\TSL}(\emptyset, \{\lbound\})$;
+    \item otherwise, $\Supp(\pi_P, G) = L_{\TSL}(T_1, G_1)$ where $G_1 = \{[a] \in G \mid a \in T_1\}$.
+\end{itemize}
+\end{theorem}
+
+\begin{proof}
+If $\varepsilon, \lbound$, or $\rbound$ lies in $G$, then every $\mathrm{pad}(t)$ contains that factor, so $\Supp(\pi_P, G) = \emptyset$. Otherwise every $g \in G$ is a single letter $[a]$ with $a \in \Sigma$, so \resultref{Theorem}{thm:unitary} applies directly.
+\end{proof}
+
+\section{Incomparability on a fixed three-symbol alphabet}\label{sec:separation}
+At width two there are only finitely many support languages on a fixed alphabet. Each symbol has three projection possibilities for support purposes (never, optional or mandatory), and there are finitely many forbidden sets. In contrast, the deterministic full-tier grammars forbidding $a^k$ give pairwise distinct languages as $k$ varies. This proves one direction of incomparability. The other direction uses a single grammar.
+
+Mayer's Appendix~A, Tables~17 and~18, already gives the following example and the obstruction at every width. We reproduce the argument to specify what the formal statement checks. Over $\Sigma=\{a,b,c\}$ take
+\[
+    P_{\mathrm{proj}}(a) \in (0, 1), \quad P_{\mathrm{proj}}(b) = P_{\mathrm{proj}}(c) = 1, \qquad
+    G_M = \{ba,\; bc,\; cc\}.
+\]
+Let $L_M = \Supp(\pi_M, G_M)$. Note how $L_M$ behaves on key test strings:
+\begin{itemize}
+    \item $b, c \in L_M$ (their unique projections avoid $G_M$);
+    \item $cac \in L_M$ (retaining $a$ yields $t = cac$, which avoids $ba$, $bc$, and $cc$);
+    \item $bc \notin L_M$ and $cc \notin L_M$ (both symbols lie in $T_1$, so the unique projections are $bc$ and $cc$);
+    \item $b a^k \in L_M$ and $a^k c \in L_M$ for every $k \ge 0$ (dropping all $a$'s yields $t = b$ and $t = c$, respectively);
+    \item $b a^k c \notin L_M$ for every $k \ge 0$: in any projection $t \in \Pi_M(b a^k c)$, we have $t = b u c$ for some $u \in \{a\}^*$. If $u = \varepsilon$, then $bc \sqsubseteq \mathrm{pad}(t)$; if $u = a u'$, then $ba \sqsubseteq \mathrm{pad}(t)$.
+\end{itemize}
+
+\begin{theorem}[All-$k$ non-$\TSL$ separation]\label{thm:separation}
+There does not exist any integer $k \ge 1$, tier alphabet $T \subseteq \{a, b, c\}$, and set $G' \subseteq \widehat{\Sigma}^{\le k}$ of factors of length at most $k$ such that $L_M = L_{\TSL}(T, G')$.
+\end{theorem}
+
+\begin{proof}
+Suppose for contradiction that $L_M = L_{\TSL}(T, G')$ for some $k \ge 1$, $T \subseteq \{a, b, c\}$, and $G' \subseteq \widehat{\Sigma}^{\le k}$.
+\begin{enumerate}
+    \item If $b \notin T$, then $\pi_T(bc) = \pi_T(c)$. Since $c \in L_M = L_{\TSL}(T, G')$, we obtain $bc \in L_{\TSL}(T, G') = L_M$, contradicting $bc \notin L_M$. Hence $b \in T$.
+    \item If $c \notin T$, then $\pi_T(bc) = \pi_T(b)$. Since $b \in L_M$, we obtain $bc \in L_M$, contradiction. Hence $c \in T$.
+    \item If $a \notin T$, then $\pi_T(cac) = \pi_T(cc)$. Since $cac \in L_M$, we obtain $cc \in L_M$, contradicting $cc \notin L_M$. Hence $a \in T$.
+\end{enumerate}
+Therefore $T = \{a, b, c\}$, so $\pi_T(w) = w$ for all $w \in \Sigma^*$. Now consider the rejected word $w = b a^k c \notin L_M$. Its padded string is $\mathrm{pad}(w) = \lbound b a^k c \rbound$. Any factor $g \sqsubseteq \mathrm{pad}(w)$ of length $|g| \le k$ cannot contain both $b$ and $c$ (since they are separated by $k$ copies of $a$, requiring length at least $k+2$). Consequently, every $g \in G'$ occurring in $\mathrm{pad}(b a^k c)$ either does not reach $c$ (so $g \sqsubseteq \lbound b a^k \rbound = \mathrm{pad}(b a^k)$) or does not reach $b$ (so $g \sqsubseteq \lbound a^k c \rbound = \mathrm{pad}(a^k c)$). Since both $b a^k \in L_M = L_{\TSL}(T, G')$ and $a^k c \in L_M = L_{\TSL}(T, G')$, no $g \in G'$ can occur in $\mathrm{pad}(b a^k c)$. Thus $b a^k c \in L_{\TSL}(T, G') = L_M$, contradiction.
+\end{proof}
+
+
+Lean treats possibility of projection directly. It checks the equivalences and Mayer's obstruction. The finite counting argument in the other direction is a written proof. The mixed-length results allow forbidden factors of different sizes, extending the fixed-width convention.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the work and set the verification and editorial standards. Google Gemini assisted with proof development, Lean formalization and drafting. OpenAI Codex replayed the formal files and revised the exposition. Codex checked the example against Mayer's tables, corrected the class comparison and added the finiteness argument.
+
+\begin{thebibliography}{9}
+
+\bibitem{HeinzRawalTanner2011}
+J.~Heinz, C.~Rawal, and H.~G.~Tanner,
+\emph{Tier-based strictly local constraints for phonology},
+Proceedings of the 49th Annual Meeting of the Association for Computational Linguistics: Human Language Technologies (ACL-HLT 2011),
+pp.~58--64, 2011.
+
+\bibitem{Mayer2021}
+C.~Mayer,
+\emph{Capturing gradience in long-distance phonology using probabilistic tier-based strictly local grammars},
+Proceedings of the Society for Computation in Linguistics (SCiL),
+Vol.~4, pp.~39--50, 2021.
+\href{https://sites.socsci.uci.edu/~cjmayer/papers/cmayer_ptsl_2021.pdf}{Author copy}.
+
+\end{thebibliography}
+
+\end{document}

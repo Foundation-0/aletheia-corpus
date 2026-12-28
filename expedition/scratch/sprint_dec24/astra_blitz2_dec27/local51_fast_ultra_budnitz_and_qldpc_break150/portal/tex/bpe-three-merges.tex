@@ -1,0 +1,190 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\patchcmd{\abstract}{\abstractname.}{\abstractname}{}{\PackageError{reading-edition}{Check abstract punctuation}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Three greedy merges in byte-pair encoding}
+\author{Jacob Budnitz}
+\date{December 15, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{Luminal}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Byte-pair encoding builds a vocabulary by replacing adjacent tokens with a single new token. Suppose each step chooses the pair giving the largest immediate reduction in length. How much of the best possible saving can three such steps guarantee? We prove that the answer is exactly $7/12$, improving the lower bound $13/27$ to the known upper bound. Our proof uses integer certificates on finite graphs and allows a competitor to replace only selected occurrences. For each fixed budget we also give an exact rational optimization procedure.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\section{The three-step question}
+A full merge scans from left to right, using disjoint occurrences of one ordered pair. A partial merge can use any disjoint subset. A merge creates one fresh symbol for all its replacements. The utility is the number of tokens saved, with word boundaries respected and utilities summed with positive weights. Our theorem concerns training utility. It makes no assertion about the encoded length of unseen text.
+
+\begin{theorem}
+For a finite string or a finite weighted table of words, let $G$ be the saving of three full merges, each maximizing its replacement count, with arbitrary tie breaking. Let $U$ be the saving of any sequence of at most three partial merges. Then $12G\ge 7U$. The constant is sharp even on strings, against full merges, with ties broken in favor of greedy.
+\end{theorem}
+
+If a run ends with no available pair, append zero gains. Such a run already reaches the upper bound given by shortening each nonempty word to one token. Otherwise write $p,q$ for the first two greedy pairs. Write $g_i$ for the maximum disjoint count just before step $i$. For distinct symbols all occurrences are disjoint. For a self pair, a run of length $l$ gives $\lfloor l/2\rfloor$ replacements. Thus $G=g_1+g_2+g_3$.
+
+Baliga, Xie and Byju~\cite{b3}, Theorem 13 and the discussion of fixed budgets, give $13/27$ as a lower bound and identify the exact three-step question. Their earlier Proposition 23~\cite{b2} supplies the sharp example below. Their \href{https://doi.org/10.5281/zenodo.24569350}{Zenodo version 1.2}, Section 11, also lists this case as open. The contribution here is the lower bound and a finite verification method. Priority beyond the sources reviewed is provisional.
+
+\section{Reduction to finitely many graphs}
+Let $D$ be the set of distinct nonsingleton spellings constructed by the competitor. Each is the concatenation of two letters or earlier spellings, allowing one of each. If a spelling occurs twice we use its first definition. Pad to three distinct spellings with unused pairs on new letters. Every final word is a concatenation of dictionary entries and letters. Charge each entry $w$ the value $|w|-1$ and each letter zero. This recovers $U$ exactly. We relax the problem by allowing all concatenations, whether or not a single run produces them.
+
+Rename the original letters occurring in $p,q,D$ consecutively from zero, keeping the output of $p$ separate as $-1$ and that of $q$ as $-2$. Any other original letter is necessarily a singleton for the competition. It participates in neither of the first two greedy merges. Cut at each such singleton and discard it. The first two scans agree on retained pieces, and every pair count internal to those pieces is bounded by the full count at the corresponding stage. In particular no self run is joined across a cut. We can sum estimates for the pieces using the original global maxima.
+
+\begin{lemma}
+Up to permutations of dictionary entries and renaming letters, the retained patterns are covered by the 136,005 records in \texttt{patterns.json}.
+\end{lemma}
+\begin{proof}
+The two slots of $p$ are letters. Each slot of $q$ is either a letter or the first output. Exclude $q=p$ since after a full merge that pair has disappeared. Each of the two slots of dictionary definition $i$ is a letter or one of $1,\ldots,i-1$ pointing to a preceding definition. Enumerate these choices independently. For the remaining letter slots enumerate all equality partitions by assigning a seen letter or the next unused integer in order. Expand definitions, omit duplicate spellings and minimize the first-occurrence renaming over the six orders of the entries after $p,q$. The coverage routine checks membership for every resulting key. Its loop order is independent of the generator. The list may include patterns not attainable by greedy.
+\end{proof}
+
+\section{The transducer}
+For each pattern consider a graph whose initial state has two empty buffers and three empty histories. An edge feeds a single letter or an entire entry of $D$ into a pipeline. There is also an end edge which empties the buffers in order and resets to the initial state. No other edge resets history.
+
+\begin{center}
+\small
+\begin{tabular}{c c c c c}
+input & $\longrightarrow$ & merge $p$ & $\longrightarrow$ & merge $q$ \\
+count stage 1 && count its output at stage 2 && count its output at stage 3
+\end{tabular}
+\end{center}
+
+Each merge buffer holds at most one token. If two tokens are available and match, emit their replacement and consume both. Otherwise emit the first, retaining a lone last token only when it can start a match and the word has not ended. End of word forces any remaining token through. By induction on input length the emitted prefix is exactly the left-to-right scan apart from a possible pending first operand. Applying this twice gives the three streams, including matches straddling dictionary boundaries.
+
+A history stores the last symbol and parity of its current run. On reading $b$ after $a$, count $(a,b)$ if $a\ne b$ or if the run so far has odd length. Start a new run at length one on change. This counts every disjoint pair maximum simultaneously, including the last pair emitted on flushing. Histories and buffers are finite. Breadth-first discovery from the initial state, in dictionary order followed by letters and the end edge, fixes the state numbers.
+
+\section{Integer certificate}
+For every graph the certificate gives a positive multiple $B$ of 12, nonnegative integer prices $P_{i,a,b}$ with each stage sum at most $B$, and an integer potential $V$ on states. Missing prices are zero. An edge $e:s\to t$ has counts $c_{i,a,b}(e)$ just described and utility $u(e)$ equal to its input charge, zero on ending. The verifier checks
+\[
+ \sum_{i,a,b}P_{i,a,b}c_{i,a,b}(e)+V(t)-V(s)\ \ge\ (7B/12)u(e).
+\]
+\begin{proof}[Proof of the lower bound]
+Each piece followed by its end edge is a closed walk. Sum the inequalities, then multiply by the word weights and add. The potential terms cancel. For any fixed stage and pair, the total count is at most $g_i$. Nonnegativity and the three price budgets give
+\[
+ (7B/12)U\le\sum_{i,a,b}P_{i,a,b} g_i\le B G.
+\]
+The pattern depends on the two greedy choices and the competitor dictionary for the whole table, so the same prices apply to every piece.
+\end{proof}
+
+The search minimizes the sum of three count caps on nonnegative circulations of unit utility. The floating point optimization is used only to suggest dual prices. The distributed integer check uses no optimizer. Run \texttt{python3 verify.py} for coverage, then run it separately with arguments 0, 1 and 2. The three files cover indices modulo three. Together they check 56,574,729 transitions. Lean checks the telescoping implication for integer walks in \texttt{Compression.path\_bound}. The transducer semantics, reduction and weighted summation are mathematical arguments, and the exhaustive checks use Python.
+
+\section{Sharpness}
+For clarity we reproduce the construction of~\cite[Proposition 23]{b2}. Take $N$ copies of each block in the first column, then one copy each of $ab$ and $xx$. Place a fresh distinct separator after every block. The table tracks the repeated blocks, with $C$ the output of $ab$ and $E$ the output of $xx$.
+\begin{center}
+\begin{tabular}{ccc}
+Original & After $ab$ & After $xx$ \\ \hline
+$bxxabxxa$ & $bxxCxxa$ & $bECEa$\\
+$xaba$ & $xCa$ & $xCa$\\
+$bababx$ & $bCCx$ & $bCCx$\\
+$bx,xa,ba$ & $bx,xa,ba$ & $bx,xa,ba$
+\end{tabular}
+\end{center}
+The first maximum is uniquely $4N+1$ for $ab$, the second uniquely $2N+1$ for $xx$, and the third is $N$. Separator pairs occur only once. The full merges $ba,bx,xa$ in order save $4N$ each by direct counting. Hence the ratio is at most $(7N+2)/(12N)$, tending to $7/12$.
+
+\section{An exact procedure for each fixed budget}
+The three-step calculation omits many constraints because an enlarged graph still gives the desired lower bound. There is also a general exact formulation. We allow an unrestricted finite input alphabet, fresh symbols and no frequency cutoff. Fix either raw or replacement scores and either full or partial competitors. At a fixed positive budget $k$, take the infimum of greedy utility divided by the best competitor utility over inputs of positive optimum.
+
+\begin{theorem}
+This infimum is a computable rational number. It is the same for strings and finite positive real weighted word tables, and for favorable and adverse tie breaking.
+\end{theorem}
+\begin{proof}
+First allow adverse choices. Minimize over pairs of runs instead of optimizing the competitor separately, since increasing a positive denominator decreases the ratio. Include 1 as a candidate to cover early greedy exhaustion. Enumerate the two ordered lists of $k$ rules up to renaming. Each operand is a base letter or a previous output of its own run, so there are at most $4k$ named letters. Cut at unnamed letters as before. Neither run uses them, the scores of all named pairs are unchanged and discarding competing unnamed pairs preserves greedy legality.
+
+The use of distinct separators for weighted inputs follows the transfer idea of~\cite[Lemma 22]{b3}. The support computation and the strict-choice construction below apply at each budget. Use two parallel pipelines reading the same letters, now with $k$ buffers each. For the competitor, at a possible partial match allow either consumption of both tokens or emission of just the first. This realizes exactly the disjoint subsets. Record disjoint counts or raw counts as appropriate just before each greedy merge and the actual gains of both runs. All records are additive edge labels. A word boundary flushes both pipelines and returns to the initial state. Restrict to states reachable from that state. For any closed walk with at least one end edge, start just after an end edge. This gives a table of words. Conversely a table with integer weights and specified decisions gives such a walk by repeating its words. For partial runs the choices may vary across copies. Concatenating with distinct separators below realizes these copies as a single legal run.
+
+Enumerate edge supports. Retain supports containing an end edge and strongly connected on their incident vertices including the initial state. Assign positive flow to every edge of the support, subject to conservation, positive gain at each greedy step, and weak linear inequalities making each chosen score maximal. Normalize total competitor gain to one. These rational constraints are necessary, also for a real weighted table, by adding its weighted walks. Test strict feasibility by maximizing a common positive lower bound capped at one for the finitely many strict quantities. On feasible supports minimize greedy gain with strict inequalities weakened. This has a rational optimum by linear programming. Interpolating toward a rational strictly feasible point shows that the optimum is approached by rational strictly feasible flows. Scale one such flow to integers. Conservation and connectivity give an Euler tour starting just after an end edge. All gain ratios are preserved. Insert distinct fresh separators between the words. Each new pair has score at most one at every stage, whereas each chosen score is a positive integer. Both runs therefore remain possible. This proves equality with the finite minimum, including for real tables.
+
+Finally fix any such string and its positive greedy choices. For each step $i$ extract the original span of one replacement at that step. Run in isolation, that span becomes exactly the two operands before step $i$. Indeed no earlier replacement crossed its endpoints, so restriction commutes with each earlier left-to-right scan. At a self pair the first token in the span cannot have been consumed from the left, and the scan inside therefore starts free. After step $i$ the span is a singleton.
+
+Make an auxiliary table of these spans, choosing integer multiplicities backwards from $k$ to 1. At step $i$ take more copies of its span than the total original length of all later copies. Earlier spans are already singletons. The chosen pair thus strictly beats every other pair on the auxiliary table at its step, for either score. Add this fixed table to arbitrarily many copies of the original string and use fresh separators, doubling all multiplicities first if necessary. Each greedy choice is now unique. The original comparator can follow its old schedule on the copies. Its extra gains are nonnegative, and the extra greedy utility stays bounded independently of the copy count. Taking limits proves the assertion for favorable ties as well.
+\end{proof}
+
+This is a computability result. The number of supports makes literal enumeration expensive. For three merges we avoided that enumeration by verifying inequalities on a larger family of walks.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz selected the joint research program on tokenization and compression and directed its pursuit. Codex proposed the finite transducer reduction, constructed and replayed the certificates, compared the sources and wrote the manuscript and partial Lean checks.
+
+
+\begin{thebibliography}{9}
+\bibitem{b2} K. Baliga, A. Xie and A. Byju, \emph{Greedy Byte-Pair Encoding Achieves 0.391 of the Optimum, Past the One-Third Barrier for Packing-Based Analyses}, \href{https://arxiv.org/pdf/2611.08671v2}{arXiv:2611.08671v2}, 2026.
+\bibitem{b3} K. Baliga, A. Xie and A. Byju, \emph{Greedy BPE with Replacement Counts Saves at Least $\frac12(1-(1-2/k)^k)$ of the Optimum, Which Is Tight as $k\to\infty$}, \href{https://arxiv.org/pdf/2611.08671v3}{arXiv:2611.08671v3}, 2026.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,366 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,xcolor,microtype}
+\definecolor{accentblue}{HTML}{1B365D}
+\definecolor{mutedgray}{HTML}{4A5568}
+\newcommand{\LL}{\mathcal{L}}
+\newcommand{\UF}{\mathcal{UF}}
+\newcommand{\FIN}{\mathrm{FIN}}
+\newcommand{\eps}{\lambda}
+\newcommand{\inter}{\cap}
+\newcommand{\concat}{\cdot}
+\title{\LARGE\bfseries Intersection and star over finite languages}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+An infinite language built from finite languages by intersection and star is a regular submonoid. Decomposing it into union-free pieces and starring their product eliminates intersection. This proves strict containment in the concatenation and star class over every nonempty finite alphabet.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+
+\sloppy
+\section{Introduction}\label{sec:intro}
+
+Regular expressions built from finite-subset literals and subsets of $\{\cup, \concat, *, \inter, \overline{\phantom{x}}\}$ give rise to a rich lattice of subregular language families. Following their earlier work on two-operation subregular expressions with Kutrib, Raucci, and Wendlandt~\cite{KRW2025}, Kutrib and Wendlandt~\cite{KW2026} systematically analyzed the expressive power of subregular expressions $\mathrm{RE}(\Sigma, \Lambda, \Phi)$ over finite-subset literals $\Lambda = \FIN(\Sigma)$ and subsets $\Phi \subseteq \{\cup, \concat, *, \inter, \overline{\phantom{x}}\}$.
+
+In their hierarchy diagram for one- and two-operation subsets (Figure~1, p.~23 of~\cite{KW2026}), every pairwise relation between the ten two-operation families was settled except one: the relationship between $\LL(\inter, *)$ and $\LL(\concat, *)$. Kutrib and Wendlandt proved that $\LL(\concat, *) \not\subseteq \LL(\inter, *)$ (since every infinite language in $\LL(\inter, *)$ contains the empty word $\eps$, whereas $a^+ \in \LL(\concat, *)$ does not) and left the reverse inclusion as an explicit conjecture in Section~3.1 (p.~24).
+
+\noindent Notice the subtlety of the question: in $\LL(\inter, *)$ one may intersect Kleene stars of arbitrary finite languages, such as $\{a, ab\}^* \inter \{aa, ab, ba, bb\}^*$ (Table~1, Row~3c) or $\{baa, aa, ac\}^* \inter \{ba, aa, aac\}^*$ (Table~1, Row~3a), producing nontrivial synchronization constraints that appear at first glance to require union or intersection. On the other hand, $\LL(\concat, *)$ forbids both explicit union $\cup$ and explicit intersection $\inter$, allowing union only inside finite-subset literals $F \in \FIN(\Sigma)$ and arbitrary nesting of concatenation and Kleene star.
+
+Nagy's Corollary~22~\cite{Nagy22} states that the star of every regular language is union-free. Applied to the regular submonoid in Theorem~6 of~\cite{KW2026}, this gives the general inclusion directly. The proof below reconstructs this step to obtain explicit expressions. The normal form below is Theorem~6 of~\cite{KW2026}. Their Theorem~9 gives the strict inclusion on a unary alphabet. The remaining step is to remove intersection for general alphabets. We do this by combining closure under products with the earlier union-free decomposition.
+\begin{remark}[Relation to prior formalization]\label{result-format-1}
+The Lean~4 project~\cite{FormalPapers2026} reviews the results and corrects several witnesses in~\cite{KW2026} (Theorems~1--16, Corollary~11, and Tables~1--2) and resolved Open Problem~1 comparing $\LL(\concat, *, \inter)$ with $\LL(\concat, *, \overline{\phantom{x}})$, while leaving the Two-Operation Conjecture $\LL(\inter, *) \subsetneq \LL(\concat, *)$ open. The present paper and its accompanying zero-dependency Lean~4.36.0 development resolve the Two-Operation Conjecture completely and constructively.
+\end{remark}
+
+\section{Preliminaries}\label{sec:prelim}
+
+Let $\Sigma$ be an alphabet (a type with decidable equality, not required to be finite). We write $\Sigma^*$ for the set of finite words over $\Sigma$, $\eps$ for the empty word, and $u \concat v$ (or $uv$) for concatenation. For languages $L, L_1, L_2 \subseteq \Sigma^*$, concatenation is $L_1 \concat L_2 = \{uv \mid u \in L_1, v \in L_2\}$ and the Kleene star is $L^* = \bigcup_{n \ge 0} L^n$, where $L^0 = \{\eps\}$ and $L^{n+1} = L \concat L^n$. A language $L \subseteq \Sigma^*$ is a \emph{submonoid} of $\Sigma^*$ if $\eps \in L$ and $L \concat L \subseteq L$; equivalently, $L^* = L$.
+
+Following Section~2 of~\cite{KW2026}, we define subregular expressions over finite-subset literals $\FIN(\Sigma)$ (finite lists of words over $\Sigma$) and an operation set $\Phi \subseteq \{\cup, \concat, *, \inter, \overline{\phantom{x}}\}$.
+
+\begin{definition}[Subregular expressions and classical union-free expressions]\label{def:exprs}
+\leavevmode
+\begin{enumerate}
+  \item A \emph{subregular expression} over $\Sigma$ is built inductively from finite-subset literals $F \in \FIN(\Sigma)$ using the operations in $\Phi$. We write $\LL(\Phi)$ for the class of languages denoted by expressions using only operations in $\Phi$. In particular, $\LL(\inter, *)$ uses finite-subset literals, binary intersection $\inter$, and Kleene star $*$; $\LL(\concat, *)$ uses finite-subset literals, binary concatenation $\concat$, and Kleene star $*$.
+  \item A \emph{classical regular expression} over $\Sigma$ is built from $\emptyset$, $\eps$, and single symbols $a \in \Sigma$ using $\cup$, $\concat$, and $*$. A language is \emph{regular} if it is denoted by a classical regular expression.
+  \item A \emph{classical union-free expression} (Nagy~\cite{Nagy2004,Nagy2006}) is built from single-word literals $\{w\}$ ($w \in \Sigma^*$) using only concatenation $\concat$ and Kleene star $*$. We denote by $\UF$ the class of languages denoted by classical union-free expressions.
+\end{enumerate}
+\end{definition}
+
+Note that every single-word literal $\{w\}$ is a finite-subset literal, so $\UF \subseteq \LL(\concat, *)$ directly. Conversely, classical union-free expressions cannot express $\emptyset$ or any finite language with at least two words (\resultref{Lemma}{lem:uf-finite-singleton}), whereas $\LL(\concat, *)$ and $\LL(\inter, *)$ both contain all of $\FIN(\Sigma)$.
+
+\section{Normal Form for \texorpdfstring{$\LL(\inter, *)$}{L(cap, *)}}\label{sec:normal-form}
+
+We first simplify arbitrary expressions in $\LL(\inter, *)$ using elementary identities for intersection and Kleene star.
+
+\begin{lemma}[Submonoid closure and intersection absorption]\label{lem:submonoid-basics}
+Let $L, L_1, L_2 \subseteq \Sigma^*$.
+\begin{enumerate}
+  \item Every Kleene star $L^*$ is a submonoid: $(L^*)^* = L^*$.
+  \item The intersection of two submonoids is a submonoid: if $L_1^* = L_1$ and $L_2^* = L_2$, then $(L_1 \inter L_2)^* = L_1 \inter L_2$.
+  \item For any finite language $F \in \FIN(\Sigma)$ and any language $L \subseteq \Sigma^*$, the intersection $F \inter L$ is finite.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+Part~(a) is standard: $L^* \subseteq (L^*)^*$ directly, and $(L^*)^* \subseteq L^*$ follows by induction on the number of factors in $(L^*)^*$ using $L^* \concat L^* \subseteq L^*$. For~(b), $\eps \in L_1 \inter L_2$ because $\eps \in L_1$ and $\eps \in L_2$; if $u, v \in L_1 \inter L_2$, then $uv \in L_1 \concat L_1 \subseteq L_1$ and $uv \in L_2 \concat L_2 \subseteq L_2$, so $uv \in L_1 \inter L_2$, whence $(L_1 \inter L_2)^* = L_1 \inter L_2$. Part~(c) holds because $F \inter L$ is a subset of the finite set $F$ (in our constructive formalization, by classical decidability of membership in $L$, we filter the finite list $F$ to obtain a finite list representing $F \inter L$).
+\end{proof}
+
+\begin{theorem}\label{thm:normal-form}
+Every language $L \in \LL(\inter, *)$ satisfies one of the following two conditions:
+\begin{enumerate}
+  \item $L \in \FIN(\Sigma)$ is finite; or
+  \item there exist $k \ge 1$ and finite languages $F_1, \dots, F_k \in \FIN(\Sigma)$ such that
+  \[
+    L = F_1^* \inter F_2^* \inter \dots \inter F_k^*.
+  \]
+\end{enumerate}
+In particular, every infinite language in $\LL(\inter, *)$ has the form $F_1^* \inter \dots \inter F_k^*$ ($k \ge 1$), is a submonoid of $\Sigma^*$, and contains $\eps$.
+\end{theorem}
+
+\begin{proof}
+We proceed by structural induction on an expression $e$ using only finite-subset literals, $\inter$, and $*$.
+\begin{itemize}
+  \item \emph{Literal $e = F$.} Then $L(e) = F \in \FIN(\Sigma)$, giving~(1).
+  \item \emph{Star $e = e_1^*$.} By the induction hypothesis on $e_1$:
+    \begin{itemize}
+      \item If $L(e_1) = F$ is finite, then $L(e) = F^*$, which is~(2) with $k = 1$.
+      \item If $L(e_1) = F_1^* \inter \dots \inter F_k^*$ with $k \ge 1$, then by \resultref{Lemma}{lem:submonoid-basics}(a)--(b), $L(e_1)$ is already a submonoid, so $L(e) = L(e_1)^* = L(e_1) = F_1^* \inter \dots \inter F_k^*$, again giving~(2).
+    \end{itemize}
+  \item \emph{Intersection $e = e_1 \inter e_2$.} If either $L(e_1)$ or $L(e_2)$ is finite, then $L(e_1) \inter L(e_2)$ is finite by \resultref{Lemma}{lem:submonoid-basics}(c), giving~(1). Otherwise, both $L(e_1) = F_1^* \inter \dots \inter F_k^*$ and $L(e_2) = G_1^* \inter \dots \inter G_\ell^*$ ($k, \ell \ge 1$) have form~(2), so $L(e_1) \inter L(e_2) = F_1^* \inter \dots \inter F_k^* \inter G_1^* \inter \dots \inter G_\ell^*$ again has form~(2), with $k + \ell \ge 1$.
+\end{itemize}
+Finally, if $L \in \LL(\inter, *)$ is infinite, case~(1) is ruled out, so $L = F_1^* \inter \dots \inter F_k^*$ is a submonoid and $\eps \in L$.
+\end{proof}
+
+\section{Constructive Regularity of \texorpdfstring{$F_1^* \inter \dots \inter F_k^*$}{F1* cap ... cap Fk*}}\label{sec:automata}
+
+Because $\Sigma$ is not assumed finite, we verify constructively that every nonempty intersection $F_1^* \inter \dots \inter F_k^*$ is regular (denoted by a classical regular expression over $\Sigma$).
+
+\begin{theorem}\label{thm:regularity}
+Let $\Sigma$ be an alphabet with decidable equality, and let $F_1, \dots, F_k \in \FIN(\Sigma)$ ($k \ge 1$). Then the intersection $L = F_1^* \inter \dots \inter F_k^*$ is regular.
+\end{theorem}
+
+\begin{proof}
+The construction proceeds in three standard automata-theoretic steps, each formalized without assuming $\Sigma$ is finite:
+\begin{enumerate}
+  \item \emph{Prefix NFA and powerset DFA for $F^*$.} For a finite list $F \in \FIN(\Sigma)$, let $P(F)$ be the finite list consisting of $\eps$ (at index $0$) followed by all nonempty prefixes of words in $F$, and set $K = |P(F)|$. Define an NFA on state space $\{0, \dots, K-1\}$ with start and sole accepting state $0$ and transitions $u \xrightarrow{a} v$ whenever either $P(F)[u] \concat a = P(F)[v]$, or $v = 0$ and $P(F)[u] \concat a \in F$. Soundness and completeness yield that a word $w$ is accepted from $0$ iff $w \in F^*$. Bitmask powerset determinization yields a DFA $M_F$ on state space $\{0, \dots, 2^K - 1\}$ accepting $F^*$.
+  \item \emph{Product DFA.} For $k \ge 1$, iterating the standard Cartesian product DFA construction on $M_{F_1}, \dots, M_{F_k}$ yields a single DFA $M$ on $\mathrm{Fin}(N)$ accepting $L = F_1^* \inter \dots \inter F_k^*$.
+  \item \emph{Kleene state elimination over the active alphabet.} Let $A \subseteq \Sigma$ be the finite list of symbols occurring in words of $F_1$. Since $L \subseteq F_1^*$, every word $w \in L$ uses only symbols in $A$. Define Kleene's state-elimination expressions $R(m, i, j)$ ($0 \le m \le N$, $i, j \in \mathrm{Fin}(N)$) using single-step transitions restricted to $A$:
+  \begin{align*}
+    R(0, i, j) &= \begin{cases} \eps \cup \bigcup_{a \in A,\, \delta(i,a)=j} a & \text{if } i = j, \\ \bigcup_{a \in A,\, \delta(i,a)=j} a & \text{if } i \ne j, \end{cases} \\
+    R(m+1, i, j) &= R(m, i, j) \cup R(m, i, m) \concat R(m, m, m)^* \concat R(m, m, j).
+  \end{align*}
+  By induction on $m$, $R(m, i, j)$ denotes precisely the words $w \in A^*$ taking $i$ to $j$ in $M$ whose strictly intermediate states have index $< m$. Therefore $\bigcup_{j \in \mathrm{Acc}(M)} R(N, q_0, j)$ is a classical regular expression denoting $L$.\qedhere
+\end{enumerate}
+\end{proof}
+
+\section{The Regular Submonoid Theorem and Resolution of the Conjecture}\label{sec:main}
+
+The heart of our resolution is Nagy's union-free decomposition theorem~\cite{Nagy2004,Nagy2006} combined with Kleene-star flattening.
+
+\begin{lemma}[Nagy's Union-Free Decomposition~\cite{Nagy2004,Nagy2006}]\label{lem:nagy-decomp}
+Every regular language $L \subseteq \Sigma^*$ is a finite union of classical union-free languages: there exist $u_1, \dots, u_m$ ($m \ge 0$) in $\UF$ such that $L = \bigcup_{i=1}^m L(u_i)$.
+\end{lemma}
+
+\begin{proof}
+We proceed by structural induction on a classical regular expression $r$ denoting $L$:
+\begin{itemize}
+  \item $r = \emptyset$: take the empty list ($m = 0$).
+  \item $r = \eps$: take the singleton list $[\{\eps\}]$.
+  \item $r = a$: take the singleton list $[\{a\}]$.
+  \item $r = r_1 \cup r_2$: concatenate the decompositions for $r_1$ and $r_2$.
+  \item $r = r_1 \concat r_2$: if $L(r_1) = \bigcup_i L(u_i)$ and $L(r_2) = \bigcup_j L(v_j)$, then by distributivity of concatenation over finite union, $L(r_1 \concat r_2) = \bigcup_{i,j} L(u_i \concat v_j)$.
+  \item $r = r_1^*$: if $L(r_1) = \bigcup_{i=1}^m L(u_i)$, then
+  \[
+    L(r_1^*) = \Bigl(\bigcup_{i=1}^m L(u_i)\Bigr)^* = \bigl(L(u_1)^* \concat L(u_2)^* \concat \dots \concat L(u_m)^*\bigr)^*,
+  \]
+  which is a \emph{single} classical union-free expression (for $m = 0$, $\emptyset^* = \{\eps\} \in \UF$).
+\end{itemize}
+To verify the star identity $\bigl(\bigcup_{i=1}^m L_i\bigr)^* = (L_1^* \concat \dots \concat L_m^*)^*$ for $m \ge 0$, note that each $L_i$ is contained in $L_1^* \concat \dots \concat L_m^*$ (taking $\eps$ from all factors $L_j^*$ with $j \ne i$), so $\bigcup_{i=1}^m L_i \subseteq L_1^* \concat \dots \concat L_m^*$ and hence $(\bigcup_i L_i)^* \subseteq (L_1^* \concat \dots \concat L_m^*)^*$. Conversely, each $L_i^* \subseteq (\bigcup_j L_j)^*$, and since $(\bigcup_j L_j)^*$ is a submonoid, $L_1^* \concat \dots \concat L_m^* \subseteq (\bigcup_j L_j)^*$, giving the reverse inclusion.
+\end{proof}
+
+\begin{theorem}\label{thm:regular-submonoid}
+Every regular language $L \subseteq \Sigma^*$ that is a submonoid ($L^* = L$) belongs to the classical union-free class $\UF$.
+\end{theorem}
+
+\begin{proof}
+By \resultref{Lemma}{lem:nagy-decomp}, write $L = \bigcup_{i=1}^m L(u_i)$ with each $u_i \in \UF$. Because $L$ is a submonoid,
+\[
+  L = L^* = \Bigl(\bigcup_{i=1}^m L(u_i)\Bigr)^* = \bigl(L(u_1)^* \concat L(u_2)^* \concat \dots \concat L(u_m)^*\bigr)^*.
+\]
+If $m = 0$, the right-hand side is $\{\eps\} \in \UF$ (indeed $L = L^* \ni \eps$ makes $m = 0$ impossible). For $m \ge 1$, $(u_1^* \concat \dots \concat u_m^*)^*$ is a single classical union-free expression denoting $L$.
+\end{proof}
+
+\begin{remark}\label{result-format-2}
+\resultref{Theorem}{thm:regular-submonoid} does not depend on the specific structure of $\LL(\inter, *)$: \emph{any} regular submonoid of $\Sigma^*$---for instance, the intersection of arbitrarily many regular languages that happen to be submonoids, or the language of any DFA whose accepted language is closed under concatenation and contains $\eps$---is automatically classically union-free.
+\end{remark}
+
+We now resolve Kutrib and Wendlandt's Two-Operation Conjecture completely.
+
+\begin{theorem}\label{thm:main-resolution}
+Let $\Sigma$ be an alphabet with decidable equality.
+\begin{enumerate}
+  \item \emph{Inclusion:} $\LL(\inter, *) \subseteq \LL(\concat, *)$.
+  \item \emph{Strictness for $\Sigma \ne \emptyset$:} For every $a \in \Sigma$, the language $a^+ = \{a\} \concat \{a\}^*$ lies in $\UF \subseteq \LL(\concat, *)$ but not in $\LL(\inter, *)$; hence $\LL(\inter, *) \subsetneq \LL(\concat, *)$.
+  \item \emph{Empty-alphabet boundary:} If $\Sigma = \emptyset$, then every language over $\Sigma$ is finite ($\emptyset$ or $\{\eps\}$), so $\LL(\inter, *) = \LL(\concat, *) = \FIN(\emptyset)$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(1), let $L \in \LL(\inter, *)$. By \resultref{Theorem}{thm:normal-form}, either $L \in \FIN(\Sigma)$---in which case $L$ is denoted directly by a finite-subset literal in $\LL(\concat, *)$---or $L = F_1^* \inter \dots \inter F_k^*$ with $k \ge 1$. In the latter case, $L$ is regular by \resultref{Theorem}{thm:regularity} and a submonoid by \resultref{Lemma}{lem:submonoid-basics}, so $L \in \UF \subseteq \LL(\concat, *)$ by \resultref{Theorem}{thm:regular-submonoid}.
+
+For~(2), let $a \in \Sigma$. Clearly $a^+ = \{a\} \concat \{a\}^* \in \UF \subseteq \LL(\concat, *)$. Moreover, $a^+$ is infinite (it contains $a^{n+1}$ for every $n \ge 0$) and $\eps \notin a^+$. By \resultref{Theorem}{thm:normal-form}, every infinite language in $\LL(\inter, *)$ contains $\eps$, so $a^+ \notin \LL(\inter, *)$.
+
+For~(3), when $\Sigma = \emptyset$, the only word in $\Sigma^*$ is $\eps$, so every language $L \subseteq \Sigma^*$ is either $\emptyset$ or $\{\eps\}$, both of which are finite-subset literals belonging to both $\LL(\inter, *)$ and $\LL(\concat, *)$.
+\end{proof}
+
+\section{Sharp Comparison with Classical Union-Free Languages \texorpdfstring{$\UF$}{UF}}\label{sec:uf-refinement}
+
+Because finite-subset literals in~\cite{KW2026} permit multi-word finite sets, $\LL(\inter, *)$ and $\UF$ are incomparable as classes, yet every \emph{infinite} language in $\LL(\inter, *)$ lies inside $\UF$.
+
+\begin{lemma}[Finite classical union-free languages are singletons]\label{lem:uf-finite-singleton}
+Let $u$ be a classical union-free expression over $\Sigma$. If $L(u)$ is finite, then $L(u) = \{w\}$ for some $w \in \Sigma^*$.
+\end{lemma}
+
+\begin{proof}
+First observe by structural induction on $u$ that $L(u)$ is always nonempty: $\{w\}$ contains $w$, $L(u_1 \concat u_2)$ contains $x_1 x_2$ whenever $x_i \in L(u_i)$, and $L(u_1^*)$ contains $\eps$. Now we induct on $u$ assuming $L(u)$ is finite:
+\begin{itemize}
+  \item $u = \{w\}$: immediate.
+  \item $u = u_1 \concat u_2$: pick $x_1 \in L(u_1)$ and $x_2 \in L(u_2)$. Since the maps $y \mapsto y x_2$ and $z \mapsto x_1 z$ inject $L(u_1)$ and $L(u_2)$ into the finite set $L(u_1 \concat u_2)$, both $L(u_1)$ and $L(u_2)$ are finite. By the induction hypothesis, $L(u_1) = \{w_1\}$ and $L(u_2) = \{w_2\}$, so $L(u) = \{w_1 w_2\}$.
+  \item $u = u_1^*$: if $L(u_1)$ contained any nonempty word $x \ne \eps$, then $L(u_1^*)$ would contain $x^n$ of length $n |x|$ for all $n \ge 0$, contradicting finiteness. Hence $L(u_1) \subseteq \{\eps\}$, so $L(u_1^*) = \{\eps\}$.\qedhere
+\end{itemize}
+\end{proof}
+
+\begin{theorem}\label{thm:uf-hierarchy}
+Over every nonempty alphabet $\Sigma$ with decidable equality:
+\begin{enumerate}
+  \item Every infinite language in $\LL(\inter, *)$ belongs to $\UF$: $\LL(\inter, *) \setminus \FIN \subseteq \UF$.
+  \item The inclusion is strict: $a^+ \in \UF \setminus (\LL(\inter, *) \setminus \FIN)$.
+  \item $\LL(\inter, *) \not\subseteq \UF$ and $\UF \subsetneq \LL(\concat, *)$, both witnessed by $\{\eps, a\}$ for any $a \in \Sigma$.
+\end{enumerate}
+Thus $\LL(\inter, *) \setminus \FIN \;\subsetneq\; \UF \;\subsetneq\; \LL(\concat, *)$.
+\end{theorem}
+
+\begin{proof}
+Part~(1) follows immediately from Theorems~\ref{thm:normal-form}, \ref{thm:regularity}, and~\ref{thm:regular-submonoid}. Part~(2) is witnessed by $a^+ \in \UF$ (\resultref{Theorem}{thm:main-resolution}(2)). For~(3), $\{\eps, a\}$ is a finite-subset literal in $\LL(\inter, *) \cap \LL(\concat, *)$, but since $\eps \ne a$, \resultref{Lemma}{lem:uf-finite-singleton} implies $\{\eps, a\} \notin \UF$.
+\end{proof}
+
+\section{Explicit Compact Witnesses for Kutrib and Wendlandt's Table~1}\label{sec:table1}
+
+While \resultref{Theorem}{thm:regular-submonoid} constructs a classical union-free expression uniformly for any $F_1^* \inter \dots \inter F_k^*$, the generic Kleene-elimination expression can be large. For the concrete intersection-star benchmark languages in Table~1 of~\cite{KW2026} (Rows~3a and~3c), the underlying regular submonoids admit remarkably compact classical union-free expressions.
+
+\begin{theorem}\label{thm:table1-witnesses}
+The following exact language identities hold:
+\begin{enumerate}
+  \item \emph{Table~1, Row~3c (over $\{a, b\}$):}
+  \[
+    \{a, ab\}^* \inter \{aa, ab, ba, bb\}^* \;=\; \bigl((ab)^* \concat (a \concat (ab)^* \concat a)^*\bigr)^*.
+  \]
+  \item \emph{Table~1, Row~3a (over $\{a, b, c\}$):}
+  \[
+    \{baa, aa, ac\}^* \inter \{ba, aa, aac\}^* \;=\; \bigl((aa)^* \concat (ba \concat (aa)^* \concat aac)^*\bigr)^*.
+  \]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+In both parts, let $B_1$ and $B_2$ denote the two inner starred languages, so by the star-union identity $(B_1^* \concat B_2^*)^* = (B_1 \cup B_2)^*$.
+
+\emph{Part~(1).} Set $L_{\mathrm{3c}} = \{a, ab\}^* \inter \{aa, ab, ba, bb\}^*$ and $B_{\mathrm{3c}} = \{ab\} \cup a(ab)^*a$. Observe that $w \in \{aa, ab, ba, bb\}^*$ iff $|w|$ is even. Every word in $B_{\mathrm{3c}}$ belongs to $\{a, ab\}^*$ and has even length, so $B_{\mathrm{3c}}^* \subseteq L_{\mathrm{3c}}$. Conversely, we prove by induction on a factorization of $w \in \{a, ab\}^*$ that:
+\begin{itemize}
+  \item if $|w|$ is even, then $w \in B_{\mathrm{3c}}^*$;
+  \item if $|w|$ is odd, then $w = p \concat a \concat q$ with $p \in (ab)^*$ and $q \in B_{\mathrm{3c}}^*$.
+\end{itemize}
+For $w = \eps$ the claim is trivial. Prepending $ab$ preserves length parity and either prepends $ab \in B_{\mathrm{3c}}$ (even case) or prepends $ab$ to $p \in (ab)^*$ (odd case). Prepending $a$ flips length parity: in the even case, the suffix $v$ has odd length, so $v = p a q$ yields $av = (a p a) q \in B_{\mathrm{3c}} \concat B_{\mathrm{3c}}^*$; in the odd case, the suffix $v$ has even length, so $v \in B_{\mathrm{3c}}^*$ yields $av = \eps \concat a \concat v$. Thus $L_{\mathrm{3c}} = B_{\mathrm{3c}}^*$.
+
+\emph{Part~(2).} Set $L_{\mathrm{3a}} = \{baa, aa, ac\}^* \inter \{ba, aa, aac\}^*$ and $B_{\mathrm{3a}} = \{aa\} \cup ba(aa)^*aac$. Because $a \concat p = p \concat a$ for every $p \in (aa)^*$, every block $ba \concat p \concat aac$ equals $baa \concat p \concat ac \in \{baa, aa, ac\}^*$ and also lies in $\{ba, aa, aac\}^*$; hence $B_{\mathrm{3a}}^* \subseteq L_{\mathrm{3a}}$.
+
+For the reverse inclusion, we use strong induction on $|w|$ to prove $w \in L_{\mathrm{3a}} \implies w \in B_{\mathrm{3a}}^*$, together with the synchronized auxiliary claim that if $y \in \{baa, aa, ac\}^*$ and $ay \in \{ba, aa, aac\}^*$ (with $|y| < |w|$), then $y = p \concat ac \concat q$ for some $p \in (aa)^*$ and $q \in B_{\mathrm{3a}}^*$.
+\begin{itemize}
+  \item \emph{Auxiliary claim on $(y, ay)$:} $y \ne \eps$ since $a \notin \{ba, aa, aac\}^*$. If $y$ starts with $baa$, then $ay$ starts with $ab$, impossible in $\{ba, aa, aac\}^*$. If $y = aa \concat v$, then $ay = aaa \concat v$ must begin with $aa$ in $\{ba, aa, aac\}^*$ (leaving $av \in \{ba, aa, aac\}^*$), so the inner induction on $v$ yields $v = p' \concat ac \concat q$ and hence $y = (aa \concat p') \concat ac \concat q$. If $y = ac \concat v$, then $ay = aac \concat v$; it cannot start with $aa$ in $\{ba, aa, aac\}^*$ (that would leave $cv$, impossible since no generator begins with $c$), so it must start with $aac$, synchronizing $v \in L_{\mathrm{3a}}$ and giving $y = \eps \concat ac \concat v$ with $v \in B_{\mathrm{3a}}^*$ by the outer induction hypothesis.
+  \item \emph{Main step on $w \in L_{\mathrm{3a}}$:} If $w = \eps$, then $w \in B_{\mathrm{3a}}^*$. If $w = baa \concat v$, then in $\{ba, aa, aac\}^*$ the first factor must be $ba$, leaving $av \in \{ba, aa, aac\}^*$; the auxiliary claim gives $v = p \concat ac \concat q$, and commuting $a$ past $p \in (aa)^*$ yields $w = (ba \concat p \concat aac) \concat q \in B_{\mathrm{3a}} \concat B_{\mathrm{3a}}^*$. If $w = aa \concat v$, the first factor in $\{ba, aa, aac\}^*$ cannot be $aac$ (that would force $v$ to begin with $c$, impossible in $\{baa, aa, ac\}^*$), so it is $aa$ and $v \in L_{\mathrm{3a}}$, yielding $w = aa \concat v \in B_{\mathrm{3a}}^*$. Finally, $w$ cannot start with $ac$ because no generator of $\{ba, aa, aac\}$ starts with $ac$.\qedhere
+\end{itemize}
+\end{proof}
+
+
+\section{Evidence and priority}
+Kutrib and Wendlandt proved the normal form and unary case. Their general inclusion follows from Nagy’s Corollary 22. The constructive Lean proof and compact formulas for two published examples are the contributions assessed here. Lean checks the normal form, regularity, submonoid argument, strict inclusion, empty alphabet and two table identities. The interpretation of the earlier tables is in prose. The supplement records the exact Lean declarations and their axioms.
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research project and set its review, verification and publication criteria. The supplied research materials credit Gemini with assistance on the mathematical arguments, formalization and drafting. OpenAI Codex checked the sources, replayed the proofs and revised the exposition and priority assessment.
+\begin{thebibliography}{9}
+
+\bibitem{FormalPapers2026}
+Google DeepMind Formal Papers~2026,
+\emph{Lean~4 formalization of \texttt{arXiv:2608.24244}},
+GitHub repository \url{https://github.com/google-deepmind/formal-papers-2026/tree/main/arxiv/2608.24244},
+December~2, 2026.
+
+\bibitem{KRW2025}
+M.~Kutrib, P.~Raucci, and M.~Wendlandt,
+\emph{Subregular Expressions with Two Operations},
+in: Developments in Language Theory (DLT~2025),
+Lecture Notes in Computer Science, vol.~16036, Springer, 2025, pp.~229--243,
+\texttt{doi:10.1007/978-3-032-01475-7\_16}.
+
+\bibitem{KW2026}
+M.~Kutrib and M.~Wendlandt,
+\emph{Subregular Expressions and Their Expressive Power},
+in: M.~Hospod\'ar et al.\ (Eds.),
+17th International Conference on Automata and Formal Languages (AFL~2026),
+Electronic Proceedings in Theoretical Computer Science (EPTCS), vol.~451, 2026, pp.~17--32,
+\texttt{doi:10.4204/EPTCS.451.2}, \texttt{arXiv:2608.24244}.
+
+\bibitem{Nagy2004}
+B.~Nagy,
+\emph{A Normal Form for Regular Expressions},
+Centre for Discrete Mathematics and Theoretical Computer Science,
+Research Report CDMTCS-252, University of Auckland, 2004.
+
+\bibitem{Nagy2006}
+B.~Nagy,
+\emph{Union-free regular languages and 1-cycle-free-path automata},
+Publicationes Mathematicae Debrecen \textbf{68} (2006), no.~1--2, 183--197,
+\texttt{doi:10.5486/PMD.2006.3303}.
+
+\bibitem{Nagy22} B. Nagy, \emph{Union-Freeness, Deterministic Union-Freeness and Union-Complexity}, Theorem 21 and Corollary 22, \url{https://inria.hal.science/hal-02387293}.
+\end{thebibliography}
+
+\end{document}

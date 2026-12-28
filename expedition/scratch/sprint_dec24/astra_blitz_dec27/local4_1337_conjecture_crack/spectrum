@@ -1,0 +1,53 @@
+theorem all_larger (sys : System D t b) (tail : Tail D t b N A) (m : Nat) :
+    Cofinite (Distinct A (b+D.length+m)) := by
+  induction m generalizing A N with
+  | zero => exact restricted sys tail
+  | succ m ih =>
+    let a := scale D t b N
+    have ha : A a := by
+      have := sys.bp
+      simpa [a] using anchor sys tail (k:=0) (by omega)
+    have next : Tail D t b (N+a+1) (fun x => A x ∧ x ≠ a) := by
+      intro x hx
+      rw [tail x (by omega)]
+      exact ⟨fun h => ⟨h,by omega⟩,And.left⟩
+    obtain ⟨M,cov⟩ := ih next
+    refine ⟨M+a,?_⟩
+    intro y hy
+    obtain ⟨p,nd,len,sum,mem⟩ := cov (y-a) (by omega)
+    refine ⟨a::p,List.nodup_cons.mpr ⟨fun h => (mem a h).2 rfl,nd⟩,
+      by rw [List.length_cons,len]; omega,by rw [List.sum_cons,sum]; omega,?_⟩
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | u
+    · exact ha
+    · exact (mem x u).1
+
+def BoundedGaps (P : Nat → Prop) : Prop :=
+  ∃ M w, ∀ s, M ≤ s → ∃ y, s ≤ y ∧ y ≤ s+w ∧ P y
+
+theorem spectrum (sys : System D t b) (tail : Tail D t b N A) (k : Nat) :
+    (Cofinite (Distinct A k) ↔ b+D.length ≤ k) ∧
+    (BoundedGaps (Distinct A k) ↔ b+D.length ≤ k) := by
+  have up : b+D.length ≤ k → Cofinite (Distinct A k) := by
+    intro h
+    obtain ⟨m,rfl⟩ := Nat.exists_eq_add_of_le h
+    exact all_larger sys tail m
+  have mid : Cofinite (Distinct A k) → BoundedGaps (Distinct A k) := by
+    rintro ⟨M,f⟩
+    exact ⟨M,0,fun y hy => ⟨y,by omega,by omega,f y hy⟩⟩
+  have dn : BoundedGaps (Distinct A k) → b+D.length ≤ k := by
+    rintro ⟨M,w,f⟩
+    obtain ⟨s,hs,gap⟩ := restricted_holes sys tail M w
+    obtain ⟨y,l,u,p⟩ := f s hs
+    have : ¬ k < b+D.length := fun e => gap y l u k e p
+    omega
+  exact ⟨⟨fun h => dn (mid h),up⟩,⟨dn,fun h => mid (up h)⟩⟩
+
+theorem stable_family (m : Nat) (tail : Tail (coins m) (4+m) (surplus m) N A)
+    (pos : ∀ a, A a → 0 < a) :
+    Realizes A (5+m) (threshold m) ∧
+    ∀ k, (Cofinite (Distinct A k) ↔ threshold m ≤ k) ∧
+      (BoundedGaps (Distinct A k) ↔ threshold m ≤ k) := by
+  rw [count,show 5+m=4+m+1 by omega]
+  exact ⟨robust (valid m) tail pos,spectrum (valid m) tail⟩
+

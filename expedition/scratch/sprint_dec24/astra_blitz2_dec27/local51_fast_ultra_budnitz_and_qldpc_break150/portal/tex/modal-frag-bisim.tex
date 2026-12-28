@@ -1,0 +1,401 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\ML}{\mathrm{ML}}
+\newcommand{\Inv}{\mathrm{Inv}}
+\newcommand{\Pol}{\mathrm{Pol}}
+\newcommand{\BF}{\mathsf{BF}}
+\newcommand{\Mon}{\mathsf{M}}
+\newcommand{\maj}{\mathrm{maj}}
+\newcommand{\Bool}{\mathbb{B}}
+\newcommand{\bisim}{\mathrel{\underline{\leftrightarrow}}}
+\newcommand{\llbracket}{[\![}
+\newcommand{\rrbracket}{]\!]}
+\title{\LARGE\bfseries Bisimulations for fragments of modal logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+If a modal language allows only certain Boolean operations and modalities, which states can its formulas distinguish? We compare tuples of states using relations preserved by the allowed operations. The resulting game characterizes equivalence on models with finitely many successors at each state. A near unanimity operation bounds the arity needed. Three fragments require arbitrarily large tuples.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+In basic modal logic, bisimulation provides the fundamental model-theoretic invariant characterizing modal equivalence~\cite{BlackburnDeRijkeVenema2001,HennessyMilner1985}. For restricted modal fragments---such as positive modal logic, negation-free or implication-free fragments, and description-logic fragments---Kurtonina and de Rijke~\cite{KurtoninaDeRijke1997,KurtoninaDeRijke1999} introduced tailored variants such as directed simulations and $Z$-simulations on a fragment-by-fragment basis. More recently, Bezhanishvili, ten Cate, Ganguly, and Meier~\cite{BezhanishviliEtAl2026} undertook a unified classification of \emph{simple modal fragments} $\ML_{M \cup O}$ parameterized by a subset of modalities $M \subseteq \{\Diamond, \Box\}$ and a Boolean basis $O$ (equivalently, the Boolean clone $C = [O]$ in Post's lattice~\cite{Post1941}). In Section~6 of~\cite{BezhanishviliEtAl2026}, they posed Open Problem~(4):
+
+Can algebraic preservation conditions and modal moves together characterize each fragment?
+
+
+The obstacle to a uniform binary bisimulation is algebraic: while classical modal logic ($\BF$) and monotone modal logic ($\Mon$) are governed by binary invariant relations ($=$ and $\le$), arbitrary Post clones---such as the conjunctive clone $\mathsf{E}_2 = [\land]$, the disjunctive clone $\mathsf{V}_2 = [\lor]$, and the affine clone $\mathsf{L}_0 = [\oplus]$---are governed by higher-arity relational invariants (Horn clauses, dual Horn clauses, and linear equations over $\mathbb{F}_2$). Consequently, a single modal step from a tuple of worlds $\vec{w} = (w_0, \dots, w_{m-1})$ preserving an $m$-ary invariant $R \in \Inv(C)$ must allow Spoiler to test any forbidden truth pattern $\vec{b} \notin R$ across all $m$ coordinates simultaneously, and allow Duplicator to respond with a new finite tuple $\vec{x} = (x_0, \dots, x_{m'-1})$ of successors governed by a possibly higher-arity invariant $Q \in \Inv(C)$ witnessing a forbidden pattern $\vec{c} \notin Q$.
+
+This paper develops the resulting theory of \emph{clone-parameterized polymorphism bisimulations} and proves that it provides an exact, complete answer to Venema's question across the entire Post lattice.
+
+\begin{theorem}[Main Result]\label{thm:main}
+Let $C$ be an arbitrary Boolean clone and let $M \subseteq \{\Diamond, \Box\}$ be any modal signature.
+\begin{enumerate}
+  \item \emph{(Universal Invariance)} Every $(M, C)$-polymorphism bisimulation preserves every invariant relation $R \in \Inv(C)$ on all $\ML_{M,C}$-formulas across all Kripke models; in particular, $(M, C)$-bisimilarity implies $\ML_{M,C}$-equivalence, and Duplicator winning the $k$-round game $\mathcal{G}_k(M, C)$ implies $\ML_{M,C}^k$-equivalence (Theorems~\ref{thm:inv}--\ref{thm:game-inv}).
+  \item \emph{(Exact Hennessy--Milner and Game Characterizations)} On every image-finite Kripke model (with arbitrary proposition sets), two worlds are $\ML_{M,C}$-equivalent if and only if they are $(M, C)$-bisimilar, and $\ML_{M,C}^k$-equivalent if and only if Duplicator wins $\mathcal{G}_k(M, C)$. Moreover, over any finite set of propositional variables, $\ML_{M,C}^k$-equivalence coincides with $\mathcal{G}_k(M, C)$ unconditionally on \emph{all} Kripke models (Theorems~\ref{thm:hm}--\ref{thm:game-finprop}).
+  \item \emph{(Baker--Pixley Finite-Arity Collapse and Classical Recoveries)} If $C$ contains a $(d+1)$-ary near-unanimity operation ($d \ge 1$), then every $R \in \Inv(C)$ is $d$-decomposable and $(M, C)$-bisimulation collapses to arity $\le d$ on image-finite models (Theorems~\ref{thm:bp}--\ref{thm:bp-collapse}). On \emph{all} Kripke models with nonempty proposition set, $2$-bounded $(\{\Diamond,\Box\}, \BF)$-bisimilarity coincides identically with classical modal bisimilarity, and $2$-bounded $(\{\Diamond,\Box\}, \Mon)$-bisimilarity coincides identically with directed simulation (Theorems~\ref{thm:bf}--\ref{thm:mon}).
+  \item \emph{(Sharp Unbounded-Arity Separations)} For each of the non-near-unanimity clones $(\{\Box\}, \mathsf{E}_2)$, $(\{\Diamond\}, \mathsf{V}_2)$, and $(\{\Diamond\}, \mathsf{L}_0)$, and for every arity bound $n \ge 1$, there exists a finite Kripke model with worlds $(u, v)$ that are $(M, C)$-bisimilar yet not related by any $n$-bounded $(M, C)$-bisimulation (\resultref{Theorem}{thm:sep}).
+\end{enumerate}
+\end{theorem}
+
+\section{Boolean Clones, Invariant Relations, and Simple Modal Fragments}
+
+Write $\Bool = \{\mathsf{false}, \mathsf{true}\}$ and let $\mathrm{Fin}\, m = \{0, \dots, m-1\}$. An $n$-ary \emph{Boolean operation} is a map $f : \Bool^n \to \Bool$, and an $m$-ary \emph{Boolean relation} is a predicate $R \subseteq \Bool^m$. We say that $f$ \emph{preserves} $R$ (written $f \triangleright R$) if for every $n \times m$ Boolean matrix $A : \mathrm{Fin}\, n \times \mathrm{Fin}\, m \to \Bool$ whose rows satisfy $R$, the columnwise image $j \mapsto f(i \mapsto A(i, j))$ satisfies $R$.
+
+A \emph{Boolean clone} $C$ is a set of finitary Boolean operations containing all projections $\pi_k^n(\vec{v}) = v_k$ and closed under general composition: if $f \in C^{(n)}$ and $g_0, \dots, g_{n-1} \in C^{(k)}$, then $\vec{v} \mapsto f(g_0(\vec{v}), \dots, g_{n-1}(\vec{v}))$ belongs to $C^{(k)}$. The set of \emph{invariant relations} of $C$ is
+\[
+  \Inv(C) := \{\, R \subseteq \Bool^m \mid m \in \mathbb{N},\ \forall n \in \mathbb{N},\ \forall f \in C^{(n)},\ f \triangleright R \,\}.
+\]
+Dually, for any collection $\mathcal{R}$ of finitary Boolean relations, its \emph{polymorphism clone} $\Pol(\mathcal{R})$ consists of all operations preserving every $R \in \mathcal{R}$. Note that the binary equality relation $\mathrm{Eq}_2 = \{(b_0, b_1) \in \Bool^2 \mid b_0 = b_1\}$ belongs to $\Inv(C)$ for \emph{every} clone $C$, and $\Inv(C)$ is closed under coordinate projection: for any $k$-ary $Q \in \Inv(C)$ and $s : \mathrm{Fin}\, m \to \mathrm{Fin}\, k$, the projected relation $\mathsf{projRel}_s(Q)(\vec{v}) :\iff \exists \vec{u} \in \Bool^k,\, Q(\vec{u}) \land \forall i,\, u_{s(i)} = v_i$ belongs to $\Inv(C)$.
+
+We highlight the following standard Post clones~\cite{Post1941,BezhanishviliEtAl2026}:
+\begin{itemize}
+  \item $\BF$: all finitary Boolean operations;
+  \item $\Mon = \Pol(\{\le_2\})$: monotone operations preserving $v_0 \le v_1$;
+  \item $\mathsf{D}_2 = \Pol(\{\le_2, \neq_2\})$: self-dual monotone operations, containing ternary majority $\maj(x, y, z) = (x \land y) \lor (y \land z) \lor (x \land z)$;
+  \item $\mathsf{E}_2 = \Pol(\{H_3, \{0\}, \{1\}\})$: conjunctions and projections, where $H_3 = \{(v_0, v_1, v_2) \mid v_0 \land v_1 \to v_2\}$;
+  \item $\mathsf{V}_2 = \Pol(\{D_3, \{0\}, \{1\}\})$: disjunctions and projections, where $D_3 = \{(v_0, v_1, v_2) \mid v_0 \to (v_1 \lor v_2)\}$;
+  \item $\mathsf{L}_0 = \Pol(\{X_3, \{0\}\})$: $0$-preserving affine ($\mathbb{F}_2$-linear) operations, where $X_3 = \{(v_0, v_1, v_2) \mid v_0 \oplus v_1 = v_2\}$.
+\end{itemize}
+
+A \emph{modal signature} is a pair $M = (h_\Diamond, h_\Box) \in \Bool^2$ specifying whether $\Diamond$ and/or $\Box$ are present. Given a set of propositional variables $\mathrm{Prop}$, the simple modal fragment $\ML_{M,C}$ is generated inductively by:
+\[
+  \varphi ::= p \mid f(\varphi_0, \dots, \varphi_{n-1}) \mid \Diamond\varphi \;\text{(if $h_\Diamond$)} \mid \Box\varphi \;\text{(if $h_\Box$)},
+\]
+where $p \in \mathrm{Prop}$ and $f \in C^{(n)}$ ($n \in \mathbb{N}$). Its modal depth $\mathrm{md}(\varphi)$ is $0$ on atoms, $\max_{i < n} \mathrm{md}(\varphi_i)$ on $f(\vec{\varphi})$, and $1 + \mathrm{md}(\varphi)$ on $\Diamond\varphi$ or $\Box\varphi$.
+
+A \emph{Kripke model} $\mathfrak{M} = (W, \to, V)$ consists of a set of worlds $W$, a binary accessibility relation $\to \subseteq W \times W$, and a valuation $V : \mathrm{Prop} \times W \to \Bool$. It is \emph{image-finite} if $\{u \in W \mid w \to u\}$ is finite for every $w \in W$. Formula evaluation $\llbracket \varphi \rrbracket_{\mathfrak{M}} : W \to \Bool$ is standard, with $\llbracket \Diamond\varphi \rrbracket_{\mathfrak{M}}(w) = \mathsf{true} \iff \exists u,\, w \to u \land \llbracket \varphi \rrbracket_{\mathfrak{M}}(u) = \mathsf{true}$ and $\llbracket \Box\varphi \rrbracket_{\mathfrak{M}}(w) = \mathsf{true} \iff \forall u,\, w \to u \to \llbracket \varphi \rrbracket_{\mathfrak{M}}(u) = \mathsf{true}$.
+
+For an $m$-tuple of worlds $\vec{w} : \mathrm{Fin}\, m \to W$ and an $m$-ary Boolean relation $R$, we write
+\[
+  \mathsf{RelSat}(\mathfrak{M}, M, C, R, \vec{w}) \iff \forall \varphi \in \ML_{M,C},\ R\bigl(i \mapsto \llbracket \varphi \rrbracket_{\mathfrak{M}}(w_i)\bigr),
+\]
+and $\mathsf{RelSat}_k(\mathfrak{M}, M, C, R, \vec{w})$ for the restriction to formulas with $\mathrm{md}(\varphi) \le k$. Two worlds $w_1, w_2 \in W$ are \emph{$\ML_{M,C}$-equivalent} ($w_1 \equiv_{M,C} w_2$) iff $\mathsf{RelSat}(\mathfrak{M}, M, C, \mathrm{Eq}_2, (w_1, w_2))$, and \emph{depth-$k$ equivalent} ($w_1 \equiv_{M,C}^k w_2$) iff $\mathsf{RelSat}_k(\mathfrak{M}, M, C, \mathrm{Eq}_2, (w_1, w_2))$. (Working inside a single model $\mathfrak{M}$ is without loss of generality by taking disjoint unions of Kripke models.)
+
+\section{Clone-Parameterized Polymorphism Bisimulations and Comparison Games}
+
+A \emph{position family} on $\mathfrak{M}$ is a predicate $Z$ on triples $(m, R, \vec{w})$ with $m \in \mathbb{N}$, $R \subseteq \Bool^m$, and $\vec{w} : \mathrm{Fin}\, m \to W$. An optional arity bound $B \in \mathbb{N} \cup \{\infty\}$ imposes $m \le B$ when $B \in \mathbb{N}$ and no restriction when $B = \infty$.
+
+\begin{definition}[$(M, C)$-Polymorphism Bisimulation and Comparison Game]\label{def:polybisim}
+Let $\mathfrak{M} = (W, \to, V)$ be a Kripke model, $C$ a Boolean clone, $M \subseteq \{\Diamond, \Box\}$, and $B \in \mathbb{N} \cup \{\infty\}$.
+\begin{enumerate}
+  \item A position $(m, R, \vec{w})$ satisfies the \emph{$\Diamond$-step} $\mathsf{DiamStep}(Z, B, R, \vec{w})$ if for every forbidden pattern $\vec{b} \in \Bool^m \setminus R$ and every choice of successors $\vec{u} : \mathrm{Fin}\, m \to W$ with $w_i \to u_i$ whenever $b_i = \mathsf{true}$, there exist $m' \le B$, $\vec{c} \in \Bool^{m'}$, $\vec{x} : \mathrm{Fin}\, m' \to W$, and $Q \in \Inv(C)$ such that:
+  \begin{enumerate}
+    \item $\vec{c} \notin Q$;
+    \item for every $r < m'$, if $c_r = \mathsf{true}$ then $x_r = u_i$ for some $i$ with $b_i = \mathsf{true}$, and if $c_r = \mathsf{false}$ then $w_i \to x_r$ for some $i$ with $b_i = \mathsf{false}$;
+    \item $Z(m', Q, \vec{x})$.
+  \end{enumerate}
+  \item Dually, $(m, R, \vec{w})$ satisfies the \emph{$\Box$-step} $\mathsf{BoxStep}(Z, B, R, \vec{w})$ if for every $\vec{b} \in \Bool^m \setminus R$ and every choice of successors $\vec{u} : \mathrm{Fin}\, m \to W$ with $w_i \to u_i$ whenever $b_i = \mathsf{false}$, there exist $m' \le B$, $\vec{c} \in \Bool^{m'}$, $\vec{x} : \mathrm{Fin}\, m' \to W$, and $Q \in \Inv(C)$ such that $\vec{c} \notin Q$, for every $r < m'$ if $c_r = \mathsf{false}$ then $x_r = u_i$ for some $i$ with $b_i = \mathsf{false}$ while if $c_r = \mathsf{true}$ then $w_i \to x_r$ for some $i$ with $b_i = \mathsf{true}$, and $Z(m', Q, \vec{x})$.
+  \item A position family $Z$ is a \emph{$B$-bounded $(M, C)$-polymorphism bisimulation} if every $(m, R, \vec{w}) \in Z$ satisfies $m \le B$, $R \in \Inv(C)$, the atomic condition $\forall p \in \mathrm{Prop},\ R(i \mapsto V(p, w_i))$, $\mathsf{DiamStep}(Z, B, R, \vec{w})$ whenever $\Diamond \in M$, and $\mathsf{BoxStep}(Z, B, R, \vec{w})$ whenever $\Box \in M$.
+  \item Two worlds $w_1, w_2$ are \emph{$(M, C)$-bisimilar} ($w_1 \bisim_{M,C} w_2$) if $(2, \mathrm{Eq}_2, (w_1, w_2)) \in Z$ for some $\infty$-bounded $(M, C)$-bisimulation $Z$; they are \emph{$d$-bounded $(M, C)$-bisimilar} ($w_1 \bisim_{M,C}^{\le d} w_2$) if $Z$ is $d$-bounded.
+  \item The \emph{$k$-round $(M, C)$-comparison game} $\mathcal{G}_k^B(M, C)$ has Duplicator winning positions $\mathsf{GameWin}_k^B$ defined inductively: $\mathsf{GameWin}_0^B(m, R, \vec{w})$ holds iff $m \le B$, $R \in \Inv(C)$, and $\forall p,\, R(i \mapsto V(p, w_i))$; and $\mathsf{GameWin}_{k+1}^B(m, R, \vec{w})$ holds iff $\mathsf{GameWin}_0^B(m, R, \vec{w})$ holds together with $\mathsf{DiamStep}(\mathsf{GameWin}_k^B, B, R, \vec{w})$ (if $\Diamond \in M$) and $\mathsf{BoxStep}(\mathsf{GameWin}_k^B, B, R, \vec{w})$ (if $\Box \in M$).
+\end{enumerate}
+\end{definition}
+
+The intuition behind $\mathsf{DiamStep}$ is immediate: if $\Diamond\varphi$ were to violate $R$ at $\vec{w}$, producing a forbidden truth vector $\vec{b} \notin R$, then each coordinate $i$ with $b_i = \mathsf{true}$ must have a witness successor $u_i$ satisfying $\varphi$, while every successor of every coordinate $i$ with $b_i = \mathsf{false}$ must falsify $\varphi$. Duplicator's response $(m', Q, \vec{x}, \vec{c})$ forces $\varphi$ to realize the forbidden pattern $\vec{c} \notin Q$ at $\vec{x}$, contradicting preservation of $Q$ at $\vec{x}$.
+
+\begin{theorem}[Universal Invariance of Polymorphism Bisimulations]\label{thm:inv}
+For every Kripke model $\mathfrak{M}$, every modal signature $M$, every Boolean clone $C$, every arity bound $B \in \mathbb{N} \cup \{\infty\}$, and every $B$-bounded $(M, C)$-polymorphism bisimulation $Z$:
+\[
+  Z(m, R, \vec{w}) \implies \mathsf{RelSat}(\mathfrak{M}, M, C, R, \vec{w}).
+\]
+In particular, $w_1 \bisim_{M,C} w_2 \implies w_1 \equiv_{M,C} w_2$.
+\end{theorem}
+
+\begin{proof}
+We proceed by structural induction on $\varphi \in \ML_{M,C}$ simultaneously for all $(m, R, \vec{w}) \in Z$.
+\begin{itemize}
+  \item \emph{Atoms.} For $\varphi = p$, $R(i \mapsto V(p, w_i))$ holds directly by the atomic clause of $Z$.
+  \item \emph{Clone operations.} For $\varphi = f(\psi_0, \dots, \psi_{n-1})$ with $f \in C^{(n)}$, the induction hypothesis gives $R(i \mapsto \llbracket \psi_r \rrbracket(w_i))$ for each $r < n$. Since $R \in \Inv(C)$, $f$ preserves $R$, hence $R(i \mapsto f(r \mapsto \llbracket \psi_r \rrbracket(w_i))) = R(i \mapsto \llbracket \varphi \rrbracket(w_i))$.
+  \item \emph{Diamond.} Suppose $\varphi = \Diamond\psi$ ($\Diamond \in M$) and assume toward a contradiction that $\vec{b} := (i \mapsto \llbracket \Diamond\psi \rrbracket(w_i)) \notin R$. For each $i$ with $b_i = \mathsf{true}$, choose $u_i$ with $w_i \to u_i$ and $\llbracket \psi \rrbracket(u_i) = \mathsf{true}$; for $b_i = \mathsf{false}$, set $u_i = w_i$. Applying $\mathsf{DiamStep}(Z, B, R, \vec{w})$ yields $(m', Q, \vec{x}, \vec{c})$ with $\vec{c} \notin Q$ and $Z(m', Q, \vec{x})$. For every $r < m'$: if $c_r = \mathsf{true}$, then $x_r = u_i$ for some $i$ with $b_i = \mathsf{true}$, so $\llbracket \psi \rrbracket(x_r) = \mathsf{true} = c_r$; if $c_r = \mathsf{false}$, then $w_i \to x_r$ for some $i$ with $b_i = \mathsf{false}$ (meaning $\llbracket \Diamond\psi \rrbracket(w_i) = \mathsf{false}$), so $\llbracket \psi \rrbracket(x_r) = \mathsf{false} = c_r$. Thus $(r \mapsto \llbracket \psi \rrbracket(x_r)) = \vec{c} \notin Q$, contradicting the induction hypothesis applied to $\psi$ at $(m', Q, \vec{x}) \in Z$.
+  \item \emph{Box.} Exact Boolean dual of the $\Diamond$ case using $\mathsf{BoxStep}$. \qedhere
+\end{itemize}
+\end{proof}
+
+The same induction on $k$ yields the finite-round soundness theorem:
+
+\begin{theorem}[Soundness of $\mathcal{G}_k(M, C)$]\label{thm:game-inv}
+For every Kripke model $\mathfrak{M}$, $M$, $C$, $B$, and $k \in \mathbb{N}$:
+\[
+  \mathsf{GameWin}_k^B(m, R, \vec{w}) \implies \mathsf{RelSat}_k(\mathfrak{M}, M, C, R, \vec{w}).
+\]
+\end{theorem}
+
+\section{Hennessy--Milner and Finite-Round Game Characterizations}
+
+To prove the converse (completeness), we use the \emph{canonical realized relation} of a tuple of worlds $\vec{x} : \mathrm{Fin}\, m' \to W$:
+\[
+  \mathsf{RealizedRel}(\mathfrak{M}, M, C, \vec{x})(\vec{v}) :\iff \exists \varphi \in \ML_{M,C},\ \forall r < m',\ \llbracket \varphi \rrbracket_{\mathfrak{M}}(x_r) = v_r,
+\]
+and its depth-$k$ counterpart $\mathsf{RealizedRel}_k(\mathfrak{M}, M, C, \vec{x})$ restricting to $\mathrm{md}(\varphi) \le k$.
+
+\begin{lemma}[Closure of Realized Relations under $C$]\label{lem:realized}
+For every $\mathfrak{M}, M, C$, every $\vec{x} : \mathrm{Fin}\, m' \to W$, and every $k \in \mathbb{N}$, both $\mathsf{RealizedRel}(\mathfrak{M}, M, C, \vec{x})$ and $\mathsf{RealizedRel}_k(\mathfrak{M}, M, C, \vec{x})$ belong to $\Inv(C)$.
+\end{lemma}
+
+\begin{proof}
+Let $f \in C^{(n)}$ and suppose each row $j < n$ of a matrix $A : \mathrm{Fin}\, n \times \mathrm{Fin}\, m' \to \Bool$ is realized on $\vec{x}$ by a formula $\varphi_j \in \ML_{M,C}$ (of depth $\le k$). Then $f(\varphi_0, \dots, \varphi_{n-1}) \in \ML_{M,C}$ (also of depth $\le k$) realizes the columnwise $f$-image of $A$ on $\vec{x}$.
+\end{proof}
+
+\begin{lemma}[Modal Step Construction from Finite Candidate Lists]\label{lem:step}
+Let $\mathfrak{M}$ be any Kripke model, $M$ a modal signature with $\Diamond \in M$, $C$ a Boolean clone, and $(m, R, \vec{w})$ a position satisfying $\mathsf{RelSat}(\mathfrak{M}, M, C, R, \vec{w})$ with $R \in \Inv(C)$. Suppose $\vec{b} \in \Bool^m \setminus R$ and $\vec{u} : \mathrm{Fin}\, m \to W$ satisfies $w_i \to u_i$ whenever $b_i = \mathsf{true}$. Suppose further that $L_{\mathsf{T}} \subseteq \{u_i \mid b_i = \mathsf{true}\}$ is a finite list containing all $u_i$ with $b_i = \mathsf{true}$, and $L_{\mathsf{F}} \subseteq \{y \mid \exists i,\, b_i = \mathsf{false} \land w_i \to y\}$ is a finite list of successors such that for every $\psi \in \ML_{M,C}$ with $\forall y \in L_{\mathsf{F}},\, \llbracket \psi \rrbracket(y) = \mathsf{false}$, we also have $\llbracket \Diamond\psi \rrbracket(w_i) = \mathsf{false}$ for all $i$ with $b_i = \mathsf{false}$.
+
+Form the concatenated tuple $\vec{x}$ of length $m' = |L_{\mathsf{T}}| + |L_{\mathsf{F}}|$ listing $L_{\mathsf{T}}$ followed by $L_{\mathsf{F}}$, define $\vec{c} \in \Bool^{m'}$ to be $\mathsf{true}$ on $L_{\mathsf{T}}$ and $\mathsf{false}$ on $L_{\mathsf{F}}$, and set $Q := \mathsf{RealizedRel}(\mathfrak{M}, M, C, \vec{x})$. Then $Q \in \Inv(C)$, $\vec{c} \notin Q$, and $\mathsf{RelSat}(\mathfrak{M}, M, C, Q, \vec{x})$ holds. The exact dual holds for $\Box \in M$, and the identical construction works for depth $k+1 \to k$ using $\mathsf{RealizedRel}_k$.
+\end{lemma}
+
+\begin{proof}
+By \resultref{Lemma}{lem:realized}, $Q \in \Inv(C)$, and $\mathsf{RelSat}(\mathfrak{M}, M, C, Q, \vec{x})$ holds tautologically by definition of $Q$. Suppose toward a contradiction that $\vec{c} \in Q$, witnessed by some $\psi \in \ML_{M,C}$. Then for every $i$ with $b_i = \mathsf{true}$, $u_i \in L_{\mathsf{T}}$ gives $\llbracket \psi \rrbracket(u_i) = \mathsf{true}$ and hence $\llbracket \Diamond\psi \rrbracket(w_i) = \mathsf{true} = b_i$. For every $i$ with $b_i = \mathsf{false}$, $\psi$ evaluates to $\mathsf{false}$ on all of $L_{\mathsf{F}}$, so by hypothesis $\llbracket \Diamond\psi \rrbracket(w_i) = \mathsf{false} = b_i$. Therefore $(i \mapsto \llbracket \Diamond\psi \rrbracket(w_i)) = \vec{b}$, contradicting $\mathsf{RelSat}(\mathfrak{M}, M, C, R, \vec{w})$ and $\vec{b} \notin R$.
+\end{proof}
+
+\begin{theorem}[Image-Finite Hennessy--Milner Theorem]\label{thm:hm}
+Let $\mathfrak{M}$ be an image-finite Kripke model (over an arbitrary proposition set $\mathrm{Prop}$), $M \subseteq \{\Diamond, \Box\}$, and $C$ an arbitrary Boolean clone. Then for all $w_1, w_2 \in W$:
+\[
+  w_1 \equiv_{M,C} w_2 \iff w_1 \bisim_{M,C} w_2.
+\]
+\end{theorem}
+
+\begin{proof}
+The implication ($\Leftarrow$) is \resultref{Theorem}{thm:inv}. For ($\Rightarrow$), define the semantic position family
+\[
+  Z_{\mathrm{sem}}(m, R, \vec{w}) :\iff R \in \Inv(C) \land \mathsf{RelSat}(\mathfrak{M}, M, C, R, \vec{w}).
+\]
+Since $\mathfrak{M}$ is image-finite, for any $\vec{w} : \mathrm{Fin}\, m \to W$ and $\vec{b} \in \Bool^m \setminus R$, the union of all successor sets $\{y \mid \exists i,\, b_i = \mathsf{false} \land w_i \to y\}$ is finite and serves directly as $L_{\mathsf{F}}$ in \resultref{Lemma}{lem:step} (and dually for $\Box$). Hence $Z_{\mathrm{sem}}$ is an $(M, C)$-polymorphism bisimulation. Because $\mathrm{Eq}_2 \in \Inv(C)$ and $w_1 \equiv_{M,C} w_2$ implies $Z_{\mathrm{sem}}(2, \mathrm{Eq}_2, (w_1, w_2))$, we conclude $w_1 \bisim_{M,C} w_2$.
+\end{proof}
+
+\begin{theorem}[Image-Finite $k$-Round Game Characterization]\label{thm:game-if}
+Let $\mathfrak{M}$ be an image-finite Kripke model, $M \subseteq \{\Diamond, \Box\}$, $C$ a Boolean clone, and $k \in \mathbb{N}$. Then for all $w_1, w_2 \in W$:
+\[
+  w_1 \equiv_{M,C}^k w_2 \iff \mathsf{GameWin}_k^\infty(2, \mathrm{Eq}_2, (w_1, w_2)).
+\]
+\end{theorem}
+
+\begin{proof}
+Induction on $k$ using \resultref{Theorem}{thm:game-inv} and the depth-$k$ version of \resultref{Lemma}{lem:step}.
+\end{proof}
+
+When $\mathrm{Prop}$ is finite, image-finiteness is not even required for the finite-round game:
+
+\begin{theorem}[Unconditional Finite-Proposition $k$-Round Game Characterization]\label{thm:game-finprop}
+Let $\mathfrak{M}$ be an \emph{arbitrary} (possibly infinitely branching) Kripke model over a finite proposition set $\mathrm{Prop} = \mathrm{Fin}\, N$, $M \subseteq \{\Diamond, \Box\}$, $C$ a Boolean clone, and $k \in \mathbb{N}$. Then for all $w_1, w_2 \in W$:
+\[
+  w_1 \equiv_{M,C}^k w_2 \iff \mathsf{GameWin}_k^\infty(2, \mathrm{Eq}_2, (w_1, w_2)).
+\]
+\end{theorem}
+
+\begin{proof}
+By induction on $k$, there exists a finite basis of formulas $\psi_0, \dots, \psi_{r-1} \in \ML_{M,C}$ of depth $\le k$ such that every $\varphi \in \ML_{M,C}$ of depth $\le k$ is semantically equivalent on $\mathfrak{M}$ to some $\psi_j$: for $k = 0$, the $N$ atoms generate at most $2^{2^N}$ distinct Boolean functions on $\Bool^N$; for $k+1$, each depth-$k$ basis formula yields at most two modal formulas ($\Diamond\psi_j, \Box\psi_j$), giving a finite pool of at most $N + 2r$ generators and hence finitely many Boolean combinations under $C$.
+
+Now, given any (possibly infinite) set of successors $S = \{y \mid \exists i,\, b_i = \mathsf{false} \land w_i \to y\}$, each $y \in S$ has a depth-$k$ truth signature $\sigma(y) \in \Bool^r$ over the finite basis. Since $\Bool^r$ has cardinality $2^r$, picking one representative from $S$ for each realized signature produces a \emph{finite} list $L_{\mathsf{F}} \subseteq S$ of length at most $2^r$ satisfying the exact hypothesis of \resultref{Lemma}{lem:step} at depth $k$. Induction on $k$ completes the proof.
+\end{proof}
+
+\section{Baker--Pixley Finite-Arity Collapse and Classical Recoveries}
+
+A natural question is when the unbounded arity $m'$ in \resultref{Definition}{def:polybisim} can be replaced by a fixed finite arity bound $d$. In universal algebra, the Baker--Pixley theorem~\cite{BakerPixley1975} identifies \emph{near-unanimity operations} as the exact algebraic mechanism for finite-arity relational decomposability.
+
+An operation $h : \Bool^{d+1} \to \Bool$ ($d \ge 1$) is a \emph{$(d+1)$-ary near-unanimity (NU) operation} if whenever at least $d$ of its $d+1$ arguments equal a value $a \in \Bool$, we have $h(\vec{v}) = a$. For $d = 2$, a $3$-ary NU operation is precisely the ternary majority operation $\maj \in \mathsf{D}_2$.
+
+\begin{theorem}[Baker--Pixley $d$-Decomposability]\label{thm:bp}
+Let $d \ge 1$ and suppose the Boolean clone $C$ contains a $(d+1)$-ary near-unanimity operation $h \in C^{(d+1)}$. Let $Q \in \Inv(C)$ be $k$-ary and let $\vec{c} \in \Bool^k \setminus Q$. Then there exist $m' \le d$ and a coordinate map $s : \mathrm{Fin}\, m' \to \mathrm{Fin}\, k$ such that the projected relation $Q_s := \mathsf{projRel}_s(Q) \in \Inv(C)$ satisfies $\vec{c} \circ s \notin Q_s$.
+\end{theorem}
+
+\begin{proof}
+We prove by induction on $|I|$ that for every finite index set $I \subseteq \mathrm{Fin}\, k$, if $\vec{c}\!\upharpoonright_I$ agrees with some tuple in $Q$ on every subset $J \subseteq I$ of size $\le d$, then $\vec{c}\!\upharpoonright_I$ agrees with some tuple in $Q$ on all of $I$. For $|I| \le d$ this is immediate. For $|I| \ge d+1$, pick $d+1$ distinct indices $a_0, \dots, a_d \in I$. By the induction hypothesis applied to $I \setminus \{a_j\}$ ($0 \le j \le d$), there exist tuples $\vec{u}^{(j)} \in Q$ matching $\vec{c}$ on $I \setminus \{a_j\}$. Applying $h \in C^{(d+1)}$ rowwise to $\vec{u}^{(0)}, \dots, \vec{u}^{(d)}$ yields a tuple $\vec{u}^* \in Q$ (since $h \triangleright Q$). For every $t \in I$, at most one $j$ has $a_j = t$, so at least $d$ of the values $u^{(j)}_t$ equal $c_t$; by the near-unanimity property of $h$, $u^*_t = c_t$. Applying the contrapositive to $I = \mathrm{Fin}\, k$ yields a subset $J \subseteq \mathrm{Fin}\, k$ of size $m' \le d$ witnessing $\vec{c}\!\upharpoonright_J \notin Q\!\upharpoonright_J$.
+\end{proof}
+
+\begin{theorem}[Baker--Pixley Bounded-Arity Collapse]\label{thm:bp-collapse}
+Let $d \ge 1$ and suppose $C$ contains a $(d+1)$-ary near-unanimity operation (in particular, $d = 2$ for every Post clone $C \supseteq \mathsf{D}_2$, including $\BF$, $\Mon$, and $\mathsf{D}_2$). On every image-finite Kripke model $\mathfrak{M}$ with nonempty proposition set $\mathrm{Prop}$, for every $M \subseteq \{\Diamond, \Box\}$ and all $w_1, w_2 \in W$:
+\[
+  w_1 \equiv_{M,C} w_2 \iff w_1 \bisim_{M,C} w_2 \iff w_1 \bisim_{M,C}^{\le d} w_2.
+\]
+\end{theorem}
+
+\begin{proof}
+Restrict $Z_{\mathrm{sem}}$ from \resultref{Theorem}{thm:hm} to positions of arity $m \le d$. In any $\Diamond$- or $\Box$-step, \resultref{Lemma}{lem:step} produces an unbounded tuple $(k, Q, \vec{x}, \vec{c})$ with $Q \in \Inv(C)$, $\vec{c} \notin Q$, and $\mathsf{RelSat}(\mathfrak{M}, M, C, Q, \vec{x})$. \resultref{Theorem}{thm:bp} extracts a coordinate projection $s : \mathrm{Fin}\, m' \to \mathrm{Fin}\, k$ with $m' \le d$, $Q_s \in \Inv(C)$, $\vec{c} \circ s \notin Q_s$, and $\mathsf{RelSat}(\mathfrak{M}, M, C, Q_s, \vec{x} \circ s)$, which lies in the $d$-bounded semantic family. (If $d = 1$, note that $w_1 \bisim^{\le d}$ requires $2 \le d$, so for $d=1$ the collapse holds for all positions of arity $\le d$; for all clones with $d \ge 2$, $\mathrm{Eq}_2$ itself has arity $2 \le d$.)
+\end{proof}
+
+Even stronger, for the two landmark clones $\BF$ (classical modal logic) and $\Mon$ (monotone/positive modal logic), $2$-bounded polymorphism bisimilarity recovers the classical notions \emph{identically on all Kripke models} without image-finiteness:
+
+\begin{theorem}[Exact Recovery of Classical Modal Bisimulation]\label{thm:bf}
+Let $\mathfrak{M}$ be \emph{any} Kripke model with nonempty $\mathrm{Prop}$, and let $M = \{\Diamond, \Box\}$. Then for all $w_1, w_2 \in W$, $w_1$ and $w_2$ are related by a classical modal bisimulation if and only if $w_1 \bisim_{M, \BF}^{\le 2} w_2$.
+\end{theorem}
+
+\begin{proof}
+($\Rightarrow$) Given a classical bisimulation $E \subseteq W \times W$, define $Z(2, \mathrm{Eq}_2, (w_1, w_2)) :\iff E(w_1, w_2)$ (and false for other arities/relations). Any forbidden pattern $\vec{b} \notin \mathrm{Eq}_2$ is either $(\mathsf{true}, \mathsf{false})$ or $(\mathsf{false}, \mathsf{true})$, and the classical forth/back clauses of $E$ immediately supply the required $2$-ary response with $Q = \mathrm{Eq}_2$.
+
+($\Leftarrow$) Let $Z$ be a $2$-bounded $(\{\Diamond, \Box\}, \BF)$-bisimulation. Because $\BF$ contains both constant operations $\mathsf{false}, \mathsf{true}$, every nonempty $Q \in \Inv(\BF)$ contains both constant tuples $\vec{0}$ and $\vec{1}$. Since $\mathrm{Prop} \neq \emptyset$, every $(m', Q, \vec{x}) \in Z$ has $Q$ nonempty; hence any forbidden $\vec{c} \notin Q$ with $m' \le 2$ must have $m' = 2$ and $\vec{c} \in \{(\mathsf{true}, \mathsf{false}), (\mathsf{false}, \mathsf{true})\}$. Moreover, if $Q \in \Inv(\BF)$ omits $(\mathsf{true}, \mathsf{false})$, closure under $\neg \in \BF$ forces $Q$ to also omit $(\mathsf{false}, \mathsf{true})$, so $Q = \mathrm{Eq}_2$! Defining $E(u, v) :\iff Z(2, \mathrm{Eq}_2, (u, v)) \lor Z(2, \mathrm{Eq}_2, (v, u))$ therefore yields a classical modal bisimulation.
+\end{proof}
+
+\begin{theorem}[Exact Recovery of Directed Simulation]\label{thm:mon}
+Let $\mathfrak{M}$ be \emph{any} Kripke model with nonempty $\mathrm{Prop}$, and let $M = \{\Diamond, \Box\}$. Recall~\cite{KurtoninaDeRijke1997} that a \emph{directed simulation} is a binary relation $S \subseteq W \times W$ such that whenever $S(w_1, w_2)$: (i)~$V(p, w_1) = \mathsf{true} \implies V(p, w_2) = \mathsf{true}$; (ii)~$w_1 \to u_1 \implies \exists u_2,\, w_2 \to u_2 \land S(u_1, u_2)$; and (iii)~$w_2 \to u_2 \implies \exists u_1,\, w_1 \to u_1 \land S(u_1, u_2)$. Then $w_1$ and $w_2$ are mutually directed-similar ($S(w_1, w_2) \land S(w_2, w_1)$ for some directed simulation $S$) if and only if $w_1 \bisim_{M, \Mon}^{\le 2} w_2$.
+\end{theorem}
+
+\begin{proof}
+($\Rightarrow$) Given a directed simulation $S$, define $Z$ on arity $2$ by $Z(2, \le_2, (u, v)) \iff S(u, v)$, $Z(2, \ge_2, (u, v)) \iff S(v, u)$, and $Z(2, \mathrm{Eq}_2, (u, v)) \iff S(u, v) \land S(v, u)$. Since $\le_2, \ge_2, \mathrm{Eq}_2 \in \Inv(\Mon)$, clauses (i)--(iii) verify both $\mathsf{DiamStep}$ and $\mathsf{BoxStep}$ directly.
+
+($\Leftarrow$) Let $Z$ be a $2$-bounded $(\{\Diamond, \Box\}, \Mon)$-bisimulation. Again $\mathsf{false}, \mathsf{true} \in \Mon$, so every $(m', Q, \vec{x}) \in Z$ has $Q$ containing $\vec{0}$ and $\vec{1}$, forcing any forbidden $\vec{c} \notin Q$ to have $m' = 2$ and $\vec{c} \in \{(\mathsf{true}, \mathsf{false}), (\mathsf{false}, \mathsf{true})\}$. Define
+\[
+  S(u, v) :\iff \exists Q \in \Inv(\Mon),\ \bigl(Z(2, Q, (u, v)) \land (\mathsf{true}, \mathsf{false}) \notin Q\bigr) \lor \bigl(Z(2, Q, (v, u)) \land (\mathsf{false}, \mathsf{true}) \notin Q\bigr).
+\]
+Then $Z(2, \mathrm{Eq}_2, (w_1, w_2))$ gives both $S(w_1, w_2)$ and $S(w_2, w_1)$, and $\mathsf{DiamStep}$ / $\mathsf{BoxStep}$ on the forbidden vector $(\mathsf{true}, \mathsf{false})$ (resp. $(\mathsf{false}, \mathsf{true})$) directly verify clauses (ii) and (iii) of a directed simulation.
+\end{proof}
+
+\section{Sharp Unbounded-Arity Separations}
+
+In Post's lattice, the clones lacking a near-unanimity operation are precisely those below $\mathsf{E}$ (conjunctive), $\mathsf{V}$ (disjunctive), or $\mathsf{L}$ (affine). We show that for all three canonical families, unbounded arity in \resultref{Definition}{def:polybisim} is strictly necessary.
+
+\begin{theorem}[Sharp Unbounded-Arity Separations]\label{thm:sep}
+For every integer $n \ge 1$, there exist finite (hence image-finite) Kripke models $\mathfrak{M}_n^{\mathsf{E}_2}$, $\mathfrak{M}_n^{\mathsf{V}_2}$, and $\mathfrak{M}_n^{\mathsf{L}_0}$ over $\mathrm{Prop} = \mathrm{Fin}(n+1)$ with distinguished roots $(u, v)$ such that:
+\begin{enumerate}
+  \item In $\mathfrak{M}_n^{\mathsf{E}_2}$, $u \bisim_{\{\Box\}, \mathsf{E}_2} v$, yet $u \not\bisim_{\{\Box\}, \mathsf{E}_2}^{\le n} v$.
+  \item In $\mathfrak{M}_n^{\mathsf{V}_2}$, $u \bisim_{\{\Diamond\}, \mathsf{V}_2} v$, yet $u \not\bisim_{\{\Diamond\}, \mathsf{V}_2}^{\le n} v$.
+  \item In $\mathfrak{M}_n^{\mathsf{L}_0}$, $u \bisim_{\{\Diamond\}, \mathsf{L}_0} v$, yet $u \not\bisim_{\{\Diamond\}, \mathsf{L}_0}^{\le n} v$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+We give the three constructions explicitly; in each case, the positive half follows from \resultref{Theorem}{thm:hm} by structural induction on $\varphi$, and the negative half uses a pigeonhole argument on $m' \le n < n+1$.
+
+\emph{(1) Conjunctive clone $\mathsf{E}_2$ with $\Box$.} Set $W = \{u, v, v_\ell, u_0, \dots, u_n\}$ with edges $u \to u_j$ ($0 \le j \le n$) and $v \to v_\ell$, and valuation $V(p, u_j) = \mathsf{true} \iff p \neq j$, while $V(p, \cdot) = \mathsf{false}$ at $u, v, v_\ell$. Every $f \in \mathsf{E}_2$ preserves $H_3$, $\{0\}$, and $\{1\}$, which implies $f(\vec{x}) = \mathsf{true} \iff \forall i \in S_f,\, x_i = \mathsf{true}$ (and in particular $f$ commutes with universal quantification over $j \in \mathrm{Fin}(n+1)$). Induction on $\varphi \in \ML_{\{\Box\}, \mathsf{E}_2}$ shows $\llbracket \varphi \rrbracket(u) = \llbracket \varphi \rrbracket(v)$ and $(\forall j,\, \llbracket \varphi \rrbracket(u_j) = \mathsf{true}) \iff \llbracket \varphi \rrbracket(v_\ell) = \mathsf{true}$; hence $u \bisim_{\{\Box\}, \mathsf{E}_2} v$ by \resultref{Theorem}{thm:hm}.
+
+Suppose toward a contradiction that an $n$-bounded bisimulation $Z$ relates $(u, v)$ via $\mathrm{Eq}_2$. Challenge $\mathsf{BoxStep}$ with $\vec{b} = (\mathsf{true}, \mathsf{false}) \notin \mathrm{Eq}_2$ and $v \to v_\ell$. Duplicator must produce $m' \le n$, $\vec{c} \notin Q$, and $\vec{x}$ with $Z(m', Q, \vec{x})$, where $c_r = \mathsf{true} \implies x_r \in \{u_0, \dots, u_n\}$ and $c_r = \mathsf{false} \implies x_r = v_\ell$. Since $m' \le n < n+1$, by pigeonhole there exists $k \in \mathrm{Fin}(n+1)$ such that $u_k$ does not appear among $x_0, \dots, x_{m'-1}$. Then for proposition $p = k$, we have $V(k, x_r) = \mathsf{true}$ whenever $c_r = \mathsf{true}$ (as $x_r = u_j$ with $j \neq k$) and $V(k, x_r) = \mathsf{false}$ whenever $c_r = \mathsf{false}$ (as $x_r = v_\ell$). Thus $(r \mapsto V(k, x_r)) = \vec{c} \notin Q$, violating the atomic clause of $Z$.
+
+\emph{(2) Disjunctive clone $\mathsf{V}_2$ with $\Diamond$.} Exact dual: set $W = \{u, v, u_\ell, v_0, \dots, v_n\}$ with edges $u \to u_\ell$ and $v \to v_j$ ($0 \le j \le n$), valuation $V(p, u_\ell) = \mathsf{true}$, $V(p, v_j) = \mathsf{true} \iff p = j$, and $V(p, u) = V(p, v) = \mathsf{false}$. Since every $f \in \mathsf{V}_2$ commutes with existential quantification over $j$, induction shows $\llbracket \varphi \rrbracket(u) = \llbracket \varphi \rrbracket(v)$ and $\llbracket \varphi \rrbracket(u_\ell) = \mathsf{true} \iff \exists j,\, \llbracket \varphi \rrbracket(v_j) = \mathsf{true}$, giving $u \bisim_{\{\Diamond\}, \mathsf{V}_2} v$. Challenging $\mathsf{DiamStep}$ with $\vec{b} = (\mathsf{true}, \mathsf{false})$ and $u \to u_\ell$ forces any $m' \le n$ response to miss some $v_k$, upon which $V(k, \vec{x}) = \vec{c} \notin Q$, contradiction.
+
+\emph{(3) Affine clone $\mathsf{L}_0$ with $\Diamond$.} Set $W = \{u, v, v^*, u_0, \dots, u_n, v_0, \dots, v_n\}$ with edges $u \to u_j$, $v \to v_j$ ($0 \le j \le n$), and $v \to v^*$. Set $V(p, u_j) = V(p, v_j) = \mathsf{true} \iff p = j$, $V(p, v^*) = \mathsf{true}$, and $V(p, u) = V(p, v) = \mathsf{false}$. Every $f \in \mathsf{L}_0$ is an $\mathbb{F}_2$-linear combination of its inputs and hence commutes with finite $\bigoplus_{j=0}^n$. Induction on $\varphi \in \ML_{\{\Diamond\}, \mathsf{L}_0}$ shows $\llbracket \varphi \rrbracket(u_j) = \llbracket \varphi \rrbracket(v_j)$, $\llbracket \varphi \rrbracket(v^*) = \bigoplus_{j=0}^n \llbracket \varphi \rrbracket(u_j)$ (note that for every atom $p$, exactly one $u_j$ has $V(p, u_j) = \mathsf{true}$, so the XOR is $\mathsf{true} = V(p, v^*)$), and consequently $\llbracket \varphi \rrbracket(u) = \llbracket \varphi \rrbracket(v)$ (whenever $\bigoplus_j \llbracket \varphi \rrbracket(u_j) = \mathsf{true}$, at least one $u_j$ satisfies $\varphi$). Thus $u \bisim_{\{\Diamond\}, \mathsf{L}_0} v$.
+
+Conversely, suppose an $n$-bounded bisimulation $Z$ relates $(u, v)$ via $\mathrm{Eq}_2$. Challenge $\mathsf{DiamStep}$ with $\vec{b} = (\mathsf{false}, \mathsf{true})$ and $v \to v^*$. Duplicator's response $(m', Q, \vec{x}, \vec{c})$ has $m' \le n$, $c_r = \mathsf{true} \implies x_r = v^*$, and $c_r = \mathsf{false} \implies x_r \in \{u_0, \dots, u_n\}$. By pigeonhole, some $u_k$ ($k \in \mathrm{Fin}(n+1)$) is omitted from $\vec{x}$. Then for $p = k$, $V(k, v^*) = \mathsf{true}$ and $V(k, u_j) = \mathsf{false}$ for all $j \neq k$, so $(r \mapsto V(k, x_r)) = \vec{c} \notin Q$, contradiction.
+\end{proof}
+
+\begin{remark}[Complete Dichotomy Picture Across Post's Lattice]\label{result-format-1}
+Combining Theorems~\ref{thm:bp-collapse} and~\ref{thm:sep} illuminates the exact structural landscape of Venema's problem across Post's lattice: the clones admitting a Baker--Pixley finite-arity collapse are precisely the near-unanimity clones (all clones above $\mathsf{D}_2$ at arity $d = 2$, together with Post's threshold chains $\mathsf{S}_{00}^d, \mathsf{S}_{10}^d, \mathsf{S}_0^d, \mathsf{S}_1^d$ at arity $d$), whereas all three non-near-unanimity families ($\mathsf{E}_2, \mathsf{V}_2, \mathsf{L}_0$) genuinely require unbounded-arity invariant relations in their polymorphism bisimulations.
+\end{remark}
+
+
+\section{Verification and prior work}
+Venema suggested combining modal moves with polymorphisms. Likely priority for the precise game and the arity separations. The algebraic decomposition principle is classical. Lean checks invariance, the image finite converse, bounded games, arity bounds and three separation families. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{BezhanishviliEtAl2026}
+N.~Bezhanishvili, B.~ten Cate, A.~Ganguly, and A.~Meier,
+\emph{Modal Fragments},
+preprint, \texttt{arXiv:2603.05055v1} [cs.LO], March 2026.
+
+\bibitem{KurtoninaDeRijke1997}
+N.~Kurtonina and M.~de Rijke,
+\emph{Simulating without negation},
+Journal of Logic and Computation \textbf{7} (1997), no.~4, 501--522.
+
+\bibitem{KurtoninaDeRijke1999}
+N.~Kurtonina and M.~de Rijke,
+\emph{Expressiveness of concept expressions in first-order description logics},
+Artificial Intelligence \textbf{107} (1999), no.~2, 303--333.
+
+\bibitem{Post1941}
+E.~L.~Post,
+\emph{The Two-Valued Iterative Systems of Mathematical Logic},
+Annals of Mathematics Studies, vol.~5, Princeton University Press, 1941.
+
+\bibitem{BakerPixley1975}
+K.~A.~Baker and A.~F.~Pixley,
+\emph{Polynomial interpolation and the Chinese remainder theorem for algebraic systems},
+Mathematische Zeitschrift \textbf{143} (1975), 165--174.
+
+\bibitem{HennessyMilner1985}
+M.~Hennessy and R.~Milner,
+\emph{Algebraic laws for nondeterminism and concurrency},
+Journal of the ACM \textbf{32} (1985), no.~1, 137--161.
+
+\bibitem{BlackburnDeRijkeVenema2001}
+P.~Blackburn, M.~de Rijke, and Y.~Venema,
+\emph{Modal Logic},
+Cambridge Tracts in Theoretical Computer Science, vol.~53, Cambridge University Press, 2001.
+
+\end{thebibliography}
+
+\end{document}

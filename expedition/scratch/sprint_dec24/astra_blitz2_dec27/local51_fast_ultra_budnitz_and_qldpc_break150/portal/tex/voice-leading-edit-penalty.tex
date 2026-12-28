@@ -1,0 +1,244 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,booktabs}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries The edit penalty for cross-cardinality voice leading}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{Luminal}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+
+\begin{document}
+\emergencystretch=3em
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}
+\emergencystretch=3em: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+
+\begin{abstract}
+Treat a chord as a multiset of pitches. Matching two chords of the same size minimizes total pitch displacement. For chords of different sizes, permit insertion and deletion at a common cost. We show that this edit metric agrees with ordinary matching at every fixed size exactly when twice that cost is at least the pitch-space diameter, under the stated diameter assumption. Treating every duplicated voice as free is incompatible with exact matching on three-note chords.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{Introduction}
+
+Modern geometric music theory models $n$-note chords as unordered multisets of pitches (or pitch classes) in the orbifold $\mathcal{A}_n = P^n / S_n$, endowed with the $\ell_1$ quotient voice-leading metric
+\[
+d_{\mathcal{A}_n}(U, V) = \min_{\sigma \in S_n} \sum_{i=1}^n d_P(u_i, v_{\sigma(i)}),
+\]
+introduced by Callender, Quinn, and Tymoczko~\cite{CQT2008,Tymoczko2006}. While $d_{\mathcal{A}_n}$ captures parsimonious voice leading between chords of the same size, tonal and post-tonal harmony routinely moves between chords of different cardinalities---for example, from a C-major triad $\{0,4,7\} \in \mathcal{A}_3$ to a dominant seventh chord $\{7,11,2,5\} \in \mathcal{A}_4$.
+
+Genuys~\cite{Genuys2019} systematically studied cross-cardinality pseudo-distances on generalized OPTIC spaces, notably the projection pseudo-distance obtained by matching the smaller chord against the closest subchord of the larger chord. Because deleting or adding a voice carries zero penalty in pure projection, these constructions fail the triangle inequality across cardinalities, leaving open both the structural obstructions to cardinality-blind voice-leading metrics and the sharpest way to obtain a genuine metric extending every $d_{\mathcal{A}_n}$. (Subsequent work by Himpel~\cite{Himpel2022} embeds chords into an enlarged amplitude-weighted Riemannian space rather than constructing an unnormalized $\ell_1$ metric directly on $\bigsqcup_{n \ge 1} \mathcal{A}_n$.)
+
+In this paper we analyze the edit metric over a bounded integer-valued pitch metric space $(P, d_P)$ of diameter $D$ (in particular $N$-tone equal temperament $\mathbb{Z}/N\mathbb{Z}$ with cyclic metric $d_N(x,y) = \min((x-y)\bmod N,\, (y-x)\bmod N)$ and diameter $\lfloor N/2 \rfloor$).
+
+\section{Obstructions to Doubling-Invariant and Hausdorff Extensions}
+
+Let $(P, d_P)$ be a metric space with finite diameter $D$ (realized in our formalization over $\mathbb{N}$-valued distances, covering any $N$-TET cyclic pitch-class space or rescaled rational tuning). Write $\mathcal{A}_n$ for length-$n$ lists over $P$ modulo permutation equivalence ($\mathrm{Perm}$).
+
+\begin{theorem}[Impossibility of Doubling-Invariant Extensions]
+Let $D : \mathrm{List}(P) \times \mathrm{List}(P) \to \mathbb{N}$ satisfy the triangle inequality and restrict to $d_{\mathcal{A}_3}$ on $\mathcal{A}_3$. If $x, y \in P$ are distinct pitches, then it is impossible that simultaneously $D([x,x,y], [x,y]) = 0$ and $D([x,y], [x,y,y]) = 0$.
+\end{theorem}
+
+\begin{proof}
+By the triangle inequality, $D([x,x,y], [x,y,y]) \le D([x,x,y], [x,y]) + D([x,y], [x,y,y]) = 0$. Since $D$ restricts to $d_{\mathcal{A}_3}$ on $\mathcal{A}_3$, we obtain $d_{\mathcal{A}_3}([x,x,y], [x,y,y]) = 0$, which implies $[x,x,y]$ is a permutation of $[x,y,y]$. Cancelling one copy of $x$ and one copy of $y$ forces $x = y$, contradicting $x \ne y$.
+\end{proof}
+
+\begin{theorem}[Quantitative Diameter Obstruction]
+Let $D : \mathrm{List}(P) \times \mathrm{List}(P) \to \mathbb{N}$ satisfy the triangle inequality and restrict to $d_{\mathcal{A}_n}$ on $\mathcal{A}_n$. Then for any pitches $x, y \in P$ and any chord $W \in \mathrm{List}(P)$ of arbitrary cardinality,
+\[
+D(x^n, W) + D(W, y^n) \;\ge\; n \cdot d_P(x, y),
+\]
+where $x^n$ denotes the $n$-fold constant chord $[x,\dots,x]$.
+\end{theorem}
+
+\begin{proof}
+Every permutation of $y^n$ equals $y^n$, so $d_{\mathcal{A}_n}(x^n, y^n) = n \cdot d_P(x, y)$. Applying the triangle inequality through $W$ gives $D(x^n, W) + D(W, y^n) \ge D(x^n, y^n) = n \cdot d_P(x, y)$.
+\end{proof}
+
+\begin{remark}
+Taking $n = 2$ and $W = [x] \in \mathcal{A}_1$ shows immediately that no metric extending $d_{\mathcal{A}_2}$ can agree with the Hausdorff distance $d_H$, since $d_H([x,x], [x]) + d_H([x], [y,y]) = 0 + d_P(x,y) < 2 d_P(x,y)$ whenever $x \ne y$. More generally, $\max(D(x^n, W), D(W, y^n)) \ge \frac{n}{2} d_P(x,y) \to \infty$ as $n \to \infty$, so at least one of these two particular distances grows linearly in $n$.
+\end{remark}
+
+\section{The Sharp Unbalanced $\ell_1$ Optimal-Transport Metric}
+
+To repair Genuys's projection pseudo-distance with the minimum possible voice-creation/deletion penalty, adjoin a formal \emph{cemetery voice} $\bot$ to $P$, setting $P_\bot = P \sqcup \{\bot\}$ and defining for $\lambda \in \mathbb{N}$:
+\[
+d_\bot(a, b) = \begin{cases}
+d_P(x, y) & \text{if } a = x,\; b = y \in P, \\
+\lambda & \text{if exactly one of } a, b \text{ is } \bot, \\
+0 & \text{if } a = b = \bot.
+\end{cases}
+\]
+
+\begin{lemma}[Cemetery Metric Criterion]
+If $\lambda \ge 1$ and $D \le 2\lambda$, then $(P_\bot, d_\bot)$ is a metric space of diameter $\max(D, \lambda)$.
+\end{lemma}
+
+\begin{proof}
+Symmetry and identity of indiscernibles follow from $\lambda \ge 1$ and the metric axioms for $d_P$. The only nontrivial triangle-inequality case is $a = x \in P$, $b = \bot$, $c = z \in P$, which reads $d_P(x, z) \le \lambda + \lambda = 2\lambda$ and holds because $d_P(x, z) \le D \le 2\lambda$.
+\end{proof}
+
+For any two chords $U, V \in \mathrm{List}(P)$ of arbitrary lengths $|U|, |V|$, let $\mathrm{pad}_k(U) = U \mathbin{+\!+} \bot^k \in \mathrm{List}(P_\bot)$, and define the \emph{unbalanced $\ell_1$ optimal-transport voice-leading distance}
+\[
+d_\lambda(U, V) \;=\; d_{\mathcal{A}_{|U|+|V|}}\!\left(\mathrm{pad}_{|V|}(U),\; \mathrm{pad}_{|U|}(V)\right),
+\]
+where the quotient distance on the right is taken with respect to $d_\bot$.
+
+\begin{lemma}[Cemetery Cancellation]
+If $D \le 2\lambda$ and $|A| = |B|$ in $\mathrm{List}(P_\bot)$, then
+\[
+d_{\mathcal{A}_{|A|+1}}(\bot :: A,\; \bot :: B) \;=\; d_{\mathcal{A}_{|A|}}(A, B).
+\]
+Consequently, appending $k$ extra copies of $\bot$ to both $A$ and $B$ leaves the $d_\bot$-quotient distance unchanged.
+\end{lemma}
+
+\begin{proof}
+The upper bound matches the two leading $\bot$'s at cost $0$. For the lower bound, take an optimal permutation $B'$ of $\bot :: B$ for $\bot :: A$. If $B'$ starts with $\bot$, dropping both heads gives a permutation of $B$ of the same cost. Otherwise $B' = v :: (\ell_1 \mathbin{+\!+} \bot :: \ell_2)$ for some $v \in P$; splitting $A = a_1 \mathbin{+\!+} a_0 :: a_2$ at $|\ell_1|$ and swapping $v$ with $\bot$ replaces $\lambda + d_\bot(a_0, \bot)$ by $d_\bot(a_0, v)$. If $a_0 = \bot$ both equal $\lambda$; if $a_0 = u \in P$, then $d_P(u, v) \le D \le 2\lambda = \lambda + d_\bot(u, \bot)$, so the swap never increases total cost.
+\end{proof}
+
+\begin{theorem}[Global Metricity]
+Whenever $\lambda \ge 1$ and $D \le 2\lambda$, $d_\lambda$ is a genuine metric on $\bigsqcup_{n \ge 0} \mathcal{A}_n$: for all chords $U, V, W$ of arbitrary cardinalities, $d_\lambda(U, U) = 0$, $d_\lambda(U, V) = d_\lambda(V, U)$, $d_\lambda(U, V) = 0 \iff U \sim_{\mathrm{Perm}} V$, and $d_\lambda(U, W) \le d_\lambda(U, V) + d_\lambda(V, W)$.
+\end{theorem}
+
+\begin{proof}
+Self-distance and symmetry follow from $(P_\bot, d_\bot)$. If $d_\lambda(U, V) = 0$, then $\mathrm{pad}_{|V|}(U) \sim_{\mathrm{Perm}} \mathrm{pad}_{|U|}(V)$; filtering out $\bot$ yields $U \sim_{\mathrm{Perm}} V$. For the triangle inequality across any triple $(U, V, W)$, Cemetery Cancellation pads all three chords to the common length $L = |U| + |V| + |W|$ without changing any pairwise distance, reducing the inequality to the fixed-cardinality triangle inequality on $\mathcal{A}_L(P_\bot)$.
+\end{proof}
+
+\begin{theorem}[Sharp Restriction Threshold]
+Suppose $(P, d_P)$ realizes its diameter $D$ (i.e., $\exists\, x, y \in P$ with $d_P(x, y) = D$). Then $d_\lambda$ restricts identically to $d_{\mathcal{A}_n}$ on every fixed-cardinality space $\mathcal{A}_n$ ($n \ge 1$) \emph{if and only if} $D \le 2\lambda$.
+\end{theorem}
+
+\begin{proof}
+If $D \le 2\lambda$ and $|U| = |V| = n$, Cemetery Cancellation removes all $n$ padded $\bot$ copies, yielding $d_\lambda(U, V) = d_{\mathcal{A}_n}(U, V)$. Conversely, for $x, y \in P$ with $d_P(x, y) = D$, pairing $[x, \bot]$ against $[\bot, y]$ shows $d_\lambda([x], [y]) \le 2\lambda$; exact restriction on $\mathcal{A}_1$ therefore forces $D = d_{\mathcal{A}_1}([x], [y]) = d_\lambda([x], [y]) \le 2\lambda$.
+\end{proof}
+
+\begin{theorem}[Exact Repair of Genuys's Projection Pseudo-Distance]
+If $D \le 2\lambda$ and $|U| \le |V|$, then
+\[
+d_\lambda(U, V) \;=\; \min_{\substack{V_1 \subseteq V \\ |V_1| = |U|}} d_{\mathcal{A}_{|U|}}(U, V_1) \;+\; \lambda(|V| - |U|),
+\]
+where the minimum runs over all multiset decompositions $V \sim_{\mathrm{Perm}} V_1 \mathbin{+\!+} V_2$ with $|V_1| = |U|$.
+\end{theorem}
+
+\begin{proof}
+By Cemetery Cancellation, remove $|U|$ copies of $\bot$ from both padded chords to obtain
+\[
+d_\lambda(U, V) = d_{\mathcal{A}_{|V|}}\!\left(U \mathbin{+\!+} \bot^{|V|-|U|},\; V\right).
+\]
+Any permutation of $V$ splits as $V_1 \mathbin{+\!+} V_2$ with $|V_1| = |U|$ and $|V_2| = |V| - |U|$; matching $U$ against $V_1$ costs at least $d_{\mathcal{A}_{|U|}}(U, V_1)$, while matching $\bot^{|V|-|U|}$ against $V_2$ costs exactly $\lambda(|V| - |U|)$. Taking an optimal permutation attains equality.
+\end{proof}
+
+In $12$-tone equal temperament ($\mathbb{Z}/12\mathbb{Z}$, $D = 6$ semitones), the sharp threshold is $\lambda^* = 3$ semitones (one minor third per created or deleted voice). For example, moving from the C-major triad $\{0,4,7\}$ to $\mathrm{Cmaj7} = \{0,4,7,11\}$ has $d_3 = 0 + 3 = 3$, whereas moving from $\{0,4,7\}$ to the dominant seventh $\mathrm{G7} = \{7,11,2,5\}$ projects optimally onto $\{7,11,5\}$ (voice-leading cost $0 + 1 + 1 = 2$) plus penalty $3$, giving $d_3(\mathrm{C}, \mathrm{G7}) = 5$.
+
+\section{Formal Verification and Computational Validation}
+Lean 4.36.0. Lean checks the doubling obstruction, padded quotient metric and fixed-cardinality threshold for the stated model.
+
+\section{Priority and scope}
+Turner’s multiset metric gives the three-semitone threshold directly. The application to voice leading explains why identifying unison doublings conflicts with the fixed-cardinality distance. In Proposition~1 of \url{https://arxiv.org/abs/1109.4930}, the diameter divided by the penalty is at most two. A pitch circle of diameter six therefore requires a penalty of at least three to retain the original fixed-size distance.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz supplied the manuscript and set the proof review and publication requirements. The handoff credits AI assistance with the original research. OpenAI Codex compared the source claims, checked the proof and computational evidence, and prepared this revision.
+
+\begin{thebibliography}{9}
+
+\bibitem{CQT2008}
+C.~Callender, I.~Quinn, and D.~Tymoczko,
+\emph{Generalized voice-leading spaces},
+Science \textbf{320} (2008), no.~5874, 346--348.
+
+\bibitem{Genuys2019}
+G.~Genuys,
+\emph{Pseudo-distances between chords of different cardinality on generalized voice-leading spaces},
+Journal of Mathematics and Music \textbf{13} (2019), no.~3, 193--206.
+
+\bibitem{Himpel2022}
+B.~Himpel,
+\emph{A metric on the space of chords},
+preprint, \texttt{arXiv:2207.11035v5} (2022).
+
+\bibitem{Tymoczko2006}
+D.~Tymoczko,
+\emph{The geometry of musical chords},
+Science \textbf{313} (2006), no.~5783, 72--74.
+
+\end{thebibliography}
+
+\end{document}

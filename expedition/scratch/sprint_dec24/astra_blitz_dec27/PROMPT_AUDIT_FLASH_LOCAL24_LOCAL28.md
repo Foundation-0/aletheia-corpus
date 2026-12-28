@@ -1,0 +1,19 @@
+# Independent Blinded Verification Audit — Full 3x3 Symmetric MatMul Over F3 (`14p/47a/119nz`) & Four Zero-Axiom Bipartite Ramsey Bounds
+
+You are an independent adversarial auditor verifying TWO untrusted submission packages before repository publication (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=2`). Do NOT modify any file inside either source directory! Copy them to `$HOME/.cache/aletheia-snaps/audit_matmul_biclique/` (`chmod -R u+w` on cleanup, delete completely before finishing!).
+
+## Package A: Full 3x3 Symmetric MatMul Over F3 (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local24_structured_matmul_records/deliverable`)
+## Package B: Four Bipartite Ramsey Lower Bounds (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local28_ramsey_ds1_multicolor_sweep/deliverable` & `biclique-ramsey-49-61.tar.gz`)
+
+## Mandatory 7-Point Adversarial Audit Checklist (For BOTH Package A AND Package B!)
+1. **Archive & Checksum Integrity:** Verify `sha256sum -c SHA256SUMS` exits 0 in BOTH sandboxes (`19/19` for A, `22/22` for B) AND after extracting Package B's tarball. Confirm ZERO `.lake/`, `__pycache__/`, `.pyc`, `.o`, `.html`, or build junk in either `deliverable/`.
+2. **Independent Zero-Shared-Code Mathematical & Computational Audit:**
+   - **Package A:** Write a fresh short Python verifier over $\mathbb{F}_3$ checking that the straight-line program computes ALL 9 ordered entries of $A B$ for symmetric $3 \times 3$ matrices $A, B \in \mathbb{F}_3^{3 \times 3}$ on all 324 tensor coordinates (and exhaustive/random pairs), using exactly 14 multiplications, 47 additions, and 119 nonzeros! Run `verify.sh` / submission Python oracles across `-I -B`, `-I -O -B`, `-I -B -W error` + tamper tests.
+   - **Package B:** Write a fresh short Python verifier checking BOTH matrices directly (Peisert 49 and Paley 61): symmetric, zero diagonal, self-complementary (or checking both colors!), confirming ZERO monochromatic $K_{3,8}$, $K_{4,5}$, $K_{4,6}$ in Peisert 49 and ZERO monochromatic $K_{4,7}$ in Paley 61! Run submission C++ and Python oracles across all 3 modes + tamper rejections.
+3. **Lean 4.37.1 Clean Rebuild & Fresh Kernel Check (`Init`-only):**
+   - For BOTH A and B: confirm `lean-toolchain` is `v4.37.1`, ONLY `Init` imported (NO Mathlib, NO `sorry`, NO custom `axiom`), run `lake build --wfail` (`RC=0`), check `#print axioms` (A: standard/none; B: ALL 4 public theorems ZERO axioms!), and run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` (`RC=0`).
+   - **CRITICAL RAM SAFETY RULE:** NEVER invoke bare `leanchecker`, `leanchecker --help`, or `leanchecker --version`! ONLY run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` inside each sandbox's `lean/` directory!
+4. **Honest Scope Check:** Confirm both READMEs honestly state baselines and keep global optimality/priority open.
+5. **External Prose & Hygiene Gate:** Run `python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py"` with `--dupes --strict` on the public Markdown files of both packages (`0` failures, `0` warnings). Scan all files in both `deliverable/` trees for `/home/`, `/Users/`, internal IDs (`LOCAL24`, `LOCAL28`, `LPI-`, `SOP-`, `Track S`, `EXP-Q`, `AUDIT-`, `CS-`), or secrets (`0` hits).
+6. **Clean Teardown:** Remove `$HOME/.cache/aletheia-snaps/audit_matmul_biclique/` completely (`chmod -R u+w` first) and confirm BOTH source `deliverable/` trees still pass `sha256sum -c SHA256SUMS` untouched.
+7. **Verdict Receipt:** Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/AUDIT_FLASH_LOCAL24_LOCAL28_VERDICT.md` (`<= 40 lines`) with explicit `7/7 PASS` or `FAIL` tables for BOTH Package A and Package B, exact counts, both `SHA256SUMS` digests, and any defects found.

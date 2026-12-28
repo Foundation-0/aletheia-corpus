@@ -1,0 +1,352 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries A leading constant for prime juggling patterns}
+\author{Jacob Budnitz}
+\date{December 17, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\definecolor{cA}{HTML}{B6DAF4}
+\definecolor{cB}{HTML}{FFD79A}
+\definecolor{cC}{HTML}{AAE4C7}
+\definecolor{cD}{HTML}{E0C7F3}
+\definecolor{cE}{HTML}{FFB7AF}
+\definecolor{cF}{HTML}{F6EB91}
+\definecolor{cG}{HTML}{B2E6E8}
+\begin{abstract}
+Let $P_b(n)$ count prime juggling patterns with $b$ balls and period
+$n$, up to rotation. For every fixed $b\ge2$ we prove that
+$P_b(n)/b^n$ approaches a positive constant with exponentially small
+error. A typical cycle has one long interval on which the latest
+scheduled landing counts down. A short sequence of throws in that
+interval makes it possible to insert a beat in exactly $b$ ways
+and to reverse the insertion. We bound the remaining cycles by
+counting repeated landing heights.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{The count}
+Write $[b]=\{0,\ldots,b-1\}$. A state is a set of $b$ distinct
+nonnegative integers, the delays until the scheduled landings.
+In a forward step each positive delay decreases by one. If zero
+is present, the juggler also throws the ball that lands, filling one
+vacant slot. There is no height restriction. A prime pattern of
+period $n$ is a directed cycle of $n$ pairwise distinct states.
+We identify cyclic rotations and denote the count by $P_b(n)$.
+
+\begin{theorem}\label{result-format-1}
+For each fixed integer $b\ge2$ there exist $c_b>0$ and $0<R_b<b$
+such that
+\[
+ P_b(n)=c_b b^n+O_b(R_b^n).
+\]
+\end{theorem}
+
+Banaian et al.~\cite{banaian} determined the two-ball equivalent,
+with $c_2=1.32963879\ldots$, and constructed at least $b^{n-1}$
+patterns for general $b$. Boyce~\cite{boyce} tabulated exact
+counts. Butler et al.~\cite{butler} analyzed a lower bound from
+filled Ferrers diagrams. Its leading coefficient pertains to that
+family. The exponential rate $b$ also follows from the general
+state-cycle theorem in~\cite{rate}. Here we obtain convergence for
+the full count, including every fixed $b\ge3$. We do not evaluate
+$c_b$.
+
+\section{Reading a pattern backwards}
+From a state $S$ in reverse time, form the set
+\[
+ A(S)=\{0\}\cup\{x+1:x\in S\}.
+\]
+Discard any one member to obtain the next state. These are exactly
+the allowed reverse steps. Record the rank of the discarded member
+in increasing order, starting at rank zero. The height $h(S)$
+is the largest delay and the inner set $I(S)$ consists of the
+other $m=b-1$ delays.
+
+A letter below $b$ increases the height by one. On the inner set
+it discards that same rank from $A(I(S))$, independently of the
+height. Letter $b$ discards the largest member, leaving $A(I(S))$.
+Call this a drop. Its new height is $1+\max I(S)$, at most $h(S)$.
+
+\begin{lemma}\label{result-format-2}
+After any $m$ consecutive letters in $\{b-1,b\}$ the inner set
+is $[m]$.
+\end{lemma}
+\begin{proof}
+For either letter the new inner set consists of the smallest
+$m$ elements of $A(I(S))$. If the old inner set contains $[j]$
+with $j<m$, the new one contains $[j+1]$. Start with $j=0$.
+\end{proof}
+
+On a rising interval we call $m$ consecutive letters $b-1$ a reset.
+For instance with three balls, the two rank-two steps starting
+at $\{3,6,9\}$ give $\{0,4,10\}$ and $\{0,1,11\}$. The initial
+inner set no longer affects subsequent inner sets during the rise.
+
+\section{A reversible extra beat}
+Fix a level $K$. Read a cycle starting at height $K$ and suppose its
+heights begin
+\[
+ K,K+1,\ldots,K+r,\qquad 0\le r<n,
+\]
+with all remaining heights strictly below $K$. We allow the displayed
+interval to exhaust the cycle. In either case the transition out of
+the peak is a drop. There is only one possible starting point.
+
+Let $G_b(n,K,l)$ count such cycles having a reset wholly within the
+first $r$ transitions, with its first letter at position at least $l$.
+The starting transition has position zero.
+
+\begin{lemma}\label{result-format-3}
+For every $n\ge1$ and $K\ge0$,
+\[
+ G_b(n+1,K,1)=b\,G_b(n,K,0).
+\]
+\end{lemma}
+\begin{proof}
+Keep the starting state and insert any letter from $[b]$ before
+the rising word. Follow it by that entire word. The initial
+inner evolution may change, but the old reset is still present
+and restores $[m]$. The two inner sets therefore agree at the
+ends of the rises. The new maximum is larger by one. Dropping
+that maximum produces exactly the old state after the drop.
+Copy the remainder unchanged. The new rising states have distinct
+heights at least $K$ and the remaining states have heights below
+$K$, so no repetition has been introduced.
+
+Conversely, remove the first letter and replay the remaining
+rise from the same starting state. The reset beginning at position
+at least one survives. The same argument gives the old post-drop
+state, even when this is the starting state. Each operation recovers
+the other's word and tail. The first letter recovers the choice
+among $b$ insertions.
+\end{proof}
+
+\section{Encoding the height history}
+We show that for either $l=0$ or $l=1$, uniformly over
+$2n/5\le K\le3n/5$, there is a number $0<S_b<b$ such that
+\[
+ 0\le P_b(n)-G_b(n,K,l)\le S_b^n
+\]
+for sufficiently large $n$. Counting all choices of starting point
+for the exceptional cycles gives an upper bound.
+
+Write $S_i$ for the reverse states, $h_i=h(S_i)$, and $E_i$ for
+the discarded delay, with indices modulo $n$. The sum of the
+delays increases by $b-E_i$ at step $i$, so $\sum_i E_i=bn$.
+At a state of greatest height its largest available delay must
+be discarded. Hence every slot is at most $bn$, giving at most
+$(bn+1)^b$ initial states.
+
+Define $g_i=1+h_i-h_{i+1}$. These nonnegative integers sum to $n$
+and are positive precisely at drops. For every integer $L\ge1$
+the number of drops is at most
+\[
+ 2^L+\lfloor bn/L\rfloor .
+\]
+Indeed, at most $2^L$ distinct states lie inside $[L]$. Every
+other drop costs at least $L$ in the sum of the $E_i$.
+
+\begin{lemma}\label{result-format-4}
+For every $C>1$ there are at most $C^n$ possible gap vectors
+$(g_i)$ for all sufficiently large $n$.
+\end{lemma}
+\begin{proof}
+Give zero weight one and a positive integer $j$ weight $qr^j$,
+where $0<q,r<1$. If $N_n$ counts the vectors, comparing their
+minimum weight with the total product weight gives
+\[
+ N_n r^n q^{2^L+\lfloor bn/L\rfloor}
+ \le \left(1+\frac{q}{1-r}\right)^n .
+\]
+Choose $r$ with $1/r<C$, then $q$ small, then $L$ large so
+$(1+q/(1-r))/(r q^{b/L})<C$. The fixed factor $q^{-2^L}$
+is absorbed for large $n$.
+\end{proof}
+
+Fix an initial state and gap vector. They determine all heights.
+Replace every letter $b$ by $b-1$ to get a word on $[b]$.
+The positive gaps identify the replaced letters, so this encoding
+is injective. A block of $m$ copies of $b-1$ in the encoded word
+forces inner set $[m]$, including when it meets a drop.
+
+\section{Forbidden sets of positions}
+We find linearly many disjoint sets of at most $2b$ positions,
+each forbidden to consist entirely of the letter $b-1$ in any
+exceptional word with the fixed data. All estimates below are for
+$n\ge40b$.
+
+\emph{Low maximum.}
+Suppose $10h_i\le9n$ everywhere. Associate to each of the $n$
+endpoints the preceding $m$ transitions. Pair distinct endpoints
+of equal height and take the union of their two blocks. This union
+cannot be all $b-1$, since the two states would then have identical
+inner sets and maxima.
+
+Choose a maximal disjoint collection of these unions. Each block
+meets at most $m^2$ blocks, by specifying an offset in each at a
+shared position. If $p$ unions were chosen, at most $2m^2p$
+endpoints have blocks touching the collection. The remaining
+endpoints have distinct heights by maximality. Consequently
+$n\le2m^2p+\lfloor9n/10\rfloor+1$, giving $p\ge n/(40m^2)$.
+
+\emph{A drop landing high.}
+Suppose a drop ends above $n/10$. Just before the drop the largest
+inner delay is at least $\lfloor n/10\rfloor$. The preceding
+$\lfloor n/20\rfloor$ transitions cannot contain a complete
+block of $m$ encoded copies of $b-1$. Such a block would leave
+largest inner delay $b-2$, and this delay can grow by at most
+one per step. Take disjoint consecutive blocks within that interval.
+
+\emph{A high peak with all drops landing low.}
+Some height exceeds $9n/10$ and every drop ends at most $n/10$.
+The step after a greatest height is a drop. The ascent reaching
+that peak must start at height at most $n/10$ and therefore uses
+more than $4n/5$ rising steps. Outside this ascent there is
+insufficient time to climb from a drop to $K$. Hence the cycle has
+the required unique crossing of $K$ and rises for at least $n/4$
+steps from there. If it is exceptional, no reset occurs on that
+rise after its first letter. Partition the remaining transitions
+of the rise into disjoint blocks of length $m$, ignoring any
+incomplete final block.
+
+In the last two cases we obtain at least $n/(40b)$ blocks.
+In all three cases the chosen sets depend only on the heights.
+With $D=40m^2+40b$, the number of possible exceptional words
+for the fixed data is thus at most
+\[
+ b^n(1-b^{-2b})^{n/D}.
+\]
+Indeed each disjoint set of $s$ positions loses one of its $b^s$
+assignments. Choose $C>1$ close enough to one that
+$Cb(1-b^{-2b})^{1/D}<b$. The gap bound and the polynomial number
+of initial states now give the asserted estimate for some $S_b<b$.
+
+\section{Convergence}
+Take $K=\lfloor n/2\rfloor$, which is admissible at both lengths
+$n$ and $n+1$ for large $n$. Applying the insertion identity and
+the two exceptional estimates gives
+\[
+ |P_b(n+1)-bP_b(n)|\le b S_b^n .
+\]
+After division by $b^{n+1}$, the successive differences are
+bounded by a summable geometric sequence. Its tail gives the
+claimed exponential accuracy. Positivity follows from the lower
+bound in~\cite{banaian}. The formal proof uses the weaker
+$P_b(n)\ge b^{n-b}$ for $n\ge b$ from~\cite{rate}.
+
+\section{Verification}
+The Lean development starts from sets of distinct delays and
+counts cycles modulo rotation. Its theorem
+\texttt{Many.Ordinary.asymptotic} proves convergence with a
+positive constant and a geometric error in the normalized count.
+A separate program generates throws from permutations of landing
+residues. It checks height codes on 10,157 cycles and verifies
+243 images of the insertion bijections. Constructed examples
+also test 1,050 high profiles and 15 intervals preceding high drops.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the search toward more difficult problems
+and requested complete proofs, Lean verification and comparison
+with prior work. OpenAI Codex agents devised the height encoding,
+reset argument and reversible insertion, formalized the proof,
+tested finite cases, reviewed the literature and prepared the
+manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{banaian} E. Banaian et al.,
+\href{https://jacoblandgraf.com/papers/PrimeJuggling.pdf}{Counting prime juggling patterns}, Theorem 3 and Proposition 9.
+\bibitem{boyce} J. Boyce,
+\href{https://github.com/jkboyce/jprime/blob/main/prime\%20juggling_2025.pdf}{Notes on Prime Juggling Patterns}, 2025.
+\bibitem{rate} J. Budnitz,
+\href{https://jacobbudnitz.com/mathematics/prime-passing-cycles/}{Growth of prime passing cycles}, 2026.
+\bibitem{butler} S. Butler et al.,
+\href{https://arxiv.org/abs/2603.17284}{Enumerating Prime Patterns in Juggling Variations}, Theorems 6.3 and 6.4.
+\end{thebibliography}
+\end{document}

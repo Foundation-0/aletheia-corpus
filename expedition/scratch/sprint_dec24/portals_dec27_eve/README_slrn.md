@@ -1,0 +1,187 @@
+# SLRN – Spectral Latent Reasoning Network
+
+A research project on small latent executors: a compact recurrent core that reads records from a protected
+associative memory, decides which record to visit next, applies an operation, and decides by itself when to stop,
+all inside its latent state, without generating text.
+
+**[Research atlas](docs/research/ATLAS.md)**: shared research memory for people and agents. Dashboard, every
+hypothesis, internal result and external source, closed directions, and the current
+[frontier](docs/research/FRONTIER.md). Agents start there ([AGENTS.md](AGENTS.md)).
+
+## In plain words
+
+Language models "think" by writing text, one token at a time, and remember by keeping everything they have read.
+SLRN tests a different machine: a tiny core (a few hundred to a few thousand parameters) that keeps a small state,
+looks things up in a memory of records, follows links from record to record, computes as it goes and stops when it
+is done. The test tasks are synthetic graph programs: walk a chain of records, combine the group operations stored
+along the way, and answer. Training uses short chains (depth 1-2); testing uses chains up to depth 8 with records it
+has never seen.
+
+The longer-term question is whether the *program* can live in swappable memory rather than in the core's weights,
+so that loading a different memory changes what the frozen core computes ([RFC #134](https://github.com/jschmied/slrn/issues/134)).
+
+Everything is small and controlled: synthetic data, one GPU, pass/fail rules registered before each run, strong
+classical controls, and negative results kept.
+
+## Current status (2026-12-27)
+
+| Status | Finding |
+| --- | --- |
+| Established (synthetic graphs) | **Autonomous routing works with step-wise supervision.** Trained on depth 1-2, the core answers, routes and stops exactly through depth 8 on unseen records in 12/12 D4 seeds; an independent replay confirmed 0 mismatches over 39,960 decisions ([Exp 2+3](docs/results/exp23-long-grid-2026-12-26/README.md)). |
+| Established | **Stopping is solved for these tasks:** hard absorption at the first HALT signal; without it, running on flips 98 % of answers ([Exp 5](docs/results/exp5-halt-2026-12-27/README.md)). |
+| Mixed | **Protected memory (M8b) recalls perfectly where additive memory collapses, but hard slots are cheaper for small clean tables** (K <= 32) ([Exp 4](docs/results/exp4-capacity-2026-12-25/README.md)). |
+| Diagnosed | **From the final answer alone, training succeeds on only 2/12 seeds.** All 31 answer-only checkpoints separate by one cause: the operation selector loses slots early and they never get gradient again ([FRONTIER](docs/research/FRONTIER.md)). |
+| Running | Exp 6: memory vs explicit/slot controls on noisy keys. E-A: classical executors (GRU, LSTM, Transformer, Universal Transformer) under identical supervision. E-B: selector fixes for answer-only training. E-C: operation semantics in swappable memory. |
+| Earlier milestones | M8/M8b protected memory and M7b/M9 established within their benchmarks; M1, M4, M5 and Priority A closed negative; M6, M7 inconclusive. See [closed directions](docs/research/CLOSED.md) and the [history](docs/history.md). |
+
+Not shown: anything on real language tasks, any advantage at scale, any claim that the architecture (rather than the
+supervision) is needed. That last point is what E-A tests.
+
+## Prior art
+
+The individual mechanisms are not new. The plan ([section 1.3](docs/plan/01-research-question.md)) positions SLRN against holographic reduced
+representations and VSA (Plate 1995), Associative LSTM (Danihelka et al. 2016), sequence indexing with a Wiener read
+(Frady, Kleyko and Sommer 2018), H3 (Fu et al. 2023), Hrrformer (Alam et al. 2023), Phase-Associative Memory and its
+real-matrix counterpart SAM (Vishwakarma and Agostino 2026), Echo (Sridhar and Johansen 2026) and MIRA (Luo et al.
+2026). A possible contribution is a quality / state-bytes / FLOP / latency Pareto comparison of a small,
+multiply-addressable state, not a positive H2-T on its own.
+
+## History
+
+What was done so far, step by step, with results: [`docs/history.md`](docs/history.md); indexed in the
+[atlas](docs/research/HISTORY_INDEX.md).
+
+## First pilot (2026-12, completed): fixed-size memory vs attention
+
+The project started with a memory question, kept here for the record. Plan v0.12 (2026-12-18):
+[English chapters](docs/plan/README.md), [German original](docs/experiment-plan-v0.12.de.md),
+[screening guide](docs/screening.md).
+
+A language model remembers what it has read in a memory that grows with the text: twice the text, twice the
+memory. We test a cheaper alternative: a model that only looks at the last few words directly, plus a small notepad
+of fixed size (1 KB per layer) where it writes down facts as it reads. The question is whether that notepad can
+recall a specific fact from far back as reliably as full memory can.
+
+The twist is how the notepad is written. Each entry turns slowly like a clock hand, each at its own speed, and fades
+at its own rate: some entries fade within a few words, others still hold most of their content after
+thousands of words, far longer than the texts in this pilot. The hand positions then tell how long ago something was written. We test whether this helps for
+questions like "what came 128 steps ago?", and whether it costs anything for questions like "what was stored under
+key X?", where timing does not matter.
+
+Everything is a small, controlled toy experiment: synthetic data, small models, one GPU. Each variant is compared
+against normal attention and against simpler notepads of the same size. Pass and fail rules are fixed before
+any run.
+
+The longer-term goal is reasoning in that state: a small compute core that works on the notepad several times
+before answering, compared with models that think out loud in text. That comes only after this memory pilot passes,
+because a reasoning loop needs a memory it can rely on.
+
+### Questions
+
+1. Does local attention plus a fixed latent memory state reduce persistent context memory compared with global
+   attention, at mostly the same retrieval quality (within the training length)?
+2. Does a rotating spectral basis help **time-addressed** retrieval, and what does it cost for purely
+   **key-addressed** retrieval without a known lag?
+3. How do the variants compare with additive binding, a matrix memory with and without decay, and an established
+   Legendre/LMU time memory at the same state budget?
+
+### Setup
+
+The first pilot is deliberately small: synthetic tasks, context 512, small models, one exclusive time window on an
+NVIDIA DGX Spark (GB10). No language-model training, no adaptive latent iterations, no routing.
+
+Two separate task arms, each with its own models, data and checkpoints:
+
+| Arm | Task | Primary test |
+|---|---|---|
+| **A-K** | Key-addressed retrieval: key-value pairs, later queried by key, lag unknown | H1 (memory vs. quality), H2-K (no phase advantage expected) |
+| **A-T** | Time-addressed retrieval: several writes with the same key, queried with a public offset Δ | H2-T (rotating vs. non-rotating exponential basis), Legendre comparison |
+
+#### Hypotheses
+
+| ID | Summary | Comparison |
+|---|---|---|
+| H1 | A fixed latent memory saves context memory at mostly the same quality | D1 − T0, 16 pairs, context 512 |
+| H2-K | Without a known lag, no practical phase advantage (expected ≤ 0) | D1 − D0, 4 and 16 pairs |
+| H2-T-seen / -holdout | A rotating exponential basis separates the admissible time candidates better than a non-rotating one, under the same ridge decoding | D1-L − D0-L, 2/4 writes, seen and unseen offsets, both frequency permutations |
+| H-T-Leg | Competitiveness against a Legendre/LMU time memory of the same size (no superiority claimed in advance) | D1-L − L16-L |
+| H-Bind | Multiplicative binding stores more retrievable relations than an additive write | D0 − A0, M0-d vs. D0/D1 |
+| H-Decay | Decay explains part of the matrix advantage | M0-d − M0 |
+
+H2-T is deliberately narrow: a positive result would be an expected replication of known basis differences, not a
+general finding that "complex beats real". Both implementations can be written in real arithmetic, and the ridge lag
+read is the known Wiener/MMSE read of Frady, Kleyko and Sommer (2018).
+
+The predicted ranking of L16-L against D1-L depends on candidate spacing: at the registered 32-step grid the Legendre
+basis separates candidates better; at 8–16 steps both rotating bases do. A secondary, evaluation-only resolution test
+(AT-Spacing, spacings 8/16/32) and an analysis by distance to the nearest random write (AT-RandomNear) cover this.
+
+#### Models
+
+Every memory variant has **exactly 1024 bytes of dynamic state per block** (FP32).
+
+| Name | Description |
+|---|---|
+| T0 | Global attention (quality reference) |
+| T1 | Local attention only (window, no memory) |
+| A0 | Additive write, same factors as D0/D1 |
+| D0 | Real diagonal recurrence (θ = 0), multiplicative binding |
+| D1 | Complex diagonal recurrence (16 modes, fixed permuted frequencies) |
+| D0-L / D1-L | D0 or D1 with the same analytic ridge lag decoder (A-T only) |
+| L16-L | Legendre Delay Network (LMU memory), order 16, window 512, same ridge decoder (A-T only) |
+| M0 / M0-d | 16×16 matrix memory without / with matched decay |
+
+A-K screens seven variants; A-T screens ten training configurations (D1-L with two fixed frequency permutations,
+P1 and P2).
+
+#### Methodological guardrails
+
+- Hypotheses, effect measures, thresholds (±3 pp practical, equivalence [−2, +2] pp) and the multiplicity
+  correction (Bonferroni over the three H2 effects) are fixed **before** training.
+- Paired cluster bootstrap over sequences; three confirmation seeds; no picking of curve points, permutations,
+  offsets or regularisation after seeing test results.
+- Equal training budgets per configuration (screening 4M positions, a shared step-up to 10M), leakage and
+  feature-parity checks, and an intervention test for offset use.
+- Filter diagnostics (target gain, neighbour, cross-candidate and spacing responses) are predicted algebraically
+  before training and measured on the trained models afterwards.
+
+### Earlier A-K result: sweep and replication (2026-12-19)
+
+Superseded; kept for the record.
+
+The [sweep](docs/results/ak-sweep-2026-12-19/README.md) selected Delta-b10.
+In the [replication](docs/results/ak-replication-2026-12-19/README.md),
+it improved overall accuracy by 6.29 and 6.59 percentage points over M0
+on two more initializations. Accuracy for the oldest 16 writes fell by
+3.01 and 2.61 points. The intervals for strict first-query switches
+allow both signs. The fits shared the same training and evaluation streams.
+
+### Layout (pilot plan)
+
+```text
+slrn/
+  README.md
+  pyproject.toml
+  configs/          # toy_A.yaml (A-K), toy_AT.yaml (A-T), toy_B.yaml
+  slrn/             # model, attention, spectral_state, matrix_state, scan_ref, scan_chunked, train
+  data/             # synthetic.py, manifests/
+  tests/            # recurrence, binding, write formula, matched read, lag decoder, Legendre, leakage, ...
+```
+
+See the [screening guide](docs/screening.md) for the training driver, evaluation costs and resume checks.
+
+### Roadmap (pilot plan)
+
+1. **G1:** reference implementation, data generator, unit tests, prefill/decode parity.
+2. **G2a:** seed-11 screening of both arms at the same budget; plausibility (T0 solves, T1 at chance for far queries).
+3. **G2b:** confirmation with three seeds, paired evaluation of the hypotheses, capacity curves 1–128.
+4. Only then: length extrapolation (E1), mode gating (H2a), further baselines (HiPPO-LegT, FouT/S4, Griffin,
+   Gated DeltaNet, HRR/VSA, PAM/SAM-style matrix), joint key-and-time retrieval (G2-Joint), latent iterations (H3).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Jürgen Schmied.
+
+Code copied from other projects keeps its original notices and is listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Only code under a licence compatible with
+Apache-2.0 (for example MIT, BSD, ISC, Apache-2.0) may be copied in.

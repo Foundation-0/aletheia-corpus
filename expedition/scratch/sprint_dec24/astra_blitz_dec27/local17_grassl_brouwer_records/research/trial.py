@@ -1,0 +1,7 @@
+s=open("many.cpp").read().replace('void generate(){', 'U fix;\nvoid generate(){').replace('int pow2','U fixpoint;\nint pow2').replace('if(x&1)add(x);','if(x&1)add(x);')
+s=s.replace('Key z{};', 'if(fixpoint){y=x;for(int i=0;i<order;i++){if(pc(fixpoint&y)>3)return;y=trans(y);}}\n Key z{};')
+s=s.replace('r=stoi(argv[1]);','fixpoint=stoull(argv[7],nullptr,16);r=stoi(argv[1]);')
+s=s.replace('int main(int argc,char**argv){','int main(int argc,char**argv){')
+s=s.replace('int tries=min({tot,1+int(rng()%8),iter%2?8:2}),','int tries=min({tot,1+int(rng()%10),iter%3?10:2}),')
+s=s.replace('int best=0;', 'int best=0;')
+open("fixed.cpp","w").write(s)

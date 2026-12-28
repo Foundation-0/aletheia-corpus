@@ -1,0 +1,845 @@
+                                               Optimal 3 × 3 Matrix Multiplication over Z
+
+                                                    Tejasvi Singh Tomar1 [0000-0003-4668-3639] , Louis-Martin
+                                             Rousseau2 [0000-0001-6949-6014] , and Isaac Rudich2,3 [0000-0002-3106-1020]
+
+                                                                                Google
+                                                                                  1
+                                                               2
+                                                                Polytechnique Montréal, Quebec, Canada
+                                                           3
+                                                             Carnegie Mellon University, Pittsburgh PA, USA
+
+
+
+
+arXiv:2612.19539v1 [cs.CC] 12 Dec 2026
+                                                 Abstract. We prove that the rank of 3 × 3 matrix multiplication over
+                                                 F2 , and hence over Z, is exactly 23, showing that Laderman’s algorithm
+                                                 is optimal. The proof builds on Wang’s substitution method, which re-
+                                                 duces the problem to bounding the rank of 496 classes of subspaces, 469
+                                                 of which we determine exactly. We design a custom solver inspired by
+                                                 dynamic programming and constraint programming techniques, then use
+                                                 it as the foundation for the automated design of search procedures and
+                                                 Lean certificates for these classes. Arguments that constrain the first fac-
+                                                 tors of any hypothetical rank-22 decomposition reduce the solution space
+                                                 enough to admit exhaustive search, which finds none. The proof is for-
+                                                 malized in Lean with a human-designed audit surface of approximately
+                                                 1,000 lines; everything beyond it is checked mechanically by Lean and
+                                                 need not be read. Among the algorithms with 23 multiplications, the
+                                                 fewest nonzero coefficients is 139, over F2 and over Z. Over F2 the op-
+                                                 timum is unique up to symmetry. A computer search shows that with
+                                                 shared sums, every such algorithm over F2 or Z needs at least 50 addi-
+                                                 tions; the best known uses 55.
+
+                                                 Keywords: Matrix Multiplication · Tensor Rank · Lower Bounds · For-
+                                                 mal Verification · Lean.
+
+
+                                         1     Introduction
+
+                                         Multiplying two n×n matrices the naive way takes n3 multiplications of numbers.
+                                         Strassen showed that two 2 × 2 matrices can be multiplied with 7 multiplications
+                                         instead of 8 (Figure 1) [30]. His algorithm can be applied recursively: an n × n
+                                         matrix is split into four n2 × n2 blocks, and each block is treated as one entry of
+                                         a 2 × 2 matrix. This takes O(nlog2 7 ) multiplications, where log2 7 ≈ 2.807, and
+                                         Strassen’s algorithm was proven optimal for 2 × 2 matrices in 1971 [13,37].
+                                             The same idea works for any fixed size. An algorithm that multiplies two
+                                         3 × 3 matrices with r multiplications, and works on blocks, multiplies two n ×
+                                         n matrices with O(nlog3 r ) multiplications. So a 3 × 3 algorithm improves on
+                                         Strassen’s exponent exactly when r ≤ 21 (log3 21 ≈ 2.771), and is worse when
+                                         r ≥ 22 (log3 22 ≈ 2.814) [4]. In 1976, Laderman gave a 3 × 3 algorithm with
+2      T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+23 multiplications (log3 23 ≈ 2.854) that works on blocks [17], and no algorithm
+with fewer multiplications has been found.
+    Most lower bounds on the number of multiplications are proven for a re-
+stricted class of algorithms, called bilinear algorithms. A bilinear algorithm com-
+putes a list of products, each a linear combination of entries of the first matrix
+times a linear combination of entries of the second. It then computes each entry
+of the output as a linear combination of those products. Matrix multiplication
+can be written as a tensor, and a bilinear algorithm is equivalent to a decom-
+position of that tensor into a sum of terms, one for each product. The fewest
+products a bilinear algorithm needs for a problem is the rank of the problem.
+Strassen’s and Laderman’s algorithms are both bilinear, so the rank of 3 × 3
+matrix multiplication is at most 23. Rank can depend on which numbers ap-
+pear as coefficients of the linear combinations. For example, the coefficients may
+be restricted to F2 , the field whose only elements are 0 and 1, and in which
+1 + 1 = 0. We write ⟨3, 3, 3⟩ for 3 × 3 matrix multiplication, and RF2 (⟨3, 3, 3⟩)
+and RZ (⟨3, 3, 3⟩) for its rank with coefficients in F2 and in Z.
+
+
+                   Products                               Entries
+       M1 = (A11 + A22 ) × (B11 + B22 )        C11 = M1 + M4 − M5 + M7
+       M2 = (A21 + A22 ) × B11                 C12 = M3 + M5
+       M3 =         A11 × (B12 − B22 )         C21 = M2 + M4
+       M4 =         A22 × (B21 − B11 )         C22 = M1 − M2 + M3 + M6
+       M5 = (A11 + A12 ) × B22
+       M6 = (A21 − A11 ) × (B11 + B12 )
+       M7 = (A12 − A22 ) × (B21 + B22 )
+
+Fig. 1. Strassen’s algorithm, which multiplies two 2 × 2 matrices A and B with 7
+multiplications instead of 8. Aij , Bij and Cij are the entries of A, B and C = AB.
+
+
+    In 2003, Bläser proved that the rank of 3 × 3 matrix multiplication is at
+least 19 [3,4]. In March 2026, Wang built on the substitution method [23,18,12]
+and raised this to 20 over F2 , with an automated proof that was independently
+verified [36,2]. He sorted every way of imposing certain conditions on 3×3 matrix
+multiplication into 496 classes, a list we call Wang’s table, and bounded the rank
+of each class. Within ten days of each other in September 2026, Wang [35] and
+Yang et al. [38] independently proved a lower bound of 21 over F2 , and Yang et
+al. formalized their proof in Lean, a program that checks mathematical proofs
+[21]. In the same month we proved 22 [26], and in the next month we proved 23
+[32]; both proofs are in Lean, and this paper presents them and their methods.
+    Wang’s table is over F2 , so these lower bounds are over F2 . Laderman’s algo-
+rithm also works over F2 , so RF2 (⟨3, 3, 3⟩) = 23. By Hopcroft and Kerr, a lower
+bound over F2 also holds for algorithms with integer coefficients that work on
+blocks [12,11,1]. So RZ (⟨3, 3, 3⟩) = 23 as well, which proves that Laderman’s al-
+gorithm is optimal: no 3×3 algorithm of this kind can do better than O(nlog3 23 ).
+                                  Optimal 3 × 3 Matrix Multiplication over Z        3
+
+    Rank is not the only measure of an algorithm. The weight of a decomposition
+is its number of nonzero coefficients. We prove that the minimum weight of a
+decomposition with 23 products is 139, over F2 and over Z, and that up to
+symmetry the only optimum over F2 is a 23-product algorithm found by Smirnov
+in 2013 [29] (Section 6).
+
+Contributions. All of the following have been formalized in Lean, unless other-
+wise stated. The Lean proofs do not depend on compiled code, only on the Lean
+kernel. Rudich and Rousseau [26]: (1) designed an exact solver for decomposi-
+tions that breaks every weight-preserving symmetry of the problem (Section 3);
+(2) designed two strategies for directing AI agents to generate compact Lean
+proofs of the entries of Wang’s table, which gave the rank of 359 of the 496
+classes, bounds for the other 137, and the lower bound 22 (Section 4); and (3)
+designed an easy-to-audit Lean library of approximately 1,000 lines that defines
+algorithms for matrix multiplication, defines Wang’s table, and connects the
+table to statements about algorithms, so the proof can be verified by reading
+only those lines. Tomar [32,33]: (1) built on the proof of the lower bound 22 to
+prove RF2 (⟨3, 3, 3⟩) = 23; (2) divided that proof into two searches: the first lists,
+up to symmetry, every way that 22 products could combine the entries of the
+first matrix, and the second tries to complete each of these to a decomposition;
+(3) proved the constraints that make the first search small: raised lower bounds
+for 111 classes of Wang’s table and further limits on these combinations, each
+proved for every decomposition with 22 products; (4) required every search to
+emit certificates that are checked in Lean, so the proof does not trust the search
+programs; and (5) ran the work with AI agents, giving each a measurable target
+and letting cheap measurements decide which ideas to build (Section 5). To-
+gether: We proved the weight result above, and give a computational proof that
+a 23-product algorithm that can reuse sums needs at least 50 additions.
+
+
+2     Background
+2.1   Decompositions
+Number the entries of the 3 × 3 matrices A, B and C = AB from 1 to 9, row
+by row, and let T be the 9 × 9 × 9 tensor with Tijk = 1 when the product of
+entry i of A and entry j of B appears in entry k of C, and Tijk = 0 otherwise.
+A bilinear algorithm with r products is given by a decomposition of T into
+three 9 × r matrices U , V and W , and we call r the length of the decomposition.
+Figure 2 uses Strassen’s algorithm as an example to explain how a decomposition
+is interpreted. The algorithm is correct exactly when
+                                 r
+                                ∑︂
+                       Tijk =         Uiℓ Vjℓ Wkℓ   for all i, j, k.
+                                ℓ=1
+
+    Rank is the shortest length of a decomposition, so a decomposition of length
+r is a certificate that the rank is at most r. Deza et al. search for decompositions
+4          T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+    U      1   2   3   4   5   6   7   V     1   2   3   4   5   6   7   W     1   2   3   4   5   6   7
+    A11    1   0   1   0   1 −1 0      B11   1   1 0 −1      0   1   0   C11   1 0     0   1 −1    0   1
+    A12    0   0   0   0   1 0 1       B12   0   0 1 0       0   1   0   C12   0 0     1   0 1     0   0
+    A21    0   1   0   0   0 1 0       B21   0   0 0 1       0   0   1   C21   0 1     0   1 0     0   0
+    A22    1   1   0   1   0 0 −1      B22   1   0 −1 0      1   0   1   C22   1 −1    1   0 0     1   0
+
+
+Fig. 2. Strassen’s algorithm as a decomposition into U , V and W . Column ℓ of each
+matrix belongs to product Mℓ of Figure 1. For example, column 1 says that M1 =
+(A11 + A22 ) × (B11 + B22 ) and that M1 appears with coefficient 1 in C11 and C22 .
+
+
+with constraint programming [7], and Heule et al. with a SAT solver [10]. A
+lower bound is much harder. Computational searches for lower bounds make the
+question a finite search problem by restricting the entries of U , V and W to a
+finite field. However, searching directly is intractable even for 3 × 3 matrices: at
+length 22 over F2 there are 2594 choices of entries.
+
+2.2       Wang’s Table
+Wang’s method bounds RF2 (⟨3, 3, 3⟩) by bounding the ranks of easier problems,
+in which the input A must meet some∑︁    conditions [36]. A condition is a nonzero
+vector x ∈ F92 , and A meets it when i xi Ai = 0. For a set of conditions, the
+rank of the restricted problem is the fewest products a bilinear algorithm needs
+to compute AB for every A that meets all of the conditions and every B.
+     A set of conditions spans a subspace S of F92 , and A meets every condition
+in the set exactly when it meets every condition in S; we then say that A meets
+S [36]. So two sets that span the same S give the same restricted problem, and
+we write R(S) for its rank. S = {0} imposes nothing, so R({0}) = RF2 (⟨3, 3, 3⟩).
+If S ⊆ S ′ then R(S ′ ) ≤ R(S), because an algorithm that is correct for every A
+that meets S is also correct for every A that meets S ′ [36].
+     A lower bound on R(S) limits how many columns of U a decomposition of
+T
+∑︁ can   have in S. A column u of U is a vector of F92 , and its product
+                                                                    ∑︁      multiplies
+   i ui A i by a combination of entries of B. If u lies in S,  then    i ui A i = 0 for
+every A that meets S, and the product is 0. The other products still compute AB
+for every A that meets S, so they are an algorithm for the restricted problem,
+and there are at least R(S) of them. So a decomposition of T of length r has at
+most r − R(S) columns of U in S [36].
+     Multiplying A by invertible matrices on either side, or transposing it, does not
+change R(S) [9,5]. For 3 × 3, after symmetry, there are 496 classes of subspaces.
+We arrange them in rows by dim S, the number of independent conditions, from
+row 9 (S = F92 , which allows only A = 0) to row 0 (matrix multiplication itself).
+Wang bounded the rank of every class and derived RF2 (⟨3, 3, 3⟩) ≥ 20 [36].
+
+
+3       Symmetry Breaking
+In 1978, de Groote classified every linear transformation that maps the matrix
+multiplication tensor to itself [9]. Each such transformation is a symmetry that
+                                Optimal 3 × 3 Matrix Multiplication over Z      5
+
+turns a decomposition into another decomposition of the same length. Every
+symmetry is a combination of column permutations, sign flips, sandwiches, cyclic
+maps, and transpose maps [9,5]. Sign flips, which negate two of the three columns
+of one product, do nothing over F2 , and we fully break column permutations,
+the cyclic maps, and the transpose maps. For sandwiches, we propose a novel
+method of symmetry breaking; we apply it only to the sandwiches that keep
+weight invariant, but the method itself does not need weight to be invariant.
+This work was inspired by the work of Deza et al. [7] and Heule et al. [10].
+    Fix a shape ⟨n, m, p⟩: A is n × m, B is m × p and C = AB is n × p. A
+decomposition (U, V, W ) of length r has columns uℓ , vℓ and wℓ , which we read
+as n × m, m × p and n × p matrices. Lower bounds over F2 transfer to lower
+bounds over Z [12,11,1], so we work over F2 and view the symmetries through
+their action there.
+
+3.1   Column Permutation
+The decomposition is a sum over its r products, so applying a permutation π to
+the columns of U , V and W gives an equivalent decomposition. Over F2 , this
+is unchanged. Deza et al. break this symmetry with a lexicographic constraint
+between consecutive columns, stated over the individual coefficients of U and V
+[7]. We use the same idea, but our solver is implemented as a depth-first search
+in which each decision fixes an entire column (wℓ , uℓ , vℓ ). Over F2 a column is
+a string of np + nm + mp bits, which is 27 bits at ⟨3, 3, 3⟩, so each decision
+chooses among 227 values, and a decomposition takes r decisions. We order
+columns lexicographically by requiring that the value of the bitstring encoding
+each column is ≤ the previous one. Thus, the search can produce exactly one
+column order for every decomposition.
+
+3.2   Sandwiches (Change of Basis)
+Each column of U V and W is a flattened matrix. Read row by row, a column
+of U is an n × m matrix u, a column of V is an m × p matrix v, and a column
+of W is an n × p matrix w. Fix invertible matrices X, Y and Z of sizes n × n,
+m × m and p × p. The following map rewrites the decomposition in a new basis;
+it rests on the identity AB = X −1 (XAY −1 )(Y BZ −1 )Z, so it does not change
+the product:
+
+            u ↦→ XuY −1 ,      v ↦→ Y vZ −1 ,    w ↦→ (X −1 )⊤ wZ ⊤ ,
+
+and if the input is a valid decomposition, the result is a valid decomposition.
+   Over F2 , every invertible X, Y and Z give a symmetry that keeps validity,
+but our solver implementation only leverages the permutation matrices. Recall
+that the weight of a decomposition (the number of nonzeros) corresponds to
+the number of additions used by the equivalent algorithm. Our solver minimizes
+the weight by filtering provably suboptimal solutions during the search; this is
+inspired by the sparsity constraints used by Deza et al. [7].
+6       T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+Theorem 1. Over F2 , let X, Y and Z be invertible. (1) Their sandwich keeps
+the weight of every decomposition if and only if (2) X, Y and Z are permutation
+matrices.
+
+Proof. (2)⇒(1): Permutation matrices only reorder the rows and columns of u,
+v and w, so every column keeps its weight. (1)⇒(2): Apply the sandwich to the
+decomposition of the naive algorithm, which has one product Aij Bjk for each
+i, j and k. Product Aij Bjk has u = ei e⊤               ⊤             ⊤
+                                           j , v = ej ek and w = ei ek , where ei is
+the i-th unit vector, so each of the 3nmp factors has a single 1. The sandwich is
+invertible, so no factor becomes 0, and the weight stays 3nmp only if every factor
+still has a single 1. The new u is (Xei )(e⊤ j Y
+                                                 −1
+                                                    ), column i of X times row j of
+  −1
+Y , so its number of 1s is the product of theirs. Hence every column of X and
+every row of Y −1 has a single 1, which makes X and Y permutation matrices.
+Likewise, the new v is (Y ej )(e⊤
+                                kZ
+                                   −1
+                                      ), so Z is a permutation matrix.
+
+   There are (3!)3 = 216 permutation sandwiches for ⟨3, 3, 3⟩. The full group of
+sandwiches has 1683 = 4,741,632 elements, since 168 of the 3 × 3 matrices over
+F2 are invertible, so 4,741,416 are symmetries not broken by the solver.
+
+Breaking the Permutation Sandwiches Efficiently Let G be the set of the
+n! m! p! permutation sandwiches (216 at ⟨3, 3, 3⟩). The search stores a prefix, a
+partial decomposition, as a list e = (e1 , . . . , ek ) of k columns in non-increasing
+order. For g ∈ G and a column x, we call g(x) an image of x, and the set of all
+images of x its orbit. Let g(e) apply g to every column of e, and let sortDesc(g(e))
+sort the result back into non-increasing order. Two lists of the same length are
+compared bit by bit, and the first position where they differ decides. The class
+of e is the set of decompositions obtained from e by a sandwich in G and a
+reordering of columns, each written as a non-increasing list; this set is exactly
+{sortDesc(g(e)) : g ∈ G}. We call e beaten if sortDesc(g(e)) > e for some g ∈ G,
+and the solver discards any list that can be beaten. A class is finite, so it contains
+exactly one unbeaten list: its greatest member. The search builds the list one
+column at a time, so it must decide on prefixes.
+
+Theorem 2. If a prefix p is beaten, then every non-increasing list that starts
+with p is also beaten.
+
+Proof. Let sortDesc(g(p)) > p, and let e start with p. Since g(e) contains g(p),
+and the i-th largest entry of a list is at least the i-th largest entry of any part of it,
+the first |p| entries of sortDesc(g(e)) are each at least those of sortDesc(g(p)) > p,
+while e agrees with p there; hence sortDesc(g(e)) > e.
+
+     So the search can discard a prefix as soon as it is beaten without losing the
+greatest member of any class. Applying all of G at every node would be slow, so
+when a new column is added, the solver only tests what that column can change;
+we call this procedure, described below, the incremental test.
+     Let e be an unbeaten prefix, c ≤ ek the candidate column, and (e, c) =
+(e1 , . . . , ek , c) the prefix extended by c. For g ∈ G, the list sortDesc(g(e, c))
+                                   Optimal 3 × 3 Matrix Multiplication over Z            7
+
+overtakes (e, c) at position q when its first q − 1 entries equal e1 , . . . , eq−1 and
+its next entry is larger than the next entry of (e, c).
+    When q = 1, some image must exceed e1 . Since e is unbeaten, no image
+of e1 , . . . , ek exceeds e1 , so the question is whether some image of c does. A
+column’s value is its bit string with w first, and the w part of g(c) is XwZ −1 ,
+which does not depend on u or v. So a precomputed table with the greatest
+XwZ −1 for each of the 2np possible w matrices settles the question, unless that
+greatest value equals the w part of e1 . In that case, the solver tries only the
+sandwiches whose XwZ −1 equals the w part of e1 , and compares their XuY −1
+with the u part of e1 , then their Y vZ −1 with its v part.
+    When q > 1, there are two cases: either g maps each of e1 , . . . , eq−1 to itself,
+or it does not.
+   Case 1: g(em ) = em for every m < q. For such a g, no image of eq , . . . , ek
+exceeds eq , since otherwise e would be beaten, so g overtakes (e, c) at position q
+exactly when g(c) > eq , a single comparison of two columns.
+   Let Sj be the set of sandwiches that fix each of e1 , . . . , ej ; the test at position
+q walks Sq−1 and compares each g(c) with eq . When ej+1 is placed, Sj+1 is the
+members of Sj that fix ej+1 , so the sets only shrink, and once Sj holds only the
+identity, positions after j no longer need to be tested for this case.
+    Case 2: g(em ) ̸= em for some m < q. Let t < q be the first position with
+g(et ) ̸= et , and let y be a column of (e, c) whose image fills position t, so g(y) = et .
+Then y is not et , and not one of e1 , . . . , et−1 , whose images are themselves, so y
+comes after position t in (e, c): a column placed after et , or the candidate c. The
+columns y and et are in the same orbit, and we call two such columns twins; so
+every g in Case 2 fixes e1 , . . . , et−1 and maps a later twin of et onto et .
+    The solver keeps a list of every sandwich that, for some t, fixes e1 , . . . , et−1
+and maps a later twin of et onto et . When y is placed, for each earlier twin
+et of y it adds every g with g(y) = et that fixes e1 , . . . , et−1 ; these are found
+directly from y and et , without a pass over G, and are removed when the search
+backtracks past y. To test c, the solver adds its entries in the same way, and for
+every g in the list compares the whole list sortDesc(g(e, c)) with (e, c).
+    To find twins quickly, the solver gives each column (w, u, v) a key that is
+the same for every column in its orbit. A sandwich only permutes the rows and
+columns of w, so the greatest matrix, as a bit string, that such permutations of
+w can reach, is the same for w and for its image; the same holds for u and v.
+The key is the triple of these greatest matrices, each read from a precomputed
+table, so columns with different keys are never twins, and c is only compared
+with placed columns that share its key.
+    Let e be a prefix built by the search from a first column e1 that is the greatest
+in its orbit. By induction on k, e is unbeaten, so the arguments above for q = 1,
+Case 1 and Case 2 apply: for every candidate c ≤ ek , the incremental test rejects
+c if and only if (e, c) is beaten.
+8       T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+3.3   Cyclic and Transpose
+
+The last two symmetries change the roles of u, v and w, and are applied to every
+column:
+
+           τ : (u, v, w) ↦→ (v ⊤ , u⊤ , w⊤ ),   ρ : (u, v, w) ↦→ (v, w⊤ , u⊤ ).
+
+The transpose τ comes from (AB)⊤ = B ⊤ A⊤ and turns a decomposition for
+⟨n, m, p⟩ into one for ⟨p, m, n⟩, and the cyclic map ρ turns it into one for ⟨m, p, n⟩.
+    Both maps only move and transpose entries, so they keep the validity and
+weight of every decomposition. Combining them gives six maps. A map is a
+symmetry of one problem only when it keeps the shape: τ needs n = p, and ρ
+needs n = m = p; let H be the maps among the six that keep ⟨n, m, p⟩.
+    The solver breaks these maps together with the sandwiches. Let G now be
+the set of maps that apply a map of H and then a permutation sandwich, so
+|G| = |H| n! m! p!, which is 6 · 216 = 1,296 at ⟨3, 3, 3⟩. Composing two maps of
+G gives a map of G, so the definitions and arguments for breaking sandwiches
+hold for this larger G, including Theorem 2 and the incremental test.
+    So the solver runs the same incremental test, and its sets Sj and its list of
+twins simply hold maps of the larger G. Every image of a column x under G is a
+sandwich image of h(x) for some h ∈ H, so the solver asks the two lookup tables
+about each h(x) and takes the greatest answer.
+
+
+3.4   The Solver Itself
+
+The solver is available on Zenodo [25]. It is written in Julia, and we copied it line
+for line into Lean, where we prove the results of this section: running the solver
+produces exactly one representative of each class. Together, the column order,
+the sandwiches and the cyclic and transpose maps shrink the search by a factor
+of up to r! · 1,296, which is about 1.58 × 1020 at r = 19. We ran the solver to
+completion at r = 19 and found no solutions, which proves RF2 (⟨3, 3, 3⟩) ≥ 20, a
+bound that Wang had already proved with his table [36]. His table gives lower
+bounds for its classes, not their exact values, and we expected that using AI to
+combine our symmetry breaking with his table would let us find RF2 (⟨3, 3, 3⟩).
+
+
+4     Generating Compact Proofs
+
+4.1   Recursive Compression
+
+Our goal was to generate a Lean proof for each class of Wang’s table; the cost
+of that proof is the time Lean takes to check it. AI agents worked on the classes
+row by row, starting from the most constrained row, row 9, and working up to
+row 0, which is RF2 (⟨3, 3, 3⟩) itself.
+    We directed the agents to treat proof generation as a constraint programming
+problem. Each agent analyzed its class, took measurements, and combined our
+symmetry-breaking techniques with constraints designed for that class until the
+                                 Optimal 3 × 3 Matrix Multiplication over Z        9
+
+class could be solved quickly. An agent kept working until it had a computational
+proof that could be turned into a Lean proof that checks in under an hour.
+    To reuse what worked, we generalized the successful constraints and kept
+them in two collections. The first holds tools for generating computational proofs.
+It grew into a mix of techniques from many areas of mathematics, so we designed
+a recursive compression loop that unifies them, and the agents built it.
+    Each new class is attacked with a brute-force search tree, but at each layer
+every technique in the collection is tried on every branch, to see whether the
+branch closes. The loop then recurses on the surviving branches, until the class
+is closed or its time runs out. A class that resists the loop gets a dedicated agent,
+which works on new techniques to close the remaining branches. A class the loop
+closes gets a map for its Lean proof: which technique closed which branch.
+    The second collection holds tools for turning computational proofs into Lean
+proofs and for compressing those Lean proofs. Every tool in it is tried on the
+map, and if the resulting Lean proof takes more than an hour to check, an agent
+is assigned to invent new techniques for that proof. Each new technique that
+works is then considered for both collections.
+
+4.2   Pushing Up
+Sometimes the agents ran out of good ideas for a class, and the loop stalled. If
+the bound of a class is true, no node of its search tree leads to a decomposition,
+so a complete set of constraints closes every node. We sample random nodes at
+the second-to-last layer of the tree and measure how many of them the existing
+constraints close; the nodes left open are the target. The agents study these
+nodes, invent constraints that close them, and sample again, repeating until
+100% of the sampled nodes are closed. Then the same is done one layer up, so
+the layer at which every node is closed moves up the tree, which gives the method
+its name.Constraints found this way join the two collections like any other, so
+the final proof covers every node, not only the sampled ones.
+
+4.3   Result
+The result is a Lean proof that RF2 (⟨3, 3, 3⟩) ≥ 22 and RZ (⟨3, 3, 3⟩) ≥ 22 [26],
+archived on Zenodo [27]. Its last step leverages the rank-sum lemma from Yang
+et al. [38]. All 496 classes have a lower and an upper bound in Lean, and for 359
+the two are equal, up from 195 for Wang [35]. Our lower bounds exceed Wang’s
+for 252 classes, by one for 245 and by two for 7. The upper bounds come from
+our own decompositions, except for row 0, whose bound of 23 is Laderman’s [17].
+Table 1 in Section 5 gives the bounds by row.
+
+
+5     Raising the Lower Bound to 23
+Under our direction, AI agents proposed the ingredients of the proof, imple-
+mented them and proved them. Our part was to pose the problem, to set the
+10         T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+criterion for a finished result, to organize the agents, and to judge when their
+results could be trusted. The mathematics of the proof is written out in a com-
+panion paper [32], so while this section provides an overview of the proof, it
+focuses on the human role in the process.
+    Like the bound of 22, the proof starts from the limits that Wang’s table puts
+on the columns of U in each subspace (Section 2.2) [6,35,38]; at length 22 these
+limits alone do not exclude every decomposition, so the proof adds constraints
+and two searches. The proof raises the lower bounds described in Section 4 for
+111 more of the 496 classes (Table 1) [32, Sect. 3].
+
+
+                                                                       exact
+     row   n                    [35]                   [26]          [35] [26]      raised by [32]
+      9    1                      0                      0             1    1
+      8    3                  3, 6, 9                 3, 6, 9          3    3
+      7    14         6×2, 9×6, 12×5, 14       6×2, 9×6, 12×5, 14     14 14
+      6    68     9×6, 12×26, 13, 14×11,      9×6, 12×26, 13, 14×11, 63 68
+                 [14,15]×3, 15×18, [15,16],      15×21, 16×2, 18
+                            16, [17,18]
+      5    162      11, 12×10, [13,14]×3,         11, 12×10, 14×9,       82   138    16→17 (×5),
+                 14×6, [14,15]×13, 15×60,          15×73, 16×12,                    16→18, 17→18
+                     [15,16]×7, [15,17]×8,       [16,17]×5, [16,18],                    (×15)
+                        16×5, [16,17]×28,     17×31, [17,18]×18, 18×2
+                    [16,18]×15, [17,18]×6
+      4    162      14×3, [14,15], 15×14,       14×3, 15×15, 16×2,       22   100   16→17 (×8),
+                   [15,16], 16, [16,17]×49,      [16,17]×8, 17×41,                  17→18 (×23),
+                        [16,18]×9, 17×4,        [17,18]×31, [17,19],                18→19 (×19)
+                   [17,18]×57, [17,19]×20,         [17,20], 18×39,
+                            [17,20]×3          [18,19]×17, [18,20]×4
+      3    68        15, [16,17]×3, 17×4,         15, 17×7, 18×16,       9    26    18→19 (×17),
+                    [17,18]×13, [17,19]×4,      [18,19]×18, [18,21],                19→20 (×18)
+                        18×4, [18,19]×16,        19×2, [19,20]×19,
+                    [18,20]×20, [18,21]×3             [19,21]×4
+      2    14       18, [18,19]×4, [18,20],   18, 19×4, [19,20], 20×2,   1     7    19→20, 20→21
+                      [19,20]×3, [19,21]×5            [20,21]×6                         (×3)
+   1    3                   [19,21]×3               [20,21], 21×2         0   2        20→21
+   0    1                     [21,23]                   [22,23]           0   0        22→23
+ total 496                                                               195 359         112
+Table 1. Wang’s table by row, where row d holds the classes with dim S = d and n is
+the number of classes in the row. A class is shown as its value when it is known exactly,
+or as an interval [lower bound, upper bound] otherwise, followed by its multiplicity
+(×). The columns give the bounds of Wang [35] and of Section 4 [26], the number of
+classes known exactly with each, and the lower bounds that Section 5 raises [32].
+
+
+
+
+    Each column of U , read as a 3 × 3 matrix, has rank 1, 2 or 3, and the rank-
+sum lemma from Yang et al. states that these ranks sum to at least 27 [38]. For
+a decomposition of length 22, let nq be the number of columns of U of rank
+q. The lemma rules out (n1 , n2 , n3 ) = (22, 0, 0), whose ranks sum to 22, but
+allows (17, 5, 0), whose ranks sum to 27. Our work strengthened the lemma to
+a condition on every pair of terms, which rules out eight triples that the lemma
+allows, including (17, 5, 0) [32, Sect. 4]. Our work also produced other similar
+constraints for filtering the searches, by bounding the number of columns of U
+in certain subspaces [32, Lemma 9.1 and Theorem 9.2].
+                                Optimal 3 × 3 Matrix Multiplication over Z      11
+
+    With these constraints, an exhaustive search lists, up to symmetry, every
+set of 22 matrices that could be the columns of U in a valid decomposition of
+length 22. Then a second search shows that no V and W combine with these sets
+to form a valid decomposition. Together with Laderman’s algorithm this gives
+RF2 (⟨3, 3, 3⟩) = 23, and thus RZ (⟨3, 3, 3⟩) = 23.
+
+
+5.1   Posing the problem
+
+We gave the problem to the agents as two searches. The raised bounds imply
+that no two columns of U are equal, so the columns of U at length 22 form a
+set of 22 nonzero matrices. The first search is a constraint satisfaction problem:
+choose 22 of the 511 nonzero 3 × 3 matrices over F2 . Each subspace S gives one
+constraint: if ℓ is the table’s lower bound on R(S), at most 22 − ℓ of the chosen
+matrices lie in S. Many of these constraints follow from others, and the search
+uses the about 3.8 million that do not. The symmetries of T act on the sets
+of 22 matrices as a group of order 56,448. To list only one set from each orbit,
+the search uses orderly generation [24,20], following the design of Wang’s profile
+enumerator [35]. The second search takes a set that survives and decides exactly
+whether some V and W complete it to a decomposition. It assigns the terms one
+at a time and, after each, propagates rank conditions on the part of T that the
+remaining terms must produce, adapting restriction lemmas from [6,35].
+    This form gave the agents two kinds of tasks, each with a plain measure of
+success. New constraints were judged by how much they shrank the first search,
+and changes to the refutation by how much they shortened the second. A new
+constraint was admitted only if it was a statement about every decomposition
+of length 22, with a checkable proof. We split the search by the number k of
+columns of U of rank one into the cases (I) k ≤ 12, (I′ ) k = 13 and (II) k ≥ 14.
+In cases (I) and (I′ ) matrices are added in order of decreasing rank, which keeps
+their search trees small. Case (II) is far larger than cases (I) and (I′ ).
+    Our goal was to encode the theorem in Lean 4 [21] with Mathlib [31], checked
+by the kernel, and depending only on the axioms propext, Classical.choice
+and Quot.sound. We build on the Lean proof of Section 4, which does not stop
+at rank. That proof encodes the standard fact, going back to Strassen [30], that a
+lower bound on rank limits the number of multiplications of every 3×3 algorithm
+that can be applied recursively. The rank statement is the following, and [26]
+explains how it reduces to a statement about algorithms.
+
+Theorem 3 (R22K.Final.rank_ge_23). Let U , V and W be 9 × n matrices
+over F2 that form a decomposition of T (Section 2.1). Then n ≥ 23.
+
+The definitions are the elementary ones, written out in a short file. A reader must
+check the statement and these definitions, as we did; the kernel checks everything
+else. Because agents wrote most of the code, every search was required to emit
+certificates for Lean to check. We also set budgets, requiring the kernel check to
+take less than one million vCPU-hours and approving the full build only when
+a cost model estimated that a minimal run would stay within a fixed budget.
+12     T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+5.2   Organizing the agents
+
+The agents worked through a shell on a development machine and could start
+cloud machines on their own, within spending limits that we set. Each part of
+the proof (such as one enumeration, or the search at length 22) had a producer
+agent. It wrote the generator and any checker needed for the part’s certificates,
+then published one theorem for the part. The other agents were a coordinat-
+ing agent that kept the plan, reported to us and carried out our decisions, an
+integrating agent for the final theorem, an infrastructure agent for the build
+pipeline and machines, and agents that reviewed the paper’s claims against the
+Lean development and the run records.
+    The final theorem was first written as a skeleton whose hypotheses were the
+missing parts. Each hypothesis was assigned to one agent, and its statement was
+fixed in advance. A producer had finished its part when it published a theorem
+with that statement. The final module checks that each hypothesis is, up to
+definitional equality, the statement its producer published. Agents could then
+work in parallel, agreeing only on the statements of the hypotheses.
+    Many proposed ideas did not pay off, and cheap measurements showed this
+before much work went into them, as in the following cases. A census of the
+capacity constraints that were tight at the search nodes showed that the lower
+bounds of their classes were already exact, and that raising further entries of the
+table could remove at most about 5% of the nodes in the hardest part of case (II),
+and this line was therefore dropped. In the first search the states of dead nodes
+never repeated exactly, so a nogood cache could not help and none was built.
+For case (II), several possible bounds were considered, each limiting the number
+of columns of U in every subspace of one orbit. The nodes of the enumerations
+that would prove them were counted exactly before the build, and the bounds
+to be proved were chosen so that the kernel could check them within the budget.
+The two enumerations used have about 6.1 · 1010 and 1.3 · 1010 nodes. Ideas that
+failed were written down with their measurements, so that later agents would
+not try them again.
+
+
+5.3   Making every step checkable
+
+The certificates required in Section 5.1 follow earlier computer proofs that check
+a large computation with a checker proved sound, such as the formal proof of
+the four colour theorem [8]. For each kind of certificate the Lean development
+defines a checker, a function with Boolean values, and proves that it is sound:
+if it returns true on some data, the statement that the data certify holds. The
+kernel evaluates every check, so a wrong or missing certificate makes a check or
+a covering proof fail, whether the fault lies in a search program, in a generator
+that turns the search output into Lean modules or in the scheduler. The only
+such failure came from a parser bug in an early version of one generator, whose
+packages the kernel rejected (149 build attempts on 41 packages).
+     The certificates are grouped into Lean modules, and the modules into pack-
+ages (Table 3). A module keeps its certificates as private declarations and exports
+                                 Optimal 3 × 3 Matrix Multiplication over Z          13
+
+one statement about the part of the search it covers. Aggregating modules prove
+in the kernel that the parts cover all searches and enumerations. When a module
+is built, an audit program traverses its proofs, independently of Lean’s own table
+of axioms, and records its axioms and obligations to other modules.
+    Before the release, a final check confirmed that every dependency was present
+and every package had passed its audit. The axioms of the final theorem were
+read in two independent ways, with #print axioms and as the union of the
+axioms recorded at build time. A scan of all modules found no sorryAx and no
+axiom that trusts compiled code.
+    The search programs were optimized many times, and each new version was
+compared with the previous one on a fixed benchmark of jobs. A new version
+was accepted only if it produced the same candidates, or exactly those that a
+new constraint allows, and a change made only for speed also had to reproduce
+the node and leaf counts. The distributed search was required to give the same
+results as a single process, even when a host was lost or a process was killed.
+These identity tests found two bugs, one of which the audits could not have
+caught.
+    Table 2 gives the scope and outcome of the checks below. The decompositions
+of length 23 in Kauers’ collection [15,16] were checked against the constraints,
+with the lower bounds used in the proof. The completion search was run on
+feasible inputs, taken from a known decomposition of length 23.
+
+
+Table 2. Checks beyond the kernel check of every module, of the constraints and the
+completion search (top) and of the build (bottom).
+
+        Check                      Scope                          Outcome
+ Known                186,717 cases from Kauers’        no violation
+ decompositions       collection, 8,283,458 subspaces
+ Completion search    a decomposition of length 23      13 of 13 completed
+ on feasible inputs   and 12 of its quotients
+ Planted defects      five kinds, through the           all rejected
+                      production build and audit
+ Replay by Lean’s     seeded 0.1% sample, 9,165         5,912 replay, none fails
+ checker              private parts
+ Pre-registered       24 packages of the search at      all export the original
+ regeneration         length 22                         statement; 6 byte for byte
+
+
+
+    To confirm that they could fail, the build and the audit were tested with
+planted defects of the kinds they must catch, such as a public theorem resting
+on a private axiom or a private proof changed behind an unchanged public part.
+    Two independent re-checks replayed modules in the kernel outside the pro-
+duction build. Lean’s checker was run on a sample of the private parts of the
+final proof; many cannot be replayed, because they import a private part that
+14     T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+was not kept. The search at length 22 is not in this sample, because its build
+deletes private parts earlier, so its packages were regenerated from the published
+inputs with all private parts kept. The selection of packages, the procedure and
+the conditions for failure were written down before any regeneration ran.
+    The proof and the generators that regenerate its modules are archived on
+Zenodo [33].
+
+
+5.4   Running the computation
+
+Table 3 gives the size of the build. The CPU time of generating the certificates,
+which came on top of the build time shown there, was not recorded. The total
+number of candidate sets in case (II) was not kept.
+
+
+                 Table 3. Size of the proof of the lower bound 23.
+
+         Packages                                           about 151,000
+         Lean modules                                          14.2 million
+           of which for the search at length 22          about 5.0 million
+         Elaboration and kernel checking        about 530,000 vCPU-hours
+         Candidate sets in case (I), all refuted                     3,580
+         Candidate sets in case (I′ ), all refuted                 146,319
+         Packages in cases (I), (I′ ) and (II)            1, 80 and 18,110
+           subtrees covered in case (II)                           295,982
+
+
+
+    The build ran on preemptible cloud machines and took a little over a day.
+Each finished piece of work was stored with its counts and hash, so that work
+lost with a machine could be recomputed and accepted only if both matched.
+
+
+6     Optimal Weight
+
+Lean verification of all the results in this section is available on Zenodo [34],
+unless otherwise stated. The fewest nonzero coefficients of a decomposition with
+23 products is 139, over F2 and over Z. Over F2 there are exactly 648 decom-
+positions of weight 139, each counted as a set of 23 products. All of them are
+images of Smirnov’s decomposition [29] under the 1,296 symmetries that keep
+weight (Section 3), so after symmetry the optimum over F2 is unique. Every de-
+composition of weight 139 over F2 can be lifted to a decomposition over Z with
+coefficients in {−1, 0, 1}, and every decomposition of weight 139 over Z has all
+its coefficients in {−1, 0, 1}. After symmetry, there are exactly 4 decompositions
+of weight 139 over Z. If every sum is computed directly, a decomposition with
+weight w uses w − 55 additions: a sum of k terms takes k − 1 additions, and there
+are 23 + 23 + 9 = 55 sums. So every algorithm with 23 products that computes
+each sum directly uses at least 84 additions.
+                                Optimal 3 × 3 Matrix Multiplication over Z      15
+
+    The count can be lowered by using repeated sums [19]. Additions are used to
+combine the entries of A, to combine the entries of B, and to form C from the
+products; each of the three is a separate program, each step adds or subtracts
+two earlier values, and every repeated sum is computed once. Each column of U
+gives the combination of entries of A that one product needs, as in Figure 2. Let
+ℓ(U ) be the fewest additions that compute all of these combinations, and define
+ℓ(V ) and ℓ(W ) in the same way from the columns of V and W . The sums of
+entries of A take at least ℓ(U ) additions and the sums of entries of B at least
+ℓ(V ). Forming C runs the other way, from 23 products to 9 entries, and by the
+transposition principle it takes at least ℓ(W ) + 23 − 9 = ℓ(W ) + 14 additions. In
+total, that is at least ℓ(U ) + ℓ(V ) + ℓ(W ) + 14 additions.
+    The cyclic map from Section 3 rotates U , V and W and maps decompositions
+to decompositions, so proving ℓ(U ) ≥ 12 for every decomposition proves the same
+for V and W . Such a proof implies that every algorithm with 23 products over F2
+or Z uses at least 3 · 12 + 14 = 50 additions. An exhaustive search over programs
+with at most 11 additions finds 13,898 candidates for U that pass necessary
+conditions. None of them extends to a decomposition with 23 products. The
+step from ℓ ≥ 12 to 50 is formalized in Lean; the bound ℓ ≥ 12 is checked by
+computer, and was reviewed independently, but is not formalized. The bound
+does not cover algorithms that add entries of A to entries of B, or algorithms
+that first change the basis of the input and output matrices.
+    The best known algorithm uses 55 additions, reached by Karunaratne and
+Idamekorala [14] and by Sidebottom [28] on different decompositions, so with
+reuse the minimum is between 50 and 55.
+
+
+7   Conclusion
+
+We proved in Lean that RF2 (⟨3, 3, 3⟩) = RZ (⟨3, 3, 3⟩) = 23, so Laderman’s algo-
+rithm is optimal, and that the minimum weight of a decomposition of length 23
+is 139, so Smirnov’s decomposition [29] has optimal weight. When this project
+began, the problem was considered intractable, and the lower bound had not
+moved since 2003. Wang’s table was the breakthrough that made the problem
+tractable: it divides one intractable search into 496 smaller problems, whose
+bounds combine into a bound on the rank [36]. Moving the lower bound up to
+23 required putting together our symmetry-breaking solver, his table, and strate-
+gies for directing AI agents to design constraints and compact Lean proofs. With
+more resources, we expect these techniques to yield optimal decompositions for
+4 × 4 matrices and beyond. They may be especially effective when combined
+with the new techniques behind the recent proof that the exponent of matrix
+multiplication is at most 9/4 [22].
+
+Use of AI tools. We used AI as described in the paper, as a tool for generating
+constraints, for automating the Lean formalization, and to copy edit the paper. The
+authors take full responsibility for the content.
+16      T. S. Tomar, L.-M. Rousseau, and I. Rudich
+
+References
+ 1. Amitsur, A.S., Levitzki, J.: Minimal identities for algebras. Proceedings of the
+    American Mathematical Society 1(4), 449–463 (1950). https://doi.org/10.1090/
+    S0002-9939-1950-0036751-9
+ 2. Beuchert, S.: Independent exact verification of Wang’s F2 certificate for 3 by 3
+    matrix multiplication. Zenodo, version 2, doi:10.5281/zenodo.23299550 (2026)
+ 3. Bläser, M.: On the complexity of the multiplication of matrices of small
+    formats. Journal of Complexity 19(1), 43–60 (2003). https://doi.org/10.1016/
+    S0885-064X(02)00007-9
+ 4. Bläser, M.: Fast Matrix Multiplication. No. 5 in Theory of Computing Library,
+    Graduate Surveys, Theory of Computing (2013). https://doi.org/10.4086/toc.gs.
+    2013.005
+ 5. Burichenko, V.P.: The isotropy group of the matrix multiplication tensor. Trudy
+    Instituta Matematiki 24(2), 106–118 (2016), arXiv:2210.16565
+ 6. D’Ambrosio, I.: The exact F2 -rank of 2 × 3 by 3 × 4 matrix multiplication. Zenodo
+    (2026). https://doi.org/10.5281/zenodo.21895176
+ 7. Deza, A., Liu, C., Vaezipoor, P., Khalil, E.B.: Fast matrix multiplication without
+    tears: A constraint programming approach. In: 29th International Conference on
+    Principles and Practice of Constraint Programming (CP 2023). LIPIcs, vol. 280,
+    pp. 14:1–14:15 (2023). https://doi.org/10.4230/LIPIcs.CP.2023.14
+ 8. Gonthier, G.: Formal proof—the four-color theorem. Notices of the American
+    Mathematical Society 55, 1382–1393 (2008)
+ 9. de Groote, H.F.: On varieties of optimal algorithms for the computation of bilin-
+    ear mappings I. The isotropy group of a bilinear mapping. Theoretical Computer
+    Science 7(1), 1–24 (1978). https://doi.org/10.1016/0304-3975(78)90038-5
+10. Heule, M.J.H., Kauers, M., Seidl, M.: New ways to multiply 3×3-matrices. Journal
+    of Symbolic Computation 104, 899–916 (2021). https://doi.org/10.1016/j.jsc.2020.
+    10.003
+11. Hopcroft, J., Musinski, J.: Duality applied to the complexity of matrix multiplica-
+    tion and other bilinear forms. SIAM Journal on Computing 2(3), 159–173 (1973).
+    https://doi.org/10.1137/0202013
+12. Hopcroft, J.E., Kerr, L.R.: On minimizing the number of multiplications necessary
+    for matrix multiplication. Tech. Rep. TR 69-44, Department of Computer Science,
+    Cornell University (1969), hdl:1813/5902
+13. Hopcroft, J.E., Kerr, L.R.: On minimizing the number of multiplications necessary
+    for matrix multiplication. SIAM Journal on Applied Mathematics 20(1), 30–36
+    (1971). https://doi.org/10.1137/0120004
+14. Karunaratne, S., Idamekorala, A.: 55 additions suffice for 3 × 3 matrix multiplica-
+    tion at rank 23. arXiv:2607.28676 (2026)
+15. Kauers, M.: Collection of schemes of length 23 for 3 × 3 matrix mul-
+    tiplication over F2 . File 333x23.tgz, http://www.algebra.uni-linz.ac.at/
+    people/mkauers/333x23.tgz,       SHA-256      bfe79080120ab9eb55e04126d943df7b
+    2c279544bf13ba623488a1f527ca1923, retrieved 18 October 2026
+16. Kauers, M., Moosbauer, J.: A normal form for matrix multiplication schemes. In:
+    Algebraic Informatics – CAI 2022. Lecture Notes in Computer Science, vol. 13706,
+    pp. 149–160. Springer (2022)
+17. Laderman, J.D.: A noncommutative algorithm for multiplying 3 × 3 matrices using
+    23 multiplications. Bulletin of the American Mathematical Society 82(1), 126–128
+    (1976). https://doi.org/10.1090/S0002-9904-1976-13988-2
+                                  Optimal 3 × 3 Matrix Multiplication over Z        17
+
+18. Landsberg, J.M., Michałek, M.: Abelian tensors. Journal de Mathématiques Pures
+    et Appliquées 108(3), 333–371 (2017). https://doi.org/10.1016/j.matpur.2016.11.
+    004
+19. Mårtensson, E., Stankovski Wagner, P.: The number of the beast: Reducing addi-
+    tions in fast matrix multiplication algorithms for dimensions up to 666. Cryptology
+    ePrint Archive, Paper 2024/2063 (2024)
+20. McKay, B.D.: Isomorph-free exhaustive generation. Journal of Algorithms 26, 306–
+    324 (1998)
+21. de Moura, L., Ullrich, S.: The Lean 4 theorem prover and programming language.
+    In: Automated Deduction – CADE 28. Lecture Notes in Computer Science, vol.
+    12699, pp. 625–635. Springer (2021)
+22. OpenAI: An upper bound of 9/4 for the matrix multiplication exponent. OpenAI
+    Math Release preprint, https://github.com/openai/math (2026)
+23. Pan, V.Y.: Methods of computing values of polynomials. Russian
+    Mathematical Surveys 21(1), 105–136 (1966). https://doi.org/10.1070/
+    RM1966v021n01ABEH004147
+24. Read, R.C.: Every one a winner, or how to avoid isomorphism search when cata-
+    loguing combinatorial configurations. Annals of Discrete Mathematics 2, 107–120
+    (1978)
+25. Rudich, I., Rousseau, L.M.: Exact solver and proof generator for fast matrix mul-
+    tiplication. Zenodo (2026). https://doi.org/10.5281/zenodo.25108742
+26. Rudich, I., Rousseau, L.M.: Lower bound of 22 for 3 × 3 matrix multiplication over
+    Z. arXiv:2610.01639 (2026)
+27. Rudich, I., Rousseau, L.M.: Lower bound of 22 for 3 × 3 matrix multiplication
+    over the integers (Lean proof). Zenodo (2026). https://doi.org/10.5281/zenodo.
+    23047901
+28. Sidebottom, G.: A 55-addition rank-23 scheme for 3 × 3 matrix multiplication via
+    exact two-sided minimization. arXiv:2610.27451 (2026)
+29. Smirnov, A.V.: The bilinear complexity and practical algorithms for matrix mul-
+    tiplication. Computational Mathematics and Mathematical Physics 53(12), 1781–
+    1795 (2013). https://doi.org/10.1134/S0965542513120129
+30. Strassen, V.: Gaussian elimination is not optimal. Numerische Mathematik 13(4),
+    354–356 (1969). https://doi.org/10.1007/BF02165411
+31. The mathlib Community: The Lean mathematical library. In: Proceedings of the
+    9th ACM SIGPLAN International Conference on Certified Programs and Proofs
+    (CPP 2020). pp. 367–381 (2020)
+32. Tomar, T.S.: The rank of 3 × 3 matrix multiplication over F2 is 23.
+    arXiv:2610.11823v3 (2026)
+33. Tomar, T.S.: Kernel-only Lean proof that the rank of 3 × 3 matrix multiplication
+    over F2 is 23. Zenodo, version 1.0 (2026). https://doi.org/10.5281/zenodo.23304899
+34. Tomar, T.S.: Optimal weight of 3 × 3 matrix multiplication with 23 products: Lean
+    proofs and additions bounds. Zenodo, version 1.0 (2026). https://doi.org/10.5281/
+    zenodo.24858171
+35. Wang, C.: A lower bound of 21 for 3 × 3 matrix multiplication over F2 .
+    arXiv:2609.06725 (2026)
+36. Wang, C.: Automated lower bounds for bilinear complexity over finite fields.
+    arXiv:2603.07280, version 10 (2026)
+37. Winograd, S.: On multiplication of 2 × 2 matrices. Linear Algebra and its Appli-
+    cations 4(4), 381–388 (1971). https://doi.org/10.1016/0024-3795(71)90009-7
+38. Yang, S., et al.: A structural proof of the lower bound 21 for 3 × 3 matrix multi-
+    plication over F2 . arXiv:2609.18722 (2026)
+

@@ -1,0 +1,40 @@
+from pathlib import Path
+import re
+a=Path('mixedlean').read_text()
+b=Path('Body.lean').read_text().split('private def ticks')[1]
+header=a[a.index('set_option'):a.index('inductive Shape')]
+header=header.replace('private def total','def total')
+header=header[:header.index('private theorem addFlip')]+header[header.index('local macro'):]
+p=a[:a.index('namespace Mixed')]
+a=a[a.index('inductive Shape'):]
+for x,y in [('private def checkTo','def valid'),('private theorem checkElt','private theorem tariff'),('private theorem splitAtMem','private theorem noBall')]:
+ part=a[a.index(x):a.index(y)]
+ header+=part
+ a=a.replace(part,'')
+header='''import Init
+
+/- Finite sums and elementary arithmetic shared by the two arguments. -/
+'''+header
+header=header.replace('private def checkTo','def checkTo')
+b='''namespace Uniform
+
+/- A row has a symbol in every column and an integer number of matches
+   still needed. The same lower bound must hold for all finite row lists. -/
+private def ticks'''+b
+b=b[:b.index('private theorem tickLower')]+b[b.index('def agreements'):]
+b=re.sub(r'^#print.*\n','',b,flags=re.M)
+for name in 'atCost fits vertex Universal Score Hard rolled up'.split():
+ b=b.replace('private def '+name+' ','def '+name+' ').replace('private def '+name+' :','def '+name+' :')
+for name,note in [('branch','Avoid all symbols of a row needing one match, or use the two-match case.'),('push','Fix one symbol in turn and sum the lower bounds for the remaining columns.'),('three','Charge each covered triple to a single row or to its three vertices.'),('finalBound','Restore the remaining prefix by summing over its symbols.')]:
+ b=b.replace('private theorem '+name+' ','/-- '+note+' -/\ntheorem '+name+' ')
+ b+='\n#print axioms '+name
+a=a.replace('private theorem duo','''/- In every ternary position where u differs from x, one additional move
+   is excluded beyond the inward moves towards v. If they differ in the
+   same position, one move goes inward and the other touches both balls. -/
+private theorem duo''')
+b=b.replace('private def bill','''/- If a triple has any edge, the three bills sum to at least six.
+   The product term accounts for repeated coverage at the same vertex. -/
+private def bill''')
+s=header+p.split('import Init\n\n')[1]+'namespace Mixed\n\n'+a+'\n'+b+'\n\n'+Path('instances').read_text()
+s=re.sub('\n\n\n+','\n\n',s)
+Path('../deliverable/lean/Covering.lean').write_text(s)

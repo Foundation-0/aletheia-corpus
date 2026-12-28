@@ -1,0 +1,103 @@
+import Init
+
+/- Natural marks start at zero. Each occurrence of a pair contributes
+   one entry, including all pairs involving the initial zero. -/
+namespace Rulers
+
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+def gaps : List Nat → List Nat
+  | [] => []
+  | x :: xs => xs.map (fun y => y - x) ++ gaps xs
+
+def IsRuler (k m : Nat) (r : List Nat) : Prop :=
+  r.length = k + 1 ∧ r.head? = some 0 ∧ r.Pairwise (· < ·) ∧ ∀ x ∈ r, x ≤ m
+
+def DTS (n k m : Nat) : Prop :=
+  ∃ rs : List (List Nat), rs.length = n ∧
+    (∀ r ∈ rs, IsRuler k m r) ∧ (rs.flatMap gaps).Nodup ∧ m ∈ rs.flatten
+
+private theorem splitAnd {p q : Bool} (h : (p && q) = true) :
+    p = true ∧ q = true := by
+  cases p <;> cases q <;> first | exact ⟨rfl, rfl⟩ | cases h
+
+private def every {α : Type} (f : α → Bool) : List α → Bool
+  | [] => true
+  | x :: xs => f x && every f xs
+
+private theorem fromEvery {α : Type} {f : α → Bool} {xs : List α}
+    (h : every f xs = true) : ∀ x ∈ xs, f x = true := by
+  induction xs with
+  | nil => intro _ h0; cases h0
+  | cons a as ih =>
+    have p := splitAnd (p := f a) (q := every f as) h
+    intro x hx
+    cases hx with
+    | head => exact p.1
+    | tail _ ht => exact ih p.2 x ht
+
+private def increasing : List Nat → Bool
+  | [] => true
+  | x :: xs => every (fun y => Nat.ble (x+1) y) xs && increasing xs
+
+private theorem increasing_ok {xs : List Nat} (h : increasing xs = true) :
+    xs.Pairwise (· < ·) := by
+  induction xs with
+  | nil => exact .nil
+  | cons x xs ih =>
+    have p := splitAnd (p := every (fun y => Nat.ble (x+1) y) xs) (q := increasing xs) h
+    exact .cons (fun y hy => Nat.le_of_ble_eq_true (fromEvery p.1 y hy)) (ih p.2)
+
+private def shape (k m : Nat) (r : List Nat) : Bool :=
+  Nat.beq r.length (k+1) && (decide (r.head? = some 0) &&
+    (increasing r && every (fun x => Nat.ble x m) r))
+
+private theorem shape_ok {k m : Nat} {r : List Nat} (h : shape k m r = true) :
+    IsRuler k m r := by
+  unfold shape at h
+  have p := splitAnd h
+  have q := splitAnd p.2
+  have u := splitAnd q.2
+  exact ⟨Nat.eq_of_beq_eq_true p.1, of_decide_eq_true q.1, increasing_ok u.1,
+    fun x hx => Nat.le_of_ble_eq_true (fromEvery u.2 x hx)⟩
+
+/- A rank function sends each distance to its position in the list.
+   Its encoding is irrelevant to the proof of injectivity on occurrences. -/
+private def ranked (f : Nat → Nat) : List Nat → Nat → Bool
+  | [], _ => true
+  | x :: xs, i => Nat.beq (f x) i && ranked f xs (i+1)
+
+private theorem ranked_ok (f : Nat → Nat) (xs : List Nat) (i : Nat)
+    (h : ranked f xs i = true) : xs.Nodup ∧ ∀ x ∈ xs, i ≤ f x := by
+  induction xs generalizing i with
+  | nil => exact ⟨.nil, fun _ h0 => nomatch h0⟩
+  | cons a as ih =>
+    have p := splitAnd (p := Nat.beq (f a) i) (q := ranked f as (i+1)) h
+    have ha := Nat.eq_of_beq_eq_true p.1
+    have u := ih (i+1) p.2
+    constructor
+    · apply List.Pairwise.cons _ u.1
+      intro x hx heq
+      cases heq
+      exact Nat.not_succ_le_self i (ha ▸ u.2 a hx)
+    · intro x hx
+      cases hx with
+      | head => exact ha.symm ▸ Nat.le_refl i
+      | tail _ ht => exact Nat.le_trans (Nat.le_succ i) (u.2 x ht)
+
+private def rank (code d : Nat) : Nat := Nat.mod (Nat.shiftRight code (10*d)) 1024
+
+private theorem certify (n k m : Nat) (rs : List (List Nat)) (code : Nat)
+    (hn : rs.length = n) (hs : every (shape k m) rs = true)
+    (hd : ranked (rank code) (rs.flatMap gaps) 1 = true)
+    (hm : m ∈ rs.flatten) : DTS n k m :=
+  ⟨rs, hn, fun r hr => shape_ok (fromEvery hs r hr),
+   (ranked_ok (rank code) (rs.flatMap gaps) 1 hd).1, hm⟩
+
+#print axioms splitAnd
+#print axioms fromEvery
+#print axioms increasing_ok
+#print axioms shape_ok
+#print axioms ranked_ok
+#print axioms certify

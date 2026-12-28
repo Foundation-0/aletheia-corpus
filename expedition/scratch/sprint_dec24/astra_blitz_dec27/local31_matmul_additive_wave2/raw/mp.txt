@@ -1,0 +1,562 @@
+                                            FLIP GRAPHS WITH SYMMETRY AND NEW MATRIX MULTIPLICATION
+                                                                    SCHEMES
+
+
+                                                                          JAKOB MOOSBAUER∗ AND MICHAEL POOLE
+
+
+                                                Abstract. The flip graph algorithm is a method for discovering new matrix multiplication schemes
+                                                by following random walks on a graph. We introduce a version of the flip graph algorithm for matrix
+                                                multiplication schemes that admit certain symmetries. This significantly reduces the size of the search
+                                                space, allowing for more efficient exploration of the flip graph. The symmetry in the resulting schemes
+                                                also facilitates the process of lifting solutions from F2 to Z. Our results are new schemes for multiplying
+                                                5×5 matrices using 93 multiplications and 6×6 matrices using 153 multiplications over arbitrary ground
+                                                fields.
+
+
+
+
+arXiv:2502.04514v1 [cs.SC] 6 Feb 2025
+                                                                                          1. Introduction
+                                           Matrix multiplication lies at the heart of many problems in scientific computing and theoretical com-
+                                        puter science. Since Strassen’s seminal work [22] demonstrating that 2 × 2 matrices can be multiplied
+                                        using only seven scalar multiplications, researchers have sought more efficient algorithms both for small
+                                        matrices and in the asymptotic regime. Early improvements for small matrices include the work by
+                                        Hopcroft and Kerr [15] for certain rectangular formats and Laderman’s algorithm [18] for 3 × 3 matrices.
+                                        More recently, computer-assisted methods like numerical optimization [21], SAT solvers [13, 14], rein-
+                                        forcement learning [11] and stochastic search methods [16] have further expanded the catalog of known
+                                        small matrix multiplication schemes.
+                                           In parallel, a separate line of research has produced asymptotically fast algorithms that focus on min-
+                                        imizing the exponent ω of matrix multiplication. Building on the groundbreaking work of Coppersmith
+                                        and Winograd [7] there has been a series of improvements leading to the current record of ω < 2.371339 [1].
+                                        While these algorithms provide the best asymptotic complexity, they only achieve lower exponents for
+                                        matrices of astronomically large sizes.
+                                           Over the past decade, some authors worked on analyzing symmetries in matrix multiplication algo-
+                                        rithms. Ballard et al. [3] combine numerical methods with symmetry constraints to find 3 × 3 matrix
+                                        multiplication schemes that have certain symmetries. Grochow and Moore [12] describe an algorithm for
+                                        multiplying n × n matrices in n3 − n + 1 multiplications based on symmetries of the matrix multipli-
+                                        cation tensor. In [5] Burichenko analyses the symmetry groups of several known matrix multiplication
+                                        algorithms and in [6] he proves a 23 multiplications lower bound for 3 × 3 multiplication schemes that
+                                        admit certain symmetries.
+                                           A promising approach for exploring the space of small matrix multiplication schemes is provided by
+                                        the flip graph algorithm [16]. In this framework, vertices correspond to distinct multiplication schemes
+                                        and edges represent elementary transformations (“flips”) that modify a small number of rank-one tensors
+                                        while preserving the overall rank. Certain moves, called “reductions”, lower the rank and thus offer a
+                                        path to improved algorithms. Random walks on the flip graph have already yielded new schemes in recent
+                                        work [16, 17, 2].
+                                           In this paper, we extend the flip graph approach by incorporating symmetry constraints into the search.
+                                        Building on the observation that many known schemes admit certain symmetry groups, we restrict our
+                                        search to symmetric schemes. This restriction dramatically reduces the size of the search space and
+                                        facilitates the subsequent process of lifting solutions from the two element field to arbitrary ground fields.
+                                        In particular, our symmetry-based algorithm leads to new multiplication schemes for 5 × 5 matrices using
+                                        93 multiplications and for 6 × 6 matrices using 153 multiplications, which improve upon previously known
+                                        bounds 97 [16] (or 94 over F2 ) [2] and 160 [21].
+                                           Small matrix multiplication schemes also serve as building blocks for larger matrix multiplication
+                                        schemes, as demonstrated by work of Drevet et al.[10] and Sedoglavic [19, 20]. The previously best
+                                        bound for 6 × 6 matrices was achieved by combining four schemes for multiplying 3 × 3 matrices with
+                                        3 × 6 matrices in 40 multiplications. In contrast, our scheme for 6 × 6 matrices is “atomic”, in the sense
+                                        that it does not originate from combining smaller schemes.
+
+                                          ∗ Jakob Moosbauer was supported by the EPSRC grant EP/W014882/2.
+                                                                                                    1
+2                                         J. MOOSBAUER AND M. J. POOLE
+
+
+                         2. Matrix Multiplication and its Symmetry Group
+   For now, let K be an arbitrary field and let R be a K-algebra. Let A, B ∈ Rn×n . The asymptotic
+complexity of computing the matrix product C = AB is, up to subpolynomial factors, determined by
+the number of multiplications needed to compute the entries of C without using commutativity. This
+number is called the rank of n × n matrix multiplication.
+   For example, Strassen’s algorithm demonstrates that the rank of 2 × 2 matrix multiplication is at most
+7. Suppose                                                                     
+                         a1,1 a1,2             b1,1 b1,2                  c1,1 c1,2
+                   A=                , B=                   and C =                   .
+                         a2,1 a2,2             b2,1 b2,2                  c2,1 c2,2
+    Then Strassen’s algorithm computes:
+                        m1 = (a1,1 + a2,2 )(b1,1 + b2,2 )       c1,1 = m1 + m4 + m5 − m6
+                        m2 = (a1,1 )(b1,2 − b2,2 )              c1,2 = m2 + m6
+                        m3 = (a2,1 + a2,2 )(b1,1 )              c2,1 = m3 + m5
+                        m4 = (a1,2 − a2,2 )(b2,1 + b2,2 )       c2,2 = m1 + m2 − m3 + m7 .
+                        m5 = (a2,2 )(b2,1 − b1,1 )
+                        m6 = (a1,1 + a1,2 )(b2,2 )
+                        m7 = (a2,1 − a1,1 )(b1,1 + b1,2 )
+   Like any bilinear operation, matrix multiplication can be encoded in the language of tensors. The
+rank of matrix multiplication is then equal to the tensor rank of the matrix multiplication tensor.
+Definition 1. For n ∈ N we define the matrix multiplication tensor
+                                            n
+                                            X
+                                  Mn =              Ei,j ⊗ Ej,k ⊗ Ek,i ∈ (K n×n )⊗3 ,
+                                          i,j,k=1
+
+where Ei,j stands for a matrix with a 1 at position (i, j) and zeros elsewhere.
+   A tensor T ∈ (K n×n )⊗3 has rank one if T = A ⊗ B ⊗ C for some A, B, C ∈ K n×n . The rank of a
+tensor is the smallest number r such that T can be written as the sum of r rank-one tensors.
+   An n × n matrix multiplication scheme of rank r is a set of r rank-one tensors that sum to Mn .
+   Instead of Ei,j ⊗ Ej ′ ,k′ ⊗ Ek′′ ,i′′ we from now on write ai,j ⊗ bj ′ ,k′ ⊗ ck′′ ,i′′ for easier readability and to
+highlight the connection to matrix multiplication.
+   Strassen’s algorithm corresponds to the following decomposition of the 2 × 2 matrix multiplication
+tensor into 7 rank-one tensors:
+                                M2 = (a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 )
+                                     + (a1,1 ) ⊗ (b1,2 − b2,2 ) ⊗ (c2,1 + c2,2 )
+                                     + (a2,1 + a2,2 ) ⊗ (b1,1 ) ⊗ (c1,2 − c2,2 )
+                                     + (a1,2 − a2,2 ) ⊗ (b2,1 + b2,2 ) ⊗ (c1,1 )
+                                     + (a2,2 ) ⊗ (b2,1 − b1,1 ) ⊗ (c1,1 + c1,2 )
+                                     + (a1,1 + a1,2 ) ⊗ (b2,2 ) ⊗ (c2,1 − c1,1 )
+                                     + (a2,1 − a1,1 ) ⊗ (b1,1 + b1,2 ) ⊗ (c2,2 ).
+   The first two factors in each summand encode the multiplications m1 , . . . m7 in the algorithm and
+the third factor how they contribute to each ci,j . In the tensor notation the indices in the c variables
+are swapped, this makes the symmetries of the algorithm more apparent. We can observe that a cyclic
+permutation of the factors leaves the first summand invariant. Also the remaining summands can be
+grouped into two blocks of three that both are invariant under cyclic permutation of the factors. If we
+view the factors as matrices, then these two blocks are related by reversing the rows and columns of each
+matrix. These symmetries can be expressed by the action of a symmetry group.
+   The matrix multiplication tensor itself has a much larger symmetry group. De Groote [8] determined
+this symmetry group and showed that Strassen’s algorithm is unique up to the action of this group [9].
+We consider the actions of the two groups S3 and GL×3  n on the space (K
+                                                                           n×n ⊗3
+                                                                               ) . The group S3 acts by
+permuting the three factors and transposing them if the permutation is odd. An element (U, V, W ) ∈
+GL(n)×3 acts on a rank-one tensor A ⊗ B ⊗ C by the so-called sandwiching action (U, V, W ) · A ⊗ B ⊗ C =
+U AV −1 ⊗ V BW −1 ⊗ W CU −1 .
+               FLIP GRAPHS WITH SYMMETRY AND NEW MATRIX MULTIPLICATION SCHEMES                                3
+
+
+   To write these actions as a single group action we need to form a semidirect product S3 ⋊ GL(n)×3 .
+Strictly speaking, the symmetry group of matrix multiplication is a subgroup of this group, since the
+action of GL(n)×3 is not faithful on (K n×n )⊗3 . However, we still refer to it as the symmetry group of
+matrix multiplication. Two algorithms are considered equivalent if they are related by the action of the
+symmetry group.
+Definition 2. Let G be a subgroup of the symmetry group of matrix multiplication. A matrix multipli-
+cation scheme S is called G-invariant if for all g ∈ G we have g · S = S.
+  A G-invariant matrix multiplication scheme S can be partitioned into orbits under the action of G.
+We can write S as                          [
+                                        S = {G · t|t ∈ T },
+where T is some set of representatives for the orbits of G in S.
+   In the present paper we consider two subgroups of the symmetry group. All decompositions will be
+invariant under the action of C3 ≤ S3 that cyclically permutes the factors. We also use a Z2 action that
+reverses the rows and columns of every factor matrix (this is conjugation with a backwards identity in
+every factor, and thus lies in GL(n)×3 ). Since we apply the same GL(n) action in each factor, these two
+actions commute and therefore can be combined into an action of the direct product C3 × Z2 .
+   This group action describes the symmetries we observed in Strassen’s algorithm above. Thus, Strassen’s
+algorithm is C3 × Z2 -invariant and the corresponding decomposition can be written as
+                            M2 = (a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 )
+                                + C3 × Z2 · (a1,1 ) ⊗ (b1,2 − b2,2 ) ⊗ (c2,1 + c2,2 ).
+Here the second summand stands for the sum of all orbit elements.
+
+                                               3. Flip Graph
+   The flip graph algorithm introduced by Kauers and Moosbauer [16] is an effective method to find
+upper bounds on the rank of matrix multiplication tensors [16, 17, 2]. The main concept is to follow
+random walks on a graph whose vertices are matrix multiplication schemes and whose edges are trans-
+formations between them. Three kinds of transformations have been introduced: flips, reductions and
+plus-transitions. Reductions decrease the rank of a matrix multiplication scheme, therefore the goal is to
+find as many reduction edges as possible. Flips transform a scheme into another scheme of the same rank,
+they are used to explore the graph for reductions. Plus-transitions increase the rank of a matrix multi-
+plication scheme, they were introduced by Arai, Ichikawa and Hukushima [2] to escape from components
+of the flip graph that contain no reductions.
+   Every transformation replaces two rank-one tensors by one, two, or three different rank-one tensors,
+without changing the rest of the tensor.
+Definition 3. Let n ∈ N and let S be an n×n matrix multiplication scheme. Let A⊗B ⊗C, A′ ⊗B ′ ⊗C ′ ∈
+S.
+   If A = A′ then we call a scheme of the form
+             S ′ = S \ {A ⊗ B ⊗ C, A′ ⊗ B ′ ⊗ C ′ } ∪ {A ⊗ B ⊗ (C + C ′ ), A′ ⊗ (B ′ − B) ⊗ C ′ }.
+a flip of S.
+   If A = A′ and B = B ′ then we call a scheme of the form
+                       S ′ = S \ {A ⊗ B ⊗ C, A′ ⊗ B ′ ⊗ C ′ } ∪ {A ⊗ B ⊗ (C + C ′ )}.
+a reduction of S.
+   We call a scheme of the form
+  S ′ = S \ {A ⊗ B ⊗ C, A′ ⊗ B ′ ⊗ C ′ } ∪ {(A − A′ ) ⊗ B ⊗ C, A′ ⊗ B ⊗ (C + C ′ ), A′ ⊗ (B ′ − B) ⊗ C ′ }.
+a plus-transition of S.
+   These definitions apply for arbitrary permutations of A, B and C.
+   Note that if S ′ is a flip of S then S is a flip of S ′ as well. It is straightforward to see that flips and
+reductions of matrix multiplication schemes are matrix multiplication schemes again. To show the same
+for plus-transitions, we can write them as an inverse reduction followed by a flip:
+                    A ⊗ B ⊗ C + A′ ⊗ B ′ ⊗ C ′
+                     = (A − A′ ) ⊗ B ⊗ C + A′ ⊗ B ⊗ C + A′ ⊗ B ′ ⊗ C ′
+                     = (A − A′ ) ⊗ B ⊗ C + A′ ⊗ B ⊗ (C + C ′ ) + A′ ⊗ (B ′ − B) ⊗ C ′ .
+4                                          J. MOOSBAUER AND M. J. POOLE
+
+
+   Remark. The original definition of a reduction in [16] is more general, however every such general
+reduction can be expressed as a sequence of flips followed by a reduction defined as here. In our experi-
+ments, we have found that those general reductions occur extremely rarely; thus, we do not specifically
+search for them.
+   Our new search algorithm is based on the property that we can apply flips, reductions and plus-
+transitions to two orbits instead of two single rank-one tensors, which preserves the symmetry of the
+scheme.
+Theorem 4. Let n ∈ N and let G ≤ S3 ⋊ GL(n)×3 be a finite subgroup of the symmetry group of
+matrix multiplication. Let S be a G-invariant n × n matrix multiplication scheme and let T be a set of
+representatives for the orbits of G in S. Let A ⊗ B ⊗ C, A ⊗ B ′ ⊗ C ′ be elements in T with orbits of size
+|G|. Then there are λ, λ′ ∈ Z such that
+     S ′ = S \ (G · A ⊗ B ⊗ C ∪ G · A ⊗ B ′ ⊗ C ′ ) ∪ G · λA ⊗ B ⊗ (C + C ′ ) ∪ G · λ′ A ⊗ (B ′ − B) ⊗ C ′
+is a G-invariant n × n matrix multiplication scheme.
+   We call S ′ an orbit flip of S.
+Proof. We first show that for all g ∈ G we have
+             g · A ⊗ B ⊗ C + g · A ⊗ B ′ ⊗ C ′ = g · A ⊗ B ⊗ (C + C ′ ) + g · A ⊗ (B ′ − B) ⊗ C ′ .
+Since we can write g as a product of the form
+                                            g = (1, U, V, W )(π, In , In , In ),
+we consider the two actions separately. Note that the identity
+                   A ⊗ B ⊗ C + A ⊗ B ′ ⊗ C ′ = A ⊗ B ⊗ (C + C ′ ) + A ⊗ (B ′ − B) ⊗ C ′
+
+still holds if we apply the same permutation to every rank-one tensor. Since (X ± Y )T = X T ± Y T , the
+identity also holds if we transpose every factor.
+   For the second action we have
+                   (U, V, W ) · A ⊗ B ⊗ C + (U, V, W ) · A ⊗ B ′ ⊗ C ′
+                    = U AV −1 ⊗ V BW −1 ⊗ W CU −1 + U AV −1 ⊗ V B ′ W −1 ⊗ W C ′ U −1
+                    = U AV −1 ⊗ V BW −1 ⊗ (W CU −1 + W C ′ U −1 )
+                    + U AV −1 ⊗ (V B ′ W −1 − V BW −1 ) ⊗ W C ′ U −1
+                    = U AV −1 ⊗ V BW −1 ⊗ W (C + C ′ )U −1
+                    + U AV −1 ⊗ V (B ′ − B)W −1 ⊗ W C ′ U −1
+                    = (U, V, W ) · A ⊗ B ⊗ (C + C ′ ) + (U, V, W ) · A ⊗ (B ′ − B) ⊗ C ′ .
+    Since both A ⊗ B ⊗ C and A ⊗ B ′ ⊗ C ′ have full orbits, we get
+                           G · A ⊗ B ⊗ C + G · A ⊗ B′ ⊗ C ′
+                               X
+                           =      (g · A ⊗ B ⊗ C + g · A ⊗ B ′ ⊗ C ′ )
+                                g∈G
+                                X
+                            =         (g · A ⊗ B ⊗ (C + C ′ ) + g · A ⊗ (B ′ − B) ⊗ C ′ ).
+                                g∈G
+
+    The orbits of A ⊗ B ⊗ (C + C ′ ) and A ⊗ B ′ − B) ⊗ C ′ need not have size |G|. Thus, we set
+                                          |G|                             |G|
+                          λ=                             , λ′ =                            .
+                                |G · A ⊗ B ⊗ (C + C ′ )|        |G · A ⊗ (B ′ − B) ⊗ C ′ |
+The orbit-stabilizer theorem guarantees that λ is an integer and that
+                        X                             X                        
+                           g · A ⊗ B ⊗ (C + C ′ ) = λ     G · A ⊗ B ⊗ (C + C ′ ) .
+                          g∈G
+
+The same holds for λ and A⊗(B ′ −B)⊗C. A special case occurs if G·A⊗B⊗(C+C ′ ) = G·A⊗(B ′ −B)⊗C.
+                      ′
+
+In this case we double λ and set λ′ to 0. Finally, note that if K has finite characteristic, then both
+λA ⊗ B ⊗ (C + C ′ ) and λ′ A ⊗ (B ′ − B) ⊗ C can be 0.                                              □
+               FLIP GRAPHS WITH SYMMETRY AND NEW MATRIX MULTIPLICATION SCHEMES                              5
+
+
+   Since reductions are a special case of flips and plus-transitions are an inverse reduction followed by
+a flip, Theorem 4 also holds for reductions and plus-transitions. We call the corresponding operations
+orbit reduction and orbit plus-transition. Note that several different representatives can allow to flip two
+orbits in multiple ways.
+   From Theorem 4 it follows that it is sufficient to apply a flip, reduction or plus-transition to the
+representatives of two orbits to compute the transformation of the whole orbits. This motivates the
+following definition:
+Definition 5 (Flip Graph with Symmetry). Let n ∈ N and let G be a finite subgroup of the symmetry
+group of matrix multiplication. Let V be the set of G-invariant n × n-matrix multiplication schemes. We
+define
+                            E1 = {(S, S ′ ) | S ′ is an orbit flip of S},
+                            E2 = {(S, S ′ ) | S ′ is an orbit reduction of S},
+                            E3 = {(S, S ′ ) | S ′ is an orbit plus-transition of S}.
+  The graph (V, E1 ∪ E2 ∪ E3 ) is called the (n, n, n)-flip graph with symmetry group G.
+  We use the notation (n, n, n)-flip graph to be consistent with existing notation for rectangular matrix
+multiplication, even though we only consider square matrices.
+   It has been shown in [16] and in [2] that the regular flip graph is connected if we consider reductions
+as undirected edges or include plus-transitions. This does not hold in the same generality for the flip
+graph with symmetry. If the characteristic of the field is coprime to the group order, then allowing
+transformations that replace A ⊗ B ⊗ C by k copies of k1 A ⊗ B ⊗ C would be sufficient to establish
+connectivity of the flip graph. However, if the group order and the characteristic of the ground field are
+not coprime, then certain schemes cannot be connected in the flip graph. For example take K = F2 .
+Strassen’s algorithm contains the rank-one tensor
+                                      (a11 + a22 )(b11 + b22 )(c11 + c22 ).
+Any flip, reduction or plus-transition that generates this rank-one tensor would generate it 6 times, so it
+becomes 0 over F2 . We could also allow orbit flips for smaller orbits, as long as both orbits are generated
+by the same group elements, but this does not help here. Orbits of size two will always lead to an even
+coefficient. Orbits of size one or three must be C3 -invariant, but a flip can only modify one of the three
+factors at a time. So if we start from any C3 × Z2 invariant 2 × 2 matrix multiplication scheme that does
+not already contain (a11 + a22 )(b11 + b22 )(c11 + c22 ) then there is no path to Strassen’s algorithm in the
+flip graph. Thus, we need to give additional attention to the choice of a suitable starting point.
+
+                                            4. Search Algorithm
+   While the flip graph is too large for exhaustive search, following random walks allows us to discover
+matrix multiplication schemes with low rank. For all our experiments we used K = F2 as a base field.
+Although the algorithms we discover only apply to fields of characteristic 2 directly, we demonstrate later
+how they can be lifted to arbitrary fields. As symmetry group we use either G = C3 or G = C3 × Z2 .
+   The standard algorithm corresponds to the decomposition of the matrix multiplication tensor into
+standard basis elements, i.e. elements of the form ai,j ⊗ bj,k ⊗ ck,i . Some of these rank-one tensors are
+C3 -invariant. This is only the case if i = j = k. If n is odd then there is one Z2 invariant rank-one tensor
+in the standard algorithm, namely a(n+1)/2,(n+1)/2 ⊗ b(n+1)/2,(n+1)/2 ⊗ c(n+1)/2,(n+1)/2 , otherwise there
+are none. Such rank-one tensors will not be replaced when we follow a path in the flip graph. So, instead
+of choosing the standard algorithm as a starting point, we guess some specific rank-one tensors that
+generate those entries of the matrix multiplication tensor. In our experiments we found that considering
+C3 -invariant rank-one tensors whose factors are diagonal matrices works best.
+Definition 6. Let n ∈ N and let G = C3 or G = C3 × Z2 . Let P be a partition of {1, . . . , n} such that
+for every element P ∈ P, we also have {n + 1 − i | i ∈ P } ∈ P if G = C3 × Z2 . Let
+                                  X             X            X
+                           T = {(     ai,i ) ⊗ (  bi,i ) ⊗ (   ci,i ) | P ∈ P}
+                                      i∈P          i∈P         i∈P
+                                            P
+   Let S be the decomposition of Mn − t∈T t into standard basis elements. Then we call S ∪ T the
+starting point for the diagonal partition P.
+  A starting point chosen this way can be partitioned into full orbits:
+6                                       J. MOOSBAUER AND M. J. POOLE
+
+
+
+
+         Figure 1. The component of the C3 × Z2 -symmetric (2, 2, 2) flip graph that contains
+         the starting point with diagonal partition {{1, 2}}, marked in green. Vertices that can
+         be reduced to Strassen’s algorithm are marked in red.
+
+
+Lemma 7. Let G = C3 or G = C3 × Z2 . Let S ∪ T be the starting point for a diagonal partition P. Then
+S ∪ T is a G-invariant matrix multiplication scheme and the orbit of every element in S has size |G|.
+                                                       P
+Proof. T is G-invariant by construction. Since Mn − t∈T t is G-invariant, S must b G-invariant as well.
+   To show that S consists of full orbits we have to show that for any s ∈ S, g ∈ G \ {e} we have g · s ̸= s,
+where e is the identity element of G. S consists of two types of elements, those that come from Mn are
+of the form ai,j ⊗ bj,k ⊗ ck,i and those that are correction terms for T are of the form ai,i ⊗ bj,j ⊗ ck,k .
+Note that in both kinds of elements we cannot have i = j = k. It is sufficient to show the claim for a
+generator g of G.
+   In the case G = C3 , we can choose g such that
+                                    g · ai,j ⊗ bj,k ⊗ ck,i = aj,k ⊗ bk,i ⊗ ci,j .
+In this case g·ai,j ⊗bj,k ⊗ck,i = ai,j ⊗bj,k ⊗ck,i implies i = j = k as does g·ai,i ⊗bj,j ⊗ck,k = ai,i ⊗bj,j ⊗ck,k .
+   If G = C3 × Z2 , then we choose g such that
+                    g · ai,j ⊗ bj,k ⊗ ck,i = an+1−j,n+1−k ⊗ bn+1−k,n+1−i ⊗ cn+1−i,n+1−j .
+So g · ai,j ⊗ bj,k ⊗ ck,i = ai,j ⊗ bj,k ⊗ ck,i implies i = n + 1 − j, j = n + 1 − k and k = n + 1 − i, so i = j = k.
+The same argument works when s = ai,i ⊗ bj,j ⊗ ck,k .                                                             □
+
+   In our experiments we rarely encountered orbits that became smaller during the search process. So for
+a given starting point S with diagonal partition P we expect to only discover schemes of rank k · |G| + |P|
+where k is the number of full orbits in the result.
+   If we look for a C3 × Z2 -invariant 2 × 2 matrix multiplication algorithm, like Strassen, then we can
+choose between the two diagonal partitions {{1, 2}} and {{1}, {2}}. Only the first allows to find Strassen’s
+algorithm. The corresponding starting point is
+                                  {(a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 ),
+                                   C3 × Z2 · a1,1 ⊗ b1,1 ⊗ c2,2 ,
+                                   C3 × Z2 · a1,1 ⊗ b1,2 ⊗ c2,1 }.
+Here the first element comes from the diagonal partition, the second element are the correction terms
+needed to remove the error introduced by the first element and the third element generates the non-
+diagonal entries of the 2 × 2 matrix multiplication tensor.
+   The 2 × 2 case is small enough that we can compute all schemes that are reachable by flips from this
+starting point. The corresponding component of the graph is shown in Figure 1. We can observe that the
+graph has a reflection symmetry. This symmetry corresponds to the S3 action that transposes all factors
+and swaps two of them. So each scheme form the top half is equivalent to the corresponding scheme from
+the bottom part.
+               FLIP GRAPHS WITH SYMMETRY AND NEW MATRIX MULTIPLICATION SCHEMES                             7
+
+
+    The figure shows that the starting point has a neighbor that can be reduced. Applying the suitable
+flip gives
+                                {(a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 ),
+                                 C3 × Z2 · a1,1 ⊗ (b1,1 + b1,2 ) ⊗ c2,2 ,
+                                 C3 × Z2 · a1,1 ⊗ b1,2 ⊗ (c2,1 + c2,2 )}.
+It is not immediately clear here that a reduction is possible. The reduction becomes apparent if we choose
+a different representative for the third orbit:
+                                {(a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 ),
+                                 C3 × Z2 · a1,1 ⊗ (b1,1 + b1,2 ) ⊗ c2,2 ,
+                                 C3 × Z2 · a2,1 ⊗ (b1,1 + b1,2 ) ⊗ c2,2 }.
+Since the second and third element share two factors they can be reduced to a single orbit, yielding
+Strassen’s algorithm over F2 :
+                              {(a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 ),
+                               C3 × Z2 · (a1,1 + a2,1 ) ⊗ (b1,1 + b1,2 ) ⊗ c2,2 }.
+   For larger cases we use a random search procedure on the flip graph. To maximize efficiency in our
+implementation we choose not to look for reductions explicitly. Instead we rely on flips that realize a
+reduction by transforming an element to a 0. The reason that we do not miss too many reductions this
+way is that most neighbors of a reducible scheme will still allow the same reduction step.
+   Our search strategy is as follows. We follow random flips until a reduction is performed or a certain
+number of flips M is reached. If we did not encounter a reduction then we perform a random plus
+transition and continue the process. We keep track of the minimal rank that is found during one run. If
+a given limit L on the number of flips is reached without encountering a new minimal rank we terminate
+the search. Whenever a new minimal rank is found, we reset the limit to ensure that the search is not
+terminated because too much time was spent on higher ranks.
+   The exact search routine is described in the following pseudo code:
+Algorithm 1. Input: A symmetry group G, a G-invariant matrix multiplication scheme S, a limit L for
+the path length, a target rank R and a plus-transition parameter M .
+Output: A G-invariant matrix multiplication scheme of rank R or ⊥.
+   1 ℓ = 0, m = M, r = rank(S)
+   2 while ℓ < L do:
+   3     If S has no orbit flips then:
+   4        Return ⊥.
+   5     Else:
+   6        Set S to a random orbit flip of S.
+   7     If 0 ∈ S then:
+   8        Remove 0 from S.
+   9        If rank(S) < r then:
+   10          r = rank(S)
+   11          If r ≤ R then return S.
+   12          ℓ=0
+   13       m=ℓ+M
+   14    if ℓ ≥ m then:
+   15       Set S to a random orbit plus-transition of S.
+   16       m=ℓ+M
+   17    ℓ=ℓ+1
+   18 Return ⊥.
+
+                                                 5. Results
+   For n = 5 we used G = C3 and the starting point given by the diagonal partition {{1, 5}, {2, 4}, {3}}.
+With a flip limit of 108 and a plus-transition parameter of 5 · 104 , we can find a scheme of rank 93 within
+few minutes on a laptop.
+   For n = 6 we used G = C3 × Z2 and the starting point for the diagonal partition {{1, 2}, {3, 4}, {5, 6}}.
+With a flip limit of 109 and a plus-transition parameter of 5 · 105 , we can find a scheme of rank 153. The
+8                                            J. MOOSBAUER AND M. J. POOLE
+
+
+search took around half an hour on a machine with 160 CPU cores, amounting to about 80 hours of CPU
+time.
+   For n = 3 we can match the upper bound 23 with G = C3 and any diagonal partition into two parts.
+For n = 4 we find a C3 × Z2 -invariant scheme with rank 49. However, we are not able to find any
+symmetric scheme with a rank less than 49, while schemes without symmetry exist with rank 47 [11].
+   All schemes we found could be lifted to coefficients in Z as described in Section 6. The schemes and
+the code for the search can be downloaded from
+                            https://github.com/jakobmoosbauer/symmetric-flips.
+
+
+                                                         6. Lifting
+   To convert a matrix multiplication scheme over F2 to a scheme that works over arbitrary fields, we
+apply Hensel lifting [23] as also done in [16]. We use a modification of the lifting procedure that preserves
+the cyclic symmetry of the schemes. To this end we consider a cyclic version of the Brent equations [4].
+Let
+                                              (ℓ)      ℓ           ℓ
+                                   S = {((αi,j )) ⊗ ((βj,k )) ⊗ ((γk,i )) | ℓ = 1, . . . , k}
+be a set of rank-one tensors and let T be the rank-one tensors
+                                                            S defined by the diagonal partition. Remember
+that the elements of T are C3 -invariant. We have that {C3 · s : s ∈ S} ∪ T is a C3 -invariant matrix
+multiplication scheme if and only if the equations
+          k                                                                                       X 
+                 (ℓ)     (ℓ)     (ℓ)       (ℓ)     (ℓ)     (ℓ)       (ℓ)     (ℓ)     (ℓ)
+          X
+                αi1 ,i2 βj1 ,j2 γk1 ,k2 + αj1 ,j2 βk1 ,k2 γi1 ,i2 + αk1 ,k2 βi1 ,i2 γj1 ,j2 = Mn −  t
+                                                                                                         i1 ,i2 ,j1 ,j2 ,k1 ,k2
+          ℓ=1                                                                                   t∈T
+
+for i1 , i2 , j1 , j2 , k1 , k2 = 1, . . . , n are satisfied. In our experiments it was not necessary to lift the coefficients
+in the elements of T . Therefore, they are considered as constants rather than variables.
+    A solution to this system modulo 2m for some m ∈ N can be seen as an approximation of order m to
+a solution lying in the 2-adic integers. Given such a solution we can make an ansatz with undetermined
+coefficients for the approximation to order m + 1, plug this ansatz into the equations and reduce mod
+2m+1 . The result will always be divisible by 2m , this gives a linear system over F2 for the undetermined
+coefficients in the ansatz, which can be solved with linear algebra. If the system has no solution, then
+this proves that there is no refinement of the approximation to order m + 1. If the system has solutions
+we pick one and proceed to the next order.
+    There is no guarantee for the approximation to converge to a solution, but in our experiments all
+candidates converged to an integer solution within a few steps. This is noteworthy, since several of the
+matrix multiplication schemes discovered over F2 in prior work [11, 16, 2] can provably not be lifted.
+Moreover, when applying Hensel lifting to schemes discovered in [16], only some of the candidates can be
+lifted to a solution over Q and even fewer admit lifting to a solution over Z. These findings suggest that
+liftability is a property that is much more common among symmetric matrix multiplication schemes.
+
+
+                                          7. Identifying Starting Points
+   Finding a good starting point is mostly a process of trial and error. Once a scheme of rank r is found,
+the new task becomes to find a scheme of rank less than r. If we keep the same starting point we can
+only search for schemes of rank r − |G|. When this search is unsuccessful, the question is whether we are
+able to find schemes of rank between r and r − |G|. For every rank we want to test we also need to test
+several possible starting points.
+   However, in the case of 6 × 6 matrices we were able to use the starting point for the diagonal partition
+into a single part to identify a good starting point for a 3-part diagonal partition. We first discovered
+schemes of rank 157 by using the starting point where
+                                      T = (a1,1 + a2,2 + a3,3 + a4,4 + a5,5 + a6,6 )
+(1)                                    ⊗ (b1,1 + b2,2 + b3,3 + b4,4 + b5,5 + b6,6 )
+                                       ⊗ (c1,1 + c2,2 + c3,3 + c4,4 + c5,5 + c6,6 )}.
+
+Many of the resulting rank-157 schemes contained the following orbit, which stands out because all factors
+are diagonal matrices:
+
+(2)                   G · (a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 + b3,3 + b4,4 ) ⊗ (c3,3 + c4,4 + c5,5 + c6,6 ).
+               FLIP GRAPHS WITH SYMMETRY AND NEW MATRIX MULTIPLICATION SCHEMES                                    9
+
+
+After expanding this term one can observe that (1) and (2) can be replaced by the three rank-one tensors
+                                  (a1,1 + a2,2 ) ⊗ (b1,1 + b2,2 ) ⊗ (c1,1 + c2,2 ),
+                                  (a3,3 + a4,4 ) ⊗ (b3,3 + b4,4 ) ⊗ (c3,3 + c4,4 ),
+                                  (a5,5 + a6,6 ) ⊗ (b5,5 + b6,6 ) ⊗ (c5,5 + c6,6 )
+yielding a scheme of rank 153. Once we had identified a good starting point, we were also able to find
+schemes of rank 153 from scratch.
+
+                                             8. Implementation
+   The algorithm was implemented in Python, with an inner solver routine which is implemented in
+optimized C++. Given that our goal is to search schemes for multiplying 5 × 5 matrices and larger,
+the search space is vast, even taking the symmetry into consideration. Given also that both reductions
+and plus-transitions are very rare occurrences, the primary requirement for the software implementation
+was that the basic flip operation should be fast as possible. To facilitate that requirement, we do not
+search for nearby reductions directly. Instead we rely on random flips that produce a zero element, which
+essentially are reductions. While this might lead to not following some potential reductions, it allows us
+to explore much longer paths in the flip graph.
+   To the solver we only pass the rank-one tensors that have full orbits. For every rank-one tensor
+A ⊗ B ⊗ C only the matrix A needs to be stored and manipulated, the other factors can be reconstructed
+with the cyclic symmetry. This allows us to perform three flips at the cost of one. Our implementation
+supports matrices of size up to 8 × 8, which can be stored effectively in a single 64-bit integer.
+   We use the following data structures to keep track of the available flips at any time:
+      • A list that stores every unique factor matrix A and in which rank-one tensors they appear. This
+        needs to support constant time insertion and deletion and is implemented using a hash map.
+      • A list of those unique factor matrices that occur twice or more. This needs to support constant
+        time insertion, deletion and random sampling and is implemented using a hash map and list
+        combination.
+   We found that for this purpose a custom hashed data structure significantly outperforms those provided
+by the C++ standard library.
+   For each flip operation, we need to choose a flip at random from those available, manipulate the
+corresponding elements, depending on the symmetry group and then update the list of available flips.
+These operations are very efficient and speeds of between 1 and 6 billion flips per minute were achieved,
+depending on the input and the hardware used.
+
+                                                9. Conclusion
+   We introduced a flip graph algorithm with symmetry constraints, significantly reducing the size of the
+search space compared to former flip graph approaches. By forcing invariance under the groups C3 or
+C3 × Z2 our method not only facilitates the search process but also enhances the ability to lift schemes
+from F2 to Z. This approach led to the discovery of new schemes for 5 × 5 and 6 × 6 matrices. We improve
+the previously best known bounds 97 [16] and 160 [21] to 93 and 153. A further improvement on the 5 × 5
+case by two multiplication steps or the 6 × 6 case by one multiplication step would provide an algorithm
+that is asymptotically faster than Strassen’s algorithm, as log5 91 = 2.803 and log6 152 = 2.804.
+Acknowledgment. The authors acknowledge the use of the Batch Compute System in the Department
+of Computer Science at the University of Warwick, and associated support services, in the completion of
+this work. We thank Christian Ikenmeyer and Manuel Kauers for helpful discussions on the topic of this
+paper. Additionally, we thank Manuel Kauers for providing access to high-memory computing facilities
+at the Institute for Algebra at the Johannes Kepler University.
+
+                                                  References
+[1] Josh Alman, Ran Duan, Virginia Vassilevska Williams, Yinzhan Xu, Zixuan Xu, and Renfei Zhou. More asymmetry
+    yields faster matrix multiplication. In Proceedings of the 2025 Annual ACM-SIAM Symposium on Discrete Algorithms
+    (SODA), pages 2005–2039. Society for Industrial and Applied Mathematics, 2025.
+[2] Yamato Arai, Yuma Ichikawa, and Koji Hukushima. Adaptive flip graph algorithm for matrix multiplication. In Pro-
+    ceedings of the 2024 International Symposium on Symbolic and Algebraic Computation, ISSAC ’24, page 292–298,
+    New York, NY, USA, 2024. Association for Computing Machinery.
+[3] Grey Ballard, Christian Ikenmeyer, J.M. Landsberg, and Nick Ryder. The geometry of rank decompositions of matrix
+    multiplication ii: 3 × 3 matrices. Journal of Pure and Applied Algebra, 223(8):3205–3224, 2019.
+10                                         J. MOOSBAUER AND M. J. POOLE
+
+
+ [4] Richard P. Brent. Algorithms for matrix multiplication. Technical report, Department of Computer Science, Stanford,
+     1970.
+ [5] V. P. Burichenko. Symmetries of matrix multiplication algorithms. i, 2015.
+ [6] Vladimir Burichenko. On automorphism group of a possible short algorithm for multiplication of 3 × 3 matrices, 2022.
+ [7] Don Coppersmith and Shmuel Winograd. Matrix multiplication via arithmetic progressions. Journal of Symbolic Com-
+     putation, 9(3):251–280, 1990. Computational algebraic complexity editorial.
+ [8] Hans F. de Groote. On varieties of optimal algorithms for the computation of bilinear mappings i. the isotropy group
+     of a bilinear mapping. Theoretical Computer Science, 7(1):1–24, 1978.
+ [9] Hans F. de Groote. On varieties of optimal algorithms for the computation of bilinear mappings ii. optimal algorithms
+     for 2 × 2-matrix multiplication. Theoretical Computer Science, 7(2):127–148, 1978.
+[10] Charles-Éric Drevet, Md. Nazrul Islam, and Éric Schost. Optimization techniques for small matrix multiplication.
+     Theoretical Computer Science, 412(22):2219–2236, 2011.
+[11] Alhussein Fawzi, Matej Balog, Aja Huang, Thomas Hubert, Bernardino Romera-Paredes, Mohammadamin Barekatain,
+     Alexander Novikov, Francisco J. R. Ruiz, Julian Schrittwieser, Grzegorz Swirszcz, David Silver, Demis Hassabis, and
+     Pushmeet Kohli. Discovering faster matrix multiplication algorithms with reinforcement learning. Nature, 610(7930):47–
+     53, 2022.
+[12] Joshua A. Grochow and Cristopher Moore. Matrix multiplication algorithms from group orbits, 2016.
+[13] Marijn J. H. Heule, Manuel Kauers, and Martina Seidl. Local search for fast matrix multiplication. In Mikoláš Janota
+     and Inês Lynce, editors, Theory and Applications of Satisfiability Testing – SAT 2019, pages 155–163, Cham, 2019.
+     Springer International Publishing.
+[14] Marijn J.H. Heule, Manuel Kauers, and Martina Seidl. New ways to multiply 3 × 3-matrices. J. Symbolic Comput.,
+     104:899–916, 2021.
+[15] J. E. Hopcroft and L. R. Kerr. On minimizing the number of multiplications necessary for matrix multiplication. SIAM
+     Journal on Applied Mathematics, 20(1):30–36, 1971.
+[16] Manuel Kauers and Jakob Moosbauer. Flip graphs for matrix multiplication. In Proceedings of the 2023 International
+     Symposium on Symbolic and Algebraic Computation, ISSAC ’23, page 381–388, New York, NY, USA, 2023. Association
+     for Computing Machinery.
+[17] Manuel Kauers and Jakob Moosbauer. Some new non-commutative matrix multiplication algorithms of size (n, m, 6).
+     ACM Commun. Comput. Algebra, 58(1):1–11, January 2025.
+[18] Julian D. Laderman. A noncommutative algorithm for multiplying 3 × 3 matrices using 23 multiplications. Bull. Amer.
+     Math. Soc., 82(1):126–128, 1976.
+[19] Alexandre Sedoglavic. A non-commutative algorithm for multiplying (7 x 7) matrices using 250 multiplications. working
+     paper or preprint, August 2017.
+[20] Alexandre Sedoglavic. Yet another catalogue of fast matrix multiplication algorithms. https://fmm.univ-lille.fr/,
+     2023. Accessed on June 11, 2023.
+[21] Alexey V. Smirnov. The bilinear complexity and practical algorithms for matrix multiplication. Zh. Vychisl. Mat. Mat.
+     Fiz., 53(12):1970–1984, 2013.
+[22] Volker Strassen. Gaussian elimination is not optimal. Numer. Math., 13:354–356, 1969.
+[23] Joachim von Zur Gathen and Jürgen Gerhard. Modern Computer Algebra. Cambridge Univ. Press, 3 edition, 2013.
+
+     Jakob Moosbauer, Department of Computer Science, University of Warwick, Coventry, United Kingdom
+     Email address: jakob.moosbauer@warwick.ac.uk
+
+     Michael J. Poole, Independent Researcher, United Kingdom
+     Email address: mikepoole73@googlemail.com
+

@@ -1,0 +1,35 @@
+
+-- For the two inner product cutoffs the prices count close ordered pairs.
+def close16 : Dual := ⟨0, false, [0,0,0,0,0,0,1,6], 3000, 2000, ⟨7,7,2000,500,0⟩⟩
+def close32 : Dual := ⟨0, false, [0,0,0,0,0,0,0,1], 1183962, 139750,
+  ⟨500,559,250000,139750,62519⟩⟩
+
+theorem countBound (u : Dual) (n : Nat) (target : Int) (hv : valid u = true)
+    (ha : u.restricted = false) (hc : u.den * target < objective u n)
+    (l : List Point) (hl : simple l) (hn : l.length = n) : target < cost u l := by
+  have hd : domain u l := by
+    intro x _ y _
+    simp [allowed, ha]
+  have h := delsarte u hv l hl hd
+  rw [hn] at h
+  simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at hv
+  exact Int.lt_of_mul_lt_mul_left (Int.lt_of_lt_of_le hc h) (Int.le_of_lt hv.1.1.1.1.1.1)
+
+theorem contacts :
+    (∀ l, simple l → l.length = 16 → 10 < cost close16 l) ∧
+    (∀ l, simple l → l.length = 32 → 24 < cost close32 l) ∧
+    (∀ l, simple l → l.length = 64 → 290 < cost close32 l) := by
+  exact ⟨countBound close16 16 10 (by decide +kernel) rfl (by decide +kernel),
+         countBound close32 32 24 (by decide +kernel) rfl (by decide +kernel),
+         countBound close32 64 290 (by decide +kernel) rfl (by decide +kernel)⟩
+
+theorem separation :
+    2 * 2288978 < 5832225 ∧
+    nonneg ⟨2*78,-121⟩ = false ∧
+    nonneg ⟨2*13906,-17956⟩ = false := by decide +kernel
+
+-- The first twelve representatives and their negatives give the 24-cell.
+theorem shortClasses :
+    (reps.take 12).all (fun x => (reps.take 12).all (fun y =>
+      [1,-1].all (fun s => decide (reflect (cls x.root y.root) s % 2 = 0)))) = true := by
+  decide +kernel

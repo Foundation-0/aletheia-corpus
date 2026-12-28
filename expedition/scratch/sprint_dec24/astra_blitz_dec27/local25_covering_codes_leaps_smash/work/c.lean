@@ -1,0 +1,22 @@
+import Init
+#print axioms Nat.mul_add
+#print axioms Nat.add_comm
+#print axioms Nat.mul_comm
+#print axioms Nat.mul_assoc
+#print axioms Nat.mul_succ
+#print axioms Nat.le_of_add_le_add_left
+#print axioms Nat.zero_mul
+#print axioms Nat.one_mul
+#print axioms Nat.lt_trichotomy
+#print axioms Nat.add_assoc
+#print axioms Nat.eq_or_lt_of_le
+#print axioms Nat.add_left_comm
+#print axioms Nat.add_right_comm
+#print axioms Nat.mul_left_comm
+#print axioms Nat.add_le_add_left
+#print axioms Nat.le.dest
+#print axioms Nat.sub_add_cancel
+#print axioms Nat.succ_mul
+#print axioms Nat.pow_succ
+#print axioms Nat.add_cancel_left
+#print axioms Nat.le_of_add_le_add_right

@@ -1,0 +1,335 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,array,xcolor,microtype,graphicx}
+\newcommand{\GDEL}{\mathrm{GDEL}}
+\newcommand{\GDELRE}{\mathrm{GDEL}_{\mathrm{RE}}}
+\newcommand{\HPAL}{\mathrm{HPAL}}
+\newcommand{\LDEL}{\mathcal{L}_{\mathrm{DEL}}}
+\newcommand{\Lall}{\mathcal{L}_{\forall}}
+\newcommand{\Kall}{\mathbf{K}\forall}
+\newcommand{\satstar}{\vDash^{\bullet}}
+\title{\LARGE\bfseries Replacing Composition and Preserving Introspection in Dynamic Epistemic Logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+For finite generalized event models, replacement of equivalents in the body of an update lets us reduce nested updates without a composition axiom. Completeness follows from completeness of the static base. We characterize the event relations that preserve transitivity and Euclideanness uniformly over preconditions. We also give a sufficient condition and counterexamples for preservation under hedged announcements.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Standard Dynamic Epistemic Logic (DEL)~\cite{BMS1998,vDvdHK2007} models belief expansion and learning by deleting worlds or accessibility arrows, and therefore cannot express AGM-style belief contraction~\cite{AGM1985}, which requires \emph{adding} previously excluded epistemic alternatives. To bridge this gap, Belardinelli and Zhang~\cite{BelardinelliZhang2026} introduced Hedged Public Announcement Logic ($\HPAL$), in which contracting by $\varphi$ adds all $\neg\varphi$-worlds to $R_a(w)$ whenever $\mathcal{M}, w \vDash B_a \varphi$, together with a general action framework---Generalized Dynamic Epistemic Logic ($\GDEL$)---based on generalized event models $\mathcal{E} = (E, Q, Q^+, \mathrm{pre})$. In a generalized product update $\mathcal{M}^{\mathcal{E}}$, an arrow $((w,e),(v,f))$ is present in $R_a^{\mathcal{E}}$ whenever either $(e,f) \in Q_a^+$ (unconditional arrow addition) or both $(w,v) \in R_a$ and $(e,f) \in Q_a$ (standard DEL product).
+
+Belardinelli and Zhang~\cite{BelardinelliZhang2026} proved soundness and completeness of $\GDEL$ via reduction axioms \textsf{A1}--\textsf{A6}, where \textsf{A6} is the event-composition axiom $[\mathcal{E}, e][\mathcal{F}, f]\varphi \leftrightarrow [\mathcal{E} \circ \mathcal{F}, (e,f)]\varphi$, and asked in footnote~13 whether replacement can take its place. Their Section~8 asks when updates preserve introspection. We answer the first question relative to static completeness and treat the second uniformly over preconditions. Even an event frame that fails our tests can preserve introspection for particular preconditions, for example if only one event can occur and it has only an ordinary self-loop. The final section on hedged announcements gives partial results on success and self-refutation.
+
+\section{Syntax, Semantics, and Proof Systems}
+
+Fix countable sets of propositional atoms $\mathsf{Prop} = \mathbb{N}$ and agents $\mathsf{Ag} = \mathbb{N}$. Formulas of $\LDEL$ are generated inductively by
+\[
+  \varphi ::= p \mid \neg\varphi \mid \varphi \land \psi \mid \forall\varphi \mid B_a\varphi \mid [\mathcal{E}, e]\varphi,
+\]
+where $\mathcal{E} = (n, Q, Q^+, \mathrm{pre})$ is a finite generalized event model with event set $E = \{0, \dots, n-1\}$, relations $Q_a, Q_a^+ \subseteq E \times E$ for each $a \in \mathsf{Ag}$, precondition map $\mathrm{pre} : E \to \LDEL$, and designated event $e \in E$. The static fragment $\Lall$ omits dynamic modalities $[\mathcal{E}, e]\varphi$. We use standard Boolean abbreviations ($\to, \leftrightarrow, \lor, \top, \bot$), the dual modality $\widetilde{B}_a \varphi := \neg B_a \neg\varphi$, and finite conjunctions $\bigwedge_{f \in L} \varphi_f$.
+
+A Kripke model $\mathcal{M} = (W, R, V)$ consists of a type of worlds $W$, accessibility relations $R_a \subseteq W \times W$, and valuation $V : \mathsf{Prop} \to W \to \mathsf{Prop}$. Given a finite generalized event model $\mathcal{E} = (n, Q, Q^+, \mathrm{pre})$, the generalized product update $\mathcal{M}^{\mathcal{E}} = (W^{\mathcal{E}}, R^{\mathcal{E}}, V^{\mathcal{E}})$ (Definition~7.2 of~\cite{BelardinelliZhang2026}) is defined by:
+\begin{align*}
+  W^{\mathcal{E}} &= \{(w, e) \in W \times E \mid \mathcal{M}, w \vDash \mathrm{pre}(e)\}, \\
+  R_a^{\mathcal{E}}((w,e), (v,f)) &\iff Q_a^+(e,f) \;\lor\; (R_a(w,v) \land Q_a(e,f)), \\
+  V^{\mathcal{E}}(p, (w,e)) &\iff V(p, w).
+\end{align*}
+Satisfaction $\mathcal{M}, w \vDash \varphi$ is standard for Booleans, universal modality ($\mathcal{M}, w \vDash \forall\varphi \iff \forall v \in W,\, \mathcal{M}, v \vDash \varphi$), belief ($\mathcal{M}, w \vDash B_a\varphi \iff \forall v \in W,\, R_a(w,v) \to \mathcal{M}, v \vDash \varphi$), and dynamic modalities ($\mathcal{M}, w \vDash [\mathcal{E}, e]\varphi \iff (\mathcal{M}, w \vDash \mathrm{pre}(e) \to \mathcal{M}^{\mathcal{E}}, (w,e) \vDash \varphi)$).
+
+For the proof system $\GDELRE := \GDEL - \textsf{A6} + \textsf{RE}$, we take the static modal logic $\Kall$ (all classical tautologies \textsf{CL}, modal distribution \textsf{K} for $B_a$ and $\forall$, $\mathbf{S5}$ axioms \textsf{T}, \textsf{4}, \textsf{5} for $\forall$, inclusion $\forall\varphi \to B_a\varphi$, Modus Ponens \textsf{MP}, and necessitation for $B_a$ and $\forall$), together with the five reduction axioms of~\cite{BelardinelliZhang2026}:
+\begin{align*}
+  \textsf{A1}: &\quad [\mathcal{E}, e]p \leftrightarrow (\mathrm{pre}(e) \to p), \\
+  \textsf{A2}: &\quad [\mathcal{E}, e]\neg\varphi \leftrightarrow (\mathrm{pre}(e) \to \neg[\mathcal{E}, e]\varphi), \\
+  \textsf{A3}: &\quad [\mathcal{E}, e](\varphi \land \psi) \leftrightarrow ([\mathcal{E}, e]\varphi \land [\mathcal{E}, e]\psi), \\
+  \textsf{A4}: &\quad [\mathcal{E}, e]\forall\varphi \leftrightarrow (\mathrm{pre}(e) \to \bigwedge_{f \in E} \forall[\mathcal{E}, f]\varphi), \\
+  \textsf{A5}: &\quad [\mathcal{E}, e]B_a\varphi \leftrightarrow (\mathrm{pre}(e) \to \bigwedge_{f : Q_a^+(e,f)} \forall[\mathcal{E}, f]\varphi \;\land\; \bigwedge_{f : Q_a(e,f)} B_a[\mathcal{E}, f]\varphi),
+\end{align*}
+dynamic necessitation ($\vdash \varphi \implies \vdash [\mathcal{E}, e]\varphi$), and the rule of replacement of equivalents (\textsf{RE}) for equivalent bodies of a fixed update. Boolean and static modal congruence follow from the static rules. We need no primitive rule for replacement inside preconditions. The subsystem $\GDEL - \textsf{A6}$ omits both \textsf{A6} and \textsf{RE}.
+
+\section{Resolution of the Section 7 Conjecture}
+
+We confirm Belardinelli and Zhang's Section~7 conjecture affirmatively and show that simply deleting the composition axiom leaves an incomplete system.
+
+\begin{theorem}[Completeness of $\GDELRE$ and Derivability of \textsf{A6}]\label{thm:gdel_re}
+\begin{enumerate}
+  \item \emph{(Soundness)} Every theorem of $\GDELRE$ is valid over all Kripke models.
+  \item \emph{(Inside-Out Static Reduction)} For every $\varphi \in \LDEL$, there exists a static formula $\psi \in \Lall$ such that $\vdash_{\GDELRE} \varphi \leftrightarrow \psi$, without using~\textsf{A6}.
+  \item \emph{(Completeness and Derivability of \textsf{A6})} Assuming completeness of the static base $\Kall$ for $\Lall$, $\GDELRE$ is complete for $\LDEL$ over all Kripke models. In particular, every instance of the composition axiom~\textsf{A6} is derivable in $\GDELRE$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+Soundness of \textsf{A1}--\textsf{A5} and dynamic necessitation follows directly from the definition of $\mathcal{M}^{\mathcal{E}}$; soundness of \textsf{RE} holds by induction on context because semantic equivalence $\forall \mathcal{M}, w,\, (\mathcal{M}, w \vDash \varphi \leftrightarrow \psi)$ is a congruence for $\neg, \land, \forall, B_a$, and $[\mathcal{E}, e]$ (the preconditions of $\mathcal{E}$ are untouched when replacing the postcondition body, and replacing preconditions preserves $W^{\mathcal{E}}$).
+
+For inside-out static reduction, first define a single-layer reduction function $\mathsf{elimOne}(\mathcal{E}, e, \psi) \in \Lall$ by structural recursion on a \emph{static} formula $\psi \in \Lall$, applying \textsf{A1}--\textsf{A5} to push $[\mathcal{E}, e]$ inward past every static connective, and simultaneously replacing every precondition $\mathrm{pre}(f)$ of $\mathcal{E}$ by a provably equivalent static formula $\mathrm{pre}^*(f) \in \Lall$. Specifically, we prove by structural induction on $\varphi \in \LDEL$ that $\varphi$ is $\GDELRE$-equivalent to a static formula:
+\begin{itemize}
+  \item For atoms, $\neg$, $\land$, $\forall$, and $B_a$, apply the induction hypothesis and \textsf{RE}.
+  \item For $[\mathcal{E}, e]\chi$: by the induction hypothesis on the strict subformulas $\chi$ and $\{\mathrm{pre}(f)\}_{f \in E}$, we obtain static formulas $\chi^* \in \Lall$ with $\vdash_{\GDELRE} \chi \leftrightarrow \chi^*$ and $\mathrm{pre}^*(f) \in \Lall$ with $\vdash_{\GDELRE} \mathrm{pre}(f) \leftrightarrow \mathrm{pre}^*(f)$ for all $f \in E$. By \textsf{RE} in the body of $[\mathcal{E}, e]$, $\vdash_{\GDELRE} [\mathcal{E}, e]\chi \leftrightarrow [\mathcal{E}, e]\chi^*$. A secondary induction on the static formula $\chi^*$ using only \textsf{A1}--\textsf{A5}, $\Kall$, and \textsf{RE} (replacing each $\mathrm{pre}(f)$ generated by \textsf{A1}, \textsf{A2}, \textsf{A4}, \textsf{A5} with $\mathrm{pre}^*(f)$) yields a static formula $\psi \in \Lall$ with $\vdash_{\GDELRE} [\mathcal{E}, e]\chi^* \leftrightarrow \psi$.
+\end{itemize}
+Completeness follows immediately: if $\varphi$ is valid, let $\psi \in \Lall$ satisfy $\vdash_{\GDELRE} \varphi \leftrightarrow \psi$. By soundness, $\psi$ is valid in $\Lall$, hence $\vdash_{\Kall} \psi$, and therefore $\vdash_{\GDELRE} \varphi$. Since every instance of~\textsf{A6} is semantically valid (via the natural bijection $((w,e),f) \mapsto (w,(e,f))$ between $(\mathcal{M}^{\mathcal{E}})^{\mathcal{F}}$ and $\mathcal{M}^{\mathcal{E}\circ\mathcal{F}}$), every instance of~\textsf{A6} is derivable in $\GDELRE$.
+\end{proof}
+
+A natural companion question is whether \textsf{RE} is genuinely needed once \textsf{A6} is removed. We prove that it is: $\GDEL - \textsf{A6}$ (without \textsf{RE}) is strictly incomplete.
+
+\begin{theorem}[Strict Incompleteness of $\GDEL - \textsf{A6}$]\label{thm:noA6_incomplete}
+There exists a semantically valid formula of $\LDEL$ that is not derivable in $\GDEL - \textsf{A6}$. Specifically, let $\mathcal{E}_0$ be the $1$-event model with $\mathrm{pre}_{\mathcal{E}_0}(0) = \bot$ and let $\mathcal{F}$ be the $1$-event model with $\mathrm{pre}_{\mathcal{F}}(0) = \top$. Then $[\mathcal{E}_0, 0][\mathcal{F}, 0]p$ is valid over all Kripke models, yet $\nvdash_{\GDEL - \textsf{A6}} [\mathcal{E}_0, 0][\mathcal{F}, 0]p$.
+\end{theorem}
+
+\begin{proof}
+We define a non-standard satisfaction relation $\mathcal{M}, w \satstar \varphi$ simultaneously with a dynamic-prefix evaluation $\mathsf{satStarDyn}(\varphi, \mathcal{M}, \mathcal{E}, e, w)$ by structural recursion on $\varphi$:
+\begin{itemize}
+  \item For static connectives, $\satstar$ obeys the standard Kripke clauses, and $\mathsf{satStarDyn}$ evaluates $[\mathcal{E}, e]\varphi$ using the exact right-hand sides of \textsf{A1}--\textsf{A5} (e.g.\ $\mathsf{satStarDyn}(p, \mathcal{M}, \mathcal{E}, e, w) \iff (\mathcal{M}, w \satstar \mathrm{pre}(e) \to V(p, w))$).
+  \item For a dynamic formula $[\mathcal{E}, e]\chi$, we set $\mathcal{M}, w \satstar [\mathcal{E}, e]\chi \iff \mathsf{satStarDyn}(\chi, \mathcal{M}, \mathcal{E}, e, w)$.
+  \item Crucially, for a \emph{nested} dynamic formula $[\mathcal{F}, f]\psi$ inside $[\mathcal{E}, e]\,\cdot$, we define
+  \[
+    \mathsf{satStarDyn}([\mathcal{F}, f]\psi, \mathcal{M}, \mathcal{E}, e, w) \;\iff\; \mathcal{M}, w \satstar [\mathcal{F}, f]\psi,
+  \]
+  ignoring the outer modality $[\mathcal{E}, e]$ altogether!
+\end{itemize}
+By construction, $\satstar$ validates all of $\Kall$ and every instance of \textsf{A1}--\textsf{A5}. Moreover, we verify by structural induction on $\chi$ that if $\forall \mathcal{M}, w,\, \mathcal{M}, w \satstar \chi$, then $\forall \mathcal{M}, \mathcal{E}, e, w,\, \mathsf{satStarDyn}(\chi, \mathcal{M}, \mathcal{E}, e, w)$, so dynamic necessitation is also sound for $\satstar$. Therefore every theorem of $\GDEL - \textsf{A6}$ is $\satstar$-valid.
+
+However, on the $1$-world model $\mathcal{M}_0$ with $V(p, 0) = \bot$, we have
+\[
+  \mathcal{M}_0, 0 \satstar [\mathcal{E}_0, 0][\mathcal{F}, 0]p \iff \mathcal{M}_0, 0 \satstar [\mathcal{F}, 0]p \iff (\top \to \bot),
+\]
+which is false, whereas $[\mathcal{E}_0, 0][\mathcal{F}, 0]p$ is trivially valid in standard $\GDEL$ because $\mathrm{pre}_{\mathcal{E}_0}(0) = \bot$.
+\end{proof}
+
+\paragraph{Static dependency.} For completeness of the static base, take maximal consistent sets and the canonical relations for the universal and belief modalities. The universal relation is reflexive and Euclidean by its T and 5 axioms, hence an equivalence. Every belief edge lies inside it by the inclusion axiom. Restrict to the equivalence class of a maximal extension of the negation of a proposed non-theorem. This keeps all successors. The canonical existence lemma follows by necessitating any finite inconsistent obstruction and distributing the box over implication. The truth lemma by induction thus gives a countermodel with a genuinely universal modality. This argument supplies the premise used in the Lean statements.
+
+\section{Uniform preservation of introspection}
+
+Fix a single agent $a$ (suppressing the subscript $a$ for readability) and a generalized event frame $\mathcal{F} = (E, Q, Q^+)$, where $Q, Q^+ \subseteq E \times E$. Define the \emph{total event relation}
+\[
+  P := Q \cup Q^+.
+\]
+Given a Kripke frame $(W, R)$ and a precondition predicate $\mathrm{pre} : E \to W \to \mathsf{Prop}$, the induced product relation on $W^{\mathcal{F}} = \{(w,e) \mid \mathrm{pre}(e, w)\}$ is
+\[
+  R^{\mathcal{F}}((w,e), (v,f)) \;\iff\; Q^+(e,f) \;\lor\; (R(w,v) \land Q(e,f)).
+\]
+For a frame property $\Pi$ (transitivity~\textbf{4}, Euclideanness~\textbf{5}, reflexivity~\textbf{T}, symmetry~\textbf{B}, seriality~\textbf{D}), we say that $\mathcal{F}$ \emph{preserves} $\Pi$ (on full domains, i.e.\ with $\mathrm{pre} \equiv \top$) if $(W^{\mathcal{F}}, R^{\mathcal{F}})$ satisfies $\Pi$ for every Kripke frame $(W, R)$ satisfying $\Pi$. For relational composition we write $(A \circ B)(x, z) \iff \exists y,\, A(x,y) \land B(y,z)$ and $A^{-1}(x, y) \iff A(y, x)$.
+
+\begin{theorem}[Exact Characterization of Frame Preservation]\label{thm:frame_pres}
+Let $\mathcal{F} = (E, Q, Q^+)$ be a generalized event frame with $P = Q \cup Q^+$.
+\begin{enumerate}
+  \item \emph{(Positive Introspection~\textbf{4})} $\mathcal{F}$ preserves transitivity if and only if
+  \[
+    P \text{ is transitive}, \qquad Q^+ \circ P \subseteq Q^+, \qquad\text{and}\qquad P \circ Q^+ \subseteq Q^+.
+  \]
+  Moreover, these three conditions are sufficient for preserving transitivity under \emph{arbitrary} preconditions $\mathrm{pre} : E \to W \to \mathsf{Prop}$, and are already necessary when restricted to the single $2$-world $\mathbf{S5}$ frame $(\{0,1\}, =)$.
+  \item \emph{(Negative Introspection~\textbf{5})} $\mathcal{F}$ preserves Euclideanness if and only if
+  \[
+    P \text{ is Euclidean}, \qquad (Q^+)^{-1} \circ P \subseteq Q^+, \qquad\text{and}\qquad P^{-1} \circ Q^+ \subseteq Q^+.
+  \]
+  Moreover, these three conditions are sufficient under \emph{arbitrary} preconditions, and are already necessary on the single $2$-world $\mathbf{S5}$ frame $(\{0,1\}, =)$.
+  \item \emph{(Reflexivity~\textbf{T}, Symmetry~\textbf{B}, Seriality~\textbf{D})}
+  \begin{itemize}
+    \item $\mathcal{F}$ preserves reflexivity if and only if $P$ is reflexive.
+    \item $\mathcal{F}$ preserves symmetry if and only if both $Q^+$ and $P$ are symmetric.
+    \item $\mathcal{F}$ preserves seriality if and only if $P$ is serial.
+  \end{itemize}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+We give the proof for \textbf{4} and \textbf{5}; the proofs for \textbf{T}, \textbf{B}, and \textbf{D} are analogous.
+
+\emph{Sufficiency for~\textbf{4} (arbitrary preconditions).} Suppose $R$ is transitive, $P$ is transitive, $Q^+ \circ P \subseteq Q^+$, and $P \circ Q^+ \subseteq Q^+$. Let $R^{\mathcal{F}}((w_1,e_1),(w_2,e_2))$ and $R^{\mathcal{F}}((w_2,e_2),(w_3,e_3))$. Note that $R^{\mathcal{F}}((w,e),(v,f))$ always implies $P(e,f)$.
+\begin{itemize}
+  \item If $Q^+(e_1,e_2)$, then $P(e_2,e_3)$ and $Q^+ \circ P \subseteq Q^+$ give $Q^+(e_1,e_3)$, hence $R^{\mathcal{F}}((w_1,e_1),(w_3,e_3))$.
+  \item If $Q^+(e_2,e_3)$, then $P(e_1,e_2)$ and $P \circ Q^+ \subseteq Q^+$ give $Q^+(e_1,e_3)$, hence $R^{\mathcal{F}}((w_1,e_1),(w_3,e_3))$.
+  \item Otherwise $R(w_1,w_2) \land Q(e_1,e_2)$ and $R(w_2,w_3) \land Q(e_2,e_3)$. Then $R(w_1,w_3)$ by transitivity of $R$, and $P(e_1,e_3)$ by transitivity of $P$. Whether $P(e_1,e_3)$ holds via $Q^+$ or $Q$, we obtain $R^{\mathcal{F}}((w_1,e_1),(w_3,e_3))$.
+\end{itemize}
+
+\emph{Necessity for~\textbf{4} (from the $2$-world $\mathbf{S5}$ frame $(\{0,1\}, =)$).} Suppose $\mathcal{F}$ preserves transitivity on $(\{0,1\}, =)$.
+\begin{itemize}
+  \item \emph{$P$ is transitive:} If $P(e_1,e_2)$ and $P(e_2,e_3)$, then $R^{\mathcal{F}}((0,e_1),(0,e_2))$ and $R^{\mathcal{F}}((0,e_2),(0,e_3))$ (since $0=0$), so $R^{\mathcal{F}}((0,e_1),(0,e_3))$, which implies $P(e_1,e_3)$.
+  \item \emph{$Q^+ \circ P \subseteq Q^+$:} If $Q^+(e_1,e_2)$ and $P(e_2,e_3)$, then $R^{\mathcal{F}}((0,e_1),(1,e_2))$ (by $Q^+$) and $R^{\mathcal{F}}((1,e_2),(1,e_3))$ (by $1=1$ and $P$). Transitivity yields $R^{\mathcal{F}}((0,e_1),(1,e_3))$; since $0 \neq 1$, this forces $Q^+(e_1,e_3)$.
+  \item \emph{$P \circ Q^+ \subseteq Q^+$:} If $P(e_1,e_2)$ and $Q^+(e_2,e_3)$, then $R^{\mathcal{F}}((0,e_1),(0,e_2))$ and $R^{\mathcal{F}}((0,e_2),(1,e_3))$, so transitivity yields $R^{\mathcal{F}}((0,e_1),(1,e_3))$, forcing $Q^+(e_1,e_3)$.
+\end{itemize}
+
+\emph{Sufficiency and necessity for~\textbf{5}.} Sufficiency under arbitrary preconditions splits into the same three cases: given $R^{\mathcal{F}}((w_1,e_1),(w_2,e_2))$ and $R^{\mathcal{F}}((w_1,e_1),(w_3,e_3))$, if $Q^+(e_1,e_2)$ then $(Q^+)^{-1} \circ P \subseteq Q^+$ gives $Q^+(e_2,e_3)$; if $Q^+(e_1,e_3)$ then $P^{-1} \circ Q^+ \subseteq Q^+$ gives $Q^+(e_2,e_3)$; otherwise Euclideanness of $R$ and $P$ yields $R^{\mathcal{F}}((w_2,e_2),(w_3,e_3))$. Necessity on $(\{0,1\}, =)$ uses triples $((0,e_1),(0,e_2),(0,e_3))$ for Euclideanness of $P$, $((0,e_1),(1,e_2),(0,e_3))$ for $(Q^+)^{-1} \circ P \subseteq Q^+$, and $((0,e_1),(0,e_2),(1,e_3))$ for $P^{-1} \circ Q^+ \subseteq Q^+$.
+\end{proof}
+
+Combining the closure conditions of \resultref{Theorem}{thm:frame_pres} produces a striking structural rigidity theorem for $\mathbf{KD45}$ and $\mathbf{S5}$: generalized event models cannot ``partially'' add $Q^+$-arrows inside an introspective component.
+
+\begin{theorem}[$\mathbf{KD45}$ Basin Dichotomy and $\mathbf{S5}$ Class Dichotomy]\label{thm:dichotomy}
+Let $\mathcal{F} = (E, Q, Q^+)$ be a generalized event frame with $P = Q \cup Q^+$.
+\begin{enumerate}
+  \item \emph{($\mathbf{KD45}$ Basin Dichotomy)} $\mathcal{F}$ preserves $\mathbf{KD45}$ (serial, transitive, Euclidean frames) if and only if $P$ is $\mathbf{KD45}$ and for all $e_1, e_2, c \in E$ with $P(e_1,c)$ and $P(e_2,c)$,
+  \[
+    (\exists f,\, Q^+(e_1, f)) \;\implies\; (\forall g,\, P(e_2, g) \to Q^+(e_2, g)).
+  \]
+  That is, every $P$-basin is either \emph{pure standard DEL} ($Q^+ = \emptyset$ on the basin) or a \emph{total reset} ($Q^+ = P$ on the basin).
+  \item \emph{($\mathbf{S5}$ Class Dichotomy)} $\mathcal{F}$ preserves $\mathbf{S5}$ (equivalence relations) if and only if $P$ is an equivalence relation and for every $P$-equivalence class $C \subseteq E$,
+  \[
+    Q^+ \cap (C \times C) = \emptyset \qquad\text{or}\qquad Q^+ \cap (C \times C) = C \times C.
+  \]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(1), suppose $\mathcal{F}$ preserves $\mathbf{KD45}$. Then $P$ is $\mathbf{KD45}$ and the \textbf{4}- and \textbf{5}-absorption laws of \resultref{Theorem}{thm:frame_pres} hold. Given $P(e_1,c)$, $P(e_2,c)$, $Q^+(e_1,f)$, and $P(e_2,g)$: applying $P^{-1} \circ Q^+ \subseteq Q^+$ to $P(e_1,c)$ and $Q^+(e_1,f)$ yields $Q^+(c,f)$; applying $P \circ Q^+ \subseteq Q^+$ to $P(e_2,c)$ and $Q^+(c,f)$ yields $Q^+(e_2,f)$; applying $(Q^+)^{-1} \circ P \subseteq Q^+$ to $Q^+(e_2,f)$ and $P(e_2,g)$ yields $Q^+(f,g)$; finally, applying $Q^+ \circ P \subseteq Q^+$ to $Q^+(e_2,f)$ and $Q^+(f,g)$ (which implies $P(f,g)$) yields $Q^+(e_2,g)$. Conversely, given the basin dichotomy and $P$ being $\mathbf{KD45}$, if $Q^+(x,y)$ and $P(y,z)$, then $P(x,y)$ and $P(x,z)$ (by transitivity of $P$), so taking $e_1 = e_2 = x$ and $c = z$ yields $Q^+(x,z)$; similarly for $P \circ Q^+ \subseteq Q^+$, $(Q^+)^{-1} \circ P \subseteq Q^+$, and $P^{-1} \circ Q^+ \subseteq Q^+$.
+
+For~(2), since every equivalence relation is $\mathbf{KD45}$ and symmetric, the same absorption chain shows that if $Q^+(e_1, e_2)$ holds for any $e_1, e_2$ in a $P$-equivalence class $C$, then $Q^+(x, y)$ holds for all $x, y \in C$; conversely, if every $P$-class has $Q^+ \cap (C \times C) \in \{\emptyset, C \times C\}$, then $Q^+$ is symmetric and all absorption laws hold.
+\end{proof}
+
+\begin{remark}[Two Sharp Counterexamples]\label{result-format-1}
+\begin{enumerate}
+  \item \emph{Both $Q$ and $Q^+$ being equivalence relations is not sufficient for~\textbf{4} or~\textbf{5}.} Take $E = \{0, 1\}$, $Q = E \times E$, and $Q^+ = \{(0,0), (1,1)\}$. Both $Q$ and $Q^+$ (and $P = E \times E$) are equivalence relations, yet $Q^+(0,0)$ and $P(0,1)$ hold while $\neg Q^+(0,1)$. On the $2$-world $\mathbf{S5}$ frame $(\{0,1\}, =)$, $R^{\mathcal{F}}$ fails both transitivity and Euclideanness (verified in \texttt{equivEventCounterexample\_breaks\_4\_and\_5}).
+  \item \emph{$\HPAL$ contraction breaks $\mathbf{S5}$ introspection.} On the $3$-world $\mathbf{S5}$ model $\mathcal{M}_3$ with worlds $\{0,1,2\}$, equivalence classes $\{0\}$ and $\{1,2\}$, and $V(p) = \{0, 2\}$, the contraction $\mathcal{M}_3^{\div p}$ adds $(0,1)$ (since $0 \vDash B_0 p$ and $1 \vDash \neg p$) without adding $(0,2)$ or $(1,0)$, violating transitivity, Euclideanness, and symmetry simultaneously (verified in \texttt{hpal\_breaks\_s5\_introspection}).
+\end{enumerate}
+\end{remark}
+
+\section{Preservation and Frame-Class Separation in HPAL}
+
+Recall from Section~5 of~\cite{BelardinelliZhang2026} that a formula $\varphi$ is \emph{preserved} (or \emph{successful}) over a class $\mathcal{C}$ of Kripke models if $\mathcal{M}, w \vDash \varphi \implies \mathcal{M}^{\div\neg\varphi}, w \vDash \varphi$ for all $\mathcal{M} \in \mathcal{C}$ and $w \in W$, and \emph{self-refuting} over $\mathcal{C}$ if $\mathcal{M}, w \vDash \varphi \implies \mathcal{M}^{\div\neg\varphi}, w \nvDash \varphi$. Belardinelli and Zhang proved that every $\Box$-free (existential) formula is preserved over all Kripke models (Theorem~5.3) and that $\varphi = p \land B_a p$ is also preserved (Proposition~5.4).
+
+We unify and strictly extend both results via \emph{self-guarded} formulas in negation normal form (NNF):
+\[
+  \mathrm{NNF} ::= p \mid \neg p \mid \psi_1 \land \psi_2 \mid \psi_1 \lor \psi_2 \mid B_a \psi \mid \widetilde{B}_a \psi.
+\]
+
+\begin{definition}[$\varphi$-Guarded and Self-Guarded NNF Formulas]\label{def:guarded}
+Given a formula $\varphi$, define the predicate $\mathsf{Guarded}(\varphi, \psi)$ by recursion on $\psi \in \mathrm{NNF}$:
+\begin{itemize}
+  \item $\mathsf{Guarded}(\varphi, p)$, $\mathsf{Guarded}(\varphi, \neg p)$ always hold;
+  \item $\mathsf{Guarded}(\varphi, \psi_1 \land \psi_2)$ and $\mathsf{Guarded}(\varphi, \psi_1 \lor \psi_2)$ hold iff both $\mathsf{Guarded}(\varphi, \psi_1)$ and $\mathsf{Guarded}(\varphi, \psi_2)$ hold;
+  \item $\mathsf{Guarded}(\varphi, \widetilde{B}_a \psi)$ holds iff $\mathsf{Guarded}(\varphi, \psi)$ holds;
+  \item $\mathsf{Guarded}(\varphi, B_a \psi)$ holds iff $\mathsf{Guarded}(\varphi, \psi)$ holds \emph{and} $\varphi \models \psi$ (i.e.\ $\forall \mathcal{M}, w,\, \mathcal{M}, w \vDash \varphi \to \mathcal{M}, w \vDash \psi$).
+\end{itemize}
+A formula $\varphi$ is \emph{self-guarded} if it is semantically equivalent to an NNF formula $\psi$ satisfying $\mathsf{Guarded}(\varphi, \psi)$.
+\end{definition}
+
+Every $\Box$-free NNF formula is vacuously self-guarded, and $p \land B_a p$ is self-guarded because $p \land B_a p \models p$.
+
+\begin{theorem}[HPAL Preservation and Frame-Class Separation]\label{thm:hpal}
+\begin{enumerate}
+  \item \emph{(Self-Guarded Preservation)} Every self-guarded formula is preserved in $\HPAL$ over the class of all Kripke models.
+  \item \emph{(Multi-Agent $\mathbf{S5}$ Self-Refutation)} In any $2$-agent model where $R_1$ is reflexive (in particular, all $2$-agent $\mathbf{S5}$ models), the pure modal formula $\varphi := p \land \widetilde{B}_1 B_0 \neg p$ is self-refuting. Moreover, $\varphi$ is satisfiable on a $2$-world $\mathbf{S5}$ model.
+  \item \emph{(Exact Frame-Class Separation for $B_0 p$)} The formula $B_0 p$ is preserved in $\HPAL$ over $\mathbf{KD4}$ (hence over $\mathbf{KD45}$, $\mathbf{S4}$, and $\mathbf{S5}$), but fails preservation over $\mathbf{KD}$ (witnessed by a $3$-world serial model) and over $\mathbf{K45}$ (witnessed by a $1$-world blind model).
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(1), we prove by structural induction on $\psi \in \mathrm{NNF}$ that if $\mathsf{Guarded}(\varphi, \psi)$, then for every $\mathcal{M}$ and $w$, $\mathcal{M}, w \vDash \psi \implies \mathcal{M}^{\div\neg\varphi}, w \vDash \psi$. Atoms and negated atoms are invariant because valuations do not change; $\land$, $\lor$, and $\widetilde{B}_a$ preserve upward monotonicity because $R_a \subseteq R_a^{\div\neg\varphi}$. For $B_a \chi$: assume $\mathcal{M}, w \vDash B_a \chi$ and let $R_a^{\div\neg\varphi}(w, v)$. Either $R_a(w, v)$ (so $\mathcal{M}, v \vDash \chi$ and the induction hypothesis gives $\mathcal{M}^{\div\neg\varphi}, v \vDash \chi$), or $v$ was added by contraction on $\neg\varphi$, in which case $\mathcal{M}, v \vDash \neg\neg\varphi$, i.e.\ $\mathcal{M}, v \vDash \varphi$; since $\varphi \models \chi$, we again get $\mathcal{M}, v \vDash \chi$ and hence $\mathcal{M}^{\div\neg\varphi}, v \vDash \chi$ by the induction hypothesis.
+
+For~(2), suppose $R_1$ is reflexive and $\mathcal{M}, w \vDash p \land \widetilde{B}_1 B_0 \neg p$. Then $w \nvDash B_1 \neg\varphi$ (by reflexivity of $R_1$), so $R_1^{\div\neg\varphi}(w, v) \iff R_1(w, v)$. For any $v$ with $R_1(w, v)$: if $\mathcal{M}, v \vDash B_0 \neg p$, then $\mathcal{M}, v \vDash B_0 \neg\varphi$, so contracting $\neg\varphi$ adds the edge $(v, w)$ to $R_0^{\div\neg\varphi}$, falsifying $B_0 \neg p$ at $v$ since $w \vDash p$; if $\mathcal{M}, v \nvDash B_0 \neg p$, then $v$ already has an $R_0$-successor satisfying $p$, which persists in $R_0^{\div\neg\varphi}$. Hence $\mathcal{M}^{\div\neg\varphi}, w \nvDash \widetilde{B}_1 B_0 \neg p$. On the $2$-world $\mathbf{S5}$ model with $W = \{0,1\}$, $R_0 = \mathrm{id}$, $R_1 = W \times W$, and $V(p) = \{0\}$, world $0$ satisfies $\varphi$.
+
+For~(3), if $\mathcal{M} \in \mathbf{KD4}$ and $\mathcal{M}, w \vDash B_0 p$, suppose $R_0^{\div\neg B_0 p}(w, v)$ is newly added, so $\mathcal{M}, w \vDash B_0 \neg B_0 p$ and $\mathcal{M}, v \vDash B_0 p$. By seriality at $w$, there exists $u$ with $R_0(w, u)$; transitivity gives $R_0(u, u') \implies R_0(w, u') \implies u' \vDash p$, so $\mathcal{M}, u \vDash B_0 p$, contradicting $\mathcal{M}, w \vDash B_0 \neg B_0 p$. Thus no edge is added at $w$, so $\mathcal{M}^{\div\neg B_0 p}, w \vDash B_0 p$. Conversely, in $\mathbf{KD}$ take $W = \{0,1,2\}$ with serial relation $R_0 = \{(0,1), (1,2), (2,2)\}$ and $V(p) = \{1\}$. Then $0 \vDash B_0 p$ (since $R_0(0) = \{1\}$) and $1 \nvDash B_0 p$ (since $R_0(1) = \{2\}$ and $2 \nvDash p$), so $0 \vDash B_0 \neg B_0 p$; hence contracting $\neg B_0 p$ adds $(0,0)$ to $R_0^{\div\neg B_0 p}$ (as $0 \vDash B_0 p$), falsifying $B_0 p$ at $0$ because $0 \nvDash p$. In $\mathbf{K45}$, take the $1$-world model $W = \{0\}$ with $R_0 = \emptyset$ and $V(p) = \emptyset$: vacuously $0 \vDash B_0 p$ and $0 \vDash B_0 \neg B_0 p$, so contracting $\neg B_0 p$ adds $(0,0)$, falsifying $B_0 p$ at $0$.
+\end{proof}
+
+\section{Verification and prior work}
+Belardinelli and Zhang use composition in Theorem 7.7. Likely priority for the replacement proof and the uniform frame tests for positive and negative introspection. Fixed preconditions can hide forbidden paths. The announcement examples give partial results. Soundness, reduction, incompleteness without both rules, frame tests and selected announcement results. Completeness and derivation of A6 assume static completeness. The accompanying archive provides \texttt{DelContraction.lean} and a Lean~4.36.0 transcript with declaration types and axiom dependencies.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the investigation and requested the mathematical review, priority assessment and publication. The project record credits Budnitz with developing the arguments with Gemini assistance in proof exploration, Lean formalization and drafting. OpenAI Codex reviewed the source comparisons, replayed the proofs and revised the presentation and scope statements. Codex added the static completeness argument.
+
+\begin{thebibliography}{9}
+
+\bibitem{BelardinelliZhang2026}
+G.~Belardinelli and S.~Zhang,
+\emph{Belief Contraction in Dynamic Epistemic Logic},
+preprint, \texttt{arXiv:2606.31861v1} [cs.LO], June 2026;
+Proceedings of Advances in Modal Logic (AiML 2026), EPTCS~447.8,
+\href{https://doi.org/10.4204/eptcs.447.8}{\texttt{doi:10.4204/eptcs.447.8}}.
+
+\bibitem{AGM1985}
+C.~E.~Alchourr\'on, P.~G\"ardenfors, and D.~Makinson,
+\emph{On the logic of theory change: Partial meet contraction and revision functions},
+Journal of Symbolic Logic \textbf{50} (1985), no.~2, 510--530.
+
+\bibitem{BMS1998}
+A.~Baltag, L.~S.~Moss, and S.~Solecki,
+\emph{The logic of public announcements, common knowledge, and private suspicions},
+in Proc.\ 7th Conference on Theoretical Aspects of Rationality and Knowledge (TARK), Morgan Kaufmann, 1998, pp.~43--56.
+
+\bibitem{vDvdHK2007}
+H.~van Ditmarsch, W.~van der Hoek, and B.~Kooi,
+\emph{Dynamic Epistemic Logic},
+Synthese Library, vol.~337, Springer, Dordrecht, 2007.
+
+\end{thebibliography}
+
+\end{document}

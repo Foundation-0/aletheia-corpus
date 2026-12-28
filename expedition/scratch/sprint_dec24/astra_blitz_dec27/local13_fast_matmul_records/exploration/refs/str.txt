@@ -1,0 +1,937 @@
+                                              Faster Algorithms for Structured Matrix Multiplication via Flip Graph Search
+
+                                                                       Kirill Khoruzhii 1,∗ , Patrick Gelß 1 , Sebastian Pokutta 1,2
+                                                                                       1
+                                                                                        Zuse Institute Berlin, Berlin, Germany
+                                                                                   2
+                                                                                       Technische Universität Berlin, Germany
+
+                                                         We give explicit low-rank bilinear non-commutative schemes for multiplying structured n × n
+                                                       matrices with 2 ⩽ n ⩽ 5, which serve as building blocks for recursive algorithms with improved
+                                                       multiplicative factors in asymptotic complexity. Our schemes are discovered over F2 or F3 and lifted
+                                                       to Z or Q. Using a flip graph search over tensor decompositions, we derive schemes for general,
+                                                       upper-triangular, lower-triangular, symmetric, and skew-symmetric inputs, as well as products of
+                                                       a structured matrix with its transpose. These schemes improve asymptotic constants for 13 of
+                                                       15 structured formats. In particular, we obtain 4 × 4 rank-34 schemes for both multiplying a
+                                                       general matrix by its transpose and an upper-triangular matrix by a general matrix, improving the
+                                                       asymptotic factor from 8/13 (0.615) to 22/37 (0.595). Additionally, using F3 flip graphs, we discover
+                                                       schemes over Q that fundamentally require the inverse of 2, including a 2 × 2 symmetric-symmetric
+                                                       multiplication of rank 5 and a 3 × 3 skew-symmetric-general multiplication of rank 14 (improving
+
+
+
+
+arXiv:2511.10786v2 [cs.SC] 30 Nov 2025
+                                                       upon AlphaTensor’s 15).
+
+
+                                                              1. Introduction                                eral multiplication, but the multiplicative constants can
+                                                                                                             differ, creating opportunities for specialized algorithms
+                                            Modern computational workflows rely heavily on ma-
+                                                                                                             that exploit structure.
+                                         trix multiplication, in particular for matrices with ex-
+                                                                                                                Automated methods now efficiently find low-rank ten-
+                                         ploitable structure. Expressions such as XX T appear
+                                                                                                             sor decompositions. Numerical optimization [10, 11],
+                                         throughout statistics as covariance or Gram matrices,
+                                                                                                             and deep reinforcement learning approaches such as Al-
+                                         in optimization algorithms for computing Newton-Schulz
+                                                                                                             phaTensor [12] have successfully discovered state-of-the-
+                                         updates in modern LLM training methods [1–3], and in
+                                                                                                             art schemes for general matrix multiplication, though of-
+                                         linear regression where solutions involve the data covari-
+                                                                                                             ten requiring substantial computational resources. Ran-
+                                         ance matrix. Similarly, triangular matrix multiplication
+                                                                                                             dom walks in flip graphs [13] enable discovery of compet-
+                                         arises naturally when working with factorizations or solv-
+                                                                                                             itive schemes on standard hardware by restricting search
+                                         ing triangular systems, and also in the masking used for
+                                                                                                             to correct decompositions. However, systematic appli-
+                                         causal attention in transformer-based neural networks [4].
+                                                                                                             cation of these automated methods has focused almost
+                                         Unlike general matrix multiplication, these structured
+                                                                                                             exclusively on general matrix multiplication [14–18] and
+                                         products offer opportunities for constant-factor improve-
+                                                                                                             polynomial multiplication [19]. For structured products,
+                                         ments even when asymptotic complexity matches the gen-
+                                                                                                             prior work consists of representation-theoretic matrix-
+                                         eral case. These operations correspond to Level 3 BLAS
+                                                                                                             vector constructions [20, 21] and scattered results for spe-
+                                         primitives: SYRK (symmetric rank-k update) computes
+                                                                                                             cific formats [1, 12, 22], but no comprehensive framework
+                                         AAT , TRMM (triangular matrix multiply) handles prod-
+                                                                                                             exists for discovering and cataloging schemes across the
+                                         ucts involving triangular matrices, and related operations
+                                                                                                             full range of structured matrix-matrix operations.
+                                         form the computational backbone of numerical linear al-
+                                                                                                                We systematically explore structured matrix multipli-
+                                         gebra libraries. Despite their prevalence in applications,
+                                                                                                             cation via flip graph search and catalog schemes for all 15
+                                         structured matrix-matrix products have received far less
+                                                                                                             distinct format combinations (after accounting for sym-
+                                         systematic attention [1] than general multiplication in the
+                                                                                                             metries) with base sizes n ∈ {2, 3, 4, 5}. We extend
+                                         algorithmic discovery literature.
+                                                                                                             this methodology in two key directions. First, we per-
+                                            Since Strassen showed the naive O(n3 ) algorithm is
+                                                                                                             form searches over F3 in addition to F2 , enabling dis-
+                                         suboptimal [5], research has followed two main directions.
+                                                                                                             covery of schemes that fundamentally require the inverse
+                                         One branch pursues improvements to the asymptotic ex-
+                                                                                                             of 2 and successfully lift them to Q. Second, we intro-
+                                         ponent ω, where recent laser-method refinements [6] have
+                                                                                                             duce specialized techniques for structured tensors that, in
+                                         pushed the bound to ω < 2.372. The other branch focuses
+                                                                                                             transpose-product formats, increase the fraction of recur-
+                                         on practical algorithms [7, 8] for fixed small matrix sizes
+                                                                                                             sive calls. Our approach achieves systematic exploration
+                                         as base, seeking low-rank bilinear decompositions that
+                                                                                                             of the structured multiplication landscape on standard
+                                         minimize the number of scalar multiplications for specific
+                                                                                                             hardware, improving asymptotic complexity factors for
+                                         formats. Computing or even approximating the mini-
+                                                                                                             13 of 15 structured formats considered. Notable improve-
+                                         mal tensor rank is NP-hard [9]. Constant-factor improve-
+                                                                                                             ments include computing AAT and triangular-general
+                                         ments translate to performance gains in practice, partic-
+                                                                                                             multiplication, both corresponding to fundamental Level
+                                         ularly for recursive algorithms where small-base schemes
+                                                                                                             3 BLAS primitives. We also discover schemes over F3
+                                         serve as building blocks. For structured products, the
+                                                                                                             requiring the inverse of 2, including a 2 × 2 symmetric-
+                                         asymptotic complexity remains Θ(nω ) as it does for gen-
+                                                                                                             symmetric multiplication of rank 5 and a 3 × 3 skew-
+                                                                                                             symmetric-general multiplication of rank 14, improving
+                                                                                                             on ranks 6 and 15, respectively [12, 21].
+                                         ∗ khoruzhii@zib.de
+                                                                                                                The remainder of this paper is organized as follows.
+
+                                                                                                         1
+  a)                                                              b)   m1 = (a2 − a3 )(b1 + b4 )            c)
+                                                                 m2 = (a3 − a4 )(b4 )
+            c1   c2     a1 a2        b1             b2                                                           c1 = m3 + m4
+                          =                                            m3 = (a1 − a2 )(b1 )
+            c3   c4     a3 a4        b3             b4                                                           c2 = m3 + m5 + m1 − m6
+                                                                       m4 = (a2 )(b1 + b3 )
+                                                                                                                c3 = m4 − m2 − m7 − m1
+                  ck =    Tijk ai bj                                   m5 = (a3 )(b2 + b4 )
+                                                                                                                 c4 = −m2 + m5
+                                ij                                     m6 = (a1 − a3 )(b1 − b2 )
+  d)                                                                   m7 = (a2 − a4 )(b3 − b4 )
+                                               ck        ai
+                                                    bj                                                                                       +1
+                      =                    +                  +             +                +             +              +                   0
+                                                                                                                                             −1
+
+
+
+        Tijk
+
+Figure 1: Strassen’s decomposition rank-7 for 2 × 2 matrix multiplication. a) Matrix product written as
+a bilinear contraction. b) The seven intermediate products. c) Output reconstructed entries. d) Tensor view: Tijk
+expressed as a sum of seven rank-1 terms; each term corresponds to one intermediate product mℓ in (b) and encodes
+how it contributes to each output ck in (c).
+
+
+Section 2 reviews matrix multiplication as tensor decom-                            over the finite fields F2 and F3 , then apply Hensel lift-
+position and introduces our notation for structured for-                            ing to obtain schemes over Z or Q (see Section 4). Some
+mats. Section 3 defines structured matrix multiplication                            schemes fundamentally require the inverse of 2 and there-
+                                                     (q ,q ,q )                     fore exist only over Q, not over Z. We report schemes
+formally, establishes the notation ⟨n1 , n2 , n3 : r⟩abab ag gb
+for recursive schemes, and derives the general asymptotic                           with both integer and rational coefficients.
+complexity formula. Section 4 describes the flip graph                                 The tensor rank of Tijk is the minimal number of terms
+construction, proves its connectivity properties, and ex-                           in a CP decomposition (1). In contrast, the scheme rank
+plains the operations (flips, reductions, plus-transitions)                         is the number of terms r in a given decomposition. Any
+that generate edges. Section 5 details our methodology                              r-term scheme provides an upper bound for the tensor
+for identifying recursive schemes through Hensel lifting                            rank, but computing the exact tensor rank is NP-hard [9].
+from F2 or F3 to Z or Q, including our corner-zeroing                               Our goal is to discover schemes with rank as close to the
+technique for transpose products. Section 6 presents                                tensor rank as possible, thereby minimizing the number
+our complete results with comparisons to prior work.                                of scalar multiplications required. Throughout, unless
+Section 7 discusses extensions to other bilinear com-                               stated otherwise, rank refers to the scheme rank.
+putations, multi-objective optimization challenges, and                                For matrix multiplication schemes, we use the nota-
+prospects for directed search on flip graphs.                                       tion [23] ⟨n1 , n2 , n3 : r⟩ to denote an algorithm for mul-
+                                                                                    tiplying n1 × n2 by n2 × n3 matrices using r scalar
+       2. Algorithms as Tensor Decomposition                                        multiplications. The corresponding tensor Tijk is deter-
+                                                                                    mined entirely by the dimensions (n1 , n2 , n3 ) and has size
+   Matrix multiplication (Fig. 1a) can bePwritten as a bi-                          (n1 n2 , n2 n3 , n1 n3 ), corresponding to the vectorized left
+linear mapping (a, b) 7→ c with ck = i,j Tijk ai bj . A                             input, right input, and output. In this paper we focus on
+canonical polyadic decomposition (CPD) of the tensor                                the square case n1 = n2 = n3 . For example, Strassen’s
+                         Xr                                                         algorithm is denoted ⟨2, 2, 2 : 7⟩. Fig. 1 illustrates this
+                  Tijk =     Uqi Vqj Wqk               (1)                          scheme in multiple representations: the algebraic formu-
+                                     q=1                                            lation (b, c), the tensor decomposition view (d), and the
+provides a recipe to compute c using r multiplications:                             graphical visualization. When applied recursively to n×n
+                Xr
+                        P           P                                             matrices by partitioning them into 2×2 blocks, Strassen’s
+           ck =     Wqk   i Uqi ai     j Vqj bj .    (2)                            scheme yields complexity O(nlog2 7 ) ≈ O(n2.807 ).
+                          q=1                                                          The bilinear formulation (2) preserves the order of fac-
+Here ai and bj denote entries of the vectorized input ma-                           tors ai and bj , meaning that these entries can be non-
+trices. We regard multiplications by U and V (linear                                commutative objects such as matrices themselves. This
+combinations of inputs) as inexpensive compared to the                              property enables recursive application: each scalar mul-
+r scalar multiplications between the two parenthesized                              tiplication in the scheme can be replaced by a smaller
+terms. Algorithmic complexity equals r, the number of                               matrix multiplication, and the scheme remains correct.
+scalar multiplications.                                                             Iterating this process level by level produces algorithms
+   The coefficients Uqi , Vqj , Wqk in (1) can be integers, ra-                     with sub-cubic exponents. Throughout this work, we fo-
+tionals, or elements of finite fields. We discover schemes                          cus exclusively on the non-commutative case, as it is es-
+                                                                                    sential for recursive block matrix multiplication.
+
+
+                                                                                2
+  a)                                        
+                                             C1    C2   C3
+                                                             
+                                                                  A1   A2     A3
+                                                                                 
+                                                                                    A1     A2      A3
+                                                                                                      T
+                                            C 2   C4   C 5  =  A4   A5     A6  A4     A5      A6 
+                                             C3    C5   C6        A7   A8     A9    A7     A8      A9
+  b)                                                         c) r1 = A1 AT
+                                                                         1                 d)
+               m1 = (A1 )(A7 )T
+                                                                 r2 = A2 AT
+                                                                          2
+               m2 = (A1 − A4 )(A7 )T                                                               C 1 = r 1 + r 2 + r3
+                                                                 r3 = A3 AT
+                                                                          3
+               m3 = (A1 − A4 )(A4 )T                                                               C 2 = r 4 + r 6 + m3 + m4 + m 6 − m 8
+                                                                 r4 = A4 AT
+                                                                          4
+               m4 = (A3 − A6 )(A8 + A9 )T                                                          C 3 = r 6 + m1 + m4 + m5 − m 8
+                                                                 r5 = A5 AT
+                                                                          5
+               m5 = (A2 − A3 )(A6 − A9 )T                                                          C 4 = r 5 + r 4 + r6
+                                                                 r6 = A6 AT
+                                                                          6
+               m6 = (A2 )(A5 + A6 − A8 − A9 )      T                                               C 5 = r 6 + m1 − m2 + m5 − m 7 − m 8
+                                                                 r7 = A7 AT
+                                                                          7                        C 6 = r 7 + r 8 + r9
+               m7 = (A2 − A3 − A5 + A6 )(A8 )T
+                                                        T        r8 = A8 AT
+                                                                          8
+               m8 = (A2 − A3 + A6 )(A6 − A8 − A9 )
+                                                                 r9 = A9 AT
+                                                                          9
+  e)
+                         ck        ai
+                              bj                                                                                                           +1
+                    =                   +          +             +                  +          +              +          +                  0
+                                                                                                                                           −1
+                                             ...                                         ...                       ...
+        Tijk
+                                   8 general products                                          9 recursive calls
+
+Figure 2: Decomposition rank-17 for 3 × 3 matrix multiplication GGT . a) Block layout C = GGT with G
+partitioned into 3 × 3 blocks A1 , . . . , A9 ; by symmetry only six distinct blocks C1 , . . . , C6 should be calculated. b)
+General products m1 , . . . , m8 . c) Nine recursive calls r1 , . . . , r9 computing the symmetric block products Ai AT i . d)
+Reconstruction of C1 , . . . , C6 from the m’s and r’s. e) Tensor view: contraction tensor Tijk expressed as a sum of
+rank-1 terms.
+
+
+       3. Structured Matrix Multiplication                                  trices. To handle this, we introduce structure w (skew-
+                                        T                                   symmetric plus diagonal), which allows diagonal blocks to
+  Consider computing C = AA . Unlike general matrix                         inherit the skew-symmetric structure. Recursive schemes
+multiplication, this product exhibits exploitable struc-                    are therefore constructed using w, though we report com-
+ture: the result is symmetric (C = C T ), so we need only                   plexity results for the standard k structure (computed via
+compute its upper triangular part. In naive algorithms,                     w-based schemes).
+this reduces the workload from n3 scalar multiplications                       Let Mab (n) denote the number of scalar multiplications
+to 12 n(n + 1) × n multiplications for n × n matrices.                      required to compute the product of n × n matrices with
+  In terms of the multiplication tensor, this structure                     structures a and b. Although structured matrix multipli-
+translates to a reduced output dimension. For a scheme                      cation requires fewer scalar operations than the general
+⟨n1 , n2 , n1 ⟩ with tensor dimension (n1 n2 , n1 n2 , n1 n1 ), we          case, the asymptotic complexity remains O(nω ). To see
+retain only the upper triangular output components,                         this, consider the block concatenation
+yielding effective dimension (n1 n2 , n1 n2 , n1 (n1 + 1)/2).                                                            
+Removing output axes often enables schemes with lower                                        A           T      AAT AB
+                                                                                     X=           ,   XX   =                  .
+rank. Fig. 2 illustrates this for n = 3: a rank-17 scheme                                    BT                B T AT B T B
+computes AAT using only 17 multiplications instead of                       Computing XX T requires Mgt (n) operations, but simul-
+the naive 18. Crucially, our bilinear formulation preserves                 taneously computes three structured products and one
+the order of factors ai and bj in equation (2), making                      general product AB. Thus Mgt (n) = Θ(Mgg (n)) =
+these schemes non-commutative and thus applicable to                        O(nω ) as well. The same argument extends to the
+recursive block matrix multiplication.                                      other structured formats: asymptotically, Mab (n) =
+  In this paper we consider the following matrix struc-                     Θ(Mgg (n)) = O(nω ) for all structures we consider.
+tures: general (g, no constraints), upper-triangular (u),                     Consequently, we can improve only the multiplicative
+lower-triangular (l), symmetric (s), and skew-symmetric                     constant. We define the asymptotic complexity ratio
+(k). For products involving a transpose (AAT ) we use                                                      Mab (n)
+the notation t to mark the operation. The result is al-                                       γab := lim           ,             (3)
+                                                                                                     n→∞ Mgg (n)
+ways symmetric, and we compute only its upper trian-
+gular part. For example, gt denotes multiplication of a                     using Mgg (n) = nω as the base case. Our objective is to
+general matrix A by its transpose to produce AAT .                          minimize γab for various structured formats by discover-
+  Skew-symmetric matrices have zero diagonals, but in                       ing low-rank tensor decompositions that enable efficient
+block algorithms diagonal blocks are skew-symmetric ma-                     recursive algorithms.
+
+
+                                                                       3
+        a)                                                                  b)
+              Flip                                                                                                              u1
+                                                                                   Rank                                         v1
+                 u1 ⊗ v 1 ⊗ w           (u1 + u2 ) ⊗ v1 ⊗ w                                                                     w1
+                 u2 ⊗ v 2 ⊗ w           u2 ⊗ (v2 − v1 ) ⊗ w                                                                     u2
+                                                                                   r                                            v2
+                                                                                                                                w2
+              Reduction                                                                                                   ...
+                 u1 ⊗ v ⊗ w
+                                        (u1 + u2 ) ⊗ v ⊗ w
+                 u2 ⊗ v ⊗ w                                                        r−1
+              Plus-transition
+                                         (u1 − u2 ) ⊗ v1 ⊗ w1
+                 u1 ⊗ v 1 ⊗ w 1
+                                        u2 ⊗ v1 ⊗ (w1 + w2 )                       r−2
+                 u2 ⊗ v 2 ⊗ w 2
+                                        u2 ⊗ (v2 − v1 ) ⊗ w2
+
+Figure 3: Flip graph structure and operations. a) Three types of transformations between tensor decompositions:
+flip (blue) modifies two rank-1 terms sharing a common factor, preserving the total rank; reduction (red) eliminates
+one term when two rank-1 terms share two common factors; plus-transition (purple) combines an inverse reduction
+with a flip to escape local plateaus. b) The flip graph organizes schemes by rank. Vertices represent correct matrix
+multiplication schemes (shown as sum of rank-1 tensors ui ⊗vi ⊗wi ). Horizontal edges (blue) correspond to flips within
+a fixed rank level. Vertical edges (red) correspond to reductions that decrease rank. Some connected components at
+rank r − 1 may have no further reductions, necessitating plus-transitions to continue descent.
+
+
+   We extend the notation from Section 2 to distinguish                     3 × 3 blocks, this yields the recurrence
+different types of recursive calls within a scheme. A struc-                            Mgt (n) = 9Mgt (n/3) + 8Mgg (n/3).
+tured scheme is denoted
+                                       (q ,q ,q )                           Using Strassen’s algorithm as the base case (ω = log2 7),
+                     ⟨n1 , n2 , n3 : r⟩abab ag gb ,               (4)       this recurrence leads to γgt ≈ 0.623 for the 3 × 3 scheme.
+where r is the total rank, and (qab , qag , qgb ) count recursive              For any structured scheme (4) applied recursively with
+calls preserving both structures, left-only structure, and                  partition into k × k blocks, the asymptotic complexity
+right-only structure, respectively. In this paper we focus                  takes the form Mab (n) = γab nω + o(nω ), where the mul-
+on the square case n1 = n2 = n3 . For example, the                          tiplicative factor γab is given by
+                                                    (9,0,0)
+scheme in Fig. 2 is written as ⟨3, 3, 3 : 17⟩gt             , it uses                      r − qab − qag (1 − γag ) − qgb (1 − γgb )
+17 scalar multiplications, of which 9 are recursive calls                           γab =                                            . (5)
+                                                                                                          k ω − qab
+Aj ATj and the remaining 8 are general multiplications.                     This formula assumes known auxiliary factors γag , γgb
+   With input structures a, b ∈ {g, u, l, s, k, t}, there are               from their respective optimal schemes. The derivation is
+nominally 5 × 6 = 30 pairs (a, b) to consider. However,                     provided in the Appendix. As mentioned above, for Fig. 2
+many cases are equivalent due to symmetry. Since ma-                        with k = 3, r = 17, qgt = 9, we have γgt = 3ω8−9 ≈ 0.623.
+trix transposition satisfies C T = B T AT , we can relate
+schemes ab and ba by permuting tensor axes. Also lb
+                                                                                                 4. Flip Graph
+is equivalent to ub via row and column permutation, so
+most cases involving l can thus be reduced to correspond-                      We can transform one correct tensor decomposition
+ing u cases. An exception is ul. The product of upper-                      into another through local operations called flips. A flip
+triangular and lower-triangular matrices yields a general                   can be performed for any two terms sharing a common
+matrix: ul → g. In contrast, uu → u preserves upper-                        factor (Fig. 3a, top). When two terms share two factors,
+triangular structure. Consequently, ul must be handled                      one of the resulting terms may become zero—an event
+separately.                                                                 called a reduction (Fig. 3a, middle). These transforma-
+   After accounting for symmetries, we obtain 15 non-                       tions generate a graph structure (Fig. 3b), first intro-
+trivial cases using the base structures {g, u, l, s, k, t}. In-             duced in [13]. It was shown in [13] that the flip graph
+cluding the 5 additional variants where k is replaced by                    becomes connected once one allows the plus-transitions
+w for proper recursive treatment, we have 20 structured                     introduced in [14], namely compositions of an inverse re-
+formats in total. Table 1 lists asymptotic complexity ra-                   duction followed by a flip (Fig. 3a, bottom). Thus, with
+tios γab (with k-values computed via w-based schemes),                      flips, reductions, and plus-transitions, one can transform
+Table 2 reports base recursive schemes, and Table 3 cat-                    any scheme into any other correct scheme.
+alogs all discovered tensor ranks.                                             Previous flip graph searches [13, 16] were carried out
+   Returning to the example in Fig. 2, the scheme is                        over F2 . Recent work [17] also experimented with F3 and
+              (9,0,0)                                                       F5 in the meta flip graph and reported only matches of
+⟨3, 3, 3 : 17⟩gt      , comprising 9 recursive calls of the form
+     T
+Aj Aj (gt) and 8 general multiplications (gg). When ap-                     the best known rank bounds, without providing a public
+plied recursively to larger matrices by partitioning into                   implementation of their search procedure. In this work
+
+
+                                                                        4
+Table 1: Relative asymptotic complexity Mab /Mgg . Here a, b ∈ {g, u, l, s, k} denote general, upper-triangular,
+lower-triangular, symmetric, and skew-symmetric matrices, respectively. The tag t marks products with a transpose
+(e.g., gt means A ∈ g and we compute AAT ), for which only the upper-triangular part of the result is evaluated.
+“This work” reports the best ratios achieved by our schemes over integer coefficients (Z) and rational coefficients (Q).
+“Baseline” refers to algorithms that exploit structural zeros and matrix–vector product constructions for ω = 3, and
+their recursive application for ω = log2 7. All ratios are with respect to Mgg (n) = nω . Entries in bold indicate cases
+with the best known complexity. A dash indicates no improvement over Z.
+
+                 ω      ug      sg       kg       gt      ut        st     kt    uu     us     uk     sk     ul     ss     kk
+This work (Z)        0.595 0.816       0.816    0.595 0.234 0.403 0.416 0.243 0.513 0.516 0.687 0.425 0.653 0.687
+This work (Q) log2 7    -        -     0.806       -        -  0.360 0.399    -     -     -  0.615    -  0.608 0.637
+Baseline             0.615[4] 0.816    0.816    0.615[4] 0.306 0.588 0.588 0.306 0.544 0.544 0.799 0.467 0.799 0.799
+Baseline         3    0.444[4] 0.500[20] 0.500[12] 0.444[4] 0.167 0.333 0.500 0.167 0.333 0.333 0.500 0.333 0.500 0.500
+
+
+
+we perform systematic flip graph searches over F3 with             fore finding alternative descent paths. Without both the
+an open source implementation and, for the first time,             pool diversity and plus-transitions, random walks would
+obtain nontrivial schemes that intrinsically require the           frequently terminate at suboptimal ranks.
+inverse of 2, lift to Q, and strictly improve on our F2               After obtaining a pool of 104 schemes over F2 or F3 ,
+results.                                                           we apply Hensel lifting [13] to identify which schemes
+   Regarding the search procedure itself, the general def-         can be lifted to Z or Q. Starting from a scheme valid
+inition of reduction [13, 14] requires checking for arbi-          modulo p ∈ {2, 3}, Hensel lifting constructs a p-adic ap-
+trary linear dependencies across terms with a shared fac-          proximation by iteratively refining the solution modulo
+tor. However, such general dependencies rarely occur in            pk for increasing k. At each step, the refinement requires
+practice [16], and explicit reduction checks are compu-            solving a linear system over Zp . If the scheme is Zp -
+tationally expensive, approximately 5 times slower than            specific and cannot be lifted, this system has no solution.
+performing flips alone in our experiments. We there-               In this work, we perform k = 10 lifting steps to obtain a
+fore adopt the simplified approach from [16], performing           sufficiently accurate p-adic approximation. We then ap-
+only flips and plus-transitions, without explicit reduction        ply rational reconstruction to recover a candidate scheme
+checks. Reductions are discovered implicitly when they             with coefficients in Z or Q.
+occur during random flips.                                            Table 3 summarizes the best ranks achieved through
+   Our search procedure follows the framework from [13],           this search procedure for all structured matrix multipli-
+but simplified following [16]. We maintain a pool of               cation formats ab with n ∈ {2, 3, 4, 5}, reporting results
+schemes at the current rank r. At each iteration, we select        separately for F2 , F3 , Z, and Q. The schemes over Z
+a random scheme from the pool and perform a random                 and Q are obtained through Hensel lifting from the cor-
+walk, attempting to reach rank r−1 or lower. Each step of          responding finite field schemes.
+the walk consists of selecting a random flip from the cur-
+rent scheme. If the walk stagnates, making no progress                     5. Identifying Recursive Schemes
+for P consecutive steps, we perform a plus-transition to
+                                                                      Among the schemes successfully lifted to Z or Q, we
+escape the potential local plateau. We terminate the walk
+                                                                   identify those that enable recursive block matrix multi-
+after at most L steps, or earlier if we successfully reach a
+                                                                   plication. For a scheme of format ab, we interpret each
+lower rank. Once we accumulate a pool of S schemes at
+                                                                   rank-1 term U ⊗ V ⊗ W as operating on matrix blocks.
+rank r − 1, we repeat the process targeting rank r − 2.
+                                                                   A term contributes a recursive call if its input matrices
+   For all experiments reported in this paper, we use the
+                                                                   inherit the structure: specifically, if U and V are nonzero
+parameters specified above: walk length limit L = 106 ,
+                                                                   only on diagonal blocks, the corresponding multiplication
+stagnation threshold P = 5 × 104 , and pool size S = 104 .
+                                                                   can be computed recursively. Depending on which factors
+This randomized procedure proves remarkably effective
+                                                                   preserve structure, we classify recursive calls into three
+at discovering low-rank schemes, as demonstrated by our
+                                                                   types: qab (both inputs structured), qag (left-structured,
+results in Table 1.
+                                                                   right general), and qgb (left general, right-structured).
+   Reductions can lead to regions where further descent
+                                                                      For transpose product schemes t, two criteria for iden-
+requires plus-transitions, as illustrated in Fig. 3b. A
+                                                                   tifying recursive calls arise naturally. The first considers
+scheme at rank r may reduce to rank r − 1, but then
+                                                                   a term recursive if U = V after lifting: since the left
+become isolated in a connected component with no fur-
+                                                                   and right inputs are identical, the result is symmetric,
+ther reductions. This is why maintaining a diverse pool
+                                                                   so only the upper-triangular part needs to be computed.
+of schemes is essential: different schemes may lead to dif-
+                                                                   The second considers a term recursive if W contributes
+ferent regions of the graph at rank r − 1, some of which
+                                                                   only to diagonal output blocks, which are Ai AT  i subprob-
+may have paths to lower ranks. The plus-transition op-
+                                                                   lems. Both criteria are valid and yield different recursive
+eration provides an additional mechanism to escape such
+                                                                   call counts for the same scheme. We evaluate schemes
+local minima by temporarily increasing complexity be-
+
+
+                                                               5
+Table 2: Best recursive schemes for structured matrix multiplication. Each row shows: multiplicative factor
+γ, base size n, rank r, and recursive call distribution (qab , qag , qgb ). Upper section: schemes over Z; lower section:
+schemes over Q. Empty cells in the Q section indicate no improvement over Z-schemes.
+
+                    ug    sg    wg     gt    ut    st    wt      uu      us    uw    sw     ul    ss     ww
+               γ 0.595 0.816 0.816 0.595 0.234 0.403 0.416 0.243 0.513 0.516 0.687 0.425 0.653 0.687
+                                                                                                               
+                                                                                                               
+               n   4     4     4     4     4     5     4      4    5     4     3     5     4     3
+                                                                                                               
+                                                                                                               
+                                                                                                               
+                                                                                                               
+               r  34    40    40    34    19    39    22    19     52   29    15     47   32    15
+                                                                                                               
+                                                                                                                   Z
+              qab 12                12     4                 4     1     1            2                        
+                                                                                                               
+              qag                          5                 10   11     8           17                        
+                                                                                                               
+                                                                                                               
+                                                                                                               
+              qgb                          6     5     4
+               γ               0.806              0.360 0.399          0.512        0.615        0.608 0.637
+                                                                                                               
+                                                                                                               
+               n                 3                  5     4              4            3            4     3
+                                                                                                               
+                                                                                                               
+                                                                                                               
+                                                                                                               
+               r                18                 35     22            28           14           30     15
+                                                                                                               
+                                                                                                                   Q
+              qab                2                                       1                               3     
+                                                                                                               
+              qag                                                        6            2            1           
+                                                                                                               
+                                                                                                               
+                                                                                                               
+              qgb                                   5     6                           1
+
+
+
+under both criteria and select the one yielding better               counting for symmetries. Our flip graph search over F2
+asymptotic complexity for each (n, at) pair. In practice,            and F3 yielded improved asymptotic complexity factors
+neither criterion uniformly dominates: for instance, the             for 13 of these 15 cases, with only gg and sg remaining.
+3 × 3 scheme in Fig. 2 achieves 9 recursive calls only un-           Table 1 reports the achieved ratios γab defined in (3),
+der the first criterion, while the 4 × 4 scheme in Fig. 4            comparing against the best previously known algorithms.
+achieves 12 recursive calls under the second.                        For base sizes n ∈ {2, 3, 4, 5}, we provide a complete cat-
+   Each scheme is thus characterized by a triple                     alog of discovered tensor ranks across coefficient domains
+(qab , qag , qgb ) counting its recursive calls of each type.        F2 , F3 , Z, and Q, covering 80 distinct tensors in total (Ta-
+We identify the Pareto frontier: schemes that are not                ble 3). These structured products correspond primarily
+dominated by any other scheme having all three counts                to Level 3 BLAS operations, notably symmetric rank-k
+greater or equal with at least one strictly greater. Among           updates (SYRK – our gt) and triangular matrix multi-
+Pareto-optimal schemes, we prioritize those over Z, and              plication (TRMM – our ug).
+only include schemes over Q if they dominate all inte-                  A notable example is a SYRK scheme for computing
+ger schemes. Within each coefficient domain, we select                                                (12,0,0)
+                                                                     AAT , denoted by ⟨4, 4, 4 : 34⟩gt         , which attains γgt =
+the scheme with the smallest denominator (for rational               22/37 ≈ 0.595, improving the multiplicative factor from
+coefficients) and, as a tiebreaker, the fewest nonzero en-           the previous best of 8/13 ≈ 0.615 [1, 4]. The complete
+tries in the decomposition (U, V, W ). Table 1 reports the           decomposition is provided explicitly in Fig. 4.
+best factors γ achieved for each structured format, and                 Our extension to flip graph search over F3 enabled dis-
+Table 2 provides the corresponding scheme parameters.                covery of schemes fundamentally requiring the inverse of
+   For transpose product formats, we employ an addi-                 2. While we did not independently recover the rank-48
+tional technique inspired by the RXTX algorithm [1].                 scheme for ⟨4, 4, 4⟩gg reported in recent work [11, 24, 25],
+Preliminary experiments for n ∈ {2, 3, 4, 5} revealed that           our F3 search discovered several other schemes requiring
+the corner elements of the result matrix (corresponding              the inverse of 2. We found ⟨2, 2, 2 : 5⟩ss for symmetric-
+to the upper-left and lower-right diagonal blocks) can of-           symmetric multiplication and ⟨3, 3, 3 : 14⟩kg for skew-
+ten be computed recursively. We therefore perform a                  symmetric times general, improving upon previous best
+specialized search starting from a tensor with removed               ranks of 6 [21] and 15 [12] obtained via matrix-vector
+components corresponding to these corner elements, forc-             constructions. Both schemes lift successfully from F3 to
+ing 2n − 2 terms of the decomposition to compute off-                Q via Hensel lifting.
+diagonal outputs and the remaining 2 to handle the cor-                 Our computational setup used 48-core Intel Xeon Gold
+ners via at recursion. Fig. 2 illustrates this structure for         6246 nodes; each (n, ab, F{2,3} ) combination was searched
+the 3 × 3 case: beyond the corner blocks, other diago-               on a single node with a 24-hour time limit. The complete
+nal elements also benefit from recursively computed in-              search required 1007 core-days. As concrete examples of
+termediate terms, though forcing all outputs to be fully                                                   (12,0,0)
+                                                                     search efficiency, the ⟨4, 4, 4 : 34⟩gt        scheme (Fig. 4)
+recursive would increase the rank.                                   was found in 10 minutes of wall-clock time.
+                                                                        We also encountered several schemes that do not lift be-
+                         6. Results                                  yond F2 , analogous to the known ⟨4, 4, 4 : 47⟩gt case. Ex-
+   We present a systematic exploration of structured ma-             amples include ⟨5, 5, 5 : 45⟩kk and ⟨5, 5, 5 : 52⟩uw , among
+trix multiplication across all 15 (and auxiliary 5 with w)           others highlighted in Table 3. Notably, among F3 schemes
+distinct format combinations arising from input struc-               it was always possible to find a liftable scheme.
+tures a ∈ {g, u, l, s, k} and b ∈ {g, u, l, s, k, t} after ac-          For the baseline comparisons in Table 1, the ω = 3
+
+
+                                                                 6
+Table 3: Ranks of discovered schemes for structured matrix multiplication. For each format and block size
+n, we report the best found ranks over F2 , F3 , Z, and Q. The nnz column shows the naive tensor rank (number of
+nonzeros in Tijk ). Schemes over Z and Q are obtained by Hensel lifting from finite field schemes. A dash indicates no
+improvement over previous columns. Bold entries highlight cases where F2 scheme could not be lifted.
+
+                       n=2                       n=3                            n=4                        n=5
+               nnz   F2 F3    Z   Q   nnz   F2    F3 Z      Q        nnz   F2    F3 Z      Q    nnz   F2    F3    Z    Q
+          gg    8    7    7   7   -    27   23    23   23    -       64    47    49   49    -   125   97    124   97    -
+          ug    6    -    -   -   -    18   17    17   17    -       40    34    34   34    -   75    63     70   63    -
+          sg    8    6    6   6   -    27   18    18   18    -       64    40    40   40    -   125   75     75   75    -
+          kg    4    -    -   -   -    18   15    14   15   14       48    36    36   36    -   100   70     75   70    -
+          gt    6    -    -   -   -    18   17    17   17    -       40    34    34   34    -   75    63     74   63    -
+          ut    4    -    -   -   -    10    -     -    -    -       20    19    19   19    -   35    32     32   32    -
+          st    6    4    4   4   -    18   11    10   11   10       40    22    20   22   20   75    39     35   39   35
+          kt    2    1    1   1   -    9     6     6   6     -       24    15    15   15   15   50    29    30    30    -
+          uu    4    -    -   -   -    10    -     -    -    -       20    19    19   19   19   35    32     32   32    -
+          us    6    5    5   5   -    18   14    14   14    -       40    29    28   29   28   75    52     54   52    -
+          uk    3    -    -   -   -    12   11    10   11   10       30    24    24   24   24   60    45     49   45    -
+          sk    4    3    3   3   -    18   11    11   11    -       48    26    24   26   24   100   50     57   50    -
+          ul    5    -    -   -   -    14   13    13   13    -       30    27    27   27    -   55    47     50   47    -
+          ss    8    6    5   6   5    27   15    14   15   14       64    32    30   32   30   125   59     62   59    -
+          kk    2    1    1   1   -    12   8      9   9    9        36    21    20   22   20   80    45    50    48    -
+          wg    8    6    6   6   -    27   18    18   18    -       64    40    40   40    -   125   75     75   75    -
+          wt    6    4    4   4   -    18   11    11   11    -       40    22    22   22    -   75    39    40    44   40
+          uw    6    5    5   5   -    18   14    14   14    -       40    29    29   29    -   75    52    54    54    -
+          sw    8    6    5   6   5    27   15    14   15   14       64    32    31   35   31   125   59     64   64    -
+          ww    8    6    5   6   5    27   15    15   15    -       64    32    33   35   33   125   59     68   68    -
+
+
+entries represent classical constructions exploiting struc-          sors over F2 and F3 , with integrated Hensel lifting and
+tural zeros and matrix-vector products from [12, 20, 21].            rational reconstruction. The implementation sustains ap-
+The ω = log2 7 entries correspond to recursive schemes               proximately 5 × 106 flips per second per thread on stan-
+built atop these constructions, adapted to Strassen’s ex-            dard hardware (see Appendix for details). The repository
+ponent. Where no explicit reference is provided, the                 also includes utilities to reproduce the results, verification
+listed “baseline” factor indicates what would be achievable          scripts, and examples showing how to run the search for
+without this work, constructed via standard techniques.              a new tensor.
+The ug example derivation is provided in the Appendix.
+   As evident from equation (5), all reported asymptotic                                    7. Discussion
+factors γab depend on the choice of matrix multiplication
+                                                                        The flip graph search methodology demonstrated re-
+exponent ω. We focus on ω = log2 7 throughout for ease
+                                                                     markable efficiency: we discovered improved bounds for
+of comparison with prior work, but our schemes remain
+                                                                     most of structured matrix multiplication formats and ob-
+applicable for any value of ω; different exponents will al-
+                                                                     tained thousands of schemes across different tensor sizes.
+ter the numerical values of γab and potentially change
+                                                                     This success suggests several promising directions for fu-
+which base schemes yield optimal recursive algorithms.
+                                                                     ture research.
+Exact values of γab for all discovered schemes can be re-
+                                                                        The flip graph framework naturally extends beyond
+covered by substituting parameters from Table 2 into (5).
+                                                                     matrix multiplication to other bilinear mappings. Poly-
+   Among the 15 structured formats, two cases (gg and
+                                                                     nomial multiplication, multiplication in algebras of com-
+sg) remain at their previously known bounds. For gen-
+                                                                     plex numbers, quaternions [22], and octonions can all be
+eral matrix multiplication gg, this is expected: it has
+                                                                     formulated as bilinear schemes where the same search
+been the primary focus of extensive research. Improving
+                                                                     methodology applies without algorithmic modifications,
+asymptotic bounds for gg was not a goal of this work.
+                                                                     if one wants to minimize number of real multiplications.
+For symmetric-general multiplication (sg), the lack of
+                                                                        Beyond direct applications to new problem domains,
+improvement likely reflects insufficient exploration rather
+                                                                     several recent modifications of the flip graph method
+than a fundamental limitation—larger base sizes or more
+                                                                     enable the exploration of related complexity measures;
+extensive search would presumably yield better schemes.
+                                                                     for example, the commutative variant [26] and the
+   All Z and Q schemes reported in Tables 2
+                                                                     approximate-scheme approach [15]. The latter provides
+and 3 are released together with the full search
+                                                                     upper bounds on border rank. Another direction involves
+code and runnable examples in a public repository:
+                                                                     working over different base fields: while we searched over
+github.com/khoruzhii/flip-cpd. The repository pro-
+                                                                     F2 and F3 , fields such as F3 [i] could enable discovery of
+vides a C++ implementation of our flip graph search
+                                                                     schemes minimizing complex multiplications.
+pipeline for CP decomposition of arbitrary 3-way ten-
+                                                                        Our approach optimizes for minimal rank, then filters
+
+
+                                                                 7
+discovered schemes by their recursive call distributions.                8, 23 (1982).
+However, practical algorithm design requires simultane-              [8] O. Schwartz and E. Zwecher, Towards Faster Feasible
+ous optimization of multiple objectives: rank, number                    Matrix Multiplication by Trilinear Aggregation (2025),
+of recursive calls, numerical stability and total addition               arXiv:2508.01748.
+count. We focus on the algebraic aspects of scheme dis-              [9] J. Håstad, Journal of Algorithms 11, 644 (1990).
+                                                                    [10] A. V. Smirnov, Computational Mathematics and Mathe-
+covery; the design of implementations is a problem that
+                                                                         matical Physics 53, 1781 (2013).
+we view as complementary future work. We introduced                 [11] I. E. Kaporin, Computational Mathematics and Mathe-
+the zero-corners technique as a partial solution, forcing                matical Physics 64, 1881 (2024).
+certain recursive patterns by zeroing specific tensor com-          [12] A. Fawzi, M. Balog, A. Huang, T. Hubert, B. Romera-
+ponents. More systematic approaches could involve fixing                 Paredes, M. Barekatain, A. Novikov, F. J. R. Ruiz,
+particular vectors in the decomposition factors U , V , W ,              J. Schrittwieser, G. Swirszcz, D. Silver, D. Hassabis, and
+or employing annealing-like methods to gradually adjust                  P. Kohli, Nature 610, 47 (2022).
+search priorities. However, the fundamental question re-            [13] M. Kauers and J. Moosbauer, in Proceedings of the
+mains open: how can we navigate the flip graph to simul-                 2023 International Symposium on Symbolic and Alge-
+taneously optimize these objectives? Developing multi-                   braic Computation, ISSAC ’23 (Association for Comput-
+objective search strategies on flip graphs represents an                 ing Machinery, New York, NY, USA, 2023) pp. 381–388.
+                                                                    [14] Y. Arai, Y. Ichikawa, and K. Hukushima, Adaptive
+important direction for discovering schemes with better                  Flip Graph Algorithm for Matrix Multiplication (2024),
+practical performance characteristics.                                   arXiv:2312.16960.
+  Transitioning to flip graphs already dramatically re-             [15] J. Moosbauer, Search Techniques for Matrix Algorithms,
+duced the search space by restricting attention to prov-                 Doctoral thesis, Johannes Kepler University Linz (2023).
+ably correct schemes. Random walk approach, while                   [16] J. Moosbauer and M. Poole, Flip Graphs with Sym-
+successful, performs undirected exploration within this                  metry and New Matrix Multiplication Schemes (2025),
+space. The natural next step involves applying reinforce-                arXiv:2502.04514.
+ment learning [12] or diffusion methods [27] to guide the           [17] M. Kauers and I. Wood, Exploring the meta flip graph for
+search toward low-rank regions of the flip graph. Such                   matrix multiplication (2025), arXiv:2510.19787 [cs.SC].
+directed search on the restricted space of correct schemes          [18] M. J. H. Heule, M. Kauers, and M. Seidl, Local Search
+                                                                         for Fast Matrix Multiplication (2019), arXiv:1903.11391.
+could combine the computational efficiency of flip graph
+                                                                    [19] S. Chen and M. Kauers, Flip Graphs for Polynomial Mul-
+methods with the adaptive exploration capabilities of ma-                tiplication (2025), arXiv:2502.06264.
+chine learning, potentially enabling discovery of low-rank          [20] K. Ye and L.-H. Lim, Fast structured matrix compu-
+decompositions for larger tensor formats that remain in-                 tations: Tensor rank and Cohn–Umans method (2016),
+tractable for purely random exploration.                                 arXiv:1601.00292.
+                                                                    [21] K. Ye and L.-H. Lim, Foundations of Computational
+Acknowledgments. We would like to express our sin-                       Mathematics 18, 45 (2018).
+cere gratitude to Lieven De Lathauwer and Charlotte Ver-            [22] J.-G. Dumas, C. Pernet, and A. Sedoglavic, Some fast
+meylen from KU Leuven for the fruitful and engaging dis-                 algorithms multiplying a matrix by its adjoint (2021),
+cussions. We also thank Dmitry Rybin for valuable com-                   arXiv:2101.01025.
+ments and helpful suggestions. Their input and perspec-             [23] J.-G. Dumas, C. Pernet, and A. Sedoglavic, Towards au-
+                                                                         tomated generation of fast and accurate algorithms for
+tives were greatly appreciated. This research was sup-
+                                                                         recursive matrix multiplication (2025), arXiv:2506.19405.
+ported by the DFG Cluster of Excellence MATH+ (EXC-                 [24] A. Novikov, N. Vũ, M. Eisenberger, E. Dupont, P.-
+2046/1, project id 390685689) funded by the Deutsche                     S. Huang, A. Z. Wagner, S. Shirobokov, B. Ko-
+Forschungsgemeinschaft (DFG), as well as by the Na-                      zlovskii, F. J. R. Ruiz, A. Mehrabian, M. P. Ku-
+tional High-Performance Computing (NHR) network.                         mar, A. See, S. Chaudhuri, G. Holland, A. Davies,
+                                                                         S. Nowozin, P. Kohli, and M. Balog, AlphaEvolve: A cod-
+                       References                                        ing agent for scientific and algorithmic discovery (2025),
+                                                                         arXiv:2506.13131.
+ [1] D. Rybin, Y. Zhang, and Z.-Q. Luo, XX t can Be Faster          [25] J.-G. Dumas, C. Pernet, and A. Sedoglavic, A
+     (2025), arXiv:2505.09814.                                           non-commutative algorithm for multiplying 4x4 ma-
+ [2] N. Vyas, D. Morwani, R. Zhao, M. Kwun, I. Shapira,                  trices using 48 non-complex multiplications (2025),
+     D. Brandfonbrener, L. Janson, and S. Kakade, SOAP:                  arXiv:2506.13242.
+     Improving and Stabilizing Shampoo using Adam (2025),           [26] I. Wood, Exploring Commutative Matrix Multiplication
+     arXiv:2409.11321.                                                   Schemes via Flip Graphs (2025), arXiv:2506.22113.
+ [3] K. Jordan, KellerJordan/Muon (2025).                           [27] A. Chervov, K. Khoruzhii, N. Bukhal, J. Naghiyev,
+ [4] D. Rybin, Y. Zhang, D. Tian, Z. Lin, and Z.-Q. Luo,                 V. Zamkovoy, I. Koltsov, L. Cheldieva, A. Sychev,
+     Exact causal attention with 10% fewer operations (2025),            A. Lenin, M. Obozov, E. Urvanov, and A. Romanov, A
+     arXiv:2510.05175 [cs.LG].                                           Machine Learning Approach That Beats Large Rubik’s
+ [5] V. Strassen, Numerische Mathematik 13, 354 (1969).                  Cubes (2025), arXiv:2502.13266.
+ [6] J. Alman, R. Duan, V. V. Williams, Y. Xu, Z. Xu, and
+     R. Zhou, in Proceedings of the 2025 Annual ACM-SIAM
+     Symposium on Discrete Algorithms (SODA), Proceedings
+     (Society for Industrial and Applied Mathematics, 2025)
+     pp. 2005–2039.
+ [7] V. Ya. Pan, Computers & Mathematics with Applications
+
+
+                                                                8
+General multiplications                               Block layout
+
+ m1 = (A23 )(A24 + A34 )T
+                                                                                                                   1                     T
+                                                                                                                           A21   A31   A41
+                                                                                        1
+                                                                                                  A21   A31   A41
+                                                               1
+                                                                C1    C12   C13   C14    A1                          A1
+                                                              C21    C22   C23   C24  A12      A22   A32   A42  A12   A22   A32   A42 
+ m2 = (A41 + A42 )(A43 − A44 )T                                1                     =                                                
+                                                              C3     C32   C33   C34  A13      A23   A33   A43  A13   A23   A33   A43 
+ m3 = (A11 + A32 )(A13 + A34 )T                                 C41   C42   C43   C44
+                                                                                         A14      A24   A34   A44
+                                                                                                                     A14   A24   A34   A44
+
+ m4 = (A31 + A32 )(A33 − A34 )T
+ m5 = (A21 + A22 )(A23 − A24 )T                       Recursive multiplications
+ m6 = (A41 + A22 )(A23 + A44 )T
+                                                       r1 = (A11 )(A11 )T    r5 = (A14 )(A14 )T     r9 = (A32 + A42 )(A12 + A42 − A43 + A44 )T
+ m7 = (A11 + A12 )(A13 − A14 )T
+ m8 = (A22 )(A12 + A22 − A23 − A44 )T                  r2 = (A21 )(A21 )T    r6 = (A24 )(A24 )T    r10 = (A12 − A22 − A32 − A42 )(A12 )T
+
+ m9 = (A41 )(A32 − A42 − A23 − A44 )T                  r3 = (A31 )(A31 )T    r7 = (A34 )(A34 )T    r11 = (A43 )(A13 + A43 )T
+m10 = (A11 + A12 − A13 )(A14 + A44 )T                  r4 = (A41 )(A41 )T    r8 = (A44 )(A44 )T    r12 = (A31 + A32 − A33 )(A23 + A33 )T
+m11 = (A11 + A32 + A23 − A33 )(A34 )T
+m12 = (A11 − A21 + A31 + A41 )(A32 )T                 Output
+m13 = (A11 + A32 − A13 + A43 )(A13 )T                             C11 = r1 + r2 + r3 + r4
+m14 = (A11 + A22 )(A12 + A22 − A23 + A24 )T                       C12 = m5 + m14 + m12 − m8 − m6 − m15 − m9
+m15 = (A11 − A21 )(A22 + A32 − A23 + A24 )T                       C13 = −m11 + m3 + m20 + m4 + m18 − m9 + m16 + m21
+m16 = (A41 − A32 )(A32 − A42 + A43 − A44 )T
+                                                                  C14 = −m11 − m5 + m19 − m14 + m8 + m6 + m18 + m21
+m17 = (A11 + A12 − A13 + A43 )(A13 + A44 )T
+                                                                  C22 = r9 + r10 + m2 + m8 + m6 + m9 − m16
+m18 = (A31 + A32 + A23 − A33 )(A23 + A34 )T
+                                                                  C23 = m2 − m20 + m17 + m6 − m13 + m9 − m16 − m22
+m19 = (A11 )(A12 + A22 − A23 + A14 + A24 + A34 )T
+                                                                  C24 = m3 − m19 + m14 + m17 − m8 − m13 − m7 − m22
+m20 = (A32 )(A32 − A42 − A13 − A33 + A43 − A44 )T
+                                                                  C33 = r11 − r12 − m11 + m3 + m4 − m13 + m18
+m21 = (A21 − A31 − A41 − A32 − A23 + A33 )(A23 )T
+                                                                  C34 = −m11 + m3 − m10 + m1 + m17 − m13 − m7
+m22 = (A11 + A12 + A22 − A42 − A13 + A43 )(A44 )T
+                                                                  C44 = r5 + r6 + r7 + r8
+                             (12,0,0)
+Figure 4: ⟨4, 4, 4 : 34⟩gt     . Structured matrix multiplication C = AAT for a 4 × 4 block with symmetric C.
+Coefficients lie in Z. Operation count: 34 multiplications (12 gt + 22 gg) and 141 additions.
+
+
+General multiplications                                            Block layout
+                                                                                                         1
+m1 = (A21 − A31 + A32 )(B11 − B12 + B23 − B31 + B32 ) /2                                        A21 A31   B1 B12 B13
+                                                                          1
+                                                                           C1 C12 C13
+                                                                                                                    
+                                                                                           0
+                                                                             1   2   3       2        3     1
+                                                                         C2 C2 C2  = −A1 0 A2  B2 B2 B2   2   3
+m2 = (A21 − A31 + A32 )(B11 + B23 + B32 − B33 ) /2
+                                                                           C31 C32 C33    −A31 −A32 0     B31 B32 B33
+m3 = (A21 + A32 )(B11 − B12 + B21 − B22 − B23 − B31 + B32 ) /2
+                                                                   Output
+m4 = (A21 )(B11 + B12 − B13 + B22 )
+m5 = (A21 − A32 )(B11 + B21 − B23 − B32 + B33 ) /2                    C11 = 2m1 − m2 − m3 + 2m4 + m5 + m6 − 2m8 + m9
+                                                                           − 2m10 − 2m11 + 2m13 − 2m14
+m6 = (A21 + A31 − A32 )(B11 + B23 − B32 + B33 ) /2
+                                                                      C12 = m1 − m2 + m5 − m8 + m9 − 2m10 − m11 + 2m13
+m7 = (A31 − A32 )(B23 + B31 + B32 − B33 ) /2
+                                                                      C13 = m1 − m3 + m4 + m6 − m8 − 2m10 − m11 + 2m13 − m14
+m8 = (A21 + A31 − A32 )(B12 − B31 + B33 ) /2
+                                                                      C21 = m1 − m2 − m3 + m4 − 2m7 − m8 − m10 − m11
+m9 = (A21 + A32 )(B12 + B22 + B31 − B33 ) /2                               + m12 + m13 − m14
+m10 = (A31 )(2B13 + B23 ) /2                                          C22 = m1 − m2 − 2m7 − m8 − m10 + m12 + m13
+m11 = (A21 − A32 )(B11 − B12 + B21 − B22 − B23 + B31 − B32 ) /2       C23 = m1 − m2 − m3 + 2m4 − m5 − 2m7 − m8 − m9
+m12 = (A31 − 2A32 )(2B23 + B31 + B32 − B33 ) /2                            − m10 + m12 + m13 − m14
+m13 = (A31 )(2B13 + B23 − B31 + B32 + B33 ) /2                        C31 = m2 − m3 + m5 − m6 − 2m7 − m9 + 2m12
+m14 = (A21 )(B11 + B12 − B13 − B21 + 2B22 + B23 )                     C32 = −m1 + m2 + m5 − m8 − m9 − m11
+                                                                      C33 = −m7 − m10 + m12
+                            (0,0,0)
+Figure 5: ⟨3, 3, 3 : 14⟩kg            . Batched cross product. Coefficients lie in Q. Operation count: 14 multiplications and
+126 additions.
+
+
+
+                                                                      9
+General multiplications                              Block layout
+
+  m1 = (A21 )(B21 )
+                                                                                                          1
+                                                                                                                  B12   B13   B14
+                                                                                    1 2 3
+                                                                                                    A41
+                                                            1
+                                                             C1 C12     C13   C14
+                                                                                                                                  
+                                                                                     A1 A1 A1              B1
+                                                           C21 C22     C23   C24   0 A22 A32     A42  B21    B22   B23   B24 
+  m2 = (A42 )(B44 )                                         1                    =                                           
+                                                           C3 C32      C33   C34   0 0 A33       A43  B31    B32   B33   B34 
+  m3 = (A31 + A33 )(B31 )                                    C41 C42    C43   C44
+                                                                                      0 0 0         A44
+                                                                                                           B41    B42   B43   B44
+
+  m4 = (A21 )(B22 + B32 )
+  m5 = (A22 − A32 )(B34 )                            Recursive multiplications
+  m6 = (A21 − A31 − A41 )(B32 )                               r1 = (A22 )(B23 )            r7 = (A11 )(B11 + B41 )
+  m7 = (A42 − A43 )(B33 − B43 )                               r2 = (A44 )(B43 )            r8 = (A11 )(B12 − B14 )
+  m8 = (A11 − A41 − A43 )(B41 )                               r3 = (A44 )(B41 )            r9 = (A22 )(B24 + B34 )
+  m9 = (A33 + A43 )(B43 − B44 )                               r4 = (A44 )(B42 )           r10 = (A11 )(B14 − B32 + B42 )
+ m10 = (A33 + A43 )(B41 − B42 )                               r5 = (A11 )(B13 − B41 )     r11 = (A33 )(B31 − B32 − B41 + B42 )
+ m11 = (A11 − A41 )(B32 − B42 )                               r6 = (A44 )(B41 − B44 )     r12 = (A33 )(B33 − B34 − B43 + B44 )
+ m12 = (A32 + A42 − A33 − A43 )(B33 )
+ m13 = (A11 − A41 + A33 )(B32 + B41 − B42 )          Output
+ m14 = (A31 − A22 + A32 )(B21 − B24 − B34 )
+                                                        C11 = r7 − r11 + m1 + m3 + m11 − m13
+ m15 = (A42 − A33 − A43 )(B33 − B43 + B44 )
+                                                        C12 = r8 + r10 + m4 − m6 + m11
+ m16 = (A31 + A32 + A42 − A43 )
+                                                        C13 = r5 − m2 + m4 − m7 + m8 − m9 − m12 + m15 + m16 − m17 − m21
+       (B33 − B41 − B43 )
+                                                        C14 = r10 + m1 + m5 + m11 − m14 − m18 − m20
+ m17 = (A21 − A31 − A41 − A32 − A42 )
+       (B22 − B23 + B32 )                               C21 = r9 + r11 − m3 + m7 − m8 − m11 + m13 − m14 − m16 + m19
+ m18 = (A21 − A31 − A41 + A22 − A32 )                   C22 = r1 + m2 + m6 − m17 − m18 + m22
+       (B32 − B42 + B44 )                               C23 = r1 + m2 + m9 + m12 − m15
+ m19 = (A31 + A32 )                                     C24 = r9 + m2 − m5
+       (B21 − B24 + B31 + B33 − B34 − B41 − B43 )
+                                                        C31 = r11 − m8 − m11 + m13                     C41 = r3
+ m20 = (A21 − A31 + A22 − A32 )
+       (B21 − B24 − B32 + B42 − B44 )                   C32 = −m8 − m10 − m11 + m13                    C42 = r4
+
+ m21 = (A31 + A41 + A32 + A42 )                         C33 = m2 + m7 + m9 − m15                       C43 = r2
+       (B22 − B23 + B32 − B41 − B43 )                   C34 = −r12 + m2 + m7 − m15                     C44 = r3 − r6
+ m22 = (A21 − A31 − A41 + A22 − A32 − A42 )
+       (B22 − B23 + B32 − B42 + B44 )
+
+                            (12,0,0)
+Figure 6: ⟨4, 4, 4 : 34⟩ug    . Structured matrix multiplication C = AB for a 4 × 4 block with upper-triangular A.
+Coefficients lie in Z. Operation count: 34 multiplications (12 ug + 22 gg) and 148 additions.
+
+
+
+
+General multiplications                                            Block layout
+
+              m1 = (A21 − A22 )(B12 − B22 )
+                                                                                    1
+                                                                                    C1 C12
+                                                                                              1 2  1
+                                                                                                       B1 B12
+                                                                                                               
+                                                                                               A1 A1
+                                                                                             =
+                                                                                    C21 C22    A21 A22 B12 B22
+              m2 = (A11 + A21 )(B11 + B12 ) /2
+              m3 = (A11 − A22 )(B12 )                              Output
+                                                                                    C11 = m2 + m4
+              m4 = (A11 − A21 )(B11 − B12 ) /2
+                                                                                    C12 = m2 − m4 − m5
+              m5 = (A21 )(B11 − B22 )
+                                                                                    C21 = m2 − m3 − m4
+                                                                                    C22 = m1 + m2 − m3 − m4 − m5
+
+                       (0,2,0)
+Figure 7: ⟨2, 2, 2 : 5⟩ss        . Coefficients lie in Q. Operation count: 5 multiplications and 17 additions.
+
+
+
+
+                                                                 10
+                       8. Appendix                                      and B general (ug) with k = 2.
+                                                                                                                           
+ A.    Derivation of the asymptotic complexity ratio                           a1 a2    b1 b2       a1 b1 + a2 b3 a1 b2 + a2 b4
+                                                                                                 =
+                                                                               0 a3     b3 b4           a3 b3         a3 b4
+   We analyze the recurrence governing recursive struc-
+tured matrix multiplication schemes. Let k ⩾ 2 be the                   There are four recursive calls that preserve the ug struc-
+block size, r the total rank (number of scalar products)                ture and two gg calls. Plugging these counts into (5) with
+of the base scheme, and ω the matrix multiplication ex-                 ω = log2 7 gives
+ponent used at recursion (so Mgg (n) = nω ). Denote by                                        r − qug     6−4      2
+                                                                                       γug = ω         =         = .
+qab , qag , qgb the numbers of recursive calls that preserve,                                2 − qug      7−4      3
+respectively, both structures ab, only the left structure               For a general k × k blocking of the same ug case, each
+ag, and only the right structure gb. At size n, the master              of the k 2 output blocks receives exactly one contribution
+recurrence reads                                                        from each diagonal block of A, hence qug = k 2 . The
+      Mab (n) = qab Mab ( nk ) + qag Mag ( nk ) + qgb Mgb ( nk )        strictly upper blocks of A contribute gg products: there
+                  + (r − qab − qag − qgb ) Mgg ( nk ).                  are k block columns, and in column i there are (k − i)
+                                                                                                   Pk
+Throughout, we first assume n = k m for some integer                    such blocks, for a total of i=1 (k − i) = k(k−1)
+                                                                                                                      2     per block
+m ≥ 0; the usual padding/smoothing argument implies                     row of B, i.e., k · k(k−1)
+                                                                                                          2
+                                                                                                   = k (k−1)     calls. Substituting
+                                                                                               2          2
+the same asymptotics for arbitrary n.                                   these counts into (5) yields the baseline prediction
+   Assume qag = qgb = 0. Then recurrence simplifies to                                              1 2
+                                                                                                     k (k − 1)
+          Mab (n) = qab Mab (n/k) + r − qab (n/k)ω .                                      γug (k) = 2 ω           .
+                                                                                                      k − k2
+Setting n = k m , assuming Mab (1) = 1, unrolling it gives              Since ω > 2, we have γug (k) ∼ 21 k 3−ω , which increases
+                                    m−1
+                                     X      j ω(m−1−j)
+                                                                        with k; thus the minimum is attained at k = 2, giving
+      Mab (k m ) = qab
+                    m
+                       + r − qab           qab k                        γug = 23 ≈ 0.667.
+                                     j=0                                   Recent work [4], developed in the context of exact
+                     m
+                                   k ωm − qab m
+                                                                        causal attention, provides a 4 × 4 scheme that can be
+                = qab  + r − qab                 .                                                                    (10,0,0)
+                                      k ω − qab                         interpreted in our notation as ⟨4, 4, 4 : 34⟩ug        . Substi-
+Rewriting in terms of n = k m yields the exact closed form              tuting these parameters into (5) yields
+                              r − qab                                                                34 − 10
+      Mab (n) = nlogk qab + ω            nω − nlogk qab .                                     ECA
+                                                                                            γug    = ω         ,
+                             k − qab                                                                  4 − 10
+When k ω > qab , the leading term is nω and hence                                 ECA
+                                                                        so that γug     = 4/9 ≈ 0.444 for ω = 3 and γug          ECA
+                                                                                                                                      =
+                 def      Mab (n)        r − qab                        8/13 ≈ 0.615 for ω = log2 7. These are the baseline
+            γab = lim               = ω          .                      values reported for ug in Table 1.
+                     n→∞ Mgg (n)       k − qab
+For the more general case qag ̸= 0 and qgb ̸= 0, assume
+                                                                                       C.    Implementation Notes
+we already have asymptotics
+                                                                           The implementation is self-contained with no external
+                Mag (n) = γag nω + o(nω ),
+                                                                        dependencies, consisting of approximately 4000 lines of
+                Mgb (n) = γgb nω + o(nω ).                              C++ code. All arithmetic operations over finite fields
+We seek a solution of the form Mab (n) = γab nω + o(nω ).               are performed using bitwise-parallel techniques on 64-bit
+Substituting asymptotics into the master recurrence gives               words.
+              r − qab − qag (1 − γag ) − qgb (1 − γgb )                    For F2 , each vector of field elements is packed into a
+       γab =                                            .               single uint64, enabling bitwise XOR for addition and
+                             k ω − qab
+                                                                        standard population count for inner products. For F3 , we
+              B.   Block-Recursive Baseline                             use a two-bit encoding: 0 7→ 00, 1 7→ 01, 2 7→ 10, stored
+                                                                        as a pair of uint64 words (l, h) holding low and high bits
+   When a dedicated structured matrix–matrix algorithm
+                                                                        respectively. Addition and negation reduce to a small
+is unavailable (essentially, all structures except gt), we
+                                                                        number of bitwise operations on these pairs. This packed
+adopt a conservative baseline that assembles C = AB
+                                                                        representation limits the implementation to n ⩽ 8, which
+from two ingredients: (i) structural zeros; and (ii) the
+                                                                        suffices for the base sizes considered in this work.
+best available structured matrix–vector routines. Con-
+                                                                           Hensel lifting from Fp to Fpk (typically k = 10) reduces
+cretely, for a chosen block size k ⩾ 2 we partition A and
+                                                                        to repeatedly solving linear systems modulo p. The re-
+B into k × k blocks and compute C columnwise: each
+                                                                        sulting p-adic approximation is then converted to rational
+block column of B is multiplied by A using the structure-
+                                                                        coefficients via standard rational reconstruction. We pre-
+specific matrix–vector algorithm, while structural zeros
+                                                                        compute a single row echelon factorization of the Jaco-
+prune calls that would otherwise arise. This construction
+                                                                        bian matrix over Fp , then reuse it across all lifting steps.
+induces a recurrence with explicit counts of recursive sub-
+                                                                        The bit-packed representation enables efficient Gaussian
+problems; the resulting leading constant γ then follows
+                                                                        elimination: each row operation processes 64 field ele-
+directly from (5).
+                                                                        ments in parallel, and the factorization is performed once
+   As an illustrative example, consider A upper triangular
+                                                                        per scheme rather than once per lifting iteration.
+
+
+
+                                                                   11
+

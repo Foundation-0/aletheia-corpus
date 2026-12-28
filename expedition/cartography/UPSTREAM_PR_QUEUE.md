@@ -1047,3 +1047,10 @@ Receipts: `scratch/sprint_dec24/orda_aska_wave_dec27/{ORDA_ASKA_WAVE_SUMMARY.md,
 | `LPI-410` Stage-2 ML, quantization, rotational dynamics & additive-vs-reductive model-editing transfer of `V19` definition#59 (golden-ratio online codebook/phase indexing `golden_spread` vs `golden_never_best_for_known_count`; `A_2`/FCC/BCC/`D_4` vector quantization & `never_round` `4^{-k}` floor; Dzhanibekov/Explorer-1 rotational update stability & `loss_is_not_enough`; additive-LoRA vs reductive-pruning reachability non-containment `processes_differ`, `corner_remains`, `second_pass`) | `GPT-6.3-Astra xhigh` | `ACTIVE` (queue row 102, `RUNNING`; prereg SHA-256 `38246eaf`) | `scratch/sprint_dec24/lpi410_v19_packing_gyro_fab_ml_transfer/` |
 
 Wave-17 follow-ups `V19` / `V20` / `LPI-409` (queue rows 99-101) all shipped this wave - see section A above. New active follow-up `LPI-410` registered (queue row 102).
+
+### D. Local49 FMM Oblique Cross — Staged Upstream Reader Fixes (`SOP-23`, ZERO 3rd-party PRs opened, `2026-12-27`)
+
+| Repo / PR | Head commit | Scope / verification | Status |
+| :--- | :--- | :--- | :--- |
+| `peer_contributions/sparse_reader.patch` & `peer_contributions/rational_parity.patch` (from FMM oblique/fastmatrixmultiplication deliverable, `local49_fast_ultra_fmm_oblique_cross`) | `deliverable/peer_contributions/` (on disk) | `8` sparse + `5` parity reader failures fixed in upstream reader code; patches staged on disk only, zero 3rd-party PR opened; blinded re-verify pending | `STAGED (awaiting PI approval)` |
+| [jschmied/slrn#135](https://github.com/jschmied/slrn/issues/135) (draft technical comment) | draft on disk, no GitHub post made | `O(d)` gauge obstruction for cross-executor cartridge exchange (`H4/D3`, Procrustes / canonical `W_0` arm); logged for PI review only, zero GitHub post made | `STAGED (awaiting PI approval)` |

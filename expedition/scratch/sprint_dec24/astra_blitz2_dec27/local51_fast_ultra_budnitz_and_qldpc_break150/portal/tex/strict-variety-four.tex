@@ -1,0 +1,253 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,booktabs}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Ten is the maximum length for strict variety four}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Encode a scale by a circular word whose letters record step sizes. At each proper span, count the distinct letter-multiplicity vectors of the factors of that length. How long can a word be if each span gives exactly four vectors? We prove that the length is at most ten. The two ten-letter examples in the Xenharmonic Wiki show sharpness. The proof reduces the search to six possible adjacency graphs and uses a finite factor check to exclude longer words.
+
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+\section{Introduction}
+
+In mathematical scale theory, a scale of cardinality $N$ is represented abstractly by its cyclic step-interval word $w = (w_0, w_1, \dots, w_{N-1}) \in \Sigma^N$, where each letter denotes a distinct step size (e.g., $L$ and $s$ for diatonic scales). For any generic interval span $d \in \{1, \dots, N-1\}$, the \emph{abstract specific interval} starting at scale degree $i$ is determined by the Parikh vector $\psi(w[i..i+d-1]) \in \mathbb{N}^\Sigma$ counting the multiplicity of each step size in the cyclic factor of length $d$. The \emph{interval variety} at span $d$ is
+\[
+V_w(d) \;=\; \bigl|\{\psi(w[i..i+d-1]) : i \in \mathbb{Z}/N\mathbb{Z}\}\bigr|.
+\]
+In combinatorics on words, $V_w(d)$ is the abelian complexity of the circular word $w$ at length $d$.
+
+Scales with $V_w(d) = 2$ for all $1 \le d < N$ satisfy Clough and Myerson's \emph{Myhill's property} (equivalently, non-degenerate Moment-of-Symmetry or well-formed scales \cite{CloughMyerson1985,CareyClampitt1989}) and exist for every $N \ge 2$ via balanced Christoffel/Sturmian circular words. A circular word $w$ of length $N$ is said to have \emph{strict variety $k$} (written $\mathrm{SV}k$) if $V_w(d) = k$ for every $1 \le d < N$. Notice that $V_w(1) = k$ forces $|\Sigma| = k$ (every letter of a $k$-letter alphabet occurs in $w$), and $V_w(L) = 1 \ne k$ whenever $w$ is $L$-periodic with $1 \le L < N$.
+
+In microtonal scale theory, the Xenharmonic Wiki article \emph{Interval variety} \cite{XenWiki2026} explicitly records the following open conjecture:
+\begin{quote}
+\emph{Conjecture: there are no $\mathrm{SV}4$ scale patterns with more than $10$ notes.}
+\end{quote}
+At length eight the wiki list~\cite{XenWiki2026} needs care. The cyclic pairs of \texttt{01212103} have only the three unordered types $01,12,03$, so this word fails at span two. For \texttt{01021312} the four types are $01,02,12,13$. The numbers of distinct Parikh vectors at spans one through seven are all four.
+
+Empirical searches found eight equivalence classes of $\mathrm{SV}4$ circular words up to alphabet relabeling ($S_4$), cyclic rotation, and reversal ($D_N$) across $N \in \{4, 5, 7, 8, 10\}$, with none at $N \in \{6, 9\}$, but no proof ruled out arbitrarily long $\mathrm{SV}4$ circular words.
+
+\begin{theorem}[Sharp Length Bound for $\mathrm{SV}4$ Circular Words]\label{thm:main}
+Let $N \ge 1$ and $w : \mathbb{Z}/N\mathbb{Z} \to \{0,1,2,3\}$ be a circular word such that $N \ge 4$ and $V_w(d) = 4$ for every $1 \le d < N$. Then $N \le 10$. Moreover, $N = 10$ is attained by the two non-isomorphic $\mathrm{SV}4$ circular words \texttt{0010020302} and \texttt{0102103012}.
+\end{theorem}
+
+\section{Definitions and Six-Graph Classification}
+
+Let $\Sigma = \{0,1,2,3\}$. For $N \ge 1$ and $w : \mathrm{Fin}\,N \to \Sigma$, define the cyclic index $\mathrm{cidx}(i, k) = (i + k) \bmod N$ and the length-$d$ cyclic factor $F_w(i, d) = [w(\mathrm{cidx}(i,0)), \dots, w(\mathrm{cidx}(i,d-1))]$. Its Parikh vector is $\psi(u) = (c_0(u), c_1(u), c_2(u), c_3(u)) \in \mathbb{N}^4$. We write $\mathrm{IsSV4}(N, w)$ to mean $N \ge 4$ and $V_w(d) = 4$ for all $1 \le d < N$.
+
+\begin{lemma}[Periodicity Obstruction]\label{lem:periodic}
+If $1 \le L < N$ and $w(\mathrm{cidx}(i, L)) = w(i)$ for all $i \in \mathrm{Fin}\,N$, then $V_w(L) = 1$, and hence $\neg \mathrm{IsSV4}(N, w)$.
+\end{lemma}
+
+\begin{proof}
+Shifting a length-$L$ factor by one step replaces $w(i)$ by $w(\mathrm{cidx}(i, L)) = w(i)$, leaving its Parikh vector invariant. By induction, all $N$ cyclic factors of length $L$ share the same Parikh vector, so $V_w(L) = 1 \ne 4$.
+\end{proof}
+
+Define the undirected \emph{$2$-factor graph} $G(w)$ on vertex set $\{0,1,2,3\}$ (allowing self-loops) whose edges are the unordered pairs $\{w(i), w(\mathrm{cidx}(i, 1))\}$ for $i \in \mathrm{Fin}\,N$. Since the map $\{u, v\} \mapsto \psi([u, v])$ is a bijection between the $10$ unordered pairs on $\{0,1,2,3\}$ and the $2$-letter Parikh vectors, $|E(G(w))| = V_w(2)$.
+
+\begin{proposition}[Six-Graph Classification]\label{prop:sixgraphs}
+If $\mathrm{IsSV4}(N, w)$, then $G(w)$ is a connected $4$-edge looped graph on $\{0,1,2,3\}$, and there exists $\sigma \in S_4$ such that $\mathrm{IsSV4}(N, \sigma \circ w)$ and $G(\sigma \circ w)$ is one of the six pairwise non-isomorphic canonical graphs:
+\begin{align*}
+G_1 &= \{\{0,0\},\{0,1\},\{0,2\},\{0,3\}\}, &
+G_2 &= \{\{0,0\},\{0,1\},\{0,2\},\{1,3\}\}, \\
+G_3 &= \{\{0,0\},\{0,1\},\{1,2\},\{1,3\}\}, &
+G_4 &= \{\{0,0\},\{0,1\},\{1,2\},\{2,3\}\}, \\
+G_5 &= \{\{0,1\},\{0,2\},\{0,3\},\{1,2\}\}, &
+G_6 &= \{\{0,1\},\{0,2\},\{1,3\},\{2,3\}\}.
+\end{align*}
+\end{proposition}
+
+\begin{proof}
+Every letter occurs because the span-one count is four. The cyclic walk connects the graph, and the span-two count gives four edges, including loops. Checking the four-edge subsets of the ten available edges and relabeling gives the six graph types above. The Lean file checks that enumeration. Renaming letters preserves every factor count.
+\end{proof}
+
+\section{Analytical Zero-Run Obstruction for $G_1$}
+
+In $G_1 = \{\{0,0\},\{0,1\},\{0,2\},\{0,3\}\}$, no two nonzero letters are adjacent: every nonzero letter is immediately preceded and followed by $0$. Unlike $G_2, \dots, G_6$, the self-loop $\{0,0\}$ at the hub vertex $0$ allows arbitrarily long runs of $0$s in $2$-factor graphs, so a direct finite-depth $3$-factor elimination cannot rule out long $0$-runs without an analytical bound. We eliminate the factor \texttt{000} completely for all $N \ge 4$.
+
+\begin{theorem}[No \texttt{000} in $G_1$]\label{thm:no000}
+Let $N \ge 4$ and $w : \mathrm{Fin}\,N \to \Sigma$ satisfy $\mathrm{IsSV4}(N, w)$ and $G(w) = G_1$. Then $F_w(k, 3) \ne [0,0,0]$ for every $k \in \mathrm{Fin}\,N$.
+\end{theorem}
+
+\begin{proof}
+Call $r \ge 1$ a \emph{zero-gap} of $w$ if there exists $i \in \mathrm{Fin}\,N$ with $w(i) \ne 0$, $w(\mathrm{cidx}(i, r+1)) \ne 0$, and $w(\mathrm{cidx}(i, t)) = 0$ for all $1 \le t \le r$. Since $1$ occurs in $w$ and $G(w) = G_1$ forbids adjacent nonzeros, a zero-gap exists; let $m \ge 1$ be the \emph{minimum} zero-gap of $w$, witnessed at $i_0$ with endpoints $a = w(i_0) \ne 0$ and $b = w(\mathrm{cidx}(i_0, m+1)) \ne 0$.
+
+By minimality of $m$, every nonzero position in $w$ is followed by at least $m$ consecutive $0$s. Picking occurrences $i_1, i_2, i_3$ of the distinct nonzero letters $1, 2, 3$, the $3(m+1)$ cyclic indices $\mathrm{cidx}(i_s, t)$ ($s \in \{1,2,3\}$, $0 \le t \le m$) are pairwise distinct: any collision $\mathrm{cidx}(i_x, u) = \mathrm{cidx}(i_y, v)$ with $u \le v$ would either force $u = v$ and $x = y$, or place a nonzero letter at offset $1 \le v - u \le m$ after $i_y$, contradicting minimality of $m$. Hence
+\[
+3(m + 1) \;\le\; N.
+\]
+We now split into two cases.
+
+\textbf{Case 1: $m = 1$.} Then $N \ge 6 > 3$, so $V_w(3) = 4$. For each $s \in \{1,2,3\}$, the factor $F_w(\mathrm{cidx}(i_s, N-1), 3)$ is $[0, s, 0]$, yielding the three distinct Parikh vectors $(2,1,0,0)$, $(2,0,1,0)$, $(2,0,0,1)$. The $m$-gap factor $F_w(i_0, 3) = [a, 0, b]$ has $0$-count $1$, giving a fourth distinct Parikh vector. If $F_w(k, 3) = [0,0,0]$ occurred at some $k$, its Parikh vector $(3,0,0,0)$ would be a fifth distinct vector at $d = 3$, contradicting $V_w(3) = 4$.
+
+\textbf{Case 2: $m \ge 2$.} Then $m + 3 < 3(m+1) \le N$, so both $V_w(m+2) = 4$ and $V_w(m+3) = 4$. We derive a contradiction directly (without even assuming \texttt{000} occurs). At span $d = m + 2$:
+\begin{itemize}
+\item For each $s \in \{1,2,3\}$, the factor $F_w(\mathrm{cidx}(i_s, N-1), m+2) = [0, s, 0^m]$ has Parikh vector $e_s + (m+1)e_0$, giving three distinct vectors with $0$-count $m + 1$.
+\item The $m$-gap factor $F_w(i_0, m+2) = [a, 0^m, b]$ has Parikh vector $p_{\mathrm{gap}} = e_a + e_b + m e_0$, with $0$-count $m$.
+\end{itemize}
+Since $V_w(m+2) = 4$, \emph{every} length-$(m+2)$ factor of $w$ must have Parikh vector in $\{e_1+(m+1)e_0, e_2+(m+1)e_0, e_3+(m+1)e_0, p_{\mathrm{gap}}\}$.
+
+Choose a nonzero letter $c \in \{1,2,3\} \setminus \{a, b\}$, and let $i_c$ satisfy $w(i_c) = c$. If $w(\mathrm{cidx}(i_c, m+1)) \ne 0$, then $F_w(i_c, m+2)$ has $0$-count $m$ and positive $c$-count, so it must equal $p_{\mathrm{gap}}$, impossible since $c \notin \{a, b\}$. Thus $w(\mathrm{cidx}(i_c, m+1)) = 0$. Next, if $w(\mathrm{cidx}(i_c, m+2)) = 0$, then $F_w(\mathrm{cidx}(i_c, 1), m+2) = [0^{m+2}]$ has Parikh vector $(m+2, 0, 0, 0)$, which is not among the four allowed vectors at $d = m+2$. Hence $w(\mathrm{cidx}(i_c, m+2)) \ne 0$, i.e., $i_c$ begins a zero-gap of exact length $m + 1$.
+
+Now examine span $d = m + 3 < N$:
+\begin{itemize}
+\item For each $s \in \{1,2,3\}$, since $m \ge 2$, every nonzero letter is preceded by at least two $0$s and followed by at least $m$ $0$s; thus $F_w(\mathrm{cidx}(i_s, N-2), m+3) = [0, 0, s, 0^m]$ yields the three distinct Parikh vectors $e_s + (m+2)e_0$ (all with $0$-count $m + 2$).
+\item $p_4 = \psi(F_w(\mathrm{cidx}(i_0, N-1), m+3)) = e_a + e_b + (m+1)e_0$ has $0$-count $m + 1$ and $c$-count $0$.
+\item $p_5 = \psi(F_w(i_c, m+3)) = e_c + e_{w(\mathrm{cidx}(i_c, m+2))} + (m+1)e_0$ has $0$-count $m + 1$ and $c$-count $\ge 1$.
+\end{itemize}
+Therefore $p_4 \ne p_5$, and all five Parikh vectors at $d = m + 3$ are pairwise distinct, contradicting $V_w(m+3) = 4$.
+\end{proof}
+
+\section{Factor-Pool Trimming and Deterministic-Cycle Collapse}
+
+To eliminate all $N \ge 11$ across $G_1$ (with \texttt{000} excluded) and $G_2, \dots, G_6$, we use a finite-depth de Bruijn factor-pool elimination. Let $W \subseteq \Sigma^d$ be a finite set of length-$d$ words ($d \ge 2$). A trim step keeps a word if it has a predecessor and a successor in the pool. Successive words overlap on their last and first $d-1$ letters, respectively. Repeat until the pool stabilizes.
+Define the one-letter de Bruijn extension
+\[
+\mathrm{extend}(F) \;=\; \{u \cdot a : u \in F,\; a \in \Sigma,\; \mathrm{tail}(u) \cdot a \in F\}.
+\]
+For any circular word $w : \mathrm{Fin}\,N \to \Sigma$, if every $d$-factor $F_w(i, d)$ belongs to $W$, then every $d$-factor has both a predecessor $F_w(\mathrm{cidx}(i, N-1), d) \in W$ and a successor $F_w(\mathrm{cidx}(i, 1), d) \in W$, so all $d$-factors of $w$ survive in $\mathrm{trim}(W)$, and all $(d+1)$-factors of $w$ lie in $\mathrm{extend}(\mathrm{trim}(W))$.
+
+Say that a trimmed pool $F \subseteq \Sigma^d$ is \emph{deterministic with cycles $\le 10$} if every $u \in F$ has a unique successor $\mathrm{next}_F(u) \in F$ (i.e., a unique $v \in F$ with $\mathrm{tail}(u) = \mathrm{dropLast}(v)$) and satisfies $\mathrm{next}_F^L(u) = u$ for some $1 \le L \le 10$.
+
+\begin{lemma}[Deterministic-Cycle Periodicity]\label{lem:detcycle}
+Suppose $N \ge 11$, $\mathrm{IsSV4}(N, w)$, $d \ge 1$, every $d$-factor of $w$ lies in $F$, and $F$ is deterministic with cycles $\le 10$. Then a contradiction follows.
+\end{lemma}
+
+\begin{proof}
+For every $i \in \mathrm{Fin}\,N$, both $F_w(i, d)$ and $F_w(\mathrm{cidx}(i, 1), d)$ lie in $F$, so uniqueness of the successor forces $\mathrm{next}_F(F_w(i, d)) = F_w(\mathrm{cidx}(i, 1), d)$. By induction, $\mathrm{next}_F^k(F_w(i, d)) = F_w(\mathrm{cidx}(i, k), d)$ for all $k \ge 0$. Applying the cycle bound to $u_0 = F_w(0, d) \in F$ yields $1 \le L \le 10$ with $F_w(\mathrm{cidx}(0, L), d) = F_w(0, d)$. Propagating forward via $\mathrm{next}_F$ gives $F_w(\mathrm{cidx}(0, t+L), d) = F_w(\mathrm{cidx}(0, t), d)$ for all $t \ge 0$. Taking the first letter of each factor yields $w(\mathrm{cidx}(i, L)) = w(i)$ for all $i \in \mathrm{Fin}\,N$. Since $1 \le L \le 10 < N$, \resultref{Lemma}{lem:periodic} contradicts $\mathrm{IsSV4}(N, w)$.
+\end{proof}
+
+Given a canonical graph $G_r$ and a pool $W \subseteq \Sigma^d$ containing all $d$-factors of a hypothetical $\mathrm{SV}4$ word $w$ of length $N \ge 11$ with $G(w) = G_r$, the set of Parikh vectors of $w$'s $d$-factors must be some $4$-element subset $Q \subseteq \psi(W)$ (since $d < N$ implies $V_w(d) = 4$). For each $4$-element subset $Q \subseteq \psi(W)$, let $F = \mathrm{trim}(\{u \in W : \psi(u) \in Q\})$. The branch $Q$ is immediately eliminated if:
+\begin{enumerate}
+\item $F = \emptyset$, or $F$ fails to cover all four edges of $G_r$, or $|\psi(F)| < 4$; or
+\item $F$ is deterministic with cycles $\le 10$ (eliminated by \resultref{Lemma}{lem:detcycle}).
+\end{enumerate}
+Otherwise, we lift to $W' = \mathrm{extend}(F) \subseteq \Sigma^{d+1}$ and recurse.
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:main}]
+Suppose for contradiction that $N \ge 11$ and $\mathrm{IsSV4}(N, w)$. By \resultref{Proposition}{prop:sixgraphs}, after applying an alphabet permutation $\sigma \in S_4$, we may assume $G(w) = G_r$ for some $r \in \{1, \dots, 6\}$. Initialize $W_3$ as the trimmed set of all $3$-letter walks in $G_r$, additionally excluding $[0,0,0]$ when $r = 1$ (valid by \resultref{Theorem}{thm:no000}). Running the recursive pool-collapse procedure terminates cleanly on every branch for all six graphs:
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+Graph & Initial $|W_3|$ & Recursive Calls & Max Depth $d$ & Max Det.\ Cycle $L$ \\
+\hline
+$G_1$ (no \texttt{000}) & 18 & 13 & 5 & 10 \\
+$G_2$ & 15 & 4 & 4 & 8 \\
+$G_3$ & 13 & 1 & 3 & 4 \\
+$G_4$ & 18 & 2 & 4 & 7 \\
+$G_5$ & 16 & 37 & 7 & 10 \\
+$G_6$ & 16 & 1 & 3 & 4 \\
+\hline
+\end{tabular}
+\end{center}
+Every recursive call satisfies $d \le 7 < 11 \le N$, so $V_w(d) = 4$ applies throughout. Thus no $\mathrm{SV}4$ circular word exists for any $N \ge 11$, proving $N \le 10$.
+
+For sharpness, direct evaluation of $V_w(d)$ for all $1 \le d < N$ verifies that \texttt{0010020302} (graph $G_1$) and \texttt{0102103012} (graph $G_5$, up to relabeling) are both $\mathrm{SV}4$ circular words of length $10$, and their $2$-factor graphs are non-isomorphic. \end{proof}
+
+\section{Priority and verification}
+The wiki already lists both ten-note witnesses. Likely priority concerns the universal upper bound of ten. The paper also corrects an eight-note entry. Lean proves the length bound for circular words on four letters with four Parikh vectors at every proper span.
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz supplied the proof and set the review and publication requirements. The submitted account credits AI assistance in the original research. OpenAI Codex compared the earlier results, checked the formal evidence, and revised the manuscript and priority assessment.
+
+\begin{thebibliography}{9}
+\bibitem{CloughMyerson1985}
+J.~Clough and G.~Myerson, \emph{Variety and multiplicity in diatonic systems}, Journal of Music Theory \textbf{29} (1985), no.~2, 249--270.
+
+\bibitem{CareyClampitt1989}
+N.~Carey and D.~Clampitt, \emph{Aspects of well-formed scales}, Music Theory Spectrum \textbf{11} (1989), no.~2, 187--206.
+
+\bibitem{XenWiki2026}
+Xenharmonic Wiki contributors, \emph{Interval variety}, Xenharmonic Wiki, revised March 19, 2026, \url{https://en.xen.wiki/w/Interval_variety}.
+\end{thebibliography}
+
+\end{document}

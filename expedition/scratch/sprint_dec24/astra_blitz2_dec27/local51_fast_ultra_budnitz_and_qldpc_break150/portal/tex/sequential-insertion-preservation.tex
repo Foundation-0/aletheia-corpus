@@ -1,0 +1,94 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr,needspace}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\setlength{\footskip}{16pt}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{Deciding Weak Preservation of Strict Locality\
+under Sequential Insertion}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\hypersetup{pdftitle={Deciding Weak Preservation of Strict Locality under Sequential Insertion},pdfauthor={Jacob Budnitz}}
+\raggedbottom
+\begin{document}
+\begin{abstract}
+For a deterministic sequential insertion, strict locality of the full output language is equivalent to preservation of every strictly local input language. Each transition outputs its input letter followed by a bounded inserted word, which may depend on the state. If the maximum chunk length is $B$, full-range suffix width $r$ and input suffix width $h$ give output width $r+Bh$. Lean verifies the equivalence and the bound.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-1.5\baselineskip}
+
+Hampe~\cite[Section~5]{hampe} asks for a decision procedure for weak preservation of strict locality. A map has this property when the direct image of every strictly local language is strictly local. For arbitrary phonological rewrites, a strictly local full range is insufficient. For example, Hampe's simultaneous rule that rewrites $a$ to $b$ after $c$ has full range given by avoidance of $ca$, yet maps the strictly local language $(cacb)^+$ to $(cbcb)^+$. Here we give a decision procedure for sequential insertions.
+
+\begin{theorem}
+Let an encoder $E$ have a fixed initial state, a total transition on each input letter $a$, and transition output $a\,p(q,a)$ in state $q$. There is no initial or final output. Suppose the chunk lengths $1+|p(q,a)|$ are bounded by a positive integer $B$. Then $E$ weakly preserves strict locality if and only if $R=E(\Sigma^*)$ is strictly local. More precisely, if $R$ has suffix-substitution width $r$ and $L$ has suffix-substitution width $h$, then $E(L)$ has suffix-substitution width at most $r+Bh$.
+\end{theorem}
+
+A suffix-substitution width $h$ means that $uxv$ and $u'xv'$ in the language imply $uxv'$ in the language whenever $|x|=h$. This is the usual strict-locality criterion~\cite[Theorem~1]{chandlee}. A width that suffices also permits any longer common factor, by applying the criterion to its first $h$ letters.
+
+\section{The range determines the decoding cuts}
+
+The decoder is ready at the start of an output chunk. It reads the next letter $a$ as original input, then checks and skips the specified $p(q,a)$ before returning to ready. An incomplete chunk rejects at the end and any mismatch rejects permanently. Induction on chunks shows that the accepted words are exactly $R$ and that decoding recovers the unique input. On a prefix of an accepted word, the next letter is original exactly when that prefix belongs to $R$.
+
+Suppose $ut$ and $u't$ are prefixes of accepted words, with $|t|\ge r$. They have identical sets of completions to words in $R$. Indeed, to transfer a completion from either prefix, use a completion of the other as the second witness for suffix substitution at $t$. After any further shared prefix, membership in $R$ therefore agrees at each letter. Such a continuation decodes to the same input fragment from the two histories.
+
+\section{Transferring the splice}
+
+Suppose $u t s v$ and $u'ts v'$ belong to $E(L)$, where $|t|=r$ and $|s|=Bh$. The two histories before $s$ have the same completions in $R$, so $utsv'$ belongs to $R$. They decode $s$ to the same fragment $x$. Every $B$ consecutive positions in a valid output contain an original letter, since every chunk has at most $B$ positions and starts with its original letter. Thus $|x|\ge h$.
+
+Write the decoded witnesses as $d x f$ and $d'x f'$. The same completion argument also aligns the decoded parts of $v'$ in the second witness and the crossed output. Consequently $utsv'$ decodes to $d x f'$, which belongs to $L$ by suffix substitution. This proves the bound. The reverse implication uses the strictly local input $\Sigma^*$.
+
+\section{Decision and scope}
+
+On finite alphabets and state sets, the greedy decoder has finitely many states. Its only additional live memory is a suffix of a specified padding word. Testing its accepted language for strict locality, by an existing decision algorithm such as Lambert's~\cite{lambert}, decides weak preservation. Lean verifies the encoder, exact recovery, and width theorem. The strict-locality decision algorithm is supplied by prior work.
+
+For a state-dependent example over distinct $a,b,c$, append $b$ after an $a$ immediately preceded by $c$. The full range consists of words in which each $ca$ is immediately followed by $b$. Greedy deletion of that $b$ leaves exactly the original $ca$ pairs. The map sends $ca$ to $cab$, while it fixes $c$ and $a$ separately.
+
+Hashiguchi and Honda~\cite{hashiguchi} give the classical characterization for injective homomorphisms. De Luca and Restivo~\cite[Section~4]{deluca} study local parsability of free subsemigroups. Here acceptance of successive prefixes locates the cuts even when the output chunk for a letter depends on state. Priority for this extension and its bound remains unresolved.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with developing the decision criterion and checking the stateful insertion cases. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{hampe}
+A. Hampe, Output languages of strictly local phonological processes, \emph{SCiL}, 542--548, 2026. \href{https://doi.org/10.18653/v1/2026.scil-main.50}{DOI}.
+\bibitem{chandlee}
+J. Chandlee, R. Eyraud, and J. Heinz, Learning strictly local subsequential functions, \emph{Trans. Assoc. Comput. Linguist.} 2, 491--504, 2014. \href{https://doi.org/10.1162/tacl_a_00198}{DOI}.
+\bibitem{lambert}
+D. Lambert, On the structure of sets testable in the strict sense, \emph{Proceedings of MoL}, 59--73, 2025. \href{https://aclanthology.org/2025.mol-1.5/}{ACL Anthology}.
+\bibitem{hashiguchi}
+K. Hashiguchi and N. Honda, Properties of code events and homomorphisms over regular events, \emph{J. Comput. System Sci.} 12, 352--367, 1976. \href{https://doi.org/10.1016/S0022-0000(76)80007-4}{DOI}.
+\bibitem{deluca}
+A. De Luca and A. Restivo, A characterization of strictly locally testable languages and its application to subsemigroups of a free semigroup, \emph{Information and Control} 44, 300--319, 1980. \href{https://doi.org/10.1016/S0019-9958(80)90180-1}{DOI}.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,839 @@
+                                            Improved lower bounds on the maximum size of graphs with
+                                                                     girth 5
+                                               Jan Goedgebeur ∗†          Jorik Jooken ∗         Gwenaël Joret ‡          Tibo Van den Eede ∗
+
+
+
+
+arXiv:2508.05562v2 [math.CO] 22 Sep 2026
+                                                                                           Abstract
+                                                     We present a new algorithm for improving lower bounds on ex(n; {C3 , C4 }), the max-
+                                                 imum size (number of edges) of an n-vertex graph of girth at least 5. The core of our
+                                                 algorithm is a variant of a hill-climbing heuristic introduced by Exoo, McKay, Myrvold
+                                                 and Nadon (2011) to find small cages. Our algorithm considers a range of values of n in
+                                                 multiple passes. In each pass, the hill-climbing heuristic for a specific value of n is initial-
+                                                 ized with a few graphs obtained by modifying near-extremal graphs previously found for
+                                                 neighboring values of n, allowing to ‘propagate’ good patterns that were found. Focusing
+                                                 on the range n ∈ {74, 75, . . . , 198}, which is currently beyond the scope of exact methods,
+                                                 our approach yields improvements on existing lower bounds for ex(n; {C3 , C4 }) for all n
+                                                 in the range, except for two values of n (n = 96, 97).
+
+                                               Keywords— Graph algorithms, Extremal problems, Cages, Girth
+
+
+                                           1    Introduction
+                                           First, we introduce some basic terminology and notation. All graphs in this paper are simple and
+                                           undirected. The set of vertices and set of edges of a graph G are denoted by V (G) and E(G),
+                                           respectively. The order of a graph G is its number of vertices |V (G)|, and its size is its number of
+                                           edges |E(G)|. An s-cycle in a graph is a cycle with s edges, and we denote by Cs the graph which
+                                           consists of an s-cycle. An edge between two vertices v and w is denoted by vw. The degree of a vertex
+                                           v is denoted by deg(v). We call a vertex v isolated if deg(v) = 0. A graph G is k-regular if each vertex
+                                           of G has degree k. The girth of a graph G is the length of the shortest cycle in G. If a graph has no
+                                           cycle, then its girth is ∞. A graph G is a subgraph of a graph H if V (G) ⊆ V (H), E(G) ⊆ E(H) and
+                                           E(H) only contains edges between vertices in V (H). If G is a subgraph of H, we also say that H is a
+                                           supergraph of G.
+                                                For a set F of graphs, ex(n; F ) denotes the maximum size in a graph of order n that does not
+                                           contain any member of F as a subgraph. The corresponding set of graphs of size ex(n; F ) is denoted
+                                           by EX(n; F ) and are called extremal graphs.
+                                                The study of ex(n; F ) was initiated by Mantel in 1907 [29], who proved that ex(n; {C3 }) = ⌊n2 /4⌋,
+                                           with the only extremal graph being the complete bipartite graph K⌊n/2⌋,⌈n/2⌉ . In 1941, Turán [37]
+                                           subsequently showed that                                           2
+                                                                                                    1          n
+                                                                             ex(n; {Kr+1 }) = 1 − + o(1)          .
+                                                                                                    r           2
+                                              ∗
+                                                Department of Computer Science, KU Leuven Campus Kulak-Kortrijk, Kortrijk, Belgium. jan.
+                                           goedgebeur@kuleuven.be, jorik.jooken@kuleuven.be, and tibo.vandeneede@kuleuven.be
+                                              †
+                                                Department of Mathematics, Computer Science and Statistics, Ghent University, Ghent, Belgium.
+                                              ‡
+                                                Computer Science Department, Université libre de Bruxelles, Brussels, Belgium. gwenael.joret@ulb.be
+
+
+
+
+                                                                                                1
+Erdős and Stone [17] generalized Turán’s result in 1946, by showing that for every graph H with
+chromatic number r ⩾ 3, we have
+                                                           
+                                               r−2            n
+                               ex(n; {H}) =         + o(1)      .
+                                               r−1            2
+
+    Determining ex(n; F) and EX(n; F ) for various sets of graphs F is a classical and much stud-
+ied problem in extremal graph theory, see e.g. [7, 16, 17, 20, 26, 35]. In this paper, we focus on
+ex(n; {C3 , C4 }), which is thus the maximum size of a graph of order n with girth at least 5. This
+problem was of particular interest to Erdős. He conjectured in [15] that
+                                                                  √
+                                                               
+                                                        1
+                                 ex(n; {C3 , C4 }) =    √ + o(1) n n.
+                                                       2 2
+This conjecture is still open and has received significant attention over the years, see e.g. [1, 2, 5, 6,
+21, 22, 23, 36]. The current best asymptotic bounds are due to Garnick, Kwong and Lazebnik [22],
+who proved that
+                                   1             ex(n; {C3 , C4 })  1
+                                  √ ⩽ lim sup           √          ⩽ .
+                                 2 2      n→∞          n n          2
+We remark that, for n ⩾ 7, it is known that every graph in EX(n; {C3 , C4 }) has girth exactly 5 [23];
+thus, ex(n; {C3 , C4 }) can be equivalently thought of as the maximum size of an n-vertex graph of girth
+5.
+     While we focus on graphs with girth 5 in this paper, we note that the corresponding extremal
+problem for graphs with larger girths (and related problems) have also been thoroughly studied in the
+literature, see e.g. [1, 3, 4, 5, 9, 12, 31, 36].
+     While Erdős’s conjecture on the asymptotic behavior of ex(n; {C3 , C4 }) is a central problem in
+the area, a second line of research that emerged over the years is the study of ex(n; {C3 , C4 }) for
+small values of n using computer-assisted methods. The goal here is thus to obtain the best possible
+bounds on ex(n; {C3 , C4 }) for small n, typically up to around 200 in the literature. This problem
+turned out to be a good benchmark for comparing different computational methods, and indeed a rich
+variety of methods have been applied to this problem over the years, such as greedy algorithms [5, 30],
+hill-climbing with backtracking [22], a hybrid simulated annealing and genetic algorithm [36], tabu
+search [33], and a reinforcement learning algorithm [33]. Nowadays, the exact value of ex(n; {C3 , C4 })
+is known up to n = 53 [6]. For larger values of n, only lower bounds are known (see Table 1).
+     In this paper, we introduce a new computational approach to find good lower bounds on ex(n; {C3 , C4 }).
+Our approach exploits a connection with the notorious Cage Problem. Given two positive integers k
+and g, the latter problem consists in determining the minimum order of a k-regular graph with girth
+exactly g. Let us call a (k, g)-graph a k-regular graph with girth g, and a (k, g)-cage one that has
+minimum order. A graph is a cage if it is a (k, g)-cage for some integers k, g. A well-known lower
+bound on this minimum order is the Moore bound M (k, g), defined as
+                                           (      Pt−1
+                                             1 + k i=0 (k − 1)i for g = 2t + 1
+                               M (k, g) =      Pt−1                                                  (1)
+                                             2 i=0 (k − 1)i     for g = 2t.
+
+The (k, g)-cages that attain the Moore bound are called Moore graphs and are also known as minimal
+cages.
+    The Cage Problem and the problem of determining ex(n; {C3 , C4 }) are different problems. Never-
+theless, there is an interesting connection between the two problems, as shown by Abajo and Diánez [3].
+Theorem 1 (Theorem 4 in [3]). Let n and g be positive integers with g ⩾ 5 and let Mn,g be the
+(possibly empty) set of Moore graphs of girth g that have order n. If Mn,g ̸= ∅, then
+
+                                    EX(n; {C3 , . . . , Cg−1 }) = Mn,g .
+
+    In particular, the sizes of Moore graphs of girth 5 determine ex(n; {C3 , C4 }) for the corresponding
+orders n. By the Hoffman-Singleton Theorem [25], these graphs are respectively C5 (n = 5), the
+
+
+                                                     2
+Petersen graph (n = 10), the Hoffman-Singleton graph (n = 50), and possibly some 57-regular graph(s)
+of girth 5 and order n = 3250, the existence of which is a famous open problem.
+    Another interesting observation in this direction is due to Backelin [8], who showed that for all
+n ∈ {40, 45, 47, 48, 49}, every graph in EX(n; {C3 , C4 }) is in fact a subgraph of the Hoffman-Singleton
+graph (which is the unique graph in EX(50; {C3 , C4 })).
+    We see the above remarks as signs that cages of girth 5 might be good candidates as seed graphs for
+local search heuristics aiming to find good lower bounds on ex(n; {C3 , C4 }) for the corresponding values
+of n. More generally, given a graph that gives a particularly good lower bound on ex(n; {C3 , C4 }) for
+some value of n, one might expect that some local modification of the graph could give good lower
+bounds on ex(n; {C3 , C4 }) for nearby values of n as well. This natural idea is heavily exploited in our
+algorithm: When trying to lower bound ex(n; {C3 , C4 }) for some n, we start with some well-chosen
+‘good graphs’ of order n − 1 or n + 1 that were previously found (i.e., graphs with girth at least 5
+having many edges), modify them so that they have order n, and use the resulting graphs as seed
+graphs in a hill-climbing local search heuristic that tries to improve them as much as possible. The
+latter heuristic is a modification of an algorithm of Exoo, McKay, Myrvold and Nadon [19], which they
+used for finding a (4, 7)-cage.
+    A detailed overview of our algorithm is given in Section 2. While the main ideas underlying our
+algorithm are relatively simple, there are several subtleties in its inner working. This is the result of
+a trial-and-error process in which we tried several variants of our algorithm before converging to the
+one presented in this paper, which is the version that gave the best results.
+    Using our algorithm, we improved the best known lower bounds on ex(n; {C3 , C4 }) for all n ∈
+{74, 75, . . . , 198}, except for n = 96, 97 (where we matched the existing bounds). For some values of
+n, the improvements are particularly significant (in the double digits). See Table 1 for a summary of
+the results. The corresponding graphs and the code of our implementation are available at https:
+//github.com/AGT-Kulak/searchMaxSizeMinGirth [27].
+    We also mention that, as a by-product of the graphs found by our algorithm, we also obtained in
+passing four improved upper bounds on the minimum order of bi-regular cages of girth 5, a variant of
+cages where every vertex has degree in a prescribed set {r, m}; this is discussed Section 3.2.
+    The paper is organized as follows. In Section 2, we present our algorithm. In Section 3, we discuss
+the results we obtained. Finally in Section 4, we give some concluding remarks and suggestions for
+future work.
+
+
+2     Algorithm
+The core of our algorithm is a local search heuristic that adds and deletes edges while preserving the
+girth constraint. This local search starts from good graphs already found for nearby values of n, that
+are first suitably modified. Section 2.1 details the local search component that searches for graphs
+of large sizes, girth at least 5 and a specific order n. While local search algorithms do not give any
+theoretical performance guarantees, they tend to yield very good results in practice at a scale where
+exact algorithms are no longer computationally feasible. In Section 2.2 we describe our full algorithm,
+which makes repeated uses of the local search as a subroutine over a given range of values for n. Each
+new local search begins with a graph that is a modification of a previously obtained graph of a nearby
+order, by adding or removing a vertex.
+
+2.1    Local search
+In this subsection, we introduce a local search algorithm localSearch (Algorithm 1) for finding graphs
+that have order n, girth at least 5 and a large number of edges. The algorithm starts with an initial
+n-vertex graph G of girth at least 5 and has the following additional parameters:
+ • totalNumIters: the total number of iterations
+ • numItersTooRecent: a threshold to prevent recently deleted edges from being removed again
+ • kmax : the maximum number of edges to delete in one iteration
+ • p: the probability of choosing an edge uv that maximizes deg(u) + deg(v).
+
+
+                                                    3
+    n     Lower bound   n      Lower bound       n    Lower bound   n      Lower bound
+         Previous New         Previous New           Previous New         Previous New
+    50     175   175    88      369   375    126       630   647    164     880    940
+    51     176   176    89      376   382    127       634   656    165     883    946
+    52     178   178    90      384   389    128       638   666    166     886    953
+    53     181   181    91      392   396    129       641   670    167     892    958
+    54     185   185    92      399   403    130       644   674    168     901    965
+    55     189   189    93      407   410    131       647   679    169     910    971
+    56     193   193    94      415   417    132       650   683    170     920    978
+    57     197   197    95      423   424    133       653   689    171     930    984
+    58     202   202    96      432   432    134       657   694    172     932    992
+    59     207   207    97      436   436    135       666   700    173     935    998
+    60     212   212    98      438   441    136       674   705    174     938   1005
+    61     216   216    99      440   446    137       683   711    175     941   1012
+    62     220   220    100     443   451    138       692   719    176     949   1020
+    63     224   224    101     445   457    139       700   727    177     958   1027
+    64     230   230    102     447   462    140       709   735    178     968   1035
+    65     235   235    103     452   468    141       717   743    179     977   1042
+    66     241   241    104     458   474    142       726   752    180     986   1050
+    67     246   246    105     464   482    143       735   760    181     995   1056
+    68     251   251    106     470   489    144       744   769    182    1004   1063
+    69     257   257    107     476   497    145       753   777    183    1013   1069
+    70     262   262    108     482   505    146       762   786    184    1022   1076
+    71     268   268    109     488   512    147       771   795    185    1032   1082
+    72     273   273    110     496   519    148       780   804    186    1042   1088
+    73     279   279    111     504   527    149       789   813    187    1052   1094
+    74     284   285    112     512   535    150       798   822    188    1062   1101
+    75     290   291    113     520   542    151       808   831    189    1072   1107
+    76     295   296    114     528   550    152       817   841    190    1082   1114
+    77     301   302    115     536   557    153       827   850    191    1092   1120
+    78     306   308    116     544   565    154       837   860    192    1102   1126
+    79     312   315    117     552   573    155       847   869    193    1112   1133
+    80     320   321    118     560   581    156       858   879    194    1122   1139
+    81     324   328    119     568   589    157       862   889    195    1132   1146
+    82     329   334    120     576   597    158       865   899    196    1142   1153
+    83     335   341    121     585   605    159       868   909    197    1152   1160
+    84     341   348    122     593   613    160       871   920    198    1163   1166
+    85     348   354    123     602   621    161       873   924
+    86     355   361    124     611   629    162       875   929
+    87     362   368    125     620   638    163       878   934
+
+Table 1: Lower bounds on ex(n; {C3 , C4 }) for 50 ⩽ n ⩽ 198: Best known bounds from the
+literature and bounds resulting from our algorithm; improved bounds are marked in bold.
+(Bibliographical references for previous lower bounds are given in Section A.)
+
+
+
+
+                                             4
+    The purpose of these parameters will be made clear later in the description of the algorithm (see
+Algorithm 1). The algorithm consists of two nested loops: an outer loop, which repeats a number of
+local search trials, and an inner while loop that performs edge insertions until no more edges can be
+added without violating the girth constraint. As output we obtain a set of graphs H of order n and
+girth at least 5, and sizes greater than or equal to that of G. All graphs in H have girth at least 5
+since the starting graph G ∈ H has girth at least 5, and any other graph in H is obtained by the
+removal of edges from G and addition of legal edges—which do not introduce 3-cycles nor 4-cycles. An
+additional property of H is that no two graphs in H have the same sizes: a graph is added to H during
+the execution of the algorithm only if its size is greater than that of all graphs in H. This might seem
+a peculiar choice, as opposed to e.g. outputting all the graphs of maximum size that were found (or of
+size at least |E(G)|), but we found that this strategy allows to keep H small while maintaining some
+diversity in H, which leads to better results; this is discussed in Section 2.2.
+    Our algorithm builds on the local search method by Exoo, McKay, Myrvold and Nadon [19], which
+they used to find a (4, 7)-cage. Given a seed graph, their algorithm first adds one by one legal edges
+to the graph, edges that do not violate the girth constraint, each time selecting the legal edge with
+‘highest priority’, until no further legal edge can be added. At this point, some edges of the graph
+are deleted, based on a strategy that alternates between favoring older and newer edges, to enhance
+diversity in the search, and the whole process is started again.
+    We made two main changes to their algorithm, which resulted in better bounds in our experiments.
+First, we changed the notion of priority for legal edges. The algorithm from [19] always chooses a legal
+edge uv with maximum degree sum deg(u) + deg(v). In our algorithm, the choice of the next legal edge
+to be added is partly randomized: With probability p we add a legal edge with maximum degree sum,
+and with probability 1 − p we simply add a legal edge chosen uniformly at random. We tried different
+values between 0 and 1 for p, and a value around 0.5 seems to give the best results. Second, in [19]
+edges are deleted either proportionally or inversely proportionally to their age, switching between these
+two methods after some number of iterations. In our experiments, we obtained better results simply
+by selecting some small number of edges to delete at random, and hence we chose this strategy.
+
+2.2    Main algorithm
+In this subsection, we introduce our main algorithm, Algorithm 2, which computes lower bounds on
+ex(n; {C3 , C4 }) for all n in some given interval {nlow , nlow + 1, . . . , nhigh }. The algorithm uses a data
+structure called best to keep track of promising graphs found during the execution, that is, graphs
+with girth at least 5 and having a large number of edges. The graphs are stored per order, and we let
+best(n) denote the set of graphs in best having order n. We initialize best with the graphs from [6]
+(going up to order 64) and some small (k, 5)-graphs (i.e., (k, 5)-graphs with a small number of vertices),
+since they have a large size. Note that the use of small (k, 5)-graphs is also motivated by Theorem 1
+and the fact that the (4, 5)- and (6, 5)-cages, which are not Moore graphs, are the only extremal graphs
+of their order. Table 2 gives a summary of the graphs that were used to initialize best. These graphs
+are also made available in graph6 format in our GitHub repository [27].
+    Algorithm 2 iteratively applies two complementary routines: The “up run” (Algorithm 3) and the
+“down run” (Algorithm 4). Both of these routines update best with the new graphs of large sizes
+found during their execution. For each n ∈ {nlow , . . . , nhigh − 1} in increasing order, the up run
+starts with the top ℓ graphs of largest sizes in best(n), adds an isolated vertex to each of them, and
+performs Algorithm 1 on the resulting graphs. The new graphs found by Algorithm 1 are then added
+to best(n + 1).
+    The down run works in a similar fashion, considering each n ∈ {nlow + 1, . . . , nhigh } in decreasing
+order this time, except the starting graphs are chosen as follows: First, we take the top ℓ graphs in
+best(n), then we consider all graphs obtained by deleting a vertex from these graphs in all possible
+ways, and finally we take the top ℓ graphs in the resulting set of graphs.
+    Let us emphasize that upRun (Algorithm 3) and downRun (Algorithm 4) each perform two runs of
+the local search algorithm (Algorithm 1) with different parameters. Since the local search algorithm is
+randomized, it usually makes sense to launch it more than once, to increase the probability of finding
+interesting graphs. In our implementation, we launch it only twice, to not increase the running time
+
+
+                                                      5
+Algorithm 1 localSearch(G, totalNumIters, numItersTooRecent, kmax , p)
+ 1: // G is a graph of girth at least 5
+ 2: // totalNumIters is the number of iterations to perform
+ 3: // numItersTooRecent is a number of iterations such that the algorithm does not delete
+    edges that were deleted in the last numItersTooRecent iterations
+ 4: // kmax is the maximum number of edges the algorithm can delete after an iteration
+ 5: // p is the probability to choose the largest degree sum strategy when adding an edge
+ 6: H ← {G}
+ 7: c ← |E(G)|
+ 8: while totalNumIters > 0 and c > 0 do
+ 9:   while there exists a legal edge do
+10:      Draw u ∼ U(0, 1)
+11:      if u < p then
+12:         Add a legal edge uv to G with the largest degree sum deg(u) + deg(v)
+            (in case of ties, choose a candidate pair uniformly at random)
+13:      else
+14:         Add a legal edge to G, chosen uniformly at random
+15:      end if
+16:   end while
+17:   if |E(G)| > maxH∈H |E(H)| then
+18:      H ← H ∪ {G}
+19:   end if
+20:   c ← number of edges of G that have not been deleted in the last numItersTooRecent
+      iterations
+21:   if c ⩾ 1 then
+22:      Choose k ∈ {1, . . . , kmax } uniformly at random
+23:      Delete min{k, c} edges in G that have not been deleted in the last numItersTooRecent
+         iterations, chosen uniformly at random
+24:   end if
+25:   totalNumIters ← totalNumIters − 1
+26: end while
+27: return H
+
+
+too much. We found that varying the parameters between the two runs give the best results as it
+promotes some variety in the resulting graphs. Lastly, as already mentioned in Section 2.1, the local
+search only outputs graphs that have sizes greater than or equal to the size of the starting graph
+and that are all of different sizes. This might seem counter-intuitive at first sight—why not output,
+say, all found graphs of girth at least 5 with at least as many edges as the start graph?—but in our
+experiments we tried both approaches, and our approach with only saving graphs of strictly increasing
+size in H gave better final results.
+    We remark that in Algorithm 3 and Algorithm 4, when adding graphs to the data structure
+best, we only add graphs that are not isomorphic to some graph already in best. This way best
+is guaranteed to contain only non-isomorphic graphs, which is important for running time purposes,
+and for guaranteeing that when taking the top ℓ graphs of a given order, these are all non-isomorphic
+graphs. We use the nauty software library [32] to efficiently filter isomorphic graphs.
+
+
+
+
+                                                 6
+                  n                           Comment                           Reference
+            50, . . . , 53     All graphs from [6], known to be extremal                [6]
+            54, . . . , 64   All graphs from [6], not known to be extremal              [6]
+                 80                   Smallest known (8, 5)-graph                      [34]
+                 96                   Smallest known (9, 5)-graph                      [28]
+               124                    Smallest known (10, 5)-graph                     [18]
+               126                            (10, 5)-graph                            [18]
+               154                    Smallest known (11, 5)-graph                     [18]
+               156                            (11, 5)-graph                            [18]
+               203                    Smallest known (12, 5)-graph                     [18]
+
+                   Table 2: The graphs used to initialize best in Algorithm 2.
+
+Algorithm 2 computeLowerBounds(nlow , nhigh )
+ 1: // nlow is the smallest order to compute lower bounds for
+ 2: // nhigh is the largest order to compute lower bounds for
+ 3: best ← graphs from Table 2
+ 4: while stopping criterion not met do
+ 5:   best ← upRun(nlow , nhigh , best, ℓ = 150)
+ 6:   best ← downRun(nlow , nhigh , best, ℓ = 150)
+ 7: end while
+ 8: return maxG∈best(n) |E(G)| for all orders n ∈ {nlow , . . . , nhigh }
+
+
+Algorithm 3 upRun(nlow , nhigh , best, ℓ)
+ 1: for n = nlow up to nhigh − 1 do
+ 2:   Let G be the set of ℓ graphs with the most number of edges in best(n)
+ 3:   for G ∈ G do
+ 4:     Let G′ be the graph obtained by adding an isolated vertex to G
+ 5:     Add all graphs in localSearch(G′ , 1000n, n, 3, 0.5) to best(n + 1)
+ 6:     Add all graphs in localSearch(G′ , 1000n, ⌊n/3⌋, max(3, ⌊n/10⌋), 0.5) to best(n + 1)
+ 7:   end for
+ 8: end for
+ 9: return best
+
+
+3    Results
+In this section we present and discuss the results we obtained using Algorithm 2. We ran the algorithm
+for orders n going from nlow = 50 up to nhigh = 203. We chose nlow = 50 because for this order it
+is known that the Hoffman-Singleton graph is extremal (c.f. the discussion around Theorem 1 in the
+introduction), and this is a few orders below 53, the largest order for which ex(n; {C3 , C4 }) is known
+exactly. This way, the main algorithm is able to populate best with some extra non-extremal graphs
+of order 53, which are then used in the searches for order 54 onwards. We chose nhigh = 203 because
+a small (12, 5)-graph of that order is known, and this is also around the usual upper bounds on n
+considered in the literature [22, 30, 33].
+    The parameter ℓ for both upRun and downRun and the parameter totalNumIters for localSearch
+were chosen to yield good results while keeping the CPU time within feasible limits. The remaining
+parameters of localSearch were determined experimentally by identifying the combinations that
+produced the best outcomes.
+
+
+                                                   7
+Algorithm 4 downRun(nlow , nhigh , best, ℓ)
+ 1: for n = nhigh down to nlow + 1 do
+ 2:   H←∅
+ 3:   Let I be the set of ℓ graphs with the most number of edges in best(n)
+ 4:   for G ∈ I do
+ 5:     for v ∈ V (G) do
+ 6:       H ← H ∪ {G − v}
+ 7:     end for
+ 8:   end for
+ 9:   Let G be the set of ℓ graphs with the most number of edges in H
+10:   for G ∈ G do
+11:     Add all graphs in localSearch(G, 1000n, n, 3, 0.5) to best(n − 1)
+12:     Add all graphs in localSearch(G, 1000n, ⌊n/3⌋, max(3, ⌊n/10⌋), 0.5) to best(n − 1)
+13:   end for
+14: end for
+15: return best
+
+
+    We executed Algorithm 2 for two full iterations of the while loop. We stopped after two iterations
+because the second iteration did not provide much improvement in comparison to the first one: For
+most values of n, there was no increase in the best lower bound. (For one value of n, there was an
+increase of 2 though.) The two iterations required approximately 380 CPU days in total. The top
+ℓ = 150 graphs of each order obtained after each up and down run can be found in graph6 format
+at [27]. Additionally, a selection of the resulting graphs of largest size are available at the website
+“House of Graphs” [13] by searching for the keyword “maximum size of graphs with girth 5”.
+
+3.1    Improved bounds for ex(n; {C3 , C4 })
+The largest achieved sizes per order using Algorithm 2 were already mentioned in the introduction,
+in Table 1. A more detailed overview of the results is given in Tables 4 to 8 in Section A, where the
+improvements made by each up and down run is described, and where bibliographical references are
+indicated for the best lower bounds reported in the literature1 . Overall, our approach yields improved
+lower bounds for all n ∈ {74, 75, . . . , 95} ∪ {98, 99, . . . , 198}, thus for 123 values of n, while for the
+remaining values we match the best known sizes from the literature. Recall the following result that
+was mentioned in the introduction due to Garnick, Kwong and Lazebnik [22]:
+                                    1           ex(n; {C3 , C4 })  1
+                                    √ ⩽ lim sup        √          ⩽ .
+                                   2 2    n→∞        n n           2
+In Figure 1 we show the new normalized lower bounds that we obtained.
+     Here are some comments and observations about the obtained lower bounds and the corresponding
+graphs. First, we do not obtain improvements for n ∈ {54, . . . , 73} ∪ {96, 97} ∪ {199, . . . , 203}. We
+believe that the existing lower bounds for these orders are already (quasi-)optimal. The smaller
+orders n ∈ {54, . . . , 73}, in particular, have been studied more extensively, for instance by Afzaly and
+McKay [6] up to n = 64, who also determined ex(n; {C3 , C4 }) exactly up to n = 53. For order 96 and
+203 we note that the lower bound corresponds to the size of the smallest known (9, 5)- and (12, 5)-graph
+respectively. Marshall [30] also exploited these graphs for their own and nearby orders, albeit with a
+different, greedy algorithm. The (9, 5)- and (12, 5)-graphs might be extremal, just as the (k, 5)-cages
+for k ∈ {2, 3, 4, 6, 7} are.
+   1
+     We remark that we did not incorporate the lower bounds mentioned in [11] in the table because they
+are attributed to an unpublished manuscript which does not seem to be available online, and neither the
+corresponding graphs nor the methods used to find them are described. Furthermore, we tried contacting the
+authors, without success. In any case, our results improve most of the bounds in [11].
+
+
+                                                      8
+                                                   new lower bound    1/23/2      1/2
+
+                    0.5
+                   0.48
+
+ new lower bound
+                   0.46
+                   0.44
+                   0.42
+
+       n3/2
+                    0.4
+                   0.38
+                   0.36
+                   0.34
+                          50   60   70   80   90   100 110 120 130 140 150 160 170 180 190
+                                                              n
+
+                                    Figure 1: Normalized lower bounds from Table 1.
+
+
+    On the other hand, and perhaps surprisingly, we also found that the smallest known (k, 5)-graphs
+are not always the best graphs for their respective orders:
+ • ex(80; {C3 , C4 }) ⩾ 321, while the smallest known (8, 5)-graph has order 80 and size 320;
+ • ex(124; {C3 , C4 }) ⩾ 629, while the smallest known (10, 5)-graph has order 124 and size 620;
+ • ex(154; {C3 , C4 }) ⩾ 860, while the smallest known (11, 5)-graph has order 154 and size 847.
+
+     Finally, we remark that for certain values of n, our lower bound improvements are remarkably
+large. For instance, for both n = 175 and n = 176, we increased the existing lower bound by 71. We
+also observed that the graphs found for the range of values of n we considered tend to have many vertex
+orbits and we were unable to detect any clear patterns in them that would suggest good constructions
+for larger values of n.
+
+3.2                Improved bounds on the bi-regular cage problem
+In the introduction we mentioned a connection between the classical Cage Problem and the problem of
+determining ex(n; {C3 , . . . , Cg−1 }). Given positive integers r, m and g with r < m and g ⩾ 3, a variant
+of the Cage Problem is to search for ({r, m}; g)-graphs of minimum order, where an ({r, m}; g)-graph
+is a graph of girth g with degree set {r, m}. An ({r, m}; g)-cage, also known as a bi-regular cage, is an
+({r, m}; g)-graph of minimum order. The order of an ({r, m}; g)-cage is denoted by n({r, m}; g).
+     As it happens, some of the graphs found by our algorithm also improve some of the best known
+upper bounds on n({r, m}; g). For an overview of the best known bounds on n({r, m}; g) for r ⩽ 5, we
+refer the reader to [24]. Table 3 summarizes the improvements on upper bounds for n({r, m}; g) that
+we obtained. The corresponding graphs are also available at [27].
+
+
+4           Conclusion
+In this work, we introduced an algorithm that searches for graphs with given order n, girth at least
+5, and having as many edges as possible, where n belongs to some fixed range of values. For a given
+order n, the algorithm uses a carefully crafted local search heuristic, which is a modification of an
+algorithm due to Exoo, McKay, Myrvold and Nadon [19] for finding small cages. Each local search
+is started from some promising graphs obtained from the best graphs found so far for nearby orders
+   2
+     Th. 2 [38] shows that n({9, 12}; 6) ⩽ 194 and Th. 2.1 [10] shows that n({r, m}; g) < n({r, m}; g +1). Hence,
+n({9, 12}; 5) ⩽ 193.
+
+
+                                                           9
+                   r   m           n({r, m}; 5) ⩽                        Source literature
+                             Literature     Algorithm 2
+                  8     9             96               88                Prop. 2 (a) [14]
+                  9    12            193              180     Th. 2 [38] + Th. 2.1 [10]2
+                 10    11            154              128                Prop. 2 (a) [14]
+                 11    12            203              155                Prop. 2 (a) [14]
+
+Table 3: Improved upper bounds on n({r, m}; 5) by Algorithm 2 (marked in bold) in compar-
+ison to the literature.
+
+(n − 1 and n + 1), and also (crucially) from some known (k, 5)-graphs of small order. Applying this
+method on the range n ∈ {50, 51, . . . , 203}, we improved the existing lower bounds on ex(n; {C3 , C4 })
+for all n ∈ {74, 75, . . . , 95} ∪ {98, 99, . . . , 198}, thus for 123 values of n, while for the remaining values
+we match the best known sizes from the literature. Some of the improvements are relatively large: For
+example, for n = 175, 176, we increased the lower bound by 71 edges.
+     As a by-product of our methods, we also obtained four improved upper bounds on n({r, m}; 5),
+which is the minimum order of a graph of girth 5 and degree set {r, m} with r < m.
+     For future works, a natural direction would be to experiment further with the general approach of
+Algorithm 2 but replace our local search heuristic, which is used as a black box, by another heuristic.
+It could very well be the case that a completely different heuristic gives even better results. We
+remark that some improvements might also be achievable simply by spending more CPU time on the
+execution of the algorithm, though we expect it would only increase a few lower bounds by some +1s
+or +2s, thus we do not see this as a promising direction. We believe that new ideas are necessary
+for further significant improvements. We also believe that the lower bounds are now very close to the
+exact value of ex(n; {C3 , C4 }) for, say, n ⩽ 100, while there might still be room for improvements for
+larger n. The belief is based on the observation that extremal and near-extremal graphs of a given
+order are often closely related to extremal or near-extremal graphs of nearby orders, as illustrated by
+[6, 8]. In particular, the graphs known to be extremal up to order 53, together with the graphs of
+slightly larger order that are already close to the best known upper bounds, suggest that the graphs
+produced by our algorithm—obtained by increasing the order of such seed graphs and then making
+local modifications—are likely to remain near-extremal.
+     A second direction for future work would be to consider the same problem but for graphs of larger
+girths. Indeed, it is straightforward to adapt our algorithm to find lower bounds on ex(n; {C3 , . . . , Cg−1 })
+with g ⩾ 6. This is something we have not explored at all.
+     Finally, it would be very interesting to identify patterns in some of the graphs found by our
+algorithm, which would suggest good constructions for larger n’s. However, this is probably difficult
+because most of these graphs have no automorphisms except for the trivial one.
+
+
+Acknowledgements
+Jan Goedgebeur and Tibo Van den Eede are supported by a grant of the Research Foundation Flanders
+(FWO) with grant number G0AGX24N and by Internal Funds of KU Leuven. Jorik Jooken is supported
+by an FWO grant with grant number 1222524N. Gwenaël Joret is supported by the Fonds National de
+la Recherche Scientifique (F.R.S.–FNRS). Gwenaël Joret thanks Adam Zsolt Wagner for introducing
+him to the problem studied in this paper and for enlightening discussions.
+
+
+References
+ [1] E. Abajo, C. Balbuena, and A. Diánez. New families of graphs without short cycles and large
+     size. Discrete Applied Mathematics, 158(11):1127–1135, 2010.
+
+
+                                                      10
+ [2] E. Abajo, C. Balbuena, and A. Diánez. Girth of {C3 , . . . , Cs }-free extremal graphs. Discrete
+     Applied Mathematics, 160(9):1311–1318, 2012.
+ [3] E. Abajo and A. Diánez. Graphs with maximum size and lower bounded girth. Applied Mathe-
+     matics Letters, 25(3):575–579, 2012.
+ [4] E. Abajo and A. Diánez. Exact value of ex(n; {C3 , ..., Cs }) for n ⩽ ⌊ 25(s−1)
+                                                                                8    ⌋. Discrete Applied
+     Mathematics, 185:1–7, 2015.
+ [5] E. Abajo and A. Diánez. Exact values of ex(ν; {C3 , C4 , . . . , Cn }). Discrete Applied Mathematics,
+     158(17):1869–1878, 2010.
+ [6] N. Afzaly and B. D. McKay. https://users.cecs.anu.edu.au/~bdm/data/extremal.html.
+ [7] N. Alon, M. Krivelevich, and B. Sudakov. Turán numbers of bipartite graphs and related Ramsey-
+     type questions. Combinatorics, Probability and Computing, 12(5-6):477–494, 2003.
+ [8] J. Backelin. Sizes of the extremal girth 5 graphs of orders from 40 to 49. arXiv preprint
+     arXiv:1511.08128, 2015.
+ [9] C. Balbuena, M. Cera, A. Diánez, and P. García-Vázquez. On the girth of extremal graphs
+     without shortest cycles. Discrete Mathematics, 308(23):5682–5690, 2008.
+[10] C. Balbuena and X. Marcote. Monotonicity of the order of (D; g)-cages. Applied Mathematics
+     Letters, 24(11):1933–1937, 2011.
+[11] N. H. Bong. Some new upper bounds of ex(n; {C3 , C4 }). AKCE International Journal of Graphs
+     and Combinatorics, 14(3):251–260, 2017.
+[12] F. Charton, J. S. Ellenberg, A. Z. Wagner, and G. Williamson. Patternboost: Constructions in
+     mathematics with a little help from AI. arXiv preprint arXiv:2411.00566, 2024.
+[13] K. Coolsaet, S. D’hondt, and J. Goedgebeur. House of Graphs 2.0: A database of interest-
+     ing graphs and more. Discrete Applied Mathematics, 325:97–107, 2023. Available at https:
+     //houseofgraphs.org/.
+[14] M. Downs, R. Gould, J. Mitchem, and F. Saba.             (D; n)-cages.   Congressus Numerantium,
+     308(32):179–183, 1981.
+[15] P. Erdős. Some recent progress on extremal problems in graph theory. Congressus Numerantium,
+     14:3–14, 1975.
+[16] P. Erdős and M. Simonovits. A limit theorem in graph theory. Studia Scientiarum Mathemati-
+     carum Hungarica, 1(51-57):51, 1966.
+[17] P. Erdős and A. H. Stone. On the structure of linear graphs. Bulletin of the American Mathe-
+     matical Society, 52:1087–1091, 1946.
+[18] G. Exoo. Website with Regular Graphs of Given Degree and Girth. http://ginger.indstate.
+     edu/ge/CAGES. Website no longer online.
+[19] G. Exoo, B. D. McKay, W. Myrvold, and J. Nadon. Computational determination of (3,11) and
+     (4,7) cages. Journal of Discrete Algorithms, 9(2):166–169, 2011.
+[20] Z. Füredi. Graphs without quadrilaterals. Journal of Combinatorial Theory, Series B, 34(2):187–
+     190, 1983.
+[21] Z. Füredi, A. Naor, and J. Verstraëte. On the Turán number for the hexagon. Advances in
+     Mathematics, 203(2):476–496, 2006.
+[22] D. K. Garnick, Y. H. Kwong, and F. Lazebnik. Extremal graphs without three-cycles or four-
+     cycles. Journal of Graph Theory, 17(5):633–645, 1993.
+[23] D. K. Garnick and N. A. Nieuwejaar. Non-isomorphic extremal graphs without three-cycles
+     or four-cycles. Journal of Combinatorial Mathematics and Combinatorial Computing, 12:33–56,
+     1992.
+
+
+                                                   11
+[24] J. Goedgebeur, J. Jooken, and T. Van den Eede. Computational methods for finding bi-regular
+     cages. to appear in Ars Mathematica Contemporanea, 2026. doi:10.26493/1855-3974.3497.56c.
+[25] A. J. Hoffman and R. R. Singleton. On moore graphs with diameters 2 and 3. IBM Journal of
+     Research and Development, 4(5):497–504, 1960.
+[26] O. Janzer. The extremal number of the subdivisions of the complete bipartite graph. SIAM
+     Journal on Discrete Mathematics, 34(1):241–250, 2020.
+[27] J. Jooken and T. Van den Eede. searchMaxSizeMinGirth. https://github.com/AGT-Kulak/
+     searchMaxSizeMinGirth, 2025. GitHub repository.
+[28] L. K. Jørgensen. Girth 5 graphs from relative difference sets. Discrete Mathematics, 293(1-3):177–
+     184, 2005.
+[29] W. Mantel. Vraagstuk xxviii. Wiskundige Opgaven met de Oplossingen, 10(2):60–1, 1907.
+[30] K. Marshall. Extremal networks and connectivity. PhD thesis, The University of Newcastle, 2011.
+[31] K. Marshall, M. Miller, and J. Ryan. Extremal graphs without cycles of length 8 or less. Electronic
+     Notes in Discrete Mathematics, 38:615–620, 2011.
+[32] B. D. McKay and A. Piperno. Practical graph isomorphism, II. Journal of Symbolic Computation,
+     60:94–112, 2014.
+[33] A. Mehrabian, A. Anand, H. Kim, N. Sonnerat, M. Balog, G. Comanici, T. Berariu, A. Lee,
+     A. Ruoss, A. Bulanova, D. Toyama, S. Blackwell, B. R. Paredes, P. Veličković, L. Orseau, J. Lee,
+     A. M. Naredla, D. Precup, and A. Z. Wagner. Finding increasingly large extremal graphs with
+     alphazero and tabu search. In Proceedings of the Thirty-Third International Joint Conference on
+     Artificial Intelligence, IJCAI ’24, 2024.
+[34] G. Royle. Website with Regular Graphs of Given Degree and Girth. http://school.maths.uwa.
+     edu.au/~gordon/remote/cages/allcages.html, 2001. Website no longer online.
+[35] B. Sudakov and I. Tomon. Turán number of bipartite graphs with no Kt,t . Proceedings of the
+     American Mathematical Society, 148(7):2811–2818, 2020.
+[36] J. Tang, Y. Lin, C. Balbuena, and M. Miller.                      Calculating the extremal number
+     ex(ν; C3 , C4 , . . . , Cn ). Discrete Applied Mathematics, 157(9):2198–2206, 2009.
+[37] P. Turán. On an extremal problem in graph theory. Matematikai és Fizikai Lapok, 48:436–452,
+     1941.
+[38] Y. Yuansheng and W. Liang. The minimum number of vertices with girth 6 and degree set
+     D = {r, m}. Discrete Mathematics, 269(1):249–258, 2003.
+
+
+
+
+                                                  12
+A    Lower bounds for ex(n; {C3 , C4 })
+
+                 n                      ex(n; {C3 , C4 }) ⩾
+                                                      Algorithm 2
+                     Literature   Source    Up 1   Down 1     Up 2   Down 2
+                50          175       [6]     -        175      -        175
+                51          176       [6]   176        176    176        176
+                52          178       [6]   178        178    178        178
+                53          181       [6]   181        181    181        181
+                54          185      [22]   185        185    185        185
+                55          189       [6]   189        189    189        189
+                56          193       [6]   193        193    193        193
+                57          197       [6]   197        197    197        197
+                58          202       [6]   202        202    202        202
+                59          207       [6]   207        207    207        207
+                60          212       [6]   212        212    212        212
+                61          216       [6]   216        216    216        216
+                62          220       [6]   220        220    220        220
+                63          224       [6]   224        224    224        224
+                64          230       [6]   230        230    230        230
+                65          235      [33]   235        235    235        235
+                66          241      [33]   240        241    241        241
+                67          246      [33]   246        246    246        246
+                68          251      [33]   251        251    251        251
+                69          257      [33]   257        257    257        257
+                70          262      [33]   262        262    262        262
+                71          268      [33]   268        268    268        268
+                72          273      [33]   273        273    273        273
+                73          279      [33]   279        279    279        279
+                74          284      [33]   285        285    285        285
+                75          290      [33]   291        291    291        291
+                76          295      [33]   296        296    296        296
+                77          301      [33]   302        302    302        302
+                78          306      [33]   307        308    308        308
+                79          312      [30]   313        315    315        315
+
+Table 4: Lower bounds of ex(n; {C3 , C4 }) for 50 ⩽ n ⩽ 79 from the literature and Algorithm 2.
+Bounds which improve upon the ones from the literature are marked in bold.
+
+
+
+
+                                              13
+                n                      ex(n; {C3 , C4 }) ⩾
+                                                     Algorithm 2
+                     Literature   Source   Up 1   Down 1     Up 2   Down 2
+                80         320      [30]   320        321    321      321
+                81         324      [33]   324        328    328      328
+                82         329      [33]   330        334    334      334
+                83         335      [33]   335        341    341      341
+                84         341      [30]   341        348    348      348
+                85         348      [30]   346        354    354      354
+                86         355      [30]   352        361    361      361
+                87         362      [30]   358        368    368      368
+                88         369      [30]   363        375    375      375
+                89         376      [30]   369        382    382      382
+                90         384      [30]   375        389    389      389
+                91         392      [30]   382        396    396      396
+                92         399      [30]   387        403    403      403
+                93         407      [30]   394        410    410      410
+                94         415      [30]   400        417    417      417
+                95         423      [30]   405        424    424      424
+                96         432      [30]   432        432    432      432
+                97         436      [30]   436        436    436      436
+                98         438      [30]   441        441    441      441
+                99         440      [30]   446        446    446      446
+               100         443      [30]   451        451    451      451
+               101         445      [30]   457        457    457      457
+               102         447      [30]   462        462    462      462
+               103         452      [33]   468        468    468      468
+               104         458      [33]   474        474    474      474
+               105         464      [33]   480        482    482      482
+               106         470      [33]   487        489    489      489
+               107         476      [33]   492        497    497      497
+               108         482      [33]   498        504    504      505
+               109         488      [30]   505        511    512      512
+               110         496      [30]   511        519    519      519
+               111         504      [30]   517        526    527      527
+               112         512      [30]   524        533    535      535
+               113         520      [30]   531        541    542      542
+               114         528      [30]   537        549    549      550
+               115         536      [30]   544        557    557      557
+               116         544      [30]   551        564    564      565
+               117         552      [30]   557        572    572      573
+               118         560      [30]   564        580    580      581
+
+Table 5: Lower bounds of ex(n; {C3 , C4 }) for 80 ⩽ n ⩽ 118 from the literature and Algo-
+rithm 2. Bounds which improve upon the ones from the literature are marked in bold.
+
+
+
+                                            14
+                n                      ex(n; {C3 , C4 }) ⩾
+                                                     Algorithm 2
+                     Literature   Source   Up 1   Down 1     Up 2   Down 2
+               119         568      [30]   570        588    588      589
+               120         576      [30]   577        597    597      597
+               121         585      [30]   582        604    605      605
+               122         593      [30]   588        613    613      613
+               123         602      [30]   594        621    621      621
+               124         611      [30]   620        629    629      629
+               125         620      [30]   637        638    638      638
+               126         630      [30]   647        647    647      647
+               127         634      [30]   656        656    656      656
+               128         638      [30]   666        666    666      666
+               129         641      [30]   669        670    670      670
+               130         644      [30]   673        673    674      674
+               131         647      [30]   678        679    679      679
+               132         650      [30]   683        683    683      683
+               133         653      [30]   688        689    689      689
+               134         657      [30]   694        694    694      694
+               135         666      [30]   699        699    699      700
+               136         674      [30]   705        705    705      705
+               137         683      [30]   710        710    711      711
+               138         692      [30]   716        719    719      719
+               139         700      [30]   722        727    727      727
+               140         709      [30]   728        735    735      735
+               141         717      [30]   734        743    743      743
+               142         726      [30]   740        752    752      752
+               143         735      [30]   746        760    760      760
+               144         744      [30]   752        769    769      769
+               145         753      [30]   758        777    777      777
+               146         762      [30]   764        786    786      786
+               147         771      [30]   771        795    795      795
+               148         780      [30]   777        804    804      804
+               149         789      [30]   784        813    813      813
+               150         798      [30]   790        822    822      822
+               151         808      [30]   797        831    831      831
+               152         817      [30]   803        841    841      841
+               153         827      [30]   810        850    850      850
+               154         837      [30]   847        860    860      860
+               155         847      [30]   866        869    869      869
+               156         858      [30]   877        879    879      879
+               157         862      [30]   888        889    889      889
+
+Table 6: Lower bounds of ex(n; {C3 , C4 }) for 119 ⩽ n ⩽ 157 from the literature and Algo-
+rithm 2. Bounds which improve upon the ones from the literature are marked in bold.
+
+
+
+                                            15
+                n                      ex(n; {C3 , C4 }) ⩾
+                                                     Algorithm 2
+                     Literature   Source   Up 1   Down 1     Up 2   Down 2
+               158         865      [30]    898       899     899     899
+               159         868      [30]    909       909     909     909
+               160         871      [30]    920       920     920     920
+               161         873      [30]    924       924     924     924
+               162         875      [30]    929       929     929     929
+               163         878      [30]    934       934     934     934
+               164         880      [30]    940       940     940     940
+               165         883      [30]    946       946     946     946
+               166         886      [30]    953       953     953     953
+               167         892       [1]    958       958     958     958
+               168         901       [1]    964       965     965     965
+               169         910       [1]    970       971     971     971
+               170         920       [1]    977       978     978     978
+               171         930       [1]    984       984     984     984
+               172         932       [1]    990       992     992     992
+               173         935       [1]    997       998     998     998
+               174         938       [1]   1005      1005    1005    1005
+               175         941       [1]   1012      1012    1012    1012
+               176         949      [30]   1019      1020    1020    1020
+               177         958      [30]   1027      1027    1027    1027
+               178         968      [30]   1034      1035    1035    1035
+               179         977      [30]   1042      1042    1042    1042
+               180         986      [30]   1050      1050    1050    1050
+               181         995      [30]   1055      1056    1056    1056
+               182        1004      [30]   1061      1063    1063    1063
+               183        1013      [30]   1067      1069    1069    1069
+               184        1022      [30]   1073      1075    1076    1076
+               185        1032      [30]   1079      1082    1082    1082
+               186        1042      [30]   1087      1088    1088    1088
+               187        1052      [30]   1093      1094    1094    1094
+               188        1062      [30]   1100      1101    1101    1101
+               189        1072      [30]   1106      1107    1107    1107
+               190        1082      [30]   1112      1114    1114    1114
+               191        1092      [30]   1118      1120    1120    1120
+               192        1102      [30]   1125      1126    1126    1126
+               193        1112      [30]   1131      1132    1133    1133
+               194        1122      [30]   1138      1139    1139    1139
+               195        1132      [30]   1144      1145    1146    1146
+               196        1142      [30]   1152      1152    1152    1153
+
+Table 7: Lower bounds of ex(n; {C3 , C4 }) for 158 ⩽ n ⩽ 196 from the literature and Algo-
+rithm 2. Bounds which improve upon the ones from the literature are marked in bold.
+
+
+
+                                            16
+                n                      ex(n; {C3 , C4 }) ⩾
+                                                     Algorithm 2
+                     Literature   Source   Up 1    Down 1    Up 2    Down 2
+               197        1152      [30]   1159      1159    1159     1160
+               198        1163      [30]   1166      1166    1166     1166
+               199        1173      [30]    1172      1173    1173     1173
+               200        1184      [30]    1179      1184    1184     1184
+               201        1195      [30]    1186      1195    1195     1195
+               202        1206      [30]    1193      1206    1206     1206
+               203        1218      [30]    1218         -    1218        -
+
+Table 8: Lower bounds of ex(n; {C3 , C4 }) for 197 ⩽ n ⩽ 203 from the literature and Algo-
+rithm 2. Bounds which improve upon the ones from the literature are marked in bold.
+
+
+
+
+                                            17
+

@@ -1,0 +1,19 @@
+# Independent Blinded Verification Audit — 64 Zero-Axiom Covering-Code Bounds & 25 Zero-Axiom Girth-5 Turán Bounds
+
+You are an independent adversarial auditor verifying TWO untrusted submission packages before repository publication (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=2`). Do NOT modify any file inside either source directory! Copy them to `$HOME/.cache/aletheia-snaps/audit_cov64_girth25/` (`chmod -R u+w` on cleanup, delete completely before finishing!).
+
+## Package A: 64 Mixed & Large-Alphabet Covering-Code Bounds (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local25_covering_codes_leaps_smash/deliverable` & `deliverable.tar.gz`)
+## Package B: 25 Girth-5 Turán Bounds (`n=186..210`, +10 at `211..220`) (`[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local29_girth5_turan_records/deliverable` & `affine-girth-five.zip`)
+
+## Mandatory 7-Point Adversarial Audit Checklist (For BOTH Package A AND Package B!)
+1. **Archive & Checksum Integrity:** Verify `sha256sum -c SHA256SUMS` exits 0 in BOTH sandboxes (`22/22` for A, `61/61` for B) AND after extracting BOTH archives. Confirm ZERO `.lake/`, `__pycache__/`, `.pyc`, `.o`, `.html`, or build junk in either `deliverable/`.
+2. **Independent Zero-Shared-Code Mathematical & Computational Audit:**
+   - **Package A:** Independently re-verify all 53 mixed bounds (`deliverable/data/mixed.tsv`) and all 11 uniform bounds (`deliverable/data/uniform.tsv`) strictly exceed the listed table & van Lint–van Wee baselines (and have zero overlap with the 116 earlier uniform bounds!), and verify the mathematical soundness of the 6 general inequalities. Run C++ and 3-mode Python oracles + 15 corruption rejections.
+   - **Package B:** Write a fresh short Python verifier checking ALL 35 graphs (`n=186..220`): simple undirected, exact claimed vertex and edge counts (`1089..1330` for `186..210` and `1341..1434` for `211..220`), ZERO triangles ($C_3$), and ZERO 4-cycles ($C_4$)! Run submission C++ and 3-mode Python oracles + corruption rejections.
+3. **Lean 4.37.1 Clean Rebuild & Fresh Kernel Check (`Init`-only, ZERO Axioms!):**
+   - For BOTH A and B: confirm `lean-toolchain` is `v4.37.1`, ONLY `Init` imported (NO Mathlib, NO `sorry`, NO `axiom`), run `lake build --wfail` (`RC=0`), confirm ALL public theorems report ZERO axiom dependencies (A: 6 general + 64 instances; B: 36 public theorems!), and run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` (`RC=0`).
+   - **CRITICAL RAM SAFETY RULE:** NEVER invoke bare `leanchecker`, `leanchecker --help`, or `leanchecker --version`! ONLY run `lake env "$HOME/.local/bin/leanchecker" --fresh -v <Module>` inside each sandbox's `lean/` directory!
+4. **Honest Scope Check:** Confirm both READMEs honestly state baselines and keep global optimality/priority open (and A accurately notes van Lint–van Wee vs table, B separates `211..220`).
+5. **External Prose & Hygiene Gate:** Run `python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py"` with `--dupes --strict` on README/public docs of both packages (`0` failures, `0` warnings). Scan all files in both `deliverable/` trees for `/home/`, `/Users/`, internal IDs (`LOCAL25`, `LOCAL29`, `LPI-`, `SOP-`, `Track S`, `EXP-Q`, `AUDIT-`, `CS-`), or secrets (`0` hits).
+6. **Clean Teardown:** Remove `$HOME/.cache/aletheia-snaps/audit_cov64_girth25/` completely (`chmod -R u+w` first) and confirm BOTH source `deliverable/` trees still pass `sha256sum -c SHA256SUMS` untouched.
+7. **Verdict Receipt:** Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/AUDIT_FLASH_LOCAL25_LOCAL29_VERDICT.md` (`<= 40 lines`) with explicit `7/7 PASS` or `FAIL` tables for BOTH Package A and Package B, exact counts, both `SHA256SUMS` digests, and any defects found.

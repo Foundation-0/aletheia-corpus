@@ -1,0 +1,103 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage{graphicx}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{Learning Partial Output-Tier Functions}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\hypersetup{pdftitle={Learning Partial Output-Tier Functions},pdfauthor={Jacob Budnitz}}
+\begin{document}
+\begin{abstract}
+For fixed order and finite alphabets, positive examples suffice to learn a partial output tier-based function and a valid tier in polynomial time and data. Lean verifies recovery by comparing candidate domains on a finite probe window.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+
+\section{Partial tier functions}
+
+Burness and McMullin give a positive learner for total output tier-based strictly 2-local functions and ask how to extend it to partial functions~\cite[\S5.3 and \S7]{bm19}. Their subsequent work raises the possibility of supplying domain or range information~\cite[\S6]{bm21}. The learner below requires only positive pairs.
+
+For a partial function $f\colon\Sigma^*\rightharpoonup\Delta^*$, a prefix $u$ is productive when some $f(uv)$ is defined. At a productive prefix let $P(u)$ be the longest common prefix of the defined values $f(uv)$. The residual at $u$ maps $v$ to $P(u)^{-1}f(uv)$ on those continuations. A tier $A\subseteq\Delta$ is valid at order $k$ when productive prefixes with equal length-at-most-$(k-1)$ suffixes of $P(u)$ restricted to $A$ have equal partial residuals.
+
+An onward machine emits exactly $P(u)$ along every productive prefix. The suffix condition is equivalent to an onward machine whose working state is the tier suffix~\cite[Definition~11 and Theorem~2]{bm19}. Put $C=\sum_{i=0}^{k-1}|\Delta|^i$ and $N=C+1$. There are at most $N$ states, including one rejecting state for missing transitions.
+
+\begin{theorem}
+Fix finite alphabets $\Sigma,\Delta$ and $k\ge 1$. Every partial output tier-based strictly $k$-local function is identifiable with a valid tier from positive data in polynomial time and data. A sample is characteristic if it contains every defined pair $(w,f(w))$ with $|w|\le 2N^2$.
+\end{theorem}
+
+\section{Finite comparison of partial machines}
+
+Suppose two machines with at most $N$ states agree through length $2N^2$, including undefinedness. Every reachable state pair has an access word shorter than $N^2$, so short agreement gives equal domains.
+
+Suppose $w$ is a shortest disagreement, so $|w|>2N^2$. It is accepted by both. A repeated pair of states among the first $N^2+1$ prefixes gives $w=uvr$ with $v\ne\epsilon$ and $|uv|\le N^2$. From the repeated pair choose a common accepting continuation $s$ of length less than $N^2$. The words $ur$, $us$, and $uvs$ are shorter than $w$, so their outputs agree. Write $a,a'$ for the outputs accumulated on $u$, and $b,b'$ for the outputs of the loop $v$. Write $c,c'$ and $d,d'$ for the outputs of the continuations $r$ and $s$, including final labels. The three agreements are
+\[
+ ac=a'c',\qquad ad=a'd',\qquad abd=a'b'd'.
+\]
+The second makes $a$ and $a'$ prefix-comparable. If $a=a'e$, it yields $d'=ed$. The third gives $eb=b'e$ by cancellation, and the first gives $c'=ec$. Thus $abc=a'b'c'$. The case $a'=ae$ interchanges the two machines. This contradicts disagreement at $w$.
+
+\section{The learner}
+
+Collect the empty word and all substrings of observed outputs. Enumerate tiers and finite tables over these labels, with optional transitions and final outputs. A transition updates the tier suffix by appending its label. Keep onward candidates that match every sample pair. To check onwardness, track the first emitted continuation letter or its absence. At each productive reachable state, no first letter may be common to all accepted continuations.
+
+Remove target transitions and final labels that lie on no accepting run. Short paths to and from each surviving edge give an accepting word of length at most $2N-1$ using that edge. The initial and final labels likewise occur on short accepting runs. The nowhere-defined target uses empty initial output and no other labels. The sample therefore provides every label of a target representation.
+
+Minimize the number of accepted probes among matching candidates. Each accepts every positive target probe. The target is available, so any minimizer accepts exactly those probes and gives the observed outputs on them. Finite comparison gives equality everywhere. When no candidate fits early data, output the nowhere-defined function.
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.80\linewidth]{learning-partial-output-tiers.png}
+\caption{A three-probe example. Both candidates match the two displayed positive examples. Only the second defines an output on $b$, so their accepted counts on these probes are two and three. The proof minimizes over the full probe window.}
+\end{figure}
+
+A sample of size $S$ supplies $O((1+S)^2)$ labels. The probe count and table slots are fixed with $k$ and the alphabets, so enumeration and checking take polynomial time. Every required output concatenates at most $2N^2+2$ labels, giving polynomial data size relative to the target table.
+
+\par\newpage
+Chandlee, Eyraud, and Heinz~\cite[Theorem~4]{ceh} learn partial functions when the full output alphabet is the tier. Culik and Karhum\"aki~\cite[Theorem~2]{ck} give finite equivalence test sets for more general bounded transducers. Short tests also follow by encoding output words as positive base-$b$ integers and applying weighted automata equivalence~\cite[Theorem~2.3]{kiefer}. The window used here permits a direct list-cancellation proof. Yi~\cite[Theorem~A.6]{yi} proves a lower bound for partial identity maps over a growing alphabet in a larger hypothesis class. The learner here gives an explicit fixed-parameter guarantee for one unknown output tier. Priority remains unresolved.
+
+Lean verifies that \texttt{identify\_partial\_output\_tier} returns onward tables computing the exact partial target, with at least one table guaranteed after characteristic coverage.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with developing the partial-function learning argument and checking its domain conditions. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{bm19} P. Burness and K. McMullin, Efficient learning of output tier-based strictly 2-local functions, \emph{MoL}, 78--90, 2019. \href{https://aclanthology.org/W19-5707/}{ACL Anthology}.
+\bibitem{bm21} P. Burness and K. McMullin, More efficiently identifying the tiers of strictly 2-local tier-based functions, \emph{MoL}, 38--49, 2021. \href{https://aclanthology.org/2021.mol-1.4/}{ACL Anthology}.
+\bibitem{ceh} J. Chandlee, R. Eyraud, and J. Heinz, Output strictly local functions, \emph{MoL}, 112--125, 2015. \href{https://aclanthology.org/W15-2310/}{ACL Anthology}.
+\bibitem{ck} K. Culik II and J. Karhum\"aki, The equivalence of finite valued transducers (on HDT0L languages) is decidable, \emph{Theor. Comput. Sci.} 47, 71--84, 1986. \href{https://doi.org/10.1016/0304-3975(86)90134-9}{DOI}.
+\bibitem{kiefer} S. Kiefer, Notes on equivalence and minimization of weighted automata, 2020. \href{https://arxiv.org/abs/2009.01217}{arXiv:2009.01217}.
+\bibitem{yi} H. Yi, Exponential positive-evidence requirements for two-tier strictly local languages, 2026. \href{https://doi.org/10.5281/zenodo.23343528}{DOI}.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,17 @@
+# Independent Blinded Verification Audit — Ramsey Record `37 <= R(C_4, C_4, C_4, K_4) <= 48` & Infinite Family `R(C_4, C_4, C_4, K_{3r+1}) >= 36r + 1`
+
+You are an independent adversarial auditor verifying an untrusted submission package before repository publication (`CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=2`). Do NOT modify any file inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local22_ramsey_ds1_followup/deliverable`. Copy it to a clean temporary sandbox `$HOME/.cache/aletheia-snaps/audit_ramsey37/` (`chmod -R u+w` on cleanup, delete the sandbox completely before finishing!).
+
+## Mandatory 7-Point Adversarial Audit Checklist
+1. **Archive & Checksum Integrity:** Verify `sha256sum -c SHA256SUMS` exits 0 (`16/16`) in the copied sandbox AND verify extracting `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local22_ramsey_ds1_followup/square-clique-37.tar.gz` matches byte for byte. Confirm ZERO `.lake/`, `__pycache__/`, `.pyc`, `.o`, `.html`, or build junk inside `deliverable/`.
+2. **Independent Zero-Shared-Code Exhaustive 36-Vertex Colouring Verification:** Write your OWN fresh short Python verifier reading `deliverable/colouring.txt` directly:
+   - Verify symmetric 36x36 matrix with zero diagonal and off-diagonal entries in `{1, 2, 3, 4}` (or 0..3 as encoded), edge counts `84, 84, 84, 378` (sum `630 = C(36, 2)`),
+   - Exhaustively check ALL `C(36, 4) = 58,905` 4-subsets: confirm ZERO monochromatic $C_4$ in colors 1, 2, 3 (`530,145` square tests) and ZERO monochromatic $K_4$ in color 4 (`58,905` clique tests)!
+   - Also run the submission's C++17 replay and Python oracles across `-I -B`, `-I -O -B`, `-I -B -W error` + 10 tamper rejections.
+3. **Lean 4.37.1 Clean Rebuild & Fresh Kernel Check (`Init`-only):**
+   - Inside the sandbox's `lean/` folder, confirm `lean-toolchain` is `v4.37.1`, ONLY `Init` is imported (NO Mathlib, NO `sorry`, NO custom `axiom`), confirm both the 36-vertex bound AND the infinite family $R(C_4, C_4, C_4, K_{3r+1}) \ge 36r + 1$ are proved without vacuity, run `lake build --wfail` (`RC=0`), and run `lake env "$HOME/.local/bin/leanchecker" --fresh -v SquareClique` (`RC=0`).
+   - **CRITICAL RAM SAFETY RULE:** NEVER invoke bare `leanchecker`, `leanchecker --help`, or `leanchecker --version`! ONLY run `lake env "$HOME/.local/bin/leanchecker" --fresh -v SquareClique` inside the sandbox's `lean/` directory!
+4. **Honest Scope & Citation Check:** Confirm `deliverable/README.md`, `REPORT.md`, and `citations.json` accurately cite DS1 Rev. 18 §6.3.3(a) p. 64 (`34`) and leave global priority beyond checked sources open.
+5. **External Prose & Hygiene Gate:** Run `python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py"` with `--dupes --strict` on every Markdown file in `deliverable/` (`0` failures, `0` warnings). Scan all files in `deliverable/` for `/home/`, `/Users/`, internal IDs (`LOCAL22`, `LOCAL15`, `LPI-`, `SOP-`, `Track S`, `EXP-Q`, `AUDIT-`, `CS-`), or secrets (`0` hits).
+6. **Clean Teardown:** Remove `$HOME/.cache/aletheia-snaps/audit_ramsey37/` completely and confirm source `deliverable/` still passes `sha256sum -c SHA256SUMS` untouched.
+7. **Verdict Receipt:** Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/astra_blitz_dec27/local22_ramsey_ds1_followup/AUDIT_FLASH_LOCAL22_VERDICT.md` (`<= 35 lines`) with an explicit `7/7 PASS` or `FAIL` table, exact counts, SHA-256 of `deliverable/SHA256SUMS`, and any defects found.

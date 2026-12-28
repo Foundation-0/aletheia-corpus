@@ -1,0 +1,19 @@
+import Init
+#print axioms Nat.add_sub_of_le
+#print axioms Nat.succ_sub_succ
+#print axioms Nat.sub_zero
+#print axioms Nat.sub_add_cancel
+#print axioms Nat.add_sub_cancel
+#print axioms Nat.sub_self
+#print axioms Nat.le_of_not_gt
+#print axioms Nat.mul_le_mul_of_nonneg_left
+#print axioms Nat.pow_succ
+#print axioms Nat.lt_asymm
+#print axioms Nat.lt_or_ge
+#print axioms Nat.le_of_lt
+#print axioms Nat.mul_lt_mul_of_pos_right
+#print axioms Nat.lt_trans
+#print axioms Nat.le_of_lt_succ
+#print axioms Nat.eq_zero_of_le_zero
+#print axioms Nat.le_of_not_lt
+#print axioms Nat.lt_of_not_ge

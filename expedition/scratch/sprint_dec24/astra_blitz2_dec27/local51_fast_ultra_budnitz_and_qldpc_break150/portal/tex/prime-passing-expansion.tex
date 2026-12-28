@@ -1,0 +1,402 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries An asymptotic expansion for prime two-ball passing}
+\author{Jacob Budnitz}
+\date{December 17, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\definecolor{cA}{HTML}{B6DAF4}
+\definecolor{cB}{HTML}{FFD79A}
+\definecolor{cC}{HTML}{AAE4C7}
+\definecolor{cD}{HTML}{E0C7F3}
+\definecolor{cE}{HTML}{FFB7AF}
+\definecolor{cF}{HTML}{F6EB91}
+\definecolor{cG}{HTML}{B2E6E8}
+\begin{abstract}
+For each fixed number $k\ge2$ of labeled hands, the number
+of prime two-ball passing patterns of period $n$ up to rotation
+equals $(k+1)^n$ times a polynomial of degree $k-1$, up to an
+exponentially smaller error. We express its positive leading
+coefficient through a supremum of finite counts.
+The main step is a reversible insertion of one beat that increases
+a specified hand's total by one. A uniform tail bound controls
+cycles for which this insertion is unavailable.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{Patterns and the limit}
+We use the state convention of Butler et al.~\cite{butler}.
+A slot is a nonnegative delay and a hand in $\{1,\ldots,k\}$.
+A state consists of two distinct slots, ordered by delay and
+then by hand. We call the first slot near and the second far.
+In one beat each positive delay decreases by one with its hand
+unchanged. Each ball at delay zero lands and can be scheduled
+in any available slot of the next state. A prime pattern of
+period $n$ is a cycle of $n$ distinct states under this rule.
+We count state cycles up to rotation, keeping the hands labeled,
+and write $P_k(n)$ for their number.
+
+\begin{theorem}\label{result-format-1}
+For every fixed $k\ge2$, there is a real number $c_k>0$ such that
+\[
+ \lim_{n\to\infty}\frac{P_k(n)}{n^{k-1}(k+1)^n}=c_k .
+\]
+More precisely, there are a real polynomial $Q_k$ of degree
+$k-1$ with leading coefficient $c_k$ and a number
+$0<\theta_k<1$ such that
+\[
+ P_k(n)=(k+1)^n\bigl(Q_k(n)+O_k(\theta_k^n)\bigr).
+\]
+\end{theorem}
+
+Butler et al.\ asked for an exponential lower bound with base
+$k+1$. Patel \cite{patel} proved it using a long throw.
+The segment estimates of \cite{sharp} give positive upper
+and lower bounds on the displayed quotient for large $n$.
+Here we prove convergence. The argument separates the choices
+of the lengths from the freedom to add a beat.
+
+Put $A=k+1$. The load $v_h$ is the number of beats at which
+the far slot has hand $h$. For $v\in\mathbb N^k$ let $|v|$
+denote the sum of its coordinates. Write $F(v)$ for the number
+of prime cycles with load vector $v$, divided by $A^{|v|}$.
+There is no cycle at $v=0$.
+
+\section{A reversible insertion}
+Call a transition a continuation if the current far slot becomes
+the next far slot with delay decreased by one. Call other
+transitions flags. A transition is free if the near delay is zero
+and either the far delay is zero or the transition is a continuation.
+On such a transition we can change the next near slot while
+respecting the order and the continuing far slot, if any.
+
+For each hand $h$, consider the far delays of states reached by
+free transitions with destination far hand $h$. Let $D_h$ be
+their maximum when it exists. A cycle is ready if, for every hand,
+$D_h$ exists and is positive, and each far slot of hand $h$
+at delay at least $D_h$ occurs at most once and has a continuation
+whenever it occurs. Define $R(v)$ by counting only ready cycles
+in $F(v)$, with the same normalization.
+
+\begin{lemma}\label{result-format-2}
+For each coordinate $h$, one has $R(v+e_h)\ge R(v)$.
+\end{lemma}
+\begin{proof}
+Set $D=D_h$. The unique state $y$ with far slot $(D,h)$
+is reached from a state $x$ by a free transition.
+Raise by one every far delay in hand $h$ strictly above $D$.
+Insert a state $z$ between $x$ and $y$ with far slot $(D+1,h)$.
+Its near slot may be at delay zero in any of the $k$ hands,
+or it may be the near slot of $y$ with delay increased by one.
+These are $A$ distinct choices and all are ordered.
+
+If the old transition preserved the far slot, the raised far
+delay at $x$ is $D+2$. Otherwise both balls landed at $x$.
+Thus the transition into $z$ is free and $z$ continues into $y$.
+Every other continuation raises both far delays or neither,
+since the only crossing of the cut would end at $y$.
+Every flag elsewhere still permits the same surviving near slot
+because no state with raised far delay had a flag.
+Old states remain distinct and the slot $(D+1,h)$ occurs only at $z$.
+
+The free status of each old outgoing transition persists, including
+the one now ending at $z$. The additional transition out of $z$
+ends at delay $D$. Consequently the new maximum for hand $h$
+is $D+1$, and all other maxima stay unchanged. The required uniqueness
+and continuation properties persist. Given the resulting cycle and
+$h$, locate the new maximum, recover the choice from its near slot,
+remove that state and lower the higher far delays of hand $h$.
+This inverse is independent of the rotation. The resulting injection
+proves the lemma after division by $A^{|v|+1}$.
+\end{proof}
+
+\section{The cost of exceptional cycles}
+Cut just after every flag. A flag exists because the far delay
+cannot decrease around a whole cycle. Each segment has a fixed
+far hand, length $\ell_i$ and final far delay $g_i$. Write $r$
+for the number of segments and $G=\sum_i g_i$. Mark one longest
+segment per hand used, resolving ties by first occurrence after
+choosing a cut as origin. Let $S$ be the total unmarked length.
+
+\begin{lemma}\label{result-format-3}
+There are constants $C>0$ and $0<q<1$ depending only on $k$
+such that, for fixed loads $v$, the number of cycles represented
+with $G+S\ge B$ is at most $C A^{|v|}q^B$.
+\end{lemma}
+\begin{proof}
+Record the hand, final delay and length of each segment in order,
+replacing marked lengths by zero. With $v$ given, this recovers
+every marked length by subtraction. Count all rooted representatives
+with these records, which only increases the bound.
+
+For clarity, the fixed-record estimate of \cite{sharp} gives
+at most $A^{|v|}A^r p^{2G+S}$ digit strings for some $0<p<1$.
+A digit gives a near catch hand or a blank. The final beat of
+each segment has a catch, so the digits reconstruct the states
+backwards. A positive $g_i$ forces $g_i-1$ blanks after its flag,
+giving at least $G-r$ forced blanks in total. If $e$ is the
+number of beats minus the number of distinct far slots,
+pairing occurrences of equal far slots gives at least $e/2$
+disjoint pairs. Each pair forbids identical catch digits by
+primality. Finally $S\le e+G$, since for each hand its far delays
+lie in an interval of size at most its longest length plus the
+sum of its final delays. Taking the geometric mean of the blank
+and pair bounds gives the stated estimate with $p$ sufficiently
+close to one.
+
+Put $q=\sqrt p$. Extracting $q^B$ leaves at most
+$q^{2G+S}$. For any positive integer $T$, at most $k^2 T$
+flags have far delay below $T$, since their near delay is zero
+and their states are distinct. Thus $Tr\le G+k^2 T^2$.
+Use one factor $q^G$ for this inequality and sum $q^{G+S}$
+over all lists, allowing arbitrary nonnegative values for each
+stored delay and length. The total divided by $A^{|v|}q^B$ is at most
+\[
+ q^{-k^2 T^2}\sum_{r\ge1}
+ \left(\frac{Ak q^T}{(1-q)^2}\right)^r.
+\]
+A sufficiently large fixed $T$ makes the series converge.
+\end{proof}
+
+\begin{lemma}\label{result-format-4}
+If $G+S\le B$ and each load exceeds $k(2B+2)^2$, the cycle is ready.
+\end{lemma}
+\begin{proof}
+Every unmarked segment starts at delay at most $B$.
+Thus far slots above $B$ are unique within each hand and always
+continue. Fix a hand. At most $k(2B+2)^2$ distinct states have
+this far hand and far delay at most $2B+1$, by counting both
+delays and the near hand. The greatest far delay $H$ for the hand
+is therefore at least $2B+2$. Its incoming transition is a flag.
+
+If both balls landed at that flag, the incoming transition was
+free. Otherwise the old far ball survives as the near ball at
+delay $g-1$, where $1\le g\le B$ is the flag's far delay.
+It lands after $g-1$ more beats. The outgoing transition then
+continues and is free, with destination far delay $H-g>B$.
+Thus $D_h>B$ in either case, as required.
+\end{proof}
+
+\section{Averaging over the loads}
+Taking $B=0$ in the counting lemma bounds $F$ by $C$.
+The insertion lemma now gives a finite supremum
+$L=\sup_v R(v)$ approached as the smallest coordinate tends to
+infinity. Indeed, every vector dominating one within $\epsilon$
+of the supremum stays within $\epsilon$ of it.
+For each fixed $B$, once all loads exceed $k(2B+2)^2$,
+\[
+ 0\le F(v)-R(v)\le Cq^B .
+\]
+Hence $F(v)$ also tends to $L$ in this sense.
+
+There are $\binom{n+k-1}{k-1}$ vectors of total $n$.
+For any fixed cutoff, only $O_k(n^{k-2})$ of these have a
+coordinate below it, with the implied constant also depending
+on the cutoff. Boundedness makes their normalized contribution
+negligible. Summing $F(v)$ over the remaining vectors gives
+\[
+ c_k=\lim_{n\to\infty}\frac{P_k(n)}{n^{k-1}A^n}
+     =\frac{1}{(k-1)!}\sup_v R(v).
+\]
+Positivity follows from the finite lower bound of \cite{sharp},
+namely $\binom{n-k-1}{k-1} k^k A^{n-2k}$ for $n\ge 2k$.
+This proves the limit formula.
+
+\section{Removing a beat}
+We now work with one specified hand $h$. Call a cycle usable at
+$h$ if its maximum free destination delay $D$ for that hand
+exists, $D\ge2$, and the far slots of that hand at delays
+at least $D-1$ are unique and always continue when present.
+We impose no conditions on the other hands.
+
+\begin{lemma}\label{result-format-5}
+For fixed $k$ there are $K>0$ and $0<r<1$ such that
+\[
+ |F(v+e_h)-F(v)|\le K r^{v_h}
+\]
+for every $h$ and every $v$.
+\end{lemma}
+\begin{proof}
+First assume $v_h>4B+5$ and $G+S\le B$.
+The marked segment for $h$ has length at least $v_h-S$.
+Hence its greatest far delay is at least $v_h-B-1$.
+As in the readiness proof, the greatest delay $H$ for this
+hand gives a free destination at delay at least $H-B$.
+Thus $D-1>B$, which guarantees usability.
+The same reasoning applies to the vector $v+e_h$.
+
+Insertion gives $A$ distinct images from each usable cycle
+of load $v$ into the cycles of load $v+e_h$.
+For the reverse comparison, take any usable cycle of load
+$v+e_h$. Let $z$ be the state at its maximum free destination
+$(D,h)$. Delete $z$ and lower by one all higher far delays
+of this hand. The state following $z$ has far slot $(D-1,h)$.
+The predecessor of $z$ has either a double catch or a catch
+and a continuing far slot. In either case it can transition
+directly to the successor after lowering.
+
+To check ordering, any far slot at height $D+j$ in this hand,
+$j\ge1$, continues down to $D$. The state at $D+1$ has a
+near catch since the edge into $z$ is free. The near delay
+at $D+j$ is therefore at most $j-1$. This leaves room to
+lower the far slot. All remaining transitions away from
+the deleted state preserve their continuation and free status.
+The higher delays now stop one unit sooner, with no overlapping
+slots at the join. Distinct states remain distinct.
+
+The new maximum free destination for this hand is $D-1$.
+It has a unique far slot, as do all higher levels, and they
+all continue. Inserting at this maximum with the digit read
+from $z$ recovers the original cycle. Thus deletion together
+with the removed digit is injective into the cycles of load
+$v$ paired with one of $A$ digits.
+
+Dividing both comparisons by $A^{|v|+1}$ and using the
+fixed-load counting lemma on each exceptional set gives
+\[
+ |F(v+e_h)-F(v)|\le C q^B.
+\]
+For $v_h\ge6$ take $B=\lfloor(v_h-6)/4\rfloor$.
+With $r=q^{1/4}$ the bound follows with $K=Cr^{-10}$,
+which covers smaller loads too since $0\le F\le C$.
+\end{proof}
+
+\section{The polynomial expansion}
+Extend functions on load vectors by zero outside the nonnegative
+orthant and put $\Delta_i f(v)=f(v)-f(v-e_i)$. For sequences
+use the same convention and put $\nabla u(n)=u(n)-u(n-1)$.
+Writing $u(n)=\sum_{|v|=n}F(v)$, we obtain
+\[
+ \nabla^k u(n)=\sum_{|v|=n}\Delta_1\cdots\Delta_k F(v).
+\]
+Indeed, summing a shifted term over a layer gives the preceding
+layer. At each vector with total $n>0$, choose an index $i$
+with $v_i\ge n/k$ and take that difference first. The remaining
+$k-1$ differences leave this coordinate unchanged, so the
+absolute value of each summand is at most $2^{k-1}Kr^{n/k-1}$.
+There are only polynomially many summands. Consequently
+$\nabla^k u(n)=O_k(\theta^n)$ for some $r^{1/k}<\theta<1$.
+
+Successive partial sums give a polynomial $Q_k$ of degree at
+most $k-1$ plus an error of order $\theta^n$. To see this,
+the partial sums of an exponentially small sequence equal a
+constant minus an exponentially small tail. For the polynomial
+part, partial summation takes $\binom{n+j}{j}$ to
+$\binom{n+j+1}{j+1}$. The zero boundary convention makes each
+partial summation an exact inverse of one backward difference.
+Since $u(n)=P_k(n)/A^n$ for $n>0$, the positive limit above
+forces degree exactly $k-1$ and leading coefficient $c_k$.
+\hfill$\square$
+
+\section{Verification}
+The Lean theorem \texttt{Passing.Limit.leading\_constant}
+proves existence, convergence and positivity with rotation classes
+of actual state cycles. The proof uses the indicated supremum.
+The formal development also checks the one-coordinate estimate
+and the finite-difference argument. Independent finite replays
+test insertion and recovery, deletion from arbitrary usable
+targets, and the layer identity.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz requested harder problems, complete proofs, Lean
+verification and comparison with earlier work. OpenAI Codex
+agents derived the reversible insertion and uniform counting
+argument, formalized the proof, tested finite cases, reviewed
+the literature and prepared the manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{sharp} J. Budnitz,
+\href{https://jacobbudnitz.com/mathematics/prime-passing-polynomial/}{The polynomial factor in prime two-ball passing}, 2026.
+\bibitem{butler} S. Butler et al.,
+\href{https://arxiv.org/abs/2603.17284}{Enumerating Prime Patterns in Juggling Variations}, Section 5.
+\bibitem{patel} S. Patel,
+\href{https://mathdb.com/p/373676/the-exponential-lower-bound-conjecture-for-prime-2-ball-pass}{The exponential lower-bound conjecture for prime 2-ball passing patterns}, MathDB solution.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,80 @@
+def collisions(pattern,p):
+    # Count unordered pairs of two-step paths through two distinct qubits
+    # with the same initial check and the same final check in the lift.
+    score = 0
+    for mat in pattern.values():
+        rows = list(map(dict,mat))
+        for i,r in enumerate(rows):
+            seen = {}
+            for j,s in enumerate(rows):
+                if j == i:
+                    continue
+                for a in r.keys() & s.keys():
+                    for k,t in enumerate(rows):
+                        if k == j:
+                            continue
+                        for b in s.keys() & t.keys():
+                            if a != b:
+                                key = k,(r[a]-s[a]+s[b]-t[b])%p
+                                score += seen.get(key,0)
+                                seen[key] = seen.get(key,0)+1
+    return score
+
+
+def triangles(rows,p):
+    from itertools import combinations
+    return sum((a[i]-b[i]+b[j]-c[j]+c[k]-a[k])%p==0
+               for a,b,c in combinations(map(dict,rows),3)
+               for i in a.keys() & b.keys() for j in b.keys() & c.keys()
+               for k in c.keys() & a.keys() if i!=j and i!=k and j!=k)
+
+
+def differences(pattern,p):
+    # Pool all ordered differences within each adjacent pair of check blocks.
+    x = list(map(dict,pattern['X']))
+    hist = [0]*p
+    for a,b in zip(x,x[1:]+x[:1]):
+        d = [a[i]-b[i] for i in a]
+        for u in d:
+            for v in d:
+                if u!=v:
+                    hist[(u-v)%p] += 1
+    return sum(j*(j-1) for j in hist)//4
+
+
+def cost(pattern,p,w):
+    if w==7:
+        if any(triangles(rows,p)>8 for rows in pattern.values()):
+            return None
+        return collisions(pattern,p)
+    if w==8:
+        return differences(pattern,p)
+    return 0
+
+
+def replay(info,forms,m):
+    p,w = info['period'],info['w']
+    engine32 = engine(info['seed'])
+    visited = set()
+    passes = 0
+    for i in range(1,info['draw']+1):
+        u = [engine32.getrandbits(32)%p for _ in range(m)]
+        if info['fixed_first']:
+            u[0] = 1
+        if m<=5:
+            if tuple(u) in visited:
+                continue
+            if info['fixed_first']:
+                visited.add(tuple(u))
+            else:
+                visited.update(tuple(j*x%p for x in u) for j in range(1,p) if math.gcd(j,p)==1)
+        pattern = lifts['evaluate'](forms,u,p)
+        if not eligible(pattern,p,w==8):
+            continue
+        value = cost(pattern,p,w)
+        if value is None or value>info['limit']:
+            continue
+        passes += 1
+        if i==info['draw'] and passes==info['passed'] and u==info['coords']:
+            return pattern, value
+    raise ValueError(('draw mismatch',p,passes,u))

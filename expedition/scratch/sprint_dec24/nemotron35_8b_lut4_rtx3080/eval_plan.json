@@ -1,0 +1,187 @@
+{
+  "dataset": {
+    "dataset": "Salesforce/wikitext",
+    "subset": "wikitext-2-raw-v1",
+    "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+    "split": "test",
+    "parquet_sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+    "tokens": 301616,
+    "ids_json_sha256": "b309fe85797b92c2a9e9124fddfac0b25c4e2209d07aabc5e1ec60f219563c9f",
+    "first_512_sha256": "b17fb37cea97f189d2b4fea77392c3fda9e75760606dea86c7ad6491cf6dba60",
+    "windows": 590,
+    "join": "Two newlines between every row. No special tokens. Python json.dumps of integer lists for hashes.",
+    "window": "Disjoint windows of 512 targets, including the last partial window. Fresh BOS 1, no cross-window state."
+  },
+  "source": "nvidia/NVIDIA-Nemotron-3.5-Decision-8B-BF16",
+  "revision": "cb83b363e8cbef0b2345a5f656eee0c5fc820146",
+  "tokenizer_sha256": "623c34567aebb18582765289fbe23d901c62704d6518d71866e0e58db892b5b7",
+  "cases": [
+    {
+      "request": {
+        "state": "The service is down.",
+        "questions": {
+          "answer": {
+            "type": "choice",
+            "instructions": "Which team should handle this ticket?",
+            "criteria": {
+              "billing": "Payments and invoices",
+              "operations": "Service outages"
+            }
+          }
+        }
+      },
+      "expected_index": 1
+    },
+    {
+      "request": {
+        "state": "A box contains 17 red and 25 blue marbles.",
+        "questions": {
+          "answer": {
+            "type": "choice",
+            "instructions": "How many marbles are there?",
+            "criteria": {
+              "32": "32",
+              "42": "42",
+              "52": "52"
+            }
+          }
+        }
+      },
+      "expected_index": 1
+    },
+    {
+      "request": {
+        "state": "3x + 7 = 28",
+        "questions": {
+          "answer": {
+            "type": "choice",
+            "instructions": "Find x.",
+            "criteria": {
+              "7": "7",
+              "9": "9",
+              "5": "5"
+            }
+          }
+        }
+      },
+      "expected_index": 0
+    },
+    {
+      "request": {
+        "state": "All blips are zogs. No zogs are trams.",
+        "questions": {
+          "answer": {
+            "type": "noul",
+            "instructions": "Can a blip be a tram?"
+          }
+        }
+      },
+      "expected_index": 0
+    },
+    {
+      "request": {
+        "state": "Mira arrived before Jun. Ben arrived after Jun but before Ali.",
+        "questions": {
+          "answer": {
+            "type": "choice",
+            "instructions": "Who was second?",
+            "criteria": {
+              "Mira": "Mira",
+              "Ali": "Ali",
+              "Jun": "Jun",
+              "Ben": "Ben"
+            }
+          }
+        }
+      },
+      "expected_index": 2
+    },
+    {
+      "request": {
+        "state": "The ballot records 140 votes in favour and 35 against.",
+        "questions": {
+          "answer": {
+            "type": "noul",
+            "instructions": "Was a majority in favour?"
+          }
+        }
+      },
+      "expected_index": 1
+    },
+    {
+      "request": {
+        "state": "No customers can open the site.",
+        "questions": {
+          "answer": {
+            "type": "score",
+            "instructions": "Rate the service impact.",
+            "criteria": [
+              "Low impact",
+              "Degraded service",
+              "Unavailable"
+            ]
+          }
+        }
+      },
+      "expected_index": 2
+    },
+    {
+      "request": {
+        "state": "The bill includes a duplicate charge. The website loads normally.",
+        "questions": {
+          "answer": {
+            "type": "choice",
+            "instructions": "Which team should take this request?",
+            "criteria": {
+              "billing": "Invoice disputes",
+              "operations": "Outages"
+            }
+          }
+        }
+      },
+      "expected_index": 0
+    }
+  ],
+  "native": "state_sees_own_question, unit temperature, one bidirectional read per question. Argmax on ordered options including false then true and ascending score levels.",
+  "masked": "One untemplated bidirectional vocabulary probe per window. BOS, the first 47 tokens and mask 100 predict the withheld 48th token. No suffix.",
+  "causal_probe": "Diagnostic only. Force causal SDPA in all 34 layers. Shift by one, right pad inputs, discard padding targets. Exact full vocabulary, no sampling.",
+  "scoring": "FP32 log_softmax, pooled NLL and forward KL from BF16 in nats, FP64 sums. Median over per-token KL. Top-1 argmax, exact unordered top-five set, shared fraction and teacher argmax in candidate five. Ties favour lowest IDs.",
+  "teacher": "Save final BF16 states, reproject with unchanged BF16 head in the same chunks. Verify full logits by SHA-256 before accepting comparisons.",
+  "baseline": "Unrotated symmetric signed RTN, group size 64, FP16 scale max(abs(w))/7, nearest even, codes -7 to 7. Same retained tensors.",
+  "bench": "Write a detailed 600-word story about a lighthouse keeper who discovers an old map in a bottle. Include dialogue and a surprising ending.",
+  "benchmark_ids": [
+    1,
+    18746,
+    1261,
+    15115,
+    1032,
+    1054,
+    1048,
+    1048,
+    79774,
+    8303,
+    2314,
+    1261,
+    1295,
+    118910,
+    121823,
+    2274,
+    80445,
+    1420,
+    3992,
+    6373,
+    1294,
+    1261,
+    30465,
+    1046,
+    84596,
+    34311,
+    1321,
+    1261,
+    26427,
+    23419,
+    1046
+  ],
+  "decode": "Causal diagnostic only. Greedy dynamic cache, warmup then 128 timed steps after prefill and first token. Finite check and argmax each step. TTFT excludes tokenisation and loading.",
+  "native_timing": "One prepared first case, warmup then repeated complete decision reads including score selection, without tokenisation. Zero generated tokens."
+}

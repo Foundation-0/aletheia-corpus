@@ -1,0 +1,152 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\usepackage{tikz}
+\newcommand{\FF}{\mathbb F}
+\newcommand{\bits}{\log_2}
+\title[Exact transition counts in noisy memories]{\LARGE\bfseries Exact transition counts in memories\\with adversarial read errors}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\begin{document}
+\begin{abstract}
+A writer sees the state of every memory cell and must use prescribed counts for every state-to-symbol transition. A reader sees only the output, with up to $e$ substitutions at arbitrary positions. For fixed finite alphabets we construct deterministic polynomial-time codes attaining the counting bound up to $o(n)$ bits for every $e=o(n)$. The result gives the dense low-power cooling rate with read errors and an efficient realization of the finite-write capacity region of Kobayashi, Morita and Manada under transient read noise. A fixed block labeling converts hidden variations in local capacity into partly frozen field symbols. A pair of nested algebraic-geometry codes interpolates the frozen values and corrects errors.
+\end{abstract}
+\maketitle\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{The constrained write}
+Fix finite nonempty alphabets $S,X$. For a public nonnegative integer matrix $J=(J_{sx})$ of total $n$, let $n_s=\sum_xJ_{sx}$. The encoder receives a message and an arbitrary $s^n$ with those state counts. It must produce an $x^n$ in which each pair $(s,x)$ occurs exactly $J_{sx}$ times. The decoder receives a word at Hamming distance at most $e$ from $x^n$. The counting bound in bits, obtained by fixing one state word, is
+\[
+ L(J)=\sum_s\bits\binom{n_s}{(J_{sx})_{x\in X}}.
+\]
+All logarithms below are binary except the natural exponential. Empty rows contribute zero. A singleton output alphabet is immediate.
+
+\begin{theorem}\label{thm}
+For every $2\le b\le\lfloor\bits n\rfloor$, let $B=\lceil n/b\rceil$. Uniform deterministic polynomial-time algorithms construct, encode and decode a code for $J$ and $e$ with at least
+\[
+ L(J)-O_{S,X}\!\left(B\log(b+1)+eb\right)
+\]
+message bits. This holds simultaneously as a bound over all integer tables, including boundary types. With $e=o(n)$ the gap is $o(n)$.
+\end{theorem}
+Take $b$ to be the smaller of $\lfloor\bits n\rfloor$ and $\lfloor\sqrt{n/(e+1)}\rfloor$ in the asymptotic assertion. Then $b\to\infty$ and $eb=o(n)$. For a small fixed error fraction $\delta$, taking $b$ of order $\sqrt{\log(1/\delta)/\delta}$ instead gives a rate loss $O_{S,X}(\sqrt{\delta\log(1/\delta)})$ for large $n$. Optimal rates at positive error fraction remain undetermined by this bound.
+
+\section{Distributing an exact type}
+Partition the physical coordinates into consecutive blocks of length $b$, with a possibly shorter last block. Write $a_{is}$ for the number of occurrences of state $s$ in block $i$. For $n_s>0$ give block $i$ a fractional row $a_{is}J_{sx}/n_s$, then round every entry to its floor or ceiling while preserving both the block row sums $a_{is}$ and the global totals $J_{sx}$. To do this, subtract the floors. The residual row and column demands are integers. Route them through a bipartite graph with unit-capacity edges for the noninteger entries. The fractional remainders give a feasible flow, so integral max flow supplies the rounding. Do this separately for each state. Zero entries stay zero.
+
+Let $E_i$ be the set of block words satisfying the rounded table for the actual local state word. Then
+\begin{equation}\label{size}
+ \sum_i\bits |E_i|\ge L(J)-O_{S,X}(B\log(b+1)).
+\end{equation}
+Indeed $|E_i|$ is a product of row multinomials. For counts $k$ of sum $a$, Stirling's inequalities give $\log\binom{a}{k}=aH(k/a)+O_X(\log(a+1))$, with $H$ the base-two Shannon entropy on the output alphabet. Replacing one fractional count by a number at distance at most one changes $u\log u$ by $O(\log(b+1))$ on $[0,b]$, including near zero by continuity and boundedness on $[0,2]$. Thus the sum differs from $\sum_s n_s H(J_s/n_s)$ by at most the stated error. The latter dominates $L(J)$ by the multinomial theorem.
+
+\section{Local labels with a programmable prefix}
+Set $D=\lceil\log(|X|^b)\rceil$. For each physical block length, construct a public map from words to binary vectors of length $D$. Every possible local state word and local joint table defines a fiber $E$. There are at most $U=|S|^b(b+1)^{|S||X|}$ such descriptions for one length. Set $A=(D+1)(2+\lceil\log U\rceil+D)$. For $|E|\ge A$ put $j_E=\lfloor\log(|E|/A)\rfloor$. We require that the visible labels of $E$ contain every $j_E$-bit string followed by $D-j_E$ zeros.
+
+Independently for each physical word choose a latent level $j$ uniformly from $0,\ldots,D$, then $j$ uniform bits. Show those bits padded by zeros. Demand that each requested latent pair occur on its fiber. Its miss probability is at most $\exp(-A/(D+1))$. There are at most $U2^D$ demands, so the expected number missed is below one. Assign latent pairs one word at a time, minimizing the conditional expected number of misses. A hit contributes zero; an unmet demand with $k$ unassigned words contributes $(1-1/((D+1)2^j))^k$. Exact comparisons cost polynomial time: $k\le |X|^b$, and all denominators divide $((D+1)2^D)^{|X|^b}$. The numbers of words, fibers and candidate pairs are $2^{O_{S,X}(b)}$. Initial and final expectations imply every demand is met.
+
+In a large fiber the encoder may vary the prefix freely and force the entire suffix to zero. In a smaller fiber choose any feasible word and freeze its whole label to the resulting value. This value can be nonzero. The reader applies exactly the same map to every received block.
+
+\begin{figure}[ht]
+\centering\input{diagram.tex}
+\caption{The block labeling used in the finite check, illustrated on five six-bit blocks. All five writes have three ones. The outer encoder can choose a symbol in each free block and must match the indicated symbol on each fixed block. One changed physical bit affects at most its own block label.}
+\end{figure}
+
+\section{A memory over a square field}
+Let $\ell=2\lceil\log(b+1)\rceil$, $R=2^{\ell/2}$, and $Q=R^2$. Pad labels to $h\ell$ bits, where $h=\lceil D/\ell\rceil$, and read them in groups of $\ell$ as elements of $\FF_Q$ in a fixed binary basis. There are $m=Bh$ positions. Each large fiber supplies $\lfloor j_E/\ell\rfloor$ whole free symbols, with remaining bits fixed to zero. All symbols in a small fiber are frozen. In each case the free bit count is at least $\log |E|-O_{S,X}(\log(b+1))$, since $\log A=O_{S,X}(\log(b+1))$ and at most $\ell-1$ prefix bits are discarded.
+
+The parties can compute a uniform guaranteed free-symbol count $F$. For each length and vector of local state counts enumerate all tables satisfying the local floor/ceiling bounds and row sums. Minimize the number of free symbols, which depends only on the fiber size. Minimize the sum of these local minima over vectors of block state counts summing to $(n_s)_s$ by dynamic programming on block index and cumulative counts. Each state space has at most $(n+1)^{|S|}$ elements. This minimization relaxes the global output column constraints. The row entropy estimate still holds for every local choice, as it used only the rounding bounds and state margins. Consequently
+\[
+ F\ell\ge L(J)-O_{S,X}(B\log(b+1)).
+\]
+Keep $F$ free symbols and fix any extras at zero. The result has $f=m-F$ arbitrary frozen positions, with their values known to the encoder. Each changed physical block affects at most $h$ virtual symbols, even when its latent level changes. Thus the outer error budget is $u=\min(m,eh)$.
+
+\section{Interpolation and correction}
+Suppose a function field over $\FF_Q$ has $m$ distinct rational evaluation places, a different rational place $P$, and genus $g\le G$. Write $V_t$ for evaluation of the one-point Riemann--Roch space $\mathcal L(tP)$ on the $m$ places. For $0\le t<m$ evaluation is injective, since a nonzero function with poles of total degree at most $t$ has at most $t$ distinct zeros. Set
+\[
+ t_0=f+2G,\qquad t_1=m-2u-G-1 .
+\]
+If $t_1\le t_0$, use a single message and write any allowed word. Otherwise choose a basis complement for $V_{t_0}$ in $V_{t_1}$. The dimension difference is $t_1-t_0$ by Riemann--Roch. Every message specifies a coset. If $D_f$ is the sum of the $f$ frozen places, both $t_0P$ and $t_0P-D_f$ have degree at least $2g-1$. Their dimensions differ by $f$, so the small space maps onto all assignments on those places. A linear solve gives a word in the message coset with the frozen values, and block search realizes it physically.
+
+For a received vector $y$, solve the linear equations $v_i y_i=w_i$ with $v\in V_{u+G}$, $w\in V_{t_1+u+G}$. Riemann--Roch gives a nonzero locator vanishing at all error places, since the divisor after subtracting them has degree at least $g$. Its product with the transmitted function gives a solution. Every nonzero solution has $v\ne0$ by injectivity. For the transmitted function $z$, the difference $w-vz$ has at least $m-u>t_1+u+G$ distinct zeros; it vanishes identically. Recover $z$ in $V_{t_1}$ by solving $v_i z_i=w_i$: at least $m-u-G>t_1$ nonzero locator positions remain. Read the coset. On inputs outside the promised radius return a default if a required solve fails.
+
+\section{Uniform evaluation matrices at every length}
+For completeness we justify a uniform bound $G=O(m/R+1)$ without restricting $m$ to tower lengths. Use the Garcia--Stichtenoth tower over $\FF_{R^2}$, with levels $K_a$ and successive equations $x_j^R+x_j=x_{j-1}^R/(x_{j-1}^{R-1}+1)$. The split evaluation set has $N_a=R^a(R-1)$ points, indexed by field tuples, the rational pole of $x_1$ is totally ramified, and $g(K_a)\le R^a$ \cite[\S5.2]{guo}. Take the smallest $a\ge1$ with $N_a\ge m$. For $a=1$ use polynomials on the rational line and $G=0$.
+
+For $a\ge2$ take the largest power of two $s\le R$ with $sm\le N_a$. Minimality gives $m\le N_a/s<2m$. On the last variable use translations by an additive subgroup of $\FF_R$ of size $s$. They fix the recursive equation in characteristic two, act freely on the split tuples, and fix the pole. In the fixed field the orbits give distinct rational places and the pole is totally ramified in the extension of degree $s$. Hurwitz gives quotient genus at most $1+(g(K_a)-1)/s$. We may take $G=1+\lceil2m/(R-1)\rceil$.
+
+For any needed $0\le t<m$, compute the evaluation basis of $\mathcal L_{K_a}(stP_\infty)$ on all $N_a$ split points by the Shum--Aleshnikov--Kumar--Stichtenoth--Deolalikar algorithm \cite[Thm.~5.5]{guo}. Impose equality of evaluations on each subgroup orbit. Since $st<N_a$, evaluation is injective; equality on all orbits is equivalent to invariance of the function. Descent divides the pole order by $s$ and preserves absence of other poles. The invariant subspace is exactly the pullback of $\mathcal L(tP)$ in the fixed field. Evaluate on one representative of each of $m$ selected orbits. Full tower cost is polynomial in $st$ and $R^a$; here $N_a<2Rm$. Finite fields and the subgroup can be generated by exhaustive irreducible-polynomial search and binary linear algebra at field size polynomial in $b$. Tuple enumeration proceeds along the recursion from split prefixes, of which there are at most $aN_a$ in total. Thus all algorithms have a polynomial bound in $n$ independent of $b,e,J$ for the fixed alphabets.
+
+The payload is $\ell\max(0,F-2u-3G-1)$. Since $h\ell=O_X(b)$, the error charge is $O_X(eb)$; also $G\ell=O_X(B+\ell)$, using $R\ge b+1$. This proves Theorem~\ref{thm}.
+
+\section{Applications and scope}
+\textbf{Cooling.} With $t$ forbidden positions in a binary write and at most $w$ ones, prescribe zero on the forbidden cells and exactly $W=\min(w,\lfloor(n-t)/2\rfloor)$ ones elsewhere. For a fixed forbidden set, the number of legal outputs is at most $(n+1)\binom{n-t}{W}$. Thus for $t/n\to\tau<1$, $w/n\to\omega$, and $e=o(n)$, the exact limiting rate is
+\[
+ (1-\tau)H_2\!\left(\min\{\omega/(1-\tau),1/2\}\right),
+\]
+where $H_2$ is binary entropy; the rate is zero at $\tau=1$. For fixed prescribed weight use $W=w\le n-t$ directly. With one quarter of the cells forbidden and at most one quarter written to one, the asymptotic rate is $\tfrac34H_2(1/3)$, about $0.689$ bits per cell. This statement concerns the coding model of \cite{cool}; it gives no estimate of a device's temperature.
+
+\textbf{Unknown type at the reader.} Fix $n,b,e,S,X$. The large code and block maps are independent of $J$. Order a basis of the large code by extending bases along its pole-order filtration. In descending order of basis index, the first $t_1-t_0$ coefficients are unaffected by the interpolation. Use their bits for a fixed-length header giving the payload length and then the payload. A header of $\lceil\log(m\ell+1)\rceil$ bits suffices. The reader recovers the large codeword and parses this header with no information about the type or number of frozen cells. This supplies one decoder for every table with enough surplus bits for the header. The overhead $O_X(\log(n+1))$ is absorbed by Theorem~\ref{thm}. For smaller public tables its one-message option remains available with the public-type decoder. The threshold matters: a family containing singleton fibers forcing every possible word cannot simultaneously guarantee recovery of other messages on top of a common empty message for all those fibers.
+
+For binary cells frozen to either of their prescribed values, put a balanced row on the remaining $k$ cells. Then $L(J)=\log\binom{k}{\lfloor k/2\rfloor}\ge k-\log(k+1)$. Every fixed positive free fraction is therefore served by the same decoder at a vanishing gap, even when every read suffers $o(n)$ substitutions under a common public bound. Con, Gabrys and Yaakobi's deterministic strong stuck-at theorem has fixed gap $\epsilon$ and encoding time $n^{O(1/\epsilon)}$ \cite[Thm.~1.5]{con}. Gabizon and Shaltiel give a randomized expected-polynomial-time encoder and, for frozen fraction below one half, a BCH specialization with $o(\sqrt n)$ errors \cite[Cor.~1.12]{gabizon}.
+
+\textbf{Several writes on a transition graph.} Let the finite alphabet be the vertex set of a directed graph with a cost on each allowed edge and a fixed initial symbol. For $T$ prescribed tables with compatible consecutive margins and allowed support, apply Theorem~\ref{thm} on each write. Every message history obeys exactly the specified transition counts and therefore the same total cost. The encoder sees the actual memory at each stage. The decoder can have $e=o(n)$ arbitrary transient read substitutions on every write. A stationary table with equal row and column margins can be reused indefinitely from any matching initial type.
+
+For fixed $T$ this gives the entire capacity region of Kobayashi, Morita and Manada \cite[Thm.~III.1]{wcm} with an efficient code and sublinear transient read errors. In their formula choose an admissible law of paths $(s_0,\ldots,s_T)$. Round down $n$ times each path probability and assign the remainder to a cheapest supported path. All margins between successive integer tables now agree, allowed edges remain allowed, and total cost per cell stays within the original average bound. The path alphabet is finite, so the rounded law converges. On write $i$, the multinomial estimate gives $L(J_i)/n\to H(S_i\mid S_{i-1})$. Any lower rate is available by restriction. For given integer tables the algorithms are uniform. For rational costs one can also enumerate the polynomially many length-$n$ path-count vectors for fixed graph and $T$, retaining the feasible rate vectors. The converse already holds without noise by the cited theorem. Persistent changes to the stored state between writes are outside this application.
+
+\textbf{Priority and checks.} The noiseless partition of an exact conditional type already appears in \cite[\S IV, (27)--(30)]{wcm}. En Gad et al. prove binary strong-WOM existence \cite[Prop.~13]{wom}; Davis gives deterministic capacity attainment for the noiseless binary constant-weight problem \cite{davis}. The conditional-expectation coloring here builds on Davis. Shpilka gives deterministic capacity-achieving multiwrite WOM codes and sketches the larger-alphabet construction with approximate conditional counts \cite[\S2.5]{shpilka}. The present bound does not answer his short-block-length question. Ahlswede, Bassalygo and Pinsker give binary constant-weight rates when possible error locations are known to the encoder \cite{abp}; Li and Jiang study a stochastic noisy write-efficient channel \cite{li}. Nested masking and error correction are established techniques \cite{mask}. The proposed contribution is deterministic, uniformly efficient recovery under exact arbitrary joint counts and unrestricted sublinear read substitutions. Priority for that combination is provisional.
+
+\section{Finite checks}
+In the binary example of the figure, order the 20 six-bit words of weight three by integer value starting at index zero, and label a word by its index modulo eight. For instance 010101 is at index five and carries field symbol 101. A free block can write any of the eight symbols. A block with its six cells fixed can be forced to that same word; seeing its weight tells the reader nothing about the freedom of the writer. Combine seven blocks with two frozen and five free, and use the seven nonzero points of $\FF_8$ for evaluation. Polynomials of degree at most four give minimum distance three. The coefficients of degrees three and four carry a six-bit message; interpolation of the two forced values uses degree at most one. Thus a single substitution anywhere in the 42 physical cells can be corrected.
+
+The accompanying checks reproduced Davis's three small instances and 1,024-cell case. An independent finite model tested all 56,448 single-bit corruptions across 21 choices of two frozen blocks and 64 messages; its free and fixed six-bit blocks all have weight three. It also checked 34,123 rounded tables, overlapping local label demands, and 22 pole bounds on a nontrivial intermediate tower. A second implementation, over the prime field of size eleven, decoded 3,948 corrupted words with four different payload lengths without receiving the length. For 900 path-count approximations on a cyclic graph, direct checks preserved the cost bound and all three intermediate margins. These finite tests exercise the construction; the theorem covers the full parameter range.
+
+Lean verifies the bound on Hamming distortion and the passage from subcube realizability, masking and distance to a state-independent decoder. The tower, rate and deterministic algorithm are proved in the text.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the review of Cinna Davis's public problem collection and directed the follow-up research and manuscript revision. OpenAI Codex assisted with deriving the transition counts and checking the constrained-memory formulas. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{12}
+\bibitem{abp} R. Ahlswede, L. Bassalygo and M. Pinsker, Binary constant-weight codes correcting localized errors and defects, \emph{Problems Inform. Transmission} 30 (1994), 102--104. \href{https://www.mathnet.ru/eng/ppi227}{Article}.
+\bibitem{mask} H. Al Kim, S. Puchinger, L. Tolhuizen and A. Wachter-Zeh, Coding and bounds for partially defective memory cells. \href{https://arxiv.org/abs/2202.07541}{arXiv:2202.07541}.
+\bibitem{cool} Y. Chee, T. Etzion, H. Kiah and A. Vardy, Cooling codes: thermal-management coding for high-performance interconnects. \href{https://ymchee66.github.io/home/PDF/coolingjournal.pdf}{Article}.
+\bibitem{con} R. Con, R. Gabrys and E. Yaakobi, One code fits all: strong stuck-at codes for versatile memory encoding. \href{https://arxiv.org/abs/2403.19061}{arXiv:2403.19061}.
+\bibitem{davis} C. Davis, Efficient constant-weight strong write-once memory codes. \href{https://github.com/1337isnot1337/solved-conjectures/tree/f80374b50ee926c3324ab5b2e51ea6b87f142292/results/constant-weight-strong-wom}{Proof and finite instances}.
+\bibitem{wom} E. En Gad, E. Yaakobi, A. Jiang and J. Bruck, Rank-modulation rewrite coding for flash memories, \emph{IEEE Trans. Inform. Theory} 61 (2015), 4209--4226. \href{https://yaakobi.net.technion.ac.il/files/2015/11/16_RM_Rewriting_IT15.pdf}{Article}.
+\bibitem{gabizon} A. Gabizon and R. Shaltiel, Invertible zero-error dispersers and defective memory with stuck-at errors. \href{https://www.cs.haifa.ac.il/~ronen/online_papers/defects_full.pdf}{Article}.
+\bibitem{guo} Z. Guo and N. Ron-Zewi, Efficient list-decoding with constant alphabet and list sizes, \S5.2, including the effective basis theorem of K. Shum, I. Aleshnikov, P. V. Kumar, H. Stichtenoth and V. Deolalikar. \href{https://arxiv.org/abs/2011.05884}{arXiv:2011.05884}.
+\bibitem{wcm} T. Kobayashi, H. Morita and A. Manada, On the capacity of write-constrained memories. \href{https://doi.org/10.1109/TIT.2017.2739781}{DOI 10.1109/TIT.2017.2739781}.
+\bibitem{li} Q. Li and A. Jiang, Coding for noisy write-efficient memories. \href{https://people.engr.tamu.edu/ajiang/Publications/2014/wemFull.pdf}{Article}.
+\bibitem{shpilka} A. Shpilka, Capacity achieving multiwrite WOM codes. \href{https://arxiv.org/abs/1209.1128}{arXiv:1209.1128}.
+\end{thebibliography}
+\end{document}

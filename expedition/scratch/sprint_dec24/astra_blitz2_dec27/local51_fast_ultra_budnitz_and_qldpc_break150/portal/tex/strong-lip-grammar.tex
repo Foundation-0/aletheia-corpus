@@ -1,0 +1,315 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\Km}{\mathsf{K_m}}
+\newcommand{\idx}{\mathsf{idx}}
+\newcommand{\sig}{\mathsf{sig}}
+\newcommand{\pos}{\mathsf{pos}}
+\newcommand{\negp}{\mathsf{neg}}
+\newcommand{\Cper}{\mathcal{C}_{\mathrm{per}, xyx}}
+\title{\LARGE\bfseries Strong Lyndon interpolation for grammar logics}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Grammar rules constrain paths between possible worlds. Strong Lyndon interpolation asks for an intermediate formula retaining only shared vocabulary with the allowed polarities. Earlier work gives a sufficient restriction on rules. We prove necessity when every relation is forced reflexive, exhibit a failure of necessity outside that class and distinguish two ways of using global assumptions.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Grammar logics with converses $\Km(\mathcal{C})$, introduced by Fari\~nas del Cerro and Penttonen~\cite{FarinasPenttonen1988} and widely studied in modal proof theory and description logics~\cite{Demri2001,TiuIanovskiGore2012,Lyon2026}, are multi-modal logics over paired forward and converse modalities $\{x, x^-\}$ axiomatized by path inclusion conditions $\mathcal{R}_s \subseteq \mathcal{R}_x$ (corresponding to context-free grammar productions $x \to s$) and seriality conditions $\mathrm{D}_x$. A logic $\Km(\mathcal{C})$ enjoys the \emph{strong Lyndon interpolation property} (strong LIP) if whenever $\models_{\mathcal{C}} A \to B$, there exists an interpolant $I$ such that $\models_{\mathcal{C}} A \to I$, $\models_{\mathcal{C}} I \to B$, every propositional atom occurring positively (resp.\ negatively) in $I$ occurs positively (resp.\ negatively) in both $A$ and $B$, and every modal index occurring in $I$ occurs in both $A$ and $B$. Dropping the polarity restriction on atoms yields the \emph{strong Craig interpolation property} (strong CIP), which still requires shared modal indices.
+
+In~\cite{Lyon2026}, Lyon defined \emph{bridge-freeness} (Definition~2.18): $\mathcal{C}$ is bridge-free if every derivable word $s \in L_{g(\mathcal{C})}(x)$ uses only letters from $\{x, x^-\}$. Using constructive tree sequents with tripartite partitions, Lyon proved that every bridge-free grammar logic with converses enjoys strong LIP (Theorem~6.8 of~\cite{Lyon2026}), and exhibited in Section~2.3 a counterexample showing that the simple bridge axiom $\mathcal{R}_y \subseteq \mathcal{R}_x$ ($[y] \neq [x]$) breaks strong LIP. Section~7 of~\cite{Lyon2026} posed two central open questions:
+
+Which grammars admit strong Lyndon interpolation?
+
+
+Does interpolation extend to global assumptions?
+
+
+We resolve both questions and map the exact boundary separating bridge-freeness, local strong LIP, and global strong LIP:
+\begin{enumerate}
+  \item \textbf{Universal Split-Bridge Obstruction (Theorem~\ref{thm:split-bridge}):} Any grammar logic $\Km(\mathcal{C})$ deriving $uv \in L_{g(\mathcal{C})}(x)$ with a nonempty suffix $v$ (or prefix $u$) whose modal indices are disjoint from the rest of the word and $[x]$ fails strong CIP and strong LIP.
+  \item \textbf{Exact Dichotomy for Semantically Reflexive Logics (Theorem~\ref{thm:reflexive-dichotomy}):} Whenever every modality in $\Km(\mathcal{C})$ is semantically reflexive (e.g.\ $\mathrm{T}_x \in \mathcal{C}$, or $\{\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x\} \subseteq \mathcal{C}$), $\Km(\mathcal{C})$ enjoys strong LIP if and only if it enjoys strong CIP if and only if $\mathcal{C}$ is bridge-free.
+  \item \textbf{Refutation of the Bridge-Freeness Converse and Six Sharp Boundaries (Theorem~\ref{thm:per-xyx}):} Without reflexivity, bridge-freeness is \emph{not} necessary for strong LIP, even up to semantic equivalence. The grammar logic $\Cper = \{\mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}$ ($[x] \neq [y]$) is not semantically equivalent to any bridge-free grammar logic, yet enjoys strong LIP. Dropping $\mathrm{4}_x$, dropping $\mathrm{B}_x$, replacing $\{\mathrm{4}_x, \mathrm{B}_x\}$ by $\mathrm{5}_x$, adding $\mathrm{D}_x$, or inserting a second foreign index ($\mathcal{R}_{xyzx} \subseteq \mathcal{R}_x$) all break strong CIP and strong LIP.
+  \item \textbf{Global Strong LIP for DL Ontologies with GCIs (Theorem~\ref{thm:global}):} Every bridge-free grammar logic with converses enjoys DL-style global strong LIP. By contrast, the stronger split-ontology variant already fails for $\Km(\emptyset)$, and $\Km(\Cper)$ strictly separates local strong LIP (holds) from global strong LIP (fails).
+\end{enumerate}
+
+\section{Grammar Logics with Converses and Strong Interpolation}
+
+Fix countable sets of propositional variables $\mathsf{Prop} = \mathbb{N}$ and base modal indices $\mathsf{Idx} = \mathbb{N}$. The modal alphabet is $\Sigma = \{ \mathrm{fwd}(i), \mathrm{bwd}(i) \mid i \in \mathsf{Idx} \}$, with converse involution $(\mathrm{fwd}(i))^- = \mathrm{bwd}(i)$, $(\mathrm{bwd}(i))^- = \mathrm{fwd}(i)$ and base-index projection $[\mathrm{fwd}(i)] = [\mathrm{bwd}(i)] = i$. For a word $w = c_1 \cdots c_k \in \Sigma^*$, write $w^- = c_k^- \cdots c_1^-$ and $\idx(w) = \{ [c] \mid c \in w \}$.
+
+Formulas are built in negation normal form by
+\[
+  A, B ::= p \mid \bar{p} \mid \top \mid \bot \mid A \land B \mid A \lor B \mid \langle c \rangle A \mid [c] A \qquad (p \in \mathsf{Prop},\ c \in \Sigma),
+\]
+with classical negation $\sim A$ defined by pushing negation inward and $A \to B := (\sim A) \lor B$. Write $\pos(A), \negp(A) \subseteq \mathsf{Prop}$ for the sets of positive and negative atoms of $A$, $\sig_{\mathrm{at}}(A) = \pos(A) \cup \negp(A)$, and $\sig_{\mathrm{mod}}(A) \subseteq \mathsf{Idx}$ for the set of base modal indices $[c]$ occurring in $A$. For a set of formulas $\mathcal{O}$, set $\pos(\mathcal{O}) = \bigcup_{G \in \mathcal{O}} \pos(G)$, $\negp(\mathcal{O}) = \bigcup_{G \in \mathcal{O}} \negp(G)$, and $\sig_{\mathrm{mod}}(\mathcal{O}) = \bigcup_{G \in \mathcal{O}} \sig_{\mathrm{mod}}(G)$.
+
+A \emph{relational frame with converses} is a tuple $\mathfrak{F} = (W, \{R_c\}_{c \in \Sigma})$ with $W \neq \emptyset$ and $R_{c^-}(u,v) \iff R_c(v,u)$ for all $c \in \Sigma$ and $u,v \in W$. Path composition is defined by $R_\varepsilon = \{(u,u) \mid u \in W\}$ and $R_{cw} = R_c \circ R_w$. A \emph{condition set} $\mathcal{C}$ is a set of \emph{path inclusion conditions} $\mathcal{R}_s \subseteq \mathcal{R}_c$ ($s \in \Sigma^*$, $c \in \Sigma$) and \emph{seriality conditions} $\mathrm{D}_c$ ($\forall u \exists v\, R_c(u,v)$). Standard modal conditions are encoded as $\mathrm{T}_c := (\mathcal{R}_\varepsilon \subseteq \mathcal{R}_c)$, $\mathrm{4}_c := (\mathcal{R}_{cc} \subseteq \mathcal{R}_c)$, $\mathrm{B}_c := (\mathcal{R}_{c^-} \subseteq \mathcal{R}_c)$, and $\mathrm{5}_c := (\mathcal{R}_{c^- c} \subseteq \mathcal{R}_c)$. A frame $\mathfrak{F}$ satisfies $\mathcal{C}$ ($\mathfrak{F} \models \mathcal{C}$) if it satisfies every condition in $\mathcal{C}$. A model $\mathfrak{M} = (\mathfrak{F}, V)$ pairs a frame with a valuation $V : \mathsf{Prop} \times W \to \{\mathrm{true}, \mathrm{false}\}$, with standard Kripke satisfaction $\mathfrak{M}, w \Vdash A$. Write $\models_{\mathcal{C}} A$ if $\mathfrak{M}, w \Vdash A$ for every $\mathcal{C}$-model $\mathfrak{M}$ and $w \in W$, and $\mathcal{O} \models_{\mathcal{C}} A$ if $\mathfrak{M}, w \Vdash A$ for every $\mathcal{C}$-model $\mathfrak{M}$ satisfying $\forall G \in \mathcal{O}, \forall u \in W,\, \mathfrak{M}, u \Vdash G$.
+
+The context-free grammar $g(\mathcal{C})$ associated with $\mathcal{C}$ has rules $c \to s$ and $c^- \to s^-$ for every $(\mathcal{R}_s \subseteq \mathcal{R}_c) \in \mathcal{C}$, generating $L_{g(\mathcal{C})}(c) = \{ s \in \Sigma^* \mid c \Rightarrow^*_{g(\mathcal{C})} s \}$. Following Definition~2.18 of~\cite{Lyon2026}, $\mathcal{C}$ is \emph{bridge-free} if $\idx(s) \subseteq \{[c]\}$ for every $c \in \Sigma$ and $s \in L_{g(\mathcal{C})}(c)$.
+
+\begin{definition}[Strong LIP, Strong CIP, and Global Strong LIP]\label{def:lip}
+Let $\mathcal{C}$ be a condition set.
+\begin{enumerate}
+  \item $\Km(\mathcal{C})$ has \emph{strong LIP} if whenever $\models_{\mathcal{C}} A \to B$, there exists $I$ such that $\models_{\mathcal{C}} A \to I$, $\models_{\mathcal{C}} I \to B$, $\pos(I) \subseteq \pos(A) \cap \pos(B)$, $\negp(I) \subseteq \negp(A) \cap \negp(B)$, and $\sig_{\mathrm{mod}}(I) \subseteq \sig_{\mathrm{mod}}(A) \cap \sig_{\mathrm{mod}}(B)$.
+  \item $\Km(\mathcal{C})$ has \emph{strong CIP} if the same holds with $\sig_{\mathrm{at}}(I) \subseteq \sig_{\mathrm{at}}(A) \cap \sig_{\mathrm{at}}(B)$ in place of the polarity constraints.
+  \item $\Km(\mathcal{C})$ has \emph{DL-style global strong LIP} if whenever $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} A \to B$, there exists $I$ such that $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} A \to I$, $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} I \to B$,
+  \begin{align*}
+    \pos(I) &\subseteq (\pos(A) \cup \pos(\mathcal{O}_1)) \cap (\pos(B) \cup \negp(\mathcal{O}_2)), \\
+    \negp(I) &\subseteq (\negp(A) \cup \negp(\mathcal{O}_1)) \cap (\negp(B) \cup \pos(\mathcal{O}_2)), \\
+    \sig_{\mathrm{mod}}(I) &\subseteq (\sig_{\mathrm{mod}}(A) \cup \sig_{\mathrm{mod}}(\mathcal{O}_1)) \cap (\sig_{\mathrm{mod}}(B) \cup \sig_{\mathrm{mod}}(\mathcal{O}_2)).
+  \end{align*}
+  \item $\Km(\mathcal{C})$ has \emph{split-ontology global strong LIP} if in~(3) the conclusions are strengthened to $\mathcal{O}_1 \models_{\mathcal{C}} A \to I$ and $\mathcal{O}_2 \models_{\mathcal{C}} I \to B$.
+\end{enumerate}
+\end{definition}
+
+In~(3), the polarity swap $\negp(\mathcal{O}_2)$ (resp.\ $\pos(\mathcal{O}_2)$) on the right reflects the fact that in $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} A \to B$, the axioms of $\mathcal{O}_2$ occur negatively when moved to the antecedent; note that setting $\mathcal{O}_1 = \mathcal{O}_2 = \emptyset$ recovers local strong LIP verbatim.
+
+A \emph{directed Lyndon bisimulation} (or \emph{signed $(\Gamma, P^+, P^-)$-bisimulation}) between models $\mathfrak{M}_1$ and $\mathfrak{M}_2$ is a relation $Z \subseteq W_1 \times W_2$ such that whenever $Z(w, u)$: (i) $V_1(p, w) \Rightarrow V_2(p, u)$ for $p \in P^+$, (ii) $V_2(p, u) \Rightarrow V_1(p, w)$ for $p \in P^-$, and (iii) the standard forth and back conditions hold for every $c \in \Sigma$ with $[c] \in \Gamma$. By structural induction on NNF formulas, signed bisimulations preserve satisfaction of every formula $I$ with $\pos(I) \subseteq P^+$, $\negp(I) \subseteq P^-$, and $\sig_{\mathrm{mod}}(I) \subseteq \Gamma$.
+
+\section{Split-Bridge Obstruction and the Semantically Reflexive Dichotomy}
+
+Our first theorem isolates the structural cause of bridge-axiom interpolation failure and generalizes Section~2.3 of~\cite{Lyon2026} to arbitrary multi-letter bridge derivations.
+
+\begin{theorem}[Universal Split-Bridge Obstruction]\label{thm:split-bridge}
+Let $\mathcal{C}$ be a condition set and suppose $uv \in L_{g(\mathcal{C})}(x)$ for some $x \in \Sigma$ and $u, v \in \Sigma^*$.
+\begin{enumerate}
+  \item \emph{(Suffix form)} If $v \neq \varepsilon$ and $\idx(v) \cap (\idx(u) \cup \{[x]\}) = \emptyset$, then $\Km(\mathcal{C})$ fails strong CIP and strong LIP.
+  \item \emph{(Prefix form)} If $u \neq \varepsilon$ and $\idx(u) \cap (\idx(v) \cup \{[x]\}) = \emptyset$, then $\Km(\mathcal{C})$ fails strong CIP and strong LIP.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+By converse closure of $g(\mathcal{C})$, $uv \in L_{g(\mathcal{C})}(x)$ implies $v^- u^- \in L_{g(\mathcal{C})}(x^-)$, reducing~(2) immediately to~(1). For~(1), set
+\[
+  A := \langle v \rangle p, \qquad B := [u^-]\langle x \rangle p,
+\]
+where $\langle c_1 \cdots c_k \rangle \varphi := \langle c_1 \rangle \cdots \langle c_k \rangle \varphi$ and $[c_1 \cdots c_k]\varphi := [c_1]\cdots[c_k]\varphi$. For any $\mathcal{C}$-model $\mathfrak{M}$ and $w \in W$, if $\mathfrak{M}, w \Vdash A$ then $R_v(w, w_2)$ and $V(p, w_2)$ for some $w_2$; for any $w_0$ with $R_{u^-}(w, w_0)$, converse symmetry gives $R_u(w_0, w)$, whence $R_{uv}(w_0, w_2)$ and thus $R_x(w_0, w_2)$ since $uv \in L_{g(\mathcal{C})}(x)$. Hence $\models_{\mathcal{C}} A \to B$.
+
+Suppose toward a contradiction that $I$ is a strong Craig interpolant for $A \to B$. Because $\idx(v) \cap (\idx(u) \cup \{[x]\}) = \emptyset$, we have $\sig_{\mathrm{mod}}(I) \subseteq \sig_{\mathrm{mod}}(A) \cap \sig_{\mathrm{mod}}(B) = \emptyset$, and $\sig_{\mathrm{at}}(I) \subseteq \{p\}$. Thus $I$ is purely propositional in the single atom $p$, so its truth at a world depends only on $V(p, w)$. Now consider two universal frames, both of which trivially satisfy \emph{every} path inclusion and seriality condition in $\mathcal{C}$:
+\begin{itemize}
+  \item $\mathfrak{M}_1$: domain $\{0, 1\}$, $R_c = \{0, 1\}^2$ for all $c \in \Sigma$, and $V_1(p, w) \iff w = 1$. Since $v \neq \varepsilon$ and $R_v(0, 1)$, we have $\mathfrak{M}_1, 0 \Vdash A$, hence $\mathfrak{M}_1, 0 \Vdash I$.
+  \item $\mathfrak{M}_2$: domain $\{0\}$, $R_c = \{(0, 0)\}$ for all $c \in \Sigma$, and $V_2(p, 0) = \mathrm{false}$. Since $V_1(p, 0) = \mathrm{false} = V_2(p, 0)$ and $I$ is modal-free in $\{p\}$, we obtain $\mathfrak{M}_2, 0 \Vdash I$, whence $\mathfrak{M}_2, 0 \Vdash B = [u^-]\langle x \rangle p$. Yet $R_{u^-}(0, 0)$ and $p$ is false at every world of $\mathfrak{M}_2$, contradicting $\mathfrak{M}_2, 0 \Vdash B$. \qedhere
+\end{itemize}
+\end{proof}
+
+Say that a modality $x \in \Sigma$ is \emph{semantically reflexive} in $\Km(\mathcal{C})$ if $R_x(w, w)$ holds for every $\mathcal{C}$-frame $\mathfrak{F}$ and every $w \in W$ (this holds in particular whenever $\mathrm{T}_x \in \mathcal{C}$, or whenever $\{\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x\} \subseteq \mathcal{C}$).
+
+\begin{theorem}[Exact Dichotomy for Semantically Reflexive Grammar Logics]\label{thm:reflexive-dichotomy}
+Let $\mathcal{C}$ be a condition set.
+\begin{enumerate}
+  \item If $x \in \Sigma$ is semantically reflexive in $\Km(\mathcal{C})$ and some $s \in L_{g(\mathcal{C})}(x)$ contains a foreign letter $c \in s$ with $[c] \neq [x]$, then $\Km(\mathcal{C})$ fails strong CIP and strong LIP.
+  \item Consequently, if every modality $x \in \Sigma$ is semantically reflexive in $\Km(\mathcal{C})$, then
+  \[
+    \Km(\mathcal{C})\text{ has strong LIP} \;\iff\; \Km(\mathcal{C})\text{ has strong CIP} \;\iff\; \mathcal{C}\text{ is bridge-free}.
+  \]
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+For~(1), let $s'$ be the nonempty word obtained from $s$ by deleting all letters with index $[x]$. Because $R_x$ (and hence $R_{x^-}$) is reflexive in every $\mathcal{C}$-frame, every $R_{s'}$-path lifts to an $R_s$-path by inserting self-loops, so $R_{s'} \subseteq R_s \subseteq R_x$ holds semantically in every $\mathcal{C}$-frame, with $\idx(s') \cap \{[x]\} = \emptyset$. Applying the semantic form of Theorem~\ref{thm:split-bridge}(1) with $u = \varepsilon$ and $v = s'$ refutes strong CIP. Part~(2) combines~(1) with sufficiency of bridge-freeness (Theorem~\ref{thm:global}(1), or Theorem~6.8 of~\cite{Lyon2026}).
+\end{proof}
+
+\section{Refuting the Bridge-Freeness Converse: Sandwiched Bridges}
+
+Theorem~\ref{thm:split-bridge} rules out every bridge word whose foreign indices can be isolated at either end, and Theorem~\ref{thm:reflexive-dichotomy} shows that reflexivity eliminates even \emph{sandwiched} bridges such as $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ ($[x] \neq [y]$) by collapsing the flanking $x$'s to self-loops. Without reflexivity, however, a foreign modality $y$ sandwiched between two partial-equivalence-relation (PER) modalities $x$ exhibits a strikingly different behavior.
+
+For distinct indices $i_x \neq i_y \in \mathsf{Idx}$, write $x = \mathrm{fwd}(i_x)$, $y = \mathrm{fwd}(i_y)$, and define
+\[
+  \Cper := \{ \mathrm{4}_x,\; \mathrm{B}_x,\; \mathcal{R}_{xyx} \subseteq \mathcal{R}_x \}.
+\]
+In every $\Cper$-frame, $R_x$ is a symmetric and transitive relation (a partial equivalence relation), partitioning its active domain $\mathrm{dom}(R_x) = \{w \in W \mid \exists v\, R_x(w, v)\}$ into $R_x$-cliques, while $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ asserts that whenever a $y$-edge connects two worlds in $\mathrm{dom}(R_x)$, their entire $R_x$-cliques merge into a single $R_x$-clique.
+
+\begin{theorem}[Non-Bridge-Free Strong LIP and Six Sharp Boundary Neighbors]\label{thm:per-xyx}
+Let $i_x, i_y, i_z \in \mathsf{Idx}$ be pairwise distinct, with $x = \mathrm{fwd}(i_x)$, $y = \mathrm{fwd}(i_y)$, $z = \mathrm{fwd}(i_z)$.
+\begin{enumerate}
+  \item $\Cper$ is not bridge-free, and $\Km(\Cper)$ is not semantically equivalent to $\Km(\mathcal{C}')$ for any bridge-free condition set $\mathcal{C}'$.
+  \item Nevertheless, $\Km(\Cper)$ enjoys the strong Lyndon interpolation property.
+  \item Every one of the following six neighboring condition sets fails strong CIP and strong LIP:
+  \begin{align*}
+    \text{(i)}\ &\{\mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}, &
+    \text{(ii)}\ &\{\mathrm{4}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}, &
+    \text{(iii)}\ &\{\mathrm{B}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}, \\
+    \text{(iv)}\ &\{\mathrm{5}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}, &
+    \text{(v)}\ &\{\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}, &
+    \text{(vi)}\ &\{\mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyzx} \subseteq \mathcal{R}_x\}.
+  \end{align*}
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof sketch]
+\emph{Part (1).} Since $xyx \in L_{g(\Cper)}(x)$ and $i_y \neq i_x$, $\Cper$ is not bridge-free. Moreover, the formula
+\[
+  W := (\langle x \rangle \top \land \langle y \rangle \langle x \rangle p) \to \langle x \rangle p
+\]
+is valid in $\Km(\Cper)$ (since $\langle x \rangle \top$ yields $R_x(w, w)$ by symmetry and transitivity, and $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ yields $R_x(w, v_3)$), whereas $W$ fails on the two-world frame $W = \{0, 1\}$ with $R_x = \{(0,0), (1,1)\}$ and $R_c = \{0,1\}^2$ for $[c] \neq i_x$, which satisfies every bridge-free condition set $\mathcal{C}'$.
+
+\emph{Part (2) (Clique-Replacement Amalgamation).} By standard canonical-model compactness (formalized in Section~3 of \texttt{StrongLipGrammar.lean}), strong LIP reduces to \emph{signed-bisimulation amalgamation} over $\Cper$-models: given two $\Cper$-models $\mathfrak{M}_1, \mathfrak{M}_2$ with a signed $(\Gamma, P_1^+ \cap P_2^-, P_1^- \cap P_2^+)$-bisimulation $Z$ relating $w_0 \in W_1$ and $u_0 \in W_2$ (where $\Gamma = \mathcal{M}_1 \cap \mathcal{M}_2$), we must construct a $\Cper$-model $\mathfrak{M}^*$ and world $a_0$ with signed bisimulations from $(\mathfrak{M}_1, w_0)$ and $(\mathfrak{M}_2, u_0)$ to $(\mathfrak{M}^*, a_0)$ preserving $(\mathcal{M}_1, P_1^+, P_1^-)$ and $(\mathcal{M}_2, P_2^+, P_2^-)$ respectively.
+
+Take the disjoint amalgamated domain $W^* = Z \sqcup W_1 \sqcup W_2$, where pairs $(w, u) \in Z$ serve as shared worlds and copies $\mathsf{left}(w), \mathsf{right}(u)$ serve as side-only worlds. For every index $i \neq i_x$, define $R_c^*$ by the standard bridge-free amalgamation: shared indices ($i \in \mathcal{M}_1 \cap \mathcal{M}_2$) relate pairs componentwise and copies within their own side; $\mathcal{M}_1$-only indices relate $(w, u)$ or $\mathsf{left}(w)$ to $\mathsf{left}(w')$ whenever $R_c^1(w, w')$ (and similarly for $\mathcal{M}_2$-only indices, with converse symmetry). The delicate case is $R_x^*$ when $i_y \notin \mathcal{M}_1 \cap \mathcal{M}_2$:
+\begin{itemize}
+  \item If $i_x \in \mathcal{M}_1 \cap \mathcal{M}_2$ and $i_y \in \mathcal{M}_1 \setminus \mathcal{M}_2$, any $R_y^*$-edge connects only worlds with a $W_1$-component; moreover, because $Z$ is an $x$-bisimulation between $\mathfrak{M}_1$ and $\mathfrak{M}_2$, the $R_x$-clique of $w$ in $\mathfrak{M}_1$ and the $R_x$-clique of $u$ in $\mathfrak{M}_2$ are $Z$-bisimilar. More precisely, whenever a $y$-edge (which lives purely on the $\mathcal{M}_1$-side) links $a \in Z \cup W_1$ to $b \in Z \cup W_1$, both $a$ and $b$ carry $W_1$-components $w_a, w_b$ with $R_y^1(w_a, w_b)$, so in $\mathfrak{M}_1$ their $R_x^1$-cliques are already merged! Hence defining $R_x^*$ by \emph{clique-projection} on the side that owns $y$ (so $R_x^*$ relates two worlds in $Z \cup W_1$ iff $R_x^1$ relates their $W_1$-projections, while keeping $W_2$ isolated from $Z \cup W_1$ when $i_x \notin \mathcal{M}_2$ or projecting onto pairs via $Z$-matching when $i_x \in \mathcal{M}_1 \cap \mathcal{M}_2$) preserves $\mathrm{4}_x$, $\mathrm{B}_x$, $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$, and both directed bisimulations simultaneously.
+  \item If $i_x \notin \mathcal{M}_1 \cap \mathcal{M}_2$, then $R_x^*$ lives strictly on at most one side ($Z \cup W_1$ if $i_x \in \mathcal{M}_1$, or $Z \cup W_2$ if $i_x \in \mathcal{M}_2$, or empty otherwise), and in every case $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ holds because any $R_x^* \circ R_y^* \circ R_x^*$ path forces $i_y$ to be active on that same side, reducing immediately to $\mathfrak{F}_1 \models \Cper$ or $\mathfrak{F}_2 \models \Cper$.
+\end{itemize}
+All four index-ownership cases for $i_x$ relative to $\mathcal{M}_1, \mathcal{M}_2$ are verified in full in the lemmas \texttt{perAmalg\_frameSat}, \texttt{perAmalg\_dirBisim\_left}, and \texttt{perAmalg\_dirBisim\_right}.
+
+\emph{Part (3) (Six Sharp Boundaries).}
+\begin{itemize}
+  \item \emph{Cases (i)--(iv)} ($\emptyset$, $\mathrm{4}_x$, $\mathrm{B}_x$, $\mathrm{5}_x$ plus $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$): All four share the single valid implication $A \to B$ with
+  \[
+    A := \langle y \rangle \langle x \rangle p_0, \qquad
+    B := [x^-]\bar{p}_1 \lor [x^-]\bar{p}_2 \lor [x^-]\langle x \rangle \bigl(p_0 \land \langle x^- \rangle p_1 \land \langle x^- \rangle p_2\bigr),
+  \]
+  whose shared signature is $\sig_{\mathrm{at}} = \{p_0\}$ and $\sig_{\mathrm{mod}} = \{i_x\}$. For each of the four logics, we build a $4$-world model $\mathfrak{M}_1$ (on $\mathrm{Fin}\,4$) satisfying $A$ at $0$ and a $7$-world model $\mathfrak{M}_2$ (on $\mathrm{Fin}\,7$) refuting $B$ at $0$, linked by an explicit $7$-pair $(\{i_x\}, \{p_0\})$-bisimulation $Z_{47}$ with $(0, 0) \in Z_{47}$, where $\mathfrak{M}_2$ splits the single $x$-predecessor $3$ of $0$ in $\mathfrak{M}_1$ into two $x$-predecessors $1, 2$ (marked by $p_1, p_2$) whose $p_0$-successors $3, 4$ remain disjoint.
+  \item \emph{Case (v)} ($\{\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}$): Since $\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x$ entail semantic reflexivity of $x$, failure follows immediately from Theorem~\ref{thm:reflexive-dichotomy}(1).
+  \item \emph{Case (vi)} ($\{\mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyzx} \subseteq \mathcal{R}_x\}$ with $i_x, i_y, i_z$ pairwise distinct): Take $A := \langle z \rangle \langle x \rangle \top$ and
+  \begin{align*}
+    B :=\ &[y^-](\langle x \rangle \top \to p_0) \lor [y^-](\langle x \rangle \top \to \bar{p}_0) \\
+          &\lor [y^-]\bigl(\langle x \rangle \top \to (\langle x \rangle p_0 \land \langle x \rangle \bar{p}_0)\bigr).
+  \end{align*}
+  Here $\sig_{\mathrm{at}}(A) \cap \sig_{\mathrm{at}}(B) = \emptyset$ and $\sig_{\mathrm{mod}}(A) \cap \sig_{\mathrm{mod}}(B) = \{i_x\}$. A $2$-world model $\mathfrak{M}_1$ (with $R_z(0,1)$ and $R_x(1,1)$) and a $3$-world model $\mathfrak{M}_2$ (with $R_y(1,0), R_y(2,0)$, $R_x(1,1), R_x(2,2)$, and $V_2(p_0, w) \iff w = 2$) satisfy $\Cper^{xyzx}$, are $\{i_x\}$-bisimilar at $(0,0)$ (both $0$'s have no $R_x$-edges), and separate $A$ from $B$. \qedhere
+\end{itemize}
+\end{proof}
+
+\section{Global Strong LIP for Description Logic Ontologies with GCIs}
+
+We now resolve Lyon's third open question (Section~7 of~\cite{Lyon2026}) on extending strong LIP to description logic ontologies with general concept inclusions (GCIs), corresponding to the global consequence relation.
+
+\begin{theorem}[Global Strong LIP, Split-Ontology Failure, and Local/Global Separation]\label{thm:global}
+\leavevmode
+\begin{enumerate}
+  \item \emph{(Affirmative Resolution for All Bridge-Free Logics)} Every bridge-free grammar logic with converses $\Km(\mathcal{C})$ enjoys DL-style global strong LIP (Definition~\ref{def:lip}(3)). In particular, setting $\mathcal{O}_1 = \mathcal{O}_2 = \emptyset$ yields a purely semantic proof of Lyon's Theorem~6.8 (local strong LIP for every bridge-free $\Km(\mathcal{C})$).
+  \item \emph{(Failure of Split-Ontology Global Strong LIP)} Split-ontology global strong LIP (Definition~\ref{def:lip}(4)) fails already for basic multi-modal logic with converses $\Km(\emptyset)$.
+  \item \emph{(Strict Separation of Local and Global Strong LIP)} For distinct $i_x \neq i_y$, $\Km(\Cper)$ enjoys local strong LIP (Theorem~\ref{thm:per-xyx}(2)), yet \emph{fails} DL-style global strong LIP.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof sketch]
+\emph{Part (1).} Suppose $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} A \to B$ and no interpolant exists. By compactness of classical first-order/modal satisfaction over $\mathcal{C}$-frames (formalized via Lindenbaum maximal consistent theories $\mathsf{MCT}(\mathcal{C}, \mathcal{O})$ with $\mathcal{O} = \mathcal{O}_1 \cup \mathcal{O}_2$), there exist two theories $w_0, u_0$ in the canonical model $\mathfrak{M}_{\mathrm{can}}(\mathcal{C}, \mathcal{O})$ containing $A$ and $\sim B$ respectively, related by the canonical directed Lyndon bisimulation $Z$ over the shared signature $(\mathcal{M}_1 \cap \mathcal{M}_2,\, P_1^+ \cap P_2^-,\, P_1^- \cap P_2^+)$.
+
+Form the disjoint amalgamated model $\mathfrak{M}^* = (W^*, \{R_c^*\}, V^*)$ on $W^* = Z \sqcup W_{\mathrm{can}} \sqcup W_{\mathrm{can}}$, where:
+\begin{itemize}
+  \item For $i \in \mathcal{M}_1 \cap \mathcal{M}_2$, $R_c^*$ relates pairs $(w, u) \to (w', u')$ iff $R_c(w, w') \land R_c(u, u')$, and relates $\mathsf{left}(w) \to \mathsf{left}(w')$ and $\mathsf{right}(u) \to \mathsf{right}(u')$ internally.
+  \item For $i \in \mathcal{M}_1 \setminus \mathcal{M}_2$, $R_c^*$ relates $(w, u)$ and $\mathsf{left}(w)$ to $\mathsf{left}(w')$ whenever $R_c(w, w')$, and relates $\mathsf{right}(u) \to \mathsf{right}(u')$ whenever $R_c(u, u')$; symmetrically for $i \in \mathcal{M}_2 \setminus \mathcal{M}_1$.
+  \item For $i \notin \mathcal{M}_1 \cup \mathcal{M}_2$, $R_c^*$ acts internally on each copy $\mathsf{left}(W_{\mathrm{can}})$, $\mathsf{right}(W_{\mathrm{can}})$ and projects pairs onto their $W_1$-component, preserving every single-index path inclusion and seriality condition.
+\end{itemize}
+Because $\mathcal{C}$ is bridge-free, every path condition $\mathcal{R}_s \subseteq \mathcal{R}_c$ involves only the single base index $[c]$, so $\mathfrak{F}^* \models \mathcal{C}$ holds uniformly across all four index regimes (including all seriality conditions $\mathrm{D}_c$). Crucially, $\mathfrak{M}^*$ admits \emph{global} directed Lyndon bisimulations from $\mathfrak{M}_{\mathrm{can}}$ to \emph{every} world of $\mathfrak{M}^*$ (not only to $(w_0, u_0)$): pairs $(w, u)$ and $\mathsf{left}(w)$ inherit $\mathcal{O}_1$ from $w$, while $\mathsf{right}(u)$ inherits $\mathcal{O}_1$ from $u$ (since $\mathfrak{M}_{\mathrm{can}}$ globally satisfies $\mathcal{O}_1 \cup \mathcal{O}_2$ at every world!), and symmetrically for $\mathcal{O}_2$. Thus $\mathfrak{M}^*$ globally satisfies $\mathcal{O}_1 \cup \mathcal{O}_2$ while satisfying $A \land \sim B$ at $(w_0, u_0)$, contradicting $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\mathcal{C}} A \to B$.
+
+\emph{Part (2).} In $\Km(\emptyset)$, take $\mathcal{O}_1 = \{p_0\}$, $\mathcal{O}_2 = \emptyset$, $A = \top$, and $B = [\mathrm{fwd}(0)]p_0$. Clearly $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\emptyset} A \to B$, and any split-ontology interpolant $I$ must be modal-free in $\{p_0\}$. Since $\mathcal{O}_1 \models_{\emptyset} \top \to I$, $I$ holds at any world where $p_0$ is true; on the two-world universal model with $V(p_0, \mathrm{true}) = \mathrm{true}$ and $V(p_0, \mathrm{false}) = \mathrm{false}$, $I$ holds at $\mathrm{true}$ while $B = [\mathrm{fwd}(0)]p_0$ fails at $\mathrm{true}$, refuting $\mathcal{O}_2 \models_{\emptyset} I \to B$.
+
+\emph{Part (3).} In $\Km(\Cper)$, take $\mathcal{O}_1 = \emptyset$, $\mathcal{O}_2 = \{\langle x \rangle \top\}$, $A = \langle y \rangle p_0$, and $B = \langle x \rangle p_0$. Because the GCI $\langle x \rangle \top \in \mathcal{O}_2$ enforces seriality $\mathrm{D}_x$ globally across the model, symmetry $\mathrm{B}_x$ and transitivity $\mathrm{4}_x$ force $R_x$ to be globally reflexive, so $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ collapses to $R_y \subseteq R_x$, giving $\mathcal{O}_1 \cup \mathcal{O}_2 \models_{\Cper} A \to B$. Yet $\sig_{\mathrm{mod}}(A, \mathcal{O}_1) = \{i_y\}$ and $\sig_{\mathrm{mod}}(B, \mathcal{O}_2) = \{i_x\}$ are disjoint, so any global strong Lyndon interpolant $I$ must be modal-free in $\{p_0\}$ (indeed positive in $p_0$). The two-world universal frame ($V_1(p_0, w) \iff w = 1$) and the one-world universal frame ($V_2(p_0, 0) = \mathrm{false}$) both satisfy $\Cper$ and globally satisfy $\mathcal{O}_2 = \{\langle x \rangle \top\}$, agree on $p_0$ at $0$, and separate $A$ from $B$.
+\end{proof}
+
+\begin{remark}[Why $\Cper$ Separates Local and Global Strong LIP]
+Theorem~\ref{thm:global}(3) illuminates the exact role of GCIs: in $\Km(\Cper)$, the bridge axiom $\mathcal{R}_{xyx} \subseteq \mathcal{R}_x$ is locally harmless because reflexivity of $x$ cannot be forced globally without using $x$ on the $A$-side; adding the GCI $\langle x \rangle \top$ to $\mathcal{O}_2$ globally activates $\mathrm{D}_x$, converting $\Cper$ into the semantically reflexive logic $\{\mathrm{D}_x, \mathrm{4}_x, \mathrm{B}_x, \mathcal{R}_{xyx} \subseteq \mathcal{R}_x\}$ of Theorem~\ref{thm:per-xyx}(3)(v) and re-triggering the reflexive bridge obstruction.
+\end{remark}
+
+
+\clearpage\section{Verification and prior work}
+Lyon proves sufficiency without bridges. The converse under reflexivity, the nonreflexive examples and the distinction between global premises and divided premises appear new. Lean checks bridge obstructions, the reflexive equivalence, global interpolation and the explicit systems separating conditions. The general nonreflexive classification remains open. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{Lyon2026}
+T.~S.~Lyon,
+\emph{Strong Lyndon Interpolation for Multi-Modal Logics with Converses: A Constructive Approach with Tree Sequents},
+preprint, \texttt{arXiv:2611.16481v1} [cs.LO / math.LO], November 2026.
+
+\bibitem{FarinasPenttonen1988}
+L.~Fari\~nas del Cerro and M.~Penttonen,
+\emph{Grammar logics},
+Logique et Analyse \textbf{31} (1988), no.~121--122, 123--134.
+
+\bibitem{Demri2001}
+S.~Demri,
+\emph{The complexity of regularity in grammar logics},
+Journal of Logic and Computation \textbf{11} (2001), no.~6, 933--957.
+
+\bibitem{TiuIanovskiGore2012}
+A.~Tiu, E.~Ianovski, and R.~Gor\'e,
+\emph{Grammar logics in nested sequent calculus: Proof theory and decision procedures},
+in Advances in Modal Logic, Vol.~9, College Publications, 2012, pp.~516--537.
+
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,100 @@
+
+structure Point where
+  row : Row
+  member : row ∈ reps
+  minus : Bool
+
+def sgn (x : Point) : Int := if x.minus then -1 else 1
+def base (x y : Point) := cls x.row.root y.row.root
+def reflect (i : Nat) (s : Int) := if s = 1 then i else 8-i
+def idx (x y : Point) := reflect (base x y) (sgn x * sgn y)
+
+def signed (s : Int) (t : Five) : Five := ⟨s*t.a,t.b,s*t.c,t.d,s*t.e⟩
+def feature (x y : Point) := signed (sgn x * sgn y) (kernel (base x y))
+
+theorem entries (x y : Point) :
+    0 < base x y ∧ base x y ≤ 8 ∧
+    gram w1 x.row.a y.row.a = d1*(kernel (base x y)).a ∧
+    gram w2 x.row.b y.row.b = d2*(kernel (base x y)).b ∧
+    gram w3 x.row.c y.row.c = d3*(kernel (base x y)).c ∧
+    gram w4 x.row.d y.row.d = d4*(kernel (base x y)).d ∧
+    gram w5 x.row.e y.row.e = d5*(kernel (base x y)).e := by
+  have h := List.all_eq_true.mp (List.all_eq_true.mp full x.row x.member) y.row y.member
+  simp only [good, Bool.and_eq_true, decide_eq_true_eq] at h
+  exact ⟨h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
+theorem moments (l : List Point) :
+    0 ≤ total l (fun x y => (feature x y).a) ∧
+    0 ≤ total l (fun x y => (feature x y).b) ∧
+    0 ≤ total l (fun x y => (feature x y).c) ∧
+    0 ≤ total l (fun x y => (feature x y).d) ∧
+    0 ≤ total l (fun x y => (feature x y).e) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · exact psd l sgn w1 (fun x => x.row.a) d1 (fun x y => (kernel (base x y)).a)
+      (by decide) (by decide) (fun x y => (entries x y).2.2.1)
+  · have h := psd l (fun _ => 1) w2 (fun x => x.row.b) d2 (fun x y => (kernel (base x y)).b)
+      (by decide) (by decide) (fun x y => (entries x y).2.2.2.1)
+    simp only [Int.one_mul] at h
+    exact h
+  · exact psd l sgn w3 (fun x => x.row.c) d3 (fun x y => (kernel (base x y)).c)
+      (by decide) (by decide) (fun x y => (entries x y).2.2.2.2.1)
+  · have h := psd l (fun _ => 1) w4 (fun x => x.row.d) d4 (fun x y => (kernel (base x y)).d)
+      (by decide) (by decide) (fun x y => (entries x y).2.2.2.2.2.1)
+    simp only [Int.one_mul] at h
+    exact h
+  · exact psd l sgn w5 (fun x => x.row.e) d5 (fun x y => (kernel (base x y)).e)
+      (by decide) (by decide) (fun x y => (entries x y).2.2.2.2.2.2)
+
+structure Dual where
+  power : Nat
+  restricted : Bool
+  prices : List Int
+  den : Int
+  offset : Int
+  w : Five
+
+def lin (r : Dual) (k : Five) :=
+  r.offset + r.w.a*k.a + r.w.b*k.b + r.w.c*k.c + r.w.d*k.d + r.w.e*k.e
+
+def price (r : Dual) (i : Nat) := r.prices.getD i 0
+def hit (i : Nat) : Int := if i = 8 then 1 else 0
+def diag (r : Dual) := lin r (kernel 8)
+
+def allowed (r : Dual) (i : Nat) := !r.restricted || i % 2 == 0
+
+def valid (r : Dual) : Bool :=
+  decide (0 < r.den) && decide (0 ≤ r.w.a) && decide (0 ≤ r.w.b) &&
+  decide (0 ≤ r.w.c) && decide (0 ≤ r.w.d) && decide (0 ≤ r.w.e) &&
+  (List.range 9).all (fun i => [1,-1].all (fun s =>
+    decide (allowed r (reflect i s) = true → lin r (signed s (kernel i)) ≤
+      r.den * price r (reflect i s) + diag r * hit (reflect i s))))
+
+def domain (r : Dual) (l : List Point) := ∀ x ∈ l, ∀ y ∈ l, allowed r (idx x y) = true
+
+def simple (l : List Point) := total l (fun x y => hit (idx x y)) = l.length
+def cost (r : Dual) (l : List Point) := total l (fun x y => price r (idx x y))
+def objective (r : Dual) (n : Int) := n * (n * r.offset) - diag r * n
+
+theorem delsarte (r : Dual) (hv : valid r = true) (l : List Point) (hl : simple l) (hdm : domain r l) :
+    objective r l.length ≤ r.den * cost r l := by
+  simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at hv
+  have hb : ∀ x ∈ l, ∀ y ∈ l, lin r (feature x y) ≤
+      r.den * price r (idx x y) + diag r * hit (idx x y) := by
+    intro x hx y hy
+    have hi : base x y ∈ List.range 9 := List.mem_range.mpr (Nat.lt_succ_of_le (entries x y).2.1)
+    have hs : sgn x * sgn y ∈ ([1,-1] : List Int) := by
+      unfold sgn
+      cases x.minus <;> cases y.minus <;> decide
+    exact of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp hv.2 _ hi) _ hs) (hdm x hx y hy)
+  have h := leTotal l _ _ hb
+  simp only [lin, addTotal, mulTotal, constTotal] at h
+  unfold simple at hl
+  rw [hl] at h
+  obtain ⟨ha,hb',hc,hd,he⟩ := moments l
+  have a := Int.mul_nonneg hv.1.1.1.1.1.2 ha
+  have b := Int.mul_nonneg hv.1.1.1.1.2 hb'
+  have c := Int.mul_nonneg hv.1.1.1.2 hc
+  have d := Int.mul_nonneg hv.1.1.2 hd
+  have e := Int.mul_nonneg hv.1.2 he
+  unfold objective cost
+  omega

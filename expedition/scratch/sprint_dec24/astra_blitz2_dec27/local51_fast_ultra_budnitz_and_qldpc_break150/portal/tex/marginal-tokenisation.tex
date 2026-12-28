@@ -1,0 +1,88 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{\LARGE\bfseries A rotation bound for marginal unigram tokenisation}
+\date{Research draft, December 5, 2026}
+\begin{document}
+\begin{abstract}
+A bounded-power condition limits the probability that independent token draws spell a prescribed word, even after summing over all segmentations. We derive an approximation gap for the binary vocabulary-selection objective from a published compression gap. The end-to-end reduction and its priority are under review.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{The objective}
+Let $V$ be a finite vocabulary of nonempty binary strings, including the two characters. A shared distribution $p$ on $V$ gives a word $w$ mass
+\[
+ P(w)=\sum_{v_1\cdots v_s=w}\prod_{j=1}^s p(v_j).
+\]
+The corpus cost is $C=-\sum_{w\in D}\log_2 P(w)$, counting multiplicity. We allow at most $K$ additional entries and seek to minimise $C$ over the vocabulary and probabilities. This is the marginal objective used in unigram subword modelling \cite{kudo}. Kastreva et al.\ ask in footnote 7 whether their approximation hardness extends to this objective \cite{gap}.
+
+\section{The block bound}
+\begin{lemma}
+Suppose every factor $u^e$ of $w$, for $u$ nonempty, has $e\le b$, where $b\ge1$ is an integer. If every segmentation of $w$ by $V$ uses at least $m$ tokens, then $P(w)\le 2^{-\lfloor m/(2b)\rfloor}$.
+\end{lemma}
+\begin{proof}
+Draw an infinite sequence of independent tokens with law $p$. The probability of hitting $w$ exactly at a token boundary equals $P(w)$, since distinct segmentations of the same word determine disjoint cylinders.
+
+Fix a position in $w$ and expose a block of $h=2b$ draws. A successful block spells a prefix of the remaining suffix, without overshoot. Fix a token tuple and consider all $h$ cyclic cuts with multiplicity. All concatenations have the same character length $L$. If any cut succeeds, every successful cut spells the same factor $z$ of length $L$. The character shifts fixing $z$ form a subgroup of the cyclic group of order $L$. If its order is $e$, the subgroup consists of shifts by multiples of $L/e$, so $z$ consists of $e$ copies of its first $L/e$ characters. Thus $e\le b$. Token boundaries occupy distinct offsets modulo $L$, by nonemptiness. The cuts spelling $z$ are contained in one coset of this subgroup and there are at most $b$ of them.
+
+The product weight of the tuple is invariant under rotation. Averaging the success indicator over all $h$ rotations therefore bounds block success probability by $b/h=1/2$, for every initial position. Conditional on previous successful blocks, fresh draws still have law $p$. Hitting $w$ needs at least $m$ draws, so all the first $\lfloor m/h\rfloor$ blocks must succeed. Iterating the conditional bound proves the claim.
+\end{proof}
+
+\section{The reduction}
+\begin{theorem}
+Unless $\mathsf{P}=\mathsf{NP}$, binary budgeted unigram vocabulary selection for marginal negative log-likelihood admits no polynomial-time constant-factor approximation.
+\end{theorem}
+\begin{proof}
+Use Reduction 1 of \cite{gap} on a FINITE-WORD-RANK instance of total length $T$, with replication $R=T^4$. Write $M\le T$ for the number of corpus strings. Equations (12) and (13) of that paper give the following gap for minimum total segmentation length $F$ at the prescribed budget. In the yes case some vocabulary achieves $F\le T$. In the no case every vocabulary has $F>R$. Section A.2, Lemma 1, bounds every power occurring as a factor of an encoded word by $b=T+2q-1$, where the binary code width $q=O(\log T)$. Its marker proof applies to an arbitrary repeated substring, independently of the vocabulary. In particular $b<2T$ for sufficiently large $T$.
+
+On a yes instance, take the empirical token frequencies in a witnessing segmentation. Its total cost is at most $T\log_2 T$ even before adding the mass of alternative segmentations. On every instance, applying the lemma to the individual shortest segmentation lengths gives
+\[
+ C\ \ge\ \sum_{w\in D}\left\lfloor\frac{m(w)}{2b}\right\rfloor
+ \ >\ \frac{F}{2b}-M.
+\]
+If an approximation of fixed ratio $a$ returns a vocabulary on a yes instance, its shortest segmentation length satisfies $F<2b(aT\log_2 T+M)<T^4$ for sufficiently large $T$. On a no instance its shortest segmentation length exceeds $T^4$. This integer can be computed by a shortest-path dynamic program, avoiding evaluation of logarithms or optimisation over real probabilities when decoding the approximation. Bounded input sizes can be decided exhaustively after alphabet relabelling. The encoding has polynomial size and deciding FINITE-WORD-RANK is NP-hard as used in \cite{gap}.
+\end{proof}
+
+\section{Verification and priority}
+Lean checks the cyclic cut bound for periodic character arrays, the weighted averaging inequality, conditional block iteration, and the arithmetic of decoding a low-cost vocabulary. The bridge from the concrete tokenizer to the block kernel and the finite-word-rank reduction are written arguments. Priority for the extension to marginal likelihood is unresolved. AI assisted with the derivation and draft.
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with deriving the rotation argument and checking the likelihood comparison. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{kudo} T. Kudo, Subword regularization: Improving neural network translation models with multiple subword candidates, ACL (2018), 66--75.
+\bibitem{gap} V. Kastreva, P. Whittington, D. Komm and T. Pimentel, Tokenisation is not in APX, arXiv:2611.34938v1 (2026), Reduction 1 and Appendix A.
+\end{thebibliography}
+\end{document}

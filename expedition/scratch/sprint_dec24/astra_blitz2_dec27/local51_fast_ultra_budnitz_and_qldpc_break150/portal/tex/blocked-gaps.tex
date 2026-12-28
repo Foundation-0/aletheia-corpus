@@ -1,0 +1,293 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz,booktabs,array,mathtools}
+\usetikzlibrary{positioning}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\ZZ}{\mathbb{Z}}
+\newcommand{\QQ}{\mathbb{Q}}
+\newcommand{\norm}[1]{\left\|#1\right\|}
+\newcommand{\eqr}[1]{\hyperref[#1]{(\ref*{#1})}}
+
+\hypersetup{pdftitle={Blocked insertion positions at both ends of square-free words},pdfauthor={Jacob Budnitz}}
+\makeatletter\def\@setdate{\@date}\makeatother
+\title{\LARGE\bfseries Blocked insertion positions at both ends\\ of square-free words}
+\author{Jacob Budnitz}
+\date{December 19, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\patchcmd{\abstract}{\abstractname.}{\abstractname:}{}{\PackageError{archive}{Abstract punctuation patch failed}{}}
+\newcommand{\tile}{\mathcal T}
+\newcommand{\rev}{\operatorname{rev}}
+\newcommand{\sfw}[1]{\mathtt{#1}}
+\newcommand{\sgnB}{\operatorname{sgn}}
+\emergencystretch=1em
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+For every positive integer $t$ we construct a square-free word on four letters in which every insertion in the last $t$ gaps creates a square, including an insertion at the end. This answers Question~7 of Grytczuk, Kordulewski and Pawlik in the negative. For every fixed alphabet size $k\ge4$ and every sufficiently large length $n$, we can block both ends simultaneously for at least $(\log_2 n-\log_2\log_2 n)/(k-2)-O_k(1)$ gaps at each end. The construction combines a substitution into a Zimin word with two markers taken from a modified Hall--Thue word.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+
+\section{How far inside must one look?}
+A \emph{square} is a factor $XX$ with $X$ nonempty. A word avoiding squares is \emph{square-free}. A word of length $n$ has $n+1$ gaps, numbered by the number of letters to the left. Call a gap \emph{blocked} if inserting any one letter of the given alphabet there produces a square. In particular, the last gap is the position for appending a letter.
+
+Grytczuk, Kordulewski and Pawlik \cite[Question~7]{GKP} asked whether a constant number of rightmost gaps always suffices to extend a square-free word on four letters. They exhibited a word blocking the last two gaps and proved a result for a bounded number of internal gaps. Their Proposition~8 blocks arbitrarily many final internal gaps on five letters, leaving out the append position. We adapt their use of Zimin words. The difficulty is to handle an insertion of the separator itself and to block the final gap without creating squares in the original word.
+
+\begin{theorem}\label{one}
+For each $k\ge4$ and $t\ge1$ there exists a square-free word $W$ over $\{0,\ldots,k-1\}$ whose last $t$ gaps are blocked. One may take $|W|=O(t\,2^{(k-2)t})$.
+\end{theorem}
+\begin{theorem}\label{both}
+For fixed $k\ge4$ and all sufficiently large $n$, there is a square-free word of length $n$ whose first and last $t$ gaps are all blocked, with
+\[
+ t\ge \frac{\log_2 n-\log_2\log_2 n}{k-2}-O_k(1).
+\]
+\end{theorem}
+
+The words need not occur in the nonchalant sequence, which always extends at the rightmost available gap and uses the first possible letter in a fixed order. Nor do we block every intermediate gap. Hng and Rathke \cite[Theorems~1.7 and~1.8]{HR} prove global extendibility and convergence of that sequence for $k\ge5$. For such alphabets \resultref{Theorem}{both} forces every available extension of the constructed words to lie farther inside.
+
+\section{Two markers}
+Use zero-based positions and half-open intervals. Let $T$ be the classical square-free Hall--Thue word \cite{BO}, fixed by
+\[
+ 0\mapsto012,\qquad 1\mapsto02,\qquad 2\mapsto1.
+\]
+It starts with $012021012102$. It is uniformly recurrent. Indeed, every factor occurs in an iterated image of $0$, and by primitivity an iterate of every letter contains $0$. Thus sufficiently high images of all letters contain the factor, giving bounded gaps.
+
+Every $01$ starts an image $012$, so $010$ is absent. A $1$ after a $2$ must be an entire image of $2$, and no image starts with $2$. This excludes $212$. Also $1021$ would require the central $02$ to be an image of $1$ with both neighboring $1$'s images of $2$. This would give $212$ in the preimage.
+
+Choose $i\ge28$ such that $T[0:i]$ ends in $012021012102$. Define
+\[
+ A=20\,T[9:i]\,12=2E,\qquad m=|E|.
+\]
+Take $i$ large enough that $m\ge t+4$. Choose $j$ so that $T[0:j]$ ends in $121$ and
+\[
+ D=02010\,T[4:j],\qquad |D|>2|A|.
+\]
+Bounded gaps for the two fixed factors allow both marker lengths to be $O(t)$.
+
+\begin{lemma}\label{markers}
+The words $A$ and $D$ are square-free. The word $E$ has a unique initial $010$ and a unique terminal $212$. Its final eight letters are $01210212$. The word $D$ begins with $0201021012$ and ends in $121$.
+\end{lemma}
+\begin{proof}
+The word $20\,T[9:i]$ begins $201020$ and its only $010$ starts at position one. A square must start at zero or one, and its first half cannot contain that unique factor. The possible half-lengths are at most three and two respectively, all excluded by the displayed prefix. Appending $1$ creates a new suffix $1021$ absent earlier, so a new square has half-length at most three. The last six letters $121021$ exclude these cases. Appending $2$ creates the unique $212$, so only half-lengths one and two remain. The suffix $0212$ excludes both.
+
+The suffix of $D$ from position four equals $T[3:j]$. The word $D$ has $010$ only at position two and $1021$ only at position three. A square starting at position zero, one, two or three thus has half-length at most four, three, two or three, respectively. The ten displayed initial letters exclude every case.
+\end{proof}
+
+\section{Encoding all surviving insertions}
+Reserve $3$ as a separator. Retain each variant $H$ formed by a single insertion into one of the last $t$ gaps of $E$ for which $3A3H$ is square-free. The position $i(H)$ of the new letter is at least four. It differs from both neighbors when present. Consequently any different variant $G$ disagrees with $H$ at position $i(H)$. An earlier insertion puts the preceding letter of $E$ there, and a later insertion puts the following letter there. At a common position the inserted letters differ. The same comparison works against $E$ when $i(H)<m$. In particular every retained variant has a unique insertion description.
+
+List the retained variants in any order $H_1,\ldots,H_r$. Set
+\[
+ B_a=3D3A3H_a,\qquad B_*=3D3A3E.
+\]
+The ordinary blocks have length $L=3+|D|+2|A|$, and $B_*$ has length $L-1$. Define $Z_0$ to be empty and $Z_a=Z_{a-1}\,a\,Z_{a-1}$, treating each index as a single symbol. These Zimin words are square-free by induction since a square through the new symbol would contain it twice. Substitute $B_a$ for each index $a$ in $Z_r$ and append $B_*$. Call the result $W$.
+
+Every insertion in the last $t$ gaps of $W$ creates a square. Either the resulting suffix $3A3H$ already contains one, or the last block becomes $B_a$ for some $a$. In the latter case $Z_r\,a$ ends in $Z_a\,a=(Z_{a-1}\,a)^2$, and substitution preserves that square.
+
+\section{Why the original word is square-free}
+A retained variant cannot append $3$ since $3A3E3$ ends in $(E3)^2$. Call the string between successive copies of $3$ a \emph{piece}. Group the complete pieces by the block containing their opening separator. Their lists are
+\[
+\begin{array}{ll}
+ D,A,H &\text{if $H$ contains no $3$,}\\
+ D,A,P,Q &\text{if $H=P3Q$ with $PQ=E$,}\\
+ D,A &\text{for the terminal block, followed by the final tail $E$.}
+\end{array}
+\]
+Here $P,Q$ are nonempty and $|P|\ge4$. All pieces and the tail are square-free. The only pieces equal to the markers $D,A$ are the designated copies. Length suffices except for a $3$-free $H$, which starts in $0$ while $A$ starts in $2$. Each marker's opening separator has a fixed offset modulo $L$.
+
+\begin{lemma}\label{two}
+There is no square containing exactly two copies of $3$.
+\end{lemma}
+\begin{proof}
+Such a square is $(u3v)(u3v)$. The piece between the separators must be $X=vu$, where $u$ is a suffix of the preceding piece and $v$ a prefix of the following piece or tail. At the beginning the preceding piece is empty. We treat each possible $X$.
+
+\emph{The markers.} For $D$ both neighbors have length at most $|A|$, which is insufficient. For $A$ the next piece starts with $0$ while $A$ starts with $2$. Thus $v$ is empty. But $A$ cannot be a suffix of $D$ since their last letters differ.
+
+\emph{A split variant.} For $P$ the entire square lies in $3A3H$, contrary to retention. For $Q=vu$ the word $E=PQ$ ends in $uvu$. If $|u|\ge3$, the unique terminal $212$ would occur twice. If $|v|\ge5$, the prefix $02010$ of $D$ would put $010$ inside $Q$, away from the beginning of $E$. Thus $|u|\le2$ and $|v|\le4$. The following table lists the possible nonempty endings $uvu$ by taking $u$ from the end of $E$ and $v$ from the start of $D$. None is a suffix of $01210212$.
+\begin{center}
+\begin{tabular}{@{}cl@{}}
+\toprule
+$u$ & Candidates for $uvu$\\\midrule
+$\varnothing$ & $0,\ 02,\ 020,\ 0201$\\
+$2$ & $22,\ 202,\ 2022,\ 20202,\ 202012$\\
+$12$ & $1212,\ 12012,\ 120212,\ 1202012,\ 12020112$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\emph{An unsplit variant.} Here $H$ starts with $01$ and the next piece $D$ with $02$, so $|v|\le1$. If $v$ is empty then $H=A$ by length. If $|v|=1$, deleting the first $0$ of $H$ leaves $E$, impossible because the remaining word starts with $1$.
+\end{proof}
+
+\begin{lemma}\label{many}
+There is no square containing at least two copies of $3$ per half.
+\end{lemma}
+\begin{proof}
+The complete pieces internal to the two halves agree in order. At least one is a marker. Otherwise the two pieces flanking the piece between the halves would both be unmarked. Three successive unmarked pieces are impossible, and a single marker between two unmarked pieces is impossible since the markers occur in pairs $D,A$. Equal markers align at the same offset modulo $L$, so the half-length is $qL$ for some $q\ge1$.
+
+A square starting at a block boundary would consist of ordinary blocks and give a square in $Z_r$. Otherwise let $s$ be the offset of the start, $0<s<L$, and let $j$ number the starting block from zero. The middle block $j+q$ is ordinary. The $q-1$ whole blocks after $j$ equal their counterparts after $j+q$, and the suffixes from offset $s$ of blocks $j$ and $j+q$ agree. These latter blocks must differ or we have a square of indices beginning at $j$.
+
+By the variant comparison, the insertion position of block $j+q$ measured in the entire block is strictly below $s$. Its prefix of length $s$ agrees with the prefix of block $j+2q$. This forces identical variants, and excludes a terminal block since the tested position is below $s\le L-1$. Now the index square begins at $j+1$, again impossible.
+\end{proof}
+
+\begin{proof}[Proof of \resultref{Theorem}{one}]
+A square has an even number of separators. The pieces and the two lemmas exclude every possibility. At each internal gap the two neighbors exclude two choices and at the end one choice is excluded. Thus $r\le(k-2)t+1$. Since $|W|=2^r L-1$ and $L=O(t)$, the bound follows.
+\end{proof}
+
+\section{A connecting word of prescribed length}
+\begin{lemma}\label{join}
+For every $m'\ge3$ there is a square-free ternary word $J$ of length $m'$ starting and ending in $1$, avoiding both $0201021012$ and its reversal.
+\end{lemma}
+\begin{proof}
+Swapping $0$ and $1$ turns the forbidden string into $1210120102$, which contains $010$. The reversal does too after swapping. It suffices to find two zeros of $T$ at distance $d=m'-1\ge2$ and swap $0,1$ in the intervening factor including its ends.
+
+Let $u(a)$ be the parity of the number of ones in the binary expansion of $a$. We have $T[a]=1+u(a)-u(a+1)$. Indeed the proposed sequence starts at $0$, and the image of its letter at $a$ occupies the half-open interval with endpoints $2a+u(a)$ and $2(a+1)+u(a+1)$. Using $u(2a)=u(a)$ and $u(2a+1)=1-u(a)$, the four pairs $01,00,11,10$ give $012,02,02,1$ there. This verifies the fixed point.
+
+There is no eventual period $h>0$ of $u$. For large $b$, the value $u(2^b-h)$ alternates with $b$ since the $b$ binary digits are the complement of those of $h-1$, while $u(2^b)=1$. An eventual antiperiod would give an eventual period twice as large. Also any finite set of values has a complemented copy by translating the indices by a sufficiently large power of two.
+
+If $d=2e$, take $a$ with $u(a)=u(a+e)$ by absence of antiperiods. We can make both values zero by translation. Then $2a$ and $2a+d$ both start transitions $01$ in $u$, as required.
+
+If $d=2e+1$, $e\ge1$, write $e-1=4h+r$ with $0\le r<4$. Set $a=4c+1-e$ for a large $c$ chosen so that $u(a)=u(c)$. When $r=0$ we need $u(c-h)=u(c)$, automatic for $h=0$ and otherwise possible by absence of eventual antiperiods. For $r>0$ we need
+\[
+ u(c-h-1)+u(4-r)\equiv u(c)\pmod2,
+\]
+possible by absence of both eventual periods and eventual antiperiods. Now $a+e=4c+1$ and $a+e+1=4c+2$ both have value $1-u(c)$. Translating the three indices together if necessary, their values at $a,a+e,a+e+1$ become $0,1,1$. Hence $2a$ and $2a+d$ again start transitions $01$.
+\end{proof}
+
+\section{Joining the two ends}
+\begin{proof}[Proof of \resultref{Theorem}{both}]
+Take $n\ge2|W|+2|D|+1$ and choose $J$ by \resultref{Lemma}{join} with $|J|=n-2|W|$. Put
+\[
+ V=\rev(W)\,J\,W,
+\]
+where $\rev$ denotes reversal. Each requested end obstruction survives by containment.
+
+First $JW$ is square-free. A square crossing into $W$ must contain its first $3$. With one separator per half it would have $D=vu$ with $v$ a prefix of $A$ and $u$ a suffix of $J$. The first letters of $D$ and $A$ differ, so $v$ is empty. Then $D$ is a suffix of $J$, which is impossible since $J$ avoids the initial ten letters of $D$.
+
+With two or more separators per half, the first complete piece $D$ must repeat, together with the $1$ just before its opening separator. But every later copy of $D$ is preceded, before its separator, by the last letter of a retained variant. Such a variant cannot end in $1$. An internal insertion leaves the last $2$ unchanged and appending $1$ creates $2121$. The same argument works for $\rev(J)W$.
+
+Any remaining square in $V$ must contain both separators bounding $J$. Since $J$ is longer than all other complete pieces, the two separators must be in opposite halves. The suffix of the first half after its last separator repeats after the last separator of the second half and thus has length at most $|D|$. Likewise the prefix of the second half before its first separator has length at most $|D|$. Together they make up $J$, contradicting $|J|>2|D|$.
+
+Finally $2|W|+2|D|+1\le C_k t\,2^{(k-2)t}$ with a constant depending only on $k$. Taking $t$ to be the floor of $(\log_2 n-\log_2\log_2 n)/(k-2)$ minus a sufficiently large fixed integer proves the assertion.
+\end{proof}
+
+\section{A four-letter example}
+Take $i=36$ and $j=72$. These give $|A|=31$, $|D|=73$ and ordinary block length $L=138$. For $t=3$ the word to be modified is
+\[
+ E=010201202102012101202101210212.
+\]
+The four surviving pairs (insertion position, new symbol) are $(28,0),(28,3),(29,3),(30,0)$ in that order. Thus the ordinary blocks are indexed by
+\[
+ Z_4=121312141213121.
+\]
+For example, appending $0$ changes the terminal block into $B_4$, giving two copies of the image of $Z_3\,4$. Appending $3$ instead immediately gives the suffix $(E3)^2$. The one-ended word has length $16\cdot138-1=2207$. The joining argument then applies at every length from $2\cdot2207+147=4561$ onward.
+
+\section{Checks and contributions}
+The proof requires no computation. The source archive includes direct substring tests and a second checker based on binary digit parity and bit masks. With the same markers the finite checks give the following data.
+\begin{center}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$t$ & Variants & $|W|$ & $2|W|+147$ & Blocked choices in $W$ tested\\\midrule
+1 & 1 & 275 & 697 & 4\\
+2 & 2 & 551 & 1249 & 8\\
+3 & 4 & 2207 & 4561 & 12\\
+4 & 5 & 4415 & 8977 & 16\\
+5 & 6 & 8831 & 17809 & 20\\
+\bottomrule
+\end{tabular}
+\end{center}
+The fourth column gives the threshold supplied by the proof. The program \texttt{connect.py} checks selected joins on four, five and six letters.
+
+Jacob Budnitz directed the research on word problems and set the verification and priority standards. OpenAI Codex developed the constructions and proofs, checked the literature, implemented the finite tests and drafted the manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{BO} G. Badkobeh and P. Ochem, \href{https://arxiv.org/abs/2312.10757}{More characterizations of morphic words}, arXiv:2312.10757, 2023.
+\bibitem{GKP} J. Grytczuk, H. Kordulewski and B. Pawlik, \href{https://cs.uwaterloo.ca/journals/JIS/VOL24/Grytczuk/grytczuk7.pdf}{Squarefree extensions of words}, \emph{J. Integer Seq.} \textbf{24} (2021), Article 21.8.7, Question~7 and Proposition~8, p.~7.
+\bibitem{HR} E. K. Hng and S. Rathke, \href{https://arxiv.org/abs/2608.10591}{No extremal square-free words over alphabets of size at least 5}, arXiv:2608.10591, 2026.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,821 @@
+                                                 PARALLEL H EURISTIC E XPLORATION FOR A DDITIVE
+                                             C OMPLEXITY R EDUCTION IN FAST M ATRIX M ULTIPLICATION
+
+                                                                                              A P REPRINT
+
+
+                                                                                           Andrew I. Perminov
+                                                                                        Research Center for TAI
+                                                                                   Institute for System Programming
+
+
+
+
+arXiv:2512.13365v2 [cs.SC] 21 Dec 2025
+                                                                                                 Moscow
+                                                                                         perminov@ispras.ru
+
+
+                                                                                           December 23, 2025
+
+                                                                                             A BSTRACT
+                                                  This paper presents a parallel random-search method for reducing additive complexity in fast matrix
+                                                  multiplication algorithms with ternary coefficients {−1, 0, 1}. The approach replaces expensive exact
+                                                  evaluation with fast heuristic scoring, including the new Greedy-Intersections strategy. The method
+                                                  runs many independent common subexpression elimination processes in parallel, exploring the search
+                                                  space through random pair substitutions and diverse selection strategies while sharing promising
+                                                  partial solutions. Tested on 149 ternary-coefficient schemes, the method achieves lower addition
+                                                  counts than the state-of-the-art Greedy-Potential on 102 schemes (including 57 new best-known
+                                                  results for optimal-rank schemes), matches it on 45, and is outperformed on only 2. For most schemes,
+                                                  it provides equal or better results while being significantly faster, making it practical for algorithm
+                                                  exploration. All software and results are open source.
+
+                                         Keywords Fast matrix multiplication · Additive complexity reduction · Common subexpression elimination · Ternary
+                                         coefficients set
+
+                                         1    Introduction
+                                         After finding a fast matrix multiplication scheme with low rank, a second important problem appears: reducing the
+                                         number of additions and subtractions needed to compute it. This additive complexity often determines real-world
+                                         speed. Common subexpression elimination (CSE) is the standard method for this optimization, but it is a difficult
+                                         combinatorial problem for the complex expression graphs of fast matrix multiplication algorithms.
+                                         This work focuses exclusively on schemes with coefficients in the ternary set ZT = {−1, 0, 1}. Ternary schemes are
+                                         particularly valuable for hardware implementation due to their simple coefficient representation, and they are also
+                                         well-suited for testing addition reduction methods. The restriction to ZT allows for efficient data representations and
+                                         specialized heuristics while maintaining relevance to practical fast matrix multiplication.
+                                         Recent work, such as the extensive study by Martensson et al [1], has established benchmarks and introduced methods
+                                         like “Greedy-Potential” to automate this process. However, the CSE problem for matrix multiplication remains difficult.
+                                         Greedy strategies often get stuck in local optima, while methods that exactly evaluate each substitution are slow for
+                                         large schemes.
+                                         This paper presents a parallel heuristic approach to additive complexity reduction for ternary-coefficient schemes. The
+                                         method addresses the combinatorial challenge by running many independent CSE processes concurrently, each guided
+                                         by different selection strategies. Two implementations are developed: a GPU-accelerated version that runs thousands
+                                         of processes concurrently for maximum exploration, and a CPU version using OpenMP that runs tens to hundreds of
+                                         processes for practical use. Both use the same core heuristic strategies.
+                                         The main contributions are:
+           Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+       • A family of heuristics for CSE in fast matrix multiplication, with the new Greedy-Intersections strategy as the
+         main component. This heuristic quickly scores candidate substitutions using a stochastic function, balancing
+         immediate gain and future potential without expensive full evaluations.
+       • A parallel optimization tool available in both GPU (CUDA) and CPU (OpenMP) versions. The tool runs
+         many independent CSE processes concurrently. Processes use different strategies and share promising partial
+         solutions, allowing wide exploration of the search space.
+       • Comprehensive evaluation on 149 known ternary-coefficient schemes. The method achieves lower addition
+         counts than the fmm_add_reduction [2] baseline on 102 schemes, matches it on 45, and is outperformed on
+         2.
+       • For 57 schemes with optimal known rank, the method achieves new reference addition counts, advancing the
+         state-of-the-art for practical matrix multiplication implementations. All software and results are open source.
+
+The results show that parallel heuristic search, combining randomness and diverse strategies, can find better reductions
+than purely greedy or local methods. This advances toward fully automated optimization of matrix multiplication code.
+The paper is organized as follows: Section 2 reviews related work. Section 3 describes the methodology. Section 4
+presents experimental results. Section 5 discusses limitations and implications. Section 6 concludes. Section 7 describes
+the availability of software and data.
+
+2     Background and Related Work
+2.1   Additive Complexity in Fast Matrix Multiplication
+
+The discovery of a matrix multiplication scheme with low rank is the primary goal for reducing multiplicative
+complexity. However, to achieve the best possible performance from a given scheme, a secondary optimization is
+essential: minimizing its additive complexity – the number of required additions and subtractions.
+For two schemes with the same rank, the one with fewer additions will generally execute faster, provided other factors
+like memory access patterns and cache utilization are comparable. In practical implementations, these architectural
+considerations also affect runtime, but they are beyond the scope of this paper, which focuses exclusively on minimizing
+the arithmetic operation count. Therefore, after finding a good low-rank scheme, applying common subexpression
+elimination (CSE) to minimize its additive cost becomes a critical optimization step. The naive addition count serves as
+a starting point, while the optimized count, achieved through CSE, represents the real arithmetic cost. For the irregular
+expression structures in fast matrix multiplication, CSE is a challenging combinatorial optimization problem where even
+small improvements are valuable, especially for schemes with an already optimal rank, as they yield new state-of-the-art
+algorithms.
+
+2.2   Prior Work on Additive Minimization
+
+The systematic study of additive minimization has a rich history, particularly for the foundational 2 × 2 × 2 case.
+Strassen’s original algorithm required 18 additions [3]. Winograd reduced this to 15 [4], which was long believed
+optimal until Karstadt and Schwartz demonstrated that a change of basis could further reduce the count to 12 [5]. This
+breakthrough showed that the framework for optimality itself could be expanded, yielding significant practical speedups.
+The approach of finding new, sparser algebraic representations via basis change, as further developed by Beniamini et
+al. [6] and Holtz et al. [7], constitutes one major strategy for additive reduction.
+The second major strategy is common subexpression elimination (CSE), which operates directly on a fixed scheme’s
+computational graph. Tools like PLinOpt [8] provide a general framework for optimizing linear, bilinear, and trilinear
+programs, including the generation of compact straight-line programs from matrix multiplication schemes. This work
+handles general integer and rational coefficients and can produce in-place accumulation programs. For the specific and
+highly structured problem of minimizing additions in ternary-coefficient schemes, more specialized tools have been
+developed. The state-of-the-art in automated CSE for this domain is the Greedy-Potential algorithm introduced by
+Martensson et al. [1]. This method, implemented in the fmm_add_reduction tool [2], scores a candidate substitution
+by its ”potential”: the number of new substitution possibilities created after applying it. This calculation requires a full
+trial substitution and re-analysis of all two-element subexpressions, which becomes computationally expensive for large
+schemes.
+These strategies represent distinct approaches to the additive complexity problem. Recent work by Stapleton [9]
+demonstrates a different direction: instead of optimizing additions for an existing scheme, a neural network with ternary
+regularization discovers a new low-rank 3 × 3 × 3 tensor decomposition from scratch. The resulting scheme is then
+
+
+                                                             2
+            Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+post-processed with Greedy-Potential CSE, achieving a record of 60 additions for a rank-23 scheme. A similar principle
+– searching for better algebraic forms before CSE optimization – underlies the flip-graph [10] exploration in previous
+work, where ternary flips [11] were used to find schemes with minimal naive addition counts before applying CSE.
+This paper focuses on improving the CSE strategy itself. While Greedy-Potential is effective, its need for expensive
+calculations restricts the search scope. The proposed approach instead uses parallel heuristic search. It replaces exact
+scoring with faster approximate heuristics, including a new Greedy-Intersections strategy. This avoids computational
+bottlenecks, enabling wider exploration of the search space.
+
+3     Methodology
+3.1     Matrix Multiplication Schemes
+
+A matrix multiplication scheme for multiplying matrices A ∈ Fm×n and B ∈ Fn×p over a field F with rank r is
+defined by three coefficient tensors U ∈ Fr×m×n , V ∈ Fr×n×p , and W ∈ Fr×m×p . It computes r intermediate scalar
+products:
+
+                                        (1)                               (1)
+                              m1 = (u11 a11 + · · · + u(1)                            (1)
+                                                       mn amn ) · (v11 b11 + · · · + vnp bnp )
+                                                                ..
+                                                                 .
+                                        (r)                               (r)
+                              mr = (u11 a11 + · · · + u(r)                            (r)
+                                                       mn amn ) · (v11 b11 + · · · + vnp bnp ),
+
+and reconstructs the result matrix C, where C = AB, as:
+
+                                                             (1)            (r)
+                                                    cij = wij m1 + · · · + wij mr .
+
+The tensors (U, V, W ) must satisfy the Brent equations [12]. A scheme is denoted by its format and rank as (m, n, p : r).
+This work focuses on schemes where all coefficients in U, V, W are restricted to the set {−1, 0, 1}, which are particularly
+efficient for hardware implementation.
+
+3.2     The Addition Minimization Problem
+
+The additive cost of a scheme originates from computing three independent sets of linear combinations:
+
+         • Input combinations for matrix A (EU ): r expressions, each combining m × n variables aij :
+                                          (l)         (l)
+                                         eU = u11 a11 + · · · + u(l)
+                                                                 mn amn ,          for l = 1, . . . , r.
+         • Input combinations for matrix B (EV ): r expressions, each combining n × p variables bjk .
+                                              (l)      (l)        (l)
+                                          eV = v11 b11 + · · · + vnp  bnp ,       for l = 1, . . . , r.
+         • Output reconstruction for matrix C (EW ): m·p expressions, each combining r variables ml (the intermediate
+           products):
+                               (ij)    (1)             (r)
+                              eW = wij m1 + · · · + wij mr , for i = 1, . . . , m, j = 1, · · · , p.
+
+The total additive complexity is the sum of the optimized operation counts for these three independent sets:
+                                              Cost(EU ) + Cost(EV ) + Cost(EW ).
+
+The optimization of each set is a common, independent task.
+
+3.2.1    Common Subexpression Elimination Task
+The optimization of each set EX (where X ∈ {U, V, W }) is formulated as a common subexpression elimination
+problem.
+Let E be a set of ne linear expressions in nx input variables x1 , x2 , . . . , xnx :
+
+
+                                                                   3
+            Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+
+                                                                           nx
+                                                                           X
+                           E = {e1 , e2 , . . . , ene },    where ei =           αij · xj ,   αij ∈ {−1, 0, 1}.
+                                                                           j=1
+
+The naive addition count for computing E directly is:
+                                                                                    
+                                                                ne
+                                                                X      Xnx
+                                                 Anaive (E) =             |αij | − 1 .
+                                                                i=1       j=1
+
+The CSE process iteratively introduces fresh variables xnx +1 , xnx +2 , . . . , xnx +nf . Each fresh variable xk is defined as
+a two-term linear combination of existing variables (x1 , . . . , xk−1 ):
+
+                          xk = xp ± xq        for some xp , xq ∈ {x1 , x2 , . . . , xnx , xnx +1 , . . . , xk−1 }.
+Upon introducing xk , the set of expressions is updated. All occurrences of the subexpression (xp ± xq ) within the
+expressions of E are replaced by the single variable xk . This transforms the coefficient matrix: for each expression ei ,
+the coefficients for xp and xq are set to zero, and a new coefficient αik = ±1 for xk is introduced.
+If the pattern (xp ± xq ) occurs c times across all expressions, the substitution saves c − 1 additions: one addition is
+spent to define xk , and the all c occurrences are replaced by a single variable access.
+Let E (f inal) be the expression set after all substitutions, now defined over nx + nf variables. Its naive cost is
+Anaive (E (f inal) ). The total optimized cost is the sum of the additions used to define all fresh variables plus this final
+naive cost:
+                                                                               
+                                                Cost(E) = nf + Anaive E (f inal) .
+
+The goal of the CSE algorithm is to find a sequence of pair substitutions that gives the smallest total cost Cost(E).
+
+3.2.2   Illustrative Example
+Consider three expressions in variables x1 , x2 , x3 , x4 :
+
+
+                                                       e1 = x1 + x2 − x3 + x4 ,
+                                                       e2 = x1 − x2 − x4 ,
+                                                       e3 = x1 − x2 − x3 + x4 .
+
+The naive addition count is:
+                                            Anaive = (4 − 1) + (3 − 1) + (4 − 1) = 8.
+Introduce fresh variables x5 = x2 + x4 and x6 = x1 − x3 . After substitution, the system becomes:
+
+
+                                                           x5 = x2 + x4 ,
+                                                           x6 = x1 − x3 ,
+                                                           e1 = x5 + x6 ,
+                                                           e2 = x1 − x5 ,
+                                                           e3 = −x2 + x4 + x6 .
+
+The final expression set E (f inal) consists of e1 , e2 , e3 over variables x1 , x2 , x3 , x4 , x5 , x6 .
+Its naive cost is:                                   
+                                     Anaive E (f inal) = (2 − 1) + (2 − 1) + (3 − 1) = 4.
+
+Applying the cost formula with nf = 2:
+
+
+                                                                      4
+             Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+
+                                                                     
+                                      Cost(E) = nf + Anaive E (f inal) = 2 + 4 = 6.
+
+This represents a reduction from the original 8 to 6 additions, demonstrating a successful application of CSE. The
+example also shows the updated system, where x5 and x6 become new variables in the final expressions.
+
+3.3     Core algorithm
+
+The CSE algorithm optimizes each linear expression set E (representing EU , EV , or EW ) independently through an
+iterative process. The procedure for a single set E is described below.
+
+3.3.1    Algorithmic Overview
+
+The core optimization is an iterative loop that terminates when no beneficial substitution can be found. Algorithm 1
+shows the complete procedure.
+In the Analysis step, pairs are canonized: terms are ordered by index (i < j) and the sign is normalized so the coefficient
+of xi is +1. This ensures equivalent forms like −xi − xj map to (xi + xj ). The Selection step uses one of the heuristic
+strategies described in Section 3.4. The loop repeats until no pair appears more than once.
+
+Algorithm 1: Common Subexpression Elimination (CSE) algorithm
+Input: set of linear expressions E = {e1 , . . . , ene } in variables {x1 , . . . , xnx }
+Output: optimized expressions E (f inal) , fresh variables list F , total cost
+F ←∅
+Ecurrent ← E
+repeat
+   Analysis: find all canonical pairs (xi ± xj ) in Ecurrent and count frequency c for each pair
+      Selection: choose pair (xi ± xj ) with c > 1 using heuristic strategy
+      Substitution:
+      Create fresh variable xk with definition xk = xi ± xj
+      F ← F ∪ {xk }
+      foreach e ∈ Ecurrent do
+          Replace (xi ± xj ) with xk
+          Replace (−xi ∓ xj ) with −xk
+until no pair with frequency > 1 exists
+E (f inal) ← Ecurrent
+Cost ← |F | + Anaive (E (f inal) )
+return E (f inal) , F, Cost
+
+
+3.3.2    Algorithmic Scope and Rationale
+
+The algorithm only substitutes pairs of variables. This is enough because any longer common subexpression can be
+built step by step from pairs. For example, first replace xi + xj with a new variable xt1 . Then replace xt1 + xk with
+xt2 . This captures the longer expression xi + xj + xk in two steps.
+The main challenge is choosing which pair to substitute next. Always picking the most frequent pair is simple but often
+leads to poor results. Better selection strategies are needed to explore the search space effectively. The next section
+describes several strategies, including the new Greedy-Intersections heuristic.
+
+3.4     Heuristic Selection Strategies
+
+The pair selection strategy chooses which common subexpression to eliminate next. Different strategies explore the
+search space in different ways, often resulting in different final addition counts. This section describes the heuristic
+strategies used in the parallel search.
+
+
+                                                                 5
+           Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+3.4.1   Basic Strategies
+Four basic strategies provide different balances between exploitation and exploration:
+
+        • Greedy (g): always selects the pair with highest frequency c. This maximizes immediate gain but often gets
+          stuck in local optima.
+        • Greedy-Alternative (ga): finds all pairs with maximum frequency cmax , then selects one uniformly at random.
+          This breaks ties randomly while still exploiting high-frequency pairs.
+        • Weighted-Random (wr): selects a pair with probability proportional to its profit c − 1. More common pairs
+          are more likely to be chosen, but any pair may be selected.
+        • Greedy-Random (gr): with probability p > 0.5, selects a pair using the Greedy-Alternative strategy.
+          Otherwise, selects a pair using the Weighted-Random strategy. This balances exploitation of high-frequency
+          pairs with exploration of other options.
+
+3.4.2   The Greedy-Intersections Heuristic (gi)
+The Greedy-Potential method computes the value of a candidate pair by doing a trial substitution. It counts how many
+new substitution opportunities appear after the change. This evaluation is slow because it must re-analyze all expressions
+for each candidate pair.
+The Greedy-Intersections heuristic estimates the value of a pair sp = (xi ± xj ) without doing the substitution. It uses
+only the current counted pair frequencies. The idea is based on how substitution affects other pairs.
+When a pair sp is replaced by a fresh variable xk , the effect on another pair sq depends on two factors: whether sp and
+sq share variables, and whether sq appears in expressions that contain sp .
+Pairs without intersection (sp ∩ sq = ∅) are unaffected. They keep their current frequency. Pairs with intersection are
+affected only if they appear in the same expressions as sp . If sq appears in expressions that do not contain sp , it stays
+unchanged.
+Exact tracking of expression overlap would require full expression analysis. Instead, the heuristic uses a stochastic
+approximation. For each intersecting pair sq , it randomly decides whether sq will survive the substitution. The
+probability and weight of survival are determined empirically.
+The score for pair sp is:
+
+                                                                     X
+                                           H(sp ) = (csp − 1) + α ·       I(sp , sq ),
+                                                                    s ̸=s
+                                                    | {z }
+                                                                        q   p
+                                                      immediate gain
+
+
+where α is a scaling factor chosen randomly from [0, 0.5] at the start of each reduction process, and I(sp , sq ) estimates
+the future value of sq :
+
+                                     
+                                         csq − 1,                                          if sp ∩ sq = ∅
+                     I(sp , sq ) =
+                                         0 or β · (csq − 1) (each with probability 0.5),   if sp ∩ sq ̸= ∅
+
+Here β is a fixed value chosen randomly from [0.5, 1.0] at the start of each reduction process. This stochastic approach
+accounts for the uncertainty in how intersecting pairs evolve after substitution.
+The heuristic chooses the pair with maximum H(sp ). Computing all scores requires checking pairwise intersections,
+which takes O(m2 ) time for m pairs. This is faster than Greedy-Potential, which needs O(m2 · ne ) time for ne
+expressions.
+
+3.4.3   Mixed Strategy (mix)
+The Mixed strategy selects between available strategies at each step according to predefined weights. The probability of
+selecting each strategy is proportional to its weight: Greedy-Intersections (weight 8), Greedy-Alternative (weight 4),
+Greedy-Random (weight 2), Weighted-Random (weight 1). This allows the optimization to adapt to different stages of
+the search process.
+
+
+                                                                   6
+             Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+3.5     Parallel Optimization Tool
+
+The CSE problem has many local optima. A single heuristic often finds a good but not optimal solution. To explore the
+search space more thoroughly, a parallel optimization tool is implemented in both GPU (CUDA) and CPU (OpenMP)
+versions.
+
+3.5.1    Parallel Reduction Process
+For a given matrix multiplication scheme, N independent reduction processes are executed in parallel. In the GPU
+version, N typically ranges from 2048 to 8192 processes, in the CPU version, from 64 to 256 processes. Each process
+reduces the three expression sets (EU , EV , EW ) independently using the iterative CSE algorithm.
+The first process in the first iteration always uses the Greedy strategy as baseline. The remaining processes select
+their strategy randomly according to configurable weights. The default weights are: Greedy-Intersections (8), Greedy-
+Alternative (4), Greedy-Random (2), Weighted-Random (1), Mixed (0.1), and Greedy-Potential (0.01). This distribution
+favors the most promising heuristics while still exploring less common strategies. Users can adjust these weights for
+specific optimization tasks.
+
+3.5.2    Solution Sharing Mechanism
+From the second iteration onward, the tool identifies the best solution found so far (the substitution sequence with
+the lowest addition count). Then, a configurable percentage (default 40%) of the reduction processes are partially
+reinitialized. Each reinitialized process copies the first k substitutions from the best solution, where k is chosen
+randomly between 1 and 3/4 of the length of the best sequence. The process then continues optimizing from that partial
+solution.
+This allows promising substitution patterns to propagate while maintaining search diversity.
+
+3.5.3    Dynamic Scheme Transformation via Random Flips
+As an additional exploration mode, the GPU tool can incorporate transformations from the ternary flip graph [11]. This
+mode was used during initial scheme discovery to find algebraic forms with potential for better additive reduction,
+though not in the final comparative experiments. The mode operates as follows:
+
+        1. Given an input scheme S, create M schemes S1 , . . . , SM (typically M = 32).
+        2. Scheme S1 is an exact copy of the original scheme S.
+        3. Each scheme Si for i = 2, . . . , M is created by applying a random number of ternary flip operations to S.
+        4. These M schemes are distributed to the N parallel reduction processes.
+        5. After the first optimization iteration completes, the process repeats: schemes S2 , . . . , SM are regenerated by
+           applying new random flip sequences to the original scheme S.
+        6. The regenerated schemes are redistributed to reduction processes for the next iteration.
+
+This approach continuously explores fresh random transformations of the original scheme throughout the optimization.
+Each flip operation preserves mathematical correctness while creating different coefficient patterns in the U , V and W
+tensors. Different patterns may offer better opportunities for common subexpression elimination.
+The mode explores many alternative schemes with the same rank, searching for forms that are easier to optimize. The
+best result is a scheme with lower additive complexity while keeping the same rank.
+
+3.6     Implementation Details
+
+The implementation uses a compact representation for linear expressions. An expression e = α1 xi1 + · · · + αt xit with
+coefficients αj ∈ {−1, 1} is stored as a set of signed integers. For a variable xi :
+         • if coefficient +1: store +i,
+         • if coefficient −1: store −i.
+Thus expression x1 − x4 + x5 − x9 is stored as {1, −4, 5, −9}.
+During CSE, substituting a fresh variable xk for the pair (xi ± xj ) replaces all occurrences of (i, ±j) with +k and all
+occurrences of (−i, ∓j) with −k in the signed integer representation. This requires removing the corresponding signed
+
+
+                                                              7
+             Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+entries from the set and inserting +k or −k. Set operations (insertion, deletion, membership test) are implemented in
+O(1) average time using hash tables. Therefore, replacing a pair across all expressions costs O(ne ) operations where
+ne is the number of expressions.
+This representation is memory-efficient for ternary coefficients and enables fast pair identification and substitution,
+supporting the parallel execution of thousands of independent CSE processes.
+
+4     Experimental results
+4.1     Experimental Setup
+
+The proposed parallel optimization tool is evaluated on 149 fast matrix multiplication schemes with ternary coefficients.
+The schemes include both previously known algorithms and new discoveries obtained through ternary flip graph
+exploration [11]. Starting schemes were selected to have minimal naive addition counts as favorable starting points for
+additive reduction.
+The baseline for comparison is the fmm_add_reduction tool [2]. Three configurations of this baseline are tested:
+
+         • Greedy-Vanilla: simple greedy strategy (GV);
+         • Greedy-Potential (5 steps): default greedy-potential mode with 5 values of the α parameter linearly spaced
+           from 0 to 0.5 (GP-5);
+         • Greedy-Potential (40 steps): greedy-potential with 40 values of α linearly spaced from 0 to 0.5, representing
+           a more exhaustive search (GP-40).
+
+Two versions of the proposed tool are tested: a GPU version and a CPU version. The GPU version adapts the number
+of parallel processes to memory constraints:
+
+         • Small schemes (rank r < 100): 16,384 parallel processes;
+         • Medium schemes (100 ≤ r < 200): 8,192 parallel processes;
+         • Large schemes (r ≥ 200): 2,048 parallel processes.
+
+The CPU version runs on an Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz and uses fewer processes:
+
+         • Small schemes: 256–512 parallel processes;
+         • Medium and large schemes: 32–64 parallel processes.
+
+Each optimization runs until convergence: the best addition count remains unchanged for 10 consecutive iterations. The
+total number of iterations ranges from 10-15 for small schemes to 50-100 for larger schemes. GPU experiments were
+performed on an NVIDIA GTX 1650 laptop GPU and an RTX 2050 desktop GPU, both with 6GB memory.
+
+4.2     Additive Complexity Reduction Results
+
+Across 149 ternary-coefficient schemes, the results demonstrate two key outcomes: the establishment of new state-of-
+the-art addition counts for optimal-rank schemes, and a general ability to find better reductions than exhaustive search
+methods across a wide set of problems.
+
+4.2.1    New State-of-the-Art Addition Counts
+A primary practical achievement is the improvement of 57 matrix multiplication schemes that already have the best-
+known (optimal) rank for their dimensions. For these algorithms, which represent a multiplicative complexity bound,
+proposed method finds a more efficient evaluation scheme, setting a new reference for their total arithmetic cost. Table 1
+lists of these new SOTA results.
+
+4.2.2    General Improvements Across All Schemes
+Beyond establishing new SOTA records, the parallel heuristic search demonstrates high effectiveness in the additive
+minimization task. It finds a lower addition count than the exhaustive GP-40 method for an additional 45 schemes
+that do not have optimal rank. Table 2 shows a representative sample of these improvements, confirming the method’s
+ability to escape local optima encountered by other strategies.
+
+
+                                                            8
+        Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+                    Table 1: Schemes with optimal rank achieving new SOTA addition counts
+
+ Format      Rank                   GP    GP             Format      Rank                   GP     GP
+                      Naive   GV                Prop.                       Naive   GV                   Prop.
+m×n×p         r                      5    40            m×n×p         r                      5     40
+2 × 3 × 10   50       198     135   135   135   134      4×6×7       123    1586     535    533    518    517
+2 × 3 × 13   65       256     170   170   170   169      4×6×8       140    1248     576    558    558    551
+ 2×4×7        45       308    181   178   177   174     4 × 6 × 10   175    1878    759    738    723    715
+ 2×4×8        51       354    197   191   190   188      4×7×8       164    1505     752    729    698    690
+ 2×4×9        59       309    210   208   208   207      4×8×8       182    1884     861    812    800    795
+2 × 4 × 11   71       430     275   271   268   265      5×5×5        93     843    392    391    387    383
+2 × 4 × 12   77       484     282   277   276   274      5×5×6       110    1215     491    479    466    460
+2 × 4 × 14   90       616     326   320   318   313      5×5×7       127    1607     561    553    539    531
+2 × 4 × 15   96       662     366   358   357   351      5×5×8       144    1924     645    638    631    620
+2 × 4 × 16   102       708    352   344   342   338      5×5×9       167    1814     706    699    690    682
+ 2×5×5        40       283    156   154   154   153     5 × 5 × 10   184    2116    796    787    781    774
+ 2×5×6        47       332    189   186   184   181     5 × 5 × 11   202    2272    879    872    859    850
+ 2×5×9        72       465    275   270   270   266     5 × 5 × 12   220    2444    848    835    811    799
+2 × 5 × 11   87       540     331   326   326   323      5×6×6       130    1716     589    587    573    562
+2 × 5 × 12   94       664     336   330   328   322      5×6×7       150    2039     696    691    671    664
+ 2×6×9        86       548    302   296   295   293      5×6×8       170    2312     747    740    728    720
+2 × 6 × 10   94       668     334   327   327   325      5×6×9       197    2376     884    875    850    840
+ 3×5×5        58       357    230   224   223   221     5 × 6 × 10   217    2772    956    954    940    925
+ 4×4×5        61       452    247   237   237   233      5×7×7       176    2605     832    820    799    788
+ 4×4×6        73       540    288   282   281   280      5×8×8       230    2747    1019   1010    980    974
+ 4×4×7        85       631    326   323   320   319      6×6×6       153    2182     704    685    671    655
+ 4×4×8        96       973    396   391   387   377      6×6×7       183    2502     810    790    777    769
+ 4×5×6        90      1023    401   393   386   380      6×6×8       203    1994     896    880    868    836
+ 4×5×7       104       931    423   413   405   400      6×6×9       225    2440    1029    951    936    923
+ 4×5×8       118      1521    543   538   522   513      6×7×7       215    2004     965    900    886    880
+4 × 5 × 10   151      1207    590   580   571   566      6×7×8       239    2263    1112   1050   1042   1027
+4 × 5 × 11   165      1801    718   702   689   681      6×7×9       268    3062    1184   1166   1152   1146
+4 × 5 × 12   179      1977    778   772   761   750      6×8×8       266    2780    1244   1214   1181   1161
+ 4×6×6       105       894    467   435   435   430
+
+                    Table 2: Representative general improvements (non-optimal rank schemes)
+
+ Format      Rank                   GP    GP             Format      Rank                   GP     GP
+                      Naive   GV                Prop.                       Naive   GV                   Prop.
+m×n×p         r                      5    40            m×n×p         r                      5     40
+2 × 4 × 13    84      595     323   316   316   313     3 × 6 × 10   140    1152    494    484    477    476
+ 2×5×7        57       340    197   194   192   189      3×7×7       115     789     441    434    434    432
+ 2×5×8        65       376    222   218   218   214      3×7×9       147    1002     592    583    580    579
+ 2×6×7        68       396    233   230   230   226      4×4×4        49     474    167    164    163    159
+ 2×6×8        77       456    272   269   269   266      4×4×9       110     925     445    424    422    419
+ 2×7×8        90       648    350   333   331   329     4 × 4 × 10   122     879    493    482    482    480
+ 2×7×9       102       678    398   384   382   379     4 × 4 × 11   134    1150    534    528    524    519
+ 3×3×6        43       284    168   164   164   160     4 × 4 × 12   145    1495    619    606    596    590
+ 3×3×9        65       347    218   216   216   215     4 × 4 × 13   157    1474    650    638    635    628
+3 × 3 × 12    86      582     303   297   297   289     4 × 4 × 14   169    1596    711    702    694    691
+3 × 3 × 14   101      664     373   365   363   361     4 × 4 × 15   181    1679    741    738    735    729
+ 3×4×6        56       359    211   210   210   209     4 × 4 × 16   192    2059    730    728    724    718
+3 × 4 × 10    93      582     351   346   346   345      4×5×9       137    1217     564    555    547    542
+3 × 4 × 15   138       958    544   537   535   533      4×6×9       160    1472     720    651    647    646
+ 3×5×6        70       561    270   267   267   265      4×7×7       145    1381     680    646    632    629
+ 3×5×7        83       494    315   308   305   303      4×7×9       187    2059     806    800    788    785
+ 3×5×9       105       646    390   384   384   383      5×7×8       206    1880     948    892    882    879
+3 × 5 × 11   128       967    497   489   488   484      5×7×9       231    2554     993    981    971    963
+3 × 5 × 12   140      1152    491   483   483   482      7×7×7       250    2417    1119   1077   1070   1067
+ 3×6×6        85       998    367   364   359   352      7×7×8       279    2926    1369   1260   1248   1237
+ 3×6×7       100       704    364   352   351   350      7×7×9       316    3452    1460   1404   1385   1383
+ 3×6×8       113      1240    467   459   446   445      8×8×8       343    4434    1748   1709   1668   1661
+ 3×6×9       127      1095    519   502   493   489
+
+
+
+
+                                                        9
+           Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+In total, the proposed method achieves a strict improvement over GP-40 for 102 of the 149 tested schemes (68.4%).
+The complete list of all 102 improved schemes is available in the included open-source repository.
+
+4.2.3   Equal Performance
+The proposed method achieves the same addition count as GP-40 for 45 schemes. These results are summarized in two
+categories, based on the rank of the scheme.
+Table 3 shows cases where the scheme’s rank matches the current best known in the literature. For many of these
+schemes, no previously published addition count was found to serve as a direct benchmark, apart from those cataloged
+by Martensson et al. [1]. Therefore, when the proposed method matches the result from the state-of-the-art GP-40
+tool on these schemes, it confirms that both approaches converge to the same high-quality solution. This shared result
+likely represents the current best-known (and possibly optimal) addition count for that particular matrix multiplication
+algorithm.
+
+        Table 3: Equal addition counts (proposed method matches GP-40) for schemes with best-known rank
+
+                      Format       Rank      Best
+                                                      Naive     GV    GP-5     GP-40     Proposed
+                     m×n×p          r       known
+                     2×3×3           15      48 [1]     58      46      46       46         46
+                     2×3×4           20      99 [1]     82      58      58       58         58
+                     2×3×5           25     103 [1]    110      72      71       71         71
+                     2×3×6           30        -       116     81      81        81         81
+                     2×3×7           35        -       140     100      99       99         99
+                     2×3×8           40        -       164     104     104      104        104
+                     2×3×9           45        -       174     116     116      116        116
+                     2 × 3 × 11      55        -       222     146     145      145        145
+                     2 × 3 × 12      60        -       232     151     151      151        151
+                     2 × 3 × 14      70        -       280     181     180      180        180
+                     2 × 3 × 15      75        -       307     192     192      192        192
+                     2 × 3 × 16      80        -       328     196     196      196        196
+                     2×4×4           26     173 [1]    130      93      92       92         92
+                     2×4×6           39        -       202     138     136      136        136
+                     2×8×8          100        -       608     427     424      424        424
+                     3×3×3           23      60 [9]     97      60      60       60         60
+                     3×3×4           29     105 [1]    134      93      92       92         92
+                     3×3×5           36     176 [1]    193     125     123      123        123
+                     3×4×4           38     198 [1]    194     136     133      133        133
+                     3×4×5           47     276 [1]    277     170     161      161        161
+                     3 × 5 × 10     115        -       730     391     380      380        380
+                     4×5×5           76     451 [1]    530     315     300      299        299
+
+Table 4 presents schemes where the rank is above the best known. For these, the addition count is optimized for a
+non-optimal multiplication count.
+In most of these 45 cases, GP-5 and GP-40 produce identical addition counts, suggesting these values may represent
+optimal or near-optimal solutions for the given algebraic form. The consistent 35–45% reduction from naive counts
+across these schemes further demonstrates the effectiveness of CSE optimization.
+
+4.2.4   Inferior Performance
+For only 2 of the 149 tested schemes does the exhaustive GP-40 method find a lower addition count than the proposed
+parallel heuristic. These cases are shown in Table 5. Notably, for both schemes, the proposed method still achieves a
+lower count than the practical default GP-5 configuration.
+The performance gap is most pronounced for very large schemes. The largest difference is 43 additions for (6, 6, 10 :
+252). Achieving this result with GP-40 requires evaluating 40 different α parameter values – a process that can take
+tens of hours for such large schemes. In contrast, the parallel heuristic CPU search completes in 3–4 hours.
+These results highlight the persistent combinatorial difficulty of additive complexity reduction. While exhaustive
+search can find slightly better solutions for the very largest schemes, it is much slower. The proposed method offers a
+
+
+                                                          10
+           Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+        Table 4: Equal addition counts (proposed method matches GP-40) for schemes with non-optimal rank
+
+     Format       Rank                   GP    GP                    Format        Rank                      GP     GP
+                          Naive   GV                   Prop.                               Naive     GV                   Prop.
+    m×n×p          r                      5    40                   m×n×p           r                         5     40
+    2×4×5         33       184    114   112    112     112          3×4×7           64      446      252     251   249     249
+    2 × 4 × 10     65      340    223   222    222     222          3×4×8           74      461      272     267   267     267
+    2 × 5 × 10     80      416    275   273    273     273          3×4×9           84      535      324     317   316     316
+    2×6×6         57       326    231   228    228     228          3 × 4 × 11     102      641      387     384   381     381
+    2×7×7         77       452    323   320    320     320          3 × 4 × 12     111      721      424     412   411     411
+    3×3×7         51       279    155   154    154     154          3 × 4 × 13     121      804      471     456   455     455
+    3×3×8         58       275    170   169    169     169          3 × 4 × 14     128      896      466     460   458     458
+    3 × 3 × 10     72      386    217   214    214     214          3 × 4 × 16     148     1043      532     518   518     518
+    3 × 3 × 11     79      493    296   287    286     286          3×5×8           94      584      295     295   295     295
+    3 × 3 × 13     94      593    341   335    334     334          3×7×8          128      930      462     450   450     450
+    3 × 3 × 15    108      579    309   305    305     305          3×8×8          148     1020      519     511   511     511
+    3 × 3 × 16    115      862    424   410    407     407
+
+                         Table 5: Schemes where GP-40 performs better than proposed method
+
+                            Format      Rank     Naive         GV       GP-5      GP-40     Proposed
+                          6 × 6 × 10     252     3540        1291       1249       1167         1210
+                           7×8×8         310     3604        1670       1498       1471         1494
+
+
+better trade-off: it finds near-optimal solutions much faster for almost all schemes. It achieves near-optimal results
+significantly faster for the vast majority of schemes and still outperforms the practical default configuration (GP-5) in
+most challenging cases.
+
+4.2.5   Component-Wise Analysis
+An analysis of U , V and W components separately reveals that different optimization methods can find better reductions
+in different parts of the same scheme. Table 6 shows schemes where the proposed method and fmm_add_reduction
+achieve different addition counts for individual components. For these schemes, taking the minimum value from each
+component across both methods gives a total addition count lower than what either method achieves alone.
+
+         Table 6: Component-wise addition counts for schemes improvable by approaches result combination
+
+   Format        Rank       Additions of U         Additions of V                 Additions of W               Total additions
+  m×n×p           r      Prop. GP-40 Min        Prop. GP-40 Min                Prop. GP-40 Min             Prop. GP-40        Min
+   4×7×8         164     158      160    158     227      234          227       305      304      304     690     698      689
+   4×8×8         182     200      205    200     256      258          256       339      337      337     795     800      793
+   5×7×8         206     195      194    194     290      290          290       394      398      394     879     882      878
+  6 × 6 × 10     252     320      289    289     370      356          356       520      522      520     1210    1167     1165
+   7×7×7         250     288      288    288     290      289          289       489      493      489     1067    1070     1066
+   7×8×8         310     384      387    384     454      444          444       656      640      640     1494    1471     1468
+   8×8×8         343     462      465    462     456      465          456       743      738      738     1661    1668     1656
+
+The columns "Min" show the minimum addition count achieved for each component across both methods. This reveals
+that:
+
+        • The proposed method often finds better reductions for U and V components.
+        • fmm_add_reduction sometimes outperforms proposed method in optimizing the W components.
+        • Neither method consistently dominates across all three components.
+
+This analysis suggests potential for a hybrid approach: combining the best-optimized U , V and W components from
+different optimization runs could achieve even lower total addition counts than any single method. Notably, for the
+schemes (4, 7, 8 : 164) and (4, 8, 8 : 182) – which have optimal ranks – this component-wise minimum creates new
+SOTA totals of 689 and 793 additions, respectively. These improve upon the totals found by either method alone for
+these schemes.
+
+
+                                                               11
+             Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+4.2.6    Summary Statistics
+Across the 149 ternary-coefficient schemes tested, the proposed parallel method shows clear improvements over the
+current best method:
+
+         • 102 schemes (68.4%): proposed method achieves lower addition counts (including 57 new SOTA for optimal-
+           rank schemes).
+         • 45 schemes (30.2%): proposed method matches GP-40 results.
+         • 2 schemes: GP-40 achieves better addition counts.
+
+For the majority of cases, the parallel heuristic search provides equal or better results than the exhaustive GP-40 method
+while being significantly faster. On moderate-sized schemes, the proposed approach typically completes in minutes,
+while GP-40 can take hours.
+For the very largest schemes (rank > 250), the pattern changes. The proposed method may require several hours and
+can yield slightly higher addition counts than GP-40. This highlights the combinatorial difficulty of additive reduction:
+heuristic exploration works well when the search space is tractable but faces greater challenges as dimensionality grows.
+Despite this limitation on the most extreme cases, the proposed method consistently outperforms the practical default
+configuration GP-5, achieving lower addition counts on 114 schemes (76.5%). This performance, combined with
+its ability to establish new SOTA records, makes it a valuable tool for rapid exploration and optimization of matrix
+multiplication schemes.
+
+5     Discussion and Limitations
+The parallel heuristic approach shows that massive exploration with diverse strategies, including randomness and
+occasional use of expensive methods like Greedy-Potential, can overcome local optima in common subexpression
+elimination. The success of the Greedy-Intersections heuristic, which avoids expensive trial substitutions, demonstrates
+that fast approximate scoring can effectively guide the search while maintaining computational efficiency.
+
+5.1     Limitations
+
+Several limitations of the current approach deserve attention:
+
+         • Combinatorial complexity: as scheme size grows, the search space expands exponentially. Although the
+           parallel tool explores many paths, it cannot guarantee optimality. Results show diminishing returns on large
+           schemes, where exhaustive methods like GP-40 retain an advantage.
+         • Heuristic dependence: the quality of results relies on the set of heuristics used. While the current heuristics
+           work well for smaller schemes, larger schemes with more complex expression graphs might benefit from
+           different heuristic designs or adaptive strategies that learn during optimization.
+         • Coefficient set and scope: the method is developed and evaluated only for schemes with ternary coefficients
+           in {−1, 0, 1}. Its effectiveness on schemes with other coefficient sets (such as integer Z or rational Q) remains
+           untested. Furthermore, this work focuses exclusively on minimizing the arithmetic operation count. Practical
+           implementation performance also depends on factors such as memory access patterns and cache utilization,
+           which are beyond the scope of this current optimization.
+         • Randomness: the stochastic nature means results are not deterministic. Multiple runs can produce different
+           addition counts, though variance is generally low for most schemes.
+
+5.2     Practical Implications
+
+The parallel tool is fast, making it useful for developing matrix multiplication schemes. Researchers can quickly check
+the addition count of different schemes, allowing them to explore more options. The tool and results are open source, so
+others can use and improve them.
+
+5.3     Future Work
+
+Several directions for improvement emerge:
+
+
+                                                             12
+           Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+       • Adaptive heuristics: strategies that learn from the optimization process could improve performance on large
+         schemes.
+       • Hierarchical search: combining the parallel approach with systematic search in promising regions might
+         bridge the gap to exhaustive methods.
+       • Integration with basis optimization: joint optimization of basis and CSE could yield further additive
+         reductions.
+       • Extension to non-ternary coefficients: generalizing the approach to other coefficient sets would make it
+         useful for more schemes.
+       • Practical implementation and analysis: future work includes evaluating the practical performance of the
+         optimized schemes. This involves analyzing their memory access patterns, conducting numerical stability
+         experiments, and measuring actual runtime on target hardware to validate the real-world benefit of the reduced
+         addition counts.
+
+6   Conclusion
+This paper introduced a parallel heuristic approach for reducing the additive complexity of fast matrix multiplication
+algorithms with ternary coefficients ({−1, 0, 1}). To overcome the combinatorial nature of common subexpression
+elimination, the method executes many independent optimization processes, guided by a diverse set of strategies
+including the novel Greedy-Intersections heuristic.
+Evaluated on 149 known ternary-coefficient schemes, the approach demonstrates that massive parallel exploration
+is highly effective. It achieves lower addition counts than the exhaustive state-of-the-art method (GP-40) on 102
+schemes (68.4%), matches it on 45 (30.2%), and is outperformed on only 2. Notably, this includes establishing 57
+new state-of-the-art addition counts for schemes with optimal rank, directly improving the total arithmetic cost of the
+best-known algorithms for these matrix dimensions.
+The analysis revealed that different optimization methods often excel on different parts (U , V and W ) of a scheme,
+pointing to a clear opportunity for future hybrid optimizers. While exhaustive search retains an advantage for the very
+largest schemes, the parallel heuristic provides a superior balance of speed and solution quality for the vast majority of
+cases, making it a practical tool for algorithm exploration and development.
+All software, results, and optimized schemes are released as open source, providing a foundation for further research
+and a valuable resource for the computational algebra community.
+
+7   Availability
+The complete implementation of the parallel optimization tools, supporting utilities, and all optimized matrix multipli-
+cation schemes are publicly available under open-source licenses:
+       • GPU parallel tool: https://github.com/dronperminov/FlipGraphGPU. Source code for the GPU-
+         accelerated additive reduction tool, including the Greedy-Intersections heuristic and parallel optimization
+         engine.
+       • CPU parallel tool: https://github.com/dronperminov/ternary_addition_reducer. OpenMP-
+         based version of the tool, suitable for CPU environments.
+       • Research database: https://github.com/dronperminov/FastMatrixMultiplication. Complete
+         collection of all experimental results and optimized schemes, including:
+           – Results for all 149 ternary-coefficient schemes tested in this work;
+           – Comparison data against Greedy-Potential baselines (GP-5 and GP-40);
+           – Schemes with improved addition counts over previous records.
+The repositories include documentation, usage examples, and scripts to reproduce the experimental results. The tools
+can be used as standalone optimizers or integrated into larger scheme exploration workflows.
+
+References
+ [1] Erik Mårtensson and Paul Stankovski Wagner. The number of the beast: Reducing additions in fast matrix
+     multiplication algorithms for dimensions up to 666. In 2025 Proceedings of the Conference on Applied and
+     Computational Discrete Algorithms (ACDA), pages 47–60. SIAM, 2025.
+
+
+                                                           13
+          Parallel Heuristic Exploration for Additive Complexity Reduction in Fast Matrix Multiplication
+
+
+ [2] Paul Stankovski Wagner. fmm_add_reduction, May 2025. URL https://github.com/werekorren/fmm_
+     add_reduction.
+ [3] Volker Strassen. Gaussian elimination is not optimal. Numerische mathematik, 13(4):354–356, 1969.
+ [4] Shmuel Winograd. On multiplication of 2× 2 matrices. Linear algebra and its applications, 1971.
+ [5] Elaye Karstadt and Oded Schwartz. Matrix multiplication, a little faster. Journal of the ACM (JACM), 67(1):1–31,
+     2020.
+ [6] Gal Beniamini, Nathan Cheng, Olga Holtz, Elaye Karstadt, and Oded Schwartz. Sparsifying the operators of fast
+     matrix multiplication algorithms. arXiv preprint arXiv:2008.03759, 2020.
+ [7] Olga Holtz, Abraham Hsu, Yoav Moran, Oded Schwartz, and Gal Wiernik. Alternative bases for new fast matrix
+     multiplication algorithms. In 2025 Proceedings of the Conference on Applied and Computational Discrete
+     Algorithms (ACDA), pages 322–334. SIAM, 2025.
+ [8] Jean-Guillaume Dumas and Bruno Grenet. In-place accumulation of fast multiplication formulae. In Proceedings
+     of the 2024 International Symposium on Symbolic and Algebraic Computation, pages 16–25, 2024.
+ [9] Joshua Stapleton. A 60-addition, rank-23 scheme for exact 3x3 matrix multiplication. arXiv preprint
+     arXiv:2508.03857, 2025.
+[10] Manuel Kauers and Jakob Moosbauer. Flip graphs for matrix multiplication. In Proceedings of the 2023
+     International Symposium on Symbolic and Algebraic Computation, pages 381–388, 2023.
+[11] Andrew I Perminov. Fast matrix multiplication via ternary meta flip graphs. arXiv preprint arXiv:2511.20317,
+     2025.
+[12] Richard P Brent. Algorithms for matrix multiplication. Technical report, Stanford University Stanford, 1970.
+
+
+
+
+                                                         14
+

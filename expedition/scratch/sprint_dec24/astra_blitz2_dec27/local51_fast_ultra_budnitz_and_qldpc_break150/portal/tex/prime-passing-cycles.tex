@@ -1,0 +1,247 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Growth of prime passing cycles}
+\author{Jacob Budnitz}
+\date{December 17, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\definecolor{cA}{HTML}{B6DAF4}
+\definecolor{cB}{HTML}{FFD79A}
+\definecolor{cC}{HTML}{AAE4C7}
+\definecolor{cD}{HTML}{E0C7F3}
+\definecolor{cE}{HTML}{FFB7AF}
+\definecolor{cF}{HTML}{F6EB91}
+\definecolor{cG}{HTML}{B2E6E8}
+\begin{abstract}
+For $b$ balls and $k$ labeled hands the exponential growth rate of
+simple passing state cycles is $\binom{b+k-1}{b-1}$. Reading a cycle
+backwards, we show that almost every step retains the largest
+available slot. The choice of the other $b-1$ slots gives the growth
+rate. The proof allows simultaneous catches and idle hands.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{The state convention}
+Write $[r]=\{0,\ldots,r-1\}$. A state is a set of $b$ distinct
+nonnegative slots. Slot $kd+h$ records a landing in hand $h\in[k]$
+after $d$ beats. In a forward step every slot $j\ge k$ becomes
+$j-k$. The remaining places in the next state are filled by new
+throws, with arbitrary positive flight times.
+
+We count a transition once, regardless of how the hands catching
+now are matched to the new landings. For example, with two hands
+the state $\{0,1,2\}$ can follow itself. Slot 2 supplies slot 0.
+The two assignments to slots 1 and 2 give the same state loop.
+This distinction matters when comparing passing models.
+Bass and Butler~\cite{bass} retain assignments and require every
+hand to catch on every beat.
+
+Let $C_{b,k}(n)$ count cycles of $n$ pairwise distinct states up to
+cyclic rotation. Hands retain their labels.
+\begin{theorem}\label{result-format-1}
+For fixed positive integers $b,k$, put $D=\binom{b+k-1}{b-1}$.
+Then
+\[
+ C_{b,k}(n)\ge D^{n-b}\quad(n\ge b),\qquad
+ \lim_{n\to\infty} C_{b,k}(n)^{1/n}=D .
+\]
+\end{theorem}
+
+For one hand the rate is $b$. For two balls it is $k+1$, as in
+the passing problem of Butler et al.~\cite{butler}. Patel~\cite{patel}
+gave the two-ball exponential lower bound, and the two-ball expansion
+in~\cite{expansion} gives finer information. The construction below
+extends the long-throw idea of Banaian et al.~\cite{banaian}.
+The main issue for more balls is to control steps that break the
+long throw even when many shorter throws are still pending.
+
+\section{Building cycles backwards}
+Read the states in reverse time. From $S$ we may select any $b$
+members of
+\[
+ A(S)=[k]\cup\{j+k:j\in S\}.
+\]
+Indeed this says exactly that every slot of the selected state
+outside $[k]$ must advance into $S$ in forward time. The two parts
+are disjoint. There are $H=\binom{b+k}{b}$ choices, of which
+exactly $D$ include $\max S+k$.
+
+Put $m=b-1$. Start at $[b]$ and retain the largest available slot
+at each of the first $n-1$ steps. At time $j$ the maximum is
+$m+kj$, so all states are different. During the first $n-b$ steps
+choose the other $m$ slots freely. At each step these are selected
+from $[k]$ together with the previous $m$ smaller slots shifted by $k$.
+
+Use the remaining $m$ steps to restore the smaller slots to $[m]$.
+On restoration step $r$, for $1\le r\le m$, require the smaller slots
+to include $[r]$. This is possible because those below $k$ are
+available and every other required slot comes from $[r-1]$.
+Complete each selection by any fixed rule. The last state now allows
+a return to $[b]$, since every $j\in[b]$ with $j\ge k$ has $j-k\in[m]$.
+The least maximum identifies the start even after rotation. The
+successive states recover every free choice, proving the lower bound.
+
+\section{A bound on discarded slots}
+Write $S_i$ for the reverse states, with indices modulo $n$. Define
+\[
+ E_i=\sum_{j\in A(S_i)\setminus S_{i+1}}j,\qquad
+ M=bk+\binom{k}{2}.
+\]
+The sum of the slots of $A(S_i)$ exceeds that of $S_i$ by $M$.
+Subtracting the sum of $S_{i+1}$ and summing over the cycle gives
+$\sum_i E_i=nM$. In particular, if $J$ is the largest slot ever
+seen, then $J+k$ is discarded at a step from a state containing $J$.
+Thus $J\le nM$, giving at most $(nM+1)^b$ choices of initial state.
+
+Fix an integer $L\ge1$. Mark a step if $\max S_i<L$ or $E_i\ge L$.
+The first condition holds at most $2^L$ times because the states are
+distinct subsets of $[L]$. The second holds at most
+$\lfloor nM/L\rfloor$ times by the sum identity. Every unmarked
+step keeps $\max S_i+k$, since discarding that slot would cost at
+least $L$. This proves the claimed sparsity by first taking $n$
+large and then $L$ large.
+
+\section{Weighted counting}
+Select one starting point per cycle. Encode the initial state and
+one letter per step. Use separate alphabets for the $D$ choices at
+an unmarked step and the $H$ choices allowed at a marked step.
+A letter specifies the rank of the selected subset in a fixed
+ordering for the current state. Reading from the start determines
+every successive state, so the code is injective.
+
+Give marked letters weight $q$ with $0<q<1$, and all others
+weight one. The weight of a word is the product of its letter
+weights. Comparing the least possible weight of a valid code with
+the sum over all words gives
+\[
+ C_{b,k}(n)\,q^{2^L+\lfloor nM/L\rfloor}
+ \le (nM+1)^b(D+Hq)^n .
+\]
+Taking $n$th roots gives an upper limit at most
+$(D+Hq)q^{-M/L}$. Send $L$ to infinity at fixed $q$, then let
+$q$ decrease to zero. The lower bound gives the reverse inequality.
+
+\newpage
+\section{Verification}
+The Lean theorem \texttt{Many.growth} proves the limit. The count
+is the supremum of sizes of families of pairwise rotation-inequivalent
+cycles. The encoding bounds these sizes and ensures the supremum is
+attained. The construction and weighted inequality are checked
+separately in \texttt{Many.Lower.lower\_size} and \texttt{Many.upper}.
+The independent replay checks 2,392 local encodings. For three balls,
+two hands and period seven it recovers all $6^4=1,296$ constructed
+cycles and checks that they are distinct up to rotation.
+
+A separate census for three balls and two hands gives $4,30,246$
+prime state cycles for periods one through three. Counting assignments
+of simultaneous throws gives $6,55,550$ instead. For a state cycle the
+second count weights each step with $c$ catches by $c!$. Distinctness
+of states makes the rotation action free in both counts.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the search toward harder problems and requested
+complete proofs, Lean verification and comparison with prior work.
+OpenAI Codex agents developed the construction and counting proof,
+formalized them, tested small cases, reviewed the literature and
+prepared the manuscript.
+
+\begin{thebibliography}{9}
+\bibitem{banaian} E. Banaian et al.,
+\href{https://jacoblandgraf.com/papers/PrimeJuggling.pdf}{Counting prime juggling patterns}, Proposition 9.
+\bibitem{bass} C. Bass and S. Butler,
+\href{https://doi.org/10.1007/978-3-031-62166-6_3}{Passing Drops and Descents}, 2024.
+\bibitem{expansion} J. Budnitz,
+\href{https://jacobbudnitz.com/mathematics/prime-passing-expansion/}{An asymptotic expansion for prime two-ball passing}, 2026.
+\bibitem{butler} S. Butler et al.,
+\href{https://arxiv.org/abs/2603.17284}{Enumerating Prime Patterns in Juggling Variations}, Section 5.
+\bibitem{patel} S. Patel,
+\href{https://mathdb.com/p/373676/the-exponential-lower-bound-conjecture-for-prime-2-ball-pass}{The exponential lower-bound conjecture for prime 2-ball passing patterns}, MathDB solution.
+\end{thebibliography}
+\end{document}

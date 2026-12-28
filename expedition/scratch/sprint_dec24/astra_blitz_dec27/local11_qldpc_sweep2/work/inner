@@ -1,0 +1,77 @@
+    # Store every tail up to two flips. For deeper runs include all triples.
+    depth = 3 if len(w) >= 12 else 2
+    table = {0: 0}
+    multiple = {}
+
+    def register(key, value):
+        if key in table:
+            multiple.setdefault(key, []).append(value)
+        else:
+            table[key] = value
+
+    for u in range(width):
+        register(normal[u], flips[u])
+        for v in range(u):
+            mask = flips[u] + flips[v]
+            sy = normal[u] ^ normal[v]
+            register(sy, mask)
+            if depth == 3:
+                for i in range(v):
+                    register(sy ^ normal[i], mask + flips[i])
+
+    cover = []
+    lines = []
+    for line in r:
+        occupied = 0
+        positions = 0
+        for j in line:
+            occupied |= normal[j]
+            positions |= flips[j]
+        cover.append(~occupied)
+        lines.append(positions)
+    # Descending roots. live marks the lower indices still usable.
+    stack = [(normal[j], flips[j], flips[j]-1, len(w)-2) for j in range(width)]
+    prefixes = joins = matches = 0
+    while stack:
+        syndrome, picked, live, budget = stack.pop()
+        prefixes += 1
+        if not syndrome:
+            matches += 1
+            demand(all((picked & u).bit_count() % 2 == 0 for u in dual))
+            continue
+        # Pack disjoint odd checks, starting from the lowest index.
+        rest = syndrome
+        allowance = budget
+        shortest = width + 1
+        while rest and allowance:
+            i = (rest & -rest).bit_length() - 1
+            choices = lines[i] & live
+            if not choices:
+                break
+            count = choices.bit_count()
+            if count < shortest:
+                shortest, branch = count, choices
+            rest &= cover[i]
+            allowance -= 1
+        if rest:
+            continue
+        # Branch by the largest chosen member of a constrained check.
+        while branch:
+            j = branch.bit_length()-1
+            q = flips[j]
+            branch -= q
+            live -= q
+            target = syndrome ^ normal[j]
+            if budget > depth + 1:
+                stack.append((target,picked | q,live,budget - 1))
+                continue
+            joins += 1
+            end = table.get(target)
+            if end is None:
+                continue
+            for tail in (end,*multiple.get(target, ())):
+                if tail & live == tail:
+                    matches += 1
+                    candidate = picked | q | tail
+                    demand(all((candidate & u).bit_count() % 2 == 0 for u in dual))
+    return dict(distance=len(w), prefixes=prefixes, lookups=joins, matched=matches)

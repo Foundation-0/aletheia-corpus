@@ -1,0 +1,309 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\FN}{\mathsf{FN4}}
+\newcommand{\FNp}{\mathsf{FN4}^{+}}
+\newcommand{\FNalg}{\mathbf{FN4}}
+\newcommand{\FNpalg}{\mathbf{FN4}^{+}}
+\newcommand{\open}{\triangleleft}
+\newcommand{\copen}{\triangleright}
+\newcommand{\acc}{\twoheadrightarrow}
+\newcommand{\cacc}{\twoheadleftarrow}
+\newcommand{\pre}{\le_{\open}}
+\newcommand{\cl}{c_{\open}}
+\newcommand{\sem}[1]{[\![#1]\!]}
+\title{\LARGE\bfseries Relational completeness and a six-state separation for FN4}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Fundamental necessity logic restricts how assumptions may be reused. Holliday and Massas already gave a first order frame semantics for this logic. We verify completeness using a variant enrichment condition on the two frame relations. A six state frame shows that a stronger case rule does not follow. We make no claim that the two descriptions of the frame class coincide.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+The two relations in a fundamental modal frame have different jobs. One determines which sets can serve as propositions. The other determines the necessity operation on those sets. Our question is how to enforce the algebraic laws for necessity without imposing the additional case rule. The example at the end lets us check both demands on one small frame.
+
+
+Fundamental logic $\mathsf{F}$~\cite{Holliday2023} is the non-classical logic defined by the introduction and elimination rules for $\land$, $\lor$, and $\neg$ in Fitch-style natural deduction without Reiteration or Reductio ad Absurdum. In~\cite{HollidayMassas2026}, Holliday and Massas investigated modal extensions of fundamental logic and introduced the logic $\FN$ (Section~5.1), which strengthens fundamental $\mathsf{S4}$ by adding a $\Box$-Reiteration rule formalizing Mill's conception of necessity as unconditionalness. Algebraically, $\FN$ is sound and complete with respect to $\FNalg$-algebras (Proposition~5.2 of~\cite{HollidayMassas2026}): fundamental lattices $(L, \neg)$ equipped with a normal $\mathsf{S4}$ operator $\Box$ satisfying two interaction laws corresponding to $\Box$-Reiteration into $\lor$-elimination and $\neg$-introduction subproofs, namely $\Box$-distributivity
+\begin{equation}\label{eq:box-dist}
+  (a \lor b) \land \Box c \le (a \land \Box c) \lor (b \land \Box c)
+\end{equation}
+and $\Box$-contraposition
+\begin{equation}\label{eq:box-contra}
+  a \land \Box c \le \neg b \implies b \land \Box c \le \neg a.
+\end{equation}
+
+Holliday and Massas already prove completeness for $\FN$ in Definition~6.9 and Theorem~6.10 of version 2 of~\cite{HollidayMassas2026}. Their acknowledgments explain the change from the earlier version. Their indirect enrichment asks for a postrefinement and uses that new point again in the conclusion. Our condition below uses the original point in the conclusion. We compare $\FN$ with its extension $\FNp$ by
+\begin{equation}\label{eq:box-case}
+(a\lor b)\land(a\lor\Box c)\le a\lor(b\land\Box c).
+\end{equation}
+\begin{theorem}[Main Result]\label{thm:main}
+Let $\mathbf{FN4}\text{-}\mathsf{Frm}$ be the class of fundamental modal frames $(X, \open, \acc)$ in which $\acc$ is reflexive and transitive and both direct enrichment and weak indirect enrichment (\resultref{Definition}{def:fn4-frame}) hold.
+\begin{enumerate}
+  \item \emph{(First-Order Definability)} $\mathbf{FN4}\text{-}\mathsf{Frm}$ is definable by a finite conjunction of first-order sentences in the signature $\{\open, \acc\}$ of modal frames, and contains every $\FNpalg$-frame.
+  \item \emph{(Soundness and Infinitary $\Box$-Distributivity)} The dual modal algebra $(\chi_{\open}(X), \neg_{\open}, \Box_{\acc})$ of every $\FNalg$-frame is an $\FNalg$-algebra, and moreover satisfies infinitary $\Box$-distributivity $(\bigvee_{i \in I} A_i) \cap \Box_{\acc} C \subseteq \bigvee_{i \in I} (A_i \cap \Box_{\acc} C)$ for every index set $I$.
+  \item \emph{(Choice-Free Canonical Completeness)} For every $\FNalg$-algebra $\mathbb{A} = (L, \neg, \Box)$, the unrestricted canonical modal frame $\mathsf{Can}(\mathbb{A})$ of Theorem~2.19 of~\cite{HollidayMassas2026} is an $\FNalg$-frame (without invoking Zorn's Lemma or $\Box$-prime ideals), and $a \mapsto \widehat{a}$ is a fundamental modal embedding of $\mathbb{A}$ into the dual modal algebra of $\mathsf{Can}(\mathbb{A})$. Consequently, for all $\varphi, \psi \in \mathcal{L}(\land, \lor, \neg, \Box)$,
+  \[
+    \varphi \vdash_{\FN} \psi \iff \varphi \vDash_{\mathbf{FN4}\text{-}\mathsf{Frm}} \psi.
+  \]
+  \item \emph{(Strict Separation from $\FNp$)} There exists a $6$-state finite $\FNalg$-frame $\mathcal{F}_6$ whose dual modal algebra is isomorphic to the pentagon lattice $N_5$ expanded with $\neg$ and $\Box$, such that $\mathcal{F}_6$ fails strong indirect enrichment and refutes $\Box$-Case~\eqref{eq:box-case}. Hence $\mathbf{FN4}^{+}\text{-}\mathsf{Frm} \subsetneq \mathbf{FN4}\text{-}\mathsf{Frm}$ and $\FN \subsetneq \FNp$.
+\end{enumerate}
+\end{theorem}
+
+\section{Preliminaries: Algebras and Fundamental Modal Frames}
+
+Let $\mathcal{L}(\land, \lor, \neg, \Box)$ be the propositional modal language generated from variables $p \in \mathbb{N}$ and $\top$ (with $\bot := \neg\top$). Following Section~2.2 and Section~5.1 of~\cite{HollidayMassas2026}, a \emph{fundamental lattice} is a bounded lattice $(L, \le, 0, 1, \land, \lor)$ with a unary operation $\neg$ satisfying $a \le \neg b \implies b \le \neg a$ (dual self-adjointness) and $a \land \neg a = 0$ (semicomplementation); these entail $a \le \neg\neg a$, antitonicity of $\neg$, and $\neg 1 = 0$. An \emph{$\FNalg$-algebra} $(L, \neg, \Box)$ expands a fundamental lattice with $\Box : L \to L$ satisfying $\Box 1 = 1$, $\Box(a \land b) = \Box a \land \Box b$, $\Box a \le a$, $\Box a \le \Box\Box a$, \eqref{eq:box-dist}, and~\eqref{eq:box-contra}. An \emph{$\FNpalg$-algebra} additionally satisfies~\eqref{eq:box-case}.
+
+We write $\varphi \vdash_{\FN} \psi$ for the binary consequence relation generated by reflexivity, transitivity, bounded lattice rules, dual self-adjointness, semicomplementation, normal $\mathsf{S4}$ modal rules, $\Box$-distributivity, and the $\Box$-contraposition rule (and $\varphi \vdash_{\FNp} \psi$ for its extension by $\Box$-Case). By the standard Lindenbaum--Tarski quotient construction, $\varphi \vdash_{\FN} \psi$ holds if and only if $\tilde{\theta}(\varphi) \le \tilde{\theta}(\psi)$ in every $\FNalg$-algebra $\mathbb{A}$ and valuation $\theta : \mathbb{N} \to \mathbb{A}$, matching Proposition~5.2 of~\cite{HollidayMassas2026}.
+
+Following Section~2.3 of~\cite{HollidayMassas2026}, a \emph{relational frame} $(X, \open)$ consists of a nonempty set $X$ and an \emph{openness} relation $\open$ on $X$ (we write $x \copen y$ for $y \open x$). A state $x \in X$ is \emph{absurd} if there is no $y \open x$. The \emph{prerefinement} preorder is defined by
+\[
+  y \pre x \iff \forall z \in X\,(z \open y \implies z \open x).
+\]
+The closure operator $\cl : \wp(X) \to \wp(X)$ is
+\[
+  \cl(U) = \{x \in X \mid \forall x' \open x\;\exists x'' \copen x'\;(x'' \in U)\},
+\]
+and a \emph{proposition} is a fixpoint $U = \cl(U)$. The propositions $\chi_{\open}(X)$ form a complete lattice under inclusion with $\bigwedge_i U_i = \bigcap_i U_i$, $\bigvee_i U_i = \cl(\bigcup_i U_i)$, $1 = X$, and $0$ equal to the set of absurd states. Negation on propositions is $\neg_{\open} U = \{x \in X \mid \forall x' \open x\,(x' \notin U)\}$. A proposition $U$ is always closed under prerefinement: if $x \in U$ and $y \pre x$, then $y \in U$.
+
+A \emph{fundamental modal frame} (Definitions~2.12 and~2.16 of~\cite{HollidayMassas2026}) is a triple $(X, \open, \acc)$ where $X \neq \emptyset$ and the following three first-order conditions hold:
+\begin{enumerate}
+  \item \emph{Pseudo-reflexivity}: $\forall x\,(\exists w\,(w \open x) \implies \exists y\,(y \open x \land y \pre x))$.
+  \item \emph{Pseudo-symmetry}: $\forall x, y\,(y \open x \implies \exists z\,(z \open y \land z \pre x))$.
+  \item \emph{Modal frame condition}: $\forall x, y, z\,(y \acc x \land z \open y \implies \exists x' \open x\;\forall x'' \copen x'\;\exists y''\,(y'' \acc x'' \land z \open y''))$.
+\end{enumerate}
+In any fundamental modal frame, the modal operation $\Box_{\acc} U = \{x \in X \mid \forall y \acc x\,(y \in U)\}$ maps propositions to propositions (Lemma~2.17 of~\cite{HollidayMassas2026}), yielding the \emph{dual modal algebra} $(\chi_{\open}(X), \neg_{\open}, \Box_{\acc})$. An \emph{admissible valuation} $v : \mathbb{N} \to \chi_{\open}(X)$ assigns a proposition to each propositional variable and extends recursively to $\sem{\varphi}_v \in \chi_{\open}(X)$.
+
+\section{$\FNalg$-Frames and Soundness}
+
+\begin{definition}\label{def:fn4-frame}
+An \emph{$\FNalg$-frame} is a fundamental modal frame $(X, \open, \acc)$ such that $\acc$ is reflexive and transitive and the following two first-order conditions hold:
+\begin{enumerate}
+  \item \emph{Direct enrichment}: for all $x, y \in X$, if $y \open x$, then there exists $y^{+} \in X$ such that $y^{+} \pre y$, $y^{+} \open x$, and $y^{+} \acc x$.
+  \item \emph{Weak indirect enrichment}: for all $x, z \in X$, if $z \open x$, then there exists $z' \in X$ such that $z' \open x$ and for all $y \in X$ with $z' \open y$, there exists $y^{+} \in X$ such that $y^{+} \pre y$, $z \open y^{+}$, and $y^{+} \acc x$.
+\end{enumerate}
+\end{definition}
+
+For comparison we define an $\FNpalg$-frame by replacing weak indirect enrichment with \emph{strong indirect enrichment}: if $z \open x$ and $z \open y$, then there exists $y^{+} \pre y$ with $z \open y^{+} \acc x$. Taking $z' = z$ in \resultref{Definition}{def:fn4-frame}(2) immediately shows that every $\FNpalg$-frame is an $\FNalg$-frame. Moreover, since $y^{+} \pre y$ is the first-order formula $\forall w\,(w \open y^{+} \implies w \open y)$, the class $\mathbf{FN4}\text{-}\mathsf{Frm}$ of $\FNalg$-frames is defined by a finite conjunction of first-order sentences in $\{\open, \acc\}$.
+
+\begin{proposition}[Soundness and Infinitary $\Box$-Distributivity]\label{prop:sound}
+Let $\mathcal{F} = (X, \open, \acc)$ be an $\FNalg$-frame.
+\begin{enumerate}
+  \item For every family of propositions $\{A_i\}_{i \in I} \subseteq \chi_{\open}(X)$ and every proposition $C \in \chi_{\open}(X)$,
+  \[
+    (\bigvee_{i \in I} A_i) \cap \Box_{\acc} C \subseteq \bigvee_{i \in I} (A_i \cap \Box_{\acc} C).
+  \]
+  \item The dual modal algebra $(\chi_{\open}(X), \neg_{\open}, \Box_{\acc})$ of $\mathcal{F}$ is an $\FNalg$-algebra.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+For~(1), let $x \in (\bigvee_{i \in I} A_i) \cap \Box_{\acc} C$ and let $z \open x$. By weak indirect enrichment, there exists $z' \open x$ such that every $y \copen z'$ admits a prerefinement $y^{+} \pre y$ with $z \open y^{+} \acc x$. Since $x \in \cl(\bigcup_{i \in I} A_i)$ and $z' \open x$, there exist $y \copen z'$ and $i \in I$ such that $y \in A_i$. Applying the property of $z'$ to $y$ yields $y^{+} \pre y$ with $z \open y^{+}$ and $y^{+} \acc x$. Because $A_i$ is a proposition and $y^{+} \pre y$, we have $y^{+} \in A_i$. Because $x \in \Box_{\acc} C$ and $\acc$ is transitive, for every $w \acc y^{+}$ we have $w \acc x$ and hence $w \in C$; thus $y^{+} \in \Box_{\acc} C$. Therefore $y^{+} \in A_i \cap \Box_{\acc} C$ with $z \open y^{+}$. Since $z \open x$ was arbitrary, $x \in \cl(\bigcup_{i \in I} (A_i \cap \Box_{\acc} C)) = \bigvee_{i \in I} (A_i \cap \Box_{\acc} C)$.
+
+For~(2), $(\chi_{\open}(X), \neg_{\open})$ is a fundamental lattice by Lemma~2.13 of~\cite{HollidayMassas2026}, $\Box_{\acc}$ is a normal $\mathsf{S4}$ operator on $\chi_{\open}(X)$ by reflexivity, transitivity, and the modal frame condition, binary $\Box$-distributivity~\eqref{eq:box-dist} is the two-element case of~(1), and $\Box$-contraposition~\eqref{eq:box-contra} follows from transitivity of $\acc$, direct enrichment, and pseudo-symmetry exactly as in Proposition~A.21 of~\cite{HollidayMassas2026}.
+\end{proof}
+
+\section{Choice-Free Canonical Frame Completeness}
+
+We now show that every $\FNalg$-algebra embeds into the dual modal algebra of an $\FNalg$-frame, using the \emph{unrestricted} canonical modal frame of Theorem~2.19 of~\cite{HollidayMassas2026}.
+
+\begin{definition}\label{def:can-frame}
+Let $\mathbb{A} = (L, \neg, \Box)$ be an $\FNalg$-algebra. The \emph{canonical modal frame} $\mathsf{Can}(\mathbb{A}) = (X, \open, \acc)$ is defined by:
+\begin{itemize}
+  \item $X$ is the set of all pairs $(F, I)$ where $F \subseteq L$ is a filter (containing $1$, upward-closed, closed under $\land$), $I \subseteq L$ is an ideal (containing $0$, downward-closed, closed under $\lor$), and $\forall a \in F$, $\neg a \in I$;
+  \item $(G, J) \open (F, I) \iff F \cap J = \emptyset$;
+  \item $(G, J) \acc (F, I) \iff \forall a \in L\,(\Box a \in F \implies a \in G)$.
+\end{itemize}
+\end{definition}
+
+Note that whenever $G \subseteq G^{+}$, any pair $(G^{+}, J^{+}) \in X$ satisfies $(G^{+}, J^{+}) \pre (G, J)$, because $G^{+} \cap K = \emptyset$ immediately implies $G \cap K = \emptyset$. Also note that for any filter $F$, because $\neg$ is antitone and $F$ is closed under binary meets, the ideal generated by $\{\neg a \mid a \in F\}$ is simply $I_{\neg}(F) := \{y \in L \mid \exists a \in F,\, y \le \neg a\}$ (if $y_1 \le \neg a_1$ and $y_2 \le \neg a_2$, then $y_1 \lor y_2 \le \neg(a_1 \land a_2)$).
+
+\begin{theorem}[Canonical $\FNalg$-Frame and Representation]\label{thm:canonical}
+Let $\mathbb{A} = (L, \neg, \Box)$ be an $\FNalg$-algebra.
+\begin{enumerate}
+  \item $\mathsf{Can}(\mathbb{A})$ is an $\FNalg$-frame.
+  \item The map $a \mapsto \widehat{a} := \{(F, I) \in X \mid a \in F\}$ is a fundamental modal embedding of $\mathbb{A}$ into the dual modal algebra of $\mathsf{Can}(\mathbb{A})$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}
+By Theorem~2.19 of~\cite{HollidayMassas2026} (and verified directly in our Lean formalization), $\mathsf{Can}(\mathbb{A})$ is a nonempty fundamental modal frame (with $(\{1\}, \{0\}) \in X$) and $a \mapsto \widehat{a}$ is a fundamental modal embedding into $(\chi_{\open}(X), \neg_{\open}, \Box_{\acc})$. Reflexivity and transitivity of $\acc$ follow immediately from $\Box a \le a$ and $\Box a \le \Box\Box a$. It remains to verify direct enrichment and weak indirect enrichment.
+
+\emph{Direct enrichment.} Suppose $(G, J) \open (F, I)$, so $F \cap J = \emptyset$. Define the enriched filter
+\[
+  G^{+} := \{c \in L \mid \exists a \in L\,\exists b \in G\,(\Box a \in F \land \Box a \land b \le c)\}
+\]
+and the ideal $J^{+} := I_{\neg}(G^{+}) = \{y \in L \mid \exists c \in G^{+},\, y \le \neg c\}$. Since $\Box 1 = 1 \in F$ and $\Box(a_1 \land a_2) = \Box a_1 \land \Box a_2$, $G^{+}$ is a filter containing $G$ and every $a$ with $\Box a \in F$ (using $\Box a \le a$). Hence $(G^{+}, J^{+}) \in X$, $(G^{+}, J^{+}) \pre (G, J)$, and $(G^{+}, J^{+}) \acc (F, I)$.
+
+To check $(G^{+}, J^{+}) \open (F, I)$, i.e.\ $F \cap J^{+} = \emptyset$, suppose toward a contradiction that $x \in F \cap J^{+}$. Then there exist $c \in G^{+}$, $\Box a \in F$, and $b \in G$ such that $\Box a \land b \le c$ and $x \le \neg c$. By antitonicity of $\neg$, $x \le \neg(\Box a \land b)$. Since $b \land \Box a \le \neg\neg(\Box a \land b)$ by double inflationarity, $\Box$-contraposition~\eqref{eq:box-contra} yields
+\[
+  \neg(\Box a \land b) \land \Box a \le \neg b.
+\]
+Hence $x \land \Box a \le \neg b$. Because $x, \Box a \in F$ and $F$ is a filter, $\neg b \in F$. On the other hand, $b \in G$ and $(G, J) \in X$ give $\neg b \in J$, contradicting $F \cap J = \emptyset$.
+
+\emph{Weak indirect enrichment.} Suppose $(H, K) \open (F, I)$, so $F \cap K = \emptyset$. Define
+\[
+  K' := \{b \in L \mid \exists a \in L\,(\Box a \in F \land b \land \Box a \in K)\}.
+\]
+We verify that $K'$ is an ideal of $L$:
+\begin{itemize}
+  \item $0 \in K'$ because $\Box 1 = 1 \in F$ and $0 \land \Box 1 = 0 \in K$.
+  \item $K'$ is downward-closed because $K$ is downward-closed and $\land$ is monotone.
+  \item If $b_1, b_2 \in K'$, choose $a_1, a_2 \in L$ with $\Box a_i \in F$ and $b_i \land \Box a_i \in K$ ($i=1,2$). Let $a := a_1 \land a_2$. Since $F$ is a filter and $\Box(a_1 \land a_2) = \Box a_1 \land \Box a_2$, we have $\Box a \in F$. By $\Box$-distributivity~\eqref{eq:box-dist} and monotonicity of $\Box$,
+  \[
+    (b_1 \lor b_2) \land \Box a \le (b_1 \land \Box a) \lor (b_2 \land \Box a) \le (b_1 \land \Box a_1) \lor (b_2 \land \Box a_2) \in K.
+  \]
+  Hence $(b_1 \lor b_2) \land \Box a \in K$, so $b_1 \lor b_2 \in K'$.
+\end{itemize}
+Set $(H', K') := (\{1\}, K')$. Since $\neg 1 = 0 \in K'$, we have $(H', K') \in X$. Moreover, $(H', K') \open (F, I)$: if $b \in F \cap K'$, then $b \land \Box a \in K$ for some $\Box a \in F$, whence $b \land \Box a \in F \cap K$, contradicting $F \cap K = \emptyset$.
+
+Now let $(G, J) \in X$ be any state with $(H', K') \open (G, J)$, i.e.\ $G \cap K' = \emptyset$. Define $G^{+} := \{c \in L \mid \exists a \in L\,\exists b \in G\,(\Box a \in F \land \Box a \land b \le c)\}$ and let $J^{+} := L$ be the improper ideal. Then $(G^{+}, J^{+}) \in X$, $(G^{+}, J^{+}) \pre (G, J)$ (as $G \subseteq G^{+}$), and $(G^{+}, J^{+}) \acc (F, I)$. Finally, $(H, K) \open (G^{+}, J^{+})$, i.e.\ $G^{+} \cap K = \emptyset$: if $c \in G^{+} \cap K$, then $\Box a \land b \le c \in K$ for some $\Box a \in F$ and $b \in G$, so $b \land \Box a \in K$ and hence $b \in G \cap K'$, contradicting $G \cap K' = \emptyset$.
+\end{proof}
+
+Combining \resultref{Proposition}{prop:sound}, \resultref{Theorem}{thm:canonical}, and the algebraic completeness of $\FN$ (Proposition~5.2 of~\cite{HollidayMassas2026}) immediately yields the soundness and completeness of $\FN$ with respect to $\mathbf{FN4}\text{-}\mathsf{Frm}$, establishing parts~(1)--(3) of \resultref{Theorem}{thm:main}.
+
+
+
+\section{Strict Separation of $\FN$ and $\FNp$}
+
+To prove part~(4) of \resultref{Theorem}{thm:main}, consider the $5$-element non-modular pentagon lattice $N_5 = \{0, a, b, c, 1\}$ with $0 < a < b < 1$ and $0 < c < 1$ ($c$ incomparable with $a, b$), equipped with the negation and necessity operations
+\[
+  \neg(0, a, b, c, 1) = (1, c, c, b, 0), \qquad \Box(0, a, b, c, 1) = (0, 0, 0, c, 1).
+\]
+Direct inspection confirms that $(N_5, \neg, \Box)$ is an $\FNalg$-algebra, whereas $\Box$-Case fails at $(a, b, c)$:
+\[
+  (a \lor b) \land (a \lor \Box c) = b \land (a \lor c) = b \land 1 = b \not\le a = a \lor 0 = a \lor (b \land \Box c).
+\]
+
+Applying the join-dense/meet-dense representation (Theorem~2.14 of~\cite{HollidayMassas2026}) to $N_5$ produces a $6$-state finite fundamental modal frame $\mathcal{F}_6 = (\{0,1,2,3,4,5\}, \open, \acc)$ corresponding to the pairs $(a,c), (b,c), (c,b), (1,a), (1,b), (1,c)$:
+\begin{itemize}
+  \item $y \open x$ holds for all $y, x \in \{0, \dots, 5\}$ \emph{except} the eight pairs
+  \[
+    (0,2),\; (1,2),\; (2,0),\; (2,1),\; (3,0),\; (4,0),\; (4,1),\; (5,2);
+  \]
+  \item $y \acc x$ holds iff $(x = 2 \implies y = 2)$ (so only state $2$ reaches state $2$, while every state reaches every state $x \neq 2$).
+\end{itemize}
+
+\begin{proposition}[Strict Separation]\label{prop:sep}
+The $6$-state frame $\mathcal{F}_6$ satisfies:
+\begin{enumerate}
+  \item $\mathcal{F}_6$ is an $\FNalg$-frame whose dual modal algebra has $5$ propositions ($\emptyset$, $\{0\}$, $\{0,1\}$, $\{2\}$, $\{0,\dots,5\}$), isomorphic to $(N_5, \neg, \Box)$.
+  \item $\mathcal{F}_6$ fails strong indirect enrichment at $(x, z, y) = (2, 3, 1)$, so $\mathcal{F}_6 \notin \mathbf{FN4}^{+}\text{-}\mathsf{Frm}$.
+  \item Under the admissible valuation $v(p_0) = \{0\}$, $v(p_1) = \{0,1\}$, $v(p_2) = \{2\}$, the $\Box$-Case premise $(p_0 \lor p_1) \land (p_0 \lor \Box p_2)$ holds at state $1$, while the conclusion $p_0 \lor (p_1 \land \Box p_2)$ fails at state $1$.
+\end{enumerate}
+Consequently, $(p_0 \lor p_1) \land (p_0 \lor \Box p_2) \nvdash_{\FN} p_0 \lor (p_1 \land \Box p_2)$, so $\FN \subsetneq \FNp$ and $\mathbf{FN4}^{+}\text{-}\mathsf{Frm} \subsetneq \mathbf{FN4}\text{-}\mathsf{Frm}$.
+\end{proposition}
+
+\begin{proof}
+All seven first-order $\FNalg$-frame axioms hold on $\mathcal{F}_6$ (verified exhaustively in Lean~4 by finite Boolean reflection). For~(2), we have $3 \open 2$ and $3 \open 1$, yet the only state $y^{+}$ with $y^{+} \acc 2$ is $y^{+} = 2$, which does not prerefine $1$ because $2 \open 2$ holds while $2 \open 1$ fails. (Weak indirect enrichment nonetheless holds at $x = 2, z = 3$ by choosing $z' = 2 \open 2$: every $y \copen 2$ lies in $\{2, 3, 4, 5\}$ and is prerefined by $y^{+} = 2$, which satisfies $3 \open 2 \acc 2$.)
+
+For~(3), $1 \in v(p_1) \subseteq \sem{p_0 \lor p_1}_v$. To see $1 \in \sem{p_0 \lor \Box p_2}_v$, observe that the states $z \open 1$ are $\{0, 1, 3, 5\}$: for $z \in \{0, 1, 5\}$ we have $z \open 0 \in v(p_0)$, and for $z = 3$ we have $3 \open 2 \in \Box_{\acc} v(p_2)$ (since $y \acc 2 \implies y = 2 \in v(p_2)$). Conversely, $1 \notin \sem{p_0 \lor (p_1 \land \Box p_2)}_v$: for $z = 3 \open 1$, no $y \copen 3$ lies in $v(p_0) = \{0\}$ (as $3 \not\open 0$), and for any $y \in v(p_1) = \{0, 1\}$ we have $0 \acc y$ with $0 \notin v(p_2)$, so $y \notin \Box_{\acc} v(p_2)$.
+\end{proof}
+
+
+\section{Verification and prior work}
+Holliday and Massas already proved relational completeness in July. This paper supplies a Lean treatment and a six state comparison with a stronger rule. Priority for the example and formalization is unresolved. Lean checks the canonical construction, soundness and completeness for the frame condition defined here and the finite failure of the additional case rule. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{HollidayMassas2026}
+W.~H.~Holliday and G.~Massas,
+\emph{Fundamental Logic Through the Lens of Modality},
+preprint, \texttt{arXiv:2606.29954v2} [math.LO], July 2026.
+
+\bibitem{Holliday2023}
+W.~H.~Holliday,
+\emph{A fundamental non-classical logic},
+Logics \textbf{1} (2023), no.~1, 36--79.
+
+\bibitem{Holliday2024}
+W.~H.~Holliday,
+\emph{Modal logic, fundamentally},
+in \emph{Advances in Modal Logic}, vol.~15, College Publications, 2024, pp.~413--433.
+
+\end{thebibliography}
+
+\end{document}

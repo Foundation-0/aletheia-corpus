@@ -1,0 +1,831 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries The biased clique game of Erd\H{o}s}
+\author{Jacob Budnitz}
+\date{December 12, 2026}
+\usepackage{booktabs}
+\newcommand{\C}[2]{\binom{#1}{#2}}
+\newcommand{\code}[1]{\texttt{#1}}
+\hypersetup{pdftitle={The biased clique game of Erdos},pdfauthor={Jacob Budnitz}}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Alice and Bob colour the edges of a complete graph, Alice taking
+one edge and Bob two in each round. We prove that Bob can force
+a strictly larger clique for every order $n\ge4$, answering the
+second question of Erd\H{o}s problem 778. For $n\ge59$ Bob builds
+a clique inside a shrinking set of vertices. The position of
+Alice's edge determines when he can devote both moves to defence.
+We bound the cost of these interruptions by assigning weights to
+potential red cliques as their vertices leave the set. Finite
+calculations and strategy certificates cover the smaller orders.
+A separate Lean~4 proof establishes the theorem for all $n\ge4$.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\section{Introduction}
+Alice and Bob play on the edges of $K_n$. Alice moves first and
+colours one uncoloured edge red. Bob then colours two uncoloured
+edges blue, or the last edge if only one remains. Play continues
+until every edge has a colour. Write $R$ and $B$ for the final red
+and blue graphs and $\omega(G)$ for the clique number of $G$.
+
+\begin{theorem}
+For every integer $n\ge4$, Bob has a strategy that forces
+$\omega(B)>\omega(R)$.
+\end{theorem}
+
+The lower bound on $n$ is sharp. On $K_3$ both players finish with
+clique number two. On $K_4$, label Alice's first edge $ab$. Bob
+takes $ac$ and $cd$. If Alice takes $ad$, Bob completes the triangle
+$bcd$. Otherwise he takes $ad$ and completes $acd$. Alice has only
+two edges.
+
+Theorem~1 answers the second question of Erd\H{o}s problem~778
+\cite{problem}. Malekshahian and Spiro \cite[Theorem~3]{ms}
+proved a sufficient condition which allows Bob four edges per turn
+for sufficiently large $n$. Cambie and Provoost
+\cite[Theorems~18--19]{cp} proved that three suffice for every
+$n\ge4$. For two edges per turn, Didin and Pimenov \cite{dp}
+proved the result for $n\ge3^{158}$.
+
+Computations through order seven appear in \cite{day}. We use
+the strategy certificates of Kairos Signal \cite{kairos} at orders
+eight and nine. An earlier computation by keshav55 \cite{ten}
+reports a win at order ten, which we prove independently. The
+range left by these results is $11\le n<3^{158}$. Priority for
+the full theorem remains unresolved.
+
+\section{Outline of the strategy}
+For $n\ge59$ we choose an integer $k$ and give Bob two tasks.
+He must complete a blue $K_k$ and prevent every red $K_k$.
+The difficulty is that either task can require both blue edges
+on a single turn.
+
+Bob maintains a set $S$ of candidates for his clique. Each vertex
+already chosen for the clique is joined in blue to all of $S$.
+When Alice plays inside $S$, Bob advances the construction.
+When she plays elsewhere, the red graph induced by $S$ is
+unchanged, so Bob can spend both edges on defence.
+
+Why is defence affordable if Alice can play many consecutive
+edges inside $S$? We allow in advance for red edges that may
+appear inside each candidate red clique. Removing a vertex from
+$S$ exposes some of these edges but also reduces the allowance.
+For $59\le n\le200$ we sharpen this estimate by distinguishing
+sets according to whether zero, one or at least two of their
+vertices lie outside $S$. For smaller orders we use short openings
+followed by finite estimates or explicit strategies.
+
+\section{Defensive weights}
+A vertex set is live if it contains no blue edge. Put $K=\C{k}{2}$.
+For a family of live sets carrying nonnegative weights, let $W$ be
+their sum and let $D$ be the largest sum through a free edge, zero
+if there is none. A blue edge deletes all terms containing it. On
+the turns used for defence an Alice edge triples the terms containing
+it. Multiplicities are allowed.
+
+\begin{lemma}
+If Bob replies to such a move by twice choosing a free edge of maximum
+current weight, recomputing between choices, $W+2D$ does not increase
+from before Alice's move to after Bob's reply.
+\end{lemma}
+\begin{proof}
+Alice adds at most $2D$. The two decreases are nonincreasing and each
+is at least the final maximum. Use zero for any missing blue move.
+\end{proof}
+
+We also use a version starting just after Alice moves. Each of the next
+two greedy decreases is at least the weight then remaining through
+Alice's next edge. Hence $W$ alone never increases between successive
+Bob turns. In particular, once Bob has a $k$-clique he need only get
+the sum of $3^{e_R(T)}$ over live $k$-sets $T$ below $3^K$ just after
+an Alice move. A complete red $k$-set would contribute $3^K$.
+Here $e_R(T)$ counts red edges induced by $T$.
+
+\section{The last four vertices}
+We use a short local strategy. All nonred edges in a local position
+are initially available to Bob. An edge already blue may be treated as
+available, filling any redundant move elsewhere. Additional blue
+edges can only help. Formally one plays on a virtual board with some
+blue edges erased. Every actual Alice move is legal there, and every
+virtual Bob move is realized or already owned. If the actual board
+ends first, all virtually free edges are blue in reality.
+
+\begin{lemma}\label{four}
+Bob, moving first with two edges per turn, can make a four-clique
+in at most four turns on six vertices with one red edge or seven
+vertices with three disjoint red edges. Alice may pass.
+\end{lemma}
+\begin{proof}
+Here and below small search certificates can be reproduced by the
+following recursion. Start with the families of edge sets of the
+nonred four-cliques. Remove already blue edges from each set.
+A family wins immediately if one member has size at most two.
+With $t>1$ turns, try every pair of available edges, subtract it from
+each member and discard members larger than $2t-2$. Require a nonempty
+family and, for each edge in its union, a win in $t-1$ turns after
+discarding every member containing that edge. Passing is weaker than
+deleting by any one edge. At $t=2$ the test is just empty intersection
+of the remaining members. These rules follow by induction on $t$.
+
+For red edges $01$ and $01,23,45$ respectively, the two success trees in
+\code{inner.json} have 96 and 144 terminal nodes. The checker
+\code{replayrace.py} verifies the terminal four-sets, legal pairs,
+and that an unlisted reply is never needed below the node. Edges are
+numbered lexicographically from zero.
+\end{proof}
+
+By deletion the respective tolerances on $6,7,8,9,10$ vertices are
+$1,3,5,7,9$ red edges. At seven, three edges are a matching or some
+vertex has degree at least two. At larger orders the maximum allowed
+number of edges forces degree at least two. One may add missing edges
+up to the tolerance before applying this argument.
+
+\section{Building while the active graph is a matching}
+Bob keeps an active set $S$ and a clique of previously chosen centres,
+blue to all of $S$. Vertices that leave $S$ never return. Initially
+the centres are empty. An Alice move with both ends active triggers
+an attack turn. Every other move triggers the two greedy defensive
+moves specified later. During defensive turns the construction is
+paused. In particular no new red edge appears in $S$.
+
+Except in the last four-vertex construction, keep the red graph on
+$S$ a matching. If a new edge violates this, remove one endpoint of
+degree two. This restores a matching even when both endpoints had
+degree two. Write $p=2|S|-e_R(S)$. An internal move followed by this
+normalization decreases $p$ by exactly one.
+
+\begin{lemma}\label{star}
+Suppose $h$ further clique vertices are required. It suffices to have
+$p\ge p_h$ before Alice moves, or $p\ge p_h-1$ at the beginning of a
+Bob attack turn after normalization, where
+\[
+\begin{array}{c|rrrrrrrrrr}
+h&4&5&6&7&8&9&10&11&12&13\\\hline
+p_h&12&20&32&50&77&117&177&267&402&606
+\end{array}
+\]
+and $p_{h+1}=3\lceil p_h/2\rceil+3$ thereafter.
+Every removal before the local four-clique strategy has red degree
+at most two in the then active set.
+\end{lemma}
+\begin{proof}
+We may wait for the next internal move. If none occurs before the next star, at exhaustion
+the active graph is blue except for a matching, so a clique of size
+at least $|S|/2\ge p_h/4$ is present. For $h=4$ use the local lemma
+instead at exhaustion, or take one vertex from each matched pair and
+all unmatched vertices. Indeed $p\ge12$ implies at least four such
+vertices. The same virtual completion convention applies during an
+unfinished construction.
+
+At an attack turn with $p\ge11$, six vertices have at most one red
+edge if the order is six. At larger orders choose any seven, which
+have at most a matching of three. Remove all other vertices and use
+Lemma~\ref{four}, pausing on exterior replies. This proves the base.
+
+For $h>4$ choose an isolated vertex $x$ of the active red graph as
+centre if possible. Otherwise discard its mate. Keep $x$ active until
+the star is finished. Among the other $s$ vertices let $e$ be the
+matching size and $q=2s-e$. The choice costs two units or, for a
+perfect matching, three. A perfect matching gives a multiple of three
+for the original $p$. Since $p_h\not\equiv1\pmod3$ we have
+$q\ge p_h-3$.
+
+Use both moves for blue links from $x$ to as yet unlinked vertices,
+giving priority to vertices isolated in the current matching. Stop
+when all remaining vertices are linked. For an Alice move at $x$,
+discard its other endpoint. This costs two units of $q$ if that
+endpoint was isolated, one otherwise. All other internal moves use
+the normalization rule and cost one. These instructions keep the
+centre isolated in red.
+
+Let $j$ count intervening internal Alice moves and $a$ the number of
+two-unit losses. Then $3a\le s-2e$. To see this, the first pair of
+links takes up to two unlinked isolates. Each expensive loss removes
+one more, followed by up to two more links to isolates. A different
+Alice move creates at most two unlinked isolates, which the next
+pair absorbs. More precisely, if there are $I$ unlinked isolates just
+before a pair, the next such count is at most $\max(2,I)$ for an ordinary
+reply and at most $I-3$ for an expensive reply. This includes a
+reply that ends the star. Once $I\le2$ no further expensive reply is possible. Thus each expensive loss uses three of the
+initial supply.
+
+Put $b=1$ if Bob finishes by taking at least one final link, and
+$b=0$ if Alice's last deletion leaves no link needed. Before the last
+pair, or up to that deletion, Bob used $2j$ distinct links, and the
+$a$ blocked spokes are distinct from them. Thus $2j+a+b\le s$.
+After removing $x$ to the clique the new score satisfies
+\[
+ p'=q-j-a\ge q-\left\lfloor(2q-3b)/6\right\rfloor
+          \ge p_{h-1}-1+b .
+\]
+The last inequality follows from $3p_{h-1}\le2q+4$, directly from
+the table and recurrence. If $b=0$ Bob still has the full attack
+turn. If $b=1$ finish the turn arbitrarily. This proves the induction.
+If internal replies cease mid-star, the virtual board can be continued
+with any legal internal replies, since all remaining virtual edges
+there are actually blue at exhaustion. In particular, if a player
+runs out of virtual edges, every remaining nonred edge there is
+already blue and the prescribed links are present.
+\end{proof}
+
+\section{How to account for internal red edges}
+For $i\ge0$ put $f(i)=\max(0,2i-3)$. For a live $k$-set $T$
+with $i=|S\cap T|$, give it ordinary weight
+\[
+  3^{e_R(T)-e_R(S\cap T)+f(i)} .
+\]
+This ignores all active edges in the exponent except for the allowance
+$f(i)$. Internal red moves do not change the weight. A removal of
+red degree at most two exposes at most $\min(2,i-1)=f(i)-f(i-1)$
+edges if the removed vertex is in $T$. Thus weights and their sums
+through every free edge can only decrease. Blue moves delete terms.
+
+In the last local strategy fix $S$ once its six or seven vertices have
+been chosen. There are at most three more internal Alice replies
+before Bob finishes. On $i$ of these vertices the red count is bounded
+by $\min(\C{i}{2},\lfloor i/2\rfloor+3)\le f(i)$. Hence Bob can
+empty $S$ at completion without increasing any ordinary weight.
+Now all replies trigger defence. If the board ends earlier, the
+same bound holds at exhaustion. A red $k$-clique would therefore
+contribute at least $3^K$.
+
+\begin{proposition}
+Bob wins for $n\ge201$.
+\end{proposition}
+\begin{proof}
+Choose $k\ge12$ with $\lceil p_k/2\rceil\le n<
+\lceil p_{k+1}/2\rceil$. Start with all vertices active and ordinary
+weights for all $k$-sets. By the two lemmas it suffices that the
+initial $W+2D$ be below $3^K$. This quantity is
+\[
+ \C nk 3^{2k-3}\left(1+\frac{2k(k-1)}{n(n-1)}\right).
+\]
+The parenthesis is below two since $n\ge2k$ by induction. Also
+$n\le N_k=303(31/20)^{k-12}$, by the recurrence on the ceilings.
+At $k=12$ we have $2N_k^k3^{2k-3}<k!3^K$. The ratio of this
+normalized bound at $k+1$ to that at $k$ is
+\[
+ \frac{9\cdot303(31/20)^{2k-11}}{(k+1)3^k}.
+\]
+It starts below one and decreases as $(31/20)^2<3$.
+\end{proof}
+
+\section{Delaying the weights for the first two removals}
+For $59\le n\le88$ take $(k,s)=(9,59)$, and for $89\le n\le200$
+take $(k,s)=(10,89)$. Start with any $s$ active vertices, sufficient
+by Lemma~\ref{star}. For a $k$-set with at least two vertices outside
+$S$ keep ordinary weights. Sets wholly active have no weight yet.
+The intermediate case uses a polynomial to cover the exposure of
+red edges at the next removal.
+
+For one outside vertex $v$ and $u\in S$ put $b_u=0,1,3$ according
+as $vu$ is blue, free, red. Write $E_j$ for the elementary symmetric
+polynomial of degree $j$, the sum of products over all $j$ distinct
+coordinates. Define
+\[
+ P_j=E_j+24E_{j-1}+72E_{j-2}.
+\]
+For $|S|\ge k-1$ give $v$ the terms of
+$3^{2k-7}P_{k-1}((b_u)_{u\in S})$. A term is supported on $v$ and
+the chosen vertices. Delete it if its support contains any blue edge.
+The two lower degrees pay for the exposure of up to two new red
+edges. Include every free edge in the support in computing $D$.
+If $|S|<k-1$ drop this family entirely. An external Alice move
+triples exactly the terms through her edge. Internal moves do not
+change them.
+
+\begin{lemma}\label{transfer}
+When $w$ leaves $S$, the old family for $v$ pays for all newly
+ordinary terms with exterior pair $v,w$. For any fixed free edge
+$z$, the comparison holds for the total with each term through $z$
+counted three times. It also holds for the unmodified total.
+\end{lemma}
+\begin{proof}
+Terms omitting $w$ stay or are dropped. Factor $3^{2k-7}b_w$ from
+the terms choosing $w$. Write $j=k-2$. The remaining old polynomial
+is $P_j$ on the other vertices. The new ordinary terms have precisely
+$j$ further vertices, since $f(k-2)=2k-7$. For each red neighbour of
+$w$ still active, triple its coordinate. There are at most two such
+coordinates, say $x,y$, padding by unchanged coordinates if necessary.
+Both lie in $[0,3]$.
+
+Group terms by their chosen vertices other than the two special ones,
+holding these ordinary coordinates fixed. If a new term is live, every
+old term on a subset of its support is live. When no special coordinate
+is chosen the old term is sufficient. When one is chosen, the increase
+before marking is at most $2x+2y$. If the common support already
+contains $z$, the old term of coefficient 24 on that support is also
+tripled. Otherwise at most one of the two one-coordinate extensions
+contains $z$. Thus the extra amount is at most
+$\max(6x+2y,2x+6y)\le24$, covered by the lower degree term.
+These bounds remain valid if only one extension survives.
+
+When both coordinates are chosen the increase, even with the mark,
+is at most $24xy$. Old terms on the same fixed vertices with just
+one special coordinate or neither contribute at least
+$24(x+y)+72$. This suffices since $xy\le x+y+3$ on $[0,3]^2$,
+as seen at the four corners. Each group uses its own terms only.
+This proves the two comparisons.
+\end{proof}
+
+For each fixed $z$ the marked total is $W$ plus twice the weight
+through $z$. Taking a maximum gives $W+2D$. Thus we need only budget
+for the family newly issued to $w$ and the initial weights. Process
+simultaneous removals one at a time. On reaching the local construction
+there are at most seven active vertices, so only ordinary terms remain.
+If play ends while $|S|\ge k-1$, a red $k$-clique cannot have $k-1$
+active vertices since their red graph is a matching. Thus the ordinary
+terms suffice at exhaustion in every case.
+
+\section{The two finite budgets}
+Write $P_j(i,d)$ for the polynomial just defined on $i$ ones with $d$
+of them changed to three. A new family with $i$ remaining active
+vertices costs at most
+\[
+ F(i,d)=3^{2k-7}\big(P_{k-1}(i,d)+2M(i,d)\big),
+\]
+where $M(i,0)=P_{k-2}(i-1,0)$ and
+\[
+ M(i,2)=\max\{P_{k-2}(i-1,2),\ 9P_{k-3}(i-2,0)\}.
+\]
+Use $d=2$ at removal and $d=0$ initially. A free edge through the
+new vertex selects a coordinate equal to one. A free edge between
+active vertices selects two coordinates and its largest possible
+sum is obtained by putting both threes there. Indeed swapping a
+larger unmarked coordinate into a marked position can only increase
+the sum, by pairing terms containing just one of the two positions.
+Dropping all blue restrictions gives the stated upper bounds.
+
+Put $m=n-s$. For the initial ordinary terms define
+\[
+ A_{ab}=\sum_{j=2}^k\C{m-b}{j-b}\C{s-a}{k-j-a}\,3^{f(k-j)},
+\]
+with impossible choices zero. Evaluate at the upper endpoint of
+each interval, padding the exterior for this bound only. The total
+budget is at most
+\[
+ mF(s,0)+\sum_{i=k-1}^{s-1}F(i,2)+A_{00}
+       +2\max(A_{20},A_{11},A_{02}).
+\]
+The last three quantities correspond to the three types of free
+edge. For direct evaluation use
+$E_j(i,d)=\sum_{a=0}^d\C da 2^a\C{i-a}{j-a}$, by expanding
+$3=1+2$. The two evaluations are
+\[
+\begin{array}{r|r|r}
+ n&\text{budget}&3^K\\\hline
+88&147369622634904018&150094635296999121\\
+200&1713682043028480987834&2954312706550833698643
+\end{array}
+\]
+The files \code{marginals.py} and \code{both.py} evaluate these by
+binomial sums and polynomial multiplication respectively. This
+proves the theorem for $n\ge59$.
+
+\section{Smaller orders and compression}
+For $14\le n\le58$ Bob first makes a $k$-clique, then applies
+the defensive comparison just after the next Alice move. The target
+is five for 14, six for 15 through 29, and seven thereafter.
+We give the finite reductions explicitly. All sums may be padded
+with isolated vertices to the largest order in the range.
+
+For any increasing convex function $g$ on nonnegative integers,
+bound $\sum_{|T|=k}g(e_R(T))$ by shifting the red graph. For $u<v$
+simultaneously move each edge $vw$ to $uw$ if $w\ne u$ and $uw$
+is absent. Pair subsets containing just one of $u,v$. After removing
+the common count $c$ their two arguments change from $a,b$ to
+$a+b,0$, where $a,b$ count the exclusive neighbours. Convexity
+gives $g(c+a)+g(c+b)\le g(c+a+b)+g(c)$. All other counts
+are unchanged. The sum of endpoint labels decreases on each
+nontrivial shift. At termination the strictly upper triangular rows
+are initial segments of strictly decreasing positive lengths followed
+by zeros. Enumerate the distinct-part partitions of the edge count.
+
+If the support (number of nonisolated vertices) has lower bound $l$,
+stop at the first time it equals $l$, or at a shifted graph with
+larger support. A shift loses at most one vertex. At equality continue
+using only shifts preserving support. At termination adjacent vertices
+have nested closed neighbourhoods, since shifting between neighbours
+preserves support. This property is inherited by induced subgraphs.
+Each component has a universal vertex, since a maximum-degree vertex
+dominates the closed neighbourhood of each neighbour and therefore
+has no vertex at distance two. Deleting such roots recursively gives
+a rooted forest with precisely the ancestor--descendant pairs adjacent.
+
+For clarity, the enumeration at support $l$ takes all unordered
+collections of rooted trees of total order $l$ without singleton
+components. A tree of order $t$ contributes $t-1$ edges plus those
+of its child forest, in which singletons are allowed. For each graph
+of support $p$ sum over subsets of size $i\le k$ in the support with
+multiplicity $\C{n-p}{k-i}$. Alternatively tabulate counts by size
+and edge count. Multiply tables by convolution across components.
+Adding a root sends each entry $(i,e)$ to both $(i,e)$ and
+$(i+1,e+i)$ with the same multiplicity. These two implementations
+produce the same maxima.
+
+\section{Orders 14 through 29}
+After Alice takes $xy$ Bob takes $xb,yb$ with $b$ new. Grow a pool
+blue to $x,b$, avoiding $x,b,y$. Add one vertex per turn by taking
+both links. At admission require no red edges to either anchor or the
+existing pool. For $k=6$ stop at a tolerance of Lemma~\ref{four} or
+its deletion rule. For $k=5$ use a triangle on four vertices with
+one red edge $cd$. Take $ab,ac$ in local labels, then $bc$ if free,
+otherwise $ad,bd$. Deletion gives tolerances $1,3,5$ on $4,5,6$.
+
+Before admission $j$ there are $j+1$ red edges, including $xy$.
+If $h$ are in the pool at most $3+j-1+j-h$ vertices are excluded.
+Failure of the tolerance gives $h\ge2j-12$ for the four-clique
+and $h\ge2j-8$ for the triangle, so the bounds are 14 and 10.
+At size $r$ there are at most $r-1$ red edges inside since the
+admissions were clean. Thus the strategies start by sizes ten and
+six. With $t$ local turns, the red count at the switch is $m=r+t+2$.
+
+At 14 we have $m\le10$, with equality requiring a red edge in
+the pool. The red graph then cannot be a five-clique since it
+contains $xy$ and $x$ is blue to the pool. Pad smaller counts to
+ten avoiding a five-clique. In a shift first producing a complete
+$k$-clique with exactly $\C k2$ edges the predecessor splits one
+clique vertex into two with disjoint nonempty neighbour sets. Indeed
+the shift source must be outside the resulting clique, since a
+moved edge leaves a gap there otherwise. Enumerate all splits as
+well as shifted graphs excluding the clique. For $g(e)=3^e$ the
+two maxima at 14 are 55,566 and 57,226, below $3^{10}$.
+
+For $15\le n\le29$ pad to 30. At $m\le14$ the shifted bound
+is 13,513,903. Otherwise remove $xy$ for the main sum. At $m=16$
+there were eight red edges on the first nine pool vertices before
+the tenth admission, with maximum degree two by deletion. Thus the
+remaining 15 red edges cannot be a six-clique. The shifted and split
+bounds are 14,334,821 and 14,154,613. At $m=15$ use the 14-edge
+bound.
+
+Subtract $\C{30}6-\C{24}6-6\C{24}5=204155$ for sets meeting
+the blue clique at least twice. To restore $xy$ add twice the sum
+without that edge through $x,y$ on sets avoiding $b$ and the pool.
+For $m=15,16$ respectively at least six and eight red edges lie in
+the pool by failure of the preceding tolerance. Thus the residual
+orders and edge counts including $xy$ are at most $(21,9),(20,8)$.
+Shift with $x,y$ first, preserving $xy$. Shifts towards either
+distinguished endpoint cannot hurt since both are required. Summing
+over distinct-part partitions with $xy$ omitted in the exponent
+gives additional terms at most 379,912 and 177,960 respectively.
+The larger net bound is $14{,}308{,}626<3^{15}$.
+These calculations are reproduced by \code{replayrace.py}.
+
+\section{Orders 30 through 58}
+After Alice opens $xy$, take two spokes at $x$ each turn to fresh
+vertices, avoiding $x,y$, all previous candidates and every vertex
+already incident to red. After each Alice reply, if she has coloured
+an edge in the pool $P$ of surviving candidates, retire one of
+its endpoints permanently. Stop at the first Bob turn with at
+least 14 survivors. After $j$ pairs with $d$ retirements, at most
+$2+2j+2(j-d)\le28$ vertices are excluded before stopping, since
+$2j-d\le13$. The retirement edges form a forest, directed from
+retired to retained endpoints, with outdegree at most one and
+strictly increasing removal times. Every nontrivial component ends
+at a survivor. At the stop $d\le14$, $t=7+\lceil d/2\rceil$ pairs
+have been taken and $1+t$ early edges are red.
+
+Choose $a,b$ in the internally clean pool with the two largest early
+red degrees. Take $ab$ and a spare edge. When $d=5$ ensure there is
+a blue edge between vertices incident to retirement edges. There
+are at least six such vertices and only eleven early red edges.
+Inside $P$ grow a pool $Q$ joined to both $a,b$ as in the preceding
+construction. To admit member $j$ at most $2+(j-1)+j-h\le13$
+vertices are excluded, where $h\ge2j-12$ edges are red in $Q$.
+Stop when the four-clique rule applies, including the refinements
+below. The final size satisfies $6\le r\le10$. The four-clique
+together with $a,b,x$ gives seven. Counting through the next Alice
+move, the total red count is at most $m=t+r+6$.
+
+Immediately before admission $r$, the red graph on $Q$ had
+$H=2r-12\le h\le r-2$ edges of maximum degree at most $h-H+2$,
+by deletion to the preceding tolerance, or trivially for $r\le7$.
+Its support has size at least $J$, where for $r=6,7,8,9,10$ we
+take $J=0,3,4,7,8$ respectively. For $r=7,8$ count pairs, and for
+$r=10$ use maximum degree two. For $r=9$ also start the attack on
+eight vertices if six or seven red edges of maximum degree two or
+three respectively are supported on at most six vertices. The
+four-turn recursion verifies these cases. Permutations of the trees
+in \code{local8.json} cover all 2,875 such edge sets on six specified
+vertices.
+
+When $r=6$ and $Q$ is clean use $01,02$, then $03,12$, then $13,23$
+in local labels if Alice stays outside $Q$. On the first interruption
+in $Q$ after either pair use the remaining turns of the four-turn
+recursion. The first tree of \code{interrupt.json} supplies both
+tables. The checker \code{replay58.py} verifies them and the preceding
+eight-vertex cases.
+
+The support of the full red graph includes $x,y$, the $d$ retired
+vertices, an anchor if $d>0$ and the $J$ previous pool vertices.
+These are disjoint. Thus the support is at least $2m-36$, by
+substitution of the five values of $J$.
+
+\subsection{How many red edges can a live set contain?}
+Fix a live seven-set $T$, put $q=|T\cap P|$, $u=7-q$ and
+$z_+=\max(z,0)$. An upper bound $F$ on its early red count is
+\[
+ F=\begin{cases}
+ t-d+\max\{\min((d-1)_+,6),1+\min((d-1)_+,4)\}&q=0,\\
+ t-d+\min(d,u)&1\le q\le6,\\
+ 0&q=7.
+ \end{cases}
+\]
+For $q>0$ the vertex $x$ is excluded, and each forest edge needs
+its own retired vertex. At $q=0$ a nonempty forest loses at least
+one edge meeting $P$. If $xy$ is retained, at most five vertices
+remain for the forest.
+
+If $T$ includes no red edge from the previous $Q$, at least $H$
+later edges are lost. Otherwise $a,b,x$ are excluded. If no retained
+early edge touches $P$, the bound becomes
+\[
+ E=\min\left\{\C u2,t-d+\min((d-1)_+,(u-1)_+)\right\}.
+\]
+If one does, the second largest early degree $i$ in $P$ is positive
+since the anchors are excluded. At least $2i$ distinct early edges
+meet $a,b$ and at most $qi$ retained edges touch $P$. Thus use
+\[
+ C=\max_{1\le i\le t}\min\{t-2i,\C u2+qi\}.
+\]
+By support and maximum degree at least the following number of
+previous $Q$ edges are lost,
+\[
+ M=\max\left\{\left\lceil\frac{J-q}{2}\right\rceil,
+ \min_{H\le h\le r-2}\left(h-\min\left\{h,\C q2,
+ \left\lfloor q(h-H+2)/2\right\rfloor\right\}\right)\right\}.
+\]
+Consequently the total in $T$ is at most
+\[
+ r+5+\max\{F-H,\min(F,\max(E,C))-M\}.
+\]
+Subtract one if $r=6,q<2$, since either Alice used a later move
+inside $P$ or the quick three-turn finish applies. For $d=5,r=6,q=2$
+reaching 21 requires all five retirement edges, impossible by
+the spare edge. The $15\cdot5\cdot8$ substitutions now give
+$A=\min(20,m-1,45-m)$ as an upper bound.
+The arithmetic is checked in \code{Single.table}.
+
+\subsection{The final sum}
+Pad to 58. If a live set induces 20 red edges, $m\le25$. There
+are at most three crossing red edges, since $c$ crossings give
+support at most $7+2(m-20)-c$. Pad by outside edges to 25.
+Shift separately inside the seven and in its complement. The two
+internal graphs are shifted and the crossing rectangle has
+nonincreasing initial rows. For $c=0,1,2,3$ take distinct-part
+partitions of 20 with largest part at most six, distinct-part
+partitions of $5-c$, and ordinary partitions of $c$ respectively.
+Summing $3^{e_R(T)}$ over all seven-sets gives maximum
+$10{,}493{,}764{,}420$. At least $21\C{51}5$ sets meet the blue
+seven-clique exactly twice. Subtracting these unit contributions
+gives less than $3^{21}$.
+
+Otherwise at most one live set has 19 edges. Two sharing $i\le6$
+vertices would give a subgraph with twice its edge count minus
+support at least $2(38-\C i2)-14+i\ge38$. Adding edges cannot
+decrease this statistic, and the full graph has value at most 36.
+Put $b=\min(18,A)$. To bound three times the sum use the convex
+continuation
+\[
+ g(e)=3^{\min(e,b)}(3+2\max(0,e-b)).
+\]
+This agrees with $3^{e+1}$ up to $b$ and the one possible exception
+costs an additional $4\cdot3^{18}$. Pad red edges to $m$.
+Use support floor $\min(18,\max(7,2m-36))$ for $m<30$, and 20 for
+$m=30$. Seven is automatic by the padded edge count. Compression
+and the forest enumeration give the following maxima before correction.
+\[
+\begin{array}{r|r@{\qquad}r|r}
+ m&\max\sum g&m&\max\sum g\\\hline
+19&11697295836&25&28194566820\\
+20&17085858240&26&28245345252\\
+21&27069587148&27&28296461220\\
+22&28044244260&28&28573682424\\
+23&28094017572&29&29510271816\\
+24&28144124676&30&28039630920
+\end{array}
+\]
+Even the largest entry plus the correction is below $3^{22}$.
+The direct subset enumeration in \code{replay58.cpp} and
+\code{replay58.py} checks the table and the dense case.
+
+\section{Orders below 14}
+For $10\le n\le13$ write $M=\C n2$ and $m=\lceil M/3\rceil$.
+Forbid every red four-clique and every red $m$-edge graph with
+neither a four-clique nor an independent four-set. At exhaustion
+avoiding both families guarantees the required strict inequality.
+Each forbidden set of edges starts with weight $3^{-r}$ for its
+edge count $r$. Blue deletes it and red triples it on each internal
+claim. By symmetry if $A$ is the number of labelled graphs in the
+second family, the total after Alice's first move is
+\[
+ \frac{\C n4}{729}(1+12/M)+\frac A{3^m}(1+2m/M).
+\]
+For $n=10,11,12,13$ the counts $A$ are respectively
+$2041200,415800,0,0$. Thus the first three orders follow by the
+post-Alice comparison.
+
+For reproducibility, enumerate unlabelled blue graphs with $M-m$
+edges avoiding $K_4$, with independence number at most three.
+Their maximum degree is at most eight, since each neighbourhood
+is triangle-free without an independent four-set. On nine vertices
+such a graph would have maximum degree three and minimum degree
+three by $R(3,3)=6$, impossible by parity. The nauty
+\code{geng} and \code{countg} enumeration gives automorphism orders
+$4,8,12,16,24$ at ten and 96 at eleven, with no survivors above.
+Sum $n!$ divided by each order.
+
+An independent reconstruction in \code{label.py} roots the red graph
+at a minimum degree vertex of degree $d$, lists the blue graphs on
+its nonred neighbours with the preceding restrictions and fills in
+the remaining edges under the degree bounds. Divide each contribution
+by the number of minimum degree vertices. The skipped case $n=11$,
+$d=3$ has seven nonred neighbours, spanning at least eleven red edges.
+At most five red edges remain after the three root edges. Among the
+three red neighbours let $z\le2$ pairs be red. Each blue pair needs
+at least four red incidences to the seven, since four common blue
+neighbours would contain a blue edge. For $z=0$ this requires twelve
+incidences counted with multiplicity, with at most ten available.
+For $z=2$ only three edges remain. For $z=1$ all four remaining
+edges must meet the common endpoint of the two blue pairs, violating
+minimum degree at the others.
+
+At 13 label the first edge $01$. Bob repeatedly takes the first
+lexicographic maximizer of the weight removed. Multiply the sum
+by 729, so each live four-set contributes $3^{e_R(T)}$. Branch on
+every legal Alice move, stopping a branch when the sum just after
+Alice is below 729. The numbers still requiring expansion at red
+moves one through four are $1,75,2510,0$. Both \code{check13.py}
+and \code{greedy.cpp} obtain this cutoff.
+
+For completeness we give the finite tests for the earlier results
+of \cite{day,kairos}. For $4\le n\le6$ use backward induction.
+At an Alice position with $f$ free edges, a sufficient leaf test
+is a blue $r$-clique for which every live $r$-set needs more than
+$\lceil f/3\rceil$ further red edges. Otherwise require for each
+Alice edge some legal Bob reply giving a winning child. Reject
+exhausted positions failing the test. The three empty positions pass.
+
+\par\penalty-200
+At seven, after $01$ take $02,03$. Permute $2,3$ and independently
+$4,5,6$ to reduce the second Alice move to the first column below.
+Take the second column and reply to each later Alice move with the
+other two edges of its triple.
+\[
+\begin{array}{c|c|ccccc}
+04&05\,23&06\,12\,13&14\,15\,46&16\,24\,34&25\,36\,45&26\,35\,56\\
+12&04\,05&06\,13\,16&14\,15\,24&23\,25\,34&26\,46\,56&35\,36\,45\\
+14&04\,05&06\,12\,16&13\,15\,23&24\,45\,56&25\,34\,35&26\,36\,46\\
+23&04\,05&06\,12\,16&13\,24\,56&14\,15\,34&25\,26\,35&36\,45\,46\\
+24&04\,05&06\,12\,16&13\,15\,34&14\,23\,56&25\,26\,45&35\,36\,46\\
+45&04\,05&06\,12\,16&13\,14\,15&23\,24\,25&26\,34\,36&35\,46\,56\\
+\end{array}
+\]
+For each row all $3^5$ choices of one red edge per triple give a
+strict blue win, checked by listing vertex subsets in both colours.
+
+For eight and nine we independently replayed the public strategy
+files of \cite{kairos}. Each internal node supplies one Bob response
+per free edge in increasing order and a permutation sending the
+child colouring to the resulting position. Check both colours and
+legality, with child index strictly decreasing. At a leaf use the
+same sufficient test as for orders four through six. The two empty
+roots pass, with respectively 2,868 and 31,977 nodes and 12,709
+and 143,319 responses. The checks are in \code{firstnine.py} and
+\code{verify.py}. This finishes the proof.
+
+\section{Verification and scope}
+The accompanying programs supply finite checks of the cases above.
+Run \code{reproduce.py} with Python 3.10 or later and a C++17 compiler. The Lean files \code{Guard.lean}, \code{Transfers.lean}, \code{Single.lean} and
+\code{Race.lean} verify selected inequalities, including the
+600-case arithmetic bound, the marked inequalities and both exact
+finite budgets. The auxiliary terms compare the total plus twice the
+weight through a specified edge. The weight through that edge alone
+need not decrease.
+
+\subsection{The formal game}
+A separate Lean 4 proof establishes Theorem~1 for every $n>3$.
+The declaration \code{Biased778.allOrders} uses one round per
+recursive step. The proof in \code{SymPlay.lean} translates this
+strategy to the individual turns of the Formal Conjectures game.
+It represents each edge by its ordered endpoints and checks
+exhaustion after either player's turn. The declaration
+\code{Erdos778.erdos\_778.parts.ii} in \code{PartII.lean} rules out an Alice strategy for a tie or better.
+The file \code{FormalGame.lean} contains the five relevant definitions
+from \cite{fc}.
+
+The formal proof uses alternative strategies in several ranges.
+For example, at order 58 it suffices to interrupt the growth of the
+eight-vertex pool when four vertices span six red edges, in addition
+to the usual stopping rule. The formal proof thus verifies the
+conclusion without replaying every calculation above. Run
+\code{checkPartII.py} with Lean and Mathlib 4.36.0 to rebuild it.
+Independent mathematical review remains outstanding.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz selected the problem, directed the search towards
+alternative strategies when earlier ones stalled, and specified the
+research and verification protocol, including reuse of local programs.
+OpenAI Codex developed the arguments, conducted the literature
+search, wrote and ran the search and verification programs,
+formalized Theorem~1 in Lean, and prepared the manuscript. The strategy files
+at orders eight and nine are due to the contributors credited in
+\cite{kairos}.
+
+\begin{thebibliography}{9}
+\bibitem{cp} S. Cambie and M. Provoost, \emph{On edge-colouring-games
+by Erd\H{o}s, and Bensmail and Mc Inerney},
+\href{https://arxiv.org/abs/2505.03497}{arXiv:2505.03497}.
+\bibitem{dp} M. Didin and M. Pimenov, \emph{Lean 4 formalization of an asymptotic solution to the $(1{:}2)$-biased Erd\H{o}s clique-building game},
+\href{https://zenodo.org/records/21940324}{Zenodo record 21940324}.
+\bibitem{day} Erd\H{o}s Problem a Day,
+\href{https://erdosproblemaday.com/report/778}{Working report for problem 778}.
+\bibitem{problem} T. F. Bloom (ed.),
+\href{https://www.erdosproblems.com/778}{Erd\H{o}s Problems, no. 778}, second question.
+\bibitem{fc} The Formal Conjectures Authors, \emph{Erd\H{o}s problem 778},
+\href{https://github.com/google-deepmind/formal-conjectures/blob/main/FormalConjectures/ErdosProblems/778.lean}{Formal Conjectures}, definitions for part (ii), accessed December 12, 2026.
+\bibitem{kairos} Kairos Signal,
+\href{https://kairossignal.com/proofs/erdos778/}{Finite $K_8$ and $K_9$ strategy
+certificates for Erd\H{o}s 778}, format 2.
+\bibitem{ten} keshav55, \emph{Erd\H{o}s lab, problem 778},
+\href{https://github.com/keshav55/erdos-lab/blob/4a54cf7c0e0ecf782f6f2fce0ebe1b905933fd07/p778/indep_game_big.cpp}{solver}
+and \href{https://github.com/keshav55/erdos-lab/blob/4a54cf7c0e0ecf782f6f2fce0ebe1b905933fd07/p778/indep_big10.log}{order-ten log (\texttt{indep\_big10.log})}.
+\bibitem{ms} A. Malekshahian and S. Spiro, \emph{On a clique-building game of
+Erd\H{o}s}, J. Graph Theory, \href{https://doi.org/10.1002/jgt.70061}{doi:10.1002/jgt.70061}.
+\end{thebibliography}
+\end{document}

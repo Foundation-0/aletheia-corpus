@@ -1,0 +1,95 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% Shift the abstract upward while keeping the first section in place.
+\pretocmd{\@setabstract}{\vspace*{-22.5pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+% With the paragraph skip below, leave two line returns before a heading and one after.
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+
+\title{\LARGE\bfseries No ternary square-free word at strides 1, 5 and 8}
+\author{Jacob Budnitz}
+\begin{document}
+\setlength{\footskip}{30pt}
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+We prove that no infinite ternary word is square-free simultaneously in its full sequence, its subsequence at multiples of $5$, and its subsequence at multiples of $8$. A finite obstruction at length $4096$ settles the remaining $(5,8)$ case singled out by Delépine, Ochem, and Rosenfeld. An archived LRAT refutation and Lean verification accompany the proof.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+22.5pt\relax}
+
+\section{The remaining small pair}
+For $w=w_0w_1\cdots$ and $d\geq 1$, write $w\langle d\rangle=w_0w_dw_{2d}\cdots$. A word is square-free if it has no factor $uu$ with $u$ nonempty. Currie, Harju, Ochem, and Rampersad \cite[Remark~10]{currie} reported that their backtracking for $(5,8)$ appeared to stall near length $1200$. Delépine, Ochem, and Rosenfeld \cite[Section~6, Proposition~28]{dor} classified the pairs with both parameters at most $20$, leaving $(5,8)$ and its swap as exceptions. They conjectured that this pair is negative.
+
+\begin{theorem}
+There is no infinite ternary word $w$ such that $w\langle 1\rangle$, $w\langle 5\rangle$, and $w\langle 8\rangle$ are all square-free.
+\end{theorem}
+
+\section{The finite obstruction}
+\begin{proof}
+Suppose such a word exists and let $N=4096$. Its first two letters are distinct, so relabel the alphabet as $\{0,1,2\}$ to make them $0,1$. For each $0\le i<N$, introduce the Boolean variables $X_{i,a}$ for $a\in\{0,1,2\}$. Assert that exactly one is true and impose the two unit clauses $X_{0,0}$ and $X_{1,1}$.
+
+For each retained comparison $(i,j)$ introduce $D_{i,j}$. For every $a\in\{0,1,2\}$, add the clause $\neg D_{i,j}\lor\neg X_{i,a}\lor\neg X_{j,a}$. Thus if $D_{i,j}$ is set to true, the letters must differ. For a selected triple $(d,s,p)$, where $d\in\{1,5,8\}$ is the stride, $s$ is the starting index in the projected word, and $p\geq 1$ is the period, add
+\[
+  \bigvee_{j=0}^{p-1}
+  D_{d(s+j),\,d(s+p+j)} .
+\]
+The retained triples use positions strictly below $N$. Each such clause asserts that the two consecutive projected blocks differ somewhere.
+
+The hypothesized prefix satisfies all retained clauses by taking $X_{i,a}$ to record its letters and $D_{i,j}$ to record differences. We generate only a subset of the square exclusions. This suffices because any square-free prefix satisfies every selected clause. The archived instance contains $49{,}526$ comparison variables and $47{,}146$ selected square clauses. With the letter variables, one-hot clauses, and two units, it has $61{,}814$ variables and $212{,}110$ clauses.
+
+CaDiCaL produced an LRAT refutation of this instance from the retained position comparisons. Lean checks the positional semantics and the refutation, then applies the proved implication from a putative infinite word to a satisfying assignment. The declaration \texttt{SquareFreeProgressions.}\allowbreak\texttt{squareFreeFiveEight} states the theorem above. The two finite checks use \texttt{native\_decide}, with its native-evaluation dependencies reported by Lean. The refutation contradicts the assumed word.
+\end{proof}
+
+\section{Programs and priority}
+The search program starts with short periods. Each time the solver proposes a word, it scans the three projections and adds exclusions for squares actually found. The independent certification stage rebuilds the instance from the archived positional data and produces an LRAT proof. The repository contains the search and reconstruction programs, the Lean sources, run instructions, and links to the verification artifacts. See \href{https://github.com/budnitzjacob-design/square-free-progression-search}{the public software repository}.
+
+The result proves the exact negative case conjectured in \cite{dor}. It does not determine the maximum finite length. In particular, the repository includes a separately checked valid length-$2048$ word. We found no earlier resolution in the primary papers, their indexed citations, or the archived morphism sources we checked. Priority remains provisional pending independent review and coverage of unindexed work.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz selected the research direction, requested reusable local programs and symmetry pruning, and directed verification and publication. OpenAI Codex compared the literature, developed and ran the substitution and prefix searches, generated the certificate pipeline, formalized the proof in Lean, and drafted the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{currie} J. D. Currie, T. Harju, P. Ochem, and N. Rampersad,
+Some further results on squarefree arithmetic progressions in infinite words,
+\emph{Theoret. Comput. Sci.} \textbf{799} (2019), 140--148.
+\href{https://arxiv.org/abs/1901.06351}{arXiv:1901.06351}.
+\bibitem{dor} T. Delépine, P. Ochem, and M. Rosenfeld,
+Pairs of square-free arithmetic progressions in infinite words, 2026.
+\href{https://arxiv.org/abs/2605.29853}{arXiv:2605.29853}.
+\end{thebibliography}
+\end{document}

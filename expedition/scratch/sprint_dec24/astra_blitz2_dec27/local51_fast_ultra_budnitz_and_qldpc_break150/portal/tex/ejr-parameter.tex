@@ -1,0 +1,89 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title{\LARGE\bfseries Counting proportional committees by committee size}
+\date{December 5, 2026}
+\begin{document}
+\begin{abstract}
+Counting committees that satisfy extended justified representation plus is \(\#\mathsf W[1]\)-hard when parameterized by committee size, under fixed-parameter Turing reductions. Three queries at the same committee size count the multicolored independent sets in the decision construction of Boehmer, Glessen and Peters. The extraction uses deletion of candidates whose approval scores fall strictly below one quota.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{Deleting a candidate below quota}
+Fix $n>0$ voters, an available set $A$ of candidates, and a committee size $k\ge1$. Let $F(A)$ count the $k$-subsets $W$ of $A$ satisfying EJR$^+$. For each omitted candidate $c$ and integer $1\le\ell\le k$, this axiom requires fewer than $\ell n/k$ of its approvers to have fewer than $\ell$ approved members of $W$. Removing candidates restricts each ballot to those remaining; the voter set and $k$ stay fixed.
+
+\begin{lemma}
+Suppose distinct $x,y\in A$ each have fewer than $n/k$ approvers. Then the number of EJR$^+$ committees containing both is
+\[
+F(A)-F(A\setminus\{x\})-F(A\setminus\{y\})+F(A\setminus\{x,y\}).
+\]
+\end{lemma}
+\begin{proof}
+For any committee omitting $x$, deleting $x$ preserves every voter's number of approved committee members. The only discarded test is for $x$ itself, and its entire support falls below the threshold at every level. Thus deletion counts precisely the valid committees omitting $x$. Apply the same argument to $y$ and use inclusion--exclusion.
+\end{proof}
+
+\section{The committee-size parameter}
+Boehmer, Glessen and Peters ask whether the counting complexity results for justified representation extend to EJR$^+$ \cite[\S3.4]{bgp}. Their proof of Theorem~3.5 already characterizes committees containing two designated candidates. The deletion lemma lets an oracle for unrestricted committees recover their number.
+
+\begin{theorem}
+Exact counting of EJR$^+$ committees is \(\#\mathsf W[1]\)-hard in the committee size under fixed-parameter Turing reductions.
+\end{theorem}
+\begin{proof}
+Start with a simple graph with $h\ge2$ color classes. We count independent sets with one vertex of each color, a \(\#\mathsf W[1]\)-hard problem \cite{jm}. Ignore within-color edges. Pad each class to the same size $q\ge2h+1$ by making each added vertex adjacent to every vertex of every other class. No independent transversal uses an added vertex.
+
+Use the election of \cite[Appendix B.3]{bgp}. Each vertex has one voter and one candidate. The candidate is approved by the other $q-1$ voters of that color. Each edge has one candidate approved by both endpoint voters and by the same $q-4$ filling voters. Two designated candidates share a separate group of $q-2h-1$ voters who approve only these two. Set $k=h+2$. The quota is
+\[
+n/k=q-2-1/(h+2).
+\]
+No candidate reaches twice the quota, so only level one can fail. The designated candidates are below one quota.
+
+For completeness, a valid committee containing both designated candidates must contain one vertex candidate of every color. If a color lacks one, at least three different vertex voters of that color must be represented. Indeed, if at most two are represented, some omitted vertex candidate is approved by at least $q-2$ unrepresented voters (choose a represented vertex's candidate when there is one). Thus the missing color needs at least three incident elected edges. If $j$ of the remaining $h$ seats hold edges, at least $j$ colors lack vertex candidates, demanding at least $3j$ edge incidences from $j$ edges. Hence $j=0$ and every color is present.
+
+With one vertex candidate per color, exactly its own vertex voter remains unrepresented in each color. Every vertex-candidate test passes. An omitted edge candidate violates precisely when both endpoints are selected vertices, since all filling voters are unrepresented. This gives a bijection between the committees containing both designated candidates and the independent transversals.
+
+Let $F_d$ denote the election count with $d$ of the two designated candidates available. The two one-deletion elections are isomorphic. The lemma gives the answer $F_2-2F_1+F_0$. Each query has polynomial explicit size and committee size $h+2$, which proves the claim.
+\end{proof}
+
+Lean verifies the deletion lemma directly for finite candidate and voter supports. The complexity conclusion uses the graph correspondence above and the cited counting hardness theorem. For three color classes of seven vertices, with a triangle on one vertex of each color and no other edges, enumeration gives $(F_0,F_1,F_2)=(24591,28644,33021)$. The difference is $324$, the number of transversals avoiding the three triangle edges. Fixed-parameter tractability in the number of voters remains open here. Priority for the unrestricted counting consequence is unresolved.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz proposed extending the research program to formal questions in the analytical humanities and set the standards for verification and review. OpenAI Codex assisted with developing the parameterized counting reductions and checking their correspondence. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{bgp} N. Boehmer, L. Glessen and J. Peters, \emph{Understanding the impact of proportionality in approval-based multiwinner elections}, AAAI 2026, \href{https://arxiv.org/abs/2511.09479}{extended version}.
+\bibitem{jm} M. Jerrum and K. Meeks, \emph{The parameterised complexity of counting connected subgraphs and graph motifs}, \href{https://doi.org/10.1016/j.jcss.2014.11.015}{J. Comput. System Sci. 81} (2015), 702--716.
+\end{thebibliography}
+\end{document}

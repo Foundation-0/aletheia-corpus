@@ -1,0 +1,110 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage{graphicx}
+\usepackage[letterpaper,hmargin=0.9in,vmargin=.70in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title[A tier for Graf and Mayer's proposed separator]{\LARGE\bfseries A tier for Graf and Mayer's\\proposed separator}
+\author{Jacob Budnitz}
+\date{December 5, 2026}
+\hypersetup{pdftitle={A tier for Graf and Mayer's proposed separator},pdfauthor={Jacob Budnitz}}
+\begin{document}
+\begin{abstract}
+Graf and Mayer propose the five-letter language
+$a(d^+cd^+ed^+)^+a\cup b(d^+cd^+ed^+)^+b$ as a candidate
+outside input-output tier-based strict locality. It belongs to that class.
+An input-output local projection retains one or two $d$'s between blocks
+to store the initial letter. Lean verifies equivalence to the printed expression.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+
+\section{The five-letter language}
+
+In the discussion of Conjecture~1, Graf and Mayer~\cite[p.~153]{gm} consider a tier obtained by erasing $d$ from the proposed language. A single strictly local grammar cannot recognize $a(ce)^+a\cup b(ce)^+b$ on that tier. The authors identify the need to rule out projections that make other choices. There is such a choice giving a strictly local tier grammar on the original alphabet.
+
+\begin{theorem}
+The language $a(d^+cd^+ed^+)^+a\cup b(d^+cd^+ed^+)^+b$ is $\mathrm{IO\mbox{-}TSL}$.
+A projection uses one input letter of lookback, two of lookahead, and six letters of output history. Its tier grammar is strictly 9-local.
+\end{theorem}
+
+\begin{proof}
+Write $M=\{a,b\}$. Ignoring whether the endpoints match, the input shape is
+\[
+ M\,d^+c\,d^+e\,(d^{\ge 2}c\,d^+e)^*\,d^+M.
+\]
+The doubled lower bound comes from the trailing $d^+$ of one printed block and the leading $d^+$ of the next. Every run of length at least two can be split into those two positive runs.
+
+Keep every letter other than $d$, and keep any $d$ at an input boundary. At any other $d$, check the following conditions and keep the letter if one holds:
+\begin{enumerate}
+\item The next letter is $a$, $b$, or $e$.
+\item The next letter is $c$ and the previous letter is $a$, $b$, or $d$.
+\item The next two letters are $dc$, and the current tier ends in $bdcde$ or $eddcde$.
+\end{enumerate}
+The two suffixes in the last condition encode an opening $b$. The first is present just after projecting the first $e$, and the second is present after a later $e$ whose preceding interblock gap contains two projected $d$'s.
+
+A candidate tier must have shape
+\[
+ M\,d c\,d e\,(d^{1,2}c\,d e)^*\,d M.
+\]
+For the end test, read the $M$ at the end of the tier. Require it to be $b$ exactly when the tier before the final $dM$ ends in $bdcde$ or $eddcde$. The shape test uses at most the previous two letters at every position. In particular, a marker $a$ or $b$ can only start the tier or follow $ed$, and no letter can follow a marker used in the latter role. The end test sees at most eight preceding symbols. All tests fit padded factors of width nine as in Graf and Mayer's Definition~1.
+
+On an input of the required shape, the initial, $c$-to-$e$, and final gaps each project to one $d$. Every interblock gap projects its last $d$, and projects its penultimate $d$ exactly when the current tier encodes $b$. Thus the encoded letter after the first $e$ equals the opening marker, and each further block retains that value by induction. The end test enforces a match.
+
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=.72\linewidth]{alternating-tier.png}
+\caption{In later blocks the tier retains one d for an opening a and two for an opening b. This lets a local end test compare the closing marker with the opening.}
+\label{fig:construction}
+\end{figure}
+
+Conversely, an accepted tier has exactly the same letters other than $d$ as the input. The input cannot have a leading or trailing $d$ because these are always projected and the tier starts and ends in $M$. The nonempty initial, $c$-to-$e$, and final tier gaps imply nonempty input gaps. An interblock input gap of length zero contributes nothing. One of length one contributes nothing as well: its $d$ follows $e$, immediately precedes $c$, and has no second $d$ ahead. Each interblock tier gap is nonempty, so its input gap has length at least two. The input therefore has the required shape, and the projection invariant forces its markers to match.
+\end{proof}
+
+\section{Verification and scope}
+
+The Lean theorem \texttt{GrafMayerAlternation.proposed\_separator\_is\_iotsl} uses the literal regular expression. It checks a certificate for the product of two machines. One implements the projection and the tier grammar, buffering two input letters for lookahead. The other recognizes the expression by partial derivatives. The kernel checks acceptance and every outgoing edge for all certificate rows; closure then gives agreement on words of arbitrary length.
+
+Preserving output history is central to the construction. Graf and Mayer employ selective projection to represent effects such as blockers in Sanskrit, and Verbil and Hunter~\cite[\S6.1]{vh} use recent tier symbols to decide projection in their agreement and harmony analyses. Here the count of already available filler symbols transmits an endpoint choice across the alternation. Priority for this particular grammar remains unresolved. Graf's later discussion~\cite[p.~158, n.~8]{graf} addresses the broader relation with star-freeness. The theorem here decides the membership of the proposed example.
+
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz commissioned the search for published linguistics conjectures that could be answered with a verifiable construction and directed the manuscript revision. He requested an explanatory figure in the manuscript. OpenAI Codex assisted with constructing the tier recognizer and checking the language comparison. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{gm} T. Graf and C. Mayer, Sanskrit n-retroflexion is input-output tier-based strictly local, \emph{SIGMORPHON}, 151--160, 2018. \href{https://aclanthology.org/W18-5817/}{ACL Anthology}.
+\bibitem{graf} T. Graf, Subregular linguistics: bridging theoretical linguistics and formal grammar, \emph{Theoretical Linguistics} 48(3--4), 145--184, 2022. \href{https://doi.org/10.1515/tl-2022-2037}{DOI}.
+\bibitem{vh} A. Verbil and T. Hunter, Omnivorous agreement, like Uyghur backness harmony, is a challenge for tier-based strict locality, \emph{SCiL}, 129--137, 2026. \href{https://aclanthology.org/2026.scil-main.13/}{ACL Anthology}.
+\end{thebibliography}
+\end{document}

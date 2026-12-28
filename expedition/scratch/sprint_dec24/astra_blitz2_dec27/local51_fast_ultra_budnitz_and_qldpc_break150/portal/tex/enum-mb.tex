@@ -1,0 +1,275 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,booktabs}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Lower bounds for makespan balancing with enumerated anchors}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+A proportionate flow shop gives each job the same processing time on every machine. When several shops are available, how far from optimal can a rule be that guesses the longest job at each shop and sends every other job to the eligible shop that currently finishes first? For two shops we show that the worst-case relative excess is asymptotic to $1/(2m)$ as the number $m$ of machines per shop increases. The published lower bound had leading constant $1/3$. Explicit job families improve that bound for every number of shops when $m\ge9$ and for specified cases with fewer machines. The two-shop limit uses the published upper bound.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\section{Introduction}
+
+In the distributed proportionate flow shop scheduling problem $Pk(Fm)\,|\,\mathit{prop}\,|\,C_{\max}$, $n$ jobs with positive processing times $p_1 \ge p_2 \ge \dots \ge p_n > 0$ are partitioned across $k \ge 2$ identical $m$-machine proportionate flow shops $S_1, \dots, S_k$. The makespan of shop $\ell$ is
+\[
+C_{\max}(m, S_\ell) = \sum_{j \in S_\ell} p_j + (m - 1)\max_{j \in S_\ell} p_j,
+\]
+with $C_{\max}(m, \emptyset) = 0$, and the objective is to minimize $\max_{1 \le \ell \le k} C_{\max}(m, S_\ell)$, denoted $\mathrm{OPT}$.
+
+Shabtay, Mor, and Mosheiov~\cite{ShabtayMorMosheiov2026} (Section~6.3) introduced the approximation algorithm (polynomial for fixed $k$) \texttt{Enum-MB}. Given $n \ge k$ jobs sorted in nonincreasing order $p_1 \ge \dots \ge p_n$, \texttt{Enum-MB} enumerates all valid anchor tuples $(j_1, \dots, j_k) \in \Omega$ with $1 = j_1 < j_2 < \dots < j_k \le n$ (so the longest job $p_1$ is always an anchor). For each tuple, the subproblem $H(j_1, \dots, j_k)$ initializes shop $\ell$ with anchor $p_{j_\ell}$ (initial makespan $m p_{j_\ell}$) and greedily assigns each remaining job $p$ in nonincreasing order to an \emph{eligible} shop $\ell$ satisfying $p_{j_\ell} \ge p$ whose current makespan is minimal among all eligible shops; \texttt{Enum-MB} outputs the best schedule found over $\Omega$. They proved two worst-case bounds on its approximation ratio $\rho_{\mathrm{Enum\text{-}MB}}(k,m)$:
+\begin{align}
+\rho_{\mathrm{Enum\text{-}MB}}(k,m) &\le 1 + \frac{1}{m+2}\left(1 - \frac{1}{k}\right) && \text{(Theorem~6)}, \label{eq:thm6}\\
+\rho_{\mathrm{Enum\text{-}MB}}(k,m) &\ge 1 + \frac{1}{3m+4} && \text{(Proposition~3)}. \label{eq:prop3}
+\end{align}
+Because~\eqref{eq:prop3} is independent of $k$ and has $1/m$ coefficient $\frac{1}{3}$, it leaves a factor-of-$3(1 - \frac{1}{k})$ gap against~\eqref{eq:thm6} as $m \to \infty$, and even for $k = 2$ bounds the lower and upper limits of $m(\rho_{\mathrm{Enum\text{-}MB}}(2,m)-1)$ in $[\frac{1}{3}, \frac{1}{2}]$.
+
+In this paper, we resolve the $k = 2$ asymptotic constant exactly ($c_2 = \frac{1}{2}$) and strictly improve~\eqref{eq:prop3} for all $k \ge 2, m \ge 9$ and in the small cases specified by the second construction. To avoid fractional denominators and keep all proofs purely in integer arithmetic, we work with scaled instances whose processing times are multiplied by $m > 0$; since both $\mathrm{OPT}$ and the makespan of every \texttt{Enum-MB} execution are positively homogeneous of degree~$1$ in $(p_1, \dots, p_n)$, ratios are invariant under scaling.
+
+\section{The two active shops}
+
+For integers $k \ge 2$, $m \ge 1$, and $t \ge 1$, define the four scaled integer job lengths
+\[
+\tilde{b} = 2mt, \qquad
+\tilde{a} = m(2t+1), \qquad
+\tilde{\alpha} = m(2t+1) + 2t^2 - t, \qquad
+\tilde{\beta} = m(2t+1) + 4t^2,
+\]
+and let $I_{k,m,t}$ be the instance of $n = k + 3t$ jobs consisting of
+\[
+\tilde{\beta}^{k-2},\quad \tilde{\alpha}^{1},\quad \tilde{a}^{t+1},\quad \tilde{b}^{2t}.
+\]
+Clearly $0 < \tilde{b} < \tilde{a} < \tilde{\alpha} < \tilde{\beta}$ for all $m, t \ge 1$ (\texttt{DpfspEnumMB.len\_order\_I}). Set $M_{m,t} := m\tilde{\beta} = m(m(2t+1) + 4t^2)$.
+
+\begin{theorem}[Multi-Tier Lower Bound for \texttt{Enum-MB}]\label{thm:familyI}
+For every $k \ge 2$, $m \ge 1$, and $t \ge 1$, the instance $I_{k,m,t}$ satisfies:
+\begin{enumerate}
+\item $\mathrm{OPT}(I_{k,m,t}) \le M_{m,t}$;
+\item under every valid anchor tuple in $\Omega$ and every tie-breaking rule, the makespan of $H(j_1,\dots,j_k)$ on $I_{k,m,t}$ is at least $M_{m,t} + mt$.
+\end{enumerate}
+Consequently,
+\[
+\rho_{\mathrm{Enum\text{-}MB}}(k,m) \ge 1 + \frac{t}{m(2t+1) + 4t^2} = 1 + \frac{1}{(2 + 1/t)m + 4t}.
+\]
+\end{theorem}
+
+\begin{proof}
+For~(1), partition $I_{k,m,t}$ into $k$ shops: $k-2$ singletons $\{\tilde{\beta}\}$, one shop $\{\tilde{\alpha}, \tilde{a}^t\}$, and one shop $\{\tilde{a}, \tilde{b}^{2t}\}$. Their makespans are each identically $M_{m,t}$:
+\begin{align*}
+C_{\max}(m, \{\tilde{\beta}\}) &= m\tilde{\beta} = M_{m,t},\\
+C_{\max}(m, \{\tilde{\alpha}, \tilde{a}^t\}) &= m\tilde{\alpha} + t\tilde{a} = m(m(2t+1) + 2t^2 - t) + tm(2t+1) = M_{m,t},\\
+C_{\max}(m, \{\tilde{a}, \tilde{b}^{2t}\}) &= m\tilde{a} + 2t\tilde{b} = m^2(2t+1) + 4mt^2 = M_{m,t}.
+\end{align*}
+This is formalized as \texttt{DpfspEnumMB.familyI\_opt\_upper\_bound}.
+
+For~(2), consider any valid anchor tuple in $\Omega$, with multiplicities $(c_\beta, c_\alpha, c_a, c_b)$ summing to $k$, where $0 \le c_\beta \le k-2$, $0 \le c_\alpha \le 1$, $0 \le c_a \le t+1$, $0 \le c_b \le 2t$, and the longest job is anchored ($c_\beta \ge 1$ if $k \ge 3$; $c_\alpha = 1$ if $k = 2$).
+
+\emph{Case~1: $c_\beta < k - 2$.} Then at least one $\tilde{\beta}$-job remains unassigned and must be placed on some shop with anchor $\ge \tilde{\beta}$, giving makespan $\ge m\tilde{\beta} + \tilde{\beta} > M_{m,t} + mt$.
+
+\emph{Case~2: $c_\beta = k - 2$, and some $\tilde{\beta}$-shop receives any remaining job.} Since every remaining job has length $\ge \tilde{b} = 2mt$, that shop attains makespan $\ge m\tilde{\beta} + 2mt > M_{m,t} + mt$.
+
+Henceforth assume $c_\beta = k - 2$ and no $\tilde{\beta}$-shop receives any remaining job. If $c_\alpha = 0$ (which requires $k \ge 3$), the remaining $\tilde{\alpha}$-job is eligible only on $\tilde{\beta}$-shops, contradicting that no $\tilde{\beta}$-shop receives a job. Thus $c_\alpha = 1$, leaving $c_a + c_b = 1$, with a unique $\tilde{\alpha}$-shop $i_1$.
+
+\emph{Case~3: $c_a = 0, c_b = 1$.} All $t+1$ jobs of length $\tilde{a}$ are eligible only on $\tilde{\beta}$-shops (which stay fixed) and $i_1$. Hence all $t+1$ land on $i_1$, giving makespan
+\[
+m\tilde{\alpha} + (t+1)\tilde{a} = M_{m,t} + \tilde{a} > M_{m,t} + mt.
+\]
+
+\emph{Case~4: $c_a = 1, c_b = 0$.} Let $i_2 \neq i_1$ be the unique $\tilde{a}$-shop. The remaining jobs in nonincreasing order are $\tilde{a}^t$ followed by $\tilde{b}^{2t}$, and all must land on $\{i_1, i_2\}$ since $\tilde{\beta}$-shops stay fixed. Observe the exact identity
+\[
+m\tilde{a} + t\tilde{a} = m(m(2t+1)) + tm(2t+1) = m(m(2t+1) + 2t^2 - t) + 2mt = m\tilde{\alpha} + \tilde{b}.
+\]
+Because $\tilde{b} < \tilde{a}$, after placing $r \in \{0, \dots, t-1\}$ copies of $\tilde{a}$ on $i_2$, its makespan is $m\tilde{a} + r\tilde{a} \le m\tilde{\alpha} + \tilde{b} - \tilde{a} < m\tilde{\alpha}$. Thus every one of the $t$ copies of $\tilde{a}$ is strictly forced onto $i_2$, bringing the two active shops to $m\tilde{\alpha}$ (shop $i_1$) and $m\tilde{\alpha} + \tilde{b}$ (shop $i_2$). Next, the first $\tilde{b}$-job is strictly forced onto $i_1$, tying both shops at $L := m\tilde{\alpha} + \tilde{b}$. The remaining $2t - 1$ jobs of length $\tilde{b}$ are distributed between $i_1$ and $i_2$; by the pigeonhole principle, at least one of the two receives at least $t$ of them, attaining makespan
+\[
+L + t\tilde{b} = m\tilde{\alpha} + (t+1)\tilde{b} = m(m(2t+1) + 2t^2 - t) + 2mt^2 + 2mt = M_{m,t} + mt.
+\]
+This completes the proof (\texttt{DpfspEnumMB.familyI\_enum\_mb\_lower\_bound}, \texttt{familyI\_ratio\_bound}).
+\end{proof}
+
+\begin{corollary}[Tier Crossover and Exact $k = 2$ Asymptotics]\label{cor:asymptotic}
+\begin{enumerate}
+\item For all $m, t \ge 1$, tier $t+1$ of \resultref{Theorem}{thm:familyI} strictly exceeds tier $t$ if and only if $m > 4t(t+1)$ (\texttt{familyI\_tier\_crossover}).
+\item Setting $t = 1$ recovers Proposition~3 ($1 + \frac{1}{3m+4}$), while $t = 2$ strictly improves it for every $k \ge 2$ and $m \ge 9$, giving $1 + \frac{2}{5m+16} > 1 + \frac{1}{3m+4}$ (\texttt{familyI\_beats\_prop3\_m\_ge\_9}).
+\item For every $m \ge 1$, setting $s = \lfloor\sqrt{m}\rfloor$ and $t = \lfloor(s + 2)/2\rfloor \ge 1$ gives
+\[
+1 + \frac{1}{2m + 4\lfloor\sqrt{m}\rfloor + 8} \;\le\; \rho_{\mathrm{Enum\text{-}MB}}(2,m) \;\le\; 1 + \frac{1}{2m + 4},
+\]
+and hence $\lim_{m \to \infty} m(\rho_{\mathrm{Enum\text{-}MB}}(2,m) - 1) = \frac{1}{2}$ (\texttt{k2\_asymptotic\_tightness}).
+\end{enumerate}
+\end{corollary}
+
+\begin{proof}
+For~(1), cross-multiplying $\frac{t+1}{m(2t+3)+4(t+1)^2} > \frac{t}{m(2t+1)+4t^2}$ reduces to $m > 4t(t+1)$. For~(2), $t = 1$ has crossover $m > 8$. For~(3), write $s = 2t - \delta$ with $\delta \in \{1, 2\}$ (so $2t = s + \delta$ and $s^2 \le m < (s+1)^2$). Then $m + 4t^2 \le (s+1)^2 - 1 + (s + \delta)^2 \le 2s^2 + 6s + 4 \le (4s + 8)t$ since $t \ge (s+1)/2$ gives $(4s+8)t \ge 2s^2 + 6s + 4$, whence $m(2t+1) + 4t^2 \le (2m + 4s + 8)t$.
+\end{proof}
+
+\section{Several active shops}
+
+For $m \in \{1, \dots, 8\}$, \resultref{Theorem}{thm:familyI} does not improve upon Proposition~3. When $k \ge 3$, however, we can exploit multiple $\tilde{\alpha}$-shops to obtain a strictly stronger bound for small~$m$. For integers $3 \le r \le k$ and $1 \le m \le r - 1$, define the four scaled integer job lengths
+\[
+\tilde{b}_J = mr, \qquad
+\tilde{a}_J = m(r+1), \qquad
+\tilde{\alpha}_J = m(r+1) + r^2 - r - 1, \qquad
+\tilde{\beta}_J = m(r+1) + r^2,
+\]
+and let $J_{k,r,m}$ be the instance of $n = k + 2r - 1$ jobs consisting of
+\[
+\tilde{\beta}_J^{k-r},\quad \tilde{\alpha}_J^{r-1},\quad \tilde{a}_J^{r},\quad \tilde{b}_J^{r}.
+\]
+Again $0 < \tilde{b}_J < \tilde{a}_J < \tilde{\alpha}_J < \tilde{\beta}_J$ for all $m \ge 1, r \ge 3$ (\texttt{DpfspEnumMB.len\_order\_J}). Set $M_{m,r}^J := m\tilde{\beta}_J = m(m(r+1) + r^2)$.
+
+\begin{theorem}[Small-$m$ Multi-Factory Lower Bound for \texttt{Enum-MB}]\label{thm:familyJ}
+For every $3 \le r \le k$ and $1 \le m \le r - 1$, the instance $J_{k,r,m}$ satisfies:
+\begin{enumerate}
+\item $\mathrm{OPT}(J_{k,r,m}) \le M_{m,r}^J$;
+\item under every valid anchor tuple in $\Omega$ and every tie-breaking rule, the makespan of $H(j_1,\dots,j_k)$ on $J_{k,r,m}$ is at least $M_{m,r}^J + m(r - 1)$.
+\end{enumerate}
+Consequently,
+\[
+\rho_{\mathrm{Enum\text{-}MB}}(k,m) \ge 1 + \frac{r - 1}{m(r + 1) + r^2},
+\]
+which strictly improves Proposition~3 whenever $2m > r - 2$ (and in particular for every $m \ge 2, k \ge m + 1$ by setting $r = m + 1$, giving $1 + \frac{m}{2m^2 + 4m + 1} > 1 + \frac{1}{3m+4}$).
+\end{theorem}
+
+\begin{proof}
+For~(1), partition $J_{k,r,m}$ into $k - r$ singletons $\{\tilde{\beta}_J\}$, $r - 1$ pairs $\{\tilde{\alpha}_J, \tilde{a}_J\}$, and one shop $\{\tilde{a}_J, \tilde{b}_J^r\}$. Each has makespan identically $M_{m,r}^J$ (\texttt{DpfspEnumMB.familyJ\_opt\_upper\_bound}):
+\begin{align*}
+C_{\max}(m, \{\tilde{\alpha}_J, \tilde{a}_J\}) &= m\tilde{\alpha}_J + \tilde{a}_J = m(m(r+1) + r^2 - r - 1) + m(r+1) = M_{m,r}^J,\\
+C_{\max}(m, \{\tilde{a}_J, \tilde{b}_J^r\}) &= m\tilde{a}_J + r\tilde{b}_J = m^2(r+1) + mr^2 = M_{m,r}^J.
+\end{align*}
+
+For~(2), consider any valid anchor tuple in $\Omega$ with multiplicities $(c_\beta, c_\alpha, c_a, c_b)$ summing to $k$. As in \resultref{Theorem}{thm:familyI}, if $c_\beta < k - r$ or if any $\tilde{\beta}_J$-shop receives a job (of length $\ge \tilde{b}_J = mr$), then some shop reaches makespan $\ge M_{m,r}^J + mr > M_{m,r}^J + m(r-1)$. Assume therefore that $c_\beta = k - r$ and no $\tilde{\beta}_J$-shop receives any job.
+
+\emph{Case~1: $c_\alpha < r - 1$.} An unassigned $\tilde{\alpha}_J$-job must land on some shop with anchor $\ge \tilde{\alpha}_J$, yielding makespan at least $m\tilde{\alpha}_J + \tilde{\alpha}_J$. Using $m \le r - 1$, we have $m(r - 1) \le (r - 1)^2 = r^2 - 2r + 1 \le r^2 - r - 1$ for $r \ge 3$, so
+\[
+m\tilde{\alpha}_J + \tilde{\alpha}_J = (m\tilde{\alpha}_J + \tilde{a}_J) + (r^2 - r - 1) \ge M_{m,r}^J + m(r - 1).
+\]
+
+Henceforth $c_\beta = k - r$ and $c_\alpha = r - 1$, so $c_a + c_b = 1$.
+
+\emph{Case~2: $c_a = 0, c_b = 1$.} All $r$ jobs of length $\tilde{a}_J$ must land on the $r - 1$ shops anchored at $\tilde{\alpha}_J$ (since $\tilde{\beta}_J$-shops stay fixed and the single $\tilde{b}_J$-shop is ineligible). By the pigeonhole principle, at least one $\tilde{\alpha}_J$-shop receives at least two copies of $\tilde{a}_J$, reaching makespan
+\[
+m\tilde{\alpha}_J + 2\tilde{a}_J = M_{m,r}^J + \tilde{a}_J = M_{m,r}^J + m(r + 1) > M_{m,r}^J + m(r - 1).
+\]
+
+\emph{Case~3: $c_a = 1, c_b = 0$.} Let $i_2$ be the unique $\tilde{a}_J$-shop. The remaining jobs are $\tilde{a}_J^{r-1}$ followed by $\tilde{b}_J^r$, and all land on the $r$ active shops (the $r-1$ shops anchored at $\tilde{\alpha}_J$ plus $i_2$). Observe the exact identity
+\[
+m\tilde{a}_J + (r - 1)\tilde{a}_J = m(m(r+1) + r^2 - r - 1) + mr = m\tilde{\alpha}_J + \tilde{b}_J.
+\]
+Since $\tilde{b}_J < \tilde{a}_J$, every one of the $r - 1$ copies of $\tilde{a}_J$ is strictly forced onto $i_2$, bringing $i_2$ to $m\tilde{\alpha}_J + \tilde{b}_J$ while all $r - 1$ shops anchored at $\tilde{\alpha}_J$ remain at $m\tilde{\alpha}_J$. Now all $r$ active shops have makespans of the form $m\tilde{\alpha}_J + q_\ell \tilde{b}_J$ with initial $\sum q_\ell = 1$. Placing the $r$ remaining $\tilde{b}_J$-jobs increases $\sum q_\ell$ to $r + 1$ across $r$ active shops. By the pigeonhole principle, some active shop finishes with $q_\ell \ge 2$, reaching makespan
+\[
+m\tilde{\alpha}_J + 2\tilde{b}_J = m\tilde{\alpha}_J + \tilde{a}_J + m(r - 1) = M_{m,r}^J + m(r - 1).
+\]
+Finally, $(r - 1)(3m + 4) - (m(r + 1) + r^2) = (r - 2)(2m - (r - 2)) > 0$ whenever $r \ge 3$ and $2m > r - 2$ (\texttt{DpfspEnumMB.familyJ\_enum\_mb\_lower\_bound}, \texttt{familyJ\_beats\_prop3}).
+\end{proof}
+
+At $(k,m)=(3,1),(3,2),(4,3)$ the second family gives $15/13,19/17,34/31$, respectively. At $(k,m)=(2,9)$ the first family gives $63/61$.
+
+\section{Verification and priority}
+Lean verifies both families of anchor execution bounds, the candidate shop costs, and finite arithmetic. The manuscript links those checks to the scheduling model and derives the two-shop limit using the published upper bound. The independent finite check covers 18,339 anchor multisets with a fixed tie rule. The Lean execution bounds quantify over every tie choice.
+
+Setting $t=1$ gives exactly the job lengths and multiplicities of Proposition 3 after multiplying by $m$. The earlier paper on distributed proportionate shops proves an upper guarantee for decreasing first fit and studies a different longest-first heuristic. The new contribution here is the improved lower bound for the enumerated-anchor rule itself. We found no earlier source establishing the improved bounds or the two-shop limit.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz supplied the constructions, formalization and manuscript for review and set the publication standards. The submitted account credits Gemini with assistance in finding instances, formalizing the proofs and preparing the text. OpenAI Codex reviewed the proofs against the source algorithm, replayed the Lean and Python checks, and revised the mathematical scope, priority assessment and presentation.
+
+\begin{thebibliography}{9}
+
+\bibitem{ShabtayMorMosheiov2026}
+D.~Shabtay, B.~Mor, and G.~Mosheiov,
+\emph{Approximation Algorithms for Minimizing the Makespan in Distributed Proportionate Flow Shops},
+\texttt{arXiv:2612.02642v1}, December~1, 2026.
+
+\end{thebibliography}
+
+\end{document}

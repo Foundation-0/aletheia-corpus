@@ -1,0 +1,307 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and author-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\pretocmd{\@setabstract}{\vspace*{-14pt}}{}{\PackageError{reading-edition}{Cannot position abstract}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\usepackage{booktabs,mathtools,xcolor,microtype,graphicx}
+\newcommand{\NPDL}{\mathbb{N}\mathtt{PDL}}
+\newcommand{\NCPDL}{\mathbb{N}\mathtt{CPDL}}
+\newcommand{\PDL}{\mathtt{PDL}}
+\newcommand{\Ninf}{\mathbb{N}^{\infty}}
+\newcommand{\EXPTIME}{\mathrm{EXPTIME}}
+\newcommand{\TWOEXPTIME}{\mathrm{2EXPTIME}}
+\newcommand{\THREEEXPTIME}{\mathrm{3EXPTIME}}
+\title{\LARGE\bfseries Program costs and finite models in dynamic logic}
+\author{Jacob Budnitz}
+\date{December 14, 2026}
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+A budgeted program modality asks whether an execution reaches a specified state property within a given cost. Earlier translations left a gap between exponential and double exponential time. Counting the remaining budget inside automaton obligations gives an exponential time decision procedure and matching hardness for unary costs, including converse. For binary costs we obtain only a double exponential upper bound.
+% For an applied proof, name the decision, calculation, or check the result enables.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax} % First section: control the gap after the abstract.
+
+\sloppy
+\section{Introduction}
+
+Propositional Dynamic Logic with Program Costs ($\NPDL$), introduced by Manoorkar and Poiger~\cite{ManoorkarPoiger2026}, enriches standard Propositional Dynamic Logic ($\PDL$) with cost-weighted transition relations $R_a : X^2 \to \Ninf$ over the tropical semiring $\langle \Ninf, \min, +, \infty, 0 \rangle$ and resource-bounded modalities $\langle \pi \rangle^m \varphi$ asserting that $\varphi$ is reachable via $\pi$ at total cost at most $m \in \mathbb{N}$.
+
+In Section~3 of~\cite{ManoorkarPoiger2026}, the authors proved decidability via a Fischer--Ladner closure $\textit{FL}(\varphi)$ whose size $\|\varphi\|_{\mathbb{N}}$ grows exponentially in the nesting depth of sequential composition and Kleene star, yielding a doubly-exponential finite model bound $2^{\|\varphi\|_{\mathbb{N}}}$ (Corollary~3.8). In Section~5.1, they proved an $\EXPTIME$ lower bound via the $0$-cost embedding $\sigma(\langle\pi\rangle\varphi) = \langle\pi\rangle^0 \sigma(\varphi)$ (Corollary~5.1) and a $\TWOEXPTIME$ upper bound (Corollary~5.6) via a compositional translation $\tau$ into $\PDL(\Pi_0^{=\mathbb{N}})$ of size $O(2^{2|\varphi|N(\varphi)}|\varphi|)$ (Lemma~5.5), where $|\varphi|$ is formula size and $N(\varphi)$ is the largest modal cost index in $\varphi$. Remark~5.7 extended the same $\TWOEXPTIME$ upper bound to $\NCPDL$ (converse $\NPDL$). Section~6 explicitly posed as the main open problem:
+
+Can one decide satisfiability in exponential time?
+
+
+Notice that the exponential blowup in both $\textit{FL}(\varphi)$ and $\tau(\varphi)$ arises from the same syntactic cause: unfolding $\langle \pi_1 ; \pi_2 \rangle^m \psi$ and $\langle \pi^* \rangle^m \psi$ syntactically duplicates subprograms across all budget splits $i + j = m$ at every nesting level. By instead compiling each program into a linear-size Thompson nondeterministic finite automaton (NFA) and indexing closure atoms by \emph{(automaton state, remaining budget)} pairs, the budget counter factors cleanly out of program nesting.
+
+\begin{theorem}[Main Result]\label{thm:main}
+Let $\varphi_0$ be an $\NCPDL$ formula with AST size $|\varphi_0|$ and maximum modal cost index $N(\varphi_0)$.
+\begin{enumerate}
+  \item \emph{(Polynomial Automaton Closure)} There is an automaton Fischer--Ladner closure $\mathcal{C}(\varphi_0)$ of cardinality
+  \[
+    |\mathcal{C}(\varphi_0)| \le (2N(\varphi_0) + 3)\,|\varphi_0|.
+  \]
+  \item \emph{(Pratt Type-Elimination Decision Procedure)} Satisfiability of $\varphi_0$ in $\NCPDL$ (and in the converse-free fragment $\NPDL$) is decided by Pratt-style type elimination on $2^{|\mathcal{C}(\varphi_0)|}$ candidate types, terminating in at most $2^{|\mathcal{C}(\varphi_0)|} \le 2^{(2N(\varphi_0)+3)|\varphi_0|}$ rounds.
+  \item \emph{(Tight Complexity)} Under unary-encoded cost indices (the complexity regime of Lemma~5.5 and Corollary~5.6 of~\cite{ManoorkarPoiger2026}), satisfiability of both $\NPDL$ and $\NCPDL$ is $\EXPTIME$-complete. Under binary-encoded cost indices, the same procedure runs in $\TWOEXPTIME$ .
+  \item \emph{(Single-Exponential Bounded FMP)} Every satisfiable $\NCPDL$ formula $\varphi_0$ has a finite model of cardinality at most $2^{(2N(\varphi_0)+3)|\varphi_0|}$ whose finite atomic edge weights are all at most $N(\varphi_0)$, exponentially improving Corollary~3.8 of~\cite{ManoorkarPoiger2026}.
+\end{enumerate}
+\end{theorem}
+
+\section{Syntax, Semantics, and Converse Pushdown}
+
+Fix countable sets of propositional variables $\Phi_0 = \mathbb{N}$ and atomic programs $\Pi_0 = \mathbb{N}$. Formulas $\varphi$ and programs $\pi$ of $\NCPDL$ are generated by mutual recursion:
+\[
+  \varphi ::= p \mid \neg\varphi \mid \varphi_1 \land \varphi_2 \mid \langle\pi\rangle^m \varphi, \qquad
+  \pi ::= a \mid \pi_1 \cup \pi_2 \mid \pi_1 ; \pi_2 \mid \pi^* \mid \varphi? \mid \pi^{\smallsmile},
+\]
+where $p \in \Phi_0$, $a \in \Pi_0$, and $m \in \mathbb{N}$. The AST sizes $|\varphi|$ and $|\pi|$ count each constructor node as $1$ (with $|\varphi?| = 1 + |\varphi|$), and $N(\varphi), N(\pi)$ denote the maximum modal cost index occurring anywhere in $\varphi$ or $\pi$.
+
+A weighted Kripke model $\mathfrak{M} = (W, \mathsf{Val}, \{R_a\}_{a \in \Pi_0})$ consists of a nonempty set $W$, valuation $\mathsf{Val}(p) \subseteq W$, and cost maps $R_a : W \times W \to \Ninf$. Rather than computing infima directly over potentially infinite domains, the threshold relation $R_\pi(x,y) \le m$ (written $\mathsf{progLe}(\mathfrak{M}, \pi, x, y, m)$) is characterized equivalently by mutual recursion:
+\begin{align*}
+  R_a(x,y) \le m &\iff \exists n \le m,\, R_a(x,y) = n, \\
+  R_{\pi_1 \cup \pi_2}(x,y) \le m &\iff R_{\pi_1}(x,y) \le m \lor R_{\pi_2}(x,y) \le m, \\
+  R_{\pi_1 ; \pi_2}(x,y) \le m &\iff \exists v \in W,\, \exists i, j \in \mathbb{N},\, i + j \le m \land R_{\pi_1}(x,v) \le i \land R_{\pi_2}(v,y) \le j, \\
+  R_{\pi^*}(x,y) \le m &\iff \mathsf{StarLe}(R_\pi, x, y, m), \\
+  R_{\psi?}(x,y) \le m &\iff x = y \land \mathfrak{M}, x \Vdash \psi, \\
+  R_{\pi^{\smallsmile}}(x,y) \le m &\iff R_\pi(y,x) \le m,
+\end{align*}
+where $\mathsf{StarLe}(R, x, y, m)$ is the least reflexive-transitive additive-cost closure of $R$. Satisfaction is standard, with $\mathfrak{M}, x \Vdash \langle\pi\rangle^m \varphi \iff \exists y \in W,\, R_\pi(x,y) \le m \land \mathfrak{M}, y \Vdash \varphi$.
+
+We first eliminate compound converses by pushing $\smallsmile$ inward to atomic programs $(a, \mathsf{dir}) \in \Pi_0 \times \{\mathrm{fwd}, \mathrm{bwd}\}$, yielding core programs $\mathsf{ProgCore}$ via $\mathsf{pushConv}(\mathsf{rev}, \pi)$:
+\begin{align*}
+  \mathsf{pushConv}(\mathsf{rev}, a) &= (a, \mathsf{rev}), \\
+  \mathsf{pushConv}(\mathsf{rev}, \pi_1 \cup \pi_2) &= \mathsf{pushConv}(\mathsf{rev}, \pi_1) \cup \mathsf{pushConv}(\mathsf{rev}, \pi_2), \\
+  \mathsf{pushConv}(\mathsf{rev}, \pi^*) &= \mathsf{pushConv}(\mathsf{rev}, \pi)^*, \qquad \mathsf{pushConv}(\mathsf{rev}, \varphi?) = \varphi?, \\
+  \mathsf{pushConv}(\mathsf{rev}, \pi^{\smallsmile}) &= \mathsf{pushConv}(\neg\mathsf{rev}, \pi), \\
+  \mathsf{pushConv}(\mathsf{rev}, \pi_1 ; \pi_2) &=
+    \begin{cases}
+      \mathsf{pushConv}(\mathrm{fwd}, \pi_1) ; \mathsf{pushConv}(\mathrm{fwd}, \pi_2) & \text{if } \mathsf{rev}=\mathrm{fwd}, \\
+      \mathsf{pushConv}(\mathrm{bwd}, \pi_2) ; \mathsf{pushConv}(\mathrm{bwd}, \pi_1) & \text{if } \mathsf{rev}=\mathrm{bwd}.
+    \end{cases}
+\end{align*}
+We define the \emph{shallow} core size $\mathsf{pcSize}(\rho)$ by counting each test $\varphi?$ as $1$ (ignoring the interior size of $\varphi$).
+
+\begin{lemma}[Converse Pushdown]\label{lem:pushconv}
+For every $\NCPDL$ program $\pi$, direction flag $\mathsf{rev}$, model $\mathfrak{M}$, worlds $x,y$, and budget $m$:
+\[
+  \mathsf{pcSize}(\mathsf{pushConv}(\mathsf{rev}, \pi)) \le |\pi|
+  \quad\text{and}\quad
+  R_{\mathsf{pushConv}(\mathsf{rev}, \pi)}(x,y) \le m \iff
+  \begin{cases}
+    R_\pi(x,y) \le m & \text{if } \mathsf{rev} = \mathrm{fwd}, \\
+    R_\pi(y,x) \le m & \text{if } \mathsf{rev} = \mathrm{bwd}.
+  \end{cases}
+\]
+\end{lemma}
+
+\section{Linear-Size Thompson NFA Compilation}
+
+An NFA $\mathcal{A} = (Q, q_{\mathrm{init}}, q_{\mathrm{acc}}, E)$ has state space $\{0, \dots, Q-1\}$ and directed edges of three kinds: $\varepsilon$-edges $\mathsf{eps}(u,v)$, test edges $\mathsf{test}(u, \chi, v)$, and directed atomic edges $\mathsf{step}(u, a, \mathsf{dir}, v)$. An additive-cost path $\mathsf{NfaPath}(\mathfrak{M}, \mathcal{A}, q_1, x, q_2, y, m)$ is defined inductively:
+\begin{itemize}
+  \item $\mathsf{refl}$: from $(q, x)$ to $(q, x)$ at any budget $m$;
+  \item $\mathsf{eps}$: along $\mathsf{eps}(u,v) \in E$ at zero cost;
+  \item $\mathsf{test}$: along $\mathsf{test}(u, \chi, v) \in E$ at zero cost when $\mathfrak{M}, x \Vdash \chi$;
+  \item $\mathsf{step}$: along $\mathsf{step}(u, a, \mathsf{dir}, v) \in E$ from $x$ to $z$ at cost $c$ with remaining path cost $r$ such that $c + r \le m$ and $R_{(a,\mathsf{dir})}(x,z) \le c$.
+\end{itemize}
+We write $\mathsf{NfaRun}(\mathfrak{M}, \mathcal{A}, q, x, y, m) := \mathsf{NfaPath}(\mathfrak{M}, \mathcal{A}, q, x, q_{\mathrm{acc}}, y, m)$.
+
+By standard Thompson construction $\mathsf{compile} : \mathsf{ProgCore} \to \mathsf{NFA}$ (using $2$ states for atoms and tests, $2 + Q_1 + Q_2$ states for union, $Q_1 + Q_2$ states for sequential composition, and $2 + Q_1$ states for Kleene star, with $q_{\mathrm{acc}}$ always a sink with no outgoing edges), we obtain:
+
+\begin{proposition}[Thompson NFA Size and Equivalence]\label{prop:nfa}
+For every core program $\rho \in \mathsf{ProgCore}$, $\mathcal{A} = \mathsf{compile}(\rho)$ is well-formed, $q_{\mathrm{acc}}$ has no outgoing edges,
+\[
+  |Q(\mathcal{A})| \le 2\,\mathsf{pcSize}(\rho), \qquad |E(\mathcal{A})| \le 4\,\mathsf{pcSize}(\rho),
+\]
+and for every model $\mathfrak{M}$, worlds $x,y$, and budget $m$,
+\[
+  \mathsf{NfaRun}(\mathfrak{M}, \mathcal{A}, q_{\mathrm{init}}, x, y, m) \iff R_\rho(x, y) \le m.
+\]
+\end{proposition}
+
+\section{Polynomial-Size Automaton Closure}
+
+Let $\mathsf{subF}(\varphi_0)$ be the list of all subformulas of $\varphi_0$ (including subformulas occurring inside test programs $\chi?$). The \emph{automaton closure} $\mathcal{C}(\varphi_0)$ consists of two kinds of items:
+\begin{enumerate}
+  \item Formula items $\mathsf{form}(\psi)$ for every $\psi \in \mathsf{subF}(\varphi_0)$;
+  \item Automaton-budget items $\mathsf{at}(\pi, m, \psi, q, k)$ for every modality $\langle\pi\rangle^m \psi \in \mathsf{subF}(\varphi_0)$, every state $q < |Q(\mathcal{A}_\pi)|$ (where $\mathcal{A}_\pi = \mathsf{compile}(\mathsf{pushConv}(\mathrm{fwd}, \pi))$), and every budget $k \in \{0, 1, \dots, N(\varphi_0)\}$.
+\end{enumerate}
+
+Crucially, although $\mathsf{subF}(\varphi_0)$ recurses into test formulas $\chi?$ inside $\pi$, each automaton $\mathsf{compile}(\mathsf{pushConv}(\mathrm{fwd}, \pi))$ treats $\chi?$ as a single atomic test edge of shallow size $\mathsf{pcSize}(\chi?) = 1$. Mutual structural induction therefore proves the exact non-overlapping sum bound
+\[
+  \sum_{\langle\pi\rangle^m \psi \in \mathsf{subF}(\varphi_0)} \mathsf{pcSize}(\mathsf{pushConv}(\mathrm{fwd}, \pi)) \le |\varphi_0|,
+\]
+without double-counting nested tests. Combining this with $|\mathsf{subF}(\varphi_0)| \le |\varphi_0|$ and \resultref{Proposition}{prop:nfa} yields:
+
+\begin{theorem}[Polynomial Automaton Closure Bound]\label{thm:closure}
+For every $\NCPDL$ formula $\varphi_0$,
+\[
+  |\mathcal{C}(\varphi_0)| \le |\varphi_0| + 2\,|\varphi_0|\,(N(\varphi_0) + 1) = (2N(\varphi_0) + 3)\,|\varphi_0|.
+\]
+\end{theorem}
+
+\section{Pratt Type Elimination, Completeness, and Complexity}
+
+Let $K := |\mathcal{C}(\varphi_0)|$ and encode each subset of $\mathcal{C}(\varphi_0)$ as a bit-vector code $t \in \{0, \dots, 2^K - 1\}$. Write $t \models \alpha$ for membership of item $\alpha \in \mathcal{C}(\varphi_0)$ in $t$.
+
+\begin{definition}[Hintikka Type and Bidirectional Box Legality]\label{def:hintikka}
+A code $t < 2^K$ is a \emph{Hintikka type} ($\mathsf{IsHintikka}(\varphi_0, t)$) if for all $\psi, \psi_1, \psi_2, \langle\pi\rangle^m\psi \in \mathsf{subF}(\varphi_0)$, with $\mathcal{A}_\pi := \mathsf{compile}(\mathsf{pushConv}(\mathrm{fwd}, \pi))$:
+\begin{enumerate}
+  \item $t \models \mathsf{form}(\neg\psi) \iff t \not\models \mathsf{form}(\psi)$, and $t \models \mathsf{form}(\psi_1 \land \psi_2)$ iff $t \models \mathsf{form}(\psi_1)$ and $t \models \mathsf{form}(\psi_2)$;
+  \item $t \models \mathsf{form}(\langle\pi\rangle^m\psi) \iff t \models \mathsf{at}(\pi, m, \psi, q_{\mathrm{init}}, m)$;
+  \item \emph{(Budget monotonicity)} for $q < |Q(\mathcal{A}_\pi)|$ and $k < N(\varphi_0)$, if $t \models \mathsf{at}(\pi, m, \psi, q, k)$ then $t \models \mathsf{at}(\pi, m, \psi, q, k+1)$;
+  \item \emph{(Backward NFA closure)} for $k \le N(\varphi_0)$:
+    \begin{itemize}
+      \item $t \models \mathsf{form}(\psi) \implies t \models \mathsf{at}(\pi, m, \psi, q_{\mathrm{acc}}, k)$;
+      \item if $\mathsf{eps}(u,v) \in E(\mathcal{A}_\pi)$ and $t \models \mathsf{at}(\pi, m, \psi, v, k)$, then $t \models \mathsf{at}(\pi, m, \psi, u, k)$;
+      \item if $\mathsf{test}(u, \chi, v) \in E(\mathcal{A}_\pi)$, $t \models \mathsf{form}(\chi)$, and $t \models \mathsf{at}(\pi, m, \psi, v, k)$, then $t \models \mathsf{at}(\pi, m, \psi, u, k)$.
+    \end{itemize}
+\end{enumerate}
+For an atomic program $a \in \Pi_0$, cost $c \le N(\varphi_0)$, and types $t_1, t_2 < 2^K$, we say cost $c$ is \emph{legal} from $t_1$ to $t_2$ ($\mathsf{legalCost}(\varphi_0, a, c, t_1, t_2)$) if for every $\langle\pi\rangle^m\psi \in \mathsf{subF}(\varphi_0)$ and every $c \le k \le N(\varphi_0)$:
+\begin{align*}
+  \mathsf{step}(u, a, \mathrm{fwd}, v) \in E(\mathcal{A}_\pi) \land t_2 \models \mathsf{at}(\pi, m, \psi, v, k-c) &\implies t_1 \models \mathsf{at}(\pi, m, \psi, u, k), \\
+  \mathsf{step}(u, a, \mathrm{bwd}, v) \in E(\mathcal{A}_\pi) \land t_1 \models \mathsf{at}(\pi, m, \psi, v, k-c) &\implies t_2 \models \mathsf{at}(\pi, m, \psi, u, k).
+\end{align*}
+The canonical weight $\mathsf{canonRel}(a, t_1, t_2) \in \Ninf$ is the least $c \le N(\varphi_0)$ with $\mathsf{legalCost}(\varphi_0, a, c, t_1, t_2)$, or $\infty$ if none exists.
+\end{definition}
+
+Given a subset $S \subseteq \{0, \dots, 2^K - 1\}$ of surviving types, we define the least-fixpoint fulfillment relation $\mathsf{Fulfilled}(S, \pi, m, \psi, t, q, k)$ inductively by:
+\begin{itemize}
+  \item $\mathsf{acc}$: $t \in S$ and $t \models \mathsf{form}(\psi)$ implies $\mathsf{Fulfilled}(S, \pi, m, \psi, t, q_{\mathrm{acc}}, k)$;
+  \item $\mathsf{eps}$: if $t \in S$, $\mathsf{eps}(u,v) \in E(\mathcal{A}_\pi)$, and $\mathsf{Fulfilled}(S, \dots, t, v, k)$, then $\mathsf{Fulfilled}(S, \dots, t, u, k)$;
+  \item $\mathsf{test}$: if $t \in S$, $\mathsf{test}(u,\chi,v) \in E(\mathcal{A}_\pi)$, $t \models \mathsf{form}(\chi)$, and $\mathsf{Fulfilled}(S, \dots, t, v, k)$, then $\mathsf{Fulfilled}(S, \dots, t, u, k)$;
+  \item $\mathsf{step}$: if $t, t' \in S$, $\mathsf{step}(u, a, \mathsf{dir}, v) \in E(\mathcal{A}_\pi)$, $c + r \le k$, $\mathsf{canonRel}_{\mathsf{dir}}(a, t, t') \le c$, and $\mathsf{Fulfilled}(S, \dots, t', v, r)$, then $\mathsf{Fulfilled}(S, \dots, t, u, k)$.
+\end{itemize}
+One elimination round $\mathsf{elimStep}(S)$ retains precisely those $t \in S$ such that every $\mathsf{at}(\pi, m, \psi, q, k) \in \mathcal{C}(\varphi_0)$ with $t \models \mathsf{at}(\pi, m, \psi, q, k)$ satisfies $\mathsf{Fulfilled}(S, \pi, m, \psi, t, q, k)$. Starting from $S_0 = \{t < 2^K \mid \mathsf{IsHintikka}(\varphi_0, t)\}$, we set $S^* := \mathsf{elimStep}^{2^K}(S_0)$.
+
+Because $\mathsf{elimStep}$ is deflationary on a finite set of cardinality at most $2^K$, counting the surviving elements yields:
+
+\begin{theorem}[Termination, Equisatisfiability, and Single-Exponential FMP]\label{thm:pratt}
+For every $\NCPDL$ formula $\varphi_0$:
+\begin{enumerate}
+  \item $\mathsf{elimStep}(S^*) = S^*$ (the fixpoint is reached in at most $2^K \le 2^{(2N(\varphi_0)+3)|\varphi_0|}$ rounds).
+  \item $\varphi_0$ is satisfiable in $\NCPDL$ if and only if there exists $t \in S^*$ with $t \models \mathsf{form}(\varphi_0)$.
+  \item If $\varphi_0$ is satisfiable, then the canonical finite model $\mathfrak{M}^*$ on $S^*$ (equivalently embedded on $\mathrm{Fin}(2^K)$ with isolated non-surviving states) satisfies $\varphi_0$, has at most $2^{(2N(\varphi_0)+3)|\varphi_0|}$ worlds, and has all finite atomic weights $\le N(\varphi_0)$.
+\end{enumerate}
+\end{theorem}
+
+\begin{proof}[Proof Sketch]
+\emph{Soundness.} Given any model $\mathfrak{M}$ with $\mathfrak{M}, x \Vdash \varphi_0$, every world $w$ realizes a code $\mathsf{realType}(w) < 2^K$ that is a Hintikka type. Whenever $R_a^{\mathfrak{M}}(w, w') \le c \le N(\varphi_0)$, both forward and backward box conditions hold for $(\mathsf{realType}(w), \mathsf{realType}(w'))$, so $\mathsf{canonRel}(a, \mathsf{realType}(w), \mathsf{realType}(w')) \le c$. By induction on $r$, every realized type survives $\mathsf{elimStep}^r(S_0)$ (since every witnessing NFA run lifts to a $\mathsf{Fulfilled}$ derivation); thus $\mathsf{realType}(x) \in S^*$.
+
+\emph{Completeness.} On the canonical model $\mathfrak{M}^* = (S^*, \mathsf{Val}^*, \mathsf{canonRel})$, we prove by strong induction on $|\psi|$ that $\mathfrak{M}^*, t \Vdash \psi \iff t \models \mathsf{form}(\psi)$ for all $\psi \in \mathsf{subF}(\varphi_0)$ and $t \in S^*$. For $\psi = \langle\pi\rangle^m \chi$, every test formula $\chi'$ on an edge of $\mathcal{A}_\pi$ satisfies $\chi' \in \mathsf{subF}(\varphi_0)$ and $|\chi'| < |\langle\pi\rangle^m \chi|$, so the induction hypothesis applies to both $\chi$ and all tests in $\mathcal{A}_\pi$. The direction ($\Leftarrow$) follows by induction on $\mathsf{Fulfilled}(S^*)$ (which holds for every $t \in S^*$ since $S^*$ is a fixpoint); the direction ($\Rightarrow$) follows by induction on $\mathsf{NfaPath}$ using the Hintikka backward-closure axioms, budget monotonicity, and bidirectional box legality of $\mathsf{canonRel}$.
+\end{proof}
+
+\begin{corollary}[Complexity Bounds]\label{cor:complexity}
+\begin{enumerate}
+  \item Under unary-encoded cost indices, satisfiability for both $\NPDL$ and $\NCPDL$ is $\EXPTIME$-complete: the upper bound follows from \resultref{Theorem}{thm:pratt} because each elimination round computes the least fixpoint $\mathsf{Fulfilled}(S)$ in time polynomial in $|S_0|\,|\mathcal{C}(\varphi_0)| = 2^{O(|\varphi_0|(N(\varphi_0)+1))}$, and the $\EXPTIME$ lower bound follows from the $0$-cost embedding $\sigma : \PDL \to \NPDL$ (also formalized as \texttt{sigma\_faithful}).
+  \item Under binary-encoded cost indices, $N(\varphi_0) \le 2^{|\varphi_0|_{\mathrm{bin}}}$, so \resultref{Theorem}{thm:pratt} runs in time $2^{O(|\varphi_0|_{\mathrm{bin}} 2^{|\varphi_0|_{\mathrm{bin}}})} \subseteq \TWOEXPTIME$.
+\end{enumerate}
+\end{corollary}
+
+\paragraph{Cost of the decision procedure.} Count closure entries with multiplicity. For length $K$ enumerate at most $2^K$ types. For each occurring action and ordered pair of types scan costs through the largest budget $N$ to find the least legal cost. Per round mark final obligations and propagate backwards through tests, silent steps and affordable edges in both directions on at most $K2^K$ pairs. This is polynomial in $2^K,N+1$ and syntax size per round, for at most $2^K$ rounds. The zero cost reduction works in reverse by keeping only cost zero edges, since a finite sum of nonnegative costs vanishes exactly when every term vanishes. Induction through composition, iteration and tests therefore preserves truth.
+
+The class bound has an earlier route. Demri (2001, paragraph before Theorem~16, \href{https://lsv.ens-paris-saclay.fr/Publis/PAPERS/PDF/demri-jlc2001.pdf}{automata programs}) describes the automata case. Label each edge by its action and cost and take the product with a remaining budget counter. Parallel costs may be collapsed to their minimum because only upper bounds are tested. For converse compare G\"oller, Lohrey and Lutz (\href{https://lsv.ens-paris-saclay.fr/Publis/PAPERS/PDF/GLL-jsl09.pdf}{Sections 3.2 and 4}). Our direct argument avoids converting automata back into expressions.
+
+\section{Verification and prior work}
+The direct closure bound appears new. The complexity class also follows by adapting earlier automata methods. We claim no priority for the class or for binary hardness. Lean checks automaton compilation, closure size, elimination correctness and the model bound. Runtime and the reduction from ordinary dynamic logic use written arguments. The supplement contains declaration types and axiom reports. We make no claim to the first formalization.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the research and requested review, revision and publication. The project record credits him with development of the argument with Gemini assisting in proof exploration, Lean formalization and drafting. Codex compared sources, replayed the proofs, revised the text and assessed priority.
+
+\begin{thebibliography}{9}
+
+\bibitem{ManoorkarPoiger2026}
+K.~Manoorkar and W.~Poiger,
+\emph{Propositional Dynamic Logic with Program Costs},
+preprint, \texttt{arXiv:2611.02971v1} [cs.LO], November 2026.
+
+\bibitem{Pratt1979}
+V.~R.~Pratt,
+\emph{Models of program logics},
+in Proc.\ 20th Annual Symposium on Foundations of Computer Science (FOCS), IEEE, 1979, pp.~115--122.
+
+\bibitem{HarelKozenTiuryn2000}
+D.~Harel, D.~Kozen, and J.~Tiuryn,
+\emph{Dynamic Logic},
+MIT Press, Cambridge, MA, 2000.
+
+\bibitem{LangeLutz2005}
+M.~Lange and C.~Lutz,
+\emph{2-EXPTIME lower bounds for propositional dynamic logics with intersection},
+Journal of Symbolic Logic \textbf{70} (2005), no.~4, 1072--1086.
+
+\end{thebibliography}
+
+\end{document}

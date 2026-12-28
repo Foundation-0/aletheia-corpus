@@ -1,0 +1,22 @@
+def recalculate_clock():
+    d=read('clock_inputs.json')
+    clock=read('clock.json')
+    decisions={key:[27]*1024 for key in clock['metrics']}
+    for l in range(27):
+        m,a,h,r,w=(d[key][l] for key in ('margin','delta','entropy','residual','changed'))
+        factor=max(a[i]/max(r[i],1.e-30) for i in range(512))
+        close(factor,clock['factor'][l])
+        def limit(v):
+            return min([v[i] for i in range(512) if w[i]] or [math.inf])
+        entropy,residual=limit(h),limit(r)
+        for i in range(1024):
+            for key,stop in [('oracle',m[i]>2*a[i]),('calibrated',m[i]>2*factor*r[i]),
+                             ('entropy',h[i]<entropy),('residual',r[i]<residual)]:
+                if stop and decisions[key][i]==27:
+                    decisions[key][i]=l
+    for key,t in decisions.items():
+        for split,start in (('calibration',0),('heldout',512)):
+            row=clock['metrics'][key][split]
+            check(row['stops']==[t[start:start+512].count(l) for l in range(28)],'stopping histogram')
+            check(row['flips']==sum(d['changed'][t[i]][i] for i in range(start,start+512)),'flip count')
+

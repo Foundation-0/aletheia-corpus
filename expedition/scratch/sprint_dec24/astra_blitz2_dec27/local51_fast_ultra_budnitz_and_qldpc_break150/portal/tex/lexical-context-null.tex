@@ -1,0 +1,112 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb,graphicx,float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title[How often does a context identify a lexical category by chance?]{\LARGE\bfseries How often does a context identify\\a lexical category by chance?}
+\date{December 5, 2026}
+\begin{document}
+\raggedbottom
+\begin{abstract}
+Consider a word form with two lexical entries. Keep the observed syntactic contexts of every token and shuffle the entry labels at fixed frequencies. The exact probability that no context mixes the labels is computable in polynomial time. Counting shuffles in which a chosen entry has no exclusive context is $\#\mathrm P$-complete, even for depth-two dependency trees. The two results give a conditional baseline for the strong and weak inferrability criteria in a published corpus study. In three Universal Dependencies test sets, both tags of 83 of 93 eligible forms have an exclusive context under every frequency-preserving shuffle.
+\end{abstract}
+\maketitle\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{What the shuffle holds fixed}
+Swanson, Hanson and Graf [1] ask how far observed local contexts recover a syntactic category, and how much recoverability could arise from other distributional properties of the lexicon. Their Section 5.3 generates new lexicons with Zipfian distributions. Here we condition on a single observed form with two distinct entries $A,B$, on every paired upper and lower context, and on the entry counts. We assign $A$ uniformly to $r$ of the $N$ individually distinguishable occurrences, with $0<r<N$. This is an exchangeability assumption for a reference distribution. Natural tokens need not obey it.
+
+An upper context records the selecting head, the focal position and its siblings. A lower context records the focal item and its children. Use the observed surface exponents, fixed root and leaf markers, and distinguish upper from lower frames. A \emph{strong} assignment has no observed frame shared by the two entries. Entry $A$ is \emph{weakly inferrable} when it has at least one observed frame with no $B$ token. These are the pooled shared-context and unique-context criteria of [1, Section 3.2] for a binary contrast. They differ from a classifier that always sees both frames jointly.
+\begin{theorem}
+Construct a bipartite multigraph $G$ with a vertex for each observed frame, and an edge for each token joining its upper and lower frames. Let $s_1,\ldots,s_c$ be the numbers of edges in its connected components. Let $E_G(z)=\sum_{D}z^{|D|}$, summing over edge sets that cover every vertex. Then
+\[
+ \Pr(\text{strong})=\frac{[z^r]\prod_{i=1}^c(1+z^{s_i})}{\binom Nr},
+ \qquad
+ \Pr(A\text{ has no exclusive frame})=
+       \frac{[z^{N-r}]E_G(z)}{\binom Nr}.
+\]
+The first numerator is polynomial-time computable in the explicit token input. Computing the second is $\#\mathrm P$-complete under polynomial-time counting reductions, even for simple frame graphs obtainable from depth-two dependency trees.
+\end{theorem}
+
+\section{From tokens to counts}
+If two incident edges have different labels, their common frame is shared. Equality of labels therefore propagates along every connected component in a strong assignment. Conversely a choice of monochromatic components gives exactly one assignment. Keeping assignments with $r$ positive tokens gives the first coefficient. Starting at the polynomial $1$, repeatedly add a copy shifted by $s_i$ and truncate above $r$. This takes $O(cr)$ integer additions on counts of at most $N+1$ bits.
+
+A frame is exclusive to $A$ precisely when it occurs and no $B$ edge meets it. Consequently the assignments without an exclusive frame are in bijection with the $(N-r)$-edge covers of $G$. Statements about graph edge covers and their generating polynomial are classical [2]. The two criteria concern different events even on the same token list.
+
+A certificate for a weak-failure assignment lists its $B$ tokens. To see hardness, take a simple bipartite graph with $n$ vertices per side and $m$ edges. With exactly $n$ negative tokens, covering every frame requires hitting each vertex on each side exactly once. These covers are precisely the perfect matchings, whose count is the zero--one permanent [3]. An input with an isolated vertex has count zero and may be answered directly. If $m=n$ and there are no isolates its answer is one. The remaining cases have $0<r=m-n<m$.
+
+For each edge $uv$ use a dependency tree with a root pronounced $p_u$, its only child pronounced $h$, and that child's only child pronounced $q_v$. The upper frame of $h$ identifies $u$ and its lower frame identifies $v$. These trees admit either category annotation at each $h$ occurrence in a common selection grammar. Give every $q_v$ category $d$, let the two entries of $h$ select $d$ and return categories $a,b$, and give each $p_u$ two entries selecting $a$ or $b$ and returning the same root category. The focal tokens remain exactly the input edges. No unobserved joint frame is filled in. This proves the theorem.\hfill$\square$
+
+\section{Identical frequencies, different answers}
+Suppose $G$ is simple and each of $n$ upper and $n$ lower frames occurs twice. There are $2n$ tokens. Choose $r=n$. Each component is an even cycle and has two perfect matchings. With $c$ components, exactly $2^c$ assignments lack a private $A$ frame. For $n\ge2$, $1\le c\le\lfloor n/2\rfloor$. One long cycle attains the lower endpoint. Squares attain the upper endpoint for even $n$, with one six-cycle and squares for odd $n\ge3$. Thus the sharp largest ratio of these failure probabilities at identical frequencies is $2^{\lfloor n/2\rfloor-1}$.
+\begin{figure}[H]\centering
+\includegraphics[width=.75\linewidth]{lexical-context-figure.pdf}
+\caption{Each circle is an upper frame, each square a lower frame and each edge a token. Four edges get each label. The two graphs have the same frequencies for every frame. There are respectively zero and two strong assignments.}
+\end{figure}
+The trees in [1, Figures 5 and 8] illustrate what the null measures. In the two occurrences of \emph{have}, the selecting empty T head is shared as drawn. The lower frames differ: one has children \emph{we} and \emph{two}, the other has \emph{arrived}. Either one-positive shuffle has a private lower frame. For the two empty T heads, the root context and the single child \emph{have} coincide. Neither shuffle has a private frame. Both calculations use the displayed exponents and concern these two example trees only. Figure 7 in [1] supplies context sets rather than paired token counts. Its three examples recover the authors' strong, weak-only and ambiguous classifications.
+
+\section{A diagnostic for annotated corpora}
+Let $\rho$ be the minimum size of an edge cover. Any minimum cover can be enlarged one edge at a time up to the entire token list. Thus a shuffle in which $A$ lacks an exclusive frame exists exactly when $N-r\ge\rho$. Both tags have an exclusive frame under \emph{every} shuffle exactly when $\max(r,N-r)<\rho$. The classical identity $\rho=|V|-\nu$, where $\nu$ is the maximum matching size, makes this support test polynomial. For completeness, extend a maximum matching by one edge per unmatched vertex. Unmatched vertices are independent, giving a cover of size $|V|-\nu$. Conversely, an inclusion-minimal cover consists of disjoint stars, as every selected edge must have a private endpoint. Taking one edge per star produces a matching of size $|V|$ minus the number of cover edges. This proves the identity, also for parallel token edges.
+
+We first chose the auxiliary/verb contrast for the surface form \emph{have} from [1, Figure 5]. We used the development and test partitions of Universal Dependencies (UD) English-EWT, release 2.16 [5]. On the two partitions there were respectively 79 auxiliary and 97 verb tokens, and 78 auxiliary and 97 verb tokens. The minimum cover sizes were 175 and 172. Thus every shuffle gives each tag a private frame, including the observed labeling. Some frames were in fact shared. Dropping siblings from the upper frame still gives minimum covers of 148 and 157 and the same conclusion. Two independent parsers agree.
+
+We then examined every casefolded surface form in each of three pinned UD test partitions with exactly two universal part-of-speech tags, each occurring at least five times. Use basic dependency heads, position-marked ordered siblings, and ordered children, retaining punctuation. A root has its own marker. In the reduced view the upper frame retains only the parent form or root marker. All tokens retain the same lower frame. French-GSD and Spanish-AnCora were chosen before computing their results [6,7]. For each form, we evaluated both tags separately. The table counts forms for which \emph{both} tags have a private frame.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+& Eligible & Observed & Guaranteed & Guaranteed\\
+& forms & (both views) & full frames & parent only\\ \hline
+English-EWT & 42 & 42 & 38 & 29\\
+French-GSD & 4 & 4 & 4 & 4\\
+Spanish-AnCora & 47 & 47 & 41 & 35\\ \hline
+Total & 93 & 93 & 83 & 68
+\end{tabular}
+\end{center}
+All 93 form--treebank pairs pass the observed weak test under both views. Under full frames, 83 of those observations are forced by context incidence and the two token counts. For the remaining ten, a failing reassignment exists. This result measures what that test can distinguish in these specific annotations. UD surface dependency heads and part-of-speech tags differ from the Minimalist dependency trees and category features in [1]. The French denominator is four. The archive gives per-form counts, source revisions and replay code.
+
+\section{Scope and verification}
+The corpus definitions, example trees and observation that a distributional baseline can give high inferrability are due to [1]. The permanent and the edge-cover polynomial supply the counting ingredients [2,3]. Algorithms for approximating the total number of edge covers [4] address a different quantity from an exact coefficient at fixed class size. The contribution here is the paired-token conditional comparison, its realization with two lexical entries and the sharp equal-frequency range. Priority for that combination remains provisional.
+
+Lean verifies equality of the two sets of fixed-frequency labelings with their component and covering descriptions for arbitrary observed token--frame relations. It also checks the minimum-cover support criterion and the cardinality step from covers to bijections on the two frame sets. The generating functions, complexity reduction and grammar construction are written proofs. Direct enumeration recovered all three published Figure 7 cases and checked all 511 nonempty simple three-by-three incidence patterns, repeated tokens and ten degree-two corpora. Corpus counts condition on observed contexts and their fixed labels’ frequencies. The shuffle defines the reference distribution.
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with implementing the shuffle calculations and checking the counts. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{s} L. Swanson, K. Hanson and T. Graf, \emph{Are syntactic categories ISL-2 inferrable? A corpus study}, SCiL (2025), 211--221. \href{https://aclanthology.org/2025.scil-1.18/}{ACL Anthology}.
+\bibitem{e} S. Akbari and M. R. Oboudi, \emph{On the edge cover polynomial of a graph}, European J. Combin. 34 (2013), 297--321.
+\bibitem{v} L. G. Valiant, \emph{The complexity of computing the permanent}, Theoret. Comput. Sci. 8 (1979), 189--201.
+\bibitem{l} C. Lin, J. Liu and P. Lu, \emph{A simple FPTAS for counting edge covers}, SODA (2014), 341--348. \href{https://arxiv.org/abs/1309.6115}{arXiv:1309.6115}.
+\bibitem{ewt} N. Silveira et al., \emph{A gold standard dependency corpus for English}, LREC (2014). \href{https://github.com/UniversalDependencies/UD_English-EWT/tree/r2.16}{English-EWT 2.16}.
+\bibitem{fr} B. Guillaume, M.-C. de Marneffe and G. Perrier, \emph{Conversion et améliorations de corpus du français annotés en Universal Dependencies}, TAL 60 (2019), 71--95. R. McDonald et al., \emph{Universal dependency annotation for multilingual parsing}, ACL (2013). \href{https://github.com/UniversalDependencies/UD_French-GSD/tree/r2.16}{French-GSD 2.16}.
+\bibitem{es} M. Taulé, M. A. Martí and M. Recasens, \emph{AnCora: Multilevel annotated corpora for Catalan and Spanish}, LREC (2008). \href{https://github.com/UniversalDependencies/UD_Spanish-AnCora/tree/r2.16}{Spanish-AnCora 2.16}.
+\end{thebibliography}
+\end{document}

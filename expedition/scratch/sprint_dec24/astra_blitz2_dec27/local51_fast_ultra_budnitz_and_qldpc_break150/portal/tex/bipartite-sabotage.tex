@@ -1,0 +1,293 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox,booktabs}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries A smaller sabotage bound for complete bipartite graphs}
+\author{Jacob Budnitz}
+\date{December 16, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\makeatletter
+\def\@setdate{\@date}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set these after \begin{document}: amsart resets preamble display skips.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+Runner and Blocker play on a complete bipartite graph. Runner traverses unused edges and tries to visit as many distinct vertices as possible, while Blocker deletes one edge after each move. Is the previously published upper bound on the number of vertices Runner can guarantee exact? We give a smaller upper bound on $K_{m,n}$ for each fixed $n\ge3$ and sufficiently large $m$. For example, on $K_{10,3}$ Blocker can hold Runner to eight vertices, compared with the previous bound of nine. The strategy reduces selected vertices to residual degree two. Lean verifies the visit bound in the strategy model.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\vspace{\dimexpr-3.5\baselineskip+14pt\relax}
+
+\begin{center}
+December 16, 2026
+\end{center}
+
+\vspace*{-7pt}
+\section{Introduction}
+
+Jakovac, Klav\v{z}ar, Mikala\v{c}ki, and Taranenko~\cite{JKMT2026} introduced the \emph{Maker-Breaker sabotage game} on a connected graph $G = (V(G), E(G))$. Runner begins by selecting and traversing a single edge $e_1 = u_0 v_0$ in either direction, thereby visiting both endpoints and removing $e_1$ from the available edge set. Thereafter, Blocker and Runner alternate turns: on Blocker's turn, he deletes any single available edge of $G$; on Runner's turn, she moves from her current vertex along an available incident edge, which is then removed from play. The game ends when Runner has no available incident edge, and the \emph{sabotage number} $\operatorname{sab}(G)$ is the number of distinct vertices visited by Runner under optimal play.
+
+For complete bipartite graphs $K_{m,n}$ with bipartition $(A, B)$, $|A| = m \ge n = |B|$, Jakovac et al.\ proved two upper bounds in Section~5.1 of~\cite{JKMT2026}: Theorem~5.1 gives $\operatorname{sab}(K_{m,n}) \le m + n - \lceil(m-1)/n\rceil - 1$, and Theorem~5.2 gives $\operatorname{sab}(K_{m,2}) = 3$ for $m \ge 3$ and $\operatorname{sab}(K_{m,n}) \le m + n - \lfloor(2m+1)/(n+2)\rfloor$ for $m \ge n \ge 3$. Combining these in Corollary~5.3, they posed \textbf{Problem~3} (Section~6, p.~21): is the combined upper bound
+\[
+B_{\mathrm{Cor}}(m, n) := m + n - \max\!\left\{\left\lceil\frac{m-1}{n}\right\rceil + 1,\; \left\lfloor\frac{2m+1}{n+2}\right\rfloor\right\}
+\]
+exact for complete bipartite graphs?
+
+In Theorem~5.2 of~\cite{JKMT2026}, Blocker protects each chosen vertex $w \in A$ until it is completely isolated, spending $n$ edge deletions per protected vertex. Our key observation is that complete isolation is unnecessarily wasteful: in the sabotage game, an unvisited vertex of degree $2$ is already a fatal trap. The instant Runner steps into a vertex of degree at most $2$, she consumes one of its incident edges, leaving at most one available edge incident to her new position; Blocker immediately deletes that final edge and terminates the game. Thus Blocker only needs to spend $n - 2$ deletions per target vertex in $A$ (instead of $n$), lowering the asymptotic coefficient of $m$ from $\frac{n}{n+2}$ to $\frac{n-2}{n}$ for every $n \ge 3$.
+
+\begin{theorem}[Degree-2 Trap Upper Bound]\label{thm:trap}
+For all integers $m \ge n \ge 3$,
+\[
+\operatorname{sab}(K_{m,n}) \le B_{\mathrm{trap}}(m, n) := m + n + 1 - \left\lceil\frac{2m-3}{n}\right\rceil = \left\lfloor\frac{(n-2)m+3}{n}\right\rfloor + n + 1.
+\]
+\end{theorem}
+
+\begin{corollary}[Refutation of Problem~3 for Every $n \ge 3$]\label{cor:refute}
+For every integer $n \ge 3$ and every integer $m \ge \lfloor(n^2 + 7n + 11)/4\rfloor$,
+\[
+\operatorname{sab}(K_{m,n}) \le B_{\mathrm{trap}}(m, n) < B_{\mathrm{Cor}}(m, n).
+\]
+In particular, Problem~3 of~\cite{JKMT2026} has a negative answer for every $n \ge 3$, with minimal counterexamples $K_{10,3}$ ($\operatorname{sab} \le 8 < 9$), $K_{12,4}$ ($\operatorname{sab} \le 11 < 12$), $K_{15,5}$ ($\operatorname{sab} \le 15 < 16$), and $K_{17,6}$ ($\operatorname{sab} \le 18 < 19$).
+\end{corollary}
+
+\section{The Degree-2 Trap Strategy and Potential Invariant}
+
+Fix integers $m \ge n \ge 3$ and let $K_{m,n}$ have bipartition $(A, B)$ with $|A| = m$ and $|B| = n$. At any post-Runner state $s$ (immediately before Blocker's turn), let $E(s)$ denote the set of remaining available edges, $\deg_s(x)$ the number of edges in $E(s)$ incident to vertex $x$, $V_A(s) \subseteq A$ and $V_B(s) \subseteq B$ the sets of vertices visited so far, and $c(s) \in V_A(s) \cup V_B(s)$ Runner's current vertex. Define the \emph{unvisited deletion potential}
+\[
+\Phi(s) := \sum_{u \in A \setminus V_A(s)} \bigl(n - \deg_s(u)\bigr).
+\]
+We say that $s$ is \emph{all-trapped} if $\deg_s(u) \le 2$ for every $u \in A \setminus V_A(s)$.
+
+\begin{definition}[Degree-2 Trap Strategy $\sigma$]\label{result-format-1}
+At a post-Runner state $s$, Blocker plays as follows:
+\begin{enumerate}
+\item \emph{Rule~1 (Immediate Kill).} If $\deg_s(c(s)) \le 1$, delete the unique available edge incident to $c(s)$ (if one exists). Runner then has degree $0$ and the game ends immediately.
+\item \emph{Rule~2 (Trap Construction).} Otherwise ($\deg_s(c(s)) \ge 2$):
+\begin{itemize}
+\item If there is an unvisited vertex $w \in A \setminus V_A(s)$ currently \emph{in progress}, meaning $3 \le \deg_s(w) < n$, select the least such $w$.
+\item Otherwise, if there is an untouched unvisited vertex $w \in A \setminus V_A(s)$ with $\deg_s(w) \ge 3$, select the least such $w$.
+\item If no unvisited vertex in $A$ has degree at least $3$ (i.e., $s$ is all-trapped), Blocker may pass (or delete any edge).
+\end{itemize}
+Once $w$ is selected: if $c(s) = v \in B$ and $wv \in E(s)$, Blocker deletes $wv$; otherwise Blocker deletes any available edge incident to $w$.
+\end{enumerate}
+\end{definition}
+
+The crucial design property of $\sigma$ is that Blocker works on at most one vertex $w \in A \setminus V_A(s)$ at a time, stops deleting edges at $w$ the moment $\deg(w)$ drops to $2$, and whenever Runner stands in $B$, Blocker severs the direct edge from Runner to $w$ so that Runner can never enter the in-progress vertex $w$.
+
+\begin{lemma}[Invariant Preservation]\label{lem:inv}
+Against Blocker's strategy $\sigma$, every post-Runner state $s$ reachable from any opening move satisfies:
+\begin{enumerate}
+\item $c(s) \in V_A(s) \cup V_B(s)$ and $|V_A(s)| \ge 1$;
+\item $\deg_s(u) \ge 2$ for every $u \in A \setminus V_A(s)$;
+\item there is at most one vertex $u \in A \setminus V_A(s)$ with $3 \le \deg_s(u) < n$;
+\item either
+\begin{equation}\label{eq:kill}
+\deg_s(c(s)) \le 1 \quad\text{and}\quad n\bigl(|V_A(s)| - 1\bigr) \le (n - 2)m + 3,
+\end{equation}
+or else
+\begin{equation}\label{eq:active}
+n\,|V_A(s)| \le (n - 2)m + 3
+\end{equation}
+together with the potential lower bound: whenever $s$ is not all-trapped,
+\begin{equation}\label{eq:pot}
+2|V_A(s)| \le \begin{cases}
+\Phi(s) + 2 & \text{if } c(s) \in B,\\
+\Phi(s) + 3 & \text{if } c(s) \in A.
+\end{cases}
+\end{equation}
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+We proceed by induction on the number of Blocker--Runner rounds.
+
+\textbf{Base case.} After Runner's opening move along $u_0 v_0$ in either direction, $V_A(s_0) = \{u_0\}$, $V_B(s_0) = \{v_0\}$, $|V_A(s_0)| = 1$, and every $u \in A \setminus \{u_0\}$ has $\deg_{s_0}(u) = n \ge 3$. Thus properties (1)--(3) hold trivially. Since $m \ge n \ge 3$, we have $n \cdot 1 \le (n - 2)m + 3$, and since $\Phi(s_0) = 0$ and $|V_A(s_0)| = 1$, both inequalities $2 \le 0 + 2$ and $2 \le 0 + 3$ hold. Hence~\eqref{eq:active}--\eqref{eq:pot} hold.
+
+\textbf{Inductive step.} Suppose $s$ satisfies (1)--(4), Blocker applies $\sigma$ to reach $s'$, and Runner makes a legal move from $s'$ to $s''$. If $\deg_s(c(s)) \le 1$, then Rule~1 deletes the sole remaining edge incident to $c(s)$ (if any), leaving $\deg_{s'}(c(s)) = 0$ and making any Runner move impossible. Thus $\deg_s(c(s)) \ge 2$, so~\eqref{eq:active}--\eqref{eq:pot} hold at $s$.
+
+\emph{Case 1: $s$ is all-trapped.} Then $\sigma$ makes no deletion ($s' = s$). If Runner moves $A \to B$ from $u = c(s) \in V_A(s)$ to $v \in B$, no edge incident to $A \setminus V_A(s)$ is touched, so $V_A(s'') = V_A(s)$ and $s''$ remains all-trapped, preserving (1)--(3) and~\eqref{eq:active}--\eqref{eq:pot} vacuously. If Runner moves $B \to A$ from $v \in B$ to $u \in A$:
+\begin{itemize}
+\item If $u \in V_A(s)$, then $V_A(s'') = V_A(s)$ and $s''$ remains all-trapped, preserving~\eqref{eq:active}--\eqref{eq:pot}.
+\item If $u \notin V_A(s)$, then $|V_A(s'')| = |V_A(s)| + 1$ and $\deg_s(u) \le 2$ (as $s$ is all-trapped). Traversing $vu$ reduces the degree of $u$ by $1$, so $\deg_{s''}(c(s'')) = \deg_{s''}(u) \le 1$, while $n(|V_A(s'')| - 1) = n|V_A(s)| \le (n - 2)m + 3$, establishing~\eqref{eq:kill}.
+\end{itemize}
+
+\emph{Case 2: $s$ is not all-trapped.} Rule~2 selects a target $w \in A \setminus V_A(s)$ with $\deg_s(w) \ge 3$ and deletes an incident edge $w v_b \in E(s)$. By property (3) at $s$ and the priority order of Rule~2, every unvisited $u \in A \setminus V_A(s)$ with $3 \le \deg_{s'}(u) < n$ must equal $w$. Moreover, $\deg_{s'}(w) = \deg_s(w) - 1 \ge 2$, $\Phi(s') = \Phi(s) + 1$, and if $c(s) = v \in B$, then $wv \notin E(s')$. We consider Runner's move from $s'$ to $s''$:
+\begin{itemize}
+\item \emph{Move $A \to B$ from $u = c(s) \in V_A(s)$ to $v \in B$.} Since $u \in V_A(s)$, the traversed edge $uv$ is not incident to any vertex of $A \setminus V_A(s)$. Thus $V_A(s'') = V_A(s)$, $\Phi(s'') = \Phi(s') = \Phi(s) + 1$, and by~\eqref{eq:pot} at $s$ (with $c(s) \in A$),
+\[
+2|V_A(s'')| = 2|V_A(s)| \le \Phi(s) + 3 = \Phi(s'') + 2,
+\]
+preserving~\eqref{eq:active}--\eqref{eq:pot} for $c(s'') \in B$.
+
+\item \emph{Move $B \to A$ from $v = c(s) \in B$ to $u \in A$.} If $u \in V_A(s)$, then $V_A(s'') = V_A(s)$, $\Phi(s'') = \Phi(s') = \Phi(s) + 1$, and $2|V_A(s'')| \le \Phi(s) + 2 = \Phi(s'') + 1 \le \Phi(s'') + 3$, preserving~\eqref{eq:active}--\eqref{eq:pot}.
+
+Suppose now that $u \notin V_A(s)$, so $|V_A(s'')| = |V_A(s)| + 1$. If $\deg_{s'}(u) \le 2$, then traversing $vu$ yields $\deg_{s''}(c(s'')) = \deg_{s'}(u) - 1 \le 1$ and $n(|V_A(s'')| - 1) = n|V_A(s)| \le (n - 2)m + 3$, establishing~\eqref{eq:kill}.
+
+Otherwise, $\deg_{s'}(u) \ge 3$. Because $wv \notin E(s')$ whereas $uv \in E(s')$, we have $u \ne w$. By the uniqueness of the in-progress vertex $w$ in $s'$, it follows that $\deg_{s'}(u) = n$ (i.e., $u$ is untouched!). This yields two consequences simultaneously:
+\begin{enumerate}
+\item Every other unvisited vertex $u' \in (A \setminus V_A(s)) \setminus \{u\}$ has $\deg_{s'}(u') \ge 2$, contributing at most $n - 2$ to $\Phi(s')$, while $u$ contributes $n - n = 0$. Letting $k := |V_A(s)|$ (note $k + 1 = |V_A(s'')| \le m$), we obtain
+\[
+2k \le \Phi(s) + 2 = \Phi(s') + 1 \le (n - 2)(m - k - 1) + 1.
+\]
+Rearranging gives $n(k + 1) = (n - 2)(k + 1) + 2(k + 1) \le (n - 2)m + 3$, which is~\eqref{eq:active} at $s''$.
+\item Since $u$ contributed $0$ to $\Phi(s')$ and traversing $vu$ does not alter the degree of any $u' \in A \setminus V_A(s'')$, we have $\Phi(s'') = \Phi(s') = \Phi(s) + 1$. Hence
+\[
+2|V_A(s'')| = 2|V_A(s)| + 2 \le \Phi(s) + 4 = \Phi(s'') + 3,
+\]
+which is~\eqref{eq:pot} at $s''$ for $c(s'') \in A$.
+\end{enumerate}
+\end{itemize}
+In every case, properties (1)--(4) are preserved.
+\end{proof}
+
+\section{Proof of \resultref{Theorem}{thm:trap} and \resultref{Corollary}{cor:refute}}
+
+\begin{proof}[Proof of \resultref{Theorem}{thm:trap}]
+Let $s$ be any terminal (or intermediate) post-Runner state reached against $\sigma$. By \resultref{Lemma}{lem:inv}, either $n(|V_A(s)| - 1) \le (n - 2)m + 3$ or $n|V_A(s)| \le (n - 2)m + 3$; in either case,
+\[
+|V_A(s)| \le \left\lfloor\frac{(n - 2)m + 3}{n}\right\rfloor + 1.
+\]
+Since $|V_B(s)| \le n$, the total number of visited vertices satisfies
+\[
+|V_A(s)| + |V_B(s)| \le \left\lfloor\frac{(n - 2)m + 3}{n}\right\rfloor + n + 1.
+\]
+Finally, writing $2m - 3 = qn + r$ with $0 \le r < n$, we have $(n - 2)m + 3 = nm - (2m - 3) = (m - q)n - r$, so $\lfloor((n - 2)m + 3)/n\rfloor = m - q - \mathbf{1}_{r > 0} = m - \lceil(2m - 3)/n\rceil$, completing the proof.
+\end{proof}
+
+\begin{proof}[Proof of \resultref{Corollary}{cor:refute}]
+Fix $n \ge 3$ and $m \ge \lfloor(n^2 + 7n + 11)/4\rfloor$, so $4m \ge n^2 + 7n + 8$. To prove $B_{\mathrm{trap}}(m, n) < B_{\mathrm{Cor}}(m, n)$, it suffices to show
+\begin{equation}\label{eq:two}
+\left\lceil\frac{2m-3}{n}\right\rceil \ge \left\lceil\frac{m-1}{n}\right\rceil + 3
+\qquad\text{and}\qquad
+\left\lceil\frac{2m-3}{n}\right\rceil \ge \left\lfloor\frac{2m+1}{n+2}\right\rfloor + 2.
+\end{equation}
+For the first inequality: when $n = 3$ we have $m \ge 10$ (checked directly at $m = 10$: $6 \ge 3 + 3$, and for $m \ge 11$, $(2m - 3) - (m - 1) = m - 2 \ge 9 = 3n$); when $n = 4$ we have $m \ge 13$ (checked at $m = 13$: $6 \ge 3 + 3$, and for $m \ge 14$, $m - 2 \ge 12 = 3n$); and for $n \ge 5$, $4m \ge n^2 + 7n + 8 \ge 12n + 8$ gives $m \ge 3n + 2$, so $(2m - 3) \ge (m - 1) + 3n$.
+
+For the second inequality, let $q := \lfloor(2m + 1)/(n + 2)\rfloor$, so $q(n + 2) \le 2m + 1$. Then
+\[
+\begin{aligned}(qn + n + 4)(n + 2) &= q(n + 2)n + (n^2 + 6n + 8) \\ &\le (2m + 1)n + (n^2 + 6n + 8) = 2mn + (n^2 + 7n + 8) \\ &\le 2mn + 4m = 2m(n + 2).\end{aligned}
+\]
+Dividing by $n + 2 > 0$ gives $qn + n + 4 \le 2m$, i.e., $(q + 2)n \le 2m + n - 4 = (2m - 3) + (n - 1)$, whence $\lceil(2m - 3)/n\rceil = \lfloor(2m + n - 4)/n\rfloor \ge q + 2$. Both inequalities in~\eqref{eq:two} hold, so $B_{\mathrm{trap}}(m, n) < B_{\mathrm{Cor}}(m, n)$. The concrete counterexamples $K_{10,3}$, $K_{12,4}$, $K_{15,5}$, and $K_{17,6}$ follow by direct evaluation of \resultref{Theorem}{thm:trap}.
+\end{proof}
+
+
+
+\begin{table}[h]
+\centering
+\caption{Examples of strict improvement to Problem~3 of~\cite{JKMT2026} for $3 \le n \le 8$, together with larger-gap instances.}\label{tab:ce}
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & $m$ & $B_{\mathrm{trap}}(m,n)$ & $B_{\mathrm{Cor}}(m,n)$ & Improvement \\
+\midrule
+$3$ & $10$ & $8$ & $9$ & $1$ \\
+$4$ & $12$ & $11$ & $12$ & $1$ \\
+$5$ & $15$ & $15$ & $16$ & $1$ \\
+$6$ & $17$ & $18$ & $19$ & $1$ \\
+$7$ & $20$ & $22$ & $23$ & $1$ \\
+$8$ & $22$ & $25$ & $26$ & $1$ \\
+$4$ & $20$ & $15$ & $18$ & $3$ \\
+$3$ & $25$ & $13$ & $18$ & $5$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Formal Verification in Lean 4}
+The formal strategy can pass. To implement it with mandatory deletion, maintain a second, virtual graph following the formal strategy. Its available edge set contains the actual available edge set. Delete the prescribed edge in the actual graph if it is present. Otherwise delete any available edge. Every actual Runner move is legal in the virtual graph, and is applied there as well. The set of visited vertices agrees in the two graphs, so the formal bound applies to every actual play.
+
+The replay report lists the strategy bound, improvement threshold and checked examples.
+
+\section{Priority assessment}
+The degree-two trap improves the asymptotic slope from $n/(n+2)$ to $(n-2)/n$ for fixed $n$ at least three. Likely priority concerns the strategy and infinite family of counterexamples. Exact game values remain separate.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz supplied the proof and set the review and publication requirements. The submitted account credits Gemini with assistance on the original research. OpenAI Codex compared the source claims, replayed the Lean proof and revised the publication treatment.
+
+\begin{thebibliography}{1}
+\bibitem{JKMT2026}
+M.~Jakovac, S.~Klav\v{z}ar, M.~Mikala\v{c}ki, and A.~Taranenko,
+\emph{Maker-Breaker Sabotage Game},
+arXiv:2606.27120v1 [math.CO], June 2026, 23~pp.
+\end{thebibliography}
+
+\end{document}

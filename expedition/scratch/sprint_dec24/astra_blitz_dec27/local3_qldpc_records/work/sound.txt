@@ -1,0 +1,131 @@
+-- The row space is the set of all XORs with one binary choice per row.
+def extend (S : Nat → Prop) (u x : Nat) : Prop := S x ∨ S (x ^^^ u)
+def rowSpace (rows : List Nat) := rows.foldl extend (fun x => x = 0)
+def span : List Nat → Nat → Prop
+  | [] => fun x => x = 0
+  | u :: us => extend (span us) u
+
+def independent : List Nat → Prop
+  | [] => True
+  | u :: us => independent us ∧ ¬span us u
+
+def HasRank (rows : List Nat) (r : Nat) : Prop :=
+  ∃ b : List Nat, b.length = r ∧ independent b ∧ span b = rowSpace rows
+
+theorem cancel (x u : Nat) : x ^^^ u ^^^ u = x := by
+  rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+
+theorem swapLast (x u v : Nat) : x ^^^ u ^^^ v = x ^^^ v ^^^ u := by
+  rw [Nat.xor_assoc, Nat.xor_comm u v, Nat.xor_assoc]
+
+theorem flip (b : List Nat) (u : Nat) (hu : u ∈ b) (x : Nat) :
+    span b (x ^^^ u) ↔ span b x := by
+  induction b generalizing x with
+  | nil => cases hu
+  | cons v b ih =>
+    simp only [span, extend]
+    rcases List.mem_cons.mp hu with h | h
+    · subst v
+      rw [cancel, or_comm]
+    · rw [swapLast, ih h, ih h]
+
+theorem reducePreserves (b t : List Nat) (sub : ∀ y ∈ t, y ∈ b) (x v : Nat) :
+    span b (x ^^^ normal t v) ↔ span b (x ^^^ v) := by
+  induction t with
+  | nil => rfl
+  | cons u t ih =>
+    have h := ih (fun y hy => sub y (List.mem_cons_of_mem _ hy))
+    change span b (x ^^^ step u (normal t v)) ↔ _
+    unfold step
+    split
+    · exact h
+    · rw [← Nat.xor_assoc, flip b u (sub u (List.mem_cons_self ..))]
+      exact h
+
+theorem insertPreserves (b : List Nat) (u : Nat) :
+    span (insertRow b u) = extend (span b) u := by
+  funext x
+  apply propext
+  have h := reducePreserves b b (fun _ hy => hy) x u
+  unfold insertRow
+  dsimp only
+  split
+  · rename_i hz
+    rw [beq_iff_eq.mp hz, Nat.xor_zero] at h
+    exact ⟨Or.inl, fun e => e.elim id h.mpr⟩
+  · exact or_congr Iff.rfl h
+
+theorem basisSpan (rows b : List Nat) :
+    span (rows.foldl insertRow b) = rows.foldl extend (span b) := by
+  induction rows generalizing b with
+  | nil => rfl
+  | cons a t ih => rw [List.foldl_cons, List.foldl_cons, ih, insertPreserves]
+
+-- Certify all the pivot conditions, independently of how the rows were found.
+def cleanAt (v r : Nat) := (v &&& (r ^^^ clear r)) == 0
+def triangular : List Nat → Bool
+  | [] => true
+  | u :: t => triangular t && u != 0 && step u u == 0 && t.all (cleanAt u)
+
+theorem normalZero (t : List Nat) : normal t 0 = 0 := by
+  induction t with
+  | nil => rfl
+  | cons r t ih =>
+    change step r (normal t 0) = 0
+    rw [ih]
+    simp only [step, Nat.zero_and, BEq.rfl, ↓reduceIte]
+
+theorem shiftNormal (t : List Nat) (v x : Nat) (h : t.all (cleanAt v) = true) :
+    normal t (x ^^^ v) = normal t x ^^^ v := by
+  induction t with
+  | nil => rfl
+  | cons r t ih =>
+    simp only [List.all_cons, Bool.and_eq_true, cleanAt, beq_iff_eq] at h
+    change step r (normal t (x ^^^ v)) = step r (normal t x) ^^^ v
+    rw [ih h.2]
+    unfold step
+    rw [Nat.and_xor_distrib_right, h.1, Nat.xor_zero]
+    split
+    · rfl
+    · exact swapLast _ _ _
+
+theorem sound (b : List Nat) (h : triangular b = true) :
+    independent b ∧ ∀ x, span b x → normal b x = 0 := by
+  induction b with
+  | nil => exact ⟨True.intro, fun _ hx => hx⟩
+  | cons u t ih =>
+    simp only [triangular, Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at h
+    obtain ⟨⟨⟨ht, hn⟩, hs⟩, hc⟩ := h
+    obtain ⟨ind, red⟩ := ih ht
+    constructor
+    · refine ⟨ind, fun hu => hn ?_⟩
+      have eq := shiftNormal t u 0 hc
+      rw [Nat.zero_xor, red _ hu, normalZero, Nat.zero_xor] at eq
+      exact eq.symm
+    · intro x hx
+      change step u (normal t x) = 0
+      rcases hx with h0 | h1
+      · rw [red _ h0]
+        simp [step]
+      · have eq := shiftNormal t u (x ^^^ u) hc
+        rw [cancel, red _ h1, Nat.zero_xor] at eq
+        rw [eq, hs]
+
+theorem rankCertificate (h : List Nat) (r : Nat) (ok : triangular (echelon h) = true)
+    (len : rank h = r) : HasRank h r :=
+  ⟨echelon h, len, (sound _ ok).1, basisSpan h []⟩
+
+theorem outside (h : List Nat) (v : Nat) (ok : triangular (echelon h) = true)
+    (nz : normal (echelon h) v ≠ 0) : ¬rowSpace h v := by
+  intro hv
+  have e : span (echelon h) = rowSpace h := basisSpan h []
+  rw [← e] at hv
+  exact nz ((sound _ ok).2 v hv)
+
+#print axioms css
+#print axioms commute
+#print axioms transposeL
+#print axioms transposeR
+#print axioms rankCertificate
+#print axioms outside
+

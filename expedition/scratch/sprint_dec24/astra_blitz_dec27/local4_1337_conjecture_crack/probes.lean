@@ -1,0 +1,10 @@
+import Init
+#check Nat.pow_le_pow_left
+#check Nat.pow_le_pow_right
+#check Nat.pow_lt_pow_left
+#check Nat.lt_two_pow_self
+#check Nat.two_pow_pos
+#check Nat.pow_two
+#check Nat.le_of_mul_le_mul_left
+#check Nat.le_of_dvd
+#check Nat.pow_pos

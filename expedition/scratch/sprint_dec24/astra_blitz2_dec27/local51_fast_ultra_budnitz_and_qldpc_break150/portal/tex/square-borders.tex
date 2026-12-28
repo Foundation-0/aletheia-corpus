@@ -1,0 +1,208 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\title{\LARGE\bfseries Adding borders to square packings}
+\author{Jacob Budnitz}
+\renewcommand{\datename}{}\date{December 25, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\begin{document}
+% Leave a full line of clearance above the page number.
+\setlength{\footskip}{30pt}
+% Set display skips here because amsart resets the preamble values.
+\setlength{\abovedisplayskip}{\baselineskip}
+\setlength{\belowdisplayskip}{\baselineskip}
+\setlength{\abovedisplayshortskip}{\baselineskip}
+\setlength{\belowdisplayshortskip}{\baselineskip}
+\begin{abstract}
+If $k^2+d$ unit squares fit on side $k+t$, then $(k+r)^2+d$ fit on side $k+r+t$ for each nonnegative integer $r$. We prove the construction in Lean and compute the cost of transferring a lower bound in the reverse direction. We also tabulate 62 certified placements.
+\end{abstract}
+\maketitle
+\vspace{-2\baselineskip}\section{Result}
+Write $s(n)$ for the least side of a square containing $n$ unit squares. Rotations are unrestricted, and boundaries may touch. For example, the packing of 90 squares on side $9.99403876658287056$ in the table gives a packing of 109 squares on side $10.99403876658287056$. Each count exceeds the corresponding smaller integer grid by nine.
+
+\begin{theorem}
+Suppose $n$ unit squares fit on side $L$ and $k$ is a nonnegative integer with $k\le L$. For every nonnegative integer $r$,
+\[
+s(n+2kr+r^2)\le L+r.
+\]
+\end{theorem}
+\begin{proof}
+Place the original board at the lower left of the new board. In the first step add a column of $k$ squares with lower left corners $(L,j)$ for $0\le j<k$. Add a row of $k+1$ squares with lower left corners $(i,L)$ for $0\le i\le k$. The indices are integers. The column ends at height $k\le L$, so its interior misses the row. Each new interior lies outside the old board. All squares lie on the board of side $L+1$.
+
+Repeat with $k$ and $L$ both increased by one. At step $j+1$ we add $2(k+j)+1$ squares. Summing from $j=0$ through $r-1$ gives $(k+r)^2-k^2$.
+\end{proof}
+\section{What transfers}
+If the larger count cannot fit on side $L+r$, the smaller count cannot fit on side $L$. There is a cost in unused area. Setting $L=k+t$ gives
+\[
+(L+r)^2-(n+2kr+r^2)=L^2-n+2rt.
+\]
+Thus a lower bound on unused area at the larger side loses $2rt$ when transferred back. This accounts for a limitation of the method even when the extra count is preserved exactly.
+
+\section{Contributions and use of artificial intelligence}
+Jacob Budnitz directed the search for families beyond the 62 cases, required end-to-end Lean checks and asked that comparisons with the Squares Project and Kingbird distinguish refinements from records. OpenAI Codex derived the border argument, formalized it in Lean, compared the bounds and drafted this note.
+\newpage
+\section{Certified placements, 1 of 2}
+The second column gives the displayed or implied side in \href{https://kingbird.myphotos.cc/packing/squares_in_squares.html}{David Ellsworth's catalogue} on December 25, 2026. The third gives a feasible side rounded upward. Each count links to its \href{https://squaremath.org/frontier.html}{Squares Project} case page.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.28}
+\begin{tabular}{@{}rrrl@{}}
+$n$ & Catalogue & Certified side & Arrangement credit\\ \hline
+\href{https://squaremath.org/cases/68.html}{68} & 8.7987961402601 & 8.79879523721828391 & Couzo et al.\\
+\href{https://squaremath.org/cases/84.html}{84} & 9.70710678118654 & 9.69793479901492131 & Xu et al.\\
+\href{https://squaremath.org/cases/86.html}{86} & 9.82287565553229 & 9.82053540749674221 & Xu et al.\\
+\href{https://squaremath.org/cases/88.html}{88} & 9.88815305375857 & 9.88245103048124682 & Chaoweeraprasit \& Gupta\\
+\href{https://squaremath.org/cases/90.html}{90} & 10 & 9.99403876658287056 & jazivxt \& de Winter\\
+\href{https://squaremath.org/cases/103.html}{103} & 10.70378195534367 & 10.67923204736130645 & Xu et al.\\
+\href{https://squaremath.org/cases/105.html}{105} & 10.80761933330707 & 10.78930378374297540 & Xu et al.\\
+\href{https://squaremath.org/cases/108.html}{108} & 10.92591939016138 & 10.90482101232035643 & Xu et al.\\
+\href{https://squaremath.org/cases/109.html}{109} & 10.94974746830583 & 10.94928958094335648 & Samanyu-dev\\
+\href{https://squaremath.org/cases/110.html}{110} & 10.99679327401957 & 10.99456612750232176 & de Winter\\
+\href{https://squaremath.org/cases/126.html}{126} & 11.77473513240654 & 11.74264068711928515 & Xu \& Daniel\\
+\href{https://squaremath.org/cases/127.html}{127} & 11.82287565553229 & 11.79820426437854281 & de Winter\\
+\href{https://squaremath.org/cases/129.html}{129} & 11.88130621809000 & 11.87001385040446435 & Ostashev et al.\\
+\href{https://squaremath.org/cases/130.html}{130} & 11.91119052015898 & 11.90243064598201574 & Couzo \& Mishapolk\\
+\href{https://squaremath.org/cases/131.html}{131} & 11.95652543280926 & 11.94965958803586040 & Chaoweeraprasit \& PingYou Ltd\\
+\href{https://squaremath.org/cases/146.html}{146} & 12.60090777851301 & 12.58378219015186035 & Daniel\\
+\href{https://squaremath.org/cases/147.html}{147} & 12.65685424949238 & 12.65104355317263278 & Ono \& Mishapolk\\
+\href{https://squaremath.org/cases/154.html}{154} & 12.93166712962655 & 12.92110094076168055 & Daniel \& Couzo\\
+\href{https://squaremath.org/cases/155.html}{155} & 12.95844711161529 & 12.95144060983185375 & Daniel\\
+\href{https://squaremath.org/cases/156.html}{156} & 12.98208376048414 & 12.97705308749461621 & Özden \& Mishapolk\\
+\href{https://squaremath.org/cases/175.html}{175} & 13.77817459305202 & 13.76405005154317515 & Daniel\\
+\href{https://squaremath.org/cases/176.html}{176} & 13.82287565553229 & 13.79587231843640727 & Ostashev et al.\\
+\href{https://squaremath.org/cases/180.html}{180} & 13.93508705291129 & 13.91561850278731612 & Özden \& Mishapolk\\
+\href{https://squaremath.org/cases/181.html}{181} & 13.95690672341755 & 13.95081953102292407 & Chaoweeraprasit \& PingYou Ltd\\
+\href{https://squaremath.org/cases/182.html}{182} & 13.97419105332569 & 13.97091643621467874 & Daniel\\
+\href{https://squaremath.org/cases/183.html}{183} & 14 & 13.99958017873625251 & Daniel\\
+\href{https://squaremath.org/cases/199.html}{199} & 14.61898898660160 & 14.61320987563144362 & de Winter\\
+\href{https://squaremath.org/cases/204.html}{204} & 14.82287565553229 & 14.80243604146135423 & Fernández Rubio \& de Winter\\
+\href{https://squaremath.org/cases/206.html}{206} & 14.87221902560728 & 14.86013342699576401 & Daniel\\
+\href{https://squaremath.org/cases/208.html}{208} & 14.93776656277905 & 14.92451877202935589 & Chaoweeraprasit et al.\\
+\href{https://squaremath.org/cases/209.html}{209} & 14.95861500087481 & 14.94132244125930070 & Daniel\\
+\hline
+\end{tabular}
+\end{center}
+For 90, 183, 211 and 308 the comparison uses the ordinary grid under the catalogue's convention for unpictured counts through 324. The difference between columns includes the earlier authors' improvements.\newpage
+\section{Certified placements, 2 of 2}
+The second column gives the displayed or implied side in \href{https://kingbird.myphotos.cc/packing/squares_in_squares.html}{David Ellsworth's catalogue} on December 25, 2026. The third gives a feasible side rounded upward. Each count links to its \href{https://squaremath.org/frontier.html}{Squares Project} case page.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.28}
+\begin{tabular}{@{}rrrl@{}}
+$n$ & Catalogue & Certified side & Arrangement credit\\ \hline
+\href{https://squaremath.org/cases/211.html}{211} & 15 & 14.99326968439367477 & de Winter\\
+\href{https://squaremath.org/cases/227.html}{227} & 15.57106781186547 & 15.56362565232514909 & de Winter et al.\\
+\href{https://squaremath.org/cases/229.html}{229} & 15.65685424949238 & 15.64981808220998701 & Daniel\\
+\href{https://squaremath.org/cases/232.html}{232} & 15.77817459305202 & 15.75885277526298772 & de Winter\\
+\href{https://squaremath.org/cases/234.html}{234} & 15.82287565553229 & 15.80455497748178105 & Daniel\\
+\href{https://squaremath.org/cases/236.html}{236} & 15.87607539315201 & 15.86193439060735862 & Daniel\\
+\href{https://squaremath.org/cases/237.html}{237} & 15.91421356237309 & 15.89380558056926331 & Özden\\
+\href{https://squaremath.org/cases/238.html}{238} & 15.93965520031394 & 15.92410678532149466 & Chaoweeraprasit \& PingYou Ltd\\
+\href{https://squaremath.org/cases/239.html}{239} & 15.95635358406308 & 15.94844332730049991 & Chaoweeraprasit \& PingYou Ltd\\
+\href{https://squaremath.org/cases/240.html}{240} & 15.97556282833087 & 15.96459358753668010 & Daniel\\
+\href{https://squaremath.org/cases/241.html}{241} & 15.99080517810520 & 15.98711709515023876 & Ostashev \& Couzo\\
+\href{https://squaremath.org/cases/259.html}{259} & 16.60257141234448 & 16.59001643922998957 & Fernández Rubio \& de Winter\\
+\href{https://squaremath.org/cases/260.html}{260} & 16.65685424949238 & 16.63352093983975062 & Daniel \& Mishapolk\\
+\href{https://squaremath.org/cases/262.html}{262} & 16.70710678118654 & 16.69811501869939443 & de Winter \& Mishapolk\\
+\href{https://squaremath.org/cases/264.html}{264} & 16.77817459305202 & 16.77028852771517314 & de Winter\\
+\href{https://squaremath.org/cases/267.html}{267} & 16.84666719284348 & 16.83881526994826227 & Xu \& Couzo\\
+\href{https://squaremath.org/cases/268.html}{268} & 16.87931143465371 & 16.87001385040446435 & de Winter\\
+\href{https://squaremath.org/cases/269.html}{269} & 16.90596764828402 & 16.88973007359229837 & Özden\\
+\href{https://squaremath.org/cases/271.html}{271} & 16.95499909412532 & 16.94550278044528209 & de Winter\\
+\href{https://squaremath.org/cases/272.html}{272} & 16.96971602419903 & 16.96550117583021502 & Mishapolk\\
+\href{https://squaremath.org/cases/273.html}{273} & 16.98820725030513 & 16.97811936343011198 & Daniel\\
+\href{https://squaremath.org/cases/292.html}{292} & 17.60257141234448 & 17.58905394333105001 & Daniel\\
+\href{https://squaremath.org/cases/293.html}{293} & 17.63414634146341 & 17.62306521206070178 & Daniel\\
+\href{https://squaremath.org/cases/295.html}{295} & 17.70710678118654 & 17.69804292935703705 & Fernández Rubio \& de Winter\\
+\href{https://squaremath.org/cases/297.html}{297} & 17.74106074604732 & 17.73945551200352376 & Fernández Rubio \& de Winter\\
+\href{https://squaremath.org/cases/298.html}{298} & 17.77817459305202 & 17.77688038930522117 & de Winter\\
+\href{https://squaremath.org/cases/299.html}{299} & 17.82287565553229 & 17.79363699174304059 & de Winter\\
+\href{https://squaremath.org/cases/305.html}{305} & 17.96066201401205 & 17.94575583874158868 & Kodaj et al.\\
+\href{https://squaremath.org/cases/306.html}{306} & 17.96913960675661 & 17.96289789354209796 & Daniel \& de Winter\\
+\href{https://squaremath.org/cases/307.html}{307} & 17.98272201579610 & 17.97923096038388327 & ntumlnoob et al.\\
+\href{https://squaremath.org/cases/308.html}{308} & 18 & 17.99324895682399891 & Daniel \& de Winter\\
+\hline
+\end{tabular}
+\end{center}
+The accompanying files include the border proof in \texttt{Family.lean} and the 62 certificates from \href{https://jacobbudnitz.com/mathematics/square-matching}{Matching and refining square packings}. Lean checks feasibility. The catalogue comparisons imply neither optimality nor priority.
+
+
+\end{document}

@@ -1,0 +1,251 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in,footskip=30pt]{geometry}
+
+% Align the title with the top text margin, give wrapped lines room, and match
+% title-to-author and credit-to-abstract spacing.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+% If the last title line contains tall/deep math (e.g. \le or \R^3), uncomment:
+% \pretocmd{\@setauthors}{\vspace*{2.5pt}}{}{\PackageError{reading-edition}{Cannot position author}{}}
+\makeatother
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz,booktabs,array,mathtools}
+\usetikzlibrary{positioning}
+\definecolor{LuminalGreen}{HTML}{2FAA6E}
+\definecolor{ResultBlue}{HTML}{205DA1}
+\usepackage[colorlinks=true,linkcolor=ResultBlue,citecolor=black,urlcolor=black]{hyperref}
+% Use \resultref{Lemma}{lem:example} after \label{lem:example}.
+\DeclareRobustCommand{\resultref}[2]{\hyperref[#2]{#1~\ref*{#2}}}
+\pdfstringdefDisableCommands{\def\resultref#1#2{#1 \ref{#2}}}
+\usepackage{fancyhdr}
+
+% Colons after theorem-like labels (Theorem, Lemma, Proposition, Corollary, etc.).
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\newtheoremstyle{archivedefcolon}{8pt}{8pt}{\normalfont}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{conjecture}[theorem]{Conjecture}
+\theoremstyle{archivedefcolon}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{question}[theorem]{Question}
+
+% Unnumbered sections with two line spaces above and one below.
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{\baselineskip}{0.01pt}{\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{0.5\baselineskip}{0.01pt}{\normalsize\bfseries}}
+\makeatother
+
+% Paragraph spacing (one full line, no indent), display-equation spacing
+% (one full line above and below), and list spacing (3/4 line space before and after).
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\skip\footins}{16pt}
+\appto\normalsize{%
+  \setlength{\abovedisplayskip}{\baselineskip}%
+  \setlength{\belowdisplayskip}{\baselineskip}%
+  \setlength{\abovedisplayshortskip}{\baselineskip}%
+  \setlength{\belowdisplayshortskip}{\baselineskip}%
+}
+\setlist[itemize,enumerate]{%
+  topsep=-0.25\baselineskip,%
+  partopsep=0pt,%
+  parsep=0.35\baselineskip,%
+  itemsep=0.25\baselineskip,%
+  leftmargin=1.8em%
+}
+
+% Centered page numbers with at least one full line of clearance above them.
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+\raggedbottom
+
+\newcommand{\F}{\mathbb F}
+\hypersetup{pdftitle={Maximum Volume with Thirteen, Fourteen and Fifteen Vertices},pdfauthor={Jacob Budnitz}}
+\title{\Large\bfseries Maximum Volume with Thirteen, Fourteen\\[4pt] and Fifteen Vertices on the Unit Sphere}
+\author{Jacob Budnitz}
+\date{December 22, 2026}
+% Leave the AMS abstract skip intact for a full line below the credit.
+\makeatletter
+\apptocmd{\@setauthors}{%
+  \nointerlineskip
+  \vbox to 0pt{\vskip 5pt
+    \hbox to \textwidth{\hfil\normalfont\small\itshape
+      Compute sponsored by \href{https://www.luminal.com/}{\textcolor{LuminalGreen}{Luminal}}\hfil}%
+    \vss}%
+}{}{\PackageError{reading-edition}{Cannot position partnership credit}{}}
+\makeatother
+\patchcmd{\abstract}{\abstractname.}{\abstractname:}{}{\PackageError{archive}{Abstract punctuation patch failed}{}}
+\setlength{\parskip}{7pt}
+\setcounter{MaxMatrixCols}{11}
+\emergencystretch=3em
+\begin{document}
+\begin{abstract}
+We give a computer-assisted proof of the maximum volume and uniqueness of the maximizing configuration for thirteen, fourteen and fifteen points on the unit sphere. Bounded corrections on shared edges reduce the geometric optimization to inequalities on single faces. Two integer interval programs check the certificates. The Lean formalization is partial.
+\end{abstract}
+\maketitle
+\thispagestyle{fancy}
+\newcommand{\R}{\mathbb R}
+Let $V_n$ denote the largest Euclidean volume of the convex hull of $n$ points on the unit sphere in $\R^3$. Hardin, Sloane and Smith [4] tabulated numerical candidates at all three orders. Wimmer [2] identified the maximizing graph for fourteen vertices and optimized a symmetric family. Hoehner [1] determined the graphs for thirteen and fifteen vertices and recovered Wimmer's graph. We use their graph theorems to optimize over all realizations.
+
+\section{1. Statement and external inputs}
+\begin{theorem} At each of the three orders, the maximizing point set is unique up to orthogonal transformations and permutation. In the table, $v$ is a decimal truncation and $v<V_n<v+10^{-20}$.
+
+\begin{center}
+\normalfont\begin{tabular}{cclc}
+\hline
+$n$ & Vertex degrees & $v$ & Certificate file\\
+\hline
+13 & $4^1 5^{10}6^2$ & $2.61283415206021909121$ & \texttt{13.json}\\
+14 & $5^{12}6^2$ & $2.72097789934864867082$ & \texttt{14.json}\\
+15 & $5^{12}6^3$ & $2.80437938183503952236$ & \texttt{15.json}\\
+\hline
+\end{tabular}
+\end{center}
+
+An exact specification of each maximizer is the unique root in the rational box in Section 3, using the data files. Its volume is the sum of the absolute face determinants divided by six. \end{theorem}
+
+\textbf{Graph input.} We invoke Theorem 1.3(i),(ii), Tables 7--8 and Remark 6.1 of [1], including the fourteen-vertex conclusion of Wimmer [2]. These inputs say that a maximizer must have the corresponding simplicial type in the table, uniquely specified among triangulations by its degree sequence. The checkers take this combinatorial classification as an external theorem. For a simplicial convex polyhedron, the graph determines the incidences of its triangular facets. Hence we may label a maximizer by the reference face list once the reference graph has been checked.
+
+A maximizer exists by compactness. It has positive volume and distinct points, since a repetition can be replaced by a point of the sphere outside the hull. Each distinct sphere point is exposed by its tangent plane. The witnesses below have volume greater than $2\pi/3$. Thus a maximizing hull contains zero in its interior, since otherwise it lies in a closed half ball. Radial projection of the faces gives a spherical triangulation. Angles at a vertex sum to $2\pi$, and the tetrahedra with apex zero partition the hull.
+
+\textbf{Main idea.} The angle constraints alone relax agreement across shared edges. Following the eleven-vertex argument [3], we correct both faces of each edge by opposite amounts. Here we clip the correction outside an interval around the desired edges. This preserves cancellation and gives a positive lower bound on the determinant of any competing face. We impose no symmetry on the competitor.
+
+
+\section{2. A single triangular face}
+Let $A,B,C$ be the inner products on the edges opposite the three ordered vertices. The corresponding spherical angles are $\alpha,\beta,\gamma$. On the positive definite Gram domain set
+\[
+ M=\begin{pmatrix}1&C&B\\C&1&A\\B&A&1\end{pmatrix},\qquad
+ D=\sqrt{\det M}=\sqrt{1+2ABC-A^2-B^2-C^2}.
+\]
+Here $D$ is the absolute determinant of the three unit vectors. The angle $\alpha$ is in $(0,\pi)$ with $\cot\alpha=(A-BC)/D$, and likewise cyclically.
+
+Attach positive weights $x,y,z$ to the vertices, and coefficients $u,v,w$ to the corresponding opposite edges in this face. With $p(a)=\min(4/5,\max(0,a))$ use the score
+\[
+ S=D-x\alpha-y\beta-z\gamma+u p(A)+v p(B)+w p(C).
+\]
+Weights are shared by all incident faces. Coefficients on the two sides of any edge sum to zero. Hence the sum of scores is $6V-2\pi\sum_i x_i$, with $V$ the hull volume.
+
+\textbf{Stationarity tests.} Write $U=(1-A^2)u\,p'(A)$ and define $V_1,W$ cyclically. At either clipping threshold allow any slope in $[0,1]$. At a local maximum, each one-sided derivative pair straddles zero, so slopes giving zero partial derivatives exist simultaneously. Each slope occurs only in its own partial derivative. Away from the thresholds, for the actual slope, direct differentiation gives
+\[
+ R_A=(1-A^2)D S_A
+ =(1-A^2)(BC-A+x)-y(C-AB)-z(B-AC)+D U .
+\]
+For example $D\alpha_A=-1$ and $D\beta_A=(C-AB)/(1-A^2)$. With the selected slopes the same expression must vanish at a maximum. Introduce
+\[
+ L_A=D(A+BC-x)-U-C V_1-BW .
+\]
+By expansion $D(R_A,R_B,R_C)^T=-\operatorname{adj}(M)(L_A,L_B,L_C)^T$. The matrix is invertible, so every maximum has all three $L$'s zero. The checker also tests $R_A=0$ and the redundant consequence $L_A-BL_C=0$, namely
+\[
+ D\big(A(1-B^2)-x+Bz\big)-(1-B^2)U-(C-AB)V_1=0,
+\]
+and their cyclic variants. These rearrangements tighten the interval tests near singular Gram matrices.
+
+\textbf{The reference coefficients.} With all reference inner products strictly between 0 and $4/5$, the equation $R_A=0$ determines its coefficient.
+\[
+ u=\frac{1}{D}\left(A-BC-x+
+ \frac{y(C-AB)+z(B-AC)}{1-A^2}\right).\tag{1}
+\]
+The other coefficients are cyclic permutations. It remains to obtain the cancellation equations exactly and prove that stationarity gives the global maximum on each face.
+
+
+\section{3. Existence of the exact reference point set}
+The data files specify an ordered face list \texttt{F} with vertex indices starting at zero. In each triple we use ascending order. The unknowns are the point coordinates and one weight per vertex. Fix the last two coordinates of point 0 and the last coordinate of point 1 at zero. Fix three weights as specified by the dictionary \texttt{g}. These choices concern only the construction. There remain $4n-6$ real unknowns in the system. List the free coordinates in vertex order, followed by the free weights in vertex order.
+
+The square system $f=0$ consists of the $n$ equations $\|P_i\|^2-1=0$ and $3n-6$ equations requiring the two values (1) at each edge to sum to zero. Use edges in order of first appearance, traversing the three opposite edges of each face in order. For the system off the unit spheres take $D=|\det(P_i,P_j,P_k)|$ and compute all edge products directly from the coordinates. This gives a smooth extension throughout the certified box.
+
+\textbf{Root enclosure.} Divide the integer data in \texttt{g}, \texttt{z} and \texttt{R} by $10^{36}$ to obtain the fixed weights, center $c$ and preconditioning matrix $R$. On $Z=c+[-10^{-24},10^{-24}]^{4n-6}$ the checker proves
+\[
+ \|R f(c)\|_\infty<\tfrac12\,10^{-24},\qquad
+ \sup_{s\in Z}\|I-R f'(s)\|_\infty<1/2 .
+\]
+The matrix norm is the maximum absolute row sum. Thus $s\mapsto s-R f(s)$ maps the closed box to itself and is a contraction. The norm bound makes $R f'(c)$ invertible and hence $R$ invertible. Its unique fixed point is the unique zero of $f$ in $Z$.
+
+\textbf{Geometry.} For every listed face $a,b,c$ and every other point $p$ the checker proves
+\[
+ \det(a,b,c)\det(b-a,c-a,p-a)<0 .
+\]
+The origin is strictly on the side of every such triangle containing the other points. All $2n-4$ listed triangles are therefore distinct facets. Euler's bound permits no others. The checker verifies the degrees, edge incidences, positive weights and strict inequalities $0<A,B,C<4/5$. The volume intervals in the theorem follow directly by summing the enclosed determinants. The exact reference triples now satisfy the stationarity equations and all required cancellations.
+
+\section{4. Excluding a degenerate competitor}
+Fix a face and freeze its exact weights and coefficients. Let $S_*$ be its reference score and $q=\min(x,y,z)$. Since $\alpha+\beta+\gamma\ge\pi$, any competing score $S\ge S_*$ requires
+\[
+ D\ge S_*+q\pi-u p(A)-v p(B)-w p(C).
+\]
+Using the full clipping interval for each correction, the lower bound is strictly positive in every row. In the Python replay it exceeds $.0027$ for $n=13$, $.0804$ for $n=14$ and $.0110$ for $n=15$. Thus a maximum exists in the open Gram domain. Boundary limits cannot match $S_*$.
+
+
+\section{5. Global certificate and equality}
+For each face the checker encloses the reference triple and enlarges each coordinate interval by $1/500$ on both sides to form a box $T$. All its points have $D>0$ and all clipping slopes equal one. For the three-component function $L$ in Section 2, the supplied matrix $B_0$ in \texttt{local}, scaled by $10^{-36}$, satisfies
+\[
+ \sup_{s\in T}\|I-B_0 L'(s)\|_\infty<1 .
+\]
+For any two points of $T$, integrate the derivative of $s\mapsto s-B_0 L(s)$ on their segment. The inequality bounds the distance between the images by a constant strictly below one times their original distance. Two distinct zeros would both be fixed points, which is impossible. Existence already follows from Section 3.
+
+Start from $[-1,1]^3$. Repeatedly bisect the coordinates in cyclic order, retaining both closed halves. A box terminates if contained in $T$, if the Gram determinant cannot be positive, if the determinant bound in Section 4 excludes it, if a necessary stationarity equation excludes zero, or if its score upper bound is below the reference lower bound. When a box meets a clipping threshold the interval for its slope includes all of $[0,1]$. The upper bound for the score uses lower bounds for the three angles. For $\alpha=\operatorname{atan2}(D,A-BC)$ the minimum over a rectangle in $(D,A-BC)$ with $D>0$ occurs at the largest second argument. Use the smallest $D$ when that argument is nonnegative and the largest $D$ otherwise. The opposite corners give the upper angle bounds used for the reference. Both programs recompute every branch. An unresolved branch at the depth limit causes failure.
+
+\begin{center}
+\begin{tabular}{rrrr}
+\hline
+Order & Faces checked & Boxes visited & Greatest depth\\
+\hline
+13&22&228,112&42\\
+14&24&64,516&36\\
+15&26&276,386&36\\
+\hline
+\end{tabular}
+\end{center}
+The exact reference triple is a zero of $L$ inside $T$. Every global maximum belongs to the tested superlevel set, must satisfy the stationarity equations and survives every sound exclusion. The finite subdivision therefore places each maximum in $T$. This gives the unique maximum of the face score at the reference triple. Summing and cancelling gives the volume inequality on the entire indicated graph. Equality fixes every edge product and hence every edge length. Cauchy's rigidity theorem gives congruence of the convex hulls, and uniqueness of the circumsphere makes that congruence orthogonal. The graph input in Section 1 finishes the proof. \hfill$\square$
+
+\section{6. Reproduction and scope}
+Run \texttt{python3 verify.py} from the directory containing the JSON files. That checker uses only the Python standard library. All decisions use integers with interval endpoints in units of $10^{-36}$, outward rounding, integer square roots and interval automatic differentiation. Angles use quadrant reduction and two half-angle reductions followed by the alternating arctangent series through degree 25 with the first omitted term bounding the remainder. Matrix proposals are data checked by norm inequalities. No search heuristic or floating-point optimizer is needed at replay time.
+
+
+\textbf{Lean proof and replay.} The accompanying files separate two kinds of verification. The Lean kernel checks the angle derivatives and angle sum estimate, the allowed effective coefficients at both clipping thresholds, and the reduction of a sharp face comparison to isolation of competitive stationary triples. Theorems \texttt{Volumes.critical} and \texttt{Volumes.face\_bound} give the last two steps. The files also prove edge cancellation, the sum comparison with equality, an abstract contraction lemma and enclosure rules for interval addition, subtraction, multiplication, positive reciprocals and square roots.
+
+The three \texttt{Case} modules use \texttt{native\_decide} to check the output of an interval program written in Lean. They check the box counts in Section 5, including the root tests, support signs, local tests and volume brackets required for the program to return those counts. They depend on Lean's native evaluation mechanism. The Lean search uses 64 levels of fuel. All successful searches stop earlier.
+
+\newpage
+\textbf{Scope.} This preprint presents a computer-assisted proof for independent review. The Lean theorems do not yet connect every computed interval to its real-valued interpretation. In particular the arctangent enclosure, automatic differentiation, matrix bounds and subdivision still rely on the written argument and the implementations. The geometric reduction, including the external graph classification and the application of rigidity, is also outside the formal proof. There is no end-to-end Lean theorem about convex hull volume in this package.
+
+\section{References and certificate data}
+[1] S. Hoehner, \href{https://arxiv.org/abs/2611.10777}{\emph{On maximum volume polytopes inscribed in the sphere}}, arXiv:2611.10777, 2026. Theorem 1.3, Tables 7--8, Remark 6.1.
+
+[2] L. Wimmer, \emph{Das maximale Volumen der konvexen H\"ulle von Punkten auf der Einheitskugel}, dissertation, Universit\"at Salzburg, 1998. Chapters IV and VI, as reported in [1].
+
+[3] J. Budnitz, \href{https://jacobbudnitz.com/mathematics/eleven-vertices}{\emph{The Maximum Volume of Eleven Vertices on the Unit Sphere}}, 2026.
+
+[4] R. H. Hardin, N. J. A. Sloane and W. D. Smith, \href{https://neilsloane.com/maxvolumes/index.html}{\emph{Maximal Volume Spherical Codes}}, numerical tables for three dimensions, entries 13--15.
+
+\section{Rational enclosures}
+For ease of comparison the following are the exact integer endpoints produced by the verifier. Divide each by $10^{36}$. The box radii in Section 3 are small enough to leave substantial room at the precision quoted in the theorem.
+\begin{center}
+\begin{tabular}{rl}
+\hline
+Order & Endpoints, lower then upper\\
+\hline
+13 & \texttt{2612834152060219091210928521173052513}\\
+   & \texttt{2612834152060219091210955942673982367}\\[4pt]
+14 & \texttt{2720977899348648670826949250832766011}\\
+   & \texttt{2720977899348648670826980982798043494}\\[4pt]
+15 & \texttt{2804379381835039522367486635979206540}\\
+   & \texttt{2804379381835039522367520579416384950}\\
+\hline
+\end{tabular}
+\end{center}
+The Python replay log gives the order, zero-based face index, number of boxes visited and maximum depth for each face. The JSON files contain all coordinates and matrix inputs. The programs check the proposed data. A run must finish with a \texttt{PASS} line for each of the three orders.
+
+
+\textbf{Acknowledgment.} OpenAI Codex assisted with the argument, the verification programs and the preparation of this manuscript.
+\end{document}

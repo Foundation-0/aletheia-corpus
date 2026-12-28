@@ -1,0 +1,11 @@
+import Init
+#check List.mem_rotate
+#check List.rotate
+#check List.take_append_drop
+#check List.mem_of_mem_take
+#check List.mem_of_mem_drop
+#check List.mem_map_of_mem
+#check Nat.and_or_distrib_left
+#check Nat.or_eq_zero
+#check List.all_eq_true
+#check Nat.or_eq_zero_iff

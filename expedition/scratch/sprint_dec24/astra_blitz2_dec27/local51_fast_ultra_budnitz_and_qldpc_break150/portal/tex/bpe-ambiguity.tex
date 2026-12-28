@@ -1,0 +1,90 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,margin=0.9in]{geometry}
+
+% Align the first title with the text margin and give wrapped lines room.
+\usepackage{etoolbox}
+\makeatletter
+\patchcmd{\@maketitle}{\global\topskip42\p@}{\global\topskip14\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title position}{}}
+\patchcmd{\@settitle}{\baselineskip14\p@}{\baselineskip20\p@}{}{\PackageError{reading-edition}{Cannot adjust AMS title line spacing}{}}
+\makeatother
+\usepackage{amssymb,graphicx,float}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+
+% Shared reading-edition format for future manuscripts.
+\newtheoremstyle{archivecolon}{8pt}{8pt}{\itshape}{}{\bfseries}{:}{.5em}{}
+\theoremstyle{archivecolon}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\setcounter{secnumdepth}{0}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{2\baselineskip}{\baselineskip}{\large\bfseries}}
+\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{\baselineskip}
+\setlength{\abovedisplayskip}{1.2\baselineskip}
+\setlength{\belowdisplayskip}{1.2\baselineskip}
+\setlength{\abovedisplayshortskip}{1.1\baselineskip}
+\setlength{\belowdisplayshortskip}{1.1\baselineskip}
+\fancyhf{}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\pagestyle{fancy}
+
+\title[Ambiguous initial tokens in BPE]{\LARGE\bfseries A compression bound for byte-pair encoding\\fails on ambiguous initial tokens}
+\date{December 5, 2026}
+\begin{document}
+\raggedbottom
+\begin{abstract}
+Baliga, Xie and Byju asked whether their greedy compression guarantee extends to inputs where different consecutive sequences of initial tokens spell the same string. We construct an input on which every four-step greedy run saves 132 tokens, although four legal merges save 288. The proposed guarantee requires at least 135. Xiaoyu He had already disproved the guarantee and determined the asymptotic order. A family gives a worst-case ratio at most one sixth as the budget grows. Both constructions use replacement counts and identify tokens by spelling. They give an exact test case for a tokenizer operating on an already segmented input with ambiguous token spellings.
+\end{abstract}
+\maketitle\thispagestyle{fancy}
+\vspace{-3.5\baselineskip}
+\section{Four merges}
+In one step a rule replaces a pair of adjacent tokens by the token spelling their concatenation. A full merge scans left to right and takes every disjoint occurrence. Greedy chooses a pair maximizing the number of replacements. In a word table the score is the sum of counts weighted by row multiplicity. Utility is the number of tokens saved. Let $\mathrm{OPT}_k$ be the largest saving by $k$ rules with partial replacements allowed. Any full sequence supplies a lower bound for it.
+
+Baliga, Xie and Byju~\cite{new} proved $G_k\ge c_k\mathrm{OPT}_k$ for each greedy run in the uniquely decodable spelling model, where $c_k=(1-(1-2/k)^k)/2$. Section~11 asks if the same statement holds when distinct sequences of initial tokens occurring in the input may have the same spelling.
+
+\begin{theorem}
+There is a single input of 875 initial tokens for which every four-rule greedy run saves 132 tokens and four full rules save 288. In particular $G_4/\mathrm{OPT}_4\le 11/24<15/32=c_4$.
+\end{theorem}
+Write $u_j=a^{2^j}$ for a single token. For each $j=0,1,2$, start a row with $u_j,u_j$. For $i=j+1,\ldots,3$, place $u_i$ either at the left or at the right. Include every such row with multiplicity $4\cdot2^j$. Each starting level contributes 32 row copies. Add four other rows, $[A,B],[C,D],[E,F],[G,H]$, each with multiplicity 33, using eight new letters.
+
+\begin{figure}[H]
+\centering\includegraphics[width=.84\linewidth]{bpe-figure.pdf}
+\caption{A row starting at level zero. Two initial tokens spelling $a$ merge to the existing spelling $aa$. This creates the next productive pair.}
+\end{figure}
+
+The maximum replacement count among the productive rows is 32. For direct inspection, the score matrix in the order $u_0,u_1,u_2,u_3$, with source tokens indexing rows, is
+\[
+\begin{pmatrix}32&16&8&4\\16&32&24&12\\8&24&32&32\\4&12&32&0\end{pmatrix}.
+\]
+Each of the four new-letter pairs scores 33. Merging one exhausts its row and leaves all other scores unaffected, so every greedy order saves $4\cdot33=132$. Instead, use $(u_i,u_i)$ at $i=0,1,2,3$ in this order. In each productive row the current central block merges with its equal-spelling neighbor at each eligible step until only one token remains. The three groups save $32(4+3+2)=288$. The sequences $[u_0,u_0]$ and $[u_1]$ both occur and spell the same string.
+
+To obtain one string, write out all 228 rows with a fresh separator character between each two consecutive copies. A pair touching a separator has at most one occurrence. None can compete with a remaining score-33 pair. The four alternative rules do not cross separators. The string thus has exactly the same two savings, with 875 initial tokens including separators.
+
+\section{A family with limiting upper bound one sixth}
+Fix $3\le L\le k$ and a positive integer $M$ divisible by $6L$. Use $M/L$ productive rows of each starting level $0\le j<L$. As before put $u_j,u_j$ in the center. Place each $u_i$, $j<i<k$, on the side prescribed at position $i$ by a cyclic shift of $RLRRLL$. Use the six shifts equally often at every start. The doubling rules save $M(k-(L-1)/2)$.
+
+In one period, the right positions are $0,2,3$ and the left positions are $1,4,5$. On either side the three cyclic gaps between successive positions have lengths $1,2,3$, each once. For $i<h$, if the row starts before $i$, the ordered pair $u_i,u_h$ occurs precisely when $i,h$ are consecutive right positions. At most one of the six shifts has the specified gap starting at $i$. For the reversed pair use consecutive left positions. If the row starts at $i$ the corresponding probability is at most $1/2$, and if it starts later it omits $u_i$. Thus each ordered unequal pair scores at most $M(1/6+1/(2L))$. An equal pair occurs only at its starting level and scores $M/L$, within the same bound for $L\ge3$. Add $k$ private two-token rows, each with multiplicity one greater than the greatest productive score. Every greedy order exhausts just these rows. Consequently
+\[
+ \frac{G_k}{\mathrm{OPT}_k}\le
+ \frac{k\big(1/6+1/(2L)+1/M\big)}{k-(L-1)/2}.
+\]
+Take $L=\lfloor\sqrt{k}\rfloor$ and let $M$ grow through multiples of $6L$. The upper bound tends to $1/6$. Fresh separators give the same conclusion for single inputs. This establishes an upper bound on the worst-case ratio in the ambiguous model. He~\cite{he}, Theorem~3.1, had already determined the stronger $\Theta(k^{-1/2})$ worst-case rate.
+
+\section{Prior examples and verification}
+Kozma and Voderholzer~\cite{esa} analyzed greedy pair encoding with fresh symbols. Theorem~13 and Proposition~23 of~\cite{new} give the finite guarantee and its transfer to uniquely decodable spellings. The ambiguous examples in their Section~8 and Appendix~D already show that the underlying counting inequality and the fresh-symbol equivalence can fail. On their actual two-row examples, the worst greedy and best full savings at the printed budgets are respectively $(2,3)$ and $(3,4)$. Even allowing partial merges, the first optimum is 3: three is attained and four would require compressing each row to one token, including a four-token row whose distinct adjacent pairs each occur once on its first move. The second optimum is at most four by the row lengths. Neither example violates the ratio bound. Their Appendix~G also reports no violation in 7,135 ambiguous inputs.
+
+Our finite Lean certificate checks a maximizing greedy order and both exact savings on the weighted table. An independent single-string implementation checks all 24 orders on the literal guarded input. The general family and the transfer to single strings have written proofs above. The result concerns the initial-token and merge-budget model of the question. Standard byte alphabets are uniquely decodable. He established the failure earlier. The four-step instance supplies a small verification example.
+\section*{Contributions and use of artificial intelligence}
+Jacob Budnitz initiated the search for published problems in computational linguistics and set the requirements for proof, formal verification and publication review. OpenAI Codex assisted with analyzing ambiguous token spellings and checking the compression bound. It drafted and revised the manuscript under Budnitz's direction.
+
+\begin{thebibliography}{9}
+\bibitem{he} X. He, \emph{Greedy byte-pair encoding under spelling ambiguity: tight square-root bounds, word-end markers, and vocabulary-cap semantics}, 26 November 2026. \href{https://doi.org/10.5281/zenodo.24560649}{doi:10.5281/zenodo.24560649}.
+\bibitem{new} K. Baliga, A. Xie and A. Byju, \emph{Greedy BPE with replacement counts achieves the tight approximation ratio $(1-e^{-2})/2$}, version 3, 23 November 2026. \href{https://arxiv.org/abs/2611.08671v3}{arXiv:2611.08671v3}.
+\bibitem{esa} L. Kozma and J. Voderholzer, \emph{Theoretical analysis of byte-pair encoding}, ESA 2026, LIPIcs 388, article 80. \href{https://doi.org/10.4230/LIPIcs.ESA.2026.80}{doi:10.4230/LIPIcs.ESA.2026.80}.
+\end{thebibliography}
+\end{document}

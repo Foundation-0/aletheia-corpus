@@ -1,0 +1,30 @@
+set -eu
+cd deliverable
+for f in README.md REPORT.md FINDINGS.md; do
+ python3 -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py" "$f" --dupes --strict
+done
+for p in verify/subsets.py verify/intersections.py; do
+ python3 -I -B "$p"
+ python3 -I -O -B "$p"
+ python3 -I -B -W error "$p"
+done
+python3 -I -B - <<'PY'
+import ast,re
+from pathlib import Path
+for p in Path(".").rglob("*"):
+ if p.name in {".lake","__pycache__"}:raise ValueError(p)
+ if not p.is_file():continue
+ s=p.read_text()
+ if re.search(r'/home/|CLOUD[0-9]|ASTRA|OpenAI|Codex|anthropic|ChatGPT|GPT-[0-9]',s,re.I):raise ValueError(p)
+ if p.suffix==".lean":
+  if re.search(r'\b(sorry|admit|axiom|native_decide|unsafe|Mathlib)\b',s):raise ValueError(p)
+  for im in re.findall('^import (.+)$',s,re.M):
+   if im!='Init' and not im.startswith('Defect.'):raise ValueError(im)
+ if p.suffix=='.py':
+  for node in ast.walk(ast.parse(s)):
+   if isinstance(node,(ast.Assert,ast.Div)) or (isinstance(node,ast.Constant) and isinstance(node.value,float)):raise ValueError(p)
+print("source scans passed")
+PY
+if grep -nP '\x{2014}' *.md; then exit 1; fi
+if grep -niE 'notably|importantly|worth noting|at its core|i would say|right shape|right design|step in the right direction|no shame|that is okay' *.md; then exit 1; fi
+../seedcheck <data/bases.txt

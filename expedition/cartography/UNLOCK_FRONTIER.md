@@ -2941,3 +2941,27 @@ Card status reflects the original excavation and the scope of the recorded contr
 3. **Strike 3 (Astra, ML/kernels):** Paper 7 `W(F_h)` + `(23,31)` swizzle into WD-CSD v5.1 gather; kurtosis cliff predictor test for LUT4 W8 selection.
 4. **Strike 4 (Opus 5.6, physics):** complete V5/V3b/V8/V1 `PARTIAL` follow-throughs with finite-thickness/dynamic-dispersion/EMT suites.
 5. **Strike 5 (Mistral, audits/shipping) — THIS PASS:** ledger/shipping reconciliation, `PI_INBOX` de-duplication, M1 Max PR reviews (`math0#367` reviewed with 60 s leanchecker scope limit; `silic0n#23` still open), hygiene cleanup.
+
+## 90. Dec 28 Savant 4M Sweep · S1–S4 Unlock Horizon (2026-12-28)
+
+> Source: `scratch/sprint_dec24/savant_sweep_dec28/SAVANT_4M_SWEEP_DEC28_RECEIPT.md` (window `2026-12-27T19:58Z → 2026-12-28T01:41Z`, read-only sweep, `savant_sweep: 0/10`). This section records the S1–S4 unlock horizon entries from the sweep's Top-5 Immediate High-Impact Next Strikes.
+
+### S1 · General `Δ=2 ⇔ σ_2 ∪ Tan` + Cayley hyperdeterminant (`OPUS56_V29`, queue row 105)
+
+- **Bare operator.** For arbitrary dimensions `a,b,c >= 2` and arbitrary integer rank-one tensors `x_1,x_2` with `x_1+x_2 = 2E`, prove in Init-only Lean 4.37.1 that `E mod 2 ∈ σ_2 ∪ Tan(σ_2)` where `σ_2 = {Σ_{i=1}^2 u_i⊗v_i⊗w_i}` and `Tan` is its Zariski tangent set. In `2×2×2` the exhaustive count is `190+136−82 = 244/256`, with the 12 missed tensors rank-3 non-tangent. Extends V26's `even_sum_halves_rank_le` (`math0#426`) to a full classification; connects to Cayley hyperdeterminant boundary-rank geometry.
+- **Kill gate.** Any `E ∉ σ_2 ∪ Tan` reachable by `x_1+x_2=2E` in `2×2×3` or `3×3×3` kills the general isomorphism; any Lean theorem depending on non-standard axiom/`sorry` rejected.
+
+### S2 · Dory-2.0-4B v4 + Loop `ClockGate` (`GPU_STRIKE4`, queue row 103)
+
+- **Bare operator.** Move the 256-entry polar pair table from global to `__constant__`/shared memory; close Dory-2.0-4B blueprint `64/65 → 65/65` by routing the one NF4 exception (`layers.51.loop_conditioning.adapter_gate`) through NF4/RVQ; crack real-LLM ClockGate `0%` with per-layer exact Lipschitz/contraction bounds; close LUT-4 vs NF4 raw-PPL gap (`8.7214` vs `8.6431`) via finer scale or per-row outlier scale while keeping KL `0.06645 < 0.07353`.
+- **Kill gate.** Any regression >1% in KL/Top-1/Top-5 or Design-A `B1/128` tok/J rejects the codec change; PPL must reach `<=8.65`; any certified exit flip rejects the exit rule; certified savings `<10%` at 0 flips kills the margin-certificate line for real LLMs.
+
+### S3 · SpinorFlow certified BAOAB (`SOP-28` orthogonal strike)
+
+- **Bare operator.** Compute the exact Lipschitz/contraction constant of the SpinorFlow BAOAB map on `S^2`/`S^3` for small sphere-chain models (`C<=48`, `K<=22`); derive a ClockGate-style margin bound on `||s×h|| = ||(I−ss^T)h||`. Run Adaptive-`K` with the certified bound on a sphere chain trained with `L_eq`. Test 3 control arms: uncertified residual stop, certified bound, shared fixed `W_0` vs Procrustes-fitted frame. Bridges dynamical/spinor physics with certified run-time stopping.
+- **Kill gate.** If the BAOAB Lipschitz constant `L >= 1` on the tested chain, no nontrivial contraction bound exists → abort and report the obstruction. If certified stopping gives any flip, or `<30%` savings at 0 flips, report failure.
+
+### S4 · `Cyphrme/factoring-trust` coupled & bounded `D ∩ C ∩ M` (`OPUS56_V30`, queue row 106, `LPI-390`)
+
+- **Bare operator.** Deep analysis + Why-Peel + Lean/proofs of the characterization that enduring verification = **D ∩ C ∩ M** (determination, certifiability-given-context, monotonicity) under cohesion of commitment map κ + faithful verifier grants. Concrete targets: (1) stratum closure necessity — construct explicit non-closed Γ counterexample or prove necessity; (2) down-linearity iff generalization beyond list model; (3) Boolean rank exactly 3 vs collapse to 2; (4) axiom-footprint audit of `no-best-repair`; (5) cross-pillar exact-operator transfer vs Aletheia `trust_core`.
+- **Kill gate.** Any D/C/M factorization claim without an exact Lean-mechanized witness on both sides of the boundary is scoped `PARTIAL`. H4-CLEAN (pure math / computability / formal verification — zero ML/LLM/quant content).
