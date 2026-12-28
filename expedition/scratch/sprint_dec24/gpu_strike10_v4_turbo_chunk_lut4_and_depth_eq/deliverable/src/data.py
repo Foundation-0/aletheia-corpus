@@ -11,7 +11,9 @@ hub = Path(os.environ["HF_HUB_CACHE"])
 
 
 def save(path, obj):
-    Path(path).write_text(json.dumps(obj, separators=(",", ":"), allow_nan=False) + "\n")
+    Path(path).write_text(
+        json.dumps(obj, separators=(",", ":"), allow_nan=False) + "\n"
+    )
 
 
 def check(ok, msg):

@@ -5209,3 +5209,34 @@ Batch reconciliation of the autonomous frontier wave. Full per-PR records with e
 - **Pure-math formalization surge:** 6 Lean 4.37.1 formalization PRs (definition#63/#64/#65, math0#433/#434/#435/#436) spanning coding homology, Laver tables, Diophantine reciprocity, combinatorial games, Witt-carry dual sieves, order-lattice combinatorics, and simplicial topology — all with blinded audit PASS and apros 0/0 live read-back.
 - **GPU quantization honesty:** `GPU_STRIKE8` (kernels#74) ships `ssclv_b1_equilibrium_and_v5_native`; `delta_ssclv_bf16_v51` (kernels#75, Draft) records an honest NO-GO on SphereMap v5.1 (SSCLV bit-exact but 0.516× speed FAIL) while `chunk_gemv_bf16.cu` passes 0/37.3M mismatches at 2.24–2.89× — keeping v4 as the production path.
 - **Witt-carry thread closure:** `OPUS56_V34` (Dual Singular-Locus Quadratic-Form Sieve) closed 1-for-1 as its core result shipped in `WittCarryDualSieve` (math0#435, PR #36) with 2,064,755 duals + exact lookup repair.
+
+### LPI-411 (PI Insight, 2026-12-28T07:02Z) — Point-Observer Medium Deconvolution & Channel-Noise Inversion for Inference (`ALIVE`)
+- **Raw PI Lens:** An observer only collects information at the local spacetime point it occupies and must infer the rest by modelling, cancelling, and reversing noise/distortion added by the intervening medium and interactions (`y = H(x) + eta`); identify where established scientific inverse-problem machinery (Wiener/Tikhonov deconvolution, adaptive-optics guide-star/pilot calibration, LIGO colored-noise matched-filter whitening `Sigma_eta^{-1/2}`, astronomy dark-frame/flat-field & VLBI closure-phase common-mode cancellation, Kalman innovation-SNR stopping, Kramers-Kronig dispersion inversion, tomographic multi-view recovery, and Bayt al-Hikma optical/astronomical error cancellation per `SOP-16`) genuinely transfers onto inference stages (tokenizer, residual stream, attention/KV, quantized weights, readout, looped settling) under Law 5 (zero vocabulary smuggling).
+- **SOP-19 Interposition Hit:** `Optimization & Quantization (SiliQuant / Weft)` (`ellipsoid_affine_whitening`, `convex_covering_packing`, `track-s77-mellin-glu-wsp-quantization-tomography`), bridging to `SiliKernels`/`SphereMap v4`/`Dory`, pure inverse problems, and `Bayt al-Hikma`.
+- **Preregistration:** `scratch/sprint_dec24/lpi411_observer_medium_deconvolution/PREREGISTRATION_LPI411.md` (`SHA-256: 90efb0dd86430882c8945d263941d9fd3d64c34ddd34a183ccef787fc5eb85c2`).
+- **Auto-Dispatched Tracks:** Track A (`claude-opus-5-6`, pure math/physics `H4`-spotless inverse theory -> `OPUS56_LPI411_INVERSE_THEORY.md`) + Track B (`gpt-6.3-astra`, CPU-only 7-stage Law-5 inference mapping + synthetic Wiener/COSTAR/Dark-Frame oracle + `GPU_STRIKE11` silicon design -> `ASTRA_LPI411_INFERENCE_MAPPING.md`).
+
+## Dec-28 Wave D (`DEC28D`) — 2026-12-28 (autonomous frontier wave)
+
+### 42 consecutive 100% CI+CodeQL green org PRs on first push
+
+- **PR #40 → [Moissanite-Labs/kernels#76](https://github.com/Moissanite-Labs/kernels/pull/76)** (`GPU_STRIKE10` `SphereMap v4-Turbo + chunk_lut4 + Suffix-PLD + Depth-Essential Pointer`, Draft) @ `a6cb587a3d4599da22df871d8bdae943c0aec73d` — 3/3 PASS on RTX 3080: `v4-Turbo` 36.885 tok/s / 0.5401 tok/J 6-way dominance over bnb/bnb_cached/NF4 with exact 0.0 logit diff; `chunk_lut4_gemv.cu` + zero-weight Suffix-PLD 59.458 tok/s bit-exact 2,304/2,304; 3-seed depth-essential adaptive two-graph 100.0% hard accuracy at 1.292–1.302x speed; 76/76 SHA256SUMS, WEIGHTS=0, blinded audit PASS 0/0/0 + SOP-27 Why-Peel, apros 0/0, 25/25 CI+CodeQL PASS.
+- **PR #41 → [[REDACTED_SECRET:private_org_ref]#66](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/66)** (`OPUS56_V43` `ExtremalRamsey`, Ready) @ `1d7226af51febf0a9bdd528aee2b454197264325` — 324 `Init`-only Lean 4.37.1 theorems, 1,374/1,374 parity across 30 fault codes, 40/40 SHA256SUMS, blinded audit PASS 0/0/0 + SOP-27 Why-Peel, apros 0/0, `verify` PASS 7s.
+- **PR #42 → [Foundation-0/math0#437](https://github.com/Foundation-0/math0/pull/437)** (`OPUS56_V42` `FiniteGroupsSylow`, Draft) @ `b69fbecf08c765816f50bf89875bf16a353dea48` — 531 `Init`-only Lean 4.37.1 theorems, 1,495/1,495 parity across 48 fault codes, 43/43 SHA256SUMS, blinded audit PASS 0/0/0 + SOP-27 Why-Peel, apros 0/0, CI+CodeQL PASS.
+
+### `LPI-411` status (`ALIVE`)
+
+- **Track A COMPLETE** (`OPUS56_LPI411`): 86/86 exact `Fraction` checks, `verify_inverse_theory.py` RC=0; artifact `scratch/sprint_dec24/lpi411_observer_medium_deconvolution/OPUS56_LPI411_INVERSE_THEORY.md` (sha256 `8719a4acd92830f61a11788ba2b9a223f1f65edb6f288a18a689c4359b7dd55f`).
+- **Track B COMPLETE** (`ASTRA_LPI411`): 7-stage Law-5 verdicts + 9/9 synthetic Wiener/COSTAR/Dark-Frame joint wins vs 0/9 blind whitening, `verify_inference_deconv_toy.py` RC=0; artifact `scratch/sprint_dec24/lpi411_observer_medium_deconvolution/ASTRA_LPI411_INFERENCE_MAPPING.md` (sha256 `cfc2e053493f7b9e9037bf061e34ca576b5d49e87c6d3eb4b8d61d2942d4ecb4`).
+- **`GPU_STRIKE11`** (task-98745) completed on RTX 3080 at 2026-12-28T07:36Z with an honest 3/3 preregistered-hypothesis FAIL (receipt `scratch/sprint_dec24/gpu_strike11_observer_medium_deconvolution/GPU_STRIKE11_RECEIPT.md`); blinded Flash audit launched. Follow-up **`GPU_STRIKE12`** (SOP-25 full-stack observer + KV-bifurcation inversion) `RUNNING` live on RTX 3080 — keeping `LPI-411` strictly `ALIVE`.
+
+### Active wave (queue rows 125–127, `RUNNING`)
+
+- **`OPUS56_V44`** (`FiniteFieldsCyclotomy` + Wedderburn's Little Theorem) — row 126.
+- **`OPUS56_V45`** (`DiscreteGeometryConvexity` — general-d Radon/Carathéodory/Helly, exact Q Farkas/LP strong duality, Pick's Theorem + Reeve 3D obstruction) — row 127.
+- **`GPU_STRIKE12`** (`LPI-411` real silicon, SOP-25 inversion of `GPU_STRIKE11`) on RTX 3080.
+
+### Standing Raz sign-off holds (unchanged)
+
+- **Public HF:** `SphereMap v4-Turbo` candidate strictly HELD for Raz sign-off (no upload).
+- **3rd-party PRs/comments:** `Cyphrme/factoring-trust`, `LOCAL49`, `jschmied/slrn#135` strictly HELD for Raz sign-off.

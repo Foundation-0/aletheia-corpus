@@ -110,7 +110,9 @@ class Sampler:
             for line in self.child.stdout:
                 t, p, c, a, m, v, u = line.split()
                 self.samples.append(
-                    Sample(float(t), float(p), float(c), int(a), int(m), float(v), int(u))
+                    Sample(
+                        float(t), float(p), float(c), int(a), int(m), float(v), int(u)
+                    )
                 )
         except Exception as exc:
             self.failure = exc

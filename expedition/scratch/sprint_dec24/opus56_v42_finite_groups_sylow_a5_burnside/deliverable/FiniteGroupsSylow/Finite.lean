@@ -43,21 +43,6 @@ theorem nodup_of_map {α : Type u} {β : Type v} {f : α → β} {l : List α} (
     l.Nodup :=
   (List.pairwise_map.1 h).imp fun hne e => hne (congrArg f e)
 
-/-- A map is injective on a list whose image has no repetition. -/
-theorem inj_of_nodup_map {α : Type u} {β : Type v} {f : α → β} {l : List α} (h : (l.map f).Nodup)
-    {x y : α} (hx : x ∈ l) (hy : y ∈ l) (e : f x = f y) : x = y := by
-  induction l with
-  | nil => cases hx
-  | cons a l ih =>
-    rw [List.map_cons, List.nodup_cons] at h
-    cases hx with
-    | head => cases hy with
-      | head => rfl
-      | tail _ hy => exact absurd (e ▸ List.mem_map_of_mem hy) h.1
-    | tail _ hx => cases hy with
-      | head => exact absurd (e ▸ List.mem_map_of_mem hx) h.1
-      | tail _ hy => exact ih h.2 hx hy
-
 section Card
 
 variable {α : Type u} {β : Type v} [Fintype α] [Fintype β]
@@ -154,11 +139,6 @@ theorem card_split (s p : α → Prop) :
     exact ⟨fun h => h.elim And.left And.left, fun h => (Classical.em (p x)).elim
       (fun hp => .inl ⟨h, hp⟩) fun hp => .inr ⟨h, hp⟩⟩
 
-/-- Union bound. -/
-theorem card_or_le (s t : α → Prop) : card (fun x => s x ∨ t x) ≤ card s + card t := by
-  rw [card_split (fun x => s x ∨ t x) s]
-  exact Nat.add_le_add (card_mono fun x h => h.2) (card_mono fun x h => h.1.resolve_left h.2)
-
 /-- The size of a disjoint union. -/
 theorem card_or_disjoint {s t : α → Prop} (h : ∀ x, s x → ¬ t x) :
     card (fun x => s x ∨ t x) = card s + card t := by
@@ -243,25 +223,6 @@ instance {α : Type u} {β : Type v} [Fintype α] [Fintype β] : Fintype (α ⊕
     | .inl a => List.mem_append.2 (.inl (List.mem_map_of_mem (Fintype.complete a)))
     | .inr b => List.mem_append.2 (.inr (List.mem_map_of_mem (Fintype.complete b)))
 
-theorem size_sum (α : Type u) (β : Type v) [Fintype α] [Fintype β] :
-    size (α ⊕ β) = size α + size β := by
-  simp [size, Fintype.elems]
-
-/-- Counting a subset of a disjoint union. -/
-theorem card_sum {α : Type u} {β : Type v} [Fintype α] [Fintype β] (s : α ⊕ β → Prop) :
-    card s = card (fun a => s (.inl a)) + card (fun b => s (.inr b)) := by
-  obtain ⟨l, hn, hl, hs⟩ := exists_list fun a => s (.inl a)
-  obtain ⟨m, hn', hl', hs'⟩ := exists_list fun b => s (.inr b)
-  rw [← hl, ← hl', ← List.length_map (f := Sum.inl (β := β)) (as := l),
-    ← List.length_map (f := Sum.inr (α := α)) (as := m), ← List.length_append]
-  refine card_eq_length (List.nodup_append.2 ⟨nodup_map_of_inj hn fun _ _ _ _ e => Sum.inl.inj e,
-    nodup_map_of_inj hn' fun _ _ _ _ e => Sum.inr.inj e, ?_⟩) ?_
-  · intro a ha b hb e
-    obtain ⟨_, _, rfl⟩ := List.mem_map.1 ha
-    obtain ⟨_, _, rfl⟩ := List.mem_map.1 hb
-    cases e
-  · rintro (a | b) <;> simp [hs, hs']
-
 /-- A subtype of a finite type is finite. -/
 noncomputable instance {α : Type u} [Fintype α] (p : α → Prop) : Fintype {x // p x} where
   elems := by
@@ -281,28 +242,6 @@ noncomputable instance {α : Type u} [Fintype α] (p : α → Prop) : Fintype {x
     exact List.mem_filterMap.2 ⟨x.1, Fintype.complete _, by simp [x.2]⟩
 
 /-! ## Pigeonhole for colourings -/
-
-/-- A map into `Fin k`, or into numbers below `k`, that is injective on `s` gives `card s ≤ k`. -/
-theorem card_le_of_colour {α : Type u} [Fintype α] {s : α → Prop} {k : Nat} (f : α → Nat)
-    (hk : ∀ x, s x → f x < k) (hf : ∀ x y, s x → s y → f x = f y → x = y) : card s ≤ k := by
-  have : card s ≤ card (fun _ : Fin k => True) :=
-    card_le_of_rel (fun x (i : Fin k) => f x = i.1) (fun x hx => ⟨⟨f x, hk x hx⟩, trivial, rfl⟩)
-      fun x x' i hx hx' h h' => hf x x' hx hx' (h.trans h'.symm)
-  rwa [card_univ, size_fin] at this
-
-/-- An injective colouring of a `k`-element set by numbers below `k` uses every colour. -/
-theorem colour_surj {α : Type u} [Fintype α] {s : α → Prop} {k : Nat} (f : α → Nat)
-    (hk : ∀ x, s x → f x < k) (hf : ∀ x y, s x → s y → f x = f y → x = y) (hc : card s = k)
-    {i : Nat} (hi : i < k) : ∃ x, s x ∧ f x = i := by
-  apply Classical.byContradiction
-  intro hn
-  have h1 : card s ≤ card (fun j : Fin k => True ∧ j ≠ ⟨i, hi⟩) :=
-    card_le_of_rel (fun x (j : Fin k) => f x = j.1)
-      (fun x hx => ⟨⟨f x, hk x hx⟩, ⟨trivial, fun e => hn ⟨x, hx, congrArg Fin.val e⟩⟩, rfl⟩)
-      fun x x' j hx hx' h h' => hf x x' hx hx' (h.trans h'.symm)
-  have h2 := card_erase (s := fun _ : Fin k => True) (a := ⟨i, hi⟩) trivial
-  rw [card_univ, size_fin] at h2
-  omega
 
 /-- The members of a finite subset can be numbered from `0` to `card s - 1`. -/
 theorem exists_numbering {α : Type u} [Fintype α] (s : α → Prop) :
@@ -411,13 +350,6 @@ theorem sum_single (a : α) (f : α → Nat) (h : ∀ x, x ≠ a → f x = 0) : 
     · simp [e, h x e]
   rw [this, sum_ite_const, card_eq_one, Nat.mul_one]
 
-theorem le_sum (a : α) (f : α → Nat) : f a ≤ sum f := by
-  classical
-  have := sum_single a (fun x => if x = a then f x else 0) fun x h => by simp [h]
-  simp only [↓reduceIte] at this
-  rw [← this]
-  exact sum_mono fun x => by split <;> omega
-
 end Sum
 
 /-! ## Fibres of a map -/
@@ -506,10 +438,6 @@ theorem sum_mod_congr {p : Nat} {f g : α → Nat} (h : ∀ x, f x % p = g x % p
   | cons a l ih => simp only [List.map_cons, List.sum_cons]; rw [Nat.add_mod, h a, ih, ← Nat.add_mod]
 
 end Fibre
-
-/-- Two list-based finiteness instances on one type give the same size. -/
-theorem size_instance {α : Type u} (i j : Fintype α) : @size α i = @size α j :=
-  @size_eq_of_bij α α i j id (fun _ _ h => h) fun y => ⟨y, rfl⟩
 
 theorem size_pos {α : Type u} [Fintype α] (a : α) : 0 < size α := by
   rw [← card_univ]; exact card_pos.2 ⟨a, trivial⟩

@@ -52,6 +52,25 @@ theorem entry_lt {b n w : Nat} {t : List Nat} (h : allLt b t = true) (hl : t.len
   rw [Nat.succ_mul] at this
   omega
 
+/-- Reading the packed table is reading the list. -/
+theorem look_eq {w : Nat} {t : List Nat} (h : allLt w t = true) : look w t = entry w t := by
+  have key : ∀ (t : List Nat) (k : Nat), allLt w t = true → pack w t / w ^ k % w = t.getD k 0 := by
+    intro t
+    induction t with
+    | nil => intro k _; simp [pack]
+    | cons a l ih =>
+      intro k h
+      simp only [allLt, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at h
+      have hw : 0 < w := by omega
+      cases k with
+      | zero => simp [pack, Nat.mod_eq_of_lt h.1]
+      | succ k =>
+        rw [Nat.pow_succ, Nat.mul_comm, ← Nat.div_div_eq_div_mul, pack, Nat.add_mul_div_left _ _ hw,
+          Nat.div_eq_of_lt h.1, Nat.zero_add, ih k h.2]
+        simp
+  funext i j
+  exact key t _ h
+
 /-! ## Elements, tables and lists -/
 
 /-- The elements of a group given by a table with `n` rows: the numbers below `n`. -/
@@ -133,7 +152,7 @@ structure GroupOk (n e : Nat) (t v : List Nat) : Prop where
 theorem withGroup_ok {n e : Nat} {t v : List Nat} {k : CheckResult} (hs : tableShape n t v = true)
     (he : e < n) (ht : allLt n t = true) (hv : allLt n v = true) (h : withGroup n e t v k = .ok) :
     GroupOk n e t v ∧ k = .ok := by
-  simp only [withGroup, ensure_ok, allB_iff, beq_iff_eq] at h
+  simp only [withGroup, look_eq ht, ensure_ok, allB_iff, beq_iff_eq] at h
   simp only [tableShape, Bool.and_eq_true, beq_iff_eq] at hs
   exact ⟨⟨hs.1, hs.2, he, ht, hv, h.1, h.2.1, h.2.2.1⟩, h.2.2.2⟩
 
@@ -155,7 +174,8 @@ theorem realizes : Realizes (tableGroup h) t := fun _ _ => rfl
 theorem val_mul (a b : Elt n) : letI := tableGroup h; (a * b).val = entry n t a.val b.val := rfl
 theorem val_one : letI := tableGroup h; (1 : Elt n).val = e := rfl
 theorem val_inv (a : Elt n) : letI := tableGroup h; (a⁻¹).val = at0 v a.val := rfl
-theorem val_conj (g x : Elt n) : letI := tableGroup h; (g * x * g⁻¹).val = conjB n t v g.val x.val := rfl
+theorem val_conj (g x : Elt n) : letI := tableGroup h; (g * x * g⁻¹).val = conjB n t v g.val x.val := by
+  rw [conjB, look_eq h.lt_t]; rfl
 
 theorem val_eq_one (a : Elt n) : letI := tableGroup h; a = 1 ↔ a.val = e :=
   ⟨fun e => by rw [e]; rfl, fun e => Elt.ext e⟩
@@ -166,7 +186,7 @@ theorem withSubgroup_ok {s : List Nat} {k : CheckResult} (hs : allLt n s = true)
     letI := tableGroup h
     (∃ H : Subgroup (Elt n), Lists H s ∧ H.order = s.length) ∧ k = .ok := by
   letI := tableGroup h
-  simp only [withSubgroup, ensure_ok, nodupB_iff, List.contains_iff_mem, List.all_eq_true] at h1
+  simp only [withSubgroup, look_eq h.lt_t, ensure_ok, nodupB_iff, List.contains_iff_mem, List.all_eq_true] at h1
   obtain ⟨h1, h2, h3, h4⟩ := h1
   have hm : ∀ {a b : Elt n}, a.val ∈ s → b.val ∈ s → (a * b).val ∈ s := fun ha hb => h3 _ ha _ hb
   let H : Subgroup (Elt n) :=
@@ -261,7 +281,7 @@ theorem checkGroup_sound {n e ab : Nat} {t v : List Nat} (h : checkGroup n e ab 
   obtain ⟨hs, ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h⟩ := h
   obtain ⟨hg, h⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h3 h4 h
   refine ⟨tableGroup hg, realizes hg, ?_⟩
-  simp only [ensure_ok, beq_iff_eq, and_true] at h
+  simp only [look_eq h3, ensure_ok, beq_iff_eq, and_true] at h
   have h5 : (allB n fun a => allB n fun b => entry n t a b == entry n t b a) = true ↔ ab = 1 := by
     rw [h, beq_iff_eq]
   rw [← h5]
@@ -312,7 +332,7 @@ theorem checkLagrange_sound {n e k : Nat} {t v h r : List Nat} (hc : checkLagran
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
   letI := tableGroup hg
   obtain ⟨⟨H, hH, ho⟩, hc⟩ := withSubgroup_ok hg h4 hc
-  simp only [ensure_ok, allB_iff, beq_iff_eq, and_true] at hc
+  simp only [look_eq h2, ensure_ok, allB_iff, beq_iff_eq, and_true] at hc
   have hi : H.index = k := by
     rw [← hc.1]
     refine size_of_transversal H.cos H.cos_surj h5 (fun x y => ?_) hc.2
@@ -326,7 +346,7 @@ theorem checkQuotient_sound {n e m d : Nat} {t v q w f h : List Nat}
   obtain ⟨⟨⟨hs, hs'⟩, hf⟩, ⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, hc⟩ := hc
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h3 h4 hc
   obtain ⟨hq, hc⟩ := withGroup_ok hs' (allLt_iff.1 h2 d (.head _)) h5 h6 hc
-  simp only [ensure_ok, allB_iff, beq_iff_eq, and_true, List.contains_iff_mem] at hc
+  simp only [look_eq h3, look_eq h5, ensure_ok, allB_iff, beq_iff_eq, and_true, List.contains_iff_mem] at hc
   obtain ⟨hm, hsu, hk⟩ := hc
   letI := tableGroup hg
   letI := tableGroup hq
@@ -349,7 +369,7 @@ theorem checkBurnside_sound {n e m k s : Nat} {t v a r : List Nat}
   simp only [checkBurnside, ensure_ok, Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨hs, ha⟩, ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hc⟩ := hc
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
-  simp only [ensure_ok, allB_iff, beq_iff_eq, and_true] at hc
+  simp only [look_eq h2, look_eq h4, ensure_ok, allB_iff, beq_iff_eq, and_true] at hc
   obtain ⟨hone, hmul, hk, hr, hsum⟩ := hc
   letI := tableGroup hg
   let A : GroupAction (Elt n) (Elt m) :=
@@ -412,7 +432,7 @@ theorem checkSylow_sound {n e p a m s g : Nat} {t v h h' z : List Nat}
   letI := tableGroup hg
   obtain ⟨⟨P, hP, hPo⟩, hc⟩ := withSubgroup_ok hg h4 hc
   obtain ⟨⟨Q, hQ, hQo⟩, hc⟩ := withSubgroup_ok hg h5 hc
-  simp only [ensure_ok, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem, nodupB_iff,
+  simp only [conjB, look_eq h2, ensure_ok, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem, nodupB_iff,
     allB_iff, and_true] at hc
   obtain ⟨⟨hl, hl'⟩, hconj, hz, hN, hsz⟩ := hc
   have hm' : ¬ p ∣ m := fun hd => hm (Nat.mod_eq_zero_of_dvd hd)
@@ -454,7 +474,7 @@ theorem checkNormal_sound {n e : Nat} {t v h : List Nat} (hc : checkNormal n e t
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
   letI := tableGroup hg
   obtain ⟨⟨H, hH, ho⟩, hc⟩ := withSubgroup_ok hg h4 hc
-  simp only [ensure_ok, allB_iff, List.all_eq_true, List.contains_iff_mem, Bool.and_eq_true, bne_iff_ne,
+  simp only [conjB, look_eq h2, ensure_ok, allB_iff, List.all_eq_true, List.contains_iff_mem, Bool.and_eq_true, bne_iff_ne,
     and_true] at hc
   obtain ⟨h5, h6, h7⟩ := hc
   have hN : H.Normal := ⟨fun x hx g => (hH _).2 (h5 g.val g.lt _ ((hH x).1 hx))⟩
@@ -499,7 +519,7 @@ theorem checkClasses_sound {n e k : Nat} {t v l r s : List Nat} (hc : checkClass
   simp only [checkClasses, ensure_ok, Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨⟨⟨hs, hl⟩, hr⟩, _⟩, ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hc⟩ := hc
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
-  simp only [ensure_ok, allB_iff, anyB_iff, beq_iff_eq, and_true] at hc
+  simp only [conjB, look_eq h2, ensure_ok, allB_iff, anyB_iff, beq_iff_eq, and_true] at hc
   obtain ⟨h6, h7, h8, h9⟩ := hc
   letI := tableGroup hg
   let rep : Fin k → Elt n := fun i => .of (at0 r i.1) (at0_lt h5 (hr ▸ i.2))
@@ -541,7 +561,7 @@ theorem checkNoSubgroup_sound {n e d : Nat} {t v r s : List Nat}
   simp only [checkNoSubgroup, ensure_ok, Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨hs, hl⟩, ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, hc⟩ := hc
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
-  simp only [ensure_ok, allB_iff, beq_iff_eq, nodupB_iff, decide_eq_true_eq, and_true] at hc
+  simp only [look_eq h2, ensure_ok, allB_iff, beq_iff_eq, nodupB_iff, decide_eq_true_eq, and_true] at hc
   obtain ⟨h6, h7, h8, h9⟩ := hc
   letI := tableGroup hg
   refine ⟨_, realizes hg, ⟨2, by omega⟩, no_half_of_squares ((Elt.size_eq n).trans h6) ?_⟩
@@ -558,8 +578,8 @@ theorem powB_eq {n e : Nat} {t v : List Nat} (h : GroupOk n e t v) (x : Elt n) (
   induction k with
   | zero => rfl
   | succ k ih =>
-    show entry n t (x ^ k).val x.val = entry n t (powB n e t x.val k) x.val
-    rw [ih]
+    show entry n t (x ^ k).val x.val = look n t (powB n e t x.val k) x.val
+    rw [ih, look_eq h.lt_t]
 
 theorem count_order {n e : Nat} {t v : List Nat} (h : GroupOk n e t v) {k : Nat} (hk : 0 < k) :
     letI := tableGroup h; card (fun x : Elt n => orderOf x = k) = countB n (hasOrderB n e t k) := by
@@ -592,7 +612,7 @@ theorem checkTower_sound {n e k : Nat} {t v l : List Nat} (hc : checkTower n e k
   simp only [checkTower, ensure_ok, Bool.and_eq_true, beq_iff_eq] at hc
   obtain ⟨⟨hs, hl⟩, ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, hc⟩ := hc
   obtain ⟨hg, hc⟩ := withGroup_ok hs (allLt_iff.1 h1 e (.head _)) h2 h3 hc
-  simp only [ensure_ok, allB_iff, decide_eq_true_eq, and_true] at hc
+  simp only [conjB, look_eq h2, ensure_ok, allB_iff, decide_eq_true_eq, and_true] at hc
   obtain ⟨h5, h6, h7⟩ := hc
   letI := tableGroup hg
   have h8 : ∀ x : Elt n, at0 l x.val = 0 ↔ x = 1 := fun x => by

@@ -154,7 +154,7 @@ theorem noClique_sound {a : Nat → Nat → Bool} :
 
 /-- An unsuccessful search proves that the graph has no `K_k`. -/
 theorem not_hasClique {n k : Nat} {a : Nat → Nat → Bool} {G : Graph (Fin n)} (h : Describes a G)
-    (hc : noClique (fun x y => decide (x < n) && decide (y < n) && a x y) (List.range n) [] k = true) :
+    (hc : noClique a (List.range n) [] k = true) :
     ¬ G.HasClique k := by
   rintro ⟨l, h1, h2⟩
   refine noClique_sound _ _ _ hc (l.map Fin.val)
@@ -166,7 +166,7 @@ theorem not_hasClique {n k : Nat} {a : Nat → Nat → Bool} {G : Graph (Fin n)}
     obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hy
     have := Graph.rel_of_pairwise (fun _ _ h => G.adj_symm h) h2 i j hi hj fun e => hne (e ▸ rfl)
     rw [h] at this
-    simp [this]
+    exact this
 
 /-- The function that describes the complement. -/
 def coAdj (a : Nat → Nat → Bool) (i j : Nat) : Bool := i != j && !a i j
@@ -179,7 +179,7 @@ theorem describes_compl {n : Nat} {a : Nat → Nat → Bool} {G : Graph (Fin n)}
 
 /-- An unsuccessful search in the complement proves that there are no `k` independent vertices. -/
 theorem not_hasIndep {n k : Nat} {a : Nat → Nat → Bool} {G : Graph (Fin n)} (h : Describes a G)
-    (hc : noClique (fun x y => decide (x < n) && decide (y < n) && coAdj a x y) (List.range n) [] k = true) :
+    (hc : noClique (coAdj a) (List.range n) [] k = true) :
     ¬ G.HasIndep k := by
   rw [Graph.hasIndep_iff_compl]
   exact not_hasClique (describes_compl h) hc

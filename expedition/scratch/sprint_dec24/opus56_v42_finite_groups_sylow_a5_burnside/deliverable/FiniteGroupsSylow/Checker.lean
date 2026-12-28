@@ -105,6 +105,15 @@ def at0 (l : List Nat) (i : Nat) : Nat := l.getD i 0
 /-- Entry `(i, j)` of a table with rows of length `w`, stored as one list. -/
 def entry (w : Nat) (t : List Nat) (i j : Nat) : Nat := t.getD (i * w + j) 0
 
+/-- A list as the digits of one number in base `w`, the first entry last. -/
+def pack (w : Nat) : List Nat → Nat
+  | [] => 0
+  | a :: l => a + w * pack w l
+
+/-- Entry `(i, j)` read from the packed table. For tables with entries below `w` this is `entry`, see
+`look_eq`. The kernel evaluates it with a few operations on large numbers. -/
+def look (w : Nat) (t : List Nat) (i j : Nat) : Nat := pack w t / w ^ (i * w + j) % w
+
 /-- All members are below the bound. -/
 def allLt (b : Nat) (l : List Nat) : Bool := l.all fun x => decide (x < b)
 
@@ -123,10 +132,10 @@ def maxOrder : Nat := 700
 
 /-- The table has a left identity `e`, left inverses `v`, and is associative. -/
 def withGroup (n e : Nat) (t v : List Nat) (k : CheckResult) : CheckResult :=
-  ensure (allB n fun a => entry n t e a == a) .identityFails <|
-  ensure (allB n fun a => entry n t (at0 v a) a == e) .inverseFails <|
+  ensure (allB n fun a => look n t e a == a) .identityFails <|
+  ensure (allB n fun a => look n t (at0 v a) a == e) .inverseFails <|
   ensure (allB n fun a => allB n fun b => allB n fun c =>
-    entry n t (entry n t a b) c == entry n t a (entry n t b c)) .notAssociative k
+    look n t (look n t a b) c == look n t a (look n t b c)) .notAssociative k
 
 /-- The table and the list of inverses have the right length. -/
 def tableShape (n : Nat) (t v : List Nat) : Bool := t.length == n * n && v.length == n
@@ -135,10 +144,10 @@ def tableShape (n : Nat) (t v : List Nat) : Bool := t.length == n * n && v.lengt
 def withSubgroup (n e : Nat) (t h : List Nat) (k : CheckResult) : CheckResult :=
   ensure (nodupB h) .duplicateEntry <|
   ensure (h.contains e) .identityMissing <|
-  ensure (h.all fun a => h.all fun b => h.contains (entry n t a b)) .notClosed k
+  ensure (h.all fun a => h.all fun b => h.contains (look n t a b)) .notClosed k
 
 /-- The conjugate `g x g⁻¹`. -/
-def conjB (n : Nat) (t v : List Nat) (g x : Nat) : Nat := entry n t (entry n t g x) (at0 v g)
+def conjB (n : Nat) (t v : List Nat) (g x : Nat) : Nat := look n t (look n t g x) (at0 v g)
 
 /-! ## One checker for each kind -/
 
@@ -147,7 +156,7 @@ def checkGroup (n e ab : Nat) (t v : List Nat) : CheckResult :=
   ensure (tableShape n t v) .badShape <|
   ensure (allLt n [e] && allLt 2 [ab] && allLt n t && allLt n v) .outOfRange <|
   withGroup n e t v <|
-  ensure ((allB n fun a => allB n fun b => entry n t a b == entry n t b a) == (ab == 1))
+  ensure ((allB n fun a => allB n fun b => look n t a b == look n t b a) == (ab == 1))
     .abelianMismatch .ok
 
 /-- Kind 2: a subgroup, and representatives of its left cosets. -/
@@ -156,7 +165,7 @@ def checkLagrange (n e k : Nat) (t v h r : List Nat) : CheckResult :=
   ensure (allLt n [e] && allLt n t && allLt n v && allLt n h && allLt n r) .outOfRange <|
   withGroup n e t v <| withSubgroup n e t h <|
   ensure (r.length == k) .indexMismatch <|
-  ensure (allB n fun g => (r.filter fun a => h.contains (entry n t (at0 v a) g)).length == 1)
+  ensure (allB n fun g => (r.filter fun a => h.contains (look n t (at0 v a) g)).length == 1)
     .notTransversal .ok
 
 /-- Kind 3: a homomorphism `f` onto a second group, and its kernel. -/
@@ -165,7 +174,7 @@ def checkQuotient (n e m d : Nat) (t v q w f h : List Nat) : CheckResult :=
   ensure (allLt n [e] && allLt m [d] && allLt n t && allLt n v && allLt m q && allLt m w &&
     allLt m f && allLt n h) .outOfRange <|
   withGroup n e t v <| withGroup m d q w <|
-  ensure (allB n fun a => allB n fun b => at0 f (entry n t a b) == entry m q (at0 f a) (at0 f b))
+  ensure (allB n fun a => allB n fun b => at0 f (look n t a b) == look m q (at0 f a) (at0 f b))
     .notHomomorphism <|
   ensure (allB m fun y => f.contains y) .notSurjective <|
   ensure (allB n fun a => h.contains a == (at0 f a == d)) .kernelMismatch .ok
@@ -176,13 +185,13 @@ def checkBurnside (n e m k s : Nat) (t v a r : List Nat) : CheckResult :=
   ensure (tableShape n t v && a.length == n * m) .badShape <|
   ensure (allLt n [e] && allLt n t && allLt n v && allLt m a && allLt m r) .outOfRange <|
   withGroup n e t v <|
-  ensure (allB m fun x => entry m a e x == x) .actionIdentityFails <|
+  ensure (allB m fun x => look m a e x == x) .actionIdentityFails <|
   ensure (allB n fun g => allB n fun h => allB m fun x =>
-    entry m a (entry n t g h) x == entry m a g (entry m a h x)) .actionProductFails <|
+    look m a (look n t g h) x == look m a g (look m a h x)) .actionProductFails <|
   ensure (r.length == k) .indexMismatch <|
-  ensure (allB m fun x => (r.filter fun y => anyB n fun g => entry m a g y == x).length == 1)
+  ensure (allB m fun x => (r.filter fun y => anyB n fun g => look m a g y == x).length == 1)
     .notOrbitTransversal <|
-  ensure (((List.range n).map fun g => countB m fun x => entry m a g x == x).sum == s)
+  ensure (((List.range n).map fun g => countB m fun x => look m a g x == x).sum == s)
     .fixedSumMismatch .ok
 
 /-- The number of cycles of `x ↦ a - x` on the integers modulo `n`. -/
@@ -267,14 +276,14 @@ def checkNoSubgroup (n e d : Nat) (t v r s : List Nat) : CheckResult :=
   ensure (allLt n [e] && allLt n t && allLt n v && allLt n r && allLt n s) .outOfRange <|
   withGroup n e t v <|
   ensure (n == 2 * d) .notHalf <|
-  ensure (allB r.length fun i => entry n t (at0 r i) (at0 r i) == at0 s i) .notSquare <|
+  ensure (allB r.length fun i => look n t (at0 r i) (at0 r i) == at0 s i) .notSquare <|
   ensure (nodupB s) .duplicateEntry <|
   ensure (decide (d < s.length)) .tooFewSquares .ok
 
 /-- The power `x ^ k` in a table. -/
 def powB (n e : Nat) (t : List Nat) (x : Nat) : Nat → Nat
   | 0 => e
-  | k + 1 => entry n t (powB n e t x k) x
+  | k + 1 => look n t (powB n e t x k) x
 
 /-- `x` has order `k`. -/
 def hasOrderB (n e : Nat) (t : List Nat) (k x : Nat) : Bool :=
@@ -296,10 +305,10 @@ def checkTower (n e k : Nat) (t v l : List Nat) : CheckResult :=
   ensure (allLt n [e] && allLt n t && allLt n v && allLt (k + 1) l) .outOfRange <|
   withGroup n e t v <|
   ensure (allB n fun x => (at0 l x == 0) == (x == e)) .towerBaseFails <|
-  ensure (allB n fun x => allB n fun y => decide (at0 l (entry n t x y) ≤ max (at0 l x) (at0 l y)))
+  ensure (allB n fun x => allB n fun y => decide (at0 l (look n t x y) ≤ max (at0 l x) (at0 l y)))
     .levelNotClosed <|
   ensure (allB n fun x => allB n fun y =>
-    decide (at0 l (entry n t (conjB n t v x y) (at0 v y)) ≤ max (at0 l x) (at0 l y) - 1))
+    decide (at0 l (look n t (conjB n t v x y) (at0 v y)) ≤ max (at0 l x) (at0 l y) - 1))
     .commutatorTooHigh .ok
 
 /-- The given orders are within `maxSize`. -/

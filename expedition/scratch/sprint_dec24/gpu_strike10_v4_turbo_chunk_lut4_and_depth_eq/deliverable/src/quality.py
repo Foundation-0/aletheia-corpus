@@ -87,10 +87,6 @@ def scores(raw, ref, y, temp):
     )
 
 
-from pathlib import Path
-import json
-
-
 def split(source, report, part, offset, n):
     tok = Tokenizer.from_file(str(source.base.root / "tokenizer.json"))
     text, sha = wiki(part)
@@ -115,7 +111,6 @@ def free():
     torch.cuda.empty_cache()
 
 
-
 def run(s, mode):
     src = Source("hybrid")
     s.tokens = 0
@@ -127,20 +122,20 @@ def run(s, mode):
     del teach
     free()
     for key in ["v4", "turbo", "nf", "bnb"]:
-        model, info = src.load("v4" if key=="turbo" else key)
+        model, info = src.load("v4" if key == "turbo" else key)
         v = logits(s, src, model, dev)
         z = logits(s, src, model, test)
         del model
         free()
-        if key=="v4":
+        if key == "v4":
             gold = z
-        elif key=="turbo":
-            check(torch.equal(gold,z),"prefill parity")
+        elif key == "turbo":
+            check(torch.equal(gold, z), "prefill parity")
             del gold
-        row = scores(z, teacher, test, temperature(v,dev))
+        row = scores(z, teacher, test, temperature(v, dev))
         row.update(**info)
         report["arms"][key] = row
-        print(key, *(row[k] for k in ("kl","top1","ppl","cal")))
-        save("quality-"+mode+".json",report)
-        del v,z
+        print(key, *(row[k] for k in ("kl", "top1", "ppl", "cal")))
+        save("quality-" + mode + ".json", report)
+        del v, z
         free()

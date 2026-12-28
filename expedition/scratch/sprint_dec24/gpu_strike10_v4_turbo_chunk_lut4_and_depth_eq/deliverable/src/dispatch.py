@@ -37,7 +37,7 @@ class Runner:
             self.first.replay()
 
             def suffix():
-                return model.read(model.step(model.step(h,self.x),self.x)[:, -1])
+                return model.read(model.step(model.step(h, self.x), self.x)[:, -1])
 
             self.second, self.late = capture(suffix, stream)
         self.lib = ct.CDLL(os.environ["NATIVE_LIB"])

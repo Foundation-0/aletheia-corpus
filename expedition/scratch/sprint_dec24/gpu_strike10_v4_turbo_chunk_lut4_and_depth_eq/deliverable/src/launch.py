@@ -46,9 +46,7 @@ def run():
             torch.cuda.set_device(0)
             torch.cuda.init()
             torch.cuda.set_per_process_memory_fraction(
-                4800
-                * 2**20
-                / torch.cuda.get_device_properties(0).total_memory
+                4800 * 2**20 / torch.cuda.get_device_properties(0).total_memory
             )
             torch.cuda.reset_peak_memory_stats(0)
             props = torch.cuda.get_device_properties(0)
@@ -60,7 +58,14 @@ def run():
             torch.manual_seed(20261226)
             with torch.inference_mode(cmd != "depth"):
                 with tempfile.TemporaryDirectory() as td:
-                    if cmd in ("profile_run","decode","quality","depth","spec","micro"):
+                    if cmd in (
+                        "profile_run",
+                        "decode",
+                        "quality",
+                        "depth",
+                        "spec",
+                        "micro",
+                    ):
                         os.environ["NATIVE_LIB"] = td + "/kernels.so"
                         subprocess.run(
                             [

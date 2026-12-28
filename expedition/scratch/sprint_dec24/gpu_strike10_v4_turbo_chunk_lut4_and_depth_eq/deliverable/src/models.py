@@ -187,17 +187,33 @@ class Source:
         if packed:
             for p in sorted(mapped):
                 if arm == "bnb" and p in self.seeds:
-                    if "BNB_PATH" in os.environ and os.environ["BNB_PATH"] not in sys.path:
+                    if (
+                        "BNB_PATH" in os.environ
+                        and os.environ["BNB_PATH"] not in sys.path
+                    ):
                         sys.path.append(os.environ["BNB_PATH"])
                     import bitsandbytes as bnb
+
                     w = self.base[p + ".weight"]
                     parent, _, leaf = p.rpartition(".")
                     bias = getattr(m.get_submodule(p), "bias", None)
                     with torch.device("meta"):
-                        layer = bnb.nn.Linear4bit(w.size(1), w.size(0), bias=False,
-                            compute_dtype=torch.bfloat16, compress_statistics=False, quant_type="nf4")
-                    layer.weight = bnb.nn.Params4bit(w, requires_grad=False,
-                        compress_statistics=False, quant_type="nf4", blocksize=64, module=layer)
+                        layer = bnb.nn.Linear4bit(
+                            w.size(1),
+                            w.size(0),
+                            bias=False,
+                            compute_dtype=torch.bfloat16,
+                            compress_statistics=False,
+                            quant_type="nf4",
+                        )
+                    layer.weight = bnb.nn.Params4bit(
+                        w,
+                        requires_grad=False,
+                        compress_statistics=False,
+                        quant_type="nf4",
+                        blocksize=64,
+                        module=layer,
+                    )
                     layer.cuda()
                     layer.bias = bias
                     size += layer.weight.nbytes + layer.weight.quant_state.absmax.nbytes

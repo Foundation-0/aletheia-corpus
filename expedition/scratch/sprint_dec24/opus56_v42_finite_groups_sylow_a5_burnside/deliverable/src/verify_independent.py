@@ -917,7 +917,8 @@ class Broken:
 
     def class_sum_mismatch(self):
         sizes = list(self.rng.pick(list(SIMPLE_SIZES.values())))
-        return 10, [[1 + sum(sizes)], sizes[:-1] if self.rng.below(2) else sizes + [1]]
+        sizes[self.rng.below(len(sizes))] += 1 + self.rng.below(5)
+        return 10, [[1 + sum(sizes) + 1 + self.rng.below(5)], sizes]
 
     def divisor_sum_exists(self):
         while True:
@@ -1022,7 +1023,10 @@ def random_mutants(base):
     small = [cert for cert in base if sum(map(len, cert[1])) <= 200]
     seen = {json.dumps(cert) for cert in base}
     out = []
+    attempts = 0
     while len(out) < MUTANT_COUNT:
+        attempts += 1
+        need(attempts < 20 * MUTANT_COUNT, "the pool of mutants is too small")
         if len(out) % 2:
             cert = broken.build(names[(len(out) // 2) % len(names)])
         else:
@@ -1078,8 +1082,13 @@ def recheck_meaning(kind, fields):
         k, d, s = h[1:]
         if k ** n <= 10000:
             need(brute_colourings(n, k, d) == s, "colourings one by one")
-        elif d == 0:
-            need(sum(totient(c) * k ** (n // c) for c in range(1, n + 1) if n % c == 0) == n * s,
+        else:
+            moves = [[(i + a) % n for i in range(n)] for a in range(n)]
+            if d == 1:
+                moves += [[(a - i) % n for i in range(n)] for a in range(n)]
+            need(sum(k ** len(orbits_of([move], n)) for move in moves) == len(moves) * s,
+                 "cycles of every symmetry")
+            need(d == 1 or n * s == sum(totient(c) * k ** (n // c) for c in range(1, n + 1) if n % c == 0),
                  "divisor formula")
     elif kind == 6:
         p, a, m, s = h[2:6]
@@ -1261,7 +1270,7 @@ def render_lean(entries):
             f"import {LIBRARY}.Soundness\n",
             f"/-! {note} A row is a kind, the fields, and the verdict code. -/\n",
             f"namespace {LIBRARY}\n",
-            f"/-- Part {part} of the parity rows. -/\n"
+            f"set_option maxRecDepth 100000 in\n/-- Part {part} of the parity rows. -/\n"
             f"def rows{part} : List (Nat × List (List Nat) × Nat) := [\n  {text}]\n",
             f"theorem parity{part} : rows{part}.all rowOk = true := by decide +kernel\n",
             f"end {LIBRARY}\n"])
@@ -1385,7 +1394,7 @@ def main():
     for code, name in sorted(FAULTS.items()):
         total = sum(item["code"] == code for item in mutants)
         print(f"  {code:3d} {name}: {total}")
-    print(f"accepted statements recomputed by another method: {len(accepted)}")
+    print(f"accepted statements confirmed in a second way: {len(accepted)}")
     for line in concrete_report():
         print(line)
     print(f"tampered packages refused: {reject_tampered_packages(in_row_order(entries), lean_codes)}")

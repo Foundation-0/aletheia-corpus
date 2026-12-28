@@ -202,7 +202,7 @@ theorem exists_relabelling {n : Nat} (G : Graph (Fin n)) (v : Fin n) :
     have := card_eq_length (s := fun _ : Fin n => True) hn fun y => ⟨fun _ => trivial, fun _ => hall y⟩
     rw [← this, card_univ, size_fin]
   refine ⟨fun i => (v :: (l ++ m))[i.1]'(by rw [hlen]; exact i.2), fun i j e => ?_, fun y => ?_, fun i _ => ⟨?_, ?_⟩⟩
-  · exact Fin.ext ((getElem_inj hn).1 e)
+  · exact Fin.ext (hn.getElem_inj.1 e)
   · obtain ⟨i, hi, e⟩ := List.getElem_of_mem (hall y)
     exact ⟨⟨i, by rw [← hlen]; exact hi⟩, e⟩
   · obtain ⟨i, hi⟩ := i
