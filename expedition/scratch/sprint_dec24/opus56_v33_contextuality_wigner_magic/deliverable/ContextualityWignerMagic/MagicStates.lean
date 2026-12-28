@@ -1,4 +1,5 @@
 import ContextualityWignerMagic.QutritClifford
+import ContextualityWignerMagic.StabiliserStates
 
 /-!
 # Negativity obstruction and exact depolarising thresholds
@@ -13,8 +14,8 @@ open Eis M3
 def mixture {n : Nat} (w : Fin n → Rat) (rho : Fin n → M3) : M3 :=
   fun i j => fsum (fun k => ofRat (w k) * rho k i j)
 
-/-- States obtained from pure stabiliser states by Clifford generators and finite rational
-mixing: exactly the rational stabiliser polytope closed under Clifford operations. -/
+/-- States obtained from the twelve pure stabiliser states by Clifford generators and finite
+rational mixing, in any order. -/
 inductive Reach : M3 → Prop
   | pure (m : Fin 4) (k : Fin 3) : Reach (stab m k)
   | clifford (g : Gen) {rho : M3} : Reach rho → Reach (g.apply rho)

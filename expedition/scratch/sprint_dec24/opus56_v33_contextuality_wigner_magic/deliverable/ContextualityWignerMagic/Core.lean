@@ -100,7 +100,18 @@ theorem le_rabs (x : Rat) : x ≤ rabs x := by unfold rabs; split <;> grind
 abbrev Bits (n : Nat) := Fin n → Bool
 
 /-- Prepend a bit. -/
-def bcons {n : Nat} (b : Bool) (x : Bits n) : Bits (n + 1) := Fin.cases b x
+def bcons {n : Nat} (b : Bool) (x : Bits n) : Bits (n + 1)
+  | ⟨0, _⟩ => b
+  | ⟨k + 1, h⟩ => x ⟨k, Nat.lt_of_succ_lt_succ h⟩
+
+/-- Bit `i` of `k`. -/
+def bitAt (k i : Nat) : Bool := k / 2 ^ i % 2 == 1
+
+/-- Row `i` of a list of lists, empty when out of range. -/
+def rowAt {α : Type} : List (List α) → Nat → List α
+  | [], _ => []
+  | l :: _, 0 => l
+  | _ :: ls, i + 1 => rowAt ls i
 
 @[simp] theorem bcons_zero {n : Nat} (b : Bool) (x : Bits n) : bcons b x 0 = b := rfl
 @[simp] theorem bcons_succ {n : Nat} (b : Bool) (x : Bits n) (i : Fin n) :

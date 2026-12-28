@@ -198,15 +198,12 @@ def mul : Pauli → Pauli → Nat × Pauli
   | Y, X => (3, Z) | Z, Y => (3, X) | X, Z => (3, Y)
 
 /-- The `2×2` matrix of a Pauli label over the Gaussian integers. -/
-def mat : Pauli → Bool → Bool → GInt
-  | I, r, c => if r = c then ⟨1, 0⟩ else ⟨0, 0⟩
-  | X, r, c => if r = c then ⟨0, 0⟩ else ⟨1, 0⟩
-  | Y, false, true => ⟨0, -1⟩
-  | Y, true, false => ⟨0, 1⟩
-  | Y, _, _ => ⟨0, 0⟩
-  | Z, false, false => ⟨1, 0⟩
-  | Z, true, true => ⟨-1, 0⟩
-  | Z, _, _ => ⟨0, 0⟩
+def mat (P : Pauli) (r c : Bool) : GInt :=
+  match P with
+  | I => bif r == c then ⟨1, 0⟩ else ⟨0, 0⟩
+  | X => bif r == c then ⟨0, 0⟩ else ⟨1, 0⟩
+  | Y => bif r == c then ⟨0, 0⟩ else bif r then ⟨0, 1⟩ else ⟨0, -1⟩
+  | Z => bif r == c then (bif r then ⟨-1, 0⟩ else ⟨1, 0⟩) else ⟨0, 0⟩
 
 /-- The symbolic product agrees with matrix multiplication. -/
 theorem mul_correct (P Q : Pauli) (r c : Bool) :
@@ -244,11 +241,9 @@ section PeresMermin
 open Pauli
 
 /-- The nine observables, row by row. -/
-def pmGrid : Fin 3 → Fin 3 → PStr := fun r c =>
-  match r, c with
-  | 0, 0 => ⟨0, [X, I]⟩ | 0, 1 => ⟨0, [I, X]⟩ | 0, 2 => ⟨0, [X, X]⟩
-  | 1, 0 => ⟨0, [I, Z]⟩ | 1, 1 => ⟨0, [Z, I]⟩ | 1, 2 => ⟨0, [Z, Z]⟩
-  | 2, 0 => ⟨0, [X, Z]⟩ | 2, 1 => ⟨0, [Z, X]⟩ | 2, 2 => ⟨0, [Y, Y]⟩
+def pmGrid (r c : Fin 3) : PStr :=
+  ⟨0, rowAt [[X, I], [I, X], [X, X], [I, Z], [Z, I], [Z, Z], [X, Z], [Z, X], [Y, Y]]
+    (3 * r.val + c.val)⟩
 
 theorem pm_rows_commute : ∀ r c d : Fin 3, (pmGrid r c).commutes (pmGrid r d) = true := by decide
 theorem pm_cols_commute : ∀ c r s : Fin 3, (pmGrid r c).commutes (pmGrid s c) = true := by decide
@@ -277,14 +272,18 @@ theorem pm_third_column_matrix :
 def pmA : BMat 6 9 := fun i j =>
   if i.val < 3 then j.val / 3 == i.val else j.val % 3 == i.val - 3
 
+/-- Product of the three observables in context `i`. -/
+def pmContext (i : Fin 6) : PStr :=
+  match i.val with
+  | 0 => ((pmGrid 0 0).mul (pmGrid 0 1)).mul (pmGrid 0 2)
+  | 1 => ((pmGrid 1 0).mul (pmGrid 1 1)).mul (pmGrid 1 2)
+  | 2 => ((pmGrid 2 0).mul (pmGrid 2 1)).mul (pmGrid 2 2)
+  | 3 => ((pmGrid 0 0).mul (pmGrid 1 0)).mul (pmGrid 2 0)
+  | 4 => ((pmGrid 0 1).mul (pmGrid 1 1)).mul (pmGrid 2 1)
+  | _ => ((pmGrid 0 2).mul (pmGrid 1 2)).mul (pmGrid 2 2)
+
 /-- Context signs, read off from the Pauli products. -/
-def pmSign (i : Fin 6) : Bool :=
-  let p := if h : i.val < 3 then
-      ((pmGrid ⟨i.val, h⟩ 0).mul (pmGrid ⟨i.val, h⟩ 1)).mul (pmGrid ⟨i.val, h⟩ 2)
-    else
-      ((pmGrid 0 ⟨i.val - 3, by omega⟩).mul (pmGrid 1 ⟨i.val - 3, by omega⟩)).mul
-        (pmGrid 2 ⟨i.val - 3, by omega⟩)
-  p.ph == 2
+def pmSign (i : Fin 6) : Bool := (pmContext i).ph == 2
 
 theorem pmSign_eq : ∀ i, pmSign i = decide (i = 5) := by decide
 

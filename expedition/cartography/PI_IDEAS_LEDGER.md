@@ -5181,3 +5181,31 @@ Batch reconciliation of all verified milestones in window `2026-12-28T02:15Z` �
 - **`SOP-25` instruct-teacher quantization inversion (`GPU_STRIKE5` → `GPU_STRIKE6`):** NF4 beats SphereMap v4 — and the BF16 teacher on Gemma-4-E2B-it (PPL `172.391` vs `185.371`) — on raw PPL while losing on KL/Top-1/Top-5. `GPU_STRIKE6` (RUNNING, queue row 110) runs exact logit-temperature tomography (mean logit std `σ_z`, entropy `H(P)`, calibrated `T*`, teacher-std-matched PPL) to diagnose the inversion and build `SphereMap v5` (activation-equalized zero-runtime-overhead LUT-4), plus multi-seed zero-`lm_head` equilibrium early-exit (`>= 1.15×` wall-clock) and live Dory-2.0-4B bridge-exit decode.
 - **`Δ=2 → Δ=3 → Witt-carry` algebraic-geometry hierarchy (**math0#428, #430, #431, #432**):** `Δ=2 ⇔ σ_2 ∪ Tan` classification (#432) → exact `Δ=3` classification `L₃(p) = σ₃ ∪ (Tan + σ₁) ∪ C₁ ∪ C₂ ∪ C₃` with Strassen adjugate commutator obstruction (#430) → Witt-carry vs border-rank equality `|L_2(2)| = |B_2(2)| = 244` (#431) → prime-p lifting + Grassmann dual covers (#428). Open edge: T4 Witt-carry universality at `Δ ≥ 3` and codimension collapse at `3×3×3 Δ≥4`.
 - **Active orthogonal waves:** `OPUS56_V33` (RUNNING, queue row 111) — orthogonal quantum fault-tolerance pillar: quantum contextuality + qutrit Wigner negativity + triorthogonal codes + magic-state distillation. `OPUS56_V34` (RUNNING, queue row 112) — Dual Singular-Locus Quadratic-Form Sieve `Q_Λ|_{K(Λ)}` inverting the Witt-carry search (see `UNLOCK_FRONTIER.md` §91).
+
+## Dec-28 Wave C (`DEC28C`) Ledger Sync — 9 Shipped PRs (#31–#39) + Active Frontier Waves (2026-12-28)
+
+Batch reconciliation of the autonomous frontier wave. Full per-PR records with exact SHAs, audit verdicts, and receipt pointers in `verification/AUDIT_LOG.md` (Dec-28 Wave C entry); queue rows appended in `cartography/EXPERIMENTATION_QUEUE.md` (rows 113–121 appended DONE/SHIPPED, rows 110–112 closed, rows 122–124 appended RUNNING).
+
+### Shipped PRs #31–#39
+
+- **PR #31 → [definition#63](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/63)** (`CodingHomology`) @ `4c5e170c93a77303727566f2764f3a80c25686b6` — 928 Lean 4.37.1 theorems, 1,200/1,200 parity, CI PASS.
+- **PR #32 → [kernels#74](https://github.com/Moissanite-Labs/kernels/pull/74)** (`GPU_STRIKE8` `ssclv_b1_equilibrium_and_v5_native`) @ `0566f939abc47c8863d25b001df39f3000ee96e5` — 25/25 CI+CodeQL PASS.
+- **PR #33 → [math0#433](https://github.com/Foundation-0/math0/pull/433)** (`LaverTablesTower`) @ `4d68fbfc86ccb2c427eeaf10ac261ed85b4f8cab` — 373 Lean 4.37.1 theorems, CI+CodeQL PASS.
+- **PR #34 → [math0#434](https://github.com/Foundation-0/math0/pull/434)** (`DiophantineReciprocity`) @ `52905467e299cbe3817f4a46c7a13993a3d12c31` — 352 Lean 4.37.1 theorems, 1,343/1,343 parity, CI+CodeQL PASS.
+- **PR #35 → [definition#64](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/64)** (`CombinatorialGames`) @ `ebc3a458bd0dd904174d5bd47a30df0e53e92251` — 422 Lean 4.37.1 theorems, 824/824 parity, CI PASS.
+- **PR #36 → [math0#435](https://github.com/Foundation-0/math0/pull/435)** (`WittCarryDualSieve`) @ `58f8f2c5d42353ad6a135e837b80c8cbabe339d3` — 93 Lean 4.37.1 theorems + 2,064,755 duals + `verify.py` Part B exact lookup repair + exotic witnesses, CI+CodeQL PASS.
+- **PR #37 → [definition#65](https://github.com/[REDACTED_SECRET:private_org_ref]/pull/65)** (`OrderLatticeCombinatorics`, Ready) @ `138690725e3385e35209d122731e450b7d27e407` — 329 Lean 4.37.1 theorems, 1,170/1,170 parity across 41 fault codes, 33/33 SHA256SUMS, blinded audit PASS 0 R1/R2/R3 + SOP-27 Why-Peel, apros 0/0 live read-back, verify CI PASS 6s.
+- **PR #38 → [math0#436](https://github.com/Foundation-0/math0/pull/436)** (`SimplicialTopology`, Draft) @ `01785d87c9b68912524b9ff4fa33749f4d071244` — 624 Lean 4.37.1 theorems, 1,338/1,338 parity, 46/46 SHA256SUMS, blinded audit PASS 0 R1/R2 + SOP-27 Why-Peel, apros 0/0 live read-back, Analyze actions/python + CodeQL PASS.
+- **PR #39 → [kernels#75](https://github.com/Moissanite-Labs/kernels/pull/75)** (`delta_ssclv_bf16_v51_and_lang_eq`, Draft) @ `d8555a38c3118fff22318841107cf8db90d8db54` — `chunk_gemv_bf16.cu` 0/37.3M mismatches 2.24–2.89× PASS; SSCLV bit-exact 13,824/13,824 speed FAIL 0.516×; SphereMap v5.1 honest NO-GO keep v4; Adaptive 128-tok WikiText-2 LM 1.54–1.55× vs 4-pass B, trailed 2-pass A; 112/112 SHA256SUMS, 10.91 MiB, WEIGHTS=0, blinded audit PASS 0 R1/R2 + SOP-27 Why-Peel, apros 0/0 live read-back, 25/25 CI+CodeQL PASS.
+
+### Active in-flight frontier waves (queue rows 122–124, `RUNNING`)
+
+- **`OPUS56_V42`** (Finite Groups): Sylow I–III, $A_5$ Simplicity, `< 60` Solvability, Burnside.
+- **`OPUS56_V43`** (Extremal Graph Theory): Turán, KST, Ramsey $R(4,4)=18$ via Paley $P_{17}$, Schur, EKR.
+- **`GPU_STRIKE10`** (`v4-Turbo` vs `NF4`): `chunk_lut4_gemv.cu` + Suffix-PLD, depth-essential damped-residual LM.
+
+### Conceptual arcs this wave
+
+- **Pure-math formalization surge:** 6 Lean 4.37.1 formalization PRs (definition#63/#64/#65, math0#433/#434/#435/#436) spanning coding homology, Laver tables, Diophantine reciprocity, combinatorial games, Witt-carry dual sieves, order-lattice combinatorics, and simplicial topology — all with blinded audit PASS and apros 0/0 live read-back.
+- **GPU quantization honesty:** `GPU_STRIKE8` (kernels#74) ships `ssclv_b1_equilibrium_and_v5_native`; `delta_ssclv_bf16_v51` (kernels#75, Draft) records an honest NO-GO on SphereMap v5.1 (SSCLV bit-exact but 0.516× speed FAIL) while `chunk_gemv_bf16.cu` passes 0/37.3M mismatches at 2.24–2.89× — keeping v4 as the production path.
+- **Witt-carry thread closure:** `OPUS56_V34` (Dual Singular-Locus Quadratic-Form Sieve) closed 1-for-1 as its core result shipped in `WittCarryDualSieve` (math0#435, PR #36) with 2,064,755 duals + exact lookup repair.

@@ -340,7 +340,9 @@ theorem independent_of_right_inverse {m n : Nat} {G : BMat m n} {D : BMat n m}
   rw [h3] at h1; exact h1
 
 /-- Prepend the all-ones row. -/
-def addOnes {m n : Nat} (G : BMat m n) : BMat (m + 1) n := fun i => Fin.cases (ones n) G i
+def addOnes {m n : Nat} (G : BMat m n) : BMat (m + 1) n
+  | ⟨0, _⟩ => ones n
+  | ⟨k + 1, h⟩ => G ⟨k, Nat.lt_of_succ_lt_succ h⟩
 
 /-- Nontrivial `X`-type logical operator. -/
 def LogicalX {a b n : Nat} (GX : BMat a n) (GZ : BMat b n) (x : Bits n) : Prop :=
@@ -438,11 +440,11 @@ theorem inRow_row {m n : Nat} (G : BMat m n) (r : Fin m) : InRow G (G r) :=
 /-! ## The seven-qubit Steane code -/
 
 /-- Hamming parity checks: column `j` is the binary expansion of `j + 1`. -/
-def steane : BMat 3 7 := fun i j => (j.val + 1).testBit i.val
+def steane : BMat 3 7 := fun i j => bitAt (j.val + 1) i.val
 
 /-- Kernel certificate, coefficient part (first row recovers the all-ones coefficient). -/
 def steaneC : BMat 4 7 := fun i j =>
-  ([[3, 5, 6], [6, 7], [5, 7], [3, 7]].getD i.val []).contains (j.val + 1)
+  (rowAt [[3, 5, 6], [6, 7], [5, 7], [3, 7]] i.val).contains (j.val + 1)
 /-- Kernel certificate, syndrome part. -/
 def steaneB : BMat 7 3 := fun j i => decide (j.val + 1 = 2 ^ i.val)
 
@@ -523,21 +525,21 @@ theorem steane_T_fails (psi : QState 7) (h0 : psi (zeros 7) = ⟨1, 0, 0, 0⟩)
 /-! ## The fifteen-qubit punctured Reed-Muller code -/
 
 /-- `X`-checks: coordinate indicators on the nonzero points of `F₂⁴`. -/
-def rmX : BMat 4 15 := fun i j => (j.val + 1).testBit i.val
+def rmX : BMat 4 15 := fun i j => bitAt (j.val + 1) i.val
 
 /-- Supports of the ten weight-four `Z`-checks; the first entry of each row is its pivot. -/
 def rmZrows : List (List Nat) :=
   [[7, 1, 2, 4], [11, 1, 2, 8], [13, 1, 4, 8], [14, 2, 4, 8], [3, 15, 4, 8], [5, 15, 2, 8],
     [6, 15, 1, 8], [9, 15, 2, 4], [10, 15, 1, 4], [12, 15, 1, 2]]
 /-- `Z`-checks: a basis of the dual of `⟨1, row G_X⟩`. -/
-def rmZ : BMat 10 15 := fun i j => (rmZrows.getD i.val []).contains (j.val + 1)
+def rmZ : BMat 10 15 := fun i j => (rowAt rmZrows i.val).contains (j.val + 1)
 
 /-- Kernel certificate, coefficient part. -/
 def rmC : BMat 5 15 := fun i j =>
-  ([[1, 2, 4, 8, 15], [2, 4, 8, 15], [1, 4, 8, 15], [1, 2, 8, 15], [1, 2, 4, 15]].getD i.val
-    []).contains (j.val + 1)
+  (rowAt [[1, 2, 4, 8, 15], [2, 4, 8, 15], [1, 4, 8, 15], [1, 2, 8, 15], [1, 2, 4, 15]]
+    i.val).contains (j.val + 1)
 /-- Pivot matrix of the `Z`-checks. -/
-def rmPivot : BMat 15 10 := fun j r => ((rmZrows.getD r.val []).headD 0) == j.val + 1
+def rmPivot : BMat 15 10 := fun j r => ((rowAt rmZrows r.val).headD 0) == j.val + 1
 
 theorem rm_css : ∀ (i : Fin 4) (j : Fin 10), dot (rmX i) (rmZ j) = false := by decide +kernel
 

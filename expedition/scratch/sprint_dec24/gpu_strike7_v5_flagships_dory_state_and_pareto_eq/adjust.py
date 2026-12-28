@@ -1,0 +1,10 @@
+from pathlib import Path
+p=Path('deliverable/src/bridge.py')
+x=p.read_text().replace("def selected():","def selected(every=False):").replace('if tag in name or "all" in name or name=="short-read":','if every or tag in name or "all" in name:').replace('in selected()]','in selected(True)]')
+x=x.replace('changed = [(t,t.clone()) for t,_ in saved]', 'changed = [(t,t.clone()) for t in selected()]')
+x=x.replace('if name!="short-read": t.copy_(v)','t.copy_(v)')
+x=x.replace('check(mode == "hybrid",','check(mode in ("hybrid","isolate"),').replace('report = dict(weights_sha=sha','report = dict(isolate=mode=="isolate", weights_sha=sha')
+x=x.replace('save("hybrid.json", report)','save("isolate.json" if report["isolate"] else "hybrid.json", report)')
+x=x.replace('enumerate(prompts):','enumerate([] if report["isolate"] else prompts):').replace('for j in range(4):','for j in range(0 if report["isolate"] else 4):')
+x=x.replace('for name in ("copy-kv","freeze-ring-delta","short-ring","short-delta","short-kv","short-all","short-read","transfer-all"):','for name in ("copy-kv","freeze-ring","freeze-delta","freeze-ring-delta","short-ring","short-delta","short-kv","short-all","short-read","transfer-ring","transfer-delta","transfer-all"):')
+p.write_text(x)
