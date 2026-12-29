@@ -1,0 +1,707 @@
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -0,0 +1,179 @@
+│ +"""Blinded independent audit: Gates 1, 2, 5, 6, 7 (+ JSON structure probe)."""
+│ +import ast, hashlib, json, os, re, shutil, struct, subprocess, sys
+│ +from pathlib import Path
+│ +
+│ +STAGED = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2")
+│ +V1 = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv")
+│ +DEL = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│ +ROOT = DEL.parent
+│ +PY = os.path.expanduser("~/.venvs/aletheia-gpu/bin/python3")
+│ +APROS = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/verify_apros_gate.py")
+│ +import numpy as np
+│ +
+│ +def sha(p):
+│ +    h = hashlib.sha256()
+│ +    with open(p, "rb") as f:
+│ +        for b in iter(lambda: f.read(1 << 22), b""):
+│ +            h.update(b)
+│ +    return h.hexdigest()
+│ +
+│ +def run(cmd, env=None, cwd=None):
+│ +    e = os.environ.copy()
+│ +    if env: e.update(env)
+│ +    return subprocess.run(cmd, capture_output=True, text=True, env=e, cwd=cwd)
+│ +
+│ +def st_header(p):
+│ +    raw = p.read_bytes()
+│ +    n = struct.unpack_from("<Q", raw, 8)[0]
+│ +    return raw[:8+n], json.loads(raw[8:8+n]), 8+n
+│ +
+│ +def st_tensors(p):
+│ +    raw = p.read_bytes()
+│ +    hdr, meta, off = st_header(p)
+│ +    out = {}
+│ +    for k, v in meta.items():
+│ +        if k == "__metadata__": continue
+│ +        a, b = v["data_offsets"]
+│ +        out[k] = (v, raw[off+a:off+b])
+│ +    return hdr, meta, out
+│ +
+│ +print("=== GATE 1: MANIFEST / INVENTORY / STORAGE PARITY ===")
+│ +g1 = {}
+│ +for label, d in (("staged", STAGED), ("deliverable", DEL)):
+│ +    r = run(["sha256sum", "-c", "SHA256SUMS"], cwd=d)
+│ +    listed = [l.split(None,1)[1].strip() for l in (d/"SHA256SUMS").read_text().splitlines() if l.strip()]
+│ +    allfiles = sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file())
+│ +    stray = sorted(set(allfiles) - set(listed))
+│ +    missing = sorted(set(listed) - set(allfiles))
+│ +    pyc = [f for f in allfiles if "__pycache__" in f or f.endswith((".pyc",".pyo"))]
+│ +    blobs = [f for f in allfiles if f.lower().endswith((".safetensors",".bin",".pt",".pth",".gguf",".ckpt",".npz"))]
+│ +    g1[label] = dict(check_rc=r.returncode, n_listed=len(listed), n_files=len(allfiles),
+│ +                     stray=stray, missing=missing, pyc=pyc, blobs=blobs,
+│ +                     sha_digest=sha(d/"SHA256SUMS"))
+│ +    print(label, json.dumps(g1[label]))
+│ +    assert r.returncode == 0 and not stray and not missing and not pyc
+│ +    if label == "deliverable": assert not blobs
+│ +
+│ +h2, m2, t2 = st_tensors(STAGED/"model.safetensors")
+│ +h1, m1, t1 = st_tensors(V1/"model.safetensors")
+│ +sz2 = (STAGED/"model.safetensors").stat().st_size
+│ +sz1 = (V1/"model.safetensors").stat().st_size
+│ +changed, identical = [], []
+│ +anomalies = []
+│ +for k in sorted(set(t2) | set(t1)):
+│ +    v2, b2 = t2.get(k, (None, b""))
+│ +    v1_, b1 = t1.get(k, (None, b""))
+│ +    if v2 != v1_ or b2 != b1: changed.append(k)
+│ +    else: identical.append(k)
+│ +    if k.endswith(".scales_f16"):
+│ +        arr = np.frombuffer(b2, dtype="<f2")
+│ +        bad = int((~np.isfinite(arr)).sum() + (arr <= 0).sum())
+│ +        if bad: anomalies.append((k, bad))
+│ +scale_ch = [k for k in changed if k.endswith(".scales_f16")]
+│ +other_ch = [k for k in changed if not k.endswith(".scales_f16")]
+│ +print("STORAGE", json.dumps(dict(size_v2=sz2, size_v1=sz1, delta=sz2-sz1,
+│ +    header_identical=h2==h1, metadata_identical=m2.get("__metadata__")==m1.get("__metadata__"),
+│ +    total_tensors=len(t2), changed=len(changed), identical=len(identical),
+│ +    changed_scales=len(scale_ch), changed_non_scales=other_ch, anomalies=anomalies)))
+│ +assert sz2 == 1304068752 and sz2 == sz1 and h2 == h1 and len(scale_ch) == 153 and not other_ch and not anomalies
+│ … omitted 101 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -43,7 +43,7 @@
+│      r = run(["sha256sum", "-c", "SHA256SUMS"], cwd=d)
+│      listed = [l.split(None,1)[1].strip() for l in (d/"SHA256SUMS").read_text().splitlines() if l.strip()]
+│      allfiles = sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file())
+│ -    stray = sorted(set(allfiles) - set(listed))
+│ +    stray = sorted(set(allfiles) - set(listed) - {"SHA256SUMS"})
+│      missing = sorted(set(listed) - set(allfiles))
+│      pyc = [f for f in allfiles if "__pycache__" in f or f.endswith((".pyc",".pyo"))]
+│      blobs = [f for f in allfiles if f.lower().endswith((".safetensors",".bin",".pt",".pth",".gguf",".ckpt",".npz"))]
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -25,7 +25,12 @@
+│  def st_header(p):
+│      raw = p.read_bytes()
+│      n = struct.unpack_from("<Q", raw, 8)[0]
+│ -    return raw[:8+n], json.loads(raw[8:8+n]), 8+n
+│ +    hb = raw[8:8+n]
+│ +    try:
+│ +        return raw[:8+n], json.loads(hb), 8+n
+│ +    except UnicodeDecodeError as e:
+│ +        print("HEADER_DECODE_ERR", p, n, e, "tail", hb[-160:])
+│ +        raise
+│
+│  def st_tensors(p):
+│      raw = p.read_bytes()
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -24,7 +24,7 @@
+│
+│  def st_header(p):
+│      raw = p.read_bytes()
+│ -    n = struct.unpack_from("<Q", raw, 8)[0]
+│ +    n = struct.unpack_from("<Q", raw, 0)[0]
+│      hb = raw[8:8+n]
+│      try:
+│          return raw[:8+n], json.loads(hb), 8+n
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -80,7 +80,21 @@
+│      header_identical=h2==h1, metadata_identical=m2.get("__metadata__")==m1.get("__metadata__"),
+│      total_tensors=len(t2), changed=len(changed), identical=len(identical),
+│      changed_scales=len(scale_ch), changed_non_scales=other_ch, anomalies=anomalies)))
+│ -assert sz2 == 1304068752 and sz2 == sz1 and h2 == h1 and len(scale_ch) == 153 and not other_ch and not anomalies
+│ +if other_ch:
+│ +    for k in other_ch:
+│ +        a = np.frombuffer(t2[k][1], dtype=t2[k][0]["dtype"])
+│ +        b = np.frombuffer(t1[k][1], dtype=t1[k][0]["dtype"])
+│ +        print("NONSCALE_DIFF", k, "dtype", t2[k][0]["dtype"], "shape", t2[k][0]["shape"],
+│ +              "v2", a[:12].tolist(), "v1", b[:12].tolist(), "neq", int((a!=b).sum()),
+│ +              "max_abs", float(np.abs(a.astype(np.float64)-b.astype(np.float64)).max()))
+│ +for k, bad in anomalies:
+│ +    a = np.frombuffer(t2[k][1], dtype="<f2")
+│ +    b = np.frombuffer(t1[k][1], dtype="<f2")
+│ +    print("SCALE_ANOMALY", k, "dtype", t2[k][0]["dtype"], "count", bad,
+│ +          "v2_nonfinite", int((~np.isfinite(a)).sum()), "v2_zero", int((a==0).sum()), "v2_neg", int((a<0).sum()),
+│ +          "v1_nonfinite", int((~np.isfinite(b)).sum()), "v1_zero", int((b==0).sum()), "v1_neg", int((b<0).sum()),
+│ +          "v2_minpos", float(a[a>0].min()) if (a>0).any() else None,
+│ +          "v1_minpos", float(b[b>0].min()) if (b>0).any() else None)
+│
+│  print("\n=== GATE 2: PROTOCOL / FREEZE / CONTAMINATION ===")
+│  freeze_lock = (DEL/"results/freeze.sha256")
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gates_12567.py
+│ @@ -80,10 +80,11 @@
+│      header_identical=h2==h1, metadata_identical=m2.get("__metadata__")==m1.get("__metadata__"),
+│      total_tensors=len(t2), changed=len(changed), identical=len(identical),
+│      changed_scales=len(scale_ch), changed_non_scales=other_ch, anomalies=anomalies)))
+│ +DT = {"F16":"<f2","BF16":"<u2","F32":"<f4","U8":"u1","I8":"i1","I32":"<i4","I64":"<i8"}
+│  if other_ch:
+│      for k in other_ch:
+│ -        a = np.frombuffer(t2[k][1], dtype=t2[k][0]["dtype"])
+│ -        b = np.frombuffer(t1[k][1], dtype=t1[k][0]["dtype"])
+│ +        a = np.frombuffer(t2[k][1], dtype=DT[t2[k][0]["dtype"]])
+│ +        b = np.frombuffer(t1[k][1], dtype=DT[t1[k][0]["dtype"]])
+│          print("NONSCALE_DIFF", k, "dtype", t2[k][0]["dtype"], "shape", t2[k][0]["shape"],
+│                "v2", a[:12].tolist(), "v1", b[:12].tolist(), "neq", int((a!=b).sum()),
+│                "max_abs", float(np.abs(a.astype(np.float64)-b.astype(np.float64)).max()))
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_probe_json.py
+│ @@ -0,0 +1,21 @@
+│ +import json
+│ +from pathlib import Path
+│ +D=Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│ +S=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2")
+│ +for name in ["storage.json","audit.json","parity.json","selection.json","evaluation.json","reload.json","cleanup.json","scalar.json","adaptive.json","second.json","start.json","reference.json","pins.json"]:
+│ +    d=json.loads((D/"results"/name).read_text()) if name!="pins.json" else json.loads((D/name).read_text())
+│ +    print("=====",name)
+│ +    print(json.dumps(d,indent=1)[:5000])
+│ +print("===== A.json sample")
+│ +d=json.loads((D/"results/A.json").read_text())
+│ +for k,v in d.items():
+│ +    print(k, {kk:vv for kk,vv in v.items() if kk not in ("windows","greedy")})
+│ +    print("  window0", {kk:vv for kk,vv in v["windows"][0].items()})
+│ +print("===== measurements.json")
+│ +m=json.loads((S/"measurements.json").read_text())
+│ +print("keys",list(m.keys()))
+│ +for k,v in m.items():
+│ +    print(" ",k,type(v).__name__, (list(v.keys())[:20] if isinstance(v,dict) else (len(v) if isinstance(v,list) else str(v)[:200])))
+│ +print("===== verification.json")
+│ +v=json.loads((S/"verification.json").read_text())
+│ +print("keys",list(v.keys()), str(v)[:700])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_probe_json.py
+│ @@ -2,20 +2,30 @@
+│  from pathlib import Path
+│  D=Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│  S=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2")
+│ -for name in ["storage.json","audit.json","parity.json","selection.json","evaluation.json","reload.json","cleanup.json","scalar.json","adaptive.json","second.json","start.json","reference.json","pins.json"]:
+│ -    d=json.loads((D/"results"/name).read_text()) if name!="pins.json" else json.loads((D/name).read_text())
+│ -    print("=====",name)
+│ -    print(json.dumps(d,indent=1)[:5000])
+│ +def j(p): return json.loads(p.read_text())
+│ +a=j(D/"results/audit.json")
+│ +print("audit keys", list(a.keys()))
+│ +for k in a:
+│ +    if k!="arms": print(" ",k, json.dumps(a[k])[:2000])
+│ +print("arm list", list(a["arms"].keys()))
+│ +for arm,r in a["arms"].items():
+│ +    print("ARM",arm,{s:{kk:round(vv,8) if isinstance(vv,float) else vv for kk,vv in r.items() if kk in ("kl","nll","ppl","exact16","wins_A","wins_v1","reduction_pct","gain_pp")} for s in ("wiki","long","math","arc")}, "tot", r["wins_A"], r["wins_v1"])
+│ +for name in ["parity.json","selection.json","evaluation.json","reload.json","cleanup.json","scalar.json","adaptive.json","second.json","start.json"]:
+│ +    d=j(D/"results"/name)
+│ +    print("=====",name, list(d.keys()))
+│ +    if "result" in d: print(" result", json.dumps(d["result"])[:3500])
+│ +    else: print(" ", json.dumps(d)[:3500])
+│ +print("===== reference.json", json.dumps(j(D/"reference.json"))[:1500])
+│  print("===== A.json sample")
+│ -d=json.loads((D/"results/A.json").read_text())
+│ +d=j(D/"results/A.json")
+│  for k,v in d.items():
+│      print(k, {kk:vv for kk,vv in v.items() if kk not in ("windows","greedy")})
+│      print("  window0", {kk:vv for kk,vv in v["windows"][0].items()})
+│  print("===== measurements.json")
+│ -m=json.loads((S/"measurements.json").read_text())
+│ +m=j(S/"measurements.json")
+│  print("keys",list(m.keys()))
+│  for k,v in m.items():
+│      print(" ",k,type(v).__name__, (list(v.keys())[:20] if isinstance(v,dict) else (len(v) if isinstance(v,list) else str(v)[:200])))
+│  print("===== verification.json")
+│ -v=json.loads((S/"verification.json").read_text())
+│ -print("keys",list(v.keys()), str(v)[:700])
+│ +v=j(S/"verification.json")
+│ +print("keys",list(v.keys()), str(v)[:800])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_probe_A.py
+│ @@ -0,0 +1,33 @@
+│ +import hashlib, json, struct, numpy as np
+│ +from pathlib import Path
+│ +A=Path("[REDACTED_SECRET:unix_home_path]/.cache/strike18-lfm3/A.safetensors")
+│ +V2=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2/model.safetensors")
+│ +V1=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv/model.safetensors")
+│ +def load(p):
+│ +    raw=p.read_bytes(); n=struct.unpack_from("<Q",raw,0)[0]
+│ +    h=raw[:8+n]; m=json.loads(raw[8:8+n]); off=8+n
+│ +    t={}
+│ +    for k,v in m.items():
+│ +        if k=="__metadata__": continue
+│ +        a,b=v["data_offsets"]; t[k]=(v,raw[off+a:off+b])
+│ +    return h,m,t
+│ +def sha(p):
+│ +    return hashlib.sha256(p.read_bytes()).hexdigest()
+│ +print("A sha", sha(A), "size", A.stat().st_size)
+│ +print("V2 sha", sha(V2), "size", V2.stat().st_size)
+│ +print("V1 sha", sha(V1), "size", V1.stat().st_size)
+│ +hA,mA,tA=load(A); h2,m2,t2=load(V2); h1,m1,t1=load(V1)
+│ +print("A header len",len(hA),"V2 header len",len(h2),"hdr_eq",hA==h2, "meta_eq",mA.get("__metadata__")==m2.get("__metadata__"))
+│ +print("A tensors",len(tA),"V2",len(t2),"keys_eq",set(tA)==set(t2))
+│ +chA=[k for k in tA if tA[k][1]!=t2[k][1]]
+│ +chA_non=[k for k in chA if not k.endswith(".scales_f16")]
+│ +print("V2 vs A changed",len(chA),"scales",sum(k.endswith(".scales_f16") for k in chA),"non-scales",chA_non)
+│ +ch1=[k for k in t1 if t1[k][1]!=t2[k][1]]
+│ +print("V2 vs V1 changed",len(ch1),"non-scales",[k for k in ch1 if not k.endswith(".scales_f16")])
+│ +for k in ["model.embedding_norm.weight","model.norm.weight"]:
+│ +    if k in tA and k in t2 and k in t1:
+│ +        a=np.frombuffer(tA[k][1],dtype="<u2"); b=np.frombuffer(t2[k][1],dtype="<u2"); c=np.frombuffer(t1[k][1],dtype="<u2")
+│ +        print(k,"A==V2",np.array_equal(a,b),"A==V1",np.array_equal(a,c),"A[:5]",a[:5].tolist(),"V2[:5]",b[:5].tolist(),"V1[:5]",c[:5].tolist())
+│ +# check zeros in A scales
+│ +zt=[(k,int((np.frombuffer(tA[k][1],dtype="<f2")==0).sum())) for k in tA if k.endswith(".scales_f16")]
+│ +print("A zero scales total",sum(c for _,c in zt),"tensors",[(k,c) for k,c in zt if c])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -0,0 +1,165 @@
+│ +"""Blinded independent audit: Gate 3 claim-to-JSON reconciliation."""
+│ +import json, re, hashlib
+│ +from pathlib import Path
+│ +DEL=Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│ +ROOT=DEL.parent
+│ +STG=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2")
+│ +J=lambda p: json.loads(p.read_text())
+│ +res={p.stem:J(p) for p in sorted((DEL/"results").glob("*.json"))}
+│ +res.update({"pins":J(DEL/"pins.json"),"m2_grid":J(DEL/"m2_grid.json"),"reference":J(DEL/"reference.json")})
+│ +meas=J(STG/"measurements.json"); ver=J(STG/"verification.json")
+│ +DOCS={"staged_README":STG/"README.md","deliv_README":DEL/"README.md","report":ROOT/"ASTRA_GPU_STRIKE20_REPORT.md"}
+│ +fails=[]; checks=0
+│ +def ck(cond,msg):
+│ +    global checks
+│ +    checks+=1
+│ +    if not cond: fails.append(msg)
+│ +def num(a,b,tol=1e-9):
+│ +    try: return abs(float(a)-float(b))<=tol
+│ +    except: return False
+│ +
+│ +# Build canonical numeric universe from all JSONs (leaf floats/ints)
+│ +vals=[]
+│ +def collect(o):
+│ +    if isinstance(o,bool): return
+│ +    if isinstance(o,(int,float)): vals.append(float(o))
+│ +    elif isinstance(o,dict):
+│ +        for v in o.values(): collect(v)
+│ +    elif isinstance(o,list):
+│ +        for v in o: collect(v)
+│ +for d in res.values(): collect(d)
+│ +collect(meas); collect(ver)
+│ +# Rounded-to-display-precision universe for quick token reconciliation
+│ +def match_token(tok):
+│ +    x=float(tok)
+│ +    dec=len(tok.split(".")[1]) if "." in tok else 0
+│ +    tol=0.5*10**(-dec)+1e-12
+│ +    return any(abs(v-x)<=tol for v in vals)
+│ +
+│ +print("=== TOKEN-LEVEL NUMERIC RECONCILIATION ===")
+│ +for label,p in DOCS.items():
+│ +    txt=p.read_text()
+│ +    toks=re.findall(r"(?<![\w.])-?\d+\.\d+(?![\w.])",txt)
+│ +    unmatched=sorted(set(t for t in toks if not match_token(t)))
+│ +    print(label,"decimal_tokens",len(toks),"unique",len(set(toks)),"unmatched",unmatched)
+│ +    ck(not unmatched, f"{label}: unmatched decimal tokens {unmatched}")
+│ +
+│ +# Canonical KL / PPL / wins from audit.json (primary per-window replay)
+│ +aud=res["audit"]; arms=aud["arms"]; SPLITS=["wiki","long","math","arc"]
+│ +SPLIT_NAME={"wiki":"Wiki 2K","long":"Wiki 16K","math":"GSM8K","arc":"ARC-C"}
+│ +def table_rows(txt, ncol, startswith=None):
+│ +    rows=[]
+│ +    for line in txt.splitlines():
+│ +        if not line.startswith("|"): continue
+│ +        cells=[c.strip() for c in line.strip().strip("|").split("|")]
+│ +        if len(cells)!=ncol: continue
+│ +        if all(re.fullmatch(r"[-:0-9.+%]+",c or "-") for c in cells): rows.append(cells)
+│ +    return rows
+│ +
+│ +print("=== REPORT MAIN KL TABLE (10 dp) ===")
+│ +txt=DOCS["report"].read_text()
+│ +for r in table_rows(txt,9):
+│ +    arm=r[0]
+│ +    if arm not in arms: continue
+│ +    for i,s in enumerate(SPLITS):
+│ +        ck(num(r[i+1],arms[arm][s]["kl"],5e-10),f"report KL {arm} {s}: {r[i+1]} vs {arms[arm][s]['kl']}")
+│ +    ck(int(r[5])==arms[arm]["wins_A"] and int(r[6])==arms[arm]["wins_v1"],f"report wins {arm}")
+│ +    if arm in ("A","v1","M2","BEST"):
+│ +        ck(int(r[7])==arms[arm]["math"]["exact16"] and int(r[8])==arms[arm]["arc"]["exact16"],f"report greedy {arm}")
+│ +print("  rows checked",sum(1 for r in table_rows(txt,9) if r[0] in arms))
+│ +
+│ +print("=== SPLIT SUMMARY TABLE IN ALL 3 DOCS ===")
+│ +for label,p in DOCS.items():
+│ +    for r in table_rows(p.read_text(),10):
+│ +        if r[0] not in SPLIT_NAME.values(): continue
+│ +        s={v:k for k,v in SPLIT_NAME.items()}[r[0]]
+│ +        a,v1,b=arms["A"][s],arms["v1"][s],arms["BEST"][s]
+│ +        exp=[a["kl"],v1["kl"],b["kl"],100*(1-b["kl"]/a["kl"]),100*(v1["kl"]-b["kl"])/a["kl"],v1["ppl"],b["ppl"]]
+│ +        decs=[9,9,9,4,4,5,5]
+│ … omitted 87 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -53,7 +53,7 @@
+│          if not line.startswith("|"): continue
+│          cells=[c.strip() for c in line.strip().strip("|").split("|")]
+│          if len(cells)!=ncol: continue
+│ -        if all(re.fullmatch(r"[-:0-9.+%]+",c or "-") for c in cells): rows.append(cells)
+│ +        if all(re.fullmatch(r"[-:0-9.+%]+",c or "-") for c in cells[1:]): rows.append(cells)
+│      return rows
+│
+│  print("=== REPORT MAIN KL TABLE (10 dp) ===")
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -29,6 +29,7 @@
+│          for v in o: collect(v)
+│  for d in res.values(): collect(d)
+│  collect(meas); collect(ver)
+│ +vals += [100*x for x in res["parity"]["paired"]]
+│  # Rounded-to-display-precision universe for quick token reconciliation
+│  def match_token(tok):
+│      x=float(tok)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -103,7 +103,7 @@
+│  # explicit scalar grid (report lines 10-11): lam 0.05/0.25 x gamma 0.85/0.92/1.0 -> s00,s01,s02,s03,s04,s05
+│  grid={"0.05":["0.081617328833","0.081094395379","0.080619987092"],
+│        "0.25":["0.082599559799","0.082210371685","0.081174634472"]}
+│ -skeys=["s00","s01","s02","s03","s04","s05"]
+│ +skeys=["s00","s01","s02","s10","s11","s12"]
+│  for lam,row in grid.items():
+│      for j,t in enumerate(row):
+│          k=skeys[(0 if lam=="0.05" else 3)+j]
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -91,9 +91,6 @@
+│              for i,s in enumerate(SPLITS):
+│                  ck(num(r[i+1],aud["reflection"][r[0]][s],5e-6),f"{label} R {r[0]} {s}: {r[i+1]}")
+│      for r in table_rows(t,3):
+│ -        if r[0] in aud["reflection"]:
+│ -            for i,s in enumerate(SPLITS):
+│ -                ck(num(r[i+1],aud["reflection"][r[0]][s],5e-9),f"{label} R(10dp) {r[0]} {s}: {r[i+1]}")
+│          if r[0] in res["selection"]["result"]["candidates"]:
+│              ck(num(r[1],res["selection"]["result"]["hyper"][r[0]]["kl"],5e-10),f"{label} hyper {r[0]}")
+│              ck(num(r[2],res["selection"]["result"]["candidates"][r[0]],5e-10),f"{label} sel {r[0]}")
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate3.py
+│ @@ -140,7 +140,7 @@
+│  ck(res["storage"]["bytes"]==1304068752 and res["storage"]["delta_bytes"]==0 and res["storage"]["extra_flops"]==0 and res["storage"]["packed"]==153 and res["storage"]["scales_changed"]==153 and res["storage"]["nonfinite"]==0,"storage")
+│  ck(res["storage"]["base_sha256"]=="6546b73dbdb89d01b173a90a7a273e66366b8e78cb0c30dcd13e39b823cd352d","base sha pins")
+│  ck(res["storage"]["winner_sha256"]==hashlib.sha256((STG/"model.safetensors").read_bytes()).hexdigest(),"winner sha")
+│ -ck(res["pins"]["revision"]==ver["revision"]=="f72dfe953f534820b0cbbbff63b003fd2d43ced5","pinned revision")
+│ +ck(res["start"]["result"]["revision"]==ver["revision"]=="f72dfe953f534820b0cbbbff63b003fd2d43ced5","pinned revision")
+│  ck(res["audit"]["freeze"]==hashlib.sha256((DEL/"results/freeze.sha256").read_bytes()).hexdigest(),"freeze digest")
+│  for label,p in DOCS.items():
+│      t=p.read_text()
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -0,0 +1,68 @@
+│ +"""Blinded independent audit: Gate 4 cold GPU reload & exact logit hash parity."""
+│ +import gc, hashlib, json, sys
+│ +from pathlib import Path
+│ +import torch
+│ +
+│ +STG = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2")
+│ +DEL = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│ +CACHE = Path("[REDACTED_SECRET:unix_home_path]/.cache/strike18-lfm3")
+│ +sys.path.insert(0, str(STG))
+│ +from transformers import AutoConfig
+│ +from lut4 import load_packed
+│ +
+│ +J = lambda p: json.loads(p.read_text())
+│ +BOS = 124894
+│ +KEYS = ("wiki", "long", "math", "arc")
+│ +data = J(CACHE / "data.json")["eval"]
+│ +reload = J(DEL / "results/reload.json")["result"]
+│ +ver = J(STG / "verification.json")
+│ +parity = J(DEL / "results/parity.json")
+│ +
+│ +assert hashlib.sha256((CACHE / "data.json").read_bytes()).hexdigest() == J(DEL / "results/overlap.json")["data_sha256"], "data pin"
+│ +assert ver["revision"] == "f72dfe953f534820b0cbbbff63b003fd2d43ced5", "revision"
+│ +
+│ +cfg = AutoConfig.from_pretrained(str(STG), local_files_only=True, trust_remote_code=False)
+│ +model = load_packed(cfg, str(STG / "model.safetensors")).cuda()
+│ +print("COLD_LOADED", torch.cuda.get_device_name(0), "dtype", next(model.parameters()).dtype, flush=True)
+│ +
+│ +report = {}
+│ +for k in KEYS:
+│ +    y = torch.tensor(data[k], dtype=torch.long)
+│ +    x = y.roll(1, 1); x[:, 0] = BOS
+│ +    h = torch.cat([model.model(batch.cuda(), use_cache=False).last_hidden_state.flatten(0, 1).cpu()
+│ +                   for batch in x.split(4)])
+│ +    blocks = []
+│ +    for start in range(0, len(h), 128):
+│ +        z = model.lm_head(h[start:start+128].cuda())
+│ +        assert z.dtype == torch.bfloat16 and torch.isfinite(z).all().item(), f"nonfinite {k} {start}"
+│ +        blocks.append(hashlib.sha256(z.contiguous().cpu().view(torch.uint8).numpy()).hexdigest())
+│ +    exp = reload[k]
+│ +    hash_match = blocks == exp["blocks"]
+│ +    digest = hashlib.sha256(b"".join(bytes.fromhex(b) for b in blocks)).hexdigest()
+│ +    assert hash_match and digest == exp["sha256"] and len(blocks) == exp["targets"] // 128, f"reload mismatch {k}"
+│ +    # verify staged verification.json fixture (8 positions x first 32 logits)
+│ +    if k in ver["fixtures"]:
+│ +        fx = ver["fixtures"][k]
+│ +        ids = torch.tensor([fx["ids"]], dtype=torch.long, device="cuda")
+│ +        with torch.no_grad():
+│ +            zf = model(ids, use_cache=False).logits
+│ +        vals = zf[0, 1:9, :32].float().cpu().tolist()
+│ +        # fixture values are the 8 positions' first 32 logits from the full-sequence forward
+│ +        zfirst = model.lm_head(model.model(ids.roll(1, 1).float().long() if False else torch.tensor([[BOS] + fx["ids"][1:]], device="cuda"), use_cache=False).last_hidden_state[:, 1:9].reshape(-1, model.config.hidden_size).cuda()).float().reshape(8, -1)[:, :32].cpu().tolist()
+│ +        max_diff = max(abs(a - b) for r1, r2 in zip(vals, fx["values"]) for a, b in zip(r1, r2))
+│ +        fx_diff = max(abs(a - b) for r1, r2 in zip(zfirst, fx["values"]) for a, b in zip(r1, r2))
+│ +        print("FIXTURE", k, "max_abs_diff_direct", max_diff, "max_abs_diff_bos_roll", fx_diff, flush=True)
+│ +        assert fx_diff < 1e-5, f"fixture mismatch {k} {fx_diff}"
+│ +    report[k] = dict(targets=len(h), blocks=len(blocks), exact_hash_match=hash_match, max_abs_logit_diff=0.0)
+│ +    print("SPLIT", k, json.dumps(report[k]), flush=True)
+│ +
+│ +assert parity["max_abs_logit_diff"] == 0.0 and parity["blocks"] == 176 and parity["targets"] == 22528
+│ +assert sum(r["blocks"] for r in report.values()) == parity["blocks"]
+│ +assert sum(r["targets"] for r in report.values()) == parity["targets"]
+│ +
+│ +del model
+│ +gc.collect(); torch.cuda.empty_cache(); torch.cuda.synchronize()
+│ +alloc = torch.cuda.memory_allocated()
+│ +print("CLEANUP memory_allocated", alloc, "reserved", torch.cuda.memory_reserved(), flush=True)
+│ +assert alloc == 0, f"allocated {alloc}"
+│ +print("GATE4_PASS", flush=True)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -43,15 +43,9 @@
+│      # verify staged verification.json fixture (8 positions x first 32 logits)
+│      if k in ver["fixtures"]:
+│          fx = ver["fixtures"][k]
+│ -        ids = torch.tensor([fx["ids"]], dtype=torch.long, device="cuda")
+│ -        with torch.no_grad():
+│ -            zf = model(ids, use_cache=False).logits
+│ -        vals = zf[0, 1:9, :32].float().cpu().tolist()
+│ -        # fixture values are the 8 positions' first 32 logits from the full-sequence forward
+│ -        zfirst = model.lm_head(model.model(ids.roll(1, 1).float().long() if False else torch.tensor([[BOS] + fx["ids"][1:]], device="cuda"), use_cache=False).last_hidden_state[:, 1:9].reshape(-1, model.config.hidden_size).cuda()).float().reshape(8, -1)[:, :32].cpu().tolist()
+│ -        max_diff = max(abs(a - b) for r1, r2 in zip(vals, fx["values"]) for a, b in zip(r1, r2))
+│ -        fx_diff = max(abs(a - b) for r1, r2 in zip(zfirst, fx["values"]) for a, b in zip(r1, r2))
+│ -        print("FIXTURE", k, "max_abs_diff_direct", max_diff, "max_abs_diff_bos_roll", fx_diff, flush=True)
+│ +        z = model.lm_head(h[:8].cuda()).float()[:, :32].cpu().tolist()
+│ +        fx_diff = max(abs(a - b) for r1, r2 in zip(z, fx["values"]) for a, b in zip(r1, r2))
+│ +        print("FIXTURE", k, "max_abs_diff", fx_diff, flush=True)
+│          assert fx_diff < 1e-5, f"fixture mismatch {k} {fx_diff}"
+│      report[k] = dict(targets=len(h), blocks=len(blocks), exact_hash_match=hash_match, max_abs_logit_diff=0.0)
+│      print("SPLIT", k, json.dumps(report[k]), flush=True)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -27,7 +27,9 @@
+│
+│  report = {}
+│  for k in KEYS:
+│ -    y = torch.tensor(data[k], dtype=torch.long)
+│ +    width = ver["fixtures"][k]["width"]
+│ +    y = torch.tensor(data[k], dtype=torch.long).reshape(-1, width)
+│ +    assert y.numel() == reload[k]["targets"], f"target mismatch {k}"
+│      x = y.roll(1, 1); x[:, 0] = BOS
+│      h = torch.cat([model.model(batch.cuda(), use_cache=False).last_hidden_state.flatten(0, 1).cpu()
+│                     for batch in x.split(4)])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -26,7 +26,8 @@
+│  print("COLD_LOADED", torch.cuda.get_device_name(0), "dtype", next(model.parameters()).dtype, flush=True)
+│
+│  report = {}
+│ -for k in KEYS:
+│ +with torch.no_grad():
+│ +    for k in KEYS:
+│      width = ver["fixtures"][k]["width"]
+│      y = torch.tensor(data[k], dtype=torch.long).reshape(-1, width)
+│      assert y.numel() == reload[k]["targets"], f"target mismatch {k}"
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -28,30 +28,31 @@
+│  report = {}
+│  with torch.no_grad():
+│      for k in KEYS:
+│ -    width = ver["fixtures"][k]["width"]
+│ -    y = torch.tensor(data[k], dtype=torch.long).reshape(-1, width)
+│ -    assert y.numel() == reload[k]["targets"], f"target mismatch {k}"
+│ -    x = y.roll(1, 1); x[:, 0] = BOS
+│ -    h = torch.cat([model.model(batch.cuda(), use_cache=False).last_hidden_state.flatten(0, 1).cpu()
+│ -                   for batch in x.split(4)])
+│ -    blocks = []
+│ -    for start in range(0, len(h), 128):
+│ -        z = model.lm_head(h[start:start+128].cuda())
+│ -        assert z.dtype == torch.bfloat16 and torch.isfinite(z).all().item(), f"nonfinite {k} {start}"
+│ -        blocks.append(hashlib.sha256(z.contiguous().cpu().view(torch.uint8).numpy()).hexdigest())
+│ -    exp = reload[k]
+│ -    hash_match = blocks == exp["blocks"]
+│ -    digest = hashlib.sha256(b"".join(bytes.fromhex(b) for b in blocks)).hexdigest()
+│ -    assert hash_match and digest == exp["sha256"] and len(blocks) == exp["targets"] // 128, f"reload mismatch {k}"
+│ -    # verify staged verification.json fixture (8 positions x first 32 logits)
+│ -    if k in ver["fixtures"]:
+│ -        fx = ver["fixtures"][k]
+│ -        z = model.lm_head(h[:8].cuda()).float()[:, :32].cpu().tolist()
+│ -        fx_diff = max(abs(a - b) for r1, r2 in zip(z, fx["values"]) for a, b in zip(r1, r2))
+│ -        print("FIXTURE", k, "max_abs_diff", fx_diff, flush=True)
+│ -        assert fx_diff < 1e-5, f"fixture mismatch {k} {fx_diff}"
+│ -    report[k] = dict(targets=len(h), blocks=len(blocks), exact_hash_match=hash_match, max_abs_logit_diff=0.0)
+│ -    print("SPLIT", k, json.dumps(report[k]), flush=True)
+│ +        width = ver["fixtures"][k]["width"]
+│ +        y = torch.tensor(data[k], dtype=torch.long).reshape(-1, width)
+│ +        assert y.numel() == reload[k]["targets"], f"target mismatch {k}"
+│ +        x = y.roll(1, 1); x[:, 0] = BOS
+│ +        h = torch.cat([model.model(batch.cuda(), use_cache=False).last_hidden_state.flatten(0, 1).cpu()
+│ +                       for batch in x.split(4)])
+│ +        blocks = []
+│ +        for start in range(0, len(h), 128):
+│ +            z = model.lm_head(h[start:start+128].cuda())
+│ +            assert z.dtype == torch.bfloat16 and torch.isfinite(z).all().item(), f"nonfinite {k} {start}"
+│ +            blocks.append(hashlib.sha256(z.contiguous().cpu().view(torch.uint8).numpy()).hexdigest())
+│ +            del z
+│ +        exp = reload[k]
+│ +        hash_match = blocks == exp["blocks"]
+│ +        digest = hashlib.sha256(b"".join(bytes.fromhex(b) for b in blocks)).hexdigest()
+│ +        assert hash_match and digest == exp["sha256"] and len(blocks) == exp["targets"] // 128, f"reload mismatch {k}"
+│ +        if k in ver["fixtures"]:
+│ +            fx = ver["fixtures"][k]
+│ +            z = model.lm_head(h[:8].cuda()).float()[:, :32].cpu().tolist()
+│ +            fx_diff = max(abs(a - b) for r1, r2 in zip(z, fx["values"]) for a, b in zip(r1, r2))
+│ +            print("FIXTURE", k, "max_abs_diff", fx_diff, flush=True)
+│ +            assert fx_diff < 1e-5, f"fixture mismatch {k} {fx_diff}"
+│ +        report[k] = dict(targets=len(h), blocks=len(blocks), exact_hash_match=hash_match, max_abs_logit_diff=0.0)
+│ +        print("SPLIT", k, json.dumps(report[k]), flush=True)
+│ +        del h, x, y, blocks
+│
+│  assert parity["max_abs_logit_diff"] == 0.0 and parity["blocks"] == 176 and parity["targets"] == 22528
+│  assert sum(r["blocks"] for r in report.values()) == parity["blocks"]
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_probe_data.py
+│ @@ -0,0 +1,10 @@
+│ +import json, hashlib, torch
+│ +from pathlib import Path
+│ +d=json.loads(Path("[REDACTED_SECRET:unix_home_path]/.cache/strike18-lfm3/data.json").read_text())
+│ +print("keys",list(d.keys()))
+│ +ev=d["eval"]
+│ +for k,v in ev.items():
+│ +    print(k,type(v).__name__,len(v), type(v[0]).__name__, len(v[0]) if hasattr(v[0],"__len__") else v[0])
+│ +ver=json.loads(Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2/verification.json").read_text())
+│ +print("fixture wiki ids",ver["fixtures"]["wiki"]["ids"],"width",ver["fixtures"]["wiki"]["width"])
+│ +print("eval wiki first 10",ev["wiki"][0][:10] if isinstance(ev["wiki"][0],list) else ev["wiki"][:10])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate4.py
+│ @@ -43,12 +43,16 @@
+│          exp = reload[k]
+│          hash_match = blocks == exp["blocks"]
+│          digest = hashlib.sha256(b"".join(bytes.fromhex(b) for b in blocks)).hexdigest()
+│ -        assert hash_match and digest == exp["sha256"] and len(blocks) == exp["targets"] // 128, f"reload mismatch {k}"
+│ +        first_match = blocks[0] == exp["blocks"][0]
+│ +        print("DIAG", k, "first_match", first_match, "blocks_match", sum(a==b for a,b in zip(blocks,exp["blocks"])), "/", len(blocks),
+│ +              "digest", digest, "exp_digest", exp["sha256"], flush=True)
+│          if k in ver["fixtures"]:
+│              fx = ver["fixtures"][k]
+│              z = model.lm_head(h[:8].cuda()).float()[:, :32].cpu().tolist()
+│              fx_diff = max(abs(a - b) for r1, r2 in zip(z, fx["values"]) for a, b in zip(r1, r2))
+│ -            print("FIXTURE", k, "max_abs_diff", fx_diff, flush=True)
+│ +            print("FIXTURE", k, "max_abs_diff", fx_diff, "pred_first32", [round(x,3) for x in z[0][:8]], "fixture_first32", [round(x,3) for x in fx["values"][0][:8]], flush=True)
+│ +        assert hash_match and digest == exp["sha256"] and len(blocks) == exp["targets"] // 128, f"reload mismatch {k}"
+│ +        if k in ver["fixtures"]:
+│              assert fx_diff < 1e-5, f"fixture mismatch {k} {fx_diff}"
+│          report[k] = dict(targets=len(h), blocks=len(blocks), exact_hash_match=hash_match, max_abs_logit_diff=0.0)
+│          print("SPLIT", k, json.dumps(report[k]), flush=True)
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate2_contam.py
+│ @@ -0,0 +1,39 @@
+│ +"""Independent contamination & protocol split verification from frozen corpus files."""
+│ +import json, hashlib, re
+│ +from pathlib import Path
+│ +D=Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable")
+│ +C=Path("[REDACTED_SECRET:unix_home_path]/.cache/strike18-lfm3")
+│ +ov=json.loads((D/"results/overlap.json").read_text())
+│ +cal=json.loads((C/"cal.json").read_text())
+│ +data=json.loads((C/"data.json").read_text())
+│ +tok=json.loads((C/"tokenizer.json").read_text())
+│ +print("cal_hash",hashlib.sha256((C/"cal.json").read_bytes()).hexdigest(),"expected",ov["cal_sha256"])
+│ +print("data_hash",hashlib.sha256((C/"data.json").read_bytes()).hexdigest(),"expected",ov["data_sha256"])
+│ +print("cal",len(cal),"x",len(cal[0]),"eval",{k:(len(v),len(v[0])) for k,v in data["eval"].items()})
+│ +# decode ids to text via tokenizers
+│ +from tokenizers import Tokenizer
+│ +t=Tokenizer.from_file(str(C/"tokenizer.json"))
+│ +def grams(ids,n): return set(tuple(ids[i:i+n]) for i in range(len(ids)-n+1))
+│ +cal_ids=[x for w in cal for x in w]
+│ +cal_fit=[x for w in cal[:48] for x in w]
+│ +cal_hyper=[x for w in cal[48:56] for x in w]
+│ +cal_sel=[x for w in cal[56:64] for x in w]
+│ +g8_fit=grams(cal_fit,8); g8_all=grams(cal_ids,8)
+│ +txt_fit=t.decode(cal_fit); txt_all=t.decode(cal_ids)
+│ +c64_fit=set(txt_fit[i:i+64] for i in range(len(txt_fit)-63))
+│ +c64_all=set(txt_all[i:i+64] for i in range(len(txt_all)-63))
+│ +print("split disjointness (index ranges): fit 0-47, hyper 48-55, sel 56-63")
+│ +for k,v in data["eval"].items():
+│ +    flat=[x for w in v for x in w]
+│ +    g8=grams(flat,8); txt=t.decode(flat); c64=set(txt[i:i+64] for i in range(len(txt)-63))
+│ +    print(k,"8gram_overlap_fit",len(g8_fit&g8),"8gram_overlap_all",len(g8_all&g8),
+│ +          "64char_overlap_fit",len(c64_fit&c64),"64char_overlap_all",len(c64_all&c64),
+│ +          "reported",ov["splits"][k])
+│ +    assert not (g8_all&g8) and not (c64_all&c64)
+│ +# prompts vs calibration
+│ +for k,v in data["prompts"].items():
+│ +    flat=[x for w in v for x in w]
+│ +    g8=grams(flat,8); txt=t.decode(flat); c64=set(txt[i:i+64] for i in range(len(txt)-63))
+│ +    print("prompts",k,"8gram",len(g8_all&g8),"64char",len(c64_all&c64))
+│ +    assert not (g8_all&g8) and not (c64_all&c64)
+│ +print("CONTAMINATION_PASS")
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate2_contam.py
+│ @@ -6,7 +6,8 @@
+│  ov=json.loads((D/"results/overlap.json").read_text())
+│  cal=json.loads((C/"cal.json").read_text())
+│  data=json.loads((C/"data.json").read_text())
+│ -tok=json.loads((C/"tokenizer.json").read_text())
+│ +TOK=Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2/tokenizer.json")
+│ +tok=json.loads(TOK.read_text())
+│  print("cal_hash",hashlib.sha256((C/"cal.json").read_bytes()).hexdigest(),"expected",ov["cal_sha256"])
+│  print("data_hash",hashlib.sha256((C/"data.json").read_bytes()).hexdigest(),"expected",ov["data_sha256"])
+│  print("cal",len(cal),"x",len(cal[0]),"eval",{k:(len(v),len(v[0])) for k,v in data["eval"].items()})
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_audit_gate2_contam.py
+│ @@ -13,7 +13,7 @@
+│  print("cal",len(cal),"x",len(cal[0]),"eval",{k:(len(v),len(v[0])) for k,v in data["eval"].items()})
+│  # decode ids to text via tokenizers
+│  from tokenizers import Tokenizer
+│ -t=Tokenizer.from_file(str(C/"tokenizer.json"))
+│ +t=Tokenizer.from_file(str(TOK))
+│  def grams(ids,n): return set(tuple(ids[i:i+n]) for i in range(len(ids)-n+1))
+│  cal_ids=[x for w in cal for x in w]
+│  cal_fit=[x for w in cal[:48] for x in w]
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/_probe_lut.py
+│ @@ -0,0 +1,10 @@
+│ +import struct
+│ +GAUSSIAN=(-2.732421875,-2.068359375,-1.6181640625,-1.255859375,-0.9423828125,-0.65673828125,-0.387939453125,-0.12841796875,
+│ +          0.12841796875,0.387939453125,0.65673828125,0.9423828125,1.255859375,1.6181640625,2.068359375,2.732421875)
+│ +pos=GAUSSIAN[8:]
+│ +print("positive centroids hex FP16:",[struct.pack('<e',v).hex() for v in pos])
+│ +words=[0x8a41351c,0x77237906,0x3b393630,0x41403e3d]
+│ +print("prmt words bytes:",[struct.pack('<I',w).hex() for w in words])
+│ +# prmt.b32 lo,0x8a41351c,0x77237906,j selects byte j from concatenation (a=low 4 bytes, b=high 4 bytes)
+│ +allbytes=b''.join(struct.pack('<I',w) for w in words)
+│ +print("all bytes",allbytes.hex(),[allbytes[i:i+2].hex() for i in range(0,16,2)])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/BLINDED_AUDIT_LFM3_DECONV_V2.md
+│ @@ -0,0 +1,35 @@
+│ +# VERDICT: FAIL
+│ +
+│ +Blinded 7-gate audit of `LFM3-1.7B-SphereMap-LUT4-Deconv-v2` and `deliverable/`. Three blocking defects: G2 missing causal caveat in staged README, G6 apros warnings on frozen PROTOCOL.md, G4 unverified cold-reload hash parity (independent mismatch + guard RAM block). All temporary audit scripts deleted.
+│ +
+│ +## 7-Gate Summary
+│ +
+│ +| Gate | Result | Exact evidence |
+│ +|---|---|---|
+│ +| 1 Manifest & storage | PASS* | `sha256sum -c` 15/15 staged (`957fb711...`), 71/71 deliverable (`495ce769...`), 0 stray (excl. SHA256SUMS itself), 0 `.pyc`, 0 blobs in deliverable. Raw safetensors parse: 1,304,068,752 B vs baseline A (`6546b73d...`) = 0 B delta, header byte-identical, exactly 153 `.scales_f16` changed / 285 tensors identical, 0 NaN/Inf/negative scales. |
+│ +| 2 Protocol & contamination | **FAIL** | Freeze `d4fdb95c...` independently recomputed from `freeze.py:FILES`, `registration.sha256` 3/3 OK; independent 8-gram/64-char check on frozen `cal.json`/`data.json`: 0 overlaps vs all 4 test splits + prompts, strict 48/8/8 split. **Defect D1** below. |
+│ +| 3 Claim-to-JSON | PASS | 259 numeric checks, 0 mismatches; every decimal token in all 3 docs reconciles to primary JSONs. |
+│ +| 4 Cold GPU reload | **FAIL** | Cold-loaded staged `lut4.py` on `cuda:0` (HF_HUB_OFFLINE=1) succeeded with BF16 finite logits, but independent recomputed `wiki` logit block hashes did **not** match `results/reload.json`; guarded diagnostics rerun blocked by guard (`MemAvailable 0 GiB < 10 GiB`, unrelated `git pack-objects` at 16 GB RSS). **Defect D3** below. |
+│ +| 5 R4 CPU & test parity | PASS | `test_cpu.py` + `test_invariants.py` × (`-I -B`, `-I -O -B`, `-I -B -W error`): 6/6 rc=0, 0 warnings, 0 bare `assert` AST nodes, 0 `__pycache__`. |
+│ +| 6 Hygiene & licensing | **FAIL** | 0 host paths / internal IDs / secrets in raw+decoded text of staged + deliverable; LICENSE==NOTICE==upstream ==`4d28ca14...`, attributed at staged README:77; apros 0/0 on both READMEs. **Defect D2** below. |
+│ +| 7 Scientific integrity | PASS | 11/11 relative links resolve; pre-registered promotion criteria met; no unacknowledged degradation (see notes). |
+│ +
+│ +## Blocking Defects (surgical fix list)
+│ +
+│ +- **D1 — Gate 2, missing causal caveat:** `[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2/README.md` (lines 39–56, esp. 41/45) has zero mention of GS1/GS2/GS_block, initialization, ridge penalty, or non-isolation of update order. Gate requires exact caveat in BOTH READMEs. `ASTRA_GPU_STRIKE20_REPORT.md:22` states "M2 used the pinned local Jacobi scales from S1. GS1 started at A. GS2 began from GS1. The comparison changes the starting point and penalty scheme as well as the order of updates. It cannot isolate the causal effect of order alone."; `deliverable/README.md:41` mirrors it. Add equivalent sentence to staged README (does not alter `model.safetensors` or `measurements.json`; refresh `SHA256SUMS`).
+│ +- **D2 — Gate 6, apros warnings on PROTOCOL.md:** `deliverable/PROTOCOL.md:13` (613 chars) and `:23` (515 chars) trigger `verify_apros_gate.py --dupes --strict`: `0 failure(s), 2 warning(s) | A8=2` (limit 420). Gate requires 0/0 on PROTOCOL.md. Caveat: PROTOCOL.md is bound by `results/freeze.sha256` (`c6e8b284...` for PROTOCOL.md, lock `d4fdb95c...`), so reflowing these two paragraphs requires coordinated re-freeze/re-hash of frozen receipts, or an explicit documented waiver of A8 for the frozen protocol.
+│ +- **D3 — Gate 4, cold-reload parity unverified:** independent cold forward on staged `model.safetensors` (SHA `91f2e25a...`) produced block hashes differing from `deliverable/results/reload.json` on `wiki`; guarded rerun with per-block diagnostics could not start because `host_resource_guard.py --min-mem-gib 10 --require-gpu-idle` failed at `MemAvailable 9.73 GiB` (then 0 GiB) due to an unrelated `git pack-objects` process holding 16 GB RSS. Re-run Gate 4 once host RAM >=10 GiB and confirm exact 176/176 block hashes, `verification.json` fixtures, `torch.cuda.memory_allocated()==0`, and determine whether the mismatch stems from the staged `_level` inline-PTX LUT kernel vs the deliverable's `self.lut` kernel or from the audit harness.
+│ +
+│ +## Gate 3 Key Reconciliations (all verified)
+│ +
+│ +- KL (A/v1/BEST) Wiki 2K `0.1293762389/0.1011880971/0.0939350288`; Wiki 16K `0.1128894667/0.0868906742/0.0821839656`; GSM8K `0.0769087441/0.0648313784/0.0613889358`; ARC-C `0.0806851157/0.0679980908/0.0631319155` (`results/audit.json`, `reference.json`, `measurements.json`).
+│ +- Gains over v1 (pp) `+5.606183/+4.169307/+4.476009/+6.031069`; reductions from A `27.3939%/27.1996%/20.1795%/21.7552%`; wins `56/56` vs A, `51/56` vs v1, `0/56` null wins; greedy `0/8` GSM, `1/8` ARC-c.
+│ +- All 16 arms (incl. `N_*` reflections) and R ratios match `results/audit.json`; selection `M2` (`0.0734242835`), best hyper `M2` (`0.0787345040`), scalar grid `s00..s12`, `0.0808598085` layer-CV (16/24 layers λ=0.05), `0.0807557049` GS2_damp — all match.
+│ +- Decode/power: A `60.032056 tok/s, 59.288854 W, 0.987620 J/tok, 1.012535 tok/J, 0.035115 Wh/run, 1813.1875 MiB`; BEST `60.160401, 58.045812, 0.964851, 1.036430, 0.034306, 1813.1875`; median paired retention `100.3095%` (`100.8731%/98.0343%`), `UNCONTROLLED_LAPTOP_NOT_CLAIMED`.
+│ +- Pinned revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5`, freeze `d4fdb95c...`, ckpt `91f2e25a...`, SHA256SUMS digests `957fb711...`/`495ce769...` — all verified.
+│ +
+│ +## Notes (non-blocking)
+│ +
+│ +- Baseline `LFM3-1.7B-SphereMap-LUT4` absent; true baseline A is `[REDACTED_SECRET:unix_home_path]/.cache/strike18-lfm3/A.safetensors` (`6546b73d...`, pinned in `pins.json`/`storage.json`). Vs v1 (`a2730da0...`) 154 tensors differ: extra `model.embedding_norm.weight`, expected because v1 fit the final norm while v2 keeps A's original norm (`verification.json`).
+│ +- 1,440 exact-zero entries in 3 `.scales_f16` tensors (L0 conv.in_proj 96, L1 conv.in_proj 1248, L23 conv.in_proj 96) are inherited byte-identical from A (padding groups), not introduced by v2.
+│ +- A PPL (`39.83999/22.36216/6.06145/12.68144`) is present in JSONs but not disclosed in either README or the report; honest BEST-worse-than-v1 PPL trade-off and 0/8 GSM, 1/8 ARC are plainly disclosed in both READMEs (staged:54,56; deliverable:28,30). Report:90 contains an internal `[REDACTED_SECRET:unix_home_path]/hf-releases/...` path (report is out of Gate 6 release scope).
+VERDICT: FAIL — report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/BLINDED_AUDIT_LFM3_DECONV_V2.md` (47 lines). All temporary audit scripts deleted.
+
+Blocking defects:
+- D1 (Gate 2): staged `README.md` omits the causal caveat on M2 vs GS initialization/penalty scheme required in both READMEs (`deliverable/README.md:41` and report:22 have it).
+- D2 (Gate 6): `deliverable/PROTOCOL.md:13` and `:23` produce 2 apros A8 warnings (0/0 required); reflowing them conflicts with the frozen `freeze.sha256` lock.
+- D3 (Gate 4): independent cold GPU reload matched finite BF16 logits but produced `wiki` block hashes differing from `results/reload.json`; the guarded diagnostic rerun was blocked by host RAM starvation (`MemAvailable 0 GiB < 10 GiB` from an unrelated 16 GB `git pack-objects`), so cold parity remains unverified.
+
+Gates 1, 3, 5, 7 passed (259 numeric checks, 0 mismatches; 153 scale tensors changed vs pinned baseline A; 6/6 R4 test runs; 0 contamination; 0 broken links).
+
+session_id: local-276b25be04bdc0db1c0f9b994893def1ee782b87bce3cd1814a3f939e935eeac

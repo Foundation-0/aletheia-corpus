@@ -1,0 +1,17 @@
+# Finish Shipping `study/init-lean-437-sft-v2` PR to `Foundation-0/math0`
+
+The prior worker already prepared and cleanly committed `529735bdec5f99a166800f88f36d28bedf928508` on branch `study/init-lean-437-sft-v2` inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/lean_sft_mining_v2/ship_work/math0` and drafted `ship_work/pr_body.md`. Finish verification, push, open PR, confirm 100% CI green, clean up `ship_work/`, and write the receipt.
+
+## Steps
+1. Inside `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/lean_sft_mining_v2/ship_work/math0`:
+   - Confirm `git log -1` shows author `shahid arifuddin <shahid@askaconsult.com>` and ZERO `Co-Authored-By` in commit message.
+   - Verify `sha256sum -c SHA256SUMS` inside `studies/init-lean-437-sft-v2/` AND inside a clean `git archive HEAD -- studies/init-lean-437-sft-v2` extraction in `ship_work/_archive_check/` (delete `_archive_check/` right after).
+   - Run `PYTHONDONTWRITEBYTECODE=1 bash miner/test.sh` inside `studies/init-lean-437-sft-v2/` (confirm `27/27 PASS`, `0` `__pycache__`/`.pyc`, and `git status` still clean).
+   - Run a leak scan (raw + decoded JSON strings) across all files in `studies/init-lean-437-sft-v2/` for `/home/`, `shahid`, `aletheia`, `expedition`, `.gemini`, `.agents`, `LPI-`, `SOP-`, `CS-`, `EXP-Q`, `AUDIT-`, `Track S`, `KG-`, `Co-Authored-By`, model/vendor/CLI names -> MUST be `0 hits`. Also verify `0` weight/parquet blobs.
+   - Run `python3 -I -B [REDACTED_SECRET:unix_home_path]/Projects/expedition/scripts/verify_apros_gate.py --dupes --strict` on `studies/init-lean-437-sft-v2/README.md`, `studies/init-lean-437-sft-v2/RUN.md`, and `../pr_body.md` -> MUST be `0 failure(s), 0 warning(s)`. If `pr_body.md` has any issue, edit it cleanly (following `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md`) until `0/0`.
+2. Push branch `study/init-lean-437-sft-v2` to `origin` and open the PR against `Foundation-0/math0` `main`:
+   `gh pr create --repo Foundation-0/math0 --base main --head study/init-lean-437-sft-v2 --title "Add init-lean-437-sft-v2 miner, tests, and verification receipts" --body-file ../pr_body.md`
+3. Fetch live PR body via `gh pr view <PR_NUM> --repo Foundation-0/math0 --json body -q .body > ../live_pr_body.md` and run `verify_apros_gate.py --dupes --strict ../live_pr_body.md` -> MUST be `0/0`.
+4. Watch CI via `gh pr checks <PR_NUM> --repo Foundation-0/math0 --watch` and confirm 100% SUCCESS. If any CI check fails, diagnose and fix cleanly on the branch (keeping author `shahid arifuddin <shahid@askaconsult.com>`, zero `Co-Authored-By`, re-sealing `SHA256SUMS`, re-verifying `git archive HEAD`) and confirm 100% CI SUCCESS.
+5. Delete `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/lean_sft_mining_v2/ship_work/` completely (`rm -rf`) and confirm absent.
+6. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/lean_sft_mining_v2/SHIP_INIT_LEAN_SFT_V2_MATH0_PR_RECEIPT.md` (`<= 20 lines`) with PR URL, branch, head SHA, author check, exact `gh pr checks` count/status, live HF URL + SHA `8453673fc204cde6eb048c38b84b7235f768700d`, `SHA256SUMS` counts (working tree & `git archive`), R4 `27/27`, leak scan `0`, `apros 0/0` (files + live PR body), and `ship_work/` deletion confirmation.

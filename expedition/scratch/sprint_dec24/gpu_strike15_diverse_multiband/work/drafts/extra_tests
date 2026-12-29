@@ -1,0 +1,31 @@
+    def test_macro(self):
+        torch.manual_seed(15005)
+        x=torch.randn(8,512,128)
+        y=torch.randn(8,512,4)
+        w=torch.randn(4,128)
+        gate=torch.randn(2,4)
+        g,r,s=ridge.block_stats(x,w,gate,y)
+        z=ridge.groups(x,w)*gate.T.repeat_interleave(256,1)[None,:,:,None]
+        e=y.transpose(1,2)-z.sum(-1)
+        torch.testing.assert_close(g,(z.mT@z).sum(0),rtol=1.e-5,atol=.05)
+        torch.testing.assert_close(r,((z.mT@e.unsqueeze(-1)).sum(0)).squeeze(-1),rtol=1.e-5,atol=.05)
+        torch.testing.assert_close(s,e.square().sum(dtype=torch.double))
+
+    def test_proposals(self):
+        from readout import folds
+        stats=torch.rand(8,3,23,dtype=torch.float64)
+        result=folds(stats)
+        self.assertEqual(result.shape,(8,13,23))
+        self.assertTrue(torch.equal(result[:,0],torch.ones_like(result[:,0])))
+        for j in range(8):
+            changed=stats.clone()
+            changed[j]*=100
+            self.assertTrue(torch.equal(result[j],folds(changed)[j]))
+            self.assertEqual(result[j,1].std().item(),0.0)
+
+    def test_duplicate(self):
+        from corpus import grams
+        ids=tuple(range(50))
+        self.assertEqual(len(grams(ids,8)),43)
+        self.assertTrue(grams(ids,8).isdisjoint(grams(tuple(range(43,80)),8)))
+        self.assertFalse(grams(ids,8).isdisjoint(grams(tuple(range(42,80)),8)))

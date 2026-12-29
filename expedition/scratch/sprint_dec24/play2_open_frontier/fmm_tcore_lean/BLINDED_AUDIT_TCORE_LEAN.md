@@ -1,0 +1,15 @@
+## VERDICT: PASS
+
+Blinded independent audit of `deliverable/` (Init-only Lean 4.37.1) for PR Foundation-0/math0#440.
+
+| Gate | Result | Evidence |
+|---|---|---|
+| 1. Checksum & manifest | PASS | `sha256sum -c SHA256SUMS`: 14/14 OK. Toolchain `leanprover/lean4:v4.37.1`; `lake-manifest.json` has `"packages": []`; 0 `__pycache__`, 0 `*.pyc`, 0 ELF outside `.lake/`. Only the 14 listed files + `SHA256SUMS` copied to `$HOME/.cache/aletheia-snaps/tcore_lean_audit/` (15 files, no `.lake/`). |
+| 2. Clean build & checker | PASS | Three separate synchronous guarded commands in audit copy: `lake build --wfail` BUILD_RC=0 (131s); `lake env lean AxiomAudit.lean` AUDIT_RC=0 (17s); `lake env leanchecker --fresh TcoreRank` LEANCHECKER_RC=0 (166s). |
+| 3. Axiom & trust boundary | PASS | `AxiomAudit.lean` iterates every `env.constants` name with prefix `TcoreRank`, calls `collectAxioms`, rejects any axiom outside `{propext, Quot.sound}`, and errors if count is 0. Run: 299 constants (150 theorems), axioms `[Quot.sound, propext]`. Grep for `sorry`, `admit`, `axiom`, `unsafe`, `implemented_by`, `native_decide`, `ofReduceBool`, `trustCompiler`, `Classical.choice`, `@[extern` across `*.lean`: zero hits. |
+| 4. Non-vacuity & soundness | PASS | `T444` is the explicit 64-term `Fin 16^3` 4x4 matmul tensor (`4i+j, 4j+k, 4k+i`); `T444_split` proves entrywise `T444 = TA + TB` with `TB := T444 - TA`. `HasRank` is standard sum of k rank-one tensors; `HasDyadicRank` is cleared-denominator rank over Z[1/2]; both inhabited by explicit witnesses. `F2` has distinct constructors `o`, `l`; `IntHom.mod2` proves zero/add/mul laws. `TB -> Tcore` and `Tcore -> TB` contractions proved (`Tcore_eq_select`, `TB_eq_embed`, `select_embed`), yielding two-sided rank equivalences over Z, F2 and dyadics. Bounds: 16 dyadic (4*core = 16 terms, verified), 17 integer/F2, 49 for T444, and 14 lower bound via seven invertible F2 slices plus weight counting; all assembled in `TcoreRank.summary`. README explicitly states 14 is proved in Lean and exact F2 rank 17 / exclusion of 15-16 belongs to the companion SAT/Z3 study, not Lean. |
+| 5. External prose (`apros`) | PASS | `verify_apros_gate.py --dupes --strict deliverable/README.md`: PASS, 0 failures, 0 warnings. |
+| 6. Hygiene & PR compatibility | PASS | 15 scanned files: zero hits for `/home/`, `shahid`, secrets, em dash `—`, `../`, or internal IDs (`Track S`, `LPI-`, `SOP-`, `EXP-Q`, `KG-`, `CS-`, `AUDIT-`, `PLAY1`, `PLAY2`). `gh pr view 440`: state OPEN, 28 files, none under `studies/fmm-444-remainder-rank17/lean/` (zero path conflict). |
+| 7. Cleanup & source re-check | PASS | `$HOME/.cache/aletheia-snaps/tcore_lean_audit/` removed and verified absent. Source deliverable re-check: `sha256sum -c SHA256SUMS` 14/14 OK; `.lake/` untouched (shipper must exclude `.lake/`). |
+
+Non-blocking note: README line 25 says all table statements are bundled in `summary`; the general-polymorphic `snf_rank_equiv` is proved in `SNF.lean` and used, but only its integer/F2/dyadic instances are conjuncts of `summary`. No mathematical or scoping issue.

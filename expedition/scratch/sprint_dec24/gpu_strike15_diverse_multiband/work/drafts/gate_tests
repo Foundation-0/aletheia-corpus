@@ -1,0 +1,29 @@
+    def test_anchored_gate(self):
+        import audit
+        scores={}
+        def row(ppl,kl,top=90):
+            return dict(ppl=ppl,kl=kl,top1_pct=top,windows=[[0,kl] for _ in range(8)])
+        for k in audit.KEYS:
+            scores[k]={'A':row(5,.05),'teacher':row(6,0),'4':row(5,.06),
+                      '1':row(5.2,.02,91),'S14':row(5.1,.03)}
+        scores['eval_in']['teacher']['ppl']=4
+        scores['eval_in']['1']['ppl']=4.9
+        def result():return audit.gates(scores,'1','1',-1.)
+        self.assertTrue(result()['K1'] and result()['K2'] and result()['speed_ok'])
+        scores['arc']['1']['ppl']=7.
+        self.assertFalse(result()['K1'])
+        scores['arc']['1']['ppl']=5.1
+        scores['arc']['1']['windows'][4][1]=.05
+        self.assertFalse(result()['K1'])
+        scores['arc']['1']['windows'][4][1]=.03
+        scores['arc']['4']['kl']=.05
+        self.assertFalse(result()['K1'])
+
+    def test_integrals(self):
+        from meter import integrate
+        samples=[(i/100,30.+i) for i in range(101)]
+        r=integrate(samples,.125,.875,60)
+        self.assertAlmostEqual(r['nvml_avg_power_w'],80.)
+        self.assertAlmostEqual(r['energy_j_per_tok'],1.)
+        self.assertAlmostEqual(r['energy_wh_run'],1/60)
+        self.assertAlmostEqual(r['energy_tok_per_j'],1.)

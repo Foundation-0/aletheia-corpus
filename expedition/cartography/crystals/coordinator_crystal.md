@@ -97,6 +97,9 @@ $$
 - `Lubell`;;$lubell\_gt\_one\_iff$: weight $>1\iff F_M$;$second\_value=1+\frac{1}{C(n,3)}$ for $n\ge 6$;186 Init-only thms;math0#439 @ `f8dc5e40` + FC#12705 comment `8159994806`
 - `FMM-rigidity`;;$\le 32$ of $48$ terms integral under $GL_4(\mathbb Q)^3\times(\mathbb Q^*)^{48}$;$256$ fractional traces $=1/2$;math0#438 @ `d1d6bd64`
 - `QLDPC-P127`;;$[[1270,254]]$;exact exclusion through weight $24$;upper bound $32$;$kd^2/n\in[125,204.8]$;math0#441 @ `f2b51403`
+- `QldpcHolonomy`;;$2w\to 2w+1$ for odd $|G|=w^2+1$ (vs $2w$ for $\mathbb Z_2\times\mathbb Z_2$);$twin_two_iff:\ 4\iff\exists\chi:G\to\mathbb Z_2,\ \chi(a_0^{-1}a_1)=\chi(b_0^{-1}b_1)=1$;313 thms;math0#448 @ `72bb3512`
+- `LubellMulticolour`;;$k+2/\binom n2$ (`main_value`),$k+1/\binom n2$ (`near_value`),$(6,4)\mapsto 41/10$ (`six_value`);85 thms/1,620 lines;N0 Conj.1.5 prior-proved;N2 k-colour table
+- `M2`;;$-\mathrm{Cov}(W_t\Delta X,X_s)G_{X_s}^{-1}$;local student-covariance projection;$+5.606183/+4.169307/+4.476009/+6.031069$ pp vs v1;56/56;0 B/0 FLOPs;`PROMOTE_V2`
 ## Slot 2 Active Proofs/Counterexamples
 - Stage 1A checked 78 items and found 39 missing plus 35 missed figures. Stage 1B answers Q1–Q9 in its mathematical models. Q2's all-denominator Lean formalization and the math0 article integration remain open. Q9 gives distinct strongest-signature tables.
 - Stage 2A Vision + Text found 10 verified, 25 partial and 39 unextracted of 74. Stage 2B archived 14 groups / 20,769 checks / 0 failures per run, with live L6 pending.
@@ -218,25 +221,22 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
-- **Dec 28 `FLASH_PLAY2_SYNC`:** Play 1 `SHIPPED` (HF `ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + kernels#78 @ `0870bb1c`, 25/25 CI). Play 3 `SHIPPED` (weft-loom#87 @ `f3e3e3f7`, 8/8 CI + issue #88; 5 PASS/2 PARTIAL/1 KILLED). Play 2 Wave 2 `CLOSEOUT`: math0#438 @ `d1d6bd64` (FMM rigidity), math0#439 @ `f8dc5e40` (Lubell) + FC#12705 comment `8159994806`, math0#440 @ `a2a9fced` (T_core rank-17), math0#441 @ `f2b51403` (QLDPC P=127) — all CI+CodeQL green. EIM-1 cert sealed (661 thms, audit running). A380592 a(9)/a(10) VERIFIED + a(11)/a(12) computed. aurel SM 86 NO_RELEASE (K-A1..K-A3,B all FAIL) + 3 MIT findings staged. 3P Wave 1 (4/4 LIVE) + Wave 2 shipped. LPI-412..416 `ALIVE`/`ACTIVE`.
+- **Dec 29 `WAVE_SYNC_DEC29_00Z`:** 3-arch Triple Crown LIVE (HF `LFM3-1.7B-SphereMap-LUT4-Deconv` @ `87ea768a` + kernels#81 @ `84ef1792` + #52 `8168078641`); HF `init-lean-437-sft-v2` @ `8453673f` + math0#447 @ `529735bd`; math0#448 `QldpcHolonomy` @ `72bb3512` (313 thms, audit #1 FAIL→fix→#2 PASS); `GPU_STRIKE19` `W3_FALSIFIED`+`M2`, `GPU_STRIKE20` `M2` `PROMOTE_V2` local; `LubellMulticolour` 85 thms `(6,4)->41/10` fix->re-audit pending; `QldpcHook` IN_PROGRESS + `GPU_STRIKE21` IN_PROGRESS; WIP `22/25 <= 25`.
+- **Dec 28 `FLASH_PLAY2_SYNC`:** Play 1 HF `Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + kernels#78 @ `0870bb1c` (25/25); Play 3 weft-loom#87 @ `f3e3e3f7` (8/8) + #88; Play 2 math0#438/#439/#440/#441 LIVE + FC#12705 `8159994806`; EIM-1 661 thms; A380592 a(9)/a(10) VERIFIED; aurel SM 86 NO_RELEASE. LPI-412..416 `ALIVE`/`ACTIVE`.
 - Dec 26 math: `math0#343` `cca9239`, `continuum#97` `9c49071`, `math0#344` `cf68bfd`, `definition#19` `b41ba72`, `continuum#98` `d3ab933`. [Audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
 - ALIVE: `LPI-360`; `LPI-361/b/c`; `LPI-357`: `ML-5` `52042d40`, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD `e0dc2705`; `LPI-363/b` (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` `19530c7d`); P812 `a06eb0ef77f7`, `1cd62f85dd5a`.
 - LPI-344/345 ALIVE; LPI-346 SOP-26 local PASS. LPI-347 [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts), Savant `c3cc60eaa166`/`ddbf0f713520`.
 - LPI-348 `0/10` (Dec 26 `95998c280b5a`). LPI-349 Zenodo 25580159. LPI-350..353: math0#342 `6d22b434`, q-lp#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 HOLD; 1337 `9da0601b6855`.
 
 - LPI67..339b;HWI67($\Delta^3$)
-- `aletheia-corpus#6` `19c48181` (OPEN/MERGEABLE; `#5` closed)
+- `aletheia-corpus#6` `19c48181` (OPEN; `#5` closed)
 - `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`; ML-3 Modal GPU-only `$4.9896/hr`)
-- `LPI-335f` `KG-335G-1..5` + `math0#326` `c511501` (39 Lean thms, CI OK); `math0#325` OPEN
-- `LPI-336..339b`: `dory2_sm86_kernels` PASS (`369.2 GB/s`); `devin/fusion` paywall->`gpt-6.3-astra`
-- Dec 26 SEALED (6/6 CI, 668 Lean thms): math0#343/#344/#345@42d8cf9, continuum#97/#98, definition#19; ML-1: 1A FALSIFIED, 1B M3 0/0 rank bypass, 1C poincare_h3 PROMOTE->weft#557.
-- D39-D41 (historical, compacted): `math0#351` `f6c35d23` ($Gal=C_2^2\times S_3\times S_4$, $[K:\mathbb Q]=48$); `math0#354` `62ff0496` ($\lambda_c(k)$ bounds, $\lim k^2\lambda_c=2$); `connected_k4` `e1de9c57` ($\lambda_c(T_4)=27/16$); `kernels#51` `8dc4b25f` (`388.8MHz` DVFS); v5.1 `c664c66c47d2` (128K-B 178.4us `8.51x`); `quant#219` `08b6c33f`, `corpus` `3dc85f41f`.
+- `LPI-335f` `KG-335G-1..5` + `math0#326` `c511501` (39 thms, CI OK); `math0#325` OPEN
+- `LPI-336..339b`: `dory2_sm86_kernels` PASS `369.2 GB/s`; fusion->`gpt-6.3-astra`
+- Dec 26 SEALED (6/6 CI, 668 thms): math0#343/#344/#345@42d8cf9, continuum#97/#98, definition#19; ML-1 1A FALSIFIED, 1B M3 0/0, 1C PROMOTE->weft#557.
+- D39-D41 (compacted): `math0#351` `f6c35d23` ($Gal=C_2^2\times S_3\times S_4$, $[K:\mathbb Q]=48$); `math0#354` `62ff0496` ($\lim k^2\lambda_c=2$); `connected_k4` `e1de9c57` ($\lambda_c(T_4)=27/16$); v5.1 `c664c66c47d2` (`8.51x`).
 - `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
-- Reconcile `LPI-347` `S-01..S-10`, Peer Stage 2B and `LPI-349`.
-- `LPI-357` `$0` CPU: `ML-1..4` sealed, `ML-5b` FALSIFIED NO-GO (`5e594708`, R4 3/3), `ML-6` HOLD. `kernels#46` `ab46b4d0` / `weft#560` `b220be6` (`13/13` GREEN) / `math0#346` / `LoopedWSP#5/#4` / `GroupMamba#7/#5/#6` OPEN. Stage 2 pending. RTX 3080 reboot for `zz-nvidia-rtd3-off`.
+- `LPI-347` `S-01..S-10` + Peer 2B + `LPI-349` reconcile; `LPI-357`: `ML-1..4` sealed, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD; `kernels#46` `ab46b4d0`, `weft#560` `b220be6` (13/13).
 
-- `ML-7-DOOR1-CLOSER` RUNNING. `ML-7A × ML-7B`, Dory KV and Gemma PLE, RTX 3080 `$0`, H4.
-- 1. Merge-review `aletheia-corpus#6`, `math0#326/#325/#324`, `weft#534/#536`; commit/PR `aletheia-s168-velocity-engine` (18 dirty, 2 ahead) + `/tmp/hk_work/engine` + unpushed `math0`/`wc-showcase`
-- 2. Dory 2.0 4B: drop `KG-335G-1` sign probe & skip `A`-only repair; add W8 `lm_head`/group kernel + `M=4..8` `split_k` flag; measure long-ctx/agentic `last_loop` gap before `$1.80` `KG-336B` H200
-- 3. Route heavy blueprints off `devin/fusion` (`exhausted`) -> `gpt-6.3-astra`/`swe-2-1`; update `ext_worker_run.py:69` & `devin_ro_config.json:4,6`
+- Dec 29 `WAVE_SYNC_DEC29_00Z`: (1) `GPU_STRIKE20`+`LubellMulticolour` re-audits → `#12705` correction; (2) `QldpcHook` Rank-1 SAT `|G|<=16` → Lean; (3) `GPU_STRIKE21` local-target Lloyd `(s,c,q)` unconfounded arm; (4) SOP-8 corpus commit/push. `LPI-411/413/416` `ALIVE`.

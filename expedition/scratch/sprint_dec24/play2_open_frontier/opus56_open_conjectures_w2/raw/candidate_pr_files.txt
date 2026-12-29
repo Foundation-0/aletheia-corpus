@@ -1,0 +1,478 @@
+=========== PR 12733 FILES ===========
+FILE: FormalConjectures/Arxiv/2611.02513/TwoSidedSimes.lean
+@@ -0,0 +1,55 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# The two-sided Gaussian Simes inequality
++
++*Reference:* Xianyang Zhang, *Exact Simes inequalities for two-sided Gaussian tests*,
++[§1, equation (1.1) and the question following it](https://arxiv.org/pdf/2611.02513v1#page=1).
++-/
++
++@[expose] public section
++
++open ProbabilityTheory
++
++namespace Arxiv.«2611.02513»
++
++/-- The two-sided p-value $2(1 - \Phi(|z|))$, where $\Phi$ is the standard normal CDF. -/
++noncomputable def twoSidedPValue (z : ℝ) : ℝ :=
++  2 * (1 - cdf (gaussianReal 0 1) |z|)
++
++/-- Simes rejects if, for some $1 \leq k \leq m$, at least $k$ p-values are at most $k\alpha/m$.
++This is equivalent to the $k$-th smallest p-value being at most $k\alpha/m$, with ties counted
++with multiplicity. -/
++def simesRejects {m : ℕ} (α : ℝ) (p : Fin m → ℝ) : Prop :=
++  ∃ k : ℕ, 1 ≤ k ∧ k ≤ m ∧
++    k ≤ (Finset.univ.filter fun i ↦ p i ≤ (k : ℝ) * α / m).card
++
++/-- Does the Simes test on two-sided p-values from a centered Gaussian vector with unit variances
++reject with probability at most $\alpha$ for every positive number of tests, every correlation
++matrix (including singular ones), and every $0 < \alpha < 1$? -/
++@[category research open, question, AMS 60 62]
++theorem two_sided_simes :
++    ∀ (m : ℕ), 0 < m → ∀ (R : Matrix (Fin m) (Fin m) ℝ),
++      R.PosSemidef → (∀ i, R i i = 1) → ∀ (α : ℝ), 0 < α → α < 1 →
++        multivariateGaussian 0 R {x | simesRejects α (fun i ↦ twoSidedPValue (x i))} ≤
++          ENNReal.ofReal α := by
++  sorry
++
++end Arxiv.«2611.02513»
+=========== PR 12730 FILES ===========
+FILE: FormalConjectures/Arxiv/1806.00279/BinaryKneser.lean
+@@ -0,0 +1,66 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Colouring binary Kneser graphs in odd dimension
++
++* F. Ihringer,
++  [The Chromatic Number of the $q$-Kneser Graph for $q ≥ 5$](https://arxiv.org/abs/1806.00279),
++  abstract and Section 1.
++-/
++
++@[expose] public section
++
++namespace Arxiv.«1806.00279»
++
++/-- The $k$-dimensional subspaces of the binary vector space of dimension $2k+1$. -/
++abbrev Vertex (k : ℕ) :=
++  {U : Submodule (ZMod 2) (Fin (2 * k + 1) → ZMod 2) // Module.finrank (ZMod 2) U = k}
++
++/-- Two positive-dimensional subspaces are adjacent if they intersect trivially. -/
++def binaryKneser (k : ℕ) (hk : 0 < k) : SimpleGraph (Vertex k) where
++  Adj U V := Disjoint U.val V.val
++  symm := ⟨fun _ _ h => h.symm⟩
++  loopless := by
++    constructor
++    intro U h
++    have heq := U.property
++    rw [disjoint_self.mp h, finrank_bot] at heq
++    exact hk.ne heq
++
++/-- A shared nonzero vector rules out adjacency, even when the vertices are distinct. -/
++@[category test, AMS 5 51]
++theorem not_adj_of_common_vector {k : ℕ} (hk : 0 < k) {U V : Vertex k}
++    {x : Fin (2 * k + 1) → ZMod 2} (hx : x ≠ 0) (hu : x ∈ U.val) (hv : x ∈ V.val) :
++    ¬ (binaryKneser k hk).Adj U V := by
++  intro h
++  exact hx (Submodule.disjoint_def.mp h x hu hv)
++
++/-- The chromatic number sought at rank $k$. -/
++def binary_kneser_chromatic.answer : ℕ → ℕ := sorry
++
++/-- Determine the chromatic number of the binary $q$-Kneser graph for $n = 2k+1$
++and $k ≥ 4$. The binary case of [Ihringer, Theorem 1.2](https://arxiv.org/pdf/1806.00279#page=1)
++for $n > 2k$ assumes $n ≥ 2k+2$. -/
++@[category research open, question value, AMS 5 51]
++theorem binary_kneser_chromatic (k : ℕ) (hk : 4 ≤ k) :
++    (binaryKneser k (by omega)).chromaticNumber = binary_kneser_chromatic.answer k := by
++  sorry
++
++end Arxiv.«1806.00279»
+=========== PR 12717 FILES ===========
+FILE: FormalConjectures/Arxiv/2612.15484/StrongEdgeColouringOreDegree.lean
+@@ -0,0 +1,55 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Strong edge colouring of bipartite graphs with bounded Ore-degree
++
++The strong chromatic index $\chi'_s(G)$ of a graph $G$ is the least number of colours in a
++strong edge colouring, in which any two edges at distance at most two receive distinct colours.
++The Ore-degree of $G$ is
++$\theta(G) = \max_{uv \in E(G)} (d_G(u) + d_G(v))$. Adnan and Wang conjecture that every
++bipartite graph satisfies $\chi'_s(G) \le \lfloor \theta(G)^2 / 4 \rfloor$; they prove the
++bound fractionally, asymptotically, and for bipartite graphs of Ore-degree at most $6$.
++
++*Reference:* [arxiv/2612.15484](https://arxiv.org/abs/2612.15484)
++**Strong edge coloring of bipartite graphs with restricted Ore-degree**
++by *Eshal Adnan, Runze Wang*
++-/
++
++@[expose] public section
++
++namespace Arxiv.«2612.15484»
++
++/-- The Ore-degree of a finite simple graph `G`: the maximum of $d_G(u) + d_G(v)$ over all
++edges $uv$ of `G`, with value `0` if `G` has no edges. -/
++noncomputable def oreDegree {V : Type*} [Fintype V] (G : SimpleGraph V)
++    [DecidableRel G.Adj] : ℕ :=
++  sSup {m : ℕ | ∃ u v : V, G.Adj u v ∧ m = G.degree u + G.degree v}
++
++/-- **Conjecture 1.1 of [AW26]**: every bipartite graph $G$ satisfies
++$\chi'_s(G) \le \lfloor \theta(G)^2 / 4 \rfloor$, where $\theta(G)$ is the Ore-degree of $G$. -/
++@[category research open, AMS 5]
++theorem strongChromaticIndex_le_oreDegree_sq_div_four
++    (V : Type*) [Fintype V] (G : SimpleGraph V) [DecidableRel G.Adj]
++    (hG : G.IsBipartite) :
++    G.strongChromaticIndex ≤ oreDegree G ^ 2 / 4 := by
++  sorry
++
++end Arxiv.«2612.15484»
+=========== PR 12713 FILES ===========
+FILE: FormalConjectures/Arxiv/2612.29788/RajchgotSeries.lean
+@@ -0,0 +1,64 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# A denominator for Rajchgot generating functions
++
++William T. Dugan, Gayee Park and Jesse Selover,
++*A note on enumerating permutations by their Rajchgot index*.
++
++*References:*
++- [arXiv:2612.29788v1, Conjecture 5.11](https://arxiv.org/pdf/2612.29788v1#page=17)
++-/
++
++@[expose] public section
++
++namespace Arxiv.«2612.29788»
++
++/-- For each position, subtract the maximum length of an increasing
++subsequence starting there from the length of the entire suffix. -/
++noncomputable def raj {n : ℕ} (w : Equiv.Perm (Fin n)) : ℕ :=
++  ∑ i : Fin n, (n - i.val -
++    sSup {k : ℕ | ∃ S : Finset (Fin n), i ∈ S ∧ (∀ t ∈ S, i ≤ t) ∧
++      StrictMonoOn w S ∧ S.card = k})
++
++/-- The inversion number and the major index use zero-based positions,
++so a descent at $i$ contributes $i+1$. -/
++def stats {n : ℕ} (w : Equiv.Perm (Fin n)) : ℕ × ℕ :=
++  ((∑ i, ((Finset.univ.filter fun j ↦ i < j ∧ w j < w i).card)),
++   ∑ i, if ∃ j ∈ Finset.univ, i.val + 1 = j.val ∧ w j < w i then i.val + 1 else 0)
++
++@[category test, AMS 5]
++theorem reverse_stats : stats (Fin.revPerm : Equiv.Perm (Fin 3)) = (3, 3) := by
++  decide +kernel
++
++/--
++Conjecture 5.11. The series starting at degree one becomes an integer polynomial
++after multiplication by $(2x-1)^{i+1}(x-1)^j$.
++-/
++@[category research open, AMS 5]
++theorem polynomial_numerator (i j : ℕ) :
++    let V : PowerSeries ℤ := PowerSeries.mk fun n ↦ if n = 0 then 0 else
++      ({w : Equiv.Perm (Fin n) | raj w = (stats w).1 + i ∧
++        raj w = (stats w).2 + j}.ncard : ℤ)
++    ∃ h : Polynomial ℤ, V * (2 * PowerSeries.X - 1) ^ (i + 1) *
++      (PowerSeries.X - 1) ^ j = (h : PowerSeries ℤ) := by
++  sorry
++
++end Arxiv.«2612.29788»
+=========== PR 12711 FILES ===========
+FILE: FormalConjectures/Arxiv/2612.38967/RainbowThreshold.lean
+@@ -0,0 +1,54 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Rainbow independent sets under a maximum degree bound
++
++Xinmin Hou and Tongchang Miao,
++*Rainbow Independent Sets in Cycles and Graphs of Maximum Degree Two*.
++
++*References:*
++- [arXiv:2612.38967v1, Problem 3.1](https://arxiv.org/pdf/2612.38967v1#page=8)
++-/
++
++@[expose] public section
++
++namespace Arxiv.«2612.38967»
++
++/-- The unknown uniform threshold for maximum degree $k$, set size $n$
++and target size $m$. -/
++def rainbow_threshold.answer (k n m : ℕ) : ℕ := sorry
++
++/--
++Problem 3.1. Determine the least number of colours that suffices for all
++finite graphs of maximum degree at most $k$. The indexed sets may repeat.
++The two embeddings select distinct colours and distinct vertices respectively.
++-/
++@[category research open, question value, AMS 5]
++theorem rainbow_threshold :
++    ∀ k n m : ℕ, 3 ≤ k → 1 ≤ m → m ≤ n →
++      IsLeast {r : ℕ | ∀ (v : ℕ) (G : SimpleGraph (Fin v)),
++        (∀ x, (G.neighborSet x).ncard ≤ k) →
++        ∀ I : Fin r → Finset (Fin v), (∀ i, (I i).card = n ∧ G.IsIndepSet (I i)) →
++        ∃ (c : Fin m ↪ Fin r) (f : Fin m ↪ Fin v), (∀ i, f i ∈ I (c i)) ∧
++          G.IsIndepSet (Set.range f)}
++        (rainbow_threshold.answer k n m) := by
++  sorry
++
++end Arxiv.«2612.38967»
+=========== PR 12709 FILES ===========
+FILE: FormalConjectures/Arxiv/2612.29990/CycleWilf.lean
+@@ -0,0 +1,60 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Nontrivial cycle-Wilf equivalence
++
++Sergi Elizalde, Jeremy Quail and Puck Rombach,
++*Cycle-avoidance in permutations*.
++
++*References:*
++- [arXiv:2612.29990v1, Question 7.1](https://arxiv.org/pdf/2612.29990v1#page=32)
++-/
++
++@[expose] public section
++
++namespace Arxiv.«2612.29990»
++
++/-- Keep the labels in the image of an increasing map. In cycle notation,
++the successor of each kept label is the first kept label encountered after
++at least one application of the permutation. -/
++def CycleContains {n k : ℕ} (π : Equiv.Perm (Fin n)) (σ : Equiv.Perm (Fin k)) : Prop :=
++  ∃ f : Fin k → Fin n, StrictMono f ∧ ∀ i, ∃ t : ℕ, 0 < t ∧ π^[t] (f i) = f (σ i) ∧
++    ∀ j : ℕ, 0 < j → j < t → π^[j] (f i) ∉ Set.range f
++
++@[category test, AMS 5]
++theorem keep_all {n : ℕ} (π : Equiv.Perm (Fin n)) : CycleContains π π := by
++  refine ⟨id, strictMono_id, fun i ↦ ⟨1, by decide, rfl, ?_⟩⟩
++  intro j hj hlt
++  omega
++
++/-- Question 7.1. Are there cycle-Wilf equivalent patterns unrelated by inverse
++and reverse-complement symmetries? Reverse-complement is conjugation by the order reversal.
++Equal avoidance counts force equal pattern lengths by the first index where
++the avoidance count is smaller than the factorial. -/
++@[category research open, question, AMS 5]
++theorem nontrivial_equivalence :
++    ∃ k : ℕ, 0 < k ∧ ∃ σ τ : Equiv.Perm (Fin k),
++      (∀ n : ℕ, {π : Equiv.Perm (Fin n) | ¬ CycleContains π σ}.ncard =
++        {π : Equiv.Perm (Fin n) | ¬ CycleContains π τ}.ncard) ∧
++      τ ≠ σ ∧ τ ≠ σ⁻¹ ∧ τ ≠ Fin.revPerm * σ * Fin.revPerm ∧
++      τ ≠ Fin.revPerm * σ⁻¹ * Fin.revPerm := by
++  sorry
++
++end Arxiv.«2612.29990»
+=========== PR 12707 FILES ===========
+FILE: FormalConjectures/Arxiv/2612.35806/DiceCycles.lean
+@@ -0,0 +1,58 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Long cycles of non-transitive dice
++
++Vadim Genkin,
++*Long non-transitive cycles of dice*.
++
++*References:*
++- [arXiv:2612.35806v1, Conjecture 11.2](https://arxiv.org/pdf/2612.35806v1#page=19)
++-/
++
++@[expose] public section
++
++namespace Arxiv.«2612.35806»
++
++/-- A die is represented by the multiplicities of its face values in increasing
++order. Each ordered pair of faces contributes with its full multiplicity. -/
++def wins {n : ℕ} (X Y : Fin n → ℕ) : ℕ :=
++  ∑ i, ∑ j, if j < i then X i * Y j else 0
++
++@[category test, AMS 5]
++theorem three_faces : wins ![0, 2, 1] ![1, 2, 0] = 5 := by decide +kernel
++
++/-- A permutation of the selected dice specifies a collection of disjoint cycles. -/
++def Packing {n : ℕ} (S : Finset (Fin n → ℕ)) (σ : Equiv.Perm S) : Prop :=
++  (∀ X ∈ S, ∑ i, X i = n) ∧ ∀ X : S, wins X.val (σ X).val = n ^ 2 / 2 + 1
++
++/--
++Conjecture 11.2. Every packing can be matched in size by a single cycle,
++possibly on different dice. The reverse inequality follows since a single
++cycle is itself a packing.
++-/
++@[category research open, AMS 5]
++theorem single_cycle (n : ℕ) (hn : 7 ≤ n) :
++    ∀ (S : Finset (Fin n → ℕ)) (σ : Equiv.Perm S), Packing S σ →
++      ∃ (T : Finset (Fin n → ℕ)) (τ : Equiv.Perm T), Packing T τ ∧ S.card ≤ T.card ∧
++        ∀ X Y : T, ∃ k : ℕ, τ^[k] X = Y := by
++  sorry
++
++end Arxiv.«2612.35806»
+=========== PR 12703 FILES ===========
+FILE: FormalConjectures/Mathoverflow/111505.lean
+@@ -0,0 +1,42 @@
++/-
++Copyright 2026 The Formal Conjectures Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    https://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++-/
++module
++
++public import FormalConjecturesUtil
++
++/-!
++# Six decimal palindromes in geometric progression
++
++*References:*
++- [Douglas S. Stones, MathOverflow 111505](https://mathoverflow.net/questions/111505)
++-/
++
++@[expose] public section
++
++namespace Mathoverflow111505
++
++/--
++Can six positive decimal palindromes form a geometric progression with an
++integer ratio at least two? The starting value is unrestricted apart from
++positivity. A ratio of eleven starting at one gives five such terms.
++-/
++@[category research open, question, AMS 11]
++theorem six_palindromes :
++    ∃ a n : ℕ, 0 < a ∧ 2 ≤ n ∧ ∀ i : ℕ, i ≤ 5 →
++      Nat.digits 10 (a * n ^ i) = (Nat.digits 10 (a * n ^ i)).reverse := by
++  sorry
++
++end Mathoverflow111505

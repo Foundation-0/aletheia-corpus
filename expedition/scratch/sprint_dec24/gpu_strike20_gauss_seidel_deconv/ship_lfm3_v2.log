@@ -1,0 +1,203 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/verify_hf_remote.py
+│ @@ -0,0 +1,34 @@
+│ +import hashlib
+│ +import os
+│ +import urllib.request
+│ +from huggingface_hub import HfApi
+│ +
+│ +repo = "ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2"
+│ +local = "[REDACTED_SECRET:unix_home_path]/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv-v2"
+│ +api = HfApi()
+│ +info = api.model_info(repo, files_metadata=True)
+│ +remotes = {s.rfilename: s for s in info.siblings}
+│ +locals_ = {f for f in os.listdir(local) if os.path.isfile(os.path.join(local, f))}
+│ +print("private:", info.private, "sha:", info.sha, "remote_count:", len(remotes), "local_count:", len(locals_))
+│ +print("extra_remote:", sorted(set(remotes) - locals_))
+│ +print("missing_remote:", sorted(locals_ - set(remotes)))
+│ +ok = True
+│ +for name in sorted(locals_ & set(remotes)):
+│ +    s = remotes[name]
+│ +    path = os.path.join(local, name)
+│ +    lsize = os.path.getsize(path)
+│ +    h = hashlib.sha256()
+│ +    with open(path, "rb") as f:
+│ +        for chunk in iter(lambda: f.read(1 << 20), b""):
+│ +            h.update(chunk)
+│ +    lsha = h.hexdigest()
+│ +    rsize = s.size
+│ +    rsha = (s.lfs or {}).get("sha256")
+│ +    match = (lsize == rsize) and (rsha is None or rsha == lsha)
+│ +    ok &= match
+│ +    print(f"{name}: size {lsize}=={rsize} lfs_sha {str(rsha)[:12]} local_sha {lsha[:12]} {'OK' if match else 'MISMATCH'}")
+│ +print("ALL_MATCH:", ok)
+│ +print("config:", bool(info.config), "config.json sibling:", "config.json" in remotes)
+│ +url = f"https://huggingface.co/{repo}/resolve/main/README.md"
+│ +data = urllib.request.urlopen(url).read()
+│ +print("live README sha256:", hashlib.sha256(data).hexdigest(), "bytes:", len(data))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/remove_gitattributes.py
+│ @@ -0,0 +1,11 @@
+│ +from huggingface_hub import HfApi
+│ +
+│ +api = HfApi()
+│ +repo = "ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2"
+│ +res = api.delete_file(
+│ +    path_in_repo=".gitattributes",
+│ +    repo_id=repo,
+│ +    repo_type="model",
+│ +    commit_message="Remove auto-generated .gitattributes to keep exact 16-file staged manifest",
+│ +)
+│ +print("delete commit:", res.commitUrl if hasattr(res, "commitUrl") else res)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_summary.py
+│ @@ -0,0 +1,16 @@
+│ +import json
+│ +
+│ +base = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable/results/"
+│ +d = json.load(open(base + "audit.json"))
+│ +print("top keys:", list(d.keys()))
+│ +arms = d["arms"]
+│ +print("arms:", list(arms.keys()))
+│ +for arm in ["A", "v1", "BEST"]:
+│ +    if arm not in arms:
+│ +        continue
+│ +    print("===", arm)
+│ +    for split, v in arms[arm].items():
+│ +        print(" ", split, {k: v[k] for k in ["kl", "ppl", "wins_A", "wins_v1", "reduction_pct", "gain_pp"] if k in v})
+│ +for k in d:
+│ +    if k != "arms":
+│ +        print("KEY", k, type(d[k]).__name__, str(d[k])[:800])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_summary.py
+│ @@ -2,15 +2,13 @@
+│
+│  base = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/deliverable/results/"
+│  d = json.load(open(base + "audit.json"))
+│ -print("top keys:", list(d.keys()))
+│  arms = d["arms"]
+│ -print("arms:", list(arms.keys()))
+│ -for arm in ["A", "v1", "BEST"]:
+│ -    if arm not in arms:
+│ -        continue
+│ +for arm in ["A", "v1", "M2", "BEST"]:
+│      print("===", arm)
+│      for split, v in arms[arm].items():
+│ +        if not isinstance(v, dict):
+│ +            continue
+│          print(" ", split, {k: v[k] for k in ["kl", "ppl", "wins_A", "wins_v1", "reduction_pct", "gain_pp"] if k in v})
+│  for k in d:
+│      if k != "arms":
+│ -        print("KEY", k, type(d[k]).__name__, str(d[k])[:800])
+│ +        print("KEY", k, json.dumps(d[k])[:1000])
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -0,0 +1,20 @@
+│ +Fitting the scales of a four-bit packed model in causal order gives a smaller KL divergence from the BF16 teacher than fitting them in a second static pass, with the same checkpoint size and the same inference work. This study adds `studies/lfm3-1.7b-lut4-deconv-v2/` with the frozen protocol, all scripts, and every result receipt; the weights are published separately at https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2.
+│ +
+│ +Each scale sets the size of one group of 64 packed weights. The fit changes only the FP16 scales of the 153 linear projections and leaves every packed four-bit index and the final normalisation untouched. That means 0 B added to the 1,304,068,752-byte checkpoint and 0 extra inference FLOPs. The selected arm, M2, uses two Jacobi passes over frozen student inputs with a ridge penalty on large scale changes.
+│ +
+│ +KL measures how far next-token probabilities move from the BF16 teacher in nats per target, so lower is better. PPL is perplexity on the reference text.
+│ +
+│ +| Split | A KL | v1 KL | v2 KL | v2 vs A | v2 vs v1 (pp) | A PPL | v1 PPL | v2 PPL | Wins vs A | Wins vs v1 |
+│ +|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+│ +| Wiki 2K | 0.129376239 | 0.101188097 | 0.093935029 | -27.39% | +5.61 | 39.8400 | 37.93458 | 38.17294 | 8/8 | 8/8 |
+│ +| Wiki 16K | 0.112889467 | 0.086890674 | 0.082183966 | -27.20% | +4.17 | 22.3622 | 21.34933 | 21.36116 | 32/32 | 31/32 |
+│ +| GSM8K | 0.076908744 | 0.064831378 | 0.061388936 | -20.18% | +4.48 | 6.0615 | 5.89918 | 5.94656 | 8/8 | 5/8 |
+│ +| ARC-C | 0.080685116 | 0.067998091 | 0.063131916 | -21.76% | +6.03 | 12.6814 | 12.28857 | 12.33241 | 8/8 | 7/8 |
+│ +
+│ +Across the 56 evaluation windows, v2 wins 56/56 against A and 51/56 against v1. The reflected control, which moves each scale the same distance in the opposite direction from A, wins 0/56. Perplexity tells the opposite story from KL: v2 is slightly worse than v1 on all four splits, though still better than A on all four, because selection used KL alone.
+│ +
+│ +The causal claim needs a narrow reading. The Gauss-Seidel arms (GS1, GS2, GS_block) started from baseline A with one uniform ridge penalty, while M2 started from the pass-1 scaled state and searched a ridge grid. The update order is therefore not isolated from the starting point or the penalty, so this comparison cannot attribute M2's win to causal ordering alone. M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3.
+│ +
+│ +The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte. `sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on one RTX 3080 Laptop GPU; the NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│ +
+│ +> Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -1,4 +1,4 @@
+│ -Fitting the scales of a four-bit packed model in causal order gives a smaller KL divergence from the BF16 teacher than fitting them in a second static pass, with the same checkpoint size and the same inference work. This study adds `studies/lfm3-1.7b-lut4-deconv-v2/` with the frozen protocol, all scripts, and every result receipt; the weights are published separately at https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2.
+│ +Fitting the scales of a four-bit packed model in causal order gives a smaller KL divergence from the BF16 teacher than fitting them in a second static pass, with the same checkpoint size and the same inference work. This study adds `studies/lfm3-1.7b-lut4-deconv-v2/` with the frozen protocol, all scripts, and every result receipt. The weights are published separately at https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2.
+│
+│  Each scale sets the size of one group of 64 packed weights. The fit changes only the FP16 scales of the 153 linear projections and leaves every packed four-bit index and the final normalisation untouched. That means 0 B added to the 1,304,068,752-byte checkpoint and 0 extra inference FLOPs. The selected arm, M2, uses two Jacobi passes over frozen student inputs with a ridge penalty on large scale changes.
+│
+│ @@ -13,8 +13,10 @@
+│
+│  Across the 56 evaluation windows, v2 wins 56/56 against A and 51/56 against v1. The reflected control, which moves each scale the same distance in the opposite direction from A, wins 0/56. Perplexity tells the opposite story from KL: v2 is slightly worse than v1 on all four splits, though still better than A on all four, because selection used KL alone.
+│
+│ -The causal claim needs a narrow reading. The Gauss-Seidel arms (GS1, GS2, GS_block) started from baseline A with one uniform ridge penalty, while M2 started from the pass-1 scaled state and searched a ridge grid. The update order is therefore not isolated from the starting point or the penalty, so this comparison cannot attribute M2's win to causal ordering alone. M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3.
+│ +The causal claim needs a narrow reading. The Gauss-Seidel arms (GS1, GS2, GS_block) started from baseline A with one uniform ridge penalty, while M2 started from the pass-1 scaled state and searched a ridge grid. The update order is therefore not isolated from the starting point or the penalty. This comparison cannot attribute M2's win to causal ordering alone.
+│
+│ -The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte. `sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on one RTX 3080 Laptop GPU; the NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│ +M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3. The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte.
+│ +
+│ +`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on one RTX 3080 Laptop GPU; the NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│
+│  > Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -1,4 +1,4 @@
+│ -Fitting the scales of a four-bit packed model in causal order gives a smaller KL divergence from the BF16 teacher than fitting them in a second static pass, with the same checkpoint size and the same inference work. This study adds `studies/lfm3-1.7b-lut4-deconv-v2/` with the frozen protocol, all scripts, and every result receipt. The weights are published separately at https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2.
+│ +Fitting the scales of a four-bit packed model in causal order gives a smaller KL divergence from the BF16 teacher than fitting them in a second static pass, at the same checkpoint size and inference work. This study adds `studies/lfm3-1.7b-lut4-deconv-v2/` with the frozen protocol, scripts, and receipts. The weights are published separately at https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2.
+│
+│  Each scale sets the size of one group of 64 packed weights. The fit changes only the FP16 scales of the 153 linear projections and leaves every packed four-bit index and the final normalisation untouched. That means 0 B added to the 1,304,068,752-byte checkpoint and 0 extra inference FLOPs. The selected arm, M2, uses two Jacobi passes over frozen student inputs with a ridge penalty on large scale changes.
+│
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -17,6 +17,6 @@
+│
+│  M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3. The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte.
+│
+│ -`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on one RTX 3080 Laptop GPU; the NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│ +`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on an RTX 3080 Laptop GPU; NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│
+│  > Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -17,6 +17,6 @@
+│
+│  M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3. The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte.
+│
+│ -`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on an RTX 3080 Laptop GPU; NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│ +`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on an RTX 3080 Laptop GPU. NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│
+│  > Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work/pr_body.md
+│ @@ -17,6 +17,6 @@
+│
+│  M2 had the lowest selection KL and the lowest test KL on every split, and none of the sequential fits reached a reflection ratio of 3. The `results/freeze.sha256` manifest binds the settings, input hashes, code and selection scores before evaluation; `PROTOCOL.md` matches it byte-for-byte.
+│
+│ -`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with a largest absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on an RTX 3080 Laptop GPU. NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│ +`sha256sum -c SHA256SUMS` passes 71/71 files and `sha256sum -c results/freeze.sha256` passes 29/29. A cold GPU reload reproduced 176/176 logit block hashes with max absolute difference of zero. Three alternating 64-token prefill and 128-step decode pairs measured a median paired rate of 100.3095% of A on an RTX 3080 Laptop GPU. NVML power readings are uncontrolled laptop telemetry and are not an efficiency claim.
+│
+│  > Automated posting by agentic team with human oversight.
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_ship_work.py
+│ @@ -0,0 +1,7 @@
+│ +import os
+│ +import shutil
+│ +
+│ +work = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/ship_work"
+│ +if os.path.exists(work):
+│ +    shutil.rmtree(work)
+│ +print("ship_work exists:", os.path.exists(work))
+│ scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/SHIP_LFM3_V2_RECEIPT.md
+│ @@ -0,0 +1,17 @@
+│ +# Ship LFM3-1.7B-SphereMap-LUT4-Deconv-v2
+│ +
+│ +HF repo: https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2
+│ +HF commit SHA: dca4f08382c5c7384440b7b95f361d8ee5617074
+│ +HF remote files: 16/16 (15 payload + SHA256SUMS, 0 extra .gitattributes, 0 missing), private=False, config.json present
+│ +model.safetensors remote LFS SHA-256: 91f2e25a829e59513b9ae7ba07040d4cd68f44c20c571e66de191a2b2ba44e1a (exact local match, 1304068752 B)
+│ +README.md live raw SHA-256: f808c7fef68833406d20c22a985c2583ee238bf2d35081f211e627d10dc0ee49 (exact local match, 5840 B)
+│ +Staged HF preflight: sha256sum -c SHA256SUMS 15/15 OK, 0 strays; apros --dupes --strict 0/0 RC=0; 0 host paths, 0 internal IDs, 0 em dashes
+│ +
+│ +GitHub PR: https://github.com/Moissanite-Labs/kernels/pull/82
+│ +Branch: study/lfm3-1.7b-lut4-deconv-v2
+│ +Commit SHA: 37ff46f2466346297a2ef11310fb5e529bf3920d (author/committer shahid arifuddin <shahid@askaconsult.com>, 0 Co-Authored-By)
+│ +git archive HEAD -- studies/lfm3-1.7b-lut4-deconv-v2 | tar -x: sha256sum -c SHA256SUMS 71/71 OK; results/freeze.sha256 29/29 OK; PROTOCOL.md c6e8b284... unchanged
+│ +PR body apros --dupes --strict: 0 failures, 0 warnings, RC=0 (live fetched body verified)
+│ +Staged study leak scan: 0 host paths, 0 internal IDs, 0 secrets, 0 weights (.safetensors/.bin/.pt), 0 __pycache__
+│ +CI checks: 25/25 SUCCESS
+│ +ship_work/ deleted: YES
+Both ships are complete and verified.
+
+HF: https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2
+Commit `dca4f08382c5c7384440b7b95f361d8ee5617074`; 16/16 remote files exact (15 payload + SHA256SUMS, auto-added `.gitattributes` removed), `model.safetensors` LFS SHA `91f2e25a829e59513b9ae7ba07040d4cd68f44c20c571e66de191a2b2ba44e1a`, live raw `README.md` SHA `f808c7fef68833406d20c22a985c2583ee238bf2d35081f211e627d10dc0ee49`. Staged preflight 15/15 OK, apros 0/0, 0 leaks.
+
+PR: https://github.com/Moissanite-Labs/kernels/pull/82
+Branch `study/lfm3-1.7b-lut4-deconv-v2`, commit `37ff46f2466346297a2ef11310fb5e529bf3920d`, CI 25/25 SUCCESS. `git archive HEAD` parity 71/71 SHA256SUMS and 29/29 freeze.sha256, `PROTOCOL.md` unchanged, PR body apros 0/0 (live body checked), 0 leaks/weights/pycaches. `ship_work/` deleted.
+
+Receipt: [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike20_gauss_seidel_deconv/SHIP_LFM3_V2_RECEIPT.md (17 lines).
+
+session_id: local-2a05602e249114c049ccd516c662b6e24fb321d39e911b9eec5b4c3cd08f56d4

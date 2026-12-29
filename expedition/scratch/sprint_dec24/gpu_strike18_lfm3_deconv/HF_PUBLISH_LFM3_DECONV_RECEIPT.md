@@ -1,0 +1,17 @@
+# HF Publish Receipt — LFM3-1.7B-SphereMap-LUT4-Deconv
+- live_url: https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv
+- commit_message: Upload LFM3-1.7B-SphereMap-LUT4-Deconv (zero-FLOP multi-band scale deconvolution)
+- live_commit_sha: 87ea768aacf97d71f730d6b39d2d16b2c88c787e
+- private: False
+- remote_sibling_count: 17 (16 staged files + Hub `.gitattributes`)
+- remote_lfs_model_safetensors_sha256: a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586
+- remote_lfs_model_safetensors_size_bytes: 1304068752
+- staged_sha256sum_check: 15/15 OK, 0 extra files
+- live_sha256sums_check: 15/15 OK (14 downloaded non-weight files + LFS metadata)
+- README.md local==live_sha256: 64c18078b7d9add4d6692e6d567311817561ae6e393525c91f6c407058d34639 (byte-identical)
+- SHA256SUMS local==live_sha256: 2e59ca8d3ac8bec08196c37585b427b93b44d5dd2eb418da77939e428bdcc250
+- live_apros_gate: PASS, 0 failure(s), 0 warning(s) (0/0)
+- pre_upload_apros_gate: PASS, 0 failure(s), 0 warning(s) (0/0)
+- blinded_audit_verdict: PASS
+- blinded_audit_sha256: 3f830d0352e1d3d472a4a2639991393c5319cebe49cdc71ba45dcb428d6efdf6 (3f830d0352e1)
+- hf_verify_tmp_deleted: True

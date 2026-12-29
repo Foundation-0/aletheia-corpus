@@ -1,0 +1,21 @@
+## Calibration and W3
+
+The [plan](deliverable/PROTOCOL.md) used the pinned LiquidAI/LFM3-1.7B revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5`. The first 48 windows fitted scales and sensitivities. Windows 48 to 55 picked hyperparameters. Windows 56 to 63 picked the winner. The [freeze](deliverable/results/freeze.sha256) preceded all test scoring.
+
+| Fit | Hyper-validation KL | Selection KL |
+|---|---|---:|
+| S1 | 0.081922821666 | 0.077373352620 |
+| M2, teacher / local | 0.082329069261 / 0.078734503985 | 0.073424283496 |
+| M3, teacher / local | 0.092889218587 / 0.079032801820 | 0.073635690849 |
+| C1_global, λ 0.01 / 1 | 0.082475761030 / 0.082377108345 | 0.077882952282 |
+| C1_perproj, λ 0.01 / 1 | 0.082017826287 / 0.082486383340 | 0.077679742540 |
+
+Both [passes](deliverable/results/multi.json) chose teacher weights applied to the previous rounded student's inputs. The [centroid solves](deliverable/results/centroids.json) used two cycles with λ scaled by the mean Gram diagonal. Neither table improved selection KL. Damping M2 scored 0.074448681556. Refitting its norm scored 0.073766911657. [BEST](deliverable/results/selection.json) kept M2 and the original norm.
+
+[S_damp](deliverable/results/start.json) scored 0.075706626953 at γ = 0.65, 0.075430822680 at 0.80 and 0.077373352620 at 1.00. The quadratic through A, S1 and N_S1 on these same windows predicts γ* = 0.751728. Actual KL at 0.80 exceeded its prediction by 0.000358142.
+
+Damping helps along this line. Under the quadratic, 1/γ* = 2(R−1)/(R+1) = η + ρ/η. Neither observation separates overshoot from orthogonal curvature. The proposed 0.30 to 0.41 share remains unidentified.
+
+[Fisher weighting](deliverable/results/fisher.json) gave hyper-validation KL 0.081922821666, 0.081957156913, 0.082239240936 and 0.086081839273 at β = 0, 0.25, 0.5 and 1. Zero won. F1 and N_F1 match S1 and N_S1 byte for byte. [F_pos](deliverable/DIAGNOSTIC.md) uses the best positive β, 0.25, only for diagnosis.
+
+The weights use squared same-token KL gradients, a proxy for the full Fisher matrix. A [native BF16 backward check](deliverable/results/sensitivities.json) at one position gave cosine 0.999919 and 1.275% relative gradient error. The W3 verdict covers the predicted joint improvement in KL and R under this weighting.

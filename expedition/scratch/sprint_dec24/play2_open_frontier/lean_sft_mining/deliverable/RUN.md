@@ -28,7 +28,7 @@ For a replay of the staged rows without running Lean again, run the tests and th
 
 * `miner/Audit.lean` imports the two library roots in a separate tool. It rejects declared axioms and calls Lean's axiom collector on every constant from either package. `receipts/axioms.json` includes generated constants. The tooling imports Lean. The proof files only use Init and their own study.
 
-* `receipts/syntax.json` records each written theorem, declaration and proof offsets, tactic spans and resolved references. All offsets count UTF-8 bytes and the right endpoints are exclusive. Lean parses equation proofs directly. Their completions start at the first vertical bar. The table modules have one kernel decision apiece and only need parsing after compilation.
+* `receipts/syntax.json` records each written theorem, declaration and proof offsets, tactic and structure field spans and resolved references. All offsets count UTF-8 bytes and the right endpoints are exclusive. Lean parses equation proofs directly. Their completions start at the first vertical bar. The table modules have one kernel decision apiece and only need parsing after compilation.
 
 * `miner/Probe.lean` runs Lean's command parser and elaborator with asynchronous elaboration disabled. Each trial starts from the unmodified state preceding the command. Only the original state advances to the next command. A trial must produce an error with a file location. The miner discards successful changes and retries the next candidate. It compiles each restored module in full.
 

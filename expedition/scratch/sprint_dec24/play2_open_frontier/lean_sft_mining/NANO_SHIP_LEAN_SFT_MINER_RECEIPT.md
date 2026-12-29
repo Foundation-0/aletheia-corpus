@@ -1,0 +1,22 @@
+# NANO SHIP RECEIPT: init-lean-437-sft-miner -> Foundation-0/math0
+
+- PR: https://github.com/Foundation-0/math0/pull/444 (OPEN, base main)
+- Branch: feat/init-lean-437-sft-miner
+- Commit: 549a9b19078634e344e247be76bd4f3257b12644
+- Author/committer: shahid arifuddin <shahid@askaconsult.com>, zero Co-Authored-By trailers
+- Added: studies/init-lean-437-sft-miner/ (79 files, 2.5 MiB) + one root README.md entry
+- Corpus vendored under corpus/ (LubellRigidity 17 modules, Eim1Cert 30 modules) with sealed manifests; pins unchanged
+- Cleanup: zero ../ paths, zero /home/ literals, zero internal IDs; scratch defaults replaced with repo-relative paths and env vars (HF_SFT_OUT, HOST_RESOURCE_GUARD, VERIFY_APROS_GATE)
+- Unit tests: 6 tests OK in all 3 R4 modes (-I -B, -I -O -B, -I -B -W error); zero bare asserts
+- Check phase: receipts/summary.json reproduced identically in all 3 modes (2,721 rows, 553 theorems, gates K1-K3 true)
+- SHA256SUMS: 78 entries (self-excluded, corpus manifests included), 78/78 OK in worktree and in git archive extraction
+- apros gate --dupes --strict: study README.md 0/0, RUN.md 0/0, pr_body.md 0/0, live PR body 0/0
+- Root README.md gate: 31 pre-existing failures / 2 warnings before and after; zero from the new entry (pre-existing em dashes and AUDIT- ids left untouched)
+- Leak scan: study dir and staged diff clean (host paths, secrets, internal IDs)
+- HF live check: dataset page HTTP 200; revision 5f2ccdb97ab79d126e642d3e75a18f6ac0b9f848 API HTTP 200
+- CI check runs on PR commit: CodeQL success, Analyze (actions) success, Analyze (python) success; no pending
+- Deviation: no root SHA256SUMS exists in math0 (per-study convention); none created
+- Deviation: upstream studies #439/#442 still open, so corpus vendored into the study instead of referencing repo paths
+- Deviation: receipts/*.log force-added (repo commits 164 study logs despite root *.log gitignore)
+- Not run locally: scripts/test_audit.sh (needs full Lake build of lean/, untouched by this diff); CI workflows are path-scoped and unaffected
+- ship_work/ deleted after PR live, verified, receipt written

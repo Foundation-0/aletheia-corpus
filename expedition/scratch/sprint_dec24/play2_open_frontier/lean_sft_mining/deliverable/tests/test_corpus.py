@@ -1,6 +1,5 @@
 """Release replay plus negative controls. Uses only the Python standard library."""
 import ast
-import collections
 import hashlib
 import itertools
 import json
@@ -107,6 +106,12 @@ class Corpus(unittest.TestCase):
                 B['summarise']([dict(first, **change), *self.rows[1:]])
         with self.assertRaises(ValueError):
             B['summarise']([*self.rows, first])
+        index = next(i for i, row in enumerate(self.rows) if row['diagnostic'])
+        for key in ['diagnostic', 'broken_proof']:
+            damaged = self.rows.copy()
+            damaged[index] = dict(damaged[index], **{key: 'tampered'})
+            with self.assertRaises(ValueError):
+                B['summarise'](damaged)
         with self.assertRaises(ValueError):
             B['require'](False, 'must survive optimisation')
 

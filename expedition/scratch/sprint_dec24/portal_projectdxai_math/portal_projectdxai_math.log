@@ -1,0 +1,493 @@
+│ scratch/sprint_dec24/portal_projectdxai_math/summarize_api.py
+│ @@ -0,0 +1,16 @@
+│ +import json, glob
+│ +for f in sorted(glob.glob('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/api_*.json')):
+│ +    d = json.load(open(f))
+│ +    print('==', f.split('/')[-1], type(d).__name__, len(d) if isinstance(d, (list, dict)) else '')
+│ +    if isinstance(d, list) and d and isinstance(d[0], dict):
+│ +        print('  keys:', list(d[0].keys())[:20])
+│ +    if 'branches' in f: print('  branches:', [x.get('name') for x in d])
+│ +    if 'pulls' in f: print('  pulls:', [(x.get('number'), x.get('state'), x.get('title')) for x in d])
+│ +    if 'issues' in f: print('  issues:', [(x.get('number'), x.get('state'), x.get('title')) for x in d])
+│ +    if 'releases' in f: print('  releases:', [(x.get('tag_name'), x.get('name'), x.get('published_at')) for x in d])
+│ +    if 'contributors' in f: print('  contributors:', [(x.get('login'), x.get('contributions')) for x in d])
+│ +    if 'commits' in f: print('  commits:', len(d), 'first:', d[0]['sha'][:12], d[0]['commit']['message'].splitlines()[0][:100], 'last:', d[-1]['sha'][:12])
+│ +    if 'languages' in f: print('  langs:', d)
+│ +    if 'org_repos' in f or 'user_repos' in f:
+│ +        print('  repos:', [(x['name'], x['private'], x.get('language'), x.get('pushed_at')) for x in d])
+│ +    if 'org_members' in f: print('  members:', d)
+│ scratch/sprint_dec24/portal_projectdxai_math/replay_lean.py
+│ @@ -0,0 +1,25 @@
+│ +#!/usr/bin/env python3
+│ +"""Replay all zero-import Lean 4.37.1 modules and record axioms/error lines."""
+│ +import subprocess, pathlib, json, sys, time
+│ +root = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/repo_math')
+│ +lean = '[REDACTED_SECRET:unix_home_path]/.local/bin/lean'
+│ +files = sorted(root.glob('lean_bundle/**/*.lean'))
+│ +out = {'tool': lean, 'version': subprocess.check_output([lean, '--version'], text=True).strip(),
+│ +       'total': len(files), 'results': [], 'axiom_lines': {}, 'errors': []}
+│ +t0 = time.time()
+│ +for i, f in enumerate(files):
+│ +    rel = str(f.relative_to(root))
+│ +    p = subprocess.run([lean, str(f)], capture_output=True, text=True, timeout=300)
+│ +    ok = p.returncode == 0
+│ +    out['results'].append({'file': rel, 'rc': p.returncode, 'stdout_len': len(p.stdout), 'stderr_len': len(p.stderr)})
+│ +    if not ok:
+│ +        out['errors'].append({'file': rel, 'rc': p.returncode, 'stderr': p.stderr[:4000]})
+│ +    for line in p.stdout.splitlines():
+│ +        if 'axioms' in line:
+│ +            out['axiom_lines'][rel] = out['axiom_lines'].get(rel, []) + [line.strip()]
+│ +    if (i + 1) % 25 == 0:
+│ +        print(f'progress {i+1}/{len(files)} elapsed={time.time()-t0:.1f}s errors={len(out["errors"])}', flush=True)
+│ +out['elapsed_s'] = round(time.time() - t0, 2)
+│ +dest = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/lean_replay.json')
+│ +dest.write_text(json.dumps(out, indent=1))
+│ +print('DONE', out['total'], 'errors', len(out['errors']), 'elapsed', out['elapsed_s'], flush=True)
+│ scratch/sprint_dec24/portal_projectdxai_math/excavate.py
+│ @@ -0,0 +1,174 @@
+│ +#!/usr/bin/env python3
+│ +"""Lossless T0 excavation inventory for ProjectDXAI/math."""
+│ +import hashlib, json, re, pathlib, collections, sys
+│ +
+│ +ROOT = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math')
+│ +REPO = ROOT / 'repo_math'
+│ +
+│ +def sha256(p):
+│ +    h = hashlib.sha256()
+│ +    with p.open('rb') as f:
+│ +        for b in iter(lambda: f.read(1 << 20), b''):
+│ +            h.update(b)
+│ +    return h.hexdigest()
+│ +
+│ +# Regexes
+│ +URL_RE = re.compile(r'https?://[^\s\)\]\>\}"\'`]+')
+│ +LEAN_DECL_RE = re.compile(r'^\s*(theorem|lemma|def|abbrev|structure|inductive|class|instance|axiom|constant|example)\s+([A-Za-z_][A-Za-z0-9_\'.]*)', re.M)
+│ +LEAN_SORRY_RE = re.compile(r'\b(sorry|sorryAx|admit|axiom|unsafe|partial)\b')
+│ +TEX_ENV_RE = re.compile(r'\\begin\{(theorem|lemma|proposition|corollary|definition|conjecture|remark|example|claim|problem|question)\}([^)]*?)\\end\{\1\}', re.S)
+│ +TEX_LABEL_RE = re.compile(r'\\label\{([^}]*)\}')
+│ +PY_DEF_RE = re.compile(r'^\s*(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)', re.M)
+│ +
+│ +files = sorted(p for p in REPO.rglob('*') if p.is_file() and '.git' not in p.relative_to(REPO).parts)
+│ +manifest = []
+│ +lean_decls = {}
+│ +tex_claims = {}
+│ +py_decls = {}
+│ +urls = collections.defaultdict(set)
+│ +totals = collections.Counter()
+│ +
+│ +for p in files:
+│ +    rel = str(p.relative_to(REPO))
+│ +    ext = p.suffix.lower() or '(none)'
+│ +    raw = p.read_bytes()
+│ +    rec = {'path': rel, 'ext': ext, 'bytes': len(raw), 'sha256': sha256(p)}
+│ +    totals['files'] += 1
+│ +    totals['bytes'] += len(raw)
+│ +    totals['ext:' + ext] += 1
+│ +    try:
+│ +        text = raw.decode('utf-8')
+│ +    except UnicodeDecodeError:
+│ +        rec['binary'] = True
+│ +        manifest.append(rec)
+│ +        continue
+│ +    rec['binary'] = False
+│ +    lines = text.splitlines()
+│ +    rec['lines'] = len(lines)
+│ +    totals['lines'] += len(lines)
+│ +    for u in URL_RE.findall(text):
+│ +        urls[rel].add(u.rstrip('.,;:'))
+│ +
+│ +    if ext == '.lean':
+│ +        n_import = sum(1 for l in lines if l.lstrip().startswith('import '))
+│ +        n_axiom_print = sum(1 for l in lines if l.lstrip().startswith('#print axioms'))
+│ +        sorry_hits = [(i + 1, m.group(0), lines[i].strip()) for i, l in enumerate(lines) for m in [LEAN_SORRY_RE.search(l)] if m]
+│ +        # Filter false positives: comments/strings mentioning axiom in #print axioms
+│ +        sorry_hits = [(ln, tok, s) for ln, tok, s in sorry_hits if not s.startswith('#print axioms') and not s.lstrip().startswith('--')]
+│ +        decls = []
+│ +        for m in LEAN_DECL_RE.finditer(text):
+│ +            start = text.count('\n', 0, m.start()) + 1
+│ +            # statement until ':=' or '|' continuation or 'by' at end of line
+│ +            tail = text[m.start():m.start() + 900]
+│ +            end = tail.find(':=')
+│ +            stmt = tail[:end] if end != -1 else tail.splitlines()[0]
+│ +            stmt = ' '.join(stmt.split())
+│ +            decls.append({'kind': m.group(1), 'name': m.group(2), 'line': start, 'statement': stmt[:600]})
+│ +        rec.update({'imports': n_import, 'print_axioms_lines': n_axiom_print,
+│ +                    'sorry_axiom_admit_unsafe_partial_hits': len(sorry_hits),
+│ +                    'sorry_hits': sorry_hits[:50], 'declarations': len(decls),
+│ +                    'theorems': sum(1 for d in decls if d['kind'] in ('theorem', 'lemma'))})
+│ +        lean_decls[rel] = decls
+│ +        totals['lean_files'] += 1
+│ +        totals['lean_lines'] += len(lines)
+│ +        totals['lean_imports'] += n_import
+│ +        totals['lean_declarations'] += len(decls)
+│ +        totals['lean_theorems'] += rec['theorems']
+│ +        totals['lean_sorry_hits'] += len(sorry_hits)
+│ +        totals['lean_print_axioms'] += n_axiom_print
+│ … omitted 96 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/portal_projectdxai_math/probe.py
+│ @@ -0,0 +1,27 @@
+│ +import json, pathlib, collections, re
+│ +ROOT = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math')
+│ +man = json.loads((ROOT / 'FILE_MANIFEST.json').read_text())
+│ +lean = [r for r in man['files'] if r['ext'] == '.lean']
+│ +print('=== LEAN FILES WITH IMPORTS ===')
+│ +for r in lean:
+│ +    if r['imports']:
+│ +        print(r['path'], 'imports=', r['imports'], 'decls=', r['declarations'], 'thms=', r['theorems'])
+│ +print('=== SORRY/AXIOM HITS ===')
+│ +c = collections.Counter()
+│ +for r in lean:
+│ +    for ln, tok, s in r['sorry_hits']:
+│ +        c[tok] += 1
+│ +        if c[tok] <= 3:
+│ +            print(tok, r['path'], ln, s[:140])
+│ +print('counts', c)
+│ +print('=== LEAN FILES NOT IN lakefile roots ===')
+│ +lake = (ROOT / 'repo_math/lakefile.toml').read_text()
+│ +roots = set(re.findall(r'"([^"]+)"', lake.split('roots = [')[1].split(']')[0]))
+│ +print('lakefile roots', len(roots))
+│ +files = set(r['path'].replace('lean_bundle/', '').replace('.lean', '') for r in lean)
+│ +print('lean files', len(files))
+│ +print('not in roots', sorted(files - roots)[:60])
+│ +print('roots not files', sorted(roots - files)[:60])
+│ +print('=== TEX SAMPLE ===')
+│ +tex = (ROOT / 'repo_math/papers/01_resultants_subset_sum_and_ec_syzygies/main.tex').read_text()
+│ +print(tex[:3000])
+│ scratch/sprint_dec24/portal_projectdxai_math/excavate.py
+│ @@ -16,7 +16,7 @@
+│  URL_RE = re.compile(r'https?://[^\s\)\]\>\}"\'`]+')
+│  LEAN_DECL_RE = re.compile(r'^\s*(theorem|lemma|def|abbrev|structure|inductive|class|instance|axiom|constant|example)\s+([A-Za-z_][A-Za-z0-9_\'.]*)', re.M)
+│  LEAN_SORRY_RE = re.compile(r'\b(sorry|sorryAx|admit|axiom|unsafe|partial)\b')
+│ -TEX_ENV_RE = re.compile(r'\\begin\{(theorem|lemma|proposition|corollary|definition|conjecture|remark|example|claim|problem|question)\}([^)]*?)\\end\{\1\}', re.S)
+│ +TEX_ENV_RE = re.compile(r'\\begin\{(theorem|lemma|proposition|corollary|definition|conjecture|remark|example|claim|problem|question)\}(?:\[[^\]]*\])?\s*(.*?)\\end\{\1\}', re.S)
+│  TEX_LABEL_RE = re.compile(r'\\label\{([^}]*)\}')
+│  PY_DEF_RE = re.compile(r'^\s*(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)', re.M)
+│
+│ scratch/sprint_dec24/portal_projectdxai_math/excavate.py
+│ @@ -52,9 +52,12 @@
+│      if ext == '.lean':
+│          n_import = sum(1 for l in lines if l.lstrip().startswith('import '))
+│          n_axiom_print = sum(1 for l in lines if l.lstrip().startswith('#print axioms'))
+│ -        sorry_hits = [(i + 1, m.group(0), lines[i].strip()) for i, l in enumerate(lines) for m in [LEAN_SORRY_RE.search(l)] if m]
+│ -        # Filter false positives: comments/strings mentioning axiom in #print axioms
+│ -        sorry_hits = [(ln, tok, s) for ln, tok, s in sorry_hits if not s.startswith('#print axioms') and not s.lstrip().startswith('--')]
+│ +        # Strip block comments (/- ... -/) and line comments (-- ...) before scanning for sorry/axiom/admit
+│ +        clean = re.sub(r'/-.*?-/', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
+│ +        clean = re.sub(r'--[^\n]*', '', clean)
+│ +        sorry_hits = [(clean.count('\n', 0, m.start()) + 1, m.group(0),
+│ +                       ' '.join(clean.splitlines()[clean.count('\n', 0, m.start())].split()))
+│ +                      for m in LEAN_SORRY_RE.finditer(clean) if not clean.splitlines()[clean.count('\n', 0, m.start())].lstrip().startswith('#print axioms')]
+│          decls = []
+│          for m in LEAN_DECL_RE.finditer(text):
+│              start = text.count('\n', 0, m.start()) + 1
+│ scratch/sprint_dec24/portal_projectdxai_math/org_survey.py
+│ @@ -0,0 +1,33 @@
+│ +#!/usr/bin/env python3
+│ +import json, subprocess, pathlib
+│ +ROOT = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math')
+│ +def api(path):
+│ +    p = subprocess.run(['gh', 'api', path], capture_output=True, text=True)
+│ +    return json.loads(p.stdout) if p.returncode == 0 else {'error': p.stderr.strip()}
+│ +org = api('orgs/ProjectDXAI')
+│ +(ROOT / 'api_org_profile.json').write_text(json.dumps(org, indent=1))
+│ +repos = json.loads((ROOT / 'api_org_repos.json').read_text())
+│ +rows = []
+│ +for r in repos:
+│ +    name = r['name']
+│ +    branches = api(f'repos/ProjectDXAI/{name}/branches?per_page=100')
+│ +    pulls = api(f'repos/ProjectDXAI/{name}/pulls?state=open&per_page=100')
+│ +    issues = api(f'repos/ProjectDXAI/{name}/issues?state=open&per_page=100')
+│ +    commits = api(f'repos/ProjectDXAI/{name}/commits?per_page=1')
+│ +    rows.append({
+│ +        'name': name, 'private': r['private'], 'description': r['description'],
+│ +        'language': r['language'], 'license': (r.get('license') or {}).get('spdx_id'),
+│ +        'pushed_at': r['pushed_at'], 'created_at': r['created_at'], 'size_kb': r['size'],
+│ +        'stars': r['stargazers_count'], 'forks': r['forks_count'], 'homepage': r['homepage'],
+│ +        'topics': r['topics'], 'default_branch': r['default_branch'],
+│ +        'branches_total': len(branches) if isinstance(branches, list) else None,
+│ +        'non_default_branches': (len(branches) - 1) if isinstance(branches, list) else None,
+│ +        'branch_names': [b['name'] for b in branches] if isinstance(branches, list) else [],
+│ +        'open_prs': len(pulls) if isinstance(pulls, list) else None,
+│ +        'open_issues': len(issues) if isinstance(issues, list) else None,
+│ +        'head_commit': commits[0]['sha'] if isinstance(commits, list) and commits else None,
+│ +    })
+│ +(ROOT / 'ORG_REPOS_DETAIL.json').write_text(json.dumps({'org': org, 'repos': rows}, indent=1))
+│ +print('ORG:', {k: org.get(k) for k in ['login','name','description','blog','location','public_repos','followers','created_at']})
+│ +for r in rows:
+│ +    print(r['name'], '|', r['license'], '|', r['language'], '| pushed', r['pushed_at'], '| branches', r['branches_total'], 'nondefault', r['non_default_branches'], '| open PRs', r['open_prs'], '| issues', r['open_issues'], '|', r['description'])
+│ scratch/sprint_dec24/portal_projectdxai_math/domain_stripped_summary.txt
+│ @@ -0,0 +1,21 @@
+│ +Stage A -> B domain-stripped bare-operator summary of the excavated portal (labels removed; exact typed objects and invariants only).
+│ +
+│ +1. Commutative ring R: monic univariate resultant straight-line programs Res_{3,3} in 12 multiplications, Res_{4,4} in 26, Res_{5,4} in 30, zero divisions, F_2 wire-reuse lower bound five_products_required, Grassmann-Plucker compound contraction, 9-AND F_2 collapse of Res_{3,3}, codimension-2 lucky-subspace obstruction d+2, Groebner staircase certificates over Z / F_2 / Z/2^64Z / Goldilocks-64.
+│ +
+│ +2. Modular subset-sum: depth-3 eight-arm shared-core cyclic-arc Voronoi contraction at all densities rho = n/log_2 p in (0,infinity), certified time < 2^{0.3400 n}, space < 2^{0.2500 n}; harmonic coalescence Theta(j log j); zero-collision modulo 2j circular frontier rings; Toeplitz-harmonic filtering exponent 1.0625; Prouhet-Thue-Morse binary matrices annihilating row/column moments 0..k-1 and separating at degree k by 2^{k(k-1)/2} k!; Two-coset 2B moment stencils and sharp min ||c||_1 = min ||c||_2^2 = 2 gcd(M, H^k(2k)!/k!).
+│ +
+│ +3. Homomorphism-free coboundary entropy cancellation H(C_Phi) = 0 for arbitrary maps Phi : G -> H with H abelian; Shannon-Kingman space-time conservation; Forster sign-rank <= 3 vs full rank p; 3-mode slice-rank Omega(sqrt(N)); Parseval correlation duality sqrt(W_L W_R) >= sqrt(N) sqrt(p_L p_R / p_joint); absorbed-target non-homomorphic overcomplete filtering; difference-cover optimality 4w <= (q+b)^2.
+│ +
+│ +4. Structured linear algebra and complementarity: rank-2 Cauchy-Loewner displacement M = C + 1 1^T, all four Principal Pivot Transform blocks preserving displacement rank 2 in O(n) generator updates; separable bipartite channel rank of quadratic orbits u_{t+1} = u_t^2 + c including Ritt-integrable c in {0,-2}; Euler-totient partial-cycle rank-deficit law; Cauchy-Schur central-binomial rank binom(2B,B); 4-channel single-inversion Trummer-Cauchy MatVec via Karatsuba subproduct trees and Hermite-Cauchy expansion; mu_3-graded Sylvester displacement upper bound 4d - [d not congruent 1 mod 3].
+│ +
+│ +5. Matroid, lattice, and arrangement invariants: closed-independent vs zero-free-basis sandwich d_cl(M) <= d_zfb(M) <= d_cl(M)+1; contraction-hitting tau(F_J) >= k; sparse-paving separation; all-rank inductive ordering drop Delta_max^(r)(M) >= (n-r-1)(r-s-1); Nelson-Norin quotient spanning bounds; Edmonds intersection peeling 2b_j^* + R_W <= d_{2L} + 3s_eff; resonance arrangement arithmetic Whitney numbers W_{m,h}(n) via primitive Plucker heights; root-sublattice determinant floor det(Lambda)^2 >= c+1 in A_{r-1}; projected covering radius rho(P_W Z^r)^2 <= min((r^2-1)/(12r), d/6); HKZ lattice ladders and 3D Hermite dominance; covering radius and packing/covering dichotomy.
+│ +
+│ +6. Algebraic circuit and branching-program complexity: commutative-ring wire-cancellation polarization; universal d/4 - 1 cross-term depth law; deterministic pure-Phi_q closure up to c(m) <= (log_2 m - 20)/14; Scholz-Brauer Fermat-product escape; border closure overline(V_4) = V(P_{V_4}) subset P^16 of degree 9; all-m Iterated Square-Root Defect Tower with 2^{m-2}-m+1 equations; 3-branch deep-slack collapse at D = 3*2^{m-2}; 2D sqrt(dVP) dilation; Crandall Lambda_V determinant -p; shared-readout rational division-DAG tight Theta(sqrt(rK)); totalized reciprocal 255-gate coordinate-flag law over F_p^n; Nisan/ROABP width 2^k, all-order exponential floors, linear-width H+1 commutative Toeplitz Weierstrass sigma RO-ABP, Grassmannian Gr(2,4/5/6) division folding, exact 2k^2 Riemann-Roch Plucker collapse, Buchsbaum-Eisenbud Pfaffian Lax pairs, full symmetric monodromy S_L up to L=24; half-degree projective Walsh duality with two-shell support of dimension binom(2k+1,k) and mod-2^ell ANF degree cap min(k, ell-1); Mersenne-Solinas carry dichotomy.
+│ +
+│ +7. Analytic and spectral inequalities: Mauduit-Rivat dyadic Riesz contraction gamma_2=0.44289, gamma_4<=0.42425, gamma<=0.40926 < 1/2; 5-line S_6/S_{6/5} staircase C_6 < 3.874; 4-line S_8/S_{8/7} C_8^rect < 3.551; constructive all-k S_{2k} M. Riesz C_rect < k+1; one-dimensional curve-fiber reduction giving log-free p^{5/16} and Omega(N^{3/16}/log N); unconditional all-r asymptotic Marchenko-Pastur tower: for all epsilon>0, ||K||_op <<_r delta^{-1/(4r+2)} p^{1/4+epsilon} and TC^0_2 >= Omega_r(N^{1/4-epsilon}/(log N)^{c_r}); signed-staircase Schatten-p extremality C_{4/3}(2^128) <= 1.915505; antipodal Gaussian Brascamp-Lieb + greedy water-filling + dual-Fourier cube slicing; nonnegative cosine kernel K_cos(t;delta_1), Littmann trapezoid, Graham-Vaaler exponential fibers, Rankin-Markov tilts; continuous-radius self-adjoint Robin-Bessel splines A_theta(u); Busemann-Grinberg moment lifts; Volterra-Jensen global infimum K_avg >= sqrt(3 pi / 8) = 1.085401882 with conservation 3(d-a)(d+3a)+(3a-d)^2 = 4d^2 and Newton-Kantorovich h_K < 3e-4; Karamata ceiling C_k <= k^2/(2k-1) (C_2=4/3); Bellman sharp threshold tau^* = 41/50; diffusion-mixing jump law W^2 <= (B mu)^2 L; exact 483-theorem, 3530-edge citation DAG topological audit isolating 416 active / 67 orphan nodes.
+│ +
+│ +8. Algebraic-geometric and arithmetic group operators on E_7 : y^2 = x^3 + 7 over F_{p_256}: Semaev Kronecker rank 5*3^{m-1}, f_4 rank <= 3, f_6 exact rank 68 < 70, 18-term self-isotropic quartic Q_4; G_18 Kani-Rosen splitting to X_1(3) with O(p^{1/4}) BSGS / O~(log^4 p) SEA; Halphen-Gauss-Manin ODE with rank-1 nilpotent Katz-Igusa p-curvature; constant m=4 double-pole k=p^2 stabilization; 1D affine Kirillov O(L p) kernel; zero-squaring Weierstrass zeta cocycle margin M_x(tau) - M_gamma(tau) = S(1-tau)/tau > 0, non-abelian conjugation rigidity, Heisenberg H_3 -> exp(gamma~), W_2/W_3 Witt carry coboundaries, universal S_{2k} completion-triangle barrier max((k+1)/(4k),(k-1)/(2k)) with unique min 1/3 at k=3; O(log p) p-adic Coleman integrals matching Kedlaya H^1_MW mod p^4; Koenigs-Schroder linearizer Psi(u)=u({}_2F_1)^2; order-free K_3/K_6 six-descent; cubic Borwein AGM_3; equicharacteristic Gauss-Manin closure over F_q[epsilon]/(epsilon^k) vs mixed-characteristic Z/q^3Z Buium-Witt jet non-closure; finite-field Weierstrass heat equation H_{m^2}[Psi_m]=0; rank-3 Appell-Lerch BVP; Atkin-Ruelle unitarity; Lattes zero-root logarithmic-Bell / Bilinear-Macaulay syzygy M_2(u)-2M_1(Xu)+M_0(X^2 u)=0; Painleve and KdV-Novikov pole cancellation; 2-Sylow halving towers to 4096-torsion; 16_6 Kummer quartic; 15-kernel Richelot-Bolza product; Bruin-Flynn-Testa (3,3)-isogenies; pure-quadratic secant ideal I_{u,sec} with horizon-one refutation at D=2; twisted Edwards odd-unit model; Chebyshev-3 Belyi cover; cyclotomic-torus Kummer descents z_2 in F_{p^3}^*, z_6 in F_{p^6}^*; full F_p-rational 3-isogeny quadruplet; Frobenius-Stickelberger 2-cocycle and 4-term cleared-denominator chord-slope; Mittag-Leffler Chirp-Z via two 1D Toeplitz FFTs reducing Theta(H^2 2^{0.50 H}) to Theta(H^{3/2} 2^{0.50 H}); universal degree-5 border hypersurface P_{V_2} subset P^11; bad-characteristic coadjoint closed-pair stalk vanishing; [158]-free global full support via Theorem 9.1 at Sigma=empty.
+│ +
+│ +9. Verification kernels and orchestration: 227 standalone zero-import Lean 4.37.1 modules (114,340 lines, 7,112 exported theorems), 25 additional nested-package modules with explicit imports (Paper XL), 0 sorryAx / 0 custom axioms / 0 native_decide / 0 Lean.ofReduceBool; 3,089 #print axioms lines; 4 independent kernels (lean, leanchecker-paranoid, con-leche --verified, nanoda_bin) with planted-fault testing; 42 deterministic Python certificate verifiers (multi-ring, exact Fraction, 50/90-digit directed-interval Decimal outward rounding); multi-model agentic orchestration across 809 long-context sessions with 98.11% exact edit recall past 500k tokens, -32.4% tool drop from Frame Lock after 1 stop past 200k chars, 54.8k to 1.8k-token redacted-secret Carry context shedding, 97,067 median output tokens/episode, 1,916 math episodes, 5-family role division.
+│ +
+│ +10. Invariant boundary: 256-bit prime-order scalar multiplication remains Theta(sqrt(N)) = 2^128 group operations; arbitrary-point zero-sum ideals I_arb absorb worst-case Modular-Subset-Sum and 3-SAT; galactic asymptotic preprints require > 2^{16}|G|^4 terms below 2^{2^{2^{524279}}}, while all claimed wins are finite-scale concrete.
+│ scratch/sprint_dec24/portal_projectdxai_math/summarize_interpose.py
+│ @@ -0,0 +1,10 @@
+│ +import json
+│ +d = json.load(open('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/interpose_hits.json'))
+│ +print('pillars_hit', d['pillars_hit'], '/', d['pillars_total'], 'rag_available', d['rag_available'])
+│ +for r in d['pillar_matrix']:
+│ +    print(f"  {r['pillar']:30s} score={r['score']:2d} hit={r['hit']} :: " + ', '.join(f"{m['primitive']}({','.join(m['terms'][:4])})" for m in r['matched_primitives']))
+│ +    for a in r['archive_nodes']:
+│ +        print(f"      -> [{a['kind']}] {a['node_id']}: {a['title']}")
+│ +print('RAG HITS:')
+│ +for h in d['rag_hits']:
+│ +    print(' ', h)
+│ scratch/sprint_dec24/portal_projectdxai_math/defect_probe.py
+│ @@ -0,0 +1,35 @@
+│ +import pathlib, re, json
+│ +ROOT = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/repo_math')
+│ +# 1. Check relative markdown links in README.md and proof-guide.md
+│ +for md in ['README.md', 'proof-guide.md', 'lean_bundle/README.md', 'certificates/README.md']:
+│ +    p = ROOT / md
+│ +    text = p.read_text()
+│ +    links = re.findall(r'\]\(([^)]+)\)', text)
+│ +    broken = []
+│ +    for l in links:
+│ +        if l.startswith(('http://', 'https://', '#', 'mailto:')):
+│ +            continue
+│ +        target = l.split('#')[0].split('?')[0]
+│ +        if not (p.parent / target).exists():
+│ +            broken.append(l)
+│ +    print(md, 'links', len(links), 'broken', len(broken), broken[:15])
+│ +# 2. Check LICENSE paths
+│ +lic = (ROOT / 'LICENSE').read_text()
+│ +print('LICENSE paths:', [x for x in re.findall(r'`([^`]+)`', lic) if '/' in x], 'exists:', [(x, (ROOT / x).exists()) for x in re.findall(r'`([^`]+)`', lic) if '/' in x])
+│ +# 3. Check papers dirs vs README table rows
+│ +papers = sorted(d.name for d in (ROOT / 'papers').iterdir() if d.is_dir())
+│ +print('papers dirs', len(papers), 'first', papers[0], 'last', papers[-1])
+│ +readme = (ROOT / 'README.md').read_text()
+│ +table_lines = [l for l in readme.splitlines() if l.startswith('| **') and 'arXiv' in l or (l.startswith('| **') and 'hexagon:2612' in l)]
+│ +print('README release table rows', len(table_lines))
+│ +# 4. Check lakefile roots vs nested package
+│ +lake = (ROOT / 'lakefile.toml').read_text()
+│ +print('lakefile mentions offdiagonal?', 'offdiagonal' in lake.lower())
+│ +print('CITATION mentions 2612.10743?', '2612.10743' in (ROOT / 'CITATION.cff').read_text())
+│ +print('proof-guide mentions 2612.10743 or Paper XL?', '2612.10743' in (ROOT / 'proof-guide.md').read_text(), 'Paper XL' in (ROOT / 'proof-guide.md').read_text())
+│ +# 5. Nested package lean declarations count
+│ +nested = list((ROOT / 'lean_bundle/offdiagonal_quotient_matroid_filtrations').rglob('*.lean'))
+│ +print('nested lean files', len(nested), 'lines', sum(len(f.read_text().splitlines()) for f in nested))
+│ +# 6. Check zero-import modules count / lines
+│ +zero = [f for f in (ROOT / 'lean_bundle').rglob('*.lean') if 'offdiagonal_quotient_matroid_filtrations' not in str(f)]
+│ +print('zero-import lean files', len(zero), 'lines', sum(len(f.read_text().splitlines()) for f in zero))
+│ scratch/sprint_dec24/portal_projectdxai_math/split_counts.py
+│ @@ -0,0 +1,12 @@
+│ +import json
+│ +ROOT = '[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/'
+│ +man = json.load(open(ROOT + 'FILE_MANIFEST.json'))
+│ +decls = json.load(open(ROOT + 'LEAN_DECLARATIONS.json'))
+│ +zero = [r for r in man['files'] if r['ext'] == '.lean' and 'offdiagonal_quotient_matroid_filtrations' not in r['path']]
+│ +nest = [r for r in man['files'] if r['ext'] == '.lean' and 'offdiagonal_quotient_matroid_filtrations' in r['path']]
+│ +for name, group in [('zero-import', zero), ('nested Paper XL', nest)]:
+│ +    print(name, 'files', len(group), 'lines', sum(r['lines'] for r in group),
+│ +          'decls', sum(len(decls[r['path']]) for r in group),
+│ +          'theorems', sum(r['theorems'] for r in group),
+│ +          'imports', sum(r['imports'] for r in group),
+│ +          'print_axioms', sum(r['print_axioms_lines'] for r in group))
+│ scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md
+│ @@ -0,0 +1,32 @@
+│ +# `LPI-419` — Full T⁰ Portal Excavation: `github.com/ProjectDXAI/math` (`SOP-9/10/12/16/18/19/23`, `LPI-346`)
+│ +
+│ +## 1. Repo / Org Summary (verified `gh api`, 2026-12-29)
+│ +- **Repo:** `ProjectDXAI/math` (org `ProjectDXAI` = DXRG, id `172187820`, 7 public repos, 0 public members, 2 followers, created 2024-06-09). `isPrivate=false`, HEAD `606354db541ace136a7a037a8bf54792108f9d57` (parent `ad003d3708282cedd807ec7accad19233287ef21`, author `poofeth`, 2026-12-28T18:31:26-06:00, "Add Paper XL (hexagon:2612.10743)"); 83 commits via API; default `main`; **1 branch total / 0 non-default** (so 0 commits ahead); **0 open PRs, 0 open issues**; releases `v0.12.0` (2026-12-23T23:37:01Z), `v0.13.8` (2026-12-25T16:35:29Z); 11 stars, 2 forks, 1 contributor (`poofeth`, 83); created 2026-12-17T18:10:07Z, pushed 2026-12-29T00:31:28Z; homepage `https://dxrg.ai`; 13 topics; languages Lean 6,473,450 B / TeX 3,490,926 B / Python 2,718,634 B; GitHub license `NOASSERTION` (custom `LICENSE`: MIT code/Lean/Python + CC BY 4.0 papers/docs; **no `CONTRIBUTING.md`**).
+│ +- **All 7 public `ProjectDXAI` repos** (`isPrivate=false`; full detail `ORG_REPOS_DETAIL.json`): `math` (Lean, NOASSERTION, pushed 12-29, 1 br/0 non-def, 0 PR, 0 issues — **PRIMARY**); `labrat` (MIT, Python, 08-07, 2 br/1 non-def, 1 PR, 1 issue — autonomous multi-branch research lab, Paper V engine); `continuous-record-llm-trading-agents` (CC-BY-4.0, 09-10, 1 br, 0 PR, 1 issue — 231,638-turn trading-agent paper artifacts); `dxap-skills` (MIT, 10-15, 2 br/1 non-def, 0 PR, 0 issues); `ceodash` (none, TypeScript, 03-12, 4 br/3 non-def, 0 PR, 0 issues); `memeBENCH` (none, TypeScript, 03-15, 1 br, 0 PR, 0 issues — scaled bias benchmark dashboard); `dx-terminal-pro-skill` (none, 02-26, 1 br, 0 PR, 0 issues). Author: T.J. Barton (`poof`, `@poof_eth`, ORCID `0009-0002-1182-9992`), DX Research Group; cites `NousResearch/hermes-agent` in Paper V provenance.
+│ +- **Clone:** `repo_math/` (`--depth 1`, 74 MiB incl. `.git`; 43,367,975 B / 554 files / 246,122 lines working tree; zero model weights/binaries; 47 paper PDFs retained).
+│ +
+│ +## 2. Lossless T⁰ Index (full 554-file SHA-256 + 10,504 Lean decls + 561 TeX envs + 1,899 Python defs in `PORTAL_INVENTORY.md`; JSON in `FILE_MANIFEST.json`, `LEAN_DECLARATIONS.json`, `TEX_CLAIMS.json`, `PY_DECLARATIONS.json`)
+│ +- **40 papers** (`papers/01..40`, 44 `.tex`, 47 `.pdf`, 38 `.bib`, 30 `.bbl`, 733+ pages): Papers I–XXXIX in root README/proof-guide table + **Paper XL** (`40_offdiagonal_quotient_matroid_filtrations_and_shell_refutations`, `hexagon:2612.10743`, 66,539 B TeX, 555,994 B PDF) added at HEAD but **omitted from root README, proof-guide, lakefile, CITATION.cff, CI**; arXiv `2612.29654` (Paper I), `2612.29781` (Paper V), 36 `hexagonmath.org` IDs, HF dataset `DXRG/amnesic-orchestration-and-lean4-math`, external audit target `liuxiv:2612.0205` (2,596 pp).
+│ +- **252 Lean files / 118,134 lines / 10,504 declarations / 7,189 theorems:** **227 zero-import modules** (114,340 lines, **7,112 theorems**, 0 imports, **3,089 `#print axioms`**, **0 `sorry`/`sorryAx`/`admit`/custom `axiom`/`unsafe`/`partial` in code) + **25 nested-package Paper XL modules** (`lean_bundle/offdiagonal_quotient_matroid_filtrations/`, 3,794 lines, 112 decls / 77 theorems, 27 explicit imports, 18 exported `[]` theorems). Lean 4.37.1 (`lean-toolchain`). Spot-check `lean` RC=0 with `does not depend on any axioms` on `DXRG_Flagship_ZeroAxiom_Core`, `companions/Resultant`, `Part46LiveSecp256k1R34ToR36Certs`.
+│ +- **42 Python verifiers / 1,899 defs/classes** + 50 JSON receipts + 8 `certificates/` (Groebner `graph0..4.json`, `liuxiv_2612_0205_theorem_dag.json` 483 thms/3,530 edges, `liuxiv_2611_0006_prop_9_21_certificate.json`). **Executed Paper XL verifiers:** `verify_offdiagonal_quotient_matroid_filtrations.py` PASS (1,359,330 exact integer checks, 0 failures, 2.563 s); `verify_offdiagonal_matroid_4kernel.py` PASS (18/18 thms, 24 leaves, 3,371 active LOC, max 223, `axioms=[]`, 5/5 faults, 25.879 s).
+│ +- **Exact claim inventory (40 papers, 561 TeX environments, 7,112+77 Lean theorems):** division-free resultants `Res_{3,3}` 12 / `Res_{4,4}` 26 / `Res_{5,4}` 30 muls, `five_products_required`, 9-AND F₂ collapse, codim-2 cap `d+2`; all-density modular subset-sum `<2^{0.3400n}` time / `<2^{0.2500n}` space (`5442/16008`); non-homomorphic coboundary entropy `H(C_Φ)=0`, harmonic coalescence `Θ(j log j)`, mod-2j zero-collision rings, Prouhet–Thue–Morse moment separation `2^{k(k-1)/2}k!`; Rank-2 Cauchy–Loewner HLCP + O(n) PPT; `G_18` Kani–Rosen → `X_1(3)`, Halphen–GM rank-1 nilpotent p-curvature, affine Kirillov O(Lp); perverse `X_4` `p^{1/3}(log p)^3`, `S_6/S_{6/5}` `C_6<3.874`, `S_8/S_{8/7}` `C_8^rect<3.551`, all-k `S_{2k}` `C_rect<k+1`, curve-fiber log-free `p^{5/16}`, **unconditional all-r Marchenko–Pastur tower** `||K||_op <<_r δ^{-1/(4r+2)}p^{1/4+ε}`, `TC^0_2 >= Ω_r(N^{1/4-ε}/(log N)^{c_r})`, live `secp256k1` `r=36` (`2^{63.1233}` gates); Volterra–Jensen `K_avg >= √(3π/8)=1.085401882`, Karamata `C_k<=k²/(2k-1)`, Bellman `τ*=41/50`, 3-pass SIMT compaction; `d_cl<=d_zfb<=d_cl+1`, Edmonds peeling, resonance Whitney numbers, `det(Λ)²>=c+1`, `ρ(P_W Z^r)²<=min((r²-1)/(12r),d/6)`; border closure `V̄_4=V(P_{V̄_4})⊂P^16` deg 9, `2^{m-2}-m+1` defect tower, `Θ(√(rK))` division-DAGs, ROABP width `H+1` sigma, `2k²` Plücker collapse, full `S_L` monodromy; zeta-cocycle `M_x(τ)-M_γ(τ)=S(1-τ)/τ`, `S_{2k}` completion barrier min 1/3 at k=3; p-adic Coleman O(log p), Koenigs `Ψ(u)=u({}_2F_1)²`, `K_6` six-descent, `AGM_3`, Buium–Witt, BFT `(3,3)`-isogenies, Mittag-Leffler Chirp-Z `Θ(H^{3/2}2^{0.50H})`, `[158]`-free Langlands audit; **Paper XL** all-r off-diagonal quotient-matroid closure (resolves Paper XXV Open Problem 6.4(2)), Mode-0 `γ<=5X_Z` closure + `γ=6X_Z` sharpness, cubic-56 law `56B³<=9h_Z(B+W_diff)²`, 3 exact shell refutations. **Invariant:** 256-bit `secp256k1` DLP stays `Θ(√N)=2^128`; `I_arb` absorbs 3-SAT/MSS.
+│ +
+│ +## 3. Stage A→B Bare Operators + `portal_ingest_interpose.py` Hits (`interpose_hits.json`, 4/7 pillars)
+│ +- **Bare operators (labels stripped):** `Res_{n,m}` SLP over `CRing`; `K^m/W_{≤k}(S)` quotient filtration; `d_cl/d_zfb` sandwich; `Φ^env` envelope; `H(C_Φ)=0` coboundary cancellation; `C+11ᵀ` rank-2 displacement + PPT; `M_x(τ)-M_γ(τ)` cocycle margin; `S_{2k}` M. Riesz staircase; `||K||_op` Marchenko–Pastur; `C_{4/3}(2^128)` Schatten extremality; `ρ(P_W Z^r)²` covering radius; `K_cos(t;δ_1)` nonnegative kernel; Volterra fixed point `f*`; `K_avg>=√(3π/8)`; `V̄_m` border ideal; `H+1` Toeplitz RO-ABP; `2k²` Plücker collapse; `483`-node citation DAG; 4-kernel `#print axioms` audit.
+│ +- **Interpose 7 pillars:** `pure_math_formal` **16** (combinatorial_matroid_polytope, riemannian_sectional_curvature, spectral_inertia_duality, formal_lean_certificate, collective_sheaf_game_topology, asymptotic_complexity_constructivity); `optimization_quantization` **9** (convex_covering_packing, minimax_lp_chebyshev, discrete_sign_pruning_mask, asymptotic_crossover_finite_regime); `architecture_silicon` **6** (fast_transform_fourier_hadamard, recurrent_loop_state_transport, hardware_memory_sparsity); `verification_swarm` **2** (eval_governance_efficiency, asymptotic_mirage_mutation_gate); `bio_connectome` **0**, `physical_engineering` **0**, `historical_heritage` **0** (RAG lexical hits only — Law-5 guard blocks smuggling). RAG `EXACT_OPERATOR_VERIFIED`: `cave-expedition`, `S138`, `ramanujan`, `S263`, `S149`, `T1_islamicate_golden_age`, `S133`, `S85`.
+│ +- **Explicit 5-pillar frontier cross-check (exact typed object or N/A, zero vocabulary smuggling):**
+│ +  1. `Foundation-0/math0`: **HIT** — `max(d_U+d_V,d_V+Φ^env_U,d_U+Φ^env_V)+rs_E+2r² >= r(2u_0+2v_0-e)` (Paper XL, all `r>=1`), `d_cl<=d_zfb<=d_cl+1`, `P_{1,Ac}`/`P_{1,B}`/`56B³<=9h_Z(B+W_diff)²`, `cubic_twelve`, `seven_iff_twenty_eight`, `I_arb`. **N/A:** `QldpcHook` rank-1 `w=2` group classification, `KrawtchoukZero`, `EIM-1`, `A380592`, `FMM` ternary bilinear rank, OpenAI 8-paper Why-Peels (no exact typed operator). `formal-conjectures`: Paper XXV OP 6.4(2) now closed upstream; no open-conjecture overlap.
+│ +  2. `SiliQuant`/`SphereMap`/`Weft`/`kernels`: **HIT** — `4w<=(q+b)²` difference cover, `ρ(P_W Z^r)²<=min((r²-1)/(12r),d/6)`, `det(Λ)²>=c+1`, `ρ(L_π)²<=¼Σp_j^{-1}`, `C_{4/3}(2^128)<=1.915505`, greedy water-filling, `256`-entry LUT `K_avg=1.085402`, `τ*=41/50`, `M_x-M_γ=S(1-τ)/τ`, 3-pass SIMT compaction. **CANDIDATE_NEEDS_OPERATOR_PROOF:** `SphereMap` spherical isotropy (portal has antipodal Gaussian BL, distinct).
+│ +  3. `HoloSphere`/`SpinorFlow`/`Continuum`: **HIT** — Mittag-Leffler Chirp-Z two 1D Toeplitz FFTs `Θ(H^{3/2}2^{0.50H})`, Walsh–Fejér `<=b/3+1/6`, projective Walsh two-shell `binom(2k+1,k)` / `mod-2^ℓ` ANF cap `min(k,ℓ-1)`, Volterra continuum Poisson infimum `√(3π/8)` + `Δf''(1/2)=+18`, `SU(2)` `2√p` cubic-character bound, `Sp_4(F_q)` Haar. **N/A:** `SpinorFlow` flow operator.
+│ +  4. `Aletheia` verification/Lean/audit: **HIT** — 227 zero-import Lean 4.37.1 modules / 7,112 thms / 0 sorryAx / 3,089 `#print axioms`, 4-kernel planted-fault replay, 42 Python verifiers, 483-thm/3,530-edge DAG audit, `Amnesic Orchestration` 809 sessions / 98.11% edit recall >500k tok / -32.4% tool drop / 54.8k→1.8k Carry shedding.
+│ +  5. `Foundation-0/bayt-al-hikma` (SOP-16): **CONFIRM_NA** — no al-Kashi fixed-radix trig iteration, al-Tusi, Ibn al-Haytham, or Ibn Sina operator; RAG `T1_islamicate_golden_age` is lexical only.
+│ +
+│ +## 4. Top-3 Concrete Next Actions (kill gates; zero outbound posts yet)
+│ +1. **Frontier math Why-Peel / formalization (`opus-5-6` + `gpt-6.3-astra`, SOP-27):** certify Paper XL's all-r off-diagonal closure `max(d_U+d_V,...)+rs_E+2r² >= r(2u_0+2v_0-e)` + `d_cl<=d_zfb<=d_cl+1` in Init-only Lean 4.37.1 for `Foundation-0/math0` / `formal-conjectures` (Paper XXV OP 6.4(2) closed; OP 6.4(1) derivation from representable matroids remains open). **Kill gate:** any counterexample to the inequality at `r<=30` or any non-prelude axiom / `sorryAx` in the Lean certificate.
+│ +2. **Upstream PR candidate A (`CANDIDATE`, MIT/CC BY 4.0, no `CONTRIBUTING.md`):** wire Paper XL into root `README.md` (40th row), `proof-guide.md`, `lakefile.toml`, `CITATION.cff`, `.github/workflows/verify.yml` (build nested `offdiagonal_matroid_filtrations` package + run `verify_offdiagonal_quotient_matroid_filtrations.py` and `verify_offdiagonal_matroid_4kernel.py`, both locally PASS), and `verifiers/run_all.py`; refresh stale `lean_bundle/README.md` (50 modules/68,667 lines/5,702 thms → 227/114,340/7,112). **Kill gate:** upstream CI fails or maintainer declines; no PR/issue opened pending SOP-23 PI sign-off.
+│ +3. **Upstream PR candidate B (`CANDIDATE`, provenance hygiene):** remove absolute host path `[REDACTED_SECRET:macos_users_path]/Documents/antigravity/math/...` from `verifiers/offdiagonal_matroid_4kernel_receipt.json:4` (sole host-path leak across 554 files) and fix `LICENSE` dangling `paper/main.pdf`/`paper/main.tex` → `papers/NN_*/main.pdf`; optionally add SPDX `MIT` + `LICENSE-DOCS` to clear GitHub `NOASSERTION`. **Kill gate:** receipt hash mismatch with 4-kernel verifier or PI sign-off withheld.
+│ +
+│ +## 5. SOP-12 Registration (`LPI-419`)
+│ +- Exact max `LPI-*` before registration = `LPI-418` (`PI_IDEAS_LEDGER.md`, `PI_INBOX.jsonl`, `frontier_portals.md`, `verification/AUDIT_LOG.md`); `LPI-417` used in `UPSTREAM_PR_QUEUE.md` §F. **Assigned: `LPI-419`**.
+│ +- All 5 living files surgically appended: `cartography/PI_IDEAS_LEDGER.md`, `cartography/PI_INBOX.jsonl`, `cartography/frontier_portals.md`, `cartography/EXPERIMENTATION_QUEUE.md` (row 143 `IN_PROGRESS`; WIP `23/25 -> 24/25 <= 25`), `verification/AUDIT_LOG.md` (SHA-256 preregistration receipt of this report). Upstream candidates A/B noted as `CANDIDATE` in `cartography/UPSTREAM_PR_QUEUE.md` §J.
+│ +- Post-registration SHA-256: `PI_IDEAS_LEDGER.md` `<H_LEDGER>`; `PI_INBOX.jsonl` `<H_INBOX>`; `frontier_portals.md` `<H_FRONTIER>`; `EXPERIMENTATION_QUEUE.md` `<H_QUEUE>`; `UPSTREAM_PR_QUEUE.md` `<H_UPSTREAM>`. `verification/AUDIT_LOG.md` holds this report's SHA-256 preregistration receipt (all 5 file hashes also listed in final registration receipt).
+│ scratch/sprint_dec24/portal_projectdxai_math/append_ledger.md
+│ @@ -0,0 +1,4 @@
+│ +
+│ +## Dec-29 `LPI-419` — `ProjectDXAI/math` Full T⁰ Portal Excavation + Paper XL Discovery + SOP-12 Registration (`SOP-9/10/12/16/18/19/23`, `LPI-346`, 2026-12-29T02:05Z)
+│ +
+│ +- **`LPI-419` `ProjectDXAI/math` — `ALIVE` (T⁰ EXCAVATED, 2 upstream `CANDIDATE`s staged, zero outbound posts):** `ProjectDXAI/math` (DXRG / `poofeth`, `isPrivate=false`, HEAD `606354db541ace136a7a037a8bf54792108f9d57`, 1 branch `main`, 0 open PRs, 0 open issues, 2 releases `v0.12.0`/`v0.13.8`, 11 stars, license GitHub `NOASSERTION` = MIT code + CC BY 4.0 docs, no `CONTRIBUTING.md`). Clone `scratch/sprint_dec24/portal_projectdxai_math/repo_math`: 554 files / 43,367,975 B / 246,122 lines; 40 papers (44 TeX, 47 PDF, 561 theorem/lemma environments), 252 Lean (118,134 lines, 10,504 decls / 7,189 theorems, **0 sorry/axiom/admit/unsafe/partial in code**, 3,089 `#print axioms`) = 227 zero-import modules (114,340 lines, 7,112 theorems) + 25 nested-package **Paper XL** modules (3,794 lines, 112 decls / 77 theorems, 27 imports); 42 Python verifiers (1,899 defs/classes), 50 JSON receipts, 8 certificates. **Headline discovery:** Paper XL (`hexagon:2612.10743`, `papers/40_offdiagonal_quotient_matroid_filtrations_and_shell_refutations`) resolves Paper XXV Open Problem 6.4(2) (all-r off-diagonal quotient-matroid filtration closure), Mode-0 `γ<=5X_Z` closure + `γ=6X_Z` sharpness, cubic-56 law `56B³<=9h_Z(B+W_diff)²`, 3 exact shell refutations; both Paper XL verifiers executed PASS (1,359,330 exact integer checks; 18/18 thms, `axioms=[]`, 5/5 faults), yet Paper XL is **omitted from root README/proof-guide/lakefile/CITATION.cff/CI/run_all.py**. SOP-19 interpose `4/7` pillars (`pure_math_formal` 16, `optimization_quantization` 9, `architecture_silicon` 6, `verification_swarm` 2; bio/physical/historical 0 — Law-5 guard); exact typed frontier hits into `math0` (`d_cl<=d_zfb<=d_cl+1`, `Φ^env`, `cubic_twelve`), `SiliQuant`/`Weft`/`kernels` (`4w<=(q+b)²`, `ρ(P_W Z^r)²`, `C_{4/3}(2^128)<=1.915505`, `K_avg>=√(3π/8)`, `τ*=41/50`), `HoloSphere`/`Continuum` (Toeplitz Chirp-Z, projective Walsh, Volterra infimum), `Aletheia` (4-kernel Lean audit, 483-node DAG, `Amnesic Orchestration`); `bayt-al-hikma` CONFIRM_NA. Org graph: 7 public repos (`math`, `labrat`, `continuous-record-llm-trading-agents`, `dxap-skills`, `ceodash`, `memeBENCH`, `dx-terminal-pro-skill`), 122 distinct public URLs in `PORTAL_LINK_DAG.md`. Next actions: (1) SOP-27 Why-Peel + Init-only Lean certification of Paper XL all-r closure for `math0`/`formal-conjectures` (kill gate: `r<=30` counterexample or non-prelude axiom); (2) `CANDIDATE` upstream PR to wire Paper XL into README/proof-guide/lakefile/CITATION.cff/CI/run_all.py + refresh stale `lean_bundle/README.md`; (3) `CANDIDATE` upstream fix for host-path leak `verifiers/offdiagonal_matroid_4kernel_receipt.json:4` + dangling `LICENSE` `paper/main.pdf`/`paper/main.tex`. Zero PR/issue posted pending SOP-23 PI sign-off. Report: `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md`; inventory: `PORTAL_INVENTORY.md`; interpose: `interpose_hits.json`.
+│ scratch/sprint_dec24/portal_projectdxai_math/append_inbox.jsonl
+│ @@ -0,0 +1 @@
+│ +{"id": "LPI-419", "kind": "portal", "ts_utc": "2026-12-29T02:05:00Z", "text": "Full T^0 excavation of github.com/ProjectDXAI/math (DXRG / poofeth, isPrivate=false, HEAD 606354db541ace136a7a037a8bf54792108f9d57, 1 branch main, 0 open PRs, 0 open issues, 2 releases v0.12.0/v0.13.8, 11 stars, GitHub NOASSERTION = MIT code + CC BY 4.0 docs, no CONTRIBUTING.md). 554 files / 43,367,975 B / 246,122 lines: 40 papers (44 TeX, 47 PDF, 561 theorem/lemma env), 252 Lean (118,134 lines, 10,504 decls / 7,189 theorems, 0 sorry/axiom/admit/unsafe/partial in code, 3,089 #print axioms) = 227 zero-import modules (114,340 lines, 7,112 theorems) + 25 nested-package Paper XL modules (3,794 lines, 112 decls / 77 theorems, 27 imports), 42 Python verifiers (1,899 defs/classes), 50 JSON receipts, 8 certificates. Paper XL (hexagon:2612.10743) resolves Paper XXV Open Problem 6.4(2) all-r off-diagonal quotient-matroid filtration closure + Mode-0 gamma<=5X_Z closure / gamma=6X_Z sharpness + cubic-56 law 56B^3<=9h_Z(B+W_diff)^2 + 3 exact shell refutations; both Paper XL verifiers executed PASS (1,359,330 exact integer checks; 18/18 thms, axioms=[], 5/5 faults), yet omitted from root README/proof-guide/lakefile/CITATION.cff/CI/run_all.py. SOP-19 interpose 4/7 pillars (pure_math_formal 16, optimization_quantization 9, architecture_silicon 6, verification_swarm 2; bio/physical/historical 0). Exact typed frontier hits: math0 d_cl<=d_zfb<=d_cl+1 / Phi^env / cubic_twelve; SiliQuant-Weft-kernels 4w<=(q+b)^2 / rho(P_W Z^r)^2 / C_{4/3}(2^128)<=1.915505 / K_avg>=sqrt(3pi/8) / tau*=41/50; HoloSphere-Continuum Toeplitz Chirp-Z / projective Walsh / Volterra infimum; Aletheia 4-kernel Lean audit / 483-node DAG / Amnesic Orchestration; bayt-al-hikma CONFIRM_NA. Org graph 7 public repos; 122 distinct public URLs. Two upstream CANDIDATEs staged (Paper XL CI/docs wiring + stale lean_bundle/README; host-path leak in offdiagonal_matroid_4kernel_receipt.json:4 + dangling LICENSE paths); zero PR/issue posted pending SOP-23 PI sign-off.", "status": "ACTIVE", "active_operators": ["projectdxai_math_554_files", "227_zero_import_lean_7112_thms", "25_paper_xl_nested_lean_77_thms", "paper_xl_all_r_offdiag_closure", "cubic_56_law", "d_cl_d_zfb_sandwich", "volterra_k_inf_sqrt3pi8", "interpose_4of7_pillars", "2_upstream_candidates_staged"], "pointers": ["scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md", "scratch/sprint_dec24/portal_projectdxai_math/PORTAL_INVENTORY.md", "scratch/sprint_dec24/portal_projectdxai_math/PORTAL_LINK_DAG.md", "scratch/sprint_dec24/portal_projectdxai_math/interpose_hits.json", "https://github.com/ProjectDXAI/math"]}
+│ scratch/sprint_dec24/portal_projectdxai_math/append_frontier.md
+│ @@ -0,0 +1,7 @@
+│ +
+│ +### Dec-29 Portal H — `ProjectDXAI/math` / DXRG Full T⁰ Excavation (`LPI-419`, 2026-12-29T02:05Z)
+│ +
+│ +- **Portal H — `github.com/ProjectDXAI/math`** (`isPrivate=false`, org `ProjectDXAI` = DXRG, 7 public repos, 0 public members, HEAD `606354db541ace136a7a037a8bf54792108f9d57`, `main` only, 0 open PRs, 0 open issues, 2 releases, 11 stars, GitHub `NOASSERTION` = MIT code + CC BY 4.0 docs, author T.J. Barton / `poofeth` / `@poof_eth`, `dxrg.ai`, `dxap.ai`): 554 files / 43,367,975 B / 246,122 lines — 40 papers (44 `.tex`, 47 `.pdf`, 561 TeX theorem/lemma environments), 252 Lean / 118,134 lines / 10,504 decls / 7,189 theorems (0 sorry/axiom/admit/unsafe/partial in code, 3,089 `#print axioms`) = 227 zero-import modules (114,340 lines, 7,112 theorems) + 25 nested-package Paper XL modules (3,794 lines, 112 decls / 77 theorems, 27 imports), 42 Python verifiers (1,899 defs/classes), 50 JSON receipts, 8 certificates. Full 554-file SHA-256 + 10,504 Lean declaration index + 561 TeX claim index: `scratch/sprint_dec24/portal_projectdxai_math/PORTAL_INVENTORY.md`; 122 distinct public outbound URLs in `PORTAL_LINK_DAG.md` (143 `hexagonmath.org`, 102 `github.com`, 50 `arxiv.org`, 14 `eprint.iacr.org`, 8 `huggingface.co`).
+│ +- **Paper XL discovery (HEAD commit):** `papers/40_offdiagonal_quotient_matroid_filtrations_and_shell_refutations` (`hexagon:2612.10743`) resolves Paper XXV Open Problem 6.4(2) — complete unconditional all-r off-diagonal quotient-matroid filtration closure `max(d_U+d_V,d_V+Φ^env_U,d_U+Φ^env_V)+rs_E+2r² >= r(2u_0+2v_0-e)`; Mode-0 `γ<=5X_Z` closure + `γ=6X_Z` sharpness (`r=16,634` witness); cubic-56 law `56B³<=9h_Z(B+W_diff)²`; 3 exact shell refutations (`r=10^5, 10^6`). Executed locally: `verify_offdiagonal_quotient_matroid_filtrations.py` PASS (1,359,330 exact integer checks, 0 failures, 2.563 s) + `verify_offdiagonal_matroid_4kernel.py` PASS (18/18 thms, 24 leaves, 3,371 active LOC, max 223, `axioms=[]`, 5/5 faults, 25.879 s). Yet Paper XL is omitted from root `README.md`, `proof-guide.md`, `lakefile.toml`, `CITATION.cff`, `.github/workflows/verify.yml`, `verifiers/run_all.py`; `lean_bundle/README.md` stale (50 modules/68,667 lines/5,702 thms); `verifiers/offdiagonal_matroid_4kernel_receipt.json:4` leaks `[REDACTED_SECRET:macos_users_path]/...`; `LICENSE` references nonexistent `paper/main.pdf`/`paper/main.tex`.
+│ +- **SOP-19 Turn-0 interposition (`interpose_hits.json`, 4/7 pillars, Law-5 exact typed objects only):** `pure_math_formal` 16, `optimization_quantization` 9, `architecture_silicon` 6, `verification_swarm` 2; `bio_connectome`/`physical_engineering`/`historical_heritage` 0 (RAG lexical hits rejected). Exact frontier hits: `math0` (`d_cl<=d_zfb<=d_cl+1`, `Φ^env`, `cubic_twelve`, `seven_iff_twenty_eight`, `I_arb`; N/A: `QldpcHook` rank-1 w=2, `KrawtchoukZero`, `EIM-1`, `A380592`, `FMM` ternary); `SiliQuant`/`Weft`/`kernels` (`4w<=(q+b)²`, `ρ(P_W Z^r)²<=min((r²-1)/(12r),d/6)`, `det(Λ)²>=c+1`, `C_{4/3}(2^128)<=1.915505`, `K_avg>=√(3π/8)`, `τ*=41/50`, `M_x-M_γ=S(1-τ)/τ`, 3-pass SIMT compaction); `HoloSphere`/`Continuum` (Toeplitz Chirp-Z `Θ(H^{3/2}2^{0.50H})`, projective Walsh two-shell `binom(2k+1,k)`, Volterra fixed point `f*`, `SU(2)` `2√p`, `Sp_4(F_q)` Haar; N/A: `SpinorFlow`); `Aletheia` (4-kernel Lean audit, 483-thm/3,530-edge DAG, `Amnesic Orchestration` 809 sessions/98.11% edit recall >500k tok/-32.4% tool drop); `bayt-al-hikma` CONFIRM_NA.
+│ +- **Next actions:** (1) SOP-27 Why-Peel + Init-only Lean certification of Paper XL all-r closure for `math0`/`formal-conjectures` (kill gate: `r<=30` counterexample or non-prelude axiom); (2) `CANDIDATE` upstream PR to wire Paper XL into README/proof-guide/lakefile/CITATION.cff/CI/run_all.py + refresh `lean_bundle/README.md`; (3) `CANDIDATE` upstream fix for host-path leak + dangling `LICENSE` paths. Zero outbound PR/issue pending SOP-23 PI sign-off. Report: `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md`.
+│ scratch/sprint_dec24/portal_projectdxai_math/append_queue_row.md
+│ @@ -0,0 +1 @@
+│ +| 143 | **`EXP-Q-DEC29-PROJECTDXAI-MATH-EXCAVATE`** (`LPI-419`, SOP-9/10/12/18/19/23) | `2026-12-29` | `TBD` | `ProjectDXAI/math` full T⁰ excavation complete (HEAD `606354db541ace136a7a037a8bf54792108f9d57`, 554 files, 40 papers, 227 zero-import Lean 7,112 thms + 25 nested Paper XL Lean 77 thms, 0 sorry/axiom, 42 Python verifiers, 7 public org repos, 122 public URLs). Paper XL (`hexagon:2612.10743`) resolves Paper XXV OP 6.4(2) all-r off-diagonal quotient-matroid closure; both verifiers executed PASS (1,359,330 exact integer checks; 18/18 thms, `axioms=[]`, 5/5 faults) but omitted from README/proof-guide/lakefile/CITATION.cff/CI/run_all.py. SOP-19 interpose 4/7 pillars; exact typed frontier hits into `math0`, `SiliQuant`/`Weft`/`kernels`, `HoloSphere`/`Continuum`, `Aletheia`; `bayt-al-hikma` CONFIRM_NA. Next: SOP-27 Why-Peel + Init-only Lean certification of Paper XL all-r closure (`math0`/`formal-conjectures`; kill gate: `r<=30` counterexample or non-prelude axiom) + 2 upstream `CANDIDATE`s staged in `UPSTREAM_PR_QUEUE.md` §J (zero PR/issue pending SOP-23 PI sign-off). Receipt: `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md`. | Local CPU/Lean (`$0`, strict H4) | **`IN_PROGRESS`** |
+│ scratch/sprint_dec24/portal_projectdxai_math/append_upstream.md
+│ @@ -0,0 +1,11 @@
+│ +
+│ +### J. `ProjectDXAI/math` — 2 Verified Documentation/Provenance CANDIDATEs (`LPI-419`, additive append, ZERO external posts pending SOP-23 PI sign-off)
+│ +
+│ +LICENSE checked first: `LICENSE` = MIT for code/Python verifiers/Lean 4 modules + CC BY 4.0 for papers/docs (`https://creativecommons.org/licenses/by/4.0/`); GitHub API `spdx_id=NOASSERTION`; **no `CONTRIBUTING.md` exists** in `repo_math`. All findings below are `CANDIDATE` only — do NOT push or open any PR/issue yet (SOP-23).
+│ +
+│ +| # | Target | Location | Severity | Scope / exact verification | Status |
+│ +| :--- | :--- | :--- | :--- | :--- | :--- |
+│ +| 1 | Wire Paper XL into root docs, Lake build, CI, and `run_all.py` + refresh stale `lean_bundle/README.md` | `README.md`, `proof-guide.md`, `lakefile.toml`, `CITATION.cff`, `.github/workflows/verify.yml`, `verifiers/run_all.py`, `lean_bundle/README.md` | Medium (CI/docs completeness) | HEAD `606354db541ace136a7a037a8bf54792108f9d57` added `papers/40_offdiagonal_quotient_matroid_filtrations_and_shell_refutations` + 25 nested-package Lean modules (`hexagon:2612.10743`), but root README has only 39 release rows, proof-guide/lakefile/CITATION/CI/run_all.py contain zero Paper XL entries, and `lean_bundle/README.md` is stale (50 modules/68,667 lines/5,702 thms vs actual 227/114,340/7,112). Local execution PASS: `verify_offdiagonal_quotient_matroid_filtrations.py` (1,359,330 exact integer checks, 0 failures) + `verify_offdiagonal_matroid_4kernel.py` (18/18 thms, `axioms=[]`, 5/5 faults). Kill gate: upstream CI fails or maintainer declines. | `CANDIDATE` (HELD — SOP-23 PI sign-off) |
+│ +| 2 | Remove absolute host-path leak + fix dangling `LICENSE` monograph paths | `verifiers/offdiagonal_matroid_4kernel_receipt.json:4`, `LICENSE` | Low (provenance hygiene / docs) | Sole host-path leak across all 554 files: `"lean_file": "[REDACTED_SECRET:macos_users_path]/Documents/antigravity/math/lean_bundle/..."` (replace with repo-relative path, preserving receipt semantics). `LICENSE` cites `paper/main.pdf` and `paper/main.tex`, neither of which exists (actual `papers/NN_*/main.pdf`/`main.tex`). Optional SPDX `MIT` + `LICENSE-DOCS` to clear GitHub `NOASSERTION`. Kill gate: receipt hash mismatch with 4-kernel verifier or PI sign-off withheld. | `CANDIDATE` (HELD — SOP-23 PI sign-off) |
+│ +
+│ +Report: `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md`. All postings require live `isPrivate=false` re-check + blinded SOP-11 PASS + apros 0/0 + 0 internal IDs/host paths + explicit PI sign-off.
+│ scratch/sprint_dec24/portal_projectdxai_math/register_sop12.py
+│ @@ -0,0 +1,76 @@
+│ +#!/usr/bin/env python3
+│ +"""Surgical SOP-12 registration for LPI-419 (all 5 files + UPSTREAM_PR_QUEUE candidate)."""
+│ +import hashlib, json, pathlib
+│ +EXP = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition')
+│ +WORK = EXP / 'scratch/sprint_dec24/portal_projectdxai_math'
+│ +
+│ +def sha256(p):
+│ +    h = hashlib.sha256()
+│ +    with p.open('rb') as f:
+│ +        for b in iter(lambda: f.read(1 << 20), b''):
+│ +            h.update(b)
+│ +    return h.hexdigest()
+│ +
+│ +def append(path, frag):
+│ +    before = path.stat().st_size
+│ +    data = frag.read_text()
+│ +    with path.open('ab') as f:
+│ +        f.write(data.encode('utf-8'))
+│ +    assert path.stat().st_size == before + len(data.encode('utf-8'))
+│ +    return sha256(path)
+│ +
+│ +ledger = EXP / 'cartography/PI_IDEAS_LEDGER.md'
+│ +inbox = EXP / 'cartography/PI_INBOX.jsonl'
+│ +frontier = EXP / 'cartography/frontier_portals.md'
+│ +queue = EXP / 'cartography/EXPERIMENTATION_QUEUE.md'
+│ +audit = EXP / 'verification/AUDIT_LOG.md'
+│ +upstream = EXP / 'cartography/UPSTREAM_PR_QUEUE.md'
+│ +
+│ +# Guard against duplicate registration
+│ +for p in (ledger, inbox, frontier, queue, audit):
+│ +    assert 'LPI-419' not in p.read_text(), f'LPI-419 already present in {p}'
+│ +
+│ +h_ledger = append(ledger, WORK / 'append_ledger.md')
+│ +h_inbox = append(inbox, WORK / 'append_inbox.jsonl')
+│ +h_frontier = append(frontier, WORK / 'append_frontier.md')
+│ +
+│ +# Validate JSONL strictly
+│ +lines = inbox.read_text().splitlines()
+│ +assert json.loads(lines[-1])['id'] == 'LPI-419'
+│ +
+│ +# Queue header surgical WIP update + row append
+│ +qtext = queue.read_text()
+│ +old_hdr = '## Active Ranked Queue (21 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `23/25 <= 25`, 2026-12-29 `LPI-418`'
+│ +new_hdr = '## Active Ranked Queue (22 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `24/25 <= 25`, 2026-12-29 `LPI-419`'
+│ +assert qtext.count(old_hdr) == 1
+│ +queue.write_text(qtext.replace(old_hdr, new_hdr, 1))
+│ +h_queue = append(queue, WORK / 'append_queue_row.md')
+│ +h_upstream = append(upstream, WORK / 'append_upstream.md')
+│ +
+│ +# Patch report hash placeholders
+│ +report = WORK / 'PROJECTDXAI_MATH_REPORT.md'
+│ +rtext = report.read_text()
+│ +for key, val in [('<H_LEDGER>', h_ledger), ('<H_INBOX>', h_inbox),
+│ +                 ('<H_FRONTIER>', h_frontier), ('<H_QUEUE>', h_queue),
+│ +                 ('<H_UPSTREAM>', h_upstream)]:
+│ +    assert rtext.count(key) == 1, key
+│ +    rtext = rtext.replace(key, val)
+│ +report.write_text(rtext)
+│ +h_report = sha256(report)
+│ +
+│ +# Append AUDIT_LOG preregistration receipt with final report SHA-256
+│ +audit_entry = f"""
+│ +## 2026-12-29T02:05Z | `LPI-419` — Full T⁰ `ProjectDXAI/math` Excavation + Paper XL Discovery + SOP-12 Living Registration
+│ +
+│ +- **T⁰ excavation (CPU-only, `PYTHONDONTWRITEBYTECODE=1`, zero GPU, zero external posts):** `gh auth status` OK; `gh api repos/ProjectDXAI/math` (`isPrivate=false`, HEAD `606354db541ace136a7a037a8bf54792108f9d57`, 1 branch `main`, 0 non-default, 0 open PRs, 0 open issues, 2 releases `v0.12.0`/`v0.13.8`, 11 stars, `NOASSERTION` = MIT code + CC BY 4.0 docs, no `CONTRIBUTING.md`); all 7 public `orgs/ProjectDXAI/repos` (`isPrivate=false`) with per-repo branches/PRs/issues in `ORG_REPOS_DETAIL.json`; `orgs/ProjectDXAI/members` `[]`. Clone `scratch/sprint_dec24/portal_projectdxai_math/repo_math` (`--depth 1`): 554 files / 43,367,975 B / 246,122 lines; 40 papers (44 `.tex`, 47 `.pdf`, 561 TeX theorem/lemma environments), 252 Lean / 118,134 lines / 10,504 decls / 7,189 theorems (**0 `sorry`/`sorryAx`/`admit`/custom `axiom`/`unsafe`/`partial` in code**, 3,089 `#print axioms`) = 227 zero-import modules (114,340 lines, 7,112 theorems) + 25 nested-package Paper XL modules (3,794 lines, 112 decls / 77 theorems, 27 imports); 42 Python verifiers (1,899 defs/classes), 50 JSON receipts, 8 certificates. Spot-check `lean` v4.37.1 RC=0 with `does not depend on any axioms` on 3 modules. Executed Paper XL verifiers: `verify_offdiagonal_quotient_matroid_filtrations.py` PASS (1,359,330 exact integer checks, 0 failures, 2.563 s) + `verify_offdiagonal_matroid_4kernel.py` PASS (18/18 thms, 24 leaves, 3,371 active LOC, max 223, `axioms=[]`, 5/5 faults, 25.879 s).
+│ +- **SHA-256 preregistration receipt (excavation report):** `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md` = `{h_report}`. Full inventory `PORTAL_INVENTORY.md`; link DAG `PORTAL_LINK_DAG.md` (122 distinct public URLs); domain-stripped interpose text `domain_stripped_summary.txt`; `interpose_hits.json` (4/7 pillars: `pure_math_formal` 16, `optimization_quantization` 9, `architecture_silicon` 6, `verification_swarm` 2; bio/physical/historical 0 — Law-5 guard).
+│ +- **ID confirmation:** exact max `LPI-*` across `cartography/` + `verification/` before registration = `LPI-418`; `LPI-417` used in `UPSTREAM_PR_QUEUE.md` §F; next free = **`LPI-419`**. Registered across all 5 living files: `cartography/PI_IDEAS_LEDGER.md` (SHA-256 `{h_ledger}`), `cartography/PI_INBOX.jsonl` (`id=LPI-419`, `ACTIVE`, JSONL valid; SHA-256 `{h_inbox}`), `cartography/frontier_portals.md` (Portal H; SHA-256 `{h_frontier}`), `cartography/EXPERIMENTATION_QUEUE.md` (row 143 `EXP-Q-DEC29-PROJECTDXAI-MATH-EXCAVATE`, `IN_PROGRESS`; header WIP `23/25 -> 24/25 <= 25`, 22 K-09 open + 1 RUNNING + 1 reserved LPI-347 slot, no closure needed; SHA-256 `{h_queue}`), `verification/AUDIT_LOG.md` (this entry). Upstream candidates A/B recorded as `CANDIDATE` in `cartography/UPSTREAM_PR_QUEUE.md` §J (SHA-256 `{h_upstream}`); zero PR/issue/contact pending SOP-23 PI sign-off. Hygiene: CPU-only ledger edits, zero GPU usage, no secrets or internal IDs introduced.
+│ +"""
+│ +with audit.open('ab') as f:
+│ +    f.write(audit_entry.encode('utf-8'))
+│ +h_audit = sha256(audit)
+│ +
+│ +print(json.dumps({'LPI': 'LPI-419', 'report': h_report,
+│ +                  'PI_IDEAS_LEDGER.md': h_ledger, 'PI_INBOX.jsonl': h_inbox,
+│ +                  'frontier_portals.md': h_frontier, 'EXPERIMENTATION_QUEUE.md': h_queue,
+│ +                  'AUDIT_LOG.md': h_audit, 'UPSTREAM_PR_QUEUE.md': h_upstream}, indent=1))
+│ scratch/sprint_dec24/portal_projectdxai_math/verify_registration.py
+│ @@ -0,0 +1,19 @@
+│ +import hashlib, json, pathlib
+│ +EXP = pathlib.Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition')
+│ +WORK = EXP / 'scratch/sprint_dec24/portal_projectdxai_math'
+│ +def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+│ +files = [EXP/'cartography/PI_IDEAS_LEDGER.md', EXP/'cartography/PI_INBOX.jsonl',
+│ +         EXP/'cartography/frontier_portals.md', EXP/'cartography/EXPERIMENTATION_QUEUE.md',
+│ +         EXP/'verification/AUDIT_LOG.md', EXP/'cartography/UPSTREAM_PR_QUEUE.md',
+│ +         WORK/'PROJECTDXAI_MATH_REPORT.md']
+│ +for p in files:
+│ +    print(p.relative_to(EXP), sha(p), 'LPI-419 count=', p.read_text().count('LPI-419'))
+│ +# JSONL validity
+│ +lines = (EXP/'cartography/PI_INBOX.jsonl').read_text().splitlines()
+│ +objs = [json.loads(l) for l in lines]
+│ +print('JSONL valid lines', len(objs), 'last id', objs[-1]['id'])
+│ +rep = sha(WORK/'PROJECTDXAI_MATH_REPORT.md')
+│ +audit = (EXP/'verification/AUDIT_LOG.md').read_text()
+│ +print('report hash in AUDIT_LOG:', rep in audit)
+│ +print('placeholders remaining:', '<H_' in (WORK/'PROJECTDXAI_MATH_REPORT.md').read_text())
+│ +print('queue WIP header:', [l for l in (EXP/'cartography/EXPERIMENTATION_QUEUE.md').read_text().splitlines() if l.startswith('## Active Ranked Queue')][0][:220])
+Done. Assigned `LPI-419`; all 5 SOP-12 files plus `UPSTREAM_PR_QUEUE.md` registered and verified.
+
+Deliverables (all under `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_projectdxai_math/`):
+- `PROJECTDXAI_MATH_REPORT.md` (32 lines, SHA-256 `a8801656a45629aa634276cbf28aa13321f1a57df20a885ac43cbe2d56875b3f`)
+- `PORTAL_INVENTORY.md` (554-file SHA-256 manifest, 10,504 Lean declarations, 561 TeX environments, 1,899 Python defs)
+- `PORTAL_LINK_DAG.md` (122 distinct public URLs), `interpose_hits.json`, `FILE_MANIFEST.json`, `LEAN_DECLARATIONS.json`, `TEX_CLAIMS.json`, `ORG_REPOS_DETAIL.json`, `domain_stripped_summary.txt`, clean `repo_math/` clone (no weights/binaries)
+
+Key verified findings:
+- HEAD `606354db541ace136a7a037a8bf54792108f9d57`; 1 branch (`main`), 0 open PRs/issues, 2 releases; 7 public `ProjectDXAI` repos; MIT code + CC BY 4.0 docs (`NOASSERTION` on GitHub), no `CONTRIBUTING.md`.
+- 554 files / 246,122 lines: 40 papers, 227 zero-import Lean 4.37.1 modules (114,340 lines, 7,112 theorems, 0 sorry/axiom/admit, 3,089 `#print axioms`) + 25 nested-package Paper XL modules (3,794 lines, 77 theorems, 27 imports), 42 Python verifiers.
+- Headline discovery: Paper XL (`hexagon:2612.10743`) resolves Paper XXV Open Problem 6.4(2) (all-r off-diagonal quotient-matroid closure) but is omitted from root README, proof-guide, lakefile, CITATION.cff, CI, and `run_all.py`. Both Paper XL verifiers executed PASS locally (1,359,330 exact integer checks; 18/18 theorems, `axioms=[]`, 5/5 faults). Three zero-import Lean modules spot-checked with `lean` v4.37.1 RC=0, empty axiom footprint. Full 227-module replay was halted due to host CPU contention with another agent's Lean job — not claimed complete.
+- SOP-19 interpose: 4/7 pillars (`pure_math_formal` 16, `optimization_quantization` 9, `architecture_silicon` 6, `verification_swarm` 2); explicit 5-pillar cross-check with exact typed operators and N/A flags (`bayt-al-hikma` CONFIRM_NA).
+- Two upstream `CANDIDATE`s staged in `UPSTREAM_PR_QUEUE.md` §J (Paper XL CI/docs wiring; host-path leak at `verifiers/offdiagonal_matroid_4kernel_receipt.json:4` + dangling `LICENSE` paths). Zero PRs/issues/contact opened.
+
+SOP-12 registration hashes (post-append):
+- `cartography/PI_IDEAS_LEDGER.md` `83bfe196b6664e28ef90bd1522e544a4e81625fc00878de815e968d4a4e97c5b`
+- `cartography/PI_INBOX.jsonl` `819f8860dff9bc6855ec31740269b7336267283537e4846079ffecc5ce461ddf` (JSONL valid, 455 lines)
+- `cartography/frontier_portals.md` `8f28859c1b351658d7c922cb2643aaf4db494ddf74aba0ec5f8edf32633d9697`
+- `cartography/EXPERIMENTATION_QUEUE.md` `50358f45a1e253837a7f15e99cc7d04d0210715604565ed4f5fb04468b792b02` (row 143, WIP `23/25 -> 24/25 <= 25`)
+- `verification/AUDIT_LOG.md` `fa719e371ad5d14087a4c914a3e60dcee7dae8465faeeae303569d52becc12d3` (contains report SHA-256 preregistration receipt)
+- `cartography/UPSTREAM_PR_QUEUE.md` `592b6bf819f316f2b3ac2894f2fdee4e1c2bcb79bff439d868cd9d5d3f97e305`
+
+session_id: local-3cccf37fc3da502236193c20bf58e1c6ba48b3f3805c713239c9634dac4bb0a8

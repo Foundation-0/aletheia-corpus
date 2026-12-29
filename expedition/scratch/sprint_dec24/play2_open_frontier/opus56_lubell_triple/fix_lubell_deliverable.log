@@ -1,0 +1,199 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_fix.py
+│ @@ -0,0 +1,21 @@
+│ +import hashlib
+│ +import os
+│ +import shutil
+│ +from pathlib import Path
+│ +
+│ +root = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/deliverable")
+│ +baseline = Path("[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_baseline.sha256")
+│ +lines = []
+│ +for p in sorted(root.rglob("*")):
+│ +    if p.is_file() and ".lake" not in p.relative_to(root).parts:
+│ +        h = hashlib.sha256(p.read_bytes()).hexdigest()
+│ +        lines.append(f"{h}  ./{p.relative_to(root)}")
+│ +baseline.write_text("\n".join(lines) + "\n", encoding="utf-8")
+│ +print("baseline files:", len(lines))
+│ +
+│ +lake = root / ".lake"
+│ +if lake.exists():
+│ +    shutil.rmtree(lake)
+│ +print(".lake absent:", not lake.exists())
+│ +print("total files now:", sum(1 for p in root.rglob("*") if p.is_file()))
+│ +print("pycache dirs:", sum(1 for p in root.rglob("__pycache__") if p.is_dir()))
+│ scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/deliverable/README.md
+│ @@ -14,7 +14,7 @@
+│
+│  ## Results
+│
+│ -Let n be at least 4. The table gives the exact maximum weight of a family that splits into k legal families.
+│ +Let n be at least 4. The table gives the exact maximum weight of a family that splits into k legal families for positive colour counts k >= 1.
+│
+│  | Number of colours k | Maximum weight | Lean theorem |
+│  |---|---|---|
+│ @@ -26,13 +26,21 @@
+│
+│  The rows cover every k and every n >= 4. Each theorem states both the upper bound and a family that attains it.
+│
+│ -Three further statements are proved.
+│ +All main theorems quantify over positive colour counts k >= 1, with k = 1, 2 <= k and other positive ranges as listed. In `LubellMulticolour/Upper.lean`, `Splits k F` is encoded through a total colouring `c : Sub n → Fin k` whose colour classes are the parts of F.
+│ +
+│ +Because `Fin 0` has no element while `Sub n` contains the empty set, `Splits 0 F` is uninhabited even for `F = []`; the empty union of zero families is not represented. For every k >= 1, `Splits k F` agrees exactly with unions and covers of k legal families.
+│ +
+│ +Overlapping covers can be made disjoint by assigning each member to one covering class, and any colouring of F extends to the whole lattice using a default colour.
+│ +
+│ +Four further statements are proved.
+│
+│  - At most two colours can have weight above 1, for any k. Pick any point x. A colour of weight above 1 must be the colour of {x} or the colour of its complement (`heavy_colour`).
+│
+│  - If k + 2/C(n,2) is attained, two colours carry F_M and F_N, where N is the complement of M and M has 2 or n-2 elements. Every other colour weighs exactly 1 (`multicolour_equality`). Here F_M is the family of the one-element subsets of M, the set M itself, and the sets of size n-1 that contain M.
+│
+│  - Take an antichain whose members all have size at least j. If it contains one set of size j and misses another, it weighs at most 1 - 1/C(n,j) (`anti_gap`).
+│ +
+│ +- For n >= 4, a legal family with every member of size from 2 to n - 2 that contains one pair (j = 2) and misses another pair, or contains one co-pair (j = n - 2) and misses another co-pair, weighs at most 1 - 1/C(n,2) (`pair_gap`).
+│
+│  ## Why it is true
+│
+│ @@ -46,11 +54,13 @@
+│
+│  5. If M has size between 3 and n-3, the gain is at most 2/C(n,3), which is small enough for n >= 8. For n = 7 a separate argument shows that some colour falls below 1. For n = 6 the sets M and N can both have size 3 and then damage only one layer, which is why that case is an exception.
+│
+│ -The loss in step 4 is `pair_gap`. For antichains it is proved by removing one point at a time, as in the classical LYM inequality, and counting the points whose removal leaves both a present and a missing j-set.
+│ +The loss in step 4 is `pair_gap`, stated separately above for legal families in sizes [2, n - 2] with a present and a missing pair or co-pair. For antichains it is proved by removing one point at a time, as in the classical LYM inequality, and counting the points whose removal leaves both a present and a missing j-set.
+│
+│  ## Earlier work
+│
+│ -The conjecture for one family (k = 1) is not new here. These public proofs came first:
+│ +The conjecture for one family (k = 1) is not new here. These public proofs and computations came first:
+│ +
+│ +- [LyLyTM/lubellposet-lab](https://github.com/LyLyTM/lubellposet-lab), 23 December 2026: exact finite computations for n = 4, 5, 6 and a census of the families F_M. It introduces F_M in general and finds the second value at n = 6. Its computations do not give a proof for all n.
+│
+│  - [Matthew-Eucaristo/math-problems](https://github.com/Matthew-Eucaristo/math-problems/tree/main/problems/sharp-lubell-legal): a written proof with the equality cases.
+│
+│ @@ -58,11 +68,11 @@
+│
+│  - [isitsolved/lean-receipts](https://github.com/isitsolved/lean-receipts/tree/main/receipts/505103007837-lubell-si-strong/project): a Lean proof with Mathlib.
+│
+│ -- [Foundation-0/math0, pull request 439](https://github.com/Foundation-0/math0/pull/439): a Lean proof without Mathlib, and the list of all families above weight 1. The folder `LubellRigidity` is copied from it without changes. Its theorem `rigidity` is the main input here.
+│ +- [Foundation-0/math0#439](https://github.com/Foundation-0/math0/pull/439): a Lean proof without Mathlib, and the list of all families above weight 1. The folder `LubellRigidity` is copied from it without changes. Its theorem `rigidity` is the main input here.
+│
+│ -The colouring result of the source paper, that k colours always leave a one-coloured forbidden triple when n >= k+2, is also known. The base folder contains a proof.
+│ +The colouring result of the source paper, that k colours always leave a one-coloured forbidden triple when n >= k+2, is also known. The source paper states its Ramsey bound as R_k = k + 2 for k >= 2. The base folder contains a proof.
+│
+│ -We did not find the table for k >= 2, the limit of two heavy colours or `anti_gap` in a search of arXiv listings and public code on 28 December 2026. That search was short and does not establish priority. Statements close to `anti_gap` may exist in the literature on stability of the LYM inequality.
+│ +We did not find the table for k >= 2, the limit of two heavy colours, `anti_gap` or `pair_gap` in a search of arXiv listings and public code on 28 December 2026. That search was short and does not establish priority. Both `anti_gap` and `pair_gap` are closely related to stability results for the LYM inequality, so similar statements may exist in the literature.
+│
+│  ## Checking it
+│
+│ @@ -78,7 +88,9 @@
+│
+│  `axiom_audit.txt` lists the axioms behind every theorem in the new files. Only `propext` and `Quot.sound` occur. The axiom of choice is not used.
+│
+│ -The Python program shares no code with the Lean files. For n = 4 and n = 5 it finds the maximum for every k by a complete search over all legal families, 374 and 11,479 of them. It also builds the extremal families for n up to 8 and checks each class.
+│ +The Python program shares no code with the Lean files. For n = 4 and n = 5 it exhaustively checks all legal families for k = 1, ..., n - 1, covering 374 and 11,479 legal families.
+│ +
+│ +For higher k it verifies explicit extremal witnesses for n up to 8. There the maximum is the full lattice of weight n - 1, which follows by containment and padding from k = n - 1 rather than by exhaustive search.
+│
+│  ## Files
+│
+│ @@ -98,7 +110,7 @@
+│
+│  - The Lean statements use lists without repetition in place of finite sets, and fractions of natural numbers in place of rational numbers. The definitions are in `LubellRigidity/Layers.lean` and `LubellRigidity/Main.lean`.
+│
+│ -- Equality cases are described only for the bound k + 2/C(n,2). The colours of weight exactly 1 are not classified.
+│ … omitted 4 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_verify.py
+│ @@ -0,0 +1,49 @@
+│ +import hashlib
+│ +import subprocess
+│ +from pathlib import Path
+│ +
+│ +root = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/deliverable")
+│ +baseline = Path("[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_baseline.sha256")
+│ +
+│ +# Preserve the existing locale-collated sorted path order.
+│ +old_order = [line.split("  ", 1)[1] for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if line.strip()]
+│ +actual = sorted(p.relative_to(root).as_posix() for p in root.rglob("*")
+│ +                if p.is_file() and p.name != "SHA256SUMS")
+│ +assert sorted(old_order) == actual, (set(old_order) ^ set(actual))
+│ +order = old_order
+│ +
+│ +lines = []
+│ +for rel in order:
+│ +    h = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+│ +    lines.append(f"{h}  {rel}")
+│ +(root / "SHA256SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+│ +
+│ +res = subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=root, capture_output=True, text=True)
+│ +print("sha256sum -c RC:", res.returncode, "OK lines:", sum(1 for l in res.stdout.splitlines() if l.endswith(": OK")))
+│ +
+│ +all_files = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+│ +strays = sorted(set(all_files) - set(order) - {"SHA256SUMS"})
+│ +symlinks = [p for p in root.rglob("*") if p.is_symlink()]
+│ +pycache = [p for p in root.rglob("*") if "__pycache__" in p.parts or p.suffix == ".pyc"]
+│ +print("total files:", len(all_files), "strays:", strays, "symlinks:", len(symlinks), "pycache/pyc:", len(pycache))
+│ +
+│ +tokens = ["/home/", "/Users/", "/tmp/", "shahid", "sprint_dec24", "play2_open_frontier",
+│ +          "LPI-", "SOP-", "EXP-Q", "KG-", "CS-", "AUDIT-"]
+│ +hits = {}
+│ +for rel in all_files:
+│ +    data = (root / rel).read_bytes().decode("latin-1")
+│ +    for tok in tokens:
+│ +        n = data.count(tok)
+│ +        if n:
+│ +            hits[(rel, tok)] = n
+│ +print("leak hits:", sum(hits.values()), hits)
+│ +
+│ +base = {}
+│ +for line in baseline.read_text(encoding="utf-8").splitlines():
+│ +    h, rel = line.split("  ", 1)
+│ +    base[rel.lstrip("./") if rel.startswith("./") else rel] = h
+│ +non_payload = [rel for rel in order if rel not in ("README.md", "SHA256SUMS")]
+│ +mismatch = [rel for rel in non_payload if base.get("./" + rel) != hashlib.sha256((root / rel).read_bytes()).hexdigest()]
+│ +print("non-README payload files:", len(non_payload), "mismatches:", mismatch)
+│ +print("SHA256SUMS digest:", hashlib.sha256((root / "SHA256SUMS").read_bytes()).hexdigest())
+│ +print("README digest:", hashlib.sha256((root / "README.md").read_bytes()).hexdigest())
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_compare.py
+│ @@ -0,0 +1,22 @@
+│ +import hashlib
+│ +from pathlib import Path
+│ +
+│ +root = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/deliverable")
+│ +baseline = Path("[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/lubell_baseline.sha256")
+│ +
+│ +base = {}
+│ +for line in baseline.read_text(encoding="utf-8").splitlines():
+│ +    h, rel = line.split("  ", 1)
+│ +    base[rel[2:] if rel.startswith("./") else rel] = h
+│ +
+│ +order = [line.split("  ", 1)[1] for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines() if line.strip()]
+│ +non_readme = [rel for rel in order if rel != "README.md"]
+│ +core20 = [rel for rel in non_readme if rel != "verify/check_multicolour.py"]
+│ +
+│ +def check(rels, label):
+│ +    bad = [rel for rel in rels if base.get(rel) != hashlib.sha256((root / rel).read_bytes()).hexdigest()]
+│ +    print(label, len(rels), "mismatches:", bad)
+│ +
+│ +check(core20, "20 core payload files:")
+│ +check(non_readme, "all 21 non-README payload files:")
+│ +print("README changed:", base["README.md"] != hashlib.sha256((root / "README.md").read_bytes()).hexdigest())
+│ scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/FIX_LUBELL_DELIVERABLE_RECEIPT.md
+│ @@ -0,0 +1,8 @@
+│ +# FIX_LUBELL_DELIVERABLE_RECEIPT
+│ +- `.lake/` deleted completely (120 build files removed); 0 `__pycache__`, 0 `.pyc`, 0 symlinks.
+│ +- `20/20` non-README core payload files byte-identical before/after; `verify/check_multicolour.py` also unchanged (`21/21` non-README files).
+│ +- All 5 README items fixed: positive k >= 1 and `Splits 0 F` uninhabited via `c : Sub n → Fin k`; exhaustive search scope k = 1..n-1 for n = 4, 5 plus higher-k witnesses; equality limits for k = n - 2, n >= 5 alongside classified n = 4, k = 2; standalone `pair_gap` scope and prior-art status with `anti_gap`; full prior-art credit including `LyLyTM/lubellposet-lab` and source Ramsey bound R_k = k + 2 for k >= 2.
+│ +- `apros --dupes --strict deliverable/README.md`: PASS, `0/0` (0 failures, 0 warnings), RC=0.
+│ +- Full-tree leak scan over all 23 remaining files: `0` hits for `/home/`, `/Users/`, `/tmp/`, `shahid`, `sprint_dec24`, `play2_open_frontier`, `LPI-`, `SOP-`, `EXP-Q`, `KG-`, `CS-`, `AUDIT-`.
+│ +- `sha256sum -c SHA256SUMS`: `22/22 OK`, RC=0; `0` stray files (23 files total = 22 payload + SHA256SUMS).
+│ +- New `SHA256SUMS` SHA-256: `dbb514791a4ff8451bf6af0fc8d23b0a8d8bbe06a29ebc87ffc25bef8f1908d8`.
+Done. The surgical pass is complete and verified.
+
+- Deleted `deliverable/.lake/` (120 build files) via `python3 -I -B` + `shutil.rmtree`; 0 stray files, 0 `__pycache__`, 0 symlinks.
+- Updated `README.md` only, covering all 5 flagged items: positive `k >= 1` and `Splits 0 F` uninhabited via `c : Sub n → Fin k`; exhaustive search k = 1..n-1 for n = 4,5 plus higher-k witnesses; unclassified `k = n - 2, n >= 5` equality cases with classified `n = 4, k = 2`; standalone `pair_gap` scope and LYM-stability prior art; full prior-art credit including `LyLyTM/lubellposet-lab` and the paper's `R_k = k + 2` for `k >= 2`.
+- `apros --dupes --strict`: PASS `0/0`, RC=0.
+- `sha256sum -c SHA256SUMS`: `22/22 OK`; 20/20 core non-README payload files byte-identical (and `verify/check_multicolour.py` unchanged); 0 leak-token hits across all 23 files.
+- New `SHA256SUMS` digest: `dbb514791a4ff8451bf6af0fc8d23b0a8d8bbe06a29ebc87ffc25bef8f1908d8`.
+- Receipt (8 lines): `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_lubell_triple/FIX_LUBELL_DELIVERABLE_RECEIPT.md`
+
+session_id: local-5e79f475e4754ac9daf2afde50e8d9fe1fea39d0df47595d187d926b18398255

@@ -14,7 +14,7 @@ partial def steps (s : Syntax) : Array (String × Nat × Nat) := Id.run do
   if s.isOfKind `Lean.Parser.Tactic.tacticSeq1Indented then
     for t in s[0].getArgs do
       if !t.isAtom && first t > 0 then r := r.push (t.getKind.toString, first t, lastByte t)
-  if s.isOfKind `Lean.Parser.Term.matchAlt || s.isOfKind `Lean.Parser.Term.calcStep ||
+  if s.isOfKind `Lean.Parser.Term.structInstField || s.isOfKind `Lean.Parser.Term.matchAlt || s.isOfKind `Lean.Parser.Term.calcStep ||
      s.isOfKind `Lean.Parser.Tactic.calcStep then
     r := r.push (s.getKind.toString, first s, lastByte s)
   for t in s.getArgs do

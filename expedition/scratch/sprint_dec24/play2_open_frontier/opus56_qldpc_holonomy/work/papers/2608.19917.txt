@@ -1,0 +1,1385 @@
+                                                          Disassembling qLDPC codes for depth-optimal parity-check circuits
+
+                                                                   Minh T. P. Nguyen,1, ∗ Maximilian Rimbach-Russ,1 and Stefano Bosco1, †
+                                            1
+                                                QuTech and Kavli Institute of Nanoscience, Delft University of Technology, Lorentzweg 1, 2628 CJ Delft, The Netherlands
+                                                              Quantum low-density parity-check (qLDPC) codes offer a promising route to scalable fault-
+                                                           tolerant quantum computing, but their practical implementation requires efficient circuits for syn-
+                                                           drome extraction. Many qLDPC families are assembled from a small set of components through
+                                                           explicit operations that imprint edge symmetries on their Tanner graphs. We show that disassem-
+                                                           bling the code by quotienting its symmetries one at a time, reduces parity-check circuit design to a
+                                                           much smaller problem acting only on the underlying components. Solutions to the reduced problem
+                                                           can then be lifted to the full code, yielding circuit constructions that apply to entire families of
+                                                           codes built from the same components. For lifted-product codes, our approach provides an opti-
+                                                           mal analytical construction for parity-check circuits achieving the lower bound on CNOT depth.
+                                                           We obtain analogous constructions for balanced-product codes and quantum–classical homological
+                                                           product codes. For quantum Tanner codes, the reduced problem is small enough to solve numeri-
+
+
+
+
+arXiv:2608.19917v2 [quant-ph] 4 Oct 2026
+                                                           cally, reaching the CNOT-depth lower bound for nearly all instance tested, including codes with up
+                                                           to 576 data qubits.
+
+
+                                              Introduction.– A major advance in quantum error                                                                         TC
+                                                                                                                                          T1
+                                           correction has been the discovery of good quantum low-
+                                           density parity-check (qLDPC) codes [1] that have high                               Op. 1             Op. 2        Op. N
+                                           encoding rate and relative code distance, opening a                  T0                                      ···
+                                           promising path toward scalable fault-tolerant quantum                                P1                 P2          PN
+                                           computation [2–4]. Prominent families of qLDPC codes
+                                           include hypergraph-product [5], fiber-bundle [6], lifted-
+                                           product [7–9], balanced-product [10], and quantum Tan-
+                                                                                                               FIG. 1. Assembling and disassembling codes. A Tan-
+                                           ner codes [11]. Beyond code constructions, substantial              ner graph T0 is assembled into a qLDPC code TC through a
+                                           progress has been made toward realizing their full com-             sequence of operations (black arrows). Rather than construct-
+                                           putational potential, including logical operations [12–15],         ing the parity-check circuit directly on TC , we reverse these
+                                           efficient decoders [7, 16–18], and reduced hardware re-             operations by quotienting the graph edge symmetries (gray
+                                           quirements [19, 20].                                                arrows), solve the reduced parity-check scheduling problem
+                                                                                                               (edge colors) on T0 , and lift the resulting circuit back to TC .
+                                              A comparatively less studied, but equally critical, step
+                                           is syndrome extraction, typically performed by parity-
+                                           check circuits. The checks can always be measured se-
+                                           quentially, all X-checks before all Z-checks, but this al-          small set of components through explicit operations, such
+                                           ternating circuit has high CNOT depth and leaves the                as hypergraph products or group lifts, that imprint edge
+                                           data qubits idling. These limitations motivate inter-               symmetries on their Tanner graphs [32]. To obtain a re-
+                                           leaved parity-check circuits, where X- and Z-checks share           duced problem, we disassemble the code by quotienting
+                                           CNOT layers. To our knowledge no general analytic                   these symmetries and construct the parity-check circuit
+                                           construction of interleaved circuits for Calderbank-Shor-           on the reduced and significantly simpler graph. We then
+                                           Steane (CSS) codes is known; instead they have been                 lift the solution to the full code, as sketched in Fig. 1.
+                                           designed case by case for specific families [21–23]. Re-            For Lifted Product (LP) codes, this gives an analytical
+                                           cent works automate the task with differing objectives:             parity-check circuit within one layer of the lower bound
+                                           Ref. [24] targets the shortest interleaved circuit, while           on CNOT depth. This construction can be extend to
+                                           Refs. [25–27] optimize performance under circuit-level              balanced product codes and to homological products of
+                                           noise or specific hook-error patterns, generally at the cost        quantum and classical codes. For Quantum Tanner (QT)
+                                           of longer circuits. Greedy constructions [28–30] typically          codes, we use the structure of the reduced problem to de-
+                                           achieve low CNOT depth, but not the theoretical min-                vise a simple and fast greedy algorithm that reaches the
+                                           imum. Alternative approaches, e.g. amortized CNOT                   lower bound on nearly every instance we test.
+                                           depth [27] and morphing circuits [19, 20, 31] can bring                Scheduling parity-checks.– We consider a general CSS
+                                           additional benefits, e.g. reduced hardware connectivity             qLDPC code C with parity-check matrices HX and HZ .
+                                           requirements.                                                       Its Tanner graph TC = (V, E) has vertices V = VQ ∪
+                                             In this work, we introduce a strategy for construct-              VX ∪ VZ grouping data (Q) and ancilla qubits for X-
+                                           ing low-CNOT-depth interleaved parity-check circuits for            and Z-checks, and edges E = EX ∪ EZ for X- and Z-
+                                           CSS qLDPC codes. Our key observation is that many                   checks. When unambiguous, we identify a check vertex
+                                           good qLDPC codes [1, 6, 9, 10] are assembled from a                 vx ∈ VX (resp. vz ∈ VZ ) with the row of HX (resp. HZ )
+                                                                                                                                                                                              2
+
+it measures, so that supp(vx ) ⊆ VQ are the data qubits          (a)
+                                                                                                                   TA
+in its support.
+   A parity-check circuit extracts the syndrome by
+                                                                                           [mA ]                    A                        [nA ]
+
+
+                                                                                                           [h1 ]L ∈ [aij ]L
+preparing each X- (Z-) ancilla in |+⟩ (|0⟩) and apply-
+                                                                                          VV(j, k)                                       X(i, k)
+ing layers of CNOT gates. We require that each data or                                     h1 gx                                          gx
+                                                                                                                                                                                [mB ]
+
+
+ancilla qubit participates in at most one gate per layer
+and impose no restriction on qubit connectivity. Design-
+
+                                                                       [h−1
+                                                                                  ∗
+
+
+                                                                                                                                                         [h2 ]R ∈ [bkl ]R
+                                                                         2 ]R ∈ [bkl ]R
+ing such a circuit can naturally be formulated as a job-
+                                                                                                                                                                                        TB
+scheduling problem [24]. Specifically, we assign to each                                                                                                                         B
+
+edge e ∈ E a time label τ (e) ∈ Z+ specifying the CNOT
+layer when the corresponding gate is applied. A parity-
+check circuit is then specified as the set of time labels                                 Z(j, l)                                       CC(i, l)
+                                                                                                                                                                                [nB ]
+{τ (e)}, with CNOT depth given by maxe∈E τ (e).                                           h1 gx h2                                       gx h 2
+                                                                                                           [h−1       ∗
+                                                                                                             1 ]L ∈ [aij ]L
+   Two restrictions on {τ (e)} are required for a valid
+parity-check circuit. First, because a qubit can take part               (b)
+in only one gate per layer, edges sharing a vertex must                                                    E                   M                         L
+carry distinct time labels, i.e.
+                                                                                    τ (aij )
+                                                                                  = τ (a∗                           1      2       3     4
+                                                                                        ij )
+               τ (e1 ) ̸= τ (e2 )   if e1 ∩ e2 ̸= ∅ .   (1)
+                                                                                           τ (b∗
+                                                                                               kl )    4       3                                     2                      1
+Second, an X-operator on the ancilla vx should prop-                                       τ (bkl )    1       2                                     3                      4
+agate only to the data qubits in supp(vx ), Xvx →
+                                                                                                       1       2    3      4       5     6           7                      8
+Xvx ⊗ supp(vx ), and analogously for a Z-operator on
+vz . We call this property the properness of the circuit
+                                                              FIG. 2. LP(A, B) codes. (a) Tanner graph TLP , with
+[33]. An improper scheduling of CNOT gates on data
+                                                              checks X(i, k) (red), Z(j, l) (green) and data qubits VV(j, k),
+qubits shared by vx and vz can lead to contamination, i.e.    CC(i, l) (blue).         The second line of each vertex is its
+Xvx → Xvx ⊗ supp(vx ) ⊗ Xvz . Contamination is a crit-        group coordinate, its position in the fiber over TA □ TB .
+ical issue as Xvz randomizes the measurement of the vz        Teal bundles run through [aij ]L , [a∗ij ]L and orange bundles
+ancilla even in noiseless circuits. Improper parity-check     through [bkl ]R , [b∗kl ]R , one edge per group element of the en-
+circuits can be corrected by appending CNOT gates be-         try. (b) Sandwich parity-check circuit for ∆A = ∆B = 4, with
+tween ancillas, at the cost of increasing the CNOT depth      P□ merging the horizontal edges. Rows give the CNOT layer
+                                                              τ after edge coloring and entries are the color indices. Dashed
+and requiring higher connectivity in hardware.
+                                                              cells are present only for even degree: ∆A = 3 shortens M by
+   Whether a pair of checks is proper depends only on the     a layer, whereas ∆B = 3 empties one outer entry on each side
+ordering of the CNOT gates on their shared data qubits.       without narrowing E, L.
+As shown in the Supplementary Material (SM), a parity-
+check circuit is proper on a pair of checks iff the X-check
+interacts with the shared data qubits before the Z-check        Disassembling qLDPC codes.– We aim to construct
+an even number of times, i.e. [24, 33]                        minimal-CNOT-depth parity-check circuits for a qLDPC
+                                                              code with Tanner graph TC . In codes with hundreds of
+              1 τ (vx −vq ) < τ (vz −vq ) ≡ 0 (mod 2) , (2)
+          X                             
+                                                              qubits, this problem is generally difficult to solve both
+ vq ∈supp(vx )∩supp(vz )
+                                                              analytically and computationally [24]. However, most
+with 1[a < b] being the indicator function of a < b.          known good qLDPC codes have substantial structure.
+We show in the SM that our parity-check circuits auto-        Many are assembled from a small set of components
+matically preserve stabilizers and logical operators, so we   through a sequence of operations [32]
+focus on enforcing Eqs. (1) and (2).
+                                                                                                   Op. 1           Op. 2               Op. N
+  If we neglect Eq. (2), minimizing the CNOT depth                                        T0 −−−−−→ T1 −−−−−→ · · · −−−−−→ TC ,                                                              (4)
+reduces to an edge-coloring problem on TC , which by
+König’s theorem [34] requires exactly ∆ = deg(TC ) col-       where each operation is explicitly specified as part of the
+ors, each corresponding to a CNOT layer. In contrast,         code definition. Consequently, the edges of TC are not
+the alternating parity-check circuit is always valid and      independent, but are related by construction [32]. We
+has depth ∆X + ∆Z , where ∆X and ∆Z are the max-              leverage these relations by grouping related edges and
+imum degrees of TC restricted to the X- and Z-checks,         assigning them identical time labels. Specifically, we de-
+respectively. Hence, the optimal CNOT depth satisfies         fine an edge partition P: an equivalence relation on the
+                                                              edge set E whose classes ⟨e⟩P satisfy
+             ∆ ≤ min max τ (e) ≤ ∆X + ∆Z .              (3)
+                      τ    e∈E
+                                                                                              e1 , e2 ∈ ⟨e⟩P ⇒ τ (e1 ) = τ (e2 ) .                                                           (5)
+                                                                                                                                         3
+
+Eq. (1) ensures that edges sharing end points belong to       h1 ∈ aij (h−1                      −1
+                                                                         1 ∈ aij ) or h2 ∈ bkl (h2 ∈ bkl ), e.g.
+                                                                              ∗                       ∗
+
+distinct classes.
+  To simplify the parity-check scheduling problem, we         X(i, k, g1 )−VV(j, k, h1 g1 ) ∼ X(i, k, g2 )−VV(j, k, h1 g2 ) .
+choose a sequence of edge partitions {Pi } that reverses                                                               (10)
+the code-construction operations one at a time:               Equivalently, Plift collapses the group coordinate: the
+                                                              resulting edge structure is TA □ TB , with each bundle in
+                    1
+               T0 ←−−
+                     P      2
+                     − T1 ←−−
+                               P       N
+                             − · · · ←−−
+                                          P
+                                        − TC ,          (6)   Fig. 2(a) reduced to W (aij ) or W (bkl ) parallel edges, the
+                                                              weight of the corresponding entry.
+where Pi identifies the edges related by the ith opera-          Under Plift we may replace the edges in Eq. (9) by their
+tion. Each Pi quotients an edge symmetry imposed dur-         edge classes, which yields the properness constraint at the
+ing the code assembling, replacing individual edges by        level of the edge partition. The set of factorizations ap-
+edge classes that share a common CNOT layer. To en-           pearing in the sum, however, depends on the group G, so
+sure that a solution on the reduced graph remains valid       a schedule satisfying it need not remain valid for another
+on TC , Eqs. (1) and (2) must be transformed accordingly      member of the family. We therefore impose the stronger
+under each Pi . After applying the complete sequence          condition that each summand vanish independently,
+of partitions, we obtain an edge structure resembling T0
+                                                                   1 τ ([aij ]h1 ) < τ ([b∗kl ]h2 )
+                                                                                                  
+and, crucially, a much smaller scheduling problem. Its
+                                                                                                                       (11)
+parity-check circuit can be efficiently found and lifted            + 1 τ ([bkl ]h2 ) < τ ([a∗ij ]h1 ) ≡ 0 (mod 2) ,
+                                                                                                     
+back to TC , see Fig. 1.
+   Lifted Product codes.– LP codes are constructed in         which is independent of G and applies to the whole fam-
+two steps. We take the hypergraph product □ of two            ily.
+protographs A ∈ MnA ×mA and B ∈ MnB ×mB , whose                   The hypergraph product □ imposes further structure.
+entries aij , bkl lie in the group algebra F2 [G], and then   Both the horizontal edge h1 ∈ aij and its conjugate h−1                 1 ∈
+perform the group lift [9]                                    a∗ij originate from the same edge of TA , so we define
+                                                              an equivalence relation P□ identifying them. The same
+                         □               G-lift
+           (TA , TB ) −−→ TA □ TB −−−−→ TLP .           (7)   can be done for vertical edges and TB , however, the two
+                                                              identifications cannot be imposed simultaneously as they
+To ensure the commutation relation between stabilizers,       force τ ([aij ]h1 ) = τ ([a∗ij ]h1 ) and τ ([bkl ]h2 ) = τ ([b∗kl ]h2 ),
+we lift A by the left- and B by the right-regular represen-   violating Eq. (11). We choose P□ to identify the hor-
+tation (L and R, respectively) such that the parity-check     izontal edges with their conjugates; the vertical case is
+matrices of LP(A, B) read                                     analogous.
+                                                                  If we merge the horizontal edges, there are only two
+                                                       (8a)
+                                           
+          HX = L(A ⊗ InB ) R(InA ⊗ B) ,                       possible solutions to Eq. (11)
+           HZ = R(ImA ⊗ B ∗ ) L(A∗ ⊗ ImB ) ,           (8b)
+                                              
+                                                                   (
+                                                                     τ ([bkl ]h2 ) < τ ([aij ]h1 ) = τ ([a∗ij ]h1 ) < τ ([b∗kl ]h2 ),
+where [A∗ ]ij = a∗ji , with g 7→ g ∗ ≡ g −1 being the                τ ([b∗kl ]h2 ) < τ ([aij ]h1 ) = τ ([a∗ij ]h1 ) < τ ([bkl ]h2 ).
+antipode map of F2 [G]. Each qubit is indexed by a
+                                                                                                                                       (12)
+pair of protograph coordinates and a group coordinate.
+                                                              Therefore, the edge partition P□ forces τ into a sandwich
+This code family includes several important special cases:
+                                                              structure of three time bands
+choosing a trivial group G recovers hypergraph prod-
+uct codes, while trivial protographs A, B ∈ M1×1 yield        [Early band (E)] - [Middle band (M )] - [Late band (L)] ,
+two-block group algebra codes [35], including bivariate-                                                           (13)
+bicycle codes [8, 9, 22].                                     with the merged horizontal edges in the middle band
+   Fig. 2(a) shows the resulting Tanner graph TLP . Two       and the vertical edges in the early and late bands, see
+checks X(i, k, gx ) and Z(j, l, gz ) share one VV and one     Fig. 2(b). Properness requires that if a vertical edge
+CC data qubit per factorization gz = h1 gx h2 with h1 ∈       h2 ∈ bkl is in E, its conjugates h−1    ∈ b∗kl must be in
+aij and h2 ∈ bkl . Summing over all such factorizations,      L, and vice-versa.
+                                                                                                   2
+
+the properness constraint Eq. (2) for this pair reads            The CNOT depth follows. Edge coloring aij , a∗ij edges
+    X                                                       of M requires ∆A = deg(TA ) colors, and edge coloring
+            1 τ ([aij ]h1 ) < τ ([b∗kl ]h2 )
+                                            
+                                                              bkl edges requires ∆B = deg(TB ) colors, but the latter
+   h1 ,h2
+gz =h1 gx h2                                                  must be split between E and L. Assigning ⌈∆B /2⌉ colors
+                                                            to E and the rest to L minimizes the total depth (i.e.
+               + 1 τ ([bkl ]h2 ) < τ ([a∗ij ]h1 ) ≡ 0
+                  
+                                                 (mod 2).     a balanced split), with b∗kl edges fixed by properness of
+                                                       (9)    the circuit. Fig. 2(b) shows the full schedule. The total
+   The group lift in Eq. (7) imposes an equivalence rela-     depth is ∆A + 2⌈∆B /2⌉, equal to the lower bound ∆ =
+tion Plift identifying edges that carry the same monomial     ∆A + ∆B for ∆B even and ∆ + 1 for ∆B odd. Since P□
+                                                                                                                                                                      4
+
+can merge either horizontal or vertical edges, our parity-                                                                 columns
+                                                                                                1st half                                        2nd half
+check circuit attains ∆ whenever at least one of ∆A , ∆B                                   X0 ≺ Z0 , Z1 ≺ X1                               Z0 ≺ X0 , X1 ≺ Z1
+
+is even, and ∆ + 1 when both are odd. In this latter case,                        TL                                                 TR
+extensive numerics for Gross codes [22, 24] suggest that               1st half
+                                                                      Z1 ≺ X0         Z1        X0 X1        Z0    idle              X1         Z0 Z1            X0
+
+the minimum ∆ is not achievable and ∆ + 1 is the true
+                                                                      X1 ≺ Z0
+
+
+minimum.                                                              rows
+
+   In the SM, we show that this sandwich schedule di-                             BL                                                 BR
+rectly extends to balanced product codes and homologi-                2nd half
+                                                                      X0 ≺ Z1              X0        Z0 Z1        X1                  Z0     X0 X1      Z1     idle
+cal products of quantum and classical codes despite the               Z0 ≺ X1
+
+
+additional structure each introduces.                                              1            CNOT layer             ∆             1        CNOT layer         ∆
+   Quantum Tanner codes.– QT codes can be under-
+stood geometrically as the embedding of classical code-               FIG. 3. Schematic of the canonical orientation for QT
+words on a left-right Cayley complex [11]. Here, we uti-              codes, drawn for Ci = Cj′ = [6, 3, 3] of Ref. [36] with ∆ = 10.
+lize an algebraic viewpoint [36] that assembles them by               Rows and columns of the base surface are halved (dashed
+lifting base codes, revealing explicitly the construction             lines), and each half is assigned the orientation listed beside
+operations that our framework relies on.                              it. In each quadrant the row and column relations compose
+                                                                      into a partial order on the four check families, so the schedule
+   We choose four classical codes Cc ⊆ Fn2 A and Cc′ ⊆
+                                                                      again has a sandwich structure, with the X-families (blue) or
+F2 , c ∈ {0, 1}, with parity- and generator-matrix pairs
+  nB
+                                                                      the Z-families (orange) in the middle band. The bands show
+(Hc , Gc ) and (Hc′ , G′c ), and form the base CSS code               only the order in which the families act on each data qubit,
+                                                                      and their widths are indicative: the CNOT layers themselves
+                H0 ⊗ G′0                     G0 ⊗ H1′
+                                                   
+      (base)                       (base)                             are assigned qubit by qubit by the greedy algorithm .
+    HX       =                ,  H        =             . (14)
+                H1 ⊗ G′1           Z         G1 ⊗ H0′
+
+We fix a finite group G and two multisets A = {ai }i∈[nA ] ,          between the two checks. The same argument applied to
+B = {bj }j∈[nB ] of its elements, with LA and RB being                each pairing yields
+the corresponding left and right lifts. The parity-check
+matrices of the QT code read                                                 (X0 , Z1 ), (X1 , Z0 )               overlap along rows ,
+                                                                                                                                                               (18)
+                                                                             (X0 , Z0 ), (X1 , Z1 )               overlap along columns .
+                  H0 ⊗ G′0 ⊗ IG
+                                      
+                                          X0
+     HX =                              ≡      ,     (15a)
+              (H1 ⊗ G′1 ⊗ IG ) LA RB      X1                          Each overlap between X- and Z-checks is thus confined
+              (G0 ⊗ H1′ ⊗ IG ) RB                                     to a union of rows or columns of the nA × nB surface. In-
+                                       
+                                       Z
+     HZ =                           ≡ 0 .           (15b)             dexing an edge uniquely by (check, r, i, j, g), with g being
+              (G1 ⊗ H0′ ⊗ IG ) LA      Z1
+                                                                      the group coordinate of its check endpoint, and abbre-
+The code assembly follows a similar two-step pattern as               viating τX
+                                                                               r
+                                                                                 0
+                                                                                   (i, j, gX ) ≡ τ (X0 , r, i, j, gX ), the properness
+LP codes:                                                             constraint Eq. (2) for the pair X0 (r, gX ), Z1 (r′ , gZ ) reads
+            C0 ,C1     ⊗    (base)     G-lift
+                                                               (16)                             1 τXr 0 (i, j, gX ) < τZr 1 (i, j, gZ ) ≡ 0 (mod 2) ,
+                                                                             X     X                                            ′
+                       −−→ TQT        −−−−→ TQT .
+                                                                                                                                               
+            C0′ ,C1′
+                                                                        ai ∈A j∈Srow
+  We label checks by their family X0 , X1 , Z0 , Z1 , row pair        gZ =ai gX
+                                                                                                                         (19)
+r ≡ (rA , rB ), and group coordinate g. Data qubits carry                                      ′              ′ ′
+                                                                      with Srow = supp(G0 [rb ]) ∩ supp(H0 [rb ]), and identi-
+base code coordinates (i, j), group coordinate g, and sit
+                                                                      cally for the other pairs. The outer sum collects the
+at the center of stars of four checks, one per family:
+                                                                      rows/columns on which the pair overlaps, the inner sum
+     X0 (r, g) ↘ IG                  ↙ LA       Z1 (r, ai g)          the qubits within each of these rows/columns.
+                                                                        The group lift in Eq. (16) imposes the edge partition
+                     Q(i, j, g)
+             −1                                                       Plift , which collapses the group coordinate
+    Z0 (r, gbj )↗ RB           ↖ LA RB      X1 (r, ai gb−1
+                                                        j )
+                                                           (17)        (check, r, i, j, g1 ) ∼ (check, r, i, j, g2 )                       ∀g1 , g2 ∈ G , (20)
+where r ranges over row pairs whose supports contain i
+and j; e.g. X0 (r) has check vector H0 [rA ] ⊗ G′0 [rB ].             making the labels independent of g. This does not remove
+   Two checks X0 (r, gX ) and Z1 (r′ , gZ ) overlap on a data         the outer sum in Eq. (19) as it depends on the row index i.
+qubit Q(i, j, g) iff g = gX = a−1    i gZ . When the multi-           Therefore, in analogy to Eq. (11), we impose the stricter
+set A has no repeated elements, this fixes i and leaves j             condition that the inner sum vanishes on each row or
+free, such that the two checks overlap along row i. Re-               column independently, yielding
+peated elements admit several i, leaving the structure of
+each overlap unchanged. The overlap has even size, since                         1 τXr 0 (i, j) < τZr 1 (i, j) ≡ 0 (mod 2) , (21)
+                                                                           X                        ′        
+G′0 [rB ]·H0′ [rB ] = 0, satisfying the commutation relation
+                ′ T
+                                                                             j∈Srow
+                                                                                                                          5
+
+and equivalently for each check pairs. Note that if            missible schedules and retain the one with the largest
+the multiset A and B only have unique elements, then           circuit distance. Two results make this search more
+Eq. (19) and Eq. (21) coincide.                                tractable. Ref. [27] associates to each interleaved circuit a
+   In analogy to LP codes, we construct a schedule τ that      non-interleaved counterpart whose circuit distance lower-
+automatically satisfies the properness constraint (21) by      bounds that of the original and is far cheaper to evalu-
+declaring an orientation for each row and column and           ate, so promising schedules can be identified by screen-
+imposing which check type in the overlapping pairs of          ing their counterparts. In a memory experiment, time-
+Eq. (18) interacts with the data qubits first. For example,    reversing the circuit on every second round makes the
+for row i we can choose X0 ≺ Z1 , Z0 ≺ X1 . The symbol         circuit distance of the full experiment equal to that of a
+≺ indicates that for any data qubit in that row, the X0        single round [31], so only one round needs to be analysed.
+(and Z0 ) checks must interact with them before Z1 (X1 ).      Together, these reduce the search to a single-round, non-
+                                              (base)
+Performing edge coloring and labeling of TQT respect-          interleaved calculation, which we leave to future work.
+ing these orientations, we construct a proper parity-check        Acknowledgment.– We thank Barbara Terhal for
+circuit that automatically satisfies Eq. (21). We remark       valuable feedback on the manuscript, and for pointing
+that the reduced edge-coloring problem depends only on         us to the circuit-distance result for time-reversed parity-
+the classical codes Cc , Cc′ and not on the group G and        check circuits in Ref. [31]. During the preparation of this
+the multisets A, B.                                            work, the authors used generative artificial intelligence
+   Note that only some orientations are valid, since cer-      tools. In particular, AI was used to generate TikZ fig-
+tain choices for rows i and columns j lead to a contra-        ures and and to assist with numerical code in accordance
+diction in ordering. A canonical valid choice, which lets      with the authors’s instructions. All AI-generated outputs
+all four check families participate in any CNOT layer, is      were independently verified and reviewed by the authors.
+shown in Fig. 3: we divide the row and column sets into        The authors retained full responsibility for the scientific
+two halves and assign one orientation to the first half        content, interpretations, and conclusions of this work.
+and the opposite to the second. The four relations then           During the preparation of this manuscript, we became
+compose into a partial order in each quadrant, such that       aware of the work of Tan et al. [38], in which the sandwich
+for each quadrant the schedule has a sandwich structure        schedule for LP codes was obtained independently. We
+similar to (13).                                               thank the authors for contacting us and refer the reader
+   We apply this strategy to the QT codes of Ref. [36].        to their work.
+Using the structure of the reduced problem, we design             This research was supported by the EU through the
+a simple greedy algorithm (Box 1) to constructs circuit        H2024 QLSI2 project, by the Army Research Office un-
+that respect the canonical orientation, and a CP-SAT           der Award Number: W911NF-23-1-0110, and by NCCR
+solver [37] resolves the cases it misses. The resulting        Spin (grant number 225153). The views and conclusions
+circuits reach the lower bound ∆ on all but two of the         contained in this document are those of the authors and
+codes; for those two, CP-SAT certifies that no depth-∆         should not be interpreted as representing the official poli-
+circuit respects the canonical orientation, and our circuits   cies, either expressed or implied, of the Army Research
+have depth ∆ + 1. Figure 3 sketches the schematic of the       Office or the U.S. Government. The U.S. Government is
+circuit. In the SM, we report the full numerical results,      authorized to reproduce and distribute reprints for Gov-
+including a sweep over permutations of the base codes          ernment purposes notwithstanding any copyright nota-
+and a comparison with the left-right circuit of Ref. [27].     tion herein. M.R.-R. additionally acknowledges support
+   Conclusion.– We introduced a framework for con-             from the Dutch Research Council (NWO) under Award
+structing low-CNOT-depth interleaved parity-check cir-         Number Vidi TTW 22204.
+cuits for CSS qLDPC codes that disassembles a code by             Data availability.- The data that support the findings
+reading its construction backward: quotienting the sym-        of this study are openly available at https://github.
+metry imposed by each operation reduces the scheduling         com/Naito27/autext
+problem to a much smaller instance on the underlying
+components. For LP codes this yields an analytical cir-
+cuit within one layer of the lower bound on CNOT depth,
+and we extend the construction to balanced-product
+codes and to quantum–classical homological products.             ∗
+                                                                    m.t.phamnguyen@tudelft.nl
+                                                                 †
+For QT codes, a simple greedy algorithm on the reduced              s.bosco@tudelft.nl
+problem reaches the lower bound on nearly every instance        [1] N. P. Breuckmann and J. N. Eberhardt, Quan-
+we test. These results show that the algebraic structure            tum low-density parity-check codes, PRX Quantum 2,
+                                                                    10.1103/prxquantum.2.040101 (2021).
+underlying good qLDPC codes can substantially simplify          [2] D. Gottesman, Fault-tolerant quantum computation with
+the design of their parity-check circuits.                          constant overhead (2014), arXiv:1310.2984 [quant-ph].
+   Our circuits leave considerable freedom in arrang-           [3] M. Cain, Q. Xu, R. King, L. R. B. Picard, H. Levine,
+ing the CNOT gates, so one could enumerate the ad-                  M. Endres, J. Preskill, H.-Y. Huang, and D. Bluvstein,
+                                                                                                                               6
+
+     Shor’s algorithm is possible with as few as 10,000 recon-    [22] S. Bravyi, A. W. Cross, J. M. Gambetta, D. Maslov,
+     figurable atomic qubits (2026), arXiv:2603.28627 [quant-          P. Rall, and T. J. Yoder, High-threshold and low-
+     ph].                                                              overhead fault-tolerant quantum memory, Nature 627,
+ [4] T. J. Yoder, E. Schoute, P. Rall, E. Pritchett, J. M. Gam-        778–782 (2024).
+     betta, A. W. Cross, M. Carroll, and M. E. Beverland,         [23] V. Menon, J. P. Bonilla Ataides, R. Mehta, A. Gu, D. B.
+     Tour de gross: A modular quantum computer based on                Tan, and M. D. Lukin, Magic tricycles: Efficient magic-
+     bivariate bicycle codes (2025), arXiv:2506.03094 [quant-          state generation with finite block-length quantum ldpc
+     ph].                                                              codes, Physical Review X 16, 10.1103/ghhp-cytl (2026).
+ [5] J.-P. Tillich and G. Zemor, Quantum ldpc codes with          [24] K. Zhang, D. Gao, Z. Yang, R. Zhou, F. Liu, Z. Ji,
+     positive rate and minimum distance proportional to the            and J. Chen, Optimal compilation of syndrome extrac-
+     square root of the blocklength, IEEE Transactions on              tion circuits for general quantum ldpc codes (2026),
+     Information Theory 60, 1193–1202 (2014).                          arXiv:2603.21499 [quant-ph].
+ [6] M. B. Hastings, J. Haah, and R. O’Donnell, Fiber bun-        [25] Y. Liu, S. Ping, J. Zhou, E. Decker, J. Kalloor, M. Wei-
+     dle codes: breaking the n1/2 polylog(n) barrier for quan-         den, K. Chen, Y. Shi, A. Javadi-Abhari, C. Iancu, and
+     tum ldpc codes, in Proceedings of the 53rd Annual ACM             G. Li, Alphasyndrome: Tackling the syndrome measure-
+     SIGACT Symposium on Theory of Computing, STOC                     ment circuit scheduling problem for qec codes (2026),
+     2021 (Association for Computing Machinery, New York,              arXiv:2601.12509 [cs.ET].
+     NY, USA, 2021) p. 1276–1288.                                 [26] J. Viszlai, S. Maurya, S. Tannu, M. Martonosi, and F. T.
+ [7] P. Panteleev and G. Kalachev, Degenerate quantum ldpc             Chong, Prophunt: Automated optimization of quantum
+     codes with good finite length performance, Quantum 5,             syndrome measurement circuits (2026), arXiv:2601.17580
+     585 (2021).                                                       [quant-ph].
+ [8] P. Panteleev and G. Kalachev, Quantum ldpc codes with        [27] A. Strikis, D. E. Browne, and M. E. Beverland, High-
+     almost linear minimum distance, IEEE Transactions on              performance syndrome extraction circuits for quantum
+     Information Theory 68, 213–229 (2022).                            codes (2026), arXiv:2603.05481 [quant-ph].
+ [9] P. Panteleev and G. Kalachev, Asymptotically good            [28] M. A. Tremblay, N. Delfosse, and M. E. Beverland,
+     quantum and locally testable classical ldpc codes (2022),         Constant-overhead quantum error correction with thin
+     arXiv:2111.03654 [cs.IT].                                         planar connectivity, Phys. Rev. Lett. 129, 050504 (2022).
+[10] N. P. Breuckmann and J. N. Eberhardt, Balanced prod-         [29] S. Vittal, A. Javadi-Abhari, A. W. Cross, L. S. Bishop,
+     uct quantum codes, IEEE Transactions on Information               and M. Qureshi, Flag proxy networks: Tackling the archi-
+     Theory 67, 6653–6674 (2021).                                      tectural, scheduling, and decoding obstacles of quantum
+[11] A. Leverrier and G. Zémor, Quantum tanner codes                   ldpc codes (2024), arXiv:2409.14283 [quant-ph].
+     (2022), arXiv:2202.13641 [quant-ph].                         [30] M. Kang, Y. Lin, H. Yao, M. Gökduman, A. Meinking,
+[12] L. Z. Cohen, I. H. Kim, S. D. Bartlett, and B. J. Brown,          and K. R. Brown, Quits: A modular qldpc code circuit
+     Low-overhead fault-tolerant quantum computing using               simulator, Quantum 9, 1931 (2025).
+     long-range connectivity, Science Advances 8, 10.1126/sci-    [31] M. H. Shaw and B. M. Terhal, Optimising quan-
+     adv.abn1717 (2022).                                               tum error correction using morphing circuits (2026),
+[13] A. Cowtan and S. Burton, Css code surgery as a universal          arXiv:2604.09797 [quant-ph].
+     construction, Quantum 8, 1344 (2024).                        [32] T. Rakovszky and V. Khemani, The physics of
+[14] D. J. Williamson and T. J. Yoder, Low-overhead fault-             (good) ldpc codes ii. product constructions (2024),
+     tolerant quantum computation by gauging logical opera-            arXiv:2402.16831 [quant-ph].
+     tors, Nature Physics 22, 598–603 (2026).                     [33] J. Conrad, C. Chamberland, N. P. Breuckmann, and
+[15] E. Swaroop, T. Jochym-O’Connor, and T. J. Yoder,                  B. Terhal, The small stellated dodecahedron code and
+     Universal adapters between quantum ldpc codes (2025),             friends, Philosophical Transactions of the Royal Soci-
+     arXiv:2410.03628 [quant-ph].                                      ety A: Mathematical, Physical and Engineering Sciences
+[16] J. Roffe, D. R. White, S. Burton, and E. Campbell, De-            376, 20170323 (2018).
+     coding across the quantum low-density parity-check code      [34] W. Cook, W. Cunningham, W. Pulleyblank, and
+     landscape, Physical Review Research 2, 10.1103/phys-              A. Schrijver, Combinatorial Optimization, Wiley Series
+     revresearch.2.043423 (2020).                                      in Discrete Mathematics and Optimization (Wiley, 2011).
+[17] M. Ye, D. Wecker, and N. Delfosse, Beam search decoder       [35] H.-K. Lin and L. P. Pryadko, Quantum two-block group
+     for quantum ldpc codes (2025), arXiv:2512.07057 [quant-           algebra codes (2023), arXiv:2306.16400 [quant-ph].
+     ph].                                                         [36] A. Leverrier, W. Rozendaal, and G. Zémor, Small
+[18] S. Koutsioumpas, H. Sayginel, M. Webster, and D. E.               quantum tanner codes from left–right cayley complexes
+     Browne, Automorphism ensemble decoding of quantum                 (2025), arXiv:2512.20532 [quant-ph].
+     ldpc codes (2025), arXiv:2503.01738 [quant-ph].              [37] L. Perron and F. Didier, Cp-sat.
+[19] M. McEwen, D. Bacon, and C. Gidney, Relaxing hard-           [38] D. B. Tan, J. P. Bonilla Ataides, V. Menon, J. M. Koh,
+     ware requirements for surface code circuits using time-           A. C. Diaconu, and M. D. Lukin, Syndrome extraction
+     dynamics, Quantum 7, 1172 (2023).                                 circuits with near-optimal depths for practical quantum
+[20] M. H. Shaw and B. M. Terhal, Lowering connectivity                error correcting code families, in Proceedings of the 63rd
+     requirements for bivariate bicycle codes using morph-             ACM/IEEE Design Automation Conference, DAC ’26
+     ing circuits, Physical Review Letters 134, 10.1103/phys-          (Association for Computing Machinery, New York, NY,
+     revlett.134.090602 (2025).                                        USA, 2026).
+[21] Y. Tomita and K. M. Svore, Low-distance surface codes        [39] N. Berthusen, M. J. Gullans, Y. Hong, M. Mudassar,
+     under realistic quantum noise, Physical Review A 90,              and S. J. S. Tan, Automorphism gadgets in homological
+     10.1103/physreva.90.062320 (2014).                                product codes (2025), arXiv:2508.04794 [quant-ph].
+                                                                                                                           7
+
+        Supplemental Material for: Disassembling qLDPC codes for depth-optimal
+                                  parity-check circuits
+                          Minh T. P. Nguyen, Maximilian Rimbach-Russ, and Stefano Bosco
+
+
+       The Supplemental Material contains the analytical derivations and numerical results supporting the main text.
+       Section S1 derives the properness constraint and shows that any parity-check circuit satisfying it preserves
+       the stabilizers and logical operators. Section S2 details the sandwich schedule for LP codes, and Secs. S3
+       and S4 extend it to balanced-product codes and to homological products of a quantum and a classical code, the
+       latter with a simple criterion that determines when the resulting depth meets the lower bound up to a single
+       layer. Section S5 introduces the canonical orientation and the greedy algorithm for QT codes, and reports their
+       performance on the base codes and on the lifted codes of Ref. [36], including a comparison with the left-right
+       circuit of Ref. [27].
+
+
+
+
+             S1.   JOB SCHEDULING CONSTRAINT FOR VALID PARITY CHECK CIRCUIT
+
+  In this section, we show that our parity check circuit τ is proper, and preserves the stabilizers and logical operators.
+Explicitly, we must prove three properties:
+   • Stabilizer invariance. The checks HX and HZ are invariant under propagation through the parity check circuit
+                                                     τ                τ
+                                               HX −
+                                                  → HX ,         HZ −
+                                                                    → HZ .                                               (S1)
+
+   • Logical operators invariance. The logical operators LX and LZ are invariant under propagation through τ
+                                                     τ                τ
+                                                LX −
+                                                   → LX ,        LZ −
+                                                                    → LZ .                                               (S2)
+
+   • Properness. The operator on each X-ancilla vx (resp. Z-ancilla vz ) propagates through τ as
+                             C                                  C
+                                           Y                                    Y
+                        Xvx −−Ext
+                               −→ Xvx ⊗           Xq ,     Zvz −−Ext
+                                                                  −→ Zvz ⊗            Zq ,                               (S3)
+                                              q∈supp(vx )                            q∈supp(vz )
+
+     with no support on other ancillas.
+Recall that in the parity check circuit the CNOT gates run from X-ancilla (control) to data qubit (target), and from
+data qubit (control) to Z-ancilla (target). Consequently an X-type operator propagates through the circuit in the
+direction
+
+                                         X-ancilla → data qubit → Z-ancilla,                                             (S4)
+
+while a Z-type operator propagates the opposite way,
+
+                                         X-ancilla ← data qubit ← Z-ancilla.                                             (S5)
+
+  We first prove stabilizer invariance, giving the argument for X-type stabilizers; the Z-type case follows by the
+same reasoning under (S5). By (S4), the check vx can propagate only onto Z-ancillas. For a given Z-ancilla vz ,
+the accumulated X-operator is Xvz raised to the parity of | supp(vx ) ∩ supp(vz )|: each shared data qubit deposits
+exactly one X on vz through the single CNOT that joins the shared data qubit to vz , and these mutually commuting
+contributions are independent of the CNOT layer order. Since every X-check commutes with every Z-check, their
+supports intersect in an even number of data qubits,
+
+                                           supp(vx ) ∩ supp(vz ) ≡ 0      (mod 2),                                       (S6)
+
+so the accumulated operator on vz is trivial. Hence stabilizers are invariant under the parity check circuit.
+  The same argument can also be applied to logical operators LX and LZ to prove that they are invariant under the
+parity check circuit. The key point is that LX (LZ ) overlap HZ (HX ) on an even number of data qubits because of
+                                                                                                                             8
+
+the constraint set by the commutation relation and thus any propagated operator from the logical operators to the
+ancilla cancels out.
+  We now show also that properness of the parity check circuit is determined by the relative orderings of the CNOT
+gates. Consider an X-ancilla vx and a Z-ancilla vz sharing a data qubit vq . We track how an X-operator on vx can
+reach vz through vq . The X spreads from vx onto vq via the CNOT gate at layer τ (vx , vq ), and is then copied onto
+vz if and only if τ (vx , vq ) < τ (vz , vq ), i.e. the CNOT on (vx , vq ) precedes the CNOT on (vz , vq ); otherwise no such
+propagation occurs. Summing over the shared qubits, the total operator deposited on vz is X raised to
+                                                         X
+                                                                                                                         (S7)
+                                                                                             
+                                         nxz ≡                   1 τ (vx , vq ) < τ (vz , vq ) .
+                                             vq ∈ supp(vx )∩supp(vz )
+
+By the same argument applied along the reversed Z-direction (S5), a Z-operator on vz deposits onto vx the operator
+Z raised to
+                                              X
+                                                                                                              (S8)
+                                                                                    
+                                nzx ≡                   1 τ (vx , vq ) > τ (vz , vq ) .
+                                             vq ∈ supp(vx )∩supp(vz )
+
+The two ancillas share an endpoint at each vq , so τ (vx , vq ) ̸= τ (vz , vq ) and the two indicators are complementary; hence
+nxz + nzx = | supp(vx ) ∩ supp(vz )|, which is even because every X-check commutes with every Z-check. Therefore
+nxz and nzx share the same parity, and thus the pair of checks (vx , vz ) is proper when
+                                      X
+                                                                                                                           (S9)
+                                                                                 
+                                                   1 τ (vx , vq ) < τ (vz , vq ) ≡ 0 (mod 2).
+                               vq ∈ supp(vx )∩supp(vz )
+
+Consequently, if Eq. (S9) holds for every check pair (vx , vz ), then the parity check circuit is proper.
+
+
+                                             S2.    LIFTED PRODUCT CODE
+
+  Let G be a finite group and F2 [G] its group algebra over the binary field. An element a ∈ F2 [G] is a formal sum
+                                                  X
+                                              a=      ag g,    ag ∈ F2 ,                                         (S10)
+                                                          g∈G
+
+with addition and multiplication defined as.
+                                         X                                     X X            
+                                 a+b=        (ag + bg ) g,              ab =              ah br g.                       (S11)
+                                              g∈G                              g∈G hr=g
+
+The inner sum in multiplication runs over all factorizations hr = g with h, r ∈ G. The group algebra F2 [G] carries an
+antipode operation a 7→ a∗ defined by g ∗ = g −1 and extended linearly through summation and multiplication
+                                         X             X
+                                   a∗ =     ag g −1 =     ag−1 g,    (ab)∗ = b∗ a∗ .                             (S12)
+                                             g∈G                g∈G
+
+Fix an indexing of the group element G = {g1 , . . . , gℓ } (with ℓ = |G|), each element g ∈ G admits two representations,
+namely the left- and right-regular
+                                     (                                             (
+                                       1, gi = g gj ,                               1, gi = gj g,
+                          [g]L, ij =                         [g]R, ij = [ρ(g)]ij =                                  (S13)
+                                       0, else,                                     0, else,
+
+which are permutation matrices, and extended linearly to F2 [G]. Both are faithful, both send the antipode to
+transpose, [a∗ ]L = [a]TL and [a∗ ]R = [a]TR , and the two commute, [h]L [k]R = [k]R [h]L for all h, k ∈ G, since left- and
+right-translations of G commute.
+   Given A ∈ MnA ×mA (F2 [G]) and B ∈ MnB ×mB (F2 [G]), the lifted-product code LP(A, B) is constructed by first
+taking the hypergraph-product of the two protographs, then lifting A by the left-regular and B by the right-regular
+representation. Writing AL , BR for the lifted matrices, the lifted-product code LP(A, B) has parity-check matrices
+
+                                                              HZ = R(ImA ⊗ B ∗ ) L(A∗ ⊗ ImB ) .                       (S14)
+                                                                                                 
+                     HX = L(A ⊗ InB ) R(InA ⊗ B) ,
+                                                                                                                                        9
+
+                                     X-checks                                                   VV qubits
+                                   nA nB classes                                               mA nB classes
+
+
+                                                                                      
+                                      X(i, k)                    [aij ]L    W (A)ij              VV(j, k)
+
+
+                                                                                                      
+
+
+                                        W (B)kl                                                        W (B)kl
+
+
+
+                                        [bkl ]R                                                       [b∗kl ]R
+
+
+
+                                                                 [a∗ij ]L
+                                                                                      
+                                     CC(i, l)                               W (A)ij               Z(j, l)
+
+
+                                    CC qubits                                                    Z-checks
+                                   nA mB classes                                               mA mB classes
+
+
+FIG. S1. Subgraph of the LP(A, B) Tanner graph spanned by one representative from each register: X-checks X(i, k) (red)
+and Z-checks Z(j, l) (green) joined to the data qubits VV(j, k) and CC(i, l) (blue). Teal bundles carry the left-lifted entries
+[aij ]L , [a∗ij ]L of A; orange bundles the right-lifted entries [bkl ]R , [b∗kl ]R of B. Each bundle has multiplicity equal to the corre-
+sponding weight-matrix element (in parentheses), one edge per group element in the support of that entry. The registers form
+a four-cycle due to the hypergraph product construction.
+
+
+The CSS orthogonality HX HZT = 0 holds identically: since every left-lift [aij ]L commutes with every right-lift [bkl ]R ,
+the mixed-product identity gives [8]
+
+                                    L(A ⊗ InB )R(ImA ⊗ BR ) = R(InA ⊗ BR )L(AL ⊗ ImB ),                                             (S15)
+
+whence HX HZ∗ = 0 for arbitrary protograph A, B due to the binary field.
+  Alternatively, we can also view the LP construction as a sequence of operations on the Tanner graph TA and TB of
+the two protographs A and B
+                                                                 □                G-lift
+                                                       TA , TB −
+                                                               → TA □ TB −−−→ TLP .                                                 (S16)
+
+Each data qubit and check in the Tanner vertex can be index by a pair of protograph coordinates (i, j) together with
+a group coordinate g ∈ G introduced by the lift. The vertex set V of TLP can be naturally split into four sets
+
+                                                  VV qubits : (j, k, g),      j ∈ [mA ], k ∈ [nB ];
+                                                  CC qubits : (i, l, g),      i ∈ [nA ], l ∈ [mB ];
+                                                                                                                                    (S17)
+                                                   X-checks : (i, k, g),      i ∈ [nA ], k ∈ [nB ];
+                                                   Z-checks : (j, l, g),      j ∈ [mA ], l ∈ [mB ],
+
+see also Fig. S1 in the supplementary material.
+  From Eq. S16, it is straightforward to read-off the natural edge partitions for the LP codes
+                                                                 P                    P
+                                                       TA , TB ←−□− TA □ TB ←−lift
+                                                                               −− TLP ,                                             (S18)
+
+where Plift and P□ invert the group-lifting operation and hypergraph product respectively. The edge partition Plift
+is defined by grouping the edges in Fig. S1 by the connecting group element. For instance, the two edges
+
+                     X(i, k, g1 )−VV(j, k, h1 g1 ) ∼Plift X(i, k, g2 )−VV(j, k, h1 g2 ),                         h1 ∈ supp(aij ),   (S19)
+
+are equivalent because their end points are connected by h1 a term of aij , i.e an [aij ]h1 edge type. In fact, Plift can also
+be viewed as a vertex partition by collapsing the the group coordinate of the checks and data qubits. The resulting
+quotient graph TLP /Plift = TA □ TB is exactly the hypergraph product of the two protographs, whose vertices are
+                                                                                                                          10
+
+index with the protograph indices (mA nB VV, nA mB CC, nA nB X, mA mB Z). The edges of TA □TB are the unlifted
+entries aij , bkl and their transposes. The number of parallel edges between the vertices is given by the weight of the
+protograph
+
+                               X(i, k)−VV(j, k) : wt(aij ),        X(i, k)−CC(i, l) : wt(bkl ),
+                                                                                                                       (S20)
+                                   Z(j, l)−VV(j, k) : wt(bkl ),     Z(j, l)−CC(i, l) : wt(aij ).
+
+    We now show how the properness parity constraint Eq. (2) transform under Plift . On the full Tanner graph, an
+X-check (i, k, gx ) and a Z-check (j, l, gz ) can share multiple pairs of (VV, CC) data qubit, one pair per factorization
+gz = h1 gx h2 (with h1 ∈ supp(aij ) and h2 ∈ supp(bkl )). Explicitly, the VV(j, k, h1 gx ) qubit is reached by a [aij ]h1
+edge type from the X-check and a [b∗kl ]h2 edge type from the Z-check, and the CC(i, l) qubit is reached by [bkl ]h2 and
+[a∗ij ]h1 edge types from X- and Z-checks
+                         X                                                                        
+                               1[τ ([aij ]h1 ) < τ ([b∗kl ]h2 )] + 1 τ ([bkl ]h2 ) < τ ([a∗ij ]h1 ) ≡ 0 (mod 2).    (S21)
+                                                                    
+
+                    gx =h1 gz h2
+
+For a general LP code, all factorization pairs (h1 , h2 ) and their combinations in Eq. (S21) are possible. Therefore, we
+restrict to the parity check circuits satisfy the stricter per-factorization condition that each summand vanishes
+
+                           1[τ ([aij ]h1 ) < τ ([b∗kl ]h2 )] + 1 τ ([bkl ]h2 ) < τ ([a∗ij ]h1 ) ≡ 0 (mod 2).        (S22)
+                                                                                              
+
+Assuming that Eq. (S22) is true, then Eq. (S21) is automatically satisfied. Furthermore, we see that Eq. (S22) refers
+to only the edge type and thus is invariant under Plift .
+   After tracing out the edge symmetry comes associated with group lifting operation using Plift , we are left with the
+edge symmetry due to the hypergraph product structure of the code. Specifically, for each edge type [aij ]h1 ([bkl ]h2 ),
+we have a conjugated counterpart [a∗ij ]h1 ([b∗kl ]h2 ). Therefore, a naive guess of P□ would be grouping together [aij ]h1
+([bkl ]h2 ) and its conjugate [a∗ij ]h1 ([b∗kl ]h2 ) into a group. However, under this naive grouping, we can verify that
+Eq. (S22) is not satisfied, i.e
+
+                           1[τ ([aij ]h1 ) < τ ([b∗kl ]h2 )] + 1 τ ([bkl ]h2 ) < τ ([a∗ij ]h1 ) ≡ 1 (mod 2).        (S23)
+                                                                                              
+
+and the resulting parity check circuit is not proper. In a valid edge partition P□ , we either group [aij ]h1 and its
+conjugate [a∗ij ]h1 , or [bkl ]h2 and [b∗kl ]h2 , but not both at the same time.
+   How do we determine whether we merge [aij ]h1 or [bkl ]h2 edge types to their conjugates in P□ ? A key observation
+is that no matter which edge types and their conjugate we merge, the resulting contamination parity constraint
+Eq. (S22) naturally forces the schedule τ to have a sandwich structure with three distinct time bands
+
+                                       [ Early band ] — [ Middle band ] — [ Late band ] ,                              (S24)
+
+where the merged edge types must occupy the middle band. The unmerged edge type occupies the early band and
+late band, where if an edge type [bkl ]h2 occupies the early band, its conjugate [b∗kl ]h2 must occupy the late band and
+vice versa. Without loss of generality, let us assume that we merge [aij ]h1 edge types.
+   Let us denote the number of colors used in edge coloring of the protograph’s Tanner graphs TA and TB as ∆A and
+∆B respectively, and thus TA □ TB requires only ∆A + ∆B edge colors. As each edge [aij ]h1 or [bkl ]h2 and their
+conjugates can be identified uniquely with an edge in TA and TB , they can use the same coloring. This also implies
+that the color [aij ]h1 is identical to its conjugate. c([aij ]h1 ) = c([a∗ij ]h1 ). As a reminder, edges sharing the same
+color can be done in the same CNOT layer without any problem (see also Fig. S1), if we ignore the contamination
+constraint.
+   Performing edge coloring implies that the middle band only requires ∆A CNOT layers, as we can trivially stack all
+∆A color classes of [aij ]h1 and [a∗ij ]h1 . For the early and late band, we need to be more creative. If we use a naive
+layout where ∆B color classes of [bkl ]h2 occupy the early band, their conjugates must occupy the late band and the
+resulting parity check circuit has CNOT depth ∆A + 2∆B .
+   However, we can divide ∆B color classes of [bkl ]h2 , where ⌈∆B /2⌉ (here ⌈⌉ is the ceiling function) color classes occupy
+the early band and the remaining ∆B − ⌈∆B /2⌉ color classes occupy the late band. Due to Eq. (S22), it means that
+⌈∆B /2⌉ color classes of the conjugate [b∗kl ]h2 edge type must occupy the late band, and its remaining ∆B − ⌈∆B /2⌉
+color classes must occupy the early band. Therefore, the resulting parity check circuit only uses ∆A +2⌈∆B /2⌉ CNOT
+layers. If ∆B is an even number, our parity check circuit achieves the minimum bound ∆A + ∆B . On the other hand,
+if ∆B is an odd number, our parity check circuit is almost optimal with the CNOT depth of ∆A + ∆B + 1.
+                                                                                                                                  11
+
+   The above analysis does not change if we exchange [a∗ij ]h1 and [b∗kl ]h2 edge types. Therefore, it answers the question
+of which edge type, [a∗ij ]h1 or [b∗kl ]h2 , we merge with their conjugate in the partition P□ . To achieve the minimum
+CNOT depth parity check circuit, we merge [b∗kl ]h2 edge types with their conjugate if ∆A is even and vice-versa. If
+both ∆A and ∆B are odd, both choices lead to identical CNOT depth. Therefore, our sandwich parity check circuit
+always obtains the minimum CNOT depth circuit ∆A + ∆B unless both ∆A and ∆B are odd. However, for the case
+that both ∆A and ∆B are odd, it is unclear whether ∆A + ∆B + 1 is the true optimum CNOT depth if we also need
+to take properness constraints into account. Recent exhaustive numerical results [24] suggest that it is indeed the
+true optimum for the Gross code [22].
+
+
+                                             S3.     BALANCED PRODUCT CODE
+
+
+
+                                                 (a) one plaquette of (T1 /H) ⊗ϕ T2
+
+                                                         base edge e ∈ T1 /H
+
+                                     VV                                                         X
+                                                             split: E / L
+                                  (⟨v1 ⟩, v2 )                                           (⟨c1 ⟩, ϕe ·v2 )
+
+
+
+
+                     fibre edge                                                                             partner ϕe (f ):
+                                                     both copies carry the same e:
+                        f ∈ T2    merge: M                                                merge: M          set by the twist,
+                                                       canonical conjugate pair
+                                                                                                            not canonical
+
+
+
+
+                                      Z                                                        CC
+                                                             split: E / L
+                                  (⟨v1 ⟩, c2 )                                           (⟨c1 ⟩, ϕe ·c2 )
+
+                                                      same base edge e, twist ϕe
+
+
+
+
+                                                    (b) resulting band structure
+
+                                         E                         M                        L
+                                   base, ⌈∆1 /2⌉               fibre, ∆2              base, ⌈∆1 /2⌉
+
+
+                                                                                                            CNOT layer
+
+
+FIG. S2. Tanner graph of the balanced product T1 □H T2 with H free on T1 , drawn on one plaquette. Horizontal (teal) edges
+come from the base graph T1 /H; both copies of a plaquette carry the same base edge e, so base edges have canonical conjugates
+and can be split between the early and late bands. Vertical (orange) edges come from the fibre T2 ; the two copies of a plaquette
+carry f and ϕe (f ), so the partner of a fibre edge is set by the connection and is not canonical. Fibre edges are therefore merged
+into the middle band.
+
+   The Balanced Product (BP) code [10] is another family of qLDPC codes achieving asymptotically good parameters,
+and can be viewed as the generalization of the LP code. We consider the balanced product of two classical codes
+C1 , C2 with Tanner graphs T1 , T2 . Let H be a group acting on both graphs by Tanner graph automorphisms, on the
+right of T1 and on the left of T2 . The balanced product □H takes the hypergraph product □ and identifies vertices of
+T1 □ T2 under the anti-diagonal action
+
+                                                 (v1 , v2 ) ≃ (v1 h−1 , hv2 )        ∀ h ∈ H.                                   (S25)
+
+If H acts freely on both factors, the BP code reduces to an LP code [10] and the sandwich circuit applies trivially.
+We therefore focus on the case where only one factor is free, which we take to be T1 . We remark that known good
+BP instances have at least one free factor [10].
+                                                                                                                      12
+
+   The edge structure of T1 □H T2 is conveniently described by a connection ϕ relative to a trivialization R of T1 , that
+is, a choice of representative for each H-orbit of vertices. Orient the Tanner edges of T1 from check to bit. For an
+edge class ⟨e⟩ ≡ ⟨ca → vb ⟩ with representatives ca and vb fixed by R, the connection ϕ(e) is the unique element of H
+with
+
+                                                ca → vb · ϕ(e) ∈ ⟨ca → vb ⟩.                                       (S26)
+
+Reversing the orientation inverts the connection, vb → ca · ϕ(e)−1 .
+  We now track how the edges of T1 □T2 transform under Eq. (S25). Following the convention of Fig. S1, we call
+
+                          VV–X, Z–CC :                                  horizontal edges (from T1 ),              (S27a)
+                          VV–Z, X–CC :                                  vertical edges (from T2 ).                (S27b)
+
+A horizontal edge transforms as
+
+                          (⟨c1 ⟩·h, v2 ) − (⟨v1 ⟩·ϕ1 h, v2 ) −→ (⟨c1 ⟩, h · v2 ) − (⟨v1 ⟩, ϕ1 h · v2 ).            (S28)
+
+As h ranges over H, the second coordinate ranges over the orbit of v2 , and ϕ1 shifts the fibre coordinate between the
+two endpoints: the horizontal direction is twisted. The same argument gives the twist ϕ−1 on the Z–CC edges. A
+vertical edge instead transforms as
+
+                            (⟨v1 ⟩·h, v2 ) − (⟨v1 ⟩·h, c2 ) −→ (⟨v1 ⟩, h · v2 ) − (⟨v1 ⟩, h · c2 ),                (S29)
+
+and, since H acts on T2 by automorphisms, vertical edges are carried to vertical edges within a single fibre. Conse-
+quently T1 □H T2 has the fibre bundle structure [6]
+
+                                                 T1 □H T2 = (T1 /H) ⊗ϕ T2 ,                                        (S30)
+
+with base graph T1 /H, fibre T2 , and the connection ϕ as the twist, as already noted in Ref. [10].
+   Figure S2 shows that the resulting graph has almost the same shape as the HGP and LP Tanner graphs, but the
+sandwich schedule cannot be applied naively. Reaching (near-)optimal depth requires a balanced split of an edge type
+and its conjugate between the early and late bands, so the split type must have a canonical conjugate. The two copies
+of a horizontal edge in a plaquette carry the same base edge e, so horizontal edges do; the two copies of a vertical
+edge carry f and ϕe (f ), so the partner of a vertical edge depends on the base edge and is not canonical. The only
+consistent assignment therefore places the vertical (fibre) edges in the middle band and splits the horizontal (base)
+edges between the early and late bands, giving depth
+                                                               l         m
+                                                 T = ∆(T2 ) + 2 ∆(T21 /H) ,                                        (S31)
+
+
+which meets the lower bound ∆ = ∆(T1 /H) + ∆(T2 ) when ∆(T1 /H) is even and exceeds it by one layer otherwise.
+
+
+
+                    S4.   HOMOLOGICAL PRODUCT CODE: QUANTUM × CLASSICAL
+
+
+   Another important family is the homological product of a quantum code A with a classical code B (Q×C), a
+common routine for balancing code parameters [6, 8]; for a thorough review of the chain-complex formulation of
+homological products we refer the readers to Ref. [39]. We consider the following question: given a parity-check
+circuit τA of the quantum code A, can we utilize it for a low-depth interleaved parity-check circuit of A ⊗ B? We
+show that the answer is yes and quantify the optimality of the construction.
+   Let A be a CSS code with parity-check matrices HX , HZ and let B be a classical code with parity-check matrix h.
+                                                                                                                              13
+
+The chain complex of A ⊗ B is
+
+
+                                               double complex A ⊗ B                                       total complex
+
+              deg = 3                                      (SZ , S)                                            R
+                                                                                                               eZ
+
+                                           1⊗h                                HZ ⊗ 1
+                                                                                                                   M
+                                                                                                                   fZ
+
+              deg = 2           (SZ , B)                                              (Q, S)                   SeZ
+                                                               h
+                             HZ ⊗ 1                     1⊗                                   T ⊗1
+                                                                                            HX                     H
+                                                                                                                   eZ
+
+              deg = 1            (Q, B)                                              (SX , S)                  Q
+                                                                                                               e
+
+                                                                                                                   eT
+                                                                                                                   H
+                                       T ⊗1
+                                      HX                                      1⊗h                                   X
+
+
+              deg = 0                                   (SX , B)                                               SeX
+                                                                                                                            (S32)
+
+
+Here SeX , SeZ and Qe are the checks and data qubits of the Q×C code, and R eZ collects the Z-metachecks, which
+record the redundancies among the Z-checks and enable tolerance to syndrome-measurement errors. Metachecks are
+evaluated classically and never measured, so we discard R
+                                                        eZ when designing the parity-check circuit. The remaining
+registers and edge families are
+
+
+
+            deg = 2         Z1 = (SZ , B)                                           Z2 = (Q, S)               Z1 , Z2
+
+                                                           1   ⊗h
+                        u ≡ HZ ⊗ 1                    b≡                                    d′ ≡ H X
+                                                                                                   T ⊗1
+                                                                                                                     H
+                                                                                                                     eZ
+
+            deg = 1         Q1 = (Q, B)                                          Q2 = (SX , S)              Q1 ⊕ Q 2        (S33)
+
+                                                                                                                     eT
+                                                                                                                     H
+                                      T ⊗1
+                                 d ≡ HX                                       b′ ≡ 1 ⊗ h                               X
+
+
+            deg = 0                                   X = (SX , B)                                              X
+
+
+
+
+If we ignore the Z1 checks, the registers X, Q1 , Q2 , Z2 form a hypergraph product code. This suggests reusing the
+sandwich schedule, with two possible choices
+
+
+                                                       (a) Code B in the middle
+                                                                   balanced-split
+
+
+
+                                              early                   middle                 late
+
+
+                                Q1         τA first half                 b            τA second half
+
+
+                                Q2               d′                      b′                    d′
+
+
+                                            ⌈|τA |/2⌉                   ∆B                 ⌈|τA |/2⌉
+                                                                                                                           (S34a)
+                                                                                                                         14
+
+                                                     (b) Code A in the middle
+                                                           balanced-split
+
+
+
+
+                                          early               middle                  late
+
+
+                                  Q1        b              τA (u and d)                b
+
+
+                                  Q2        b′                   d′                   b′
+
+
+                                         ⌈∆B /2⌉                |τA |              ⌈∆B /2⌉
+                                                                                                                      (S34b)
+
+Both variants replace the CNOT gates on the d-edges by the circuit τA , replayed once per bit of B. Properness then
+splits into two families of check pairs. A pair (X, Z1 ) overlaps only on Q1 qubits and reproduces, for each bit of B,
+the contamination condition of A itself; replaying τA satisfies it without any knowledge of the algebraic structure of
+A. A pair (X, Z2 ) overlaps on one Q1 and one Q2 qubit and is handled by the sandwich bands exactly as for LP
+codes. The bands are disjoint and each band is properly colored, so no edge collisions occur. Variant (a) has depth
+2⌈|τA |/2⌉ + ∆B and variant (b) has |τA | + 2⌈∆B /2⌉; taking the better of the two,
+
+                                        T = |τA | + ∆B + |τA | odd ∧ ∆B odd .                                    (S35)
+                                                                              
+
+
+In the following we set |τA | = ∆A , the minimum depth for the input codes of interest.
+  To analyze the optimality of the schedule, we count vertex degrees in the chain complex. We abbreviate the maximal
+degrees
+
+                       x ≡ deg(SX ),   q ≡ deg(Q),      z ≡ deg(SZ ),       β ≡ deg(B),      σ ≡ deg(S),               (S36)
+
+and write qX for the maximal degree of Q restricted to the subgraph Q–SX . Reading the complex row by row and
+discarding the edges into R
+                          eZ ,
+
+            deg(X) = x + β,      deg(Z1 ) = z,     deg(Z2 ) = qX + σ,       deg(Q1 ) = q + β,     deg(Q2 ) = x + σ.    (S37)
+
+Every parity-check circuit has depth at least as large as the largest vertex degree of the Tanner graph,
+
+                                                                                                                       (S38)
+                                                                               
+                                    ∆ = max x + β, q + β, x + σ, z, qX + σ ,
+
+while the input codes fix ∆A = max[x, q, z] and ∆B = max[β, σ]. Comparing T with ∆ yields the following regimes:
+
+   • If z ≤ max[q, x] and σ ≤ β, then T = max[q, x] + β ≤ ∆ and the schedule is optimal up to the parity layer: the
+     left column of the complex dominates.
+
+   • If z ≤ max[q, x] and σ > β, the schedule remains optimal when q ≤ x, since then T = x + σ = deg(Q2 ). When
+     q > x the gap is bounded by
+
+                                                                                                           (S39)
+                                                                     
+                                         T − ∆ ≤ min q − qX , σ − β ,
+
+      with equality T − ∆ = q − qX when ∆ = deg(Z2 ); the gap closes whenever qX = q, which depends on the
+      construction of A.
+
+   • The analysis for z > max[q, x] is analogous. The worst case is ∆ = deg(Z1 ) = z, where the gap reaches ∆B : the
+     Z1 checks lose their B-direction edges to the discarded metacheck, and the schedule idles accordingly.
+
+  The case of our interest is A a HGP code, built from classical codes with bit and check registers (Bi , Si ), i ∈ {1, 2},
+and B a classical code with registers (B3 , S3 ). We orient the product so that SX = (S1 , B2 ), SZ = (B1 , S2 ) and
+Q = (B1 , B2 ) ⊕ (S1 , S2 ), and abbreviate βi ≡ deg(Bi ), σi ≡ deg(Si ), ∆i = max[βi , σi ]. Then
+
+                x = σ1 + β2 ,     z = β1 + σ2 ,       q = max[ σ1 + σ2 , β1 + β2 ],          qX = max[ β1 , σ2 ].      (S40)
+                                                                                                                                    15
+
+Maximizing over the four sign combinations gives ∆A = ∆1 + ∆2 , hence
+                                                          X
+                                      T = ∆ 1 + ∆2 + ∆3 =     max(βi , σi )                                                      (S41)
+                                                                        i
+
+up to the parity layer, and optimality reduces to the question of when ∆ =                         i ∆i .   Substituting Eq. (S40) into
+                                                                                                P
+Eq. (S37) results in
+
+      deg(X) = σ1 + β2 + β3 ,                        deg(Z1 ) = β1 + σ2 ,                     deg(Z2 ) = max[β1 , σ2 ] + σ3 ,
+                                                                                                                                 (S42)
+     deg(Q1 ) = max[σ1 + σ2 , β1 + β2 ] + β3 ,      deg(Q2 ) = σ1 + β2 + σ3 .
+
+Only X, Q1 and Q2 carry one weight from each of the three factors; writing which side of factor i contributes, their
+side patterns are
+
+                                 (S, B, B),      (S, S, B),        (B, B, B),           (S, B, S).                               (S43)
+
+These are exactly the patterns that differ in at least two positions from the pattern (B, S, S); the remaining patterns
+(B, S, B), (B, B, S), (S, S, S) are realized by Z1Pand Z2 , which lose one factor’s weight to the truncation of the
+discarded metacheck (SZ , S). Consequently ∆ = i ∆i , and the sandwich lift is optimal up to the parity layer, if and
+only if the heavy sides of the three factors match one of the four patterns above or equivalently, iff at most one of
+
+                                           β1 > σ1 ,        σ2 > β2 ,        σ3 > β3                                             (S44)
+
+holds. We remark that our analysis is based on the assumption that the extended logical axis in the QxC code is
+the Z-axis (i.e. it has metachecks). However, the chain complex Eq. (S32) can be viewed in the opposite direction in
+which the X-axis carries the metachecks. Our analysis can still be applied with minor modifications.
+
+
+                                         S5.     QUANTUM TANNER CODE
+
+   In this section, we consider the construction of the quadripartite Quantum Tanner code as the lifting of a base CSS
+                                          ′    ′
+code [11, 36]. Let C0 , C1 ⊆ Fn2 A and C0 , C1 ⊆ Fn2 B be unprimed and primed binary classical codes with length nA
+                                              ′  ′
+and nB respectively. We denote Gi , Hi (Gi , Hi ) the generator and parity check matrices of the unprimed (primed)
+                                                             ′     ′                                              ′    ′
+classical codes. We remark that the classical codes (e.g. C0 = C1 ) can be identical, but their parity matrices (H0 , H1 )
+                    ′   ′
+and generators (G0 , G1 ) must differ. The parity checks matrices of the base quantum code are given by the tensor
+product of the classical codes
+                                              " (base) #                            " (base) #
+                                    H0 ⊗ G′0                               G0 ⊗ H1′
+                                                                         
+                          (base)                  X0             (base)                 Z0
+                        HX       =             ≡    (base) ,   HZ       =            ≡     (base) .                (S45)
+                                    H1 ⊗ G′1      X1                       G1 ⊗ H0′     Z1
+
+For a given base check family (e.g. X0 ), we can index its members by a pair (ra , rb ), where ra and rb are the indexes
+of the corresponding classical checks. Similarly, we can index a base qubit by a pair (i, j) corresponding to the index
+of the classical bit. We will refer to (i, j) as a square in a nA × nB surface.
+   To lift the base code to a Quantum Tanner code, we choose a group G along with two multisets A = {ai }i∈nA and
+B = {bj }j∈nB . The multisets can contain repeated elements, which we will discuss more in detail later. Each base
+check with index (ra , rB ) and data qubit with index (i, j) is now replaced by |G| copies, which can be distinguish by
+                                                                                                       |G|×|G|
+appending an additional group index to the base index. We denote the left-regular action λa ∈ F2               for a ∈ A
+                                      |G|×|G|
+and the right-regular action ρb ∈ F2           for b ∈ B where their actions are given by
+
+                                          [λa ]g,h = δh,a−1 g ,     [ρb ]h,g = δh,gb .                                           (S46)
+
+From the left- and right-regular action, we can define the block-diagonal permutations LA and RB describing the lift
+action of the multisets A and B
+                                                 M  nb
+                                                 nA M                          nb
+                                                                            nA M
+                                                                            M
+                                         LA =              λai ,   RB =               ρbj .                                      (S47)
+                                                 i=1 j=1                    i=1 j=1
+                                                                                                                             16
+
+The parity check matrices of the Quantum Tanner code are then given by
+
+                            H0 ⊗ G′0 ⊗ IG                          (G0 ⊗ H1′ ⊗ IG ) RB
+                                                                                    
+                                                  X0                                      Z
+                HX =                            ≡    ,     HZ =                         ≡ 0 .                              (S48)
+                        (H1 ⊗ G′1 ⊗ IG ) LA RB    X1               (G1 ⊗ H0′ ⊗ IG ) LA    Z1
+
+The actions of LA and RB on the edges of Tanner graph can be read-off directly from the parity check matrices
+                                                I                                                L
+                                            G
+                       X0 (ra , rb , gX ) −−→ Q(i, j, gX ),               Z1 (ra , rb , gZ ) −−A→ Q(i, j, a−1
+                                                                                                           i gZ ),
+                                                                                                                           (S49)
+                                            R                                                    L R
+                       Z0 (ra , rb , gZ ) −−B→ Q(i, j, gZ bj ),           X1 (ra , rb , gX ) −−A−−B→ Q(i, j, a−1
+                                                                                                              i gX bj ).
+
+Therefore, we can view the construction of the Quantum Tanner code as the chain
+                                                    C0 ,C1     ⊗          (base)    G-lift
+                                                    C0′ ,C1′   −−→ TQT             −−−−→ TQT .                             (S50)
+
+  An important property of the Quantum Tanner code is that a X-check and a Z-check can only overlap along either a
+                                                                                           ′    ′
+row i or a column j. To be specific, let us examine the checks X0 (ra , rb , gx ) and Z1 (ra , rb , gz ). They can only overlap
+at a qubit Q(i, j, g), with
+                                                                      ′                      ′                 ′   ′
+                            i ∈ supp(H0 [rA ]) ∩ supp(G1 [ra ])                 j ∈ supp(G0 [rb ]) ∩ supp(H0 [rb ])),      (S51)
+
+iff g = gx = a−1
+               i gz , and thus fix the row coordinate i (assuming the element ai has multiplicity one in the multiset
+A) but leave the column coordinate j free. Along the row i, the X-check X0 (ra , rb , gx ) has support on the codeword
+   ′                              ′    ′                                     ′   ′
+G0 [rb ] whereas the Z-check Z1 (ra , rb , gz ) has support on the codeword H0 [rb ]. Therefore, the commutation relations
+are automatically satisfied by construction. Let us denote the edges in the Tanner graph as
+
+                                           (check, rA , rB , g, i, j)       check ∈ {X0 , X1 , Z0 , Z1 },                  (S52)
+
+which details which check family that edge belongs to and its ending data qubit. The properness parity constraint
+                                    ′    ′
+between X0 (ra , rb , gx ) and Z1 (ra , rb , gz ) is
+                            X                   h                                      ′    ′             i
+                                                                                                                           (S53)
+                                                                               
+                                              1 τ (X0 , ra , rb , gx , i, j) < τ (Z1 , ra , rb , gz , i, j)    = 0 mod 2 .
+                        ′              ′    ′
+              j∈supp(G0 [rb ])∩supp(H0 [rb ])
+
+                                                                                                       ′   ′
+If ai has multiplicity greater than one, it means that X0 (ra , rb , gx ) and Z1 (ra , rb , gz ) can overlap on more than one
+row i, and the parity constraint Eq. (S53) will include an outer sum over the overlapping rows. However, similar
+to the case of LP code, we will restrict to solutions in which the inner sum (i.e. Eq. (S53)) vanish identically. The
+analysis for other pairs of X-check and Z-check follows accordingly. To summarize, the overlapping direction of check
+pairs is
+
+                                           (X0 , Z1 ), (X1 , Z0 ) :       overlapping along rows,
+                                                                                                                           (S54)
+                                           (X0 , Z0 ), (X1 , Z1 ) :       overlapping along columns.
+
+  As the first step, we invert the group lift in Eq. (S50) by collapsing the group coordinate, resulting in the edge
+partition Plift . Consequently, the edge classes after applying Plift are
+                                                                            P
+                                             (check, rA , rB , g, i, j) −−lift
+                                                                          −→ (check, rA , rB , i, j).                      (S55)
+
+After inverting the group lift, we are left with the base code Eq. (S45). However, due to how the classical codes are
+                                                                                                     (base)
+glued together in the tensor product, we did not find a natural way to partition the edges of TQT           into the four
+                      ′
+classical codes Ci , Ci . In principle, we can stop at this step and solve the integer programming problem (e.g. using
+CP-SAT) to find a depth-optimal interleaved parity check circuit. However, the number of constraints Eq. (S53) can
+                                                                                                            ′
+remain relatively large, and the solver might struggle as we increase the size of the classical codes Ci , Ci . Therefore,
+in the following, we will derive a construction such that the circuit is always proper without needing to know the
+overlapping patterns between the checks, and an efficient heuristic algorithm to find the circuit.
+   Specifically, due to the tensor product structure of the codes, we can choose an orientation for each rows and
+columns in the nA × nB surface. For instance, we can choose the following orientation for a row i
+
+                                                               X0 ≺ Z1 , Z0 ≺ X1 .                                         (S56)
+                                                                                                                                              17
+
+Eq. (S56) means that for any given data qubit in row i, the checks X0 (Z0 ) must interact with it first before Z1 (X1 ).
+Consequently, a schedule following the orientation Eq. (S56), it also satisfies the parity constraint Eq. (S53) without
+needing to know the overlapping pattern between the classical codes. However, not all choices of orientation are
+chronologically valid. As an example, let us choose the following orientation for the row i and the column j
+
+                               row i:                                                      X0 ≺ Z1 , X1 ≺ Z0                               (S57a)
+                               column j:                                                   Z0 ≺ X0 , Z1 ≺ X1                               (S57b)
+
+then at the data qubit coordinate (i, j), it leads to the requirement X0 ≺ Z1 ≺ X1 ≺ Z0 ≺ X0 which is a contradiction.
+  Let us draw out geometrically how the choices can couple the check families at a data qubit
+
+                                                                             rb0 = 1
+                                                  X0                                                     Z1
+                                                                             rb0 = 0
+
+
+                                        cb0 = 1        cb0 = 0                                 cb1 = 0        cb1 = 1
+                                                                         no ordering                                                        (S58)
+
+                                                                             rb1 = 0
+                                                  Z0                                                     X1
+                                                                             rb1 = 1
+
+where the binary variables {rbi , cbj } denote the orientation
+                                               (                                                    (
+                                                1, X0 ≺ Z1                                       1, X1 ≺ Z0
+                                 row i : rb0 =                                            rb1 =                                            (S59a)
+                                                0, Z1 ≺ X0                                       0, Z0 ≺ X1
+                                               (                                                (
+                                                 1, Z1 ≺ X1                                      1, Z0 ≺ X0
+                             column j : cb1 =                                             cb0 =                                            (S59b)
+                                                 0, X1 ≺ Z1                                      0, X0 ≺ Z0
+
+Thus, there are in general 24 = 16 combinations of orientation choices at a data qubit. Out of these combinations,
+we see that when all binary variables {rbi , cbj } are identical (i.e. all one or zero), Eq. (S58) forms a directed cycle
+and there will be inconsistency in the chronological order. The previous example Eq. (S57) is a showcase. Other
+combinations of {rbi , cbj } are all chronologically valid.
+  We now present a canonical choice of row and column orientations. We first divide the row set into two halves and
+similarly for the column set. We then choose the following orientation for each halves
+
+                                                                                          columns
+                                                                      1st half                                         2nd half
+                                                                 X0 ≺ Z0 , Z1 ≺ X1                                Z0 ≺ X0 , X1 ≺ Z1
+
+                                                   TL                                                    TR
+                                  1st half                             X0                                                   Z0
+                                  Z1 ≺ X0              Z1          ≺           ≺     Z0                   X1            ≺        ≺   X0
+                                  X1 ≺ Z0                              X1                                                   Z1
+                                                                                                                                            (S60)
+                   rows
+
+                                                   BL                                                    BR
+                                  2nd half                              Z0                                                  X0
+                                  X0 ≺ Z1              X0          ≺           ≺   X1                     Z0            ≺        ≺    Z1
+                                  Z0 ≺ X1                               Z1                                                  X1
+
+
+
+where in each quadrant, the partial orders on each data qubit again exhibit the three-band structure. The canonical
+orientation is chosen such that at any given time band (E,M,L), all the check families can participate in the schedule,
+and the middle band has flexibility (e.g. the X0 check and X1 checks can intertwine with each other and there are
+                                                                                         (base)
+two quadrant to choose from). As a result, if we assign a time label for the base code TQT respecting Eq. (S60), it
+is also proper.
+                                                                                                                                18
+
+                                          Box 1   Greedy interleaved schedule for QT code
+
+                                 (base)
+Require: base Tanner graph TQT ; a chronologically valid orientation; a target depth D
+Ensure: time labels τ with |τ | ≤ D, respecting Eq. (S60) at every data qubit, or fail
+                                 (base)
+ 1: Efree ← all edge classes of TQT
+ 2: for t = 1, . . . , D do
+ 3:     Rt ← e ∈ Efree : ∄ e′ ∈ Efree with e′ ≺ e                                                                         ▷ ready
+                
+ 4:     Kt ← v : degfree (v) = D − t + 1                                                                                 ▷ critical
+ 5:     Γt ← a matching of Rt saturating Kt , grown by augmenting paths
+ 6:     if no such matching exists then
+ 7:         return fail
+ 8:     end if
+ 9:     extend Γt to a maximal matching of Rt , visiting the edges in decreasing order of degfree summed over their two endpoints
+10:     τ (Γt ) ← t; Efree ← Efree \ Γt
+11: end for
+12: return τ if Efree = ∅, and fail otherwise
+
+
+
+
+  We can loosely estimate the upper bound for a schedule respecting Eq. (S60). If we demand that each time band
+must be finished before the next time band, the naive upper bound is simply the sum of the chromatic number χ
+needed in each time band
+
+                                                   |τ | ≤ χ(E) + χ(M ) + χ(L).                                               (S61)
+
+We emphasize that this upper bound is loose, since Eq. (S60) only enforces the partial order on individual data qubits.
+This means that while one data qubit is still in the early time band, the others can already move to the middle time
+band. However, it can be a good indicator on how to divide the row and column sets into two halves. A heuristic
+approach is to choose the halving such that the RHS of Eq. (S61) is minimized. Depending on the code structures,
+an optimized halving can lead to the crude upper bound equals ∆, and thus we can use the bound to check whether
+the schedule can obtain optimal depth.
+   Nevertheless, due to the simple partial order given in Eq. (S60), we can devise a simple greedy schedule algorithm
+where we build the circuit layer by layer with a targeted depth D (see Box 1). We write Efree for the edges of the base
+Tanner graph that have not been used in the previous time layers, degfree (v) for the degree of a vertex v restricted to
+Efree , and we extend the relation ≺ of Eq. (S60) from the check families to the edges themselves: two edges meeting
+the same data qubit inherit the order of their families, and edges on different data qubits are incomparable.
+   The main idea is that at any given time layer t, the edges that can participate are exactly those with no predecessor
+left,
+
+                                      Rt = e ∈ Efree : ∄ e′ ∈ Efree with e′ ≺ e ,                                  (S62)
+                                           
+
+since every edge that must precede such an e has already been used. We also need to pay attention to the set Kt
+of vertices v with degfree (v) = D − t + 1. We call these vertices critical, because their remaining edges must occupy
+every one of the D − t + 1 layers that are left. As a result, we need a matching Γt of Rt which saturates Kt at least.
+If additional spots are available, we add further edges of Rt to Γt , where priority is given to edges with high-degree
+endpoints. We assign the time label τ (Γt ) = t and remove Γt from the available edge set Efree in subsequent layers.
+The algorithm runs until no edges are left in Efree , or until no matching Γt saturates Kt ; in the latter case we declare
+the search a failure and restart it, with a different tie-break or a larger D.
+   In Table S1 we solve the reduced problem for pairs of the local codes [2, 1, 2], [6, 3, 3] and [8, 4, 4] used in Ref. [36] to
+construct small QT codes, together with [4, 2, 2]. For each pair we sweep over a small subset of inequivalent column
+permutations of H1 and H1′ : 30 for [6, 3, 3] and [8, 4, 4], 3 for [4, 2, 2], and 1 for [2, 1, 2]. Since the reduced problem
+does not depend on the group G or the multisets A, B, each row covers every QT code built from that pair. Restricted
+to the canonical orientation, the greedy algorithm of Box 1 reaches ∆ on 3136 of the 3180 permutations. On the
+remaining 44 we use CP-SAT to decide whether any depth-∆ circuit respecting the orientation exists. For 24 of them
+none does for any choice of halving, so the miss can be due to the choice of orientation and not due to the greedy
+algorithm; the greedy falls short of an existing depth-∆ circuit on only 20 permutations. The left–right circuit of
+Ref. [27] is quoted by its amortized depth, the depth per round averaged over many syndrome-extraction rounds,
+excluding measurement and initialization. Even so, it reaches ∆ on only 240 of the 3180 permutations, specifically
+                                                                                                                             19
+
+                                                (base)
+                          local codes          TQT                 Canonical orientation        left–right [24]
+                        C0 , C 1   C0′ , C1′   |E| ∆ total greedy CP-SAT only ∆ infeasible        T̄LR    at ∆
+                        [2, 1, 2] [6, 3, 3] 72 6          30       27              0       3 6–8              6
+                        [4, 2, 2] [6, 3, 3] 144 6         90       75              6       9 6–9             18
+                        [6, 3, 3] [2, 1, 2] 72 6          30       27              0       3 6–8              6
+                        [6, 3, 3] [4, 2, 2] 144 6         90       77              4       9 6–8             18
+                        [2, 1, 2] [8, 4, 4] 128 8         30       30              0       0 8–10            24
+                        [4, 2, 2] [8, 4, 4] 256 8         90       87              3       0 8–12            72
+                        [8, 4, 4] [2, 1, 2] 128 8         30       30              0       0 8–10            24
+                        [8, 4, 4] [4, 2, 2] 256 8         90       84              6       0 8–12            72
+                        [6, 3, 3] [6, 3, 3] 324 10       900      899              1       0 12–14            0
+                        [6, 3, 3] [8, 4, 4] 576 14       900      900              0       0 16–17            0
+                        [8, 4, 4] [6, 3, 3] 576 14       900      900              0       0 16–17            0
+                                                total 3180       3136            20        24              240
+
+                                                               (base)
+TABLE S1. Parity-check circuits on the base graph TQT for each pair of local codes, swept over a small subset of inequivalent
+column permutations of H1 and H1′ (column “total”). Under the canonical orientation, the next three columns partition these
+permutations: the greedy algorithm reaches ∆; the greedy fails but CP-SAT reaches ∆; or CP-SAT certifies that no circuit
+of depth ∆ respects the orientation, for any choice of halving. For the left–right circuit of Ref. [27] we give the range of its
+amortized depth T̄LR and the number of permutations on which it reaches ∆.
+
+
+                            (base)
+when the Tanner graph TQT is dense. In contrast, the greedy algorithm performs well on dense codes but can miss
+some circuits on more sparser codes.
+   We also schedule the 27 QT codes whose parity-check matrices are provided in the auxiliary files of Ref. [36],
+spanning three pairs of local codes and a range of lift groups; Table S2 lists their parameters and the depths we
+obtain. Recomputing n and k from the ranks of HX and HZ reproduces the reported values except for the C21
+instance, whose matrices give k = 4 rather than k = 2. The greedy algorithm reaches ∆ on 25 of the 27 codes, at
+roughly half the depth of the alternating circuit. The two exceptions, lifted by C7 and C14 , reach ∆ + 1, and CP-
+SAT certifies that no depth-∆ circuit respecting the canonical orientation exists for either, for any choice of halving.
+These are not independent failures: both codes have the same base graph and are thus consistent with with the three
+infeasible permutations of [6, 3, 3] × [2, 1, 2] in Table S1.
+                                                                                                                         20
+
+                                     G             n     k       d               depth
+                                     [6, 3, 3] × [2, 1, 2], w = 6, ∆ = 6, ∆X +∆Z = 12
+                                     C5           60     2      8                    6
+                                     C6           72     2      9                    6
+                                     C7           84     2     10                   7†
+                                     C9          108     2     12                    6
+                                     C10         120     2     12                    6
+                                     C11         132     2     14                    6
+                                     C14         168     2     16                   7†
+                                     C18         216     2     18                    6
+                                     C21         252    4‡     20                    6
+                                     [8, 4, 4] × [2, 1, 2], w = 8, ∆ = 8, ∆X +∆Z = 16
+                                     C5           80     2     10                       8
+                                     C6           96     2     12                       8
+                                     C8          128     2     14                       8
+                                     C8          128     6     12                       8
+                                     C10         160     2     16                       8
+                                     C12         192     2     18                       8
+                                     C14         224     2     20                       8
+                                     C16         256     2     22                       8
+                                     [6, 3, 3] × [6, 3, 3], w = 9, ∆ = 10, ∆X +∆Z = 18
+                                     C2 × C 2    144     8     12                   10
+                                     C2 × C 2    144    12     11                   10
+                                     C6          216     8     18                   10
+                                     Q8          288    16     16                   10
+                                     C8          288     8     19                   10
+                                     C9          324     4     26                   10
+                                     C11         396     2     29                   10
+                                     C6 × C 2    432    20   ≤ 22                   10
+                                     C6 × C 2    432    24     18                   10
+                                     C4 ⋊ C 4    576    28   ≤ 24                   10
+
+TABLE S2. Quantum Tanner codes from the auxiliary file of Ref. [36], grouped by their pair of local codes. For each code
+we list the lift group G, the parameters [[n, k, d]] and the depth of our circuit; each block header gives the lower bound ∆
+and the depth ∆X +∆Z of the alternating circuit, both constant within the block. † No depth-∆ circuit respects the canonical
+orientation, as certified by CP-SAT. ‡ Computed from the supplied matrices; Ref. [36] reports k = 2.
+

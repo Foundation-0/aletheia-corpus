@@ -1,0 +1,1044 @@
+                                            Local Automorphism-Aware Syndrome Compilation
+                                                   for General Quantum LDPC Codes
+                                                                Eugenio Durazo Rocha∗†‡ , Olai Å. Mostad∗†‡ , Hsuan-Yin Lin† , and Eirik Rosnes†
+                                                                                               † Simula UiB, N–5006 Bergen, Norway
+                                                                         ‡ Department of Informatics, University of Bergen, N–5020 Bergen, Norway
+
+                                                                                        Emails: {eugenio, olai, lin, eirikrosnes}@simula.no
+
+
+                                               Abstract—Low-depth syndrome extraction for Calderbank–                   its maximum degree, and let λ⋆SEC denote the minimum two-
+                                            Shor–Steane (CSS) quantum low-density parity-check codes can                qubit depth over all valid syndrome-extraction circuits for
+
+
+
+
+arXiv:2609.40319v2 [quant-ph] 12 Nov 2026
+                                            be formulated as a proper ordered edge-coloring problem subject             these generators. Since the two-qubit gates incident on any
+                                            to quantum parity constraints. A proper edge-coloring of the CSS
+                                            Tanner graph ensures that each data or ancilla qubit participates           Tanner graph vertex cannot be executed simultaneously, they
+                                            in at most one two-qubit gate per layer, but does not guarantee             must occupy distinct circuit layers. Hence, λ⋆SEC ≥ ∆(G ).
+                                            a valid interleaving of the X- and Z-check measurements as for              This bound is not always attainable because CX and CZ gates
+                                            every overlapping X/Z check pair, the number of shared data                 for overlapping X- and Z-checks cannot be ordered arbitrarily.
+                                            qubits on which the X interaction precedes the Z interaction must           Zhang et al. incorporated these ordering constraints into the
+                                            be even. The minimum number of colors in a proper ordered
+                                            edge-coloring satisfying the quantum parity constraints equals              Auto-Stabilizer-Check (ASC) compiler [6]. For the bivariate
+                                            the minimum two-qubit depth when each stabilizer check is                   bicycle (BB) codes of Bravyi et al., ASC proves that depth 6
+                                            measured with a single ancilla.                                             is unattainable even though ∆(G ) = 6 [6], [7].
+                                               We introduce local automorphism-aware syndrome compilation                  We recast the syndrome extraction problem as quantum-
+                                            (LocalASC), which reduces the constraint system to edge-orbit               constrained edge coloring (QCEC), from a graph-theoretic
+                                            variables under a subgroup of the Tanner graph automorphisms
+                                            and lifts each feasible orbit assignment to the full graph.                 perspective. Each Tanner graph edge is assigned a color
+                                            Although the 6-layer degree lower bound is unattainable for                 that specifies its two-qubit circuit layer. Proper edge coloring
+                                            the published weight-6 IBM bivariate bicycle codes, we show                 prevents gate collisions, while the quantum parity constraints
+                                            that this is not universal among two-block CSS codes. Among                 enforce a valid ordering for every overlapping X/Z check
+                                            code instances for which the maximum check weight equals the                pair. Given a CSS code with a fixed pair of parity-check
+                                            maximum Tanner graph degree, LocalASC finds depth-optimal
+                                            syndrome-extraction schedules for several two-block CSS codes               matrices (PCMs) (HX , HZ ) for stabilizer measurements, the
+                                            with odd component weights, including instances with unequal                minimum number of colors defines the quantum-constrained
+                                            odd weights. We also obtain lower-bound-saturating syndrome-                edge chromatic number χ′Q (HX , HZ ). This number depends
+                                            extraction schedules for several quantum Tanner codes satisfying            on the chosen PCMs, not only on the stabilizer group they
+                                            the same degree condition. To obtain the subgroups used by                  generate (see Theorem 1).
+                                            LocalASC without computing the full automorphism group of the
+                                            Tanner graph, we construct translation subgroups for two-block                 Furthermore, we introduce local automorphism-aware syn-
+                                            group-algebra CSS codes over abelian groups. For quantum                    drome compilation (LocalASC). Let Aut(G ) denote the group
+                                            Tanner codes, we give conditions under which square-complex                 of CSS Tanner graph automorphisms preserving the X-check,
+                                            symmetries extend to Tanner graph automorphisms.                            Z-check, and data-qubit vertex classes. For H ≤ Aut(G ),
+                                                                                                                        LocalASC assigns one tick variable to each edge orbit while
+                                                                     I. I NTRODUCTION                                   retaining all QCEC constraints on the full Tanner graph.
+                                               Low-depth syndrome extraction is a central implementa-                   By Theorem 2, each feasible orbit assignment lifts to an
+                                            tion problem for quantum low-density parity-check (qLDPC)                   H-invariant ASC-feasible schedule, and every such schedule
+                                            codes. Strikis et al. developed a high-performance syndrome-                determines a unique orbit assignment. The method applies to
+                                            extraction framework based on left-right circuits, extended this            any chosen subgroup H ≤ Aut(G ), whether found using a
+                                            noninterleaving construction to arbitrary Calderbank–Shor–                  generic graph-automorphism routine or supplied by the code
+                                            Steane (CSS) codes [1], [2], and optimized both qubit idling                construction. Algorithm 1 summarizes the complete procedure
+                                            time and circuit-level effective distance [3]. Their framework              and independently verifies that the lifted schedule satisfies all
+                                            maintains low depth by staggering the measurements of X-                    QCEC constraints on the full Tanner graph.
+                                            and Z-checks without interleaving their gates. For a stabilizer                For a fixed pair of measured CSS PCMs, let w denote
+                                            code [4], [5] with a fixed set of measured stabilizer generators,           the maximum check weight. Table I compares LocalASC
+                                            let G denote the corresponding Tanner graph, let ∆(G ) denote               with ASC on selected two-block CSS codes [7], [11], [13]
+                                                                                                                        and quantum Tanner codes [19]–[21] satisfying w = ∆(G ).
+                                              ∗ The first two authors share first authorship.
+                                                                                                                        The LocalASC and ASC columns report average runtimes,
+                                              This work was supported in part by the Research Council of Norway (RCN)
+                                            under the NISQEC project (grant no. 357698) and the Centre for Quantum      measured as described in Section VI, while |H⋆ | denotes
+                                            Communication Networks and Applications (QCNA) (grant no. 361582).          the order of the subgroup used to obtain the corresponding
+                             TABLE I                                       block CSS codes with unequal odd component weights wA
+ L OCAL ASC VERSUS ASC AT DEPTH w = ∆(G ). B OTH METHODS WERE              and wB , the general coset-based construction of Aydin, Tamo,
+  RUN WITH A 30 MINUTES TIME LIMIT FOR EACH INSTANCE . RUNTIMES
+ ARE AVERAGED OVER 10 RUNS , AND INSTANCES EXCEEDING THE TIME              and Barg [11] and the sandwich construction of Nguyen
+LIMIT WERE NOT REPEATED . B OLD CODE PARAMETERS MARK INSTANCES             et al. [24] both yield depth-(wA + wB + 1) schedules. For
+    FOR WHICH ASC FOUND NO SCHEDULE WITHIN THE TIME LIMIT.                 the instances identified here, LocalASC instead finds depth-
+  [[n, k, d]]           λ⋆SEC LocalASC |H⋆ |      ASC      References      (wA + wB ) schedules, attaining the degree lower bound and
+   Two-block codes, (wA , wB ) = (3, 3)                                    therefore the optimal SEC depth. For quantum Tanner codes,
+  [[12, 4, 2]]            6      45 ms     3     < 0.1 s   [8]             LocalASC identifies additional medium-size code instances
+  [[24, 4, 4]]            6      25 ms     3      0.3 s    [8]             with previously unreported depth-optimal syndrome-extraction
+  [[28, 6, 4]]            6      12 ms     7       7s      [8]
+  [[36, 4, 4]]            6      38 ms     3      15 s     [9]             schedules beyond those considered by Nguyen et al. [24].
+  [[36, 4, 6]]            6      66 ms     3      12 s     [10]               Independent of this work, Nguyen et al. proposed a
+  [[48, 4, 8]]            6      54 ms     3      33 s     [8]
+  [[48, 4, 8]]            6      73 ms     3      37 s     [11]            construction-based approach that partitions the Tanner graph
+  [[108, 12, 6]]          6     769 ms     27   > 30 min   [12]            edges according to the algebraic description of the code,
+   Two-block codes, (wA , wB ) = (3, 5)                                    solves the resulting reduced scheduling problem, and lifts the
+  [[84, 14, 10]]          8      43 ms     21   > 30 min   [13]            assignment to the full syndrome-extraction circuit [24]. They
+  [[96, 12, 10]]          8       10 s     12   > 30 min   [13]
+  [[112, 12, 12]]         8       11 s     14   > 30 min   [13]
+                                                                           derive analytical schedules with depths close to the degree
+  [[120, 8, 8]]           8     400 ms     15   > 30 min   [13]            lower bound for lifted-product and balanced-product codes
+   Quantum Tanner codes                                                    and report depth-optimal schedules for the quantum Tanner
+  [[45, 7, 4]]          6       49 ms       5    150 s     [14], [15]      code instances considered in [21]. Both their approach and
+  [[180, 26, 6]]         6      549 ms      5   > 30 min   [15], [16]      LocalASC reduce the number of tick variables and lift a
+  [[325, 14, 9]]         9      185 ms     13    548 s     [14], [15]
+  [[666, 4, d ≥ 13]]a    9       3.1 s     37   > 30 min   [14], [15]      reduced assignment to the full Tanner graph, but the two
+  [[666, 8, d ≥ 13]]a    9       1.4 s     37   > 30 min   [14], [15]      reductions are different. Their edge partitions are derived
+  [[1225, 225, 6]]      12      640 ms     25    566 s     [14], [15]      from the specific constructions of these three code families
+a The  minimum distance lower bound was calculated using the classical     and need not be edge orbits under a subgroup of Aut(G ).
+algorithm in [17], [18] as outlined in [16, Sec. V].                       Their analytical schedules also impose sufficient conditions,
+schedule. For every completed instance in the table, LocalASC              including termwise parity conditions and equalities between
+effectively finds a syndrome-extraction schedule of depth w,               conjugate edge classes, that can be stronger than the original
+thereby attaining the Tanner graph degree lower bound and                  ASC ordering constraints [24, Eqs. (11) and (21)]. For any
+establishing λ⋆SEC = w = ∆(G ).                                            CSS code with a fixed pair of PCMs for stabilizer mea-
+   For both the two-block and quantum Tanner code in-                      surements, QCEC instead characterizes the minimum two-
+stances, we obtained the automorphism subgroups using the                  qubit depth without assuming a particular code family. Lo-
+same generic graph-automorphism routine, without using their               calASC restricts QCEC to schedules invariant under one of
+construction-specific algebraic structure. The average Lo-                 the selected subgroups H1 , . . . , HΓ ≤ Aut(G ) by identifying
+calASC runtime is at most 11 seconds for every instance in Ta-             the edge ticks within each orbit and retaining every original
+ble I. For eight instances, including the [[108, 12, 6]] two-block         ASC constraint. These subgroups may be computed using
+code and the [[180, 26, 6]] quantum Tanner code, ASC finds no              generic graph-automorphism routines or obtained from the
+schedule within the 30 minutes time limit. LocalASC typically              code construction.
+finds a schedule within seconds, whereas a single ASC run                     For instance, consider the fixed pair of measured CSS
+may exceed 30 minutes. This makes it practical to search                   PCMs for the [[12, 4, 2]] code listed in Table I. The analytical
+many PCMs for those that admit a schedule of depth ∆(G ).                  construction of Nguyen et al. gives a depth-7 schedule that
+We also applied LocalASC to other PCMs, including quantum                  satisfies their termwise parity and conjugate-edge conditions.
+Tanner codes from [21], [22]. These instances are not listed in            For the same measured CSS PCMs, LocalASC uses an order-
+Table I. For many of them, including several with w ̸= ∆(G ),              3 automorphism subgroup, yielding 24 edge orbits with one
+LocalASC finds a schedule of depth ∆(G ), which is therefore               tick variable assigned to each orbit. The resulting orbit model
+depth-optimal. For instance, the [[1225, 32, d ≥ 13]] quantum              admits a valid depth-6 schedule. We were unaware of [24]
+Tanner code constructed from the cyclic group C50 (of order                while developing the present work.
+50) [14], [15] has ∆(G ) = 14 > w = 12.1 LocalASC finds a                     Finally, Section V presents construction-based automor-
+depth-14 schedule in 309 seconds on average, whereas ASC                   phism subgroups for LocalASC. Algorithm 2 constructs and
+finds no schedule within the 30 minutes time limit. Our code               verifies translation subgroups for two-block group-algebra
+is available at [23].                                                      CSS codes over abelian groups. For quantum Tanner codes,
+   Our main application concerns general qLDPC codes. Lo-                  Theorems 3 and 4 describe Tanner graph automorphisms
+calASC identifies multiple code instances for which the lower              arising from square-complex symmetries. Theorem 5 gives
+bound on the Tanner graph degree is attainable. For two-                   sufficient conditions for quantum-valid ordered colorings of
+   1 The minimum distance lower bound was calculated using the classical   the local CSS codes to lift to a schedule satisfying the QCEC
+algorithm in [17], [18] as outlined in [16, Sec. V].                       constraints on the full Tanner graph.
+             II. N OTATION AND P RELIMINARIES                        Let
+A. Notation                                                                  X                               X
+                                                                        a=         ag g ∈ F2 [G],    b=              bh h ∈ F2 [NG (K)].
+   In this paper, vectors are denoted by bold lowercase letters,             g∈G                          h∈NG (K)
+matrices by sans serif uppercase letters, sets and groups by
+calligraphic uppercase letters, and graphs and codes by script       Their supports are defined as supp(a) ≜ {g ∈ G : ag ̸= 0} and
+uppercase letters; for example, a, A, A, and G , respectively.       supp(b) ≜ {h ∈ NG (K) : bh ̸= 0}, respectively. Extending
+The identity element of a group is denoted by 1, the identity        the actions linearly, set
+map by id, and e is reserved for an edge of a graph. We write
+Cℓ for a cyclic group of order ℓ and use additive notation
+                                                                                     X                           X
+                                                                        A = L(a) =        ag L(g), B = R(b) =           bh R(h).
+for its elements when convenient. For a subset T of a group,                           g∈G                             h∈NG (K)
+⟨T ⟩ denotes the subgroup generated by T . In particular, ⟨g⟩
+denotes the cyclic subgroup generated by an element g. For           The left and right coset actions commute. Therefore, the binary
+a graph G , V(G ) and E(G ) denote the vertex and edge sets,         coset-based two-block code QK    G (a, b) with check matrices
+respectively. For v ∈ V(G ), N (v) denotes the set of vertices
+adjacent to v, and δ(v) denotes the set of edges incident on                           HX = [A | B],      HZ = [BT | AT ]                  (2)
+v. For integers a, b ∈ N ∪ {0} with a ≤ b, let [a : b] ≜
+{a, a + 1, . . . , b}. For a statement, its indicator function is    has length n = 2m and satisfies HX HTZ = 0 over F2 . When
+defined as 1{statement} ≜ 1 if the statement is true and 0           K is normal, the construction reduces to a two-block group-
+otherwise.                                                           algebra (2BGA) code over G/K. In particular, K = {1} gives
+                                                                     the usual 2BGA construction over G [13]. If the permutation
+B. Quantum CSS Codes                                                 matrices selected by a and b are distinct within their respective
+               X ×n               Z ×n
+   Let HX ∈ Fm
+             2      and HZ ∈ Fm 2      be the CSS PCMs               blocks, then the check weight is w = | supp(a)| + | supp(b)|.
+satisfying
+                      HX HTZ = 0.                   (1)              Example 1 (A [[6, 2, 2]] Code). Consider the binary coset-
+                                                                     based two-block code with trivial subgroup K = {1}, cyclic
+The rows of HX and HZ specify the X- and Z-type checks               group G = C3 ≜ ⟨r | r3 = 1⟩, and a = b = 1 + r ∈ F2 [C3 ].
+that are measured. For each CSS code, we fix a pair of               Here, NG (K) = G and G/K ∼      = G, so this instance is the
+PCMs for stabilizer measurements because the same code may           usual 2BGA code. Under the standard identification F2 [C3 ] ∼=
+admit different generator sets, including redundant low-weight       F2 [x]/(x3 − 1), it can also be seen as a generalized bicycle
+checks.                                                              (GB) code, denoted by GB[1 + x, 1 + x] [13, Sec. IV-E]. Order
+Definition 1 (CSS Tanner graph). The CSS Tanner graph                the cosets by the representatives 1, r, r2 . The action of r is
+G (HX , HZ ) has vertex partition V(G ) = VX ⊔ VD ⊔ VZ , where       represented by a cyclic permutation matrix, as defined in [13,
+VD = {q1 , . . . , qn } is the set of data vertices, and VX and VZ   Eq. (43)],
+                                                                                                         
+are the sets of X- and Z-check vertices, respectively. An edge                                    0 0 1
+(xi , qj ) is present if and only if (HX )i,j = 1, while an edge                           P = 1 0 0.
+(zi , qj ) is present if and only if (HZ )i,j = 1. We denote the                                  0 1 0
+maximum degree of G by ∆(G ).
+                                                                     Consequently,
+C. Coset-Based Two-Block CSS Codes                                                                                               
+  A coset-based two-block code is specified by a finite group                                               1               0   1
+G, a subgroup K ≤ G, and two group-algebra elements.                         A = L(a) = B = R(b) = I + P = 1               1   0,
+Following [11, Secs. II and III], let                                                                       0               1   1
+
+                NG (K) ≜ {g ∈ G : gK = Kg}                           where L(a) = R(a) because C3 is abelian. This gives HX and
+be the normalizer of K in G, and let m = [G : K]. The group          HZ based on (2).
+G acts from the left on the coset space G/K, while NG (K)               The polynomial h(x) = gcd(1 + x, 1 + x, x3 − 1) = 1 + x
+acts from the right, according to                                    has degree 1, so the cyclic 2BGA dimension formula [13,
+                                                                     Eq. (44)] gives k = 2 deg h = 2. Equivalently, both PCMs
+        L(g)(xK) ≜ (gx)K,          R(h)(xK) ≜ (xh)K.                 have rank 2. A minimum-weight logical-operator search gives
+The right action is well defined because h ∈ NG (K). Fix an          d = 2. Hence, the code has parameters [[6, 2, 2]]. Its CSS
+ordering G/K = {x1 K, . . . , xm K}. The corresponding m × m         Tanner graph has X-check vertices x0 , x1 , x2 , Z-check vertices
+permutation matrices are                                             z0 , z1 , z2 , and data vertices A0 , A1 , A2 , B0 , B1 , B2 .2 This
+                                                                     graph has 24 edges, is 4-regular, and is illustrated in Fig. 1.
+              [L(g)]i,j = 1{L(g)(xj K) = xi K},
+and                                                                     2 Here, A = q
+                                                                                  i    i+1 and Bi = qi+4 for i = 0, 1, 2, corresponding to the
+              [R(h)]i,j = 1{R(h)(xj K) = xi K}.                      first and second column blocks of the CSS PCMs, respectively.
+                                  data qubits                                   From X we define two graphs of (diagonals of) squares,
+  X checks                                                        Z checks
+                                                                                Gi□ = (Vi , Q) for i = 0, 1, where squares are viewed as
+                                     A0
+     x0                                                              z0         edges between the vertices on one of their diagonals. Note
+                                     A1
+                                                                                that the square q = ((g, 0), (ag, 1), (gb, 1), (agb, 0)) is labeled
+                                     A2
+     x1                                                              z1         by A × B in a natural way in its four corners, namely
+                                     B0
+
+     x2
+                                     B1
+                                                                     z2                µ(g,0) (q) = (a, b),      µ(ag,1) (q) = (a−1 , b),
+                                     B2
+                                                                                      µ(gb,1) (q) = (a, b−1 ),   µ(agb,0) (q) = (a−1 , b−1 ).
+Fig. 1. The standard CSS Tanner graph of the [[6, 2, 2]] code in Example 1.
+Solid and dashed edges are incident on X- and Z-check vertices, respectively.      Let HA , HB , GA , GB be parity-check and generator matrices
+                                                                                for two classical codes
+
+D. Quantum Tanner Codes                                                             CA = ker(HA ) = im(GTA ),      CB = ker(HB ) = im(GTB )
+   Quantum Tanner codes are defined by a pair of regular
+                                                                                of length |A| and |B|, respectively. The quantum Tanner code
+graphs fitting together in a certain way and a pair of classical
+                                                                                on the above data is then defined as
+codes of length equal to the degree of the graphs. We rephrase
+the original definition from [19] to better suit our needs,                     HX = Tan(I (G0□ ), GA ⊗GB ), HZ = Tan(I (G1□ ), HA ⊗HB ).
+and refer the reader to [16], [25] for generalizations for
+which the results of Section V-B concerning Tanner graph                                  III. Q UANTUM O RDERING C ONSTRAINT
+automorphisms hold or can be adapted to, respectively.
+   First, recall that the incidence graph I (G ) of a graph G =                    There are mX X-check ancillas and mZ Z-check ancillas,
+(V, E) is the bipartite graph with vertices V ⊔ E and edges                     one for each measured stabilizer generator, together with n
+(v, e) for v ∈ V, e ∈ E whenever v ∈ e. If the graph G has                      data qubits.
+labeled local views, that is, for each vertex v ∈ V, the set of                    We use the CX/CZ formulation following ASC [6]. An
+adjacent edges is ordered locally by a µv : δ(v) ∼ = [1 : |δ(v)|],              X-check ancilla ai interacts with a data qubit q through
+then there is a natural labeling/coloring on the edges of I (G ),               (CX)ai →q , while a Z-check ancilla bj interacts with q through
+namely, µ(v, e) = µv (e).                                                       (CZ)bj ,q . The arrow in (CX)a→q specifies that the X-check
+   We will define the Tanner code of a base graph and a local                   ancilla a controls the data qubit q. Since CZ is symmetric,
+code through its Tanner graph. Let G H = (VcH ⊔ VdH , E H ) be a                its subscript lists the two qubits on which it acts. The CZ
+bipartite graph with |VdH | = l, and let B = (Vc ⊔ Vd , E) be an                interaction can be written as a CX interaction conjugated by
+(l, s)-biregular graph with edges labeled/colored by µ : E →                    Hadamard gates on the data qubit:
+VdH such that µ|δ(v) is an isomorphism for all v ∈ Vc . Define
+                                                                                          (CZ)bj ,q = (Ibj ⊗ Hq )(CX)bj →q (Ibj ⊗ Hq ).
+the graph
+                    G = (Vc × VcH ) ⊔ Vd , R
+                                              
+                                                                                Thus, replacing CX by CZ only changes the single-qubit basis
+with edges                                                                      of the data qubit before and after the interaction; it preserves
+                                                                                the Tanner incidence and the two-qubit scheduling constraints.
+      R = {((v, t), q) : (v, q) ∈ E and (µ(v, q), t) ∈ E H }.                   In the standard single-ancilla implementation, each Tanner
+Given orderings on the vertex sets, we can view G H as the                      edge corresponds to 1 two-qubit interaction.
+Tanner graph of a classical code C H with |VcH | × |VdH | parity-                  For a pair of checks (xi , zj ), we define the shared-support
+check matrix H, and G as the Tanner graph of a classical code                   set
+C . In that case, C is called the Tanner code with base graph                                       Sij = N (xi ) ∩ N (zj ).
+B and local code C H , and we denote the parity-check matrix
+of C by Tan(B, H).                                                              This tick-independent set contains the data qubits adjacent to
+   Let G be a group with subsets A, B satisfying a−1 ∈ A,                       both checks. It follows from (1) that |Sij | is even.
+  −1
+b    ∈ B, and agb ̸= g for all a ∈ A, g ∈ G, and b ∈ B.                         Lemma 1 (X–Z commutativity [6, Prop. 1]). For distinct
+We define X = (V, E, Q) as the following square complex.                        ancillas a and b coupled to a common data qubit q, the single-
+X has vertices V = V0 ⊔ V1 where Vi = G × {i}, and edges                        crossing identity is
+E = EA ⊔ EB where
+                                                                                                                             
+              EA = {((g, 0), (ag, 1)) : a ∈ A, g ∈ G},                                   CZ b,q CX a→q = CZ a,b CX a→q CZ b,q .
+              EB = {((g, 0), (gb, 1)) : b ∈ B, g ∈ G}.                          Consequently, reversing the relative order of one X-type and
+                                                                                                                                    
+Equivalently, (V, EA ) is the double cover of the left Cayley                   one Z-type interaction introduces an additional CZ a,b .
+graph Cayl (G, A) and (V, EB ) is the double cover of the right                   We say an ASC schedule of depth λ is a tick-assignment
+Cayley graph Cayr (G, B). The squares of X are                                  vector
+Q = {((g, 0), (ag, 1), (gb, 1), (agb, 0)) : a ∈ A, g ∈ G, b ∈ B}.                           t = (te )e∈E(G ) ∈ [0 : λ − 1]E(G ) ,
+where te is the tick assigned to edge e. Given t, for each          the second imposes the additional ordering-parity condition
+overlapping check pair (xi , zj ), we define its inversion parity   required for a valid syndrome-extraction schedule.
+by                X                                                 Definition 4 (Optimal Syndrome-Extraction Circuit Depth).
+        ηij (t) =     1{t(xi ,q) < t(zj ,q) } (mod 2).
+                                                                    For a fixed pair of CSS PCMs (HX , HZ ), the optimal syndrome-
+                  q∈Sij
+                                                                    extraction circuit depth in the standard single-ancilla model
+Applying Lemma 1 to all qubits in Sij gives the residual            is defined as
+                       η (t)
+ancilla coupling (CZ)aij i ,bj
+                               . Since (CZ)2 = I, this coupling
+                                                                         λ⋆SEC (HX , HZ ) ≜ min{λ : an ASC-feasible schedule
+is absent if and only if ηij (t) = 0. This gives constraint (C3)
+below.                                                                                              of depth λ exists}.
+
+ Definition 2 (ASC Scheduling Constraints [6, Sec. III-D]).            Proposition 1 concerns the correctness of syndrome mea-
+ The tick-assignment vector t is called ASC-feasible if it          surement and does not imply distance preservation or hook-
+ satisfies the following conditions:                                error optimality. In particular, different CX orderings of the
+(C1) edges incident on any check vertex receive distinct ticks;     same depth may lead to different residual errors and circuit
+(C2) edges incident on any data vertex receive distinct ticks;      distances [3], [7].
+(C3) every overlapping X/Z check pair satisfies
+                                                                    A. Quantum-Constrained Edge Chromatic Number
+                             ηij (t) = 0,                    (3)      We now define the quantum-constrained edge chromatic
+     i.e., the induced ordering has even inversion parity.          number using the scheduling constraints in Definition 2.
+
+   We now express these constraints directly in the language of     Definition 5 (Quantum-Constrained Edge Chromatic Num-
+the CSS Tanner graph G . Following standard graph-theoretic         ber). For a fixed pair of CSS PCMs (HX , HZ ), the quantum-
+terminology [26], a matching is a set of pairwise nonincident       constrained edge chromatic number is
+edges. A partition                                                    χ′Q (HX , HZ ) = min{λ : a proper ordered λ-edge coloring
+                 E(G ) = M0 ⊔ · · · ⊔ Mλ−1                                                     satisfying (5) exists}.
+into matchings is equivalently a proper λ-edge coloring, with       Theorem 1 (Optimal Two-Qubit-Depth Characterization). In
+1 color assigned to each matching. For the CSS Tanner graph         the standard single-ancilla CX/CZ syndrome-measurement
+induced by any fixed CSS PCMs, conditions (C1) and (C2)             model,
+state precisely that every tick class is a matching: no 2                          λ⋆SEC (HX , HZ ) = χ′Q (HX , HZ ).
+interactions sharing either a check qubit or a data qubit occur
+in the same layer. Thus, (C1) and (C2) are the classical edge-          Proof: Each two-qubit layer defines 1 tick, and conditions
+coloring constraints, whereas (C3) additionally orders the color    (C1)–(C3) characterize the valid schedules by Proposition 1.
+classes so that every X/Z overlap has even inversion parity.        Minimizing the number of ticks is therefore equivalent to
+                                                                    minimizing the number of colors in Definition 5.
+Definition 3 (Proper Ordered Edge Coloring). A proper or-
+                                                                      The Tanner graph G is bipartite. Hence, if (C3) is omitted,
+dered λ-edge coloring is a map
+                                                                    König’s line-coloring theorem gives χ′ (G ) = ∆(G ) [26].
+                    φ : E(G ) → [0 : λ − 1]                         Since the quantum constraint (C3) is imposed in addition to
+                                                                    proper edge coloring, clearly we have
+such that incident edges receive distinct colors. The ordering
+of the colors induces the gate order: φ(e) < φ(e′ ) means that                     χ′Q (HX , HZ ) ≥ χ′ (G ) = ∆(G ).
+the gate associated with e is applied before the gate associated
+with e′ .                                                           Thus, any depth exceeding ∆(G ) is due to the quantum-
+                                                                    ordering constraint. We define the quantum scheduling gap
+   The following proposition follows directly from Defini-          as
+tions 2 and 3.                                                                γQ (HX , HZ ) ≜ χ′Q (HX , HZ ) − ∆(G ) ≥ 0.
+Proposition 1 (Quantum-Constrained Edge-Coloring Crite-             For a ∆-regular bipartite Tanner graph G , every ∆-edge
+rion). Following Definition 2, a tick-assignment vector t =         coloring is a decomposition into ∆ perfect matchings. Hence,
+(te )e∈E(G ) with te ∈ [0 : λ − 1] is ASC-feasible if and only if   when γQ = 0, the optimal schedule consists of ∆(G ) per-
+                                                                    fect matchings whose ordering satisfies all quantum-ordering
+        [Proper edge coloring]:
+                                                                    constraints in (3).
+            te ̸= te′ , ∀ v ∈ V(G ), e ̸= e′ ∈ δ(v),         (4)
+                                                                    Example 2 (Example 1 Continued). Fig. 2 illustrates a valid
+        [Quantum-ordering constraint]:
+                                                                    4-tick edge coloring of the Tanner graph in Fig. 1 for the code
+        ηij (t) = 0 (mod 2), ∀ (i, j) with Sij ̸= ∅.         (5)
+                                                                    in Example 1. The graph has 24 edges, 1 for each two-qubit
+The first condition is precisely a proper edge coloring of the      interaction in a syndrome-extraction round; each check has
+Tanner graph, with ticks playing the role of colors, while          weight 4, and each data qubit has degree 4. Thus, w = ∆ = 4.
+                                 data qubits                                                                     data qubits
+  X checks                                                          Z checks     X checks                                                           Z checks
+
+                                       A0                                                                              A0
+     x0                                                               z0            x0                                                                z0
+                                       A1                                                                              A1
+                                       A2                                                                              A2
+     x1                                                               z1            x1                                                                z1
+                                       B0                                                                              B0
+                                       B1                                                                              B1
+     x2                                                               z2            x2                                                                z2
+                                       B2                                                                              B2
+
+
+
+                tick 0        tick 1           tick 2      tick 3                                tick 0       tick 1           tick 2      tick 3
+
+
+Fig. 2. A quantum-valid 4-edge coloring of the CSS Tanner graph in Fig. 1.     Fig. 3. The order-3 LocalASC reduction for the [[6, 2, 2]] code. The 8
+Solid and dashed edges represent CX and CZ gates, respectively. Each color     saturated edges are orbit representatives and correspond to the tick variables
+class is a perfect matching of size 6, and ηij (t) = 0 for every overlapping   of the orbit model. The remaining 16 edges are shown faintly, since all edges
+X/Z check pair.                                                                in the same orbit receive the same tick. Each monochromatic orbit contains
+                                                                               3 edges.
+
+
+
+Its 4 tick classes form a partition E(G ) = M0 ⊔ · · · ⊔ M3 ,                       IV. L OCAL ASC: L OCAL AUTOMORPHISM -AWARE
+where each Mℓ is a perfect matching containing 6 edges,                                        S YNDROME C OMPILATION
+one incident on each data-qubit vertex and each check vertex.                    In this section, we introduce LocalASC with a motivating
+Hence, (C1) and (C2) hold. For (C3), direct evaluation of the                  example that illustrates how a code’s algebraic structure can
+9 overlapping check pairs gives                                                be exploited to perform ASC locally.
+                                    
+                           2 0 2                                              Example 3 (Example 2 Continued). For the code in Exam-
+         ηij (t) 0≤i,j≤2 = 2 2 0 mod 2 = 03×3 .                              ple 1, the unreduced ASC model uses 24 edge variables and
+                            0 2 2                                              finds a depth-optimal 4-tick schedule. The group Aut(G ) has
+                                                                               order 48 and contains elements of orders 1, 2, 3, 4, and 6.
+For instance, the 4 shared qubits (A0 , A2 , B0 , B2 ) of (x0 , z2 )
+contribute                                                                        Let P be the cyclic permutation matrix in Example 1,
+                                                                               corresponding to the translation 0 7→ 1 7→ 2 7→ 0 on C3 .
+                                                                               Since A = B = I + P is circulant, PAPT = A and PBPT = B.
+                                                                 
+ η0,2 (t) = 1{0 < 1} + 1{3 < 2} + 1{1 < 0} + 1{2 < 3}
+             =2≡0        (mod 2).                                              Define the permutation of the 2 data-qubit blocks by
+                                                                                                                  
+                                                                                                              P 0
+Thus, the assignment satisfies (C3) and is ASC-feasible by Def-                                       Q=             .
+                                                                                                              0 P
+inition 2. Equivalently, Proposition 1 implies that no residual
+CZ coupling remains between any overlapping ancilla pair.                      Then, PHX QT = HX and PHZ QT = HZ . Thus, the simultaneous
+Since w = ∆(G ) = 4, the scheduling lower bound is attained,                   cyclic permutation
+and
+                                                                                            h = (x0 x1 x2 )(z0 z1 z2 )(A0 A1 A2 )(B0 B1 B2 )
+                         χ′Q = 4 = ∆.
+                                                                               preserves both the X- and Z-type Tanner incidences. Hence,
+Thus, the pair of CSS PCMs is weight-optimal, the displayed                    h ∈ Aut(G ). Moreover, h3 = id and h ̸= id, so
+schedule is lower-bound-saturating and hence depth-optimal,
+and γQ = 0 for the [[6, 2, 2]] running example.                                                           ⟨h⟩ ∼
+                                                                                                              = C3 ≤ Aut(G ).
+  Let ∆D denote the maximum data-qubit degree of G . Every                     Therefore, ⟨h⟩ is precisely the cyclic translation symmetry
+ASC-feasible schedule satisfies                                                inherited from the two-block construction.
+                                                                                  The numerical search identifies ⟨h⟩ as supporting an ASC-
+                     λ ≥ max{w, ∆D } = ∆(G ).                                  feasible schedule at λ = 4. The two nonidentity elements of
+                                                                               ⟨h⟩ move every Tanner edge. Hence, each edge orbit contains
+We call an ASC-feasible schedule depth-optimal if its depth
+                                                                               exactly three edges, and
+is χ′Q , and lower-bound-saturating if its depth is ∆(G ). Every
+lower-bound-saturating schedule is depth-optimal. We call a                                                            |E(G )|   24
+                                                                                                  E(G )/⟨h⟩ =                  =    = 8.
+pair of measured CSS PCMs weight-optimal if                                                                             |⟨h⟩|    3
+                           χ′Q (HX , HZ ) = w.                                 Fig. 3 shows the corresponding orbit representation. Solving
+                                                                               for one tick variable per orbit and lifting the resulting as-
+Since χ′Q ≥ ∆(G ) = max{w, ∆D }, weight optimality implies                     signment recovers the coloring in Fig. 2. Each of the 8 orbit
+w ≥ ∆D and the existence of a depth-w schedule attaining the                   variables determines the common tick assigned to the 3 Tanner
+degree lower bound.                                                            edges in its orbit. Each color class in Fig. 2 is a perfect
+matching, and Example 2 verifies (C3) for all 9 overlapping          Algorithm 1: LocalASC at a fixed depth
+check pairs. Therefore, the lifted coloring is quantum-valid.         Data: A fixed pair of measured CSS PCMs HX , HZ , a
+   Motivated by Example 3, we now formalize the orbit re-                     depth λ ≥ max(w, ∆D ), and an ordered family
+duction and the LocalASC procedure. We consider a subgroup                    of subgroups H1 , . . . , HΓ ≤ Aut(G ).
+H ≤ Aut(G ) whose elements preserve the vertex classes VX ,           Result: An ASC-feasible global schedule t, or no
+VD , and VZ .                                                                   schedule found in the selected invariant
+   Orbit Model: We say that a global schedule t is H-invariant                  classes.
+                                                                    1 Construct the CSS Tanner graph G
+if
+                                                                    2 Form all constraints of Definition 2 on G
+            th(e) = te ,       ∀ h ∈ H, ∀ e ∈ E(G ),                3 for j ∈ [1 : Γ] do
+                                                                    4     H ← Hj
+or, equivalently, if t is constant on every edge orbit.
+                                                                    5     Form the edge-orbit set O and orbit map π of
+Definition 6 (Orbit-Reduced ASC Model). Let H be a sub-                     Definition 6
+group of Aut(G ) acting on E(G ). Let O ≜ E(G )/H denote            6     if two distinct edges incident on the same vertex
+the set of edge orbits, and let π : E(G ) → O be the orbit                  belong to the same orbit then
+projection defined by π(e) ≜ He. For a fixed depth λ,               7          continue
+introduce one tick variable τo ∈ [0 : λ − 1] for each orbit         8     end
+o ∈ O. The corresponding lifted assignment on the original          9     Introduce τo ∈ [0 : λ − 1] for each o ∈ O
+Tanner edges is                                                    10     Replace te by τπ(e) in every original constraint
+                           π     τ                                 11     Solve the resulting orbit-reduced model at depth λ
+               E(G ) −−→ O −−→ [0 : λ − 1],                                 within its time limit
+                    e 7−→ π(e) 7−→ τπ(e) ≜ te .                    12     if a feasible orbit assignment τ is found then
+                                                                   13          Set te ← τπ(e) for every e ∈ E(G )
+Hence, the lifted schedule is H-invariant by construction. The
+                                                                   14          Independently verify (4) and (5) on the lifted
+H-orbit model is obtained from Definition 2 by the exact
+                                                                                 schedule
+substitution te = τπ(e) for every e ∈ E(G ):
+                                                                   15          if both constraints hold on the full Tanner
+   [Proper edge coloring]: ∀ v ∈ V(G ), ∀ e ̸= e′ ∈ δ(v),                        graph G then
+                         τπ(e) ̸= τπ(e′ ) ,               (6)      16              return t
+                                                                   17          end
+   [Quantum-ordering constraint]: ∀ (i, j) with Sij ̸= ∅,
+    X                                                              18     end
+       1{τπ(xi ,q) < τπ(zj ,q) } = 0 (mod 2).             (7)      19 end
+
+   q∈Sij                                                           20 return no ASC-feasible schedule found at depth λ
+                                                                       among the selected subgroups
+All vertices, incident-edge sets δ(v), and common supports Sij
+appearing in these constraints are those of the original Tanner
+graph G .
+                                                                   Thus, a smaller subgroup imposes fewer equality constraints
+Theorem 2 (Orbit-Invariant Schedule Lifting). Fix λ ≥ 1 and        on the edge ticks and cannot increase the minimum depth.
+a subgroup H ≤ Aut(G ), and let π be the orbit map in
+                                                                      LocalASC Procedure: Algorithm 1 summarizes the com-
+Definition 6. For an orbit assignment τ = (τo )o∈O , define
+                                                                   plete procedure. In practice, if two distinct edges incident
+                                
+                     t = τπ(e) e∈E(G ) .                           on the same check or data vertex belong to the same orbit,
+                                                                   they must receive the same tick and violate the proper-
+Then τ satisfies Definition 6 if and only if t satisfies Defini-   edge-coloring constraint. We exclude such subgroups before
+tion 2 and is H-invariant. Consequently, this correspondence       solving the orbit-reduced model. A feasible orbit assignment is
+is a bijection between the two sets of assignments in the same     accepted only after its lift has been verified against all global
+tick domain [0 : λ − 1].                                           constraints (C1)–(C3).
+      Proof: See Appendix A.                                          Choice of the Subgroup Family H1 , . . . , HΓ : For a general
+   By Theorem 2, feasibility of the orbit model at λ =             CSS code, we compute Aut(G ) using nauty [27], with
+max(w, ∆D ) certifies a lower-bound-saturating, and hence          VF2 [28] when necessary. If Aut(G ) contains a nontrivial
+depth-optimal, schedule. In contrast, infeasibility excludes       element of odd order, we take H1 to be generated by one of
+only H-invariant schedules and does not imply global infea-        maximum odd order. Although H1 contains no automorphism
+sibility. Let λOR (H) denote the minimum depth among H-            of order 2, distinct edges incident on the same vertex may still
+invariant ASC-feasible schedules. If H2 ≤ H1 , then                belong to the same orbit. Algorithm 1 excludes such subgroups
+                                                                   before solving. If H1 passes this check, we first solve the
+   χ′Q (HX , HZ ) = λ⋆SEC (HX , HZ ) = λOR ({1})                   model for H1 with a 10 seconds time limit. If Aut(G ) has
+                                     ≤ λOR (H2 ) ≤ λOR (H1 ).      no nontrivial element of odd order, or if H1 places two edges
+incident on the same vertex in the same orbit or its orbit-                       identities hold, the pairs (Pl , Ql ) for l = 0, . . . , ν − 1
+reduced model is infeasible at depth λ, we try subgroups                          form the translation subgroup Cν .
+of Aut(G ) in decreasing order of their cardinalities. These                  2) Noncyclic abelian coordinates. For a noncyclic abelian
+include cyclic subgroups, subgroups generated by 2 elements,                      candidate, take r = 2 or 3 with dj ≥ 2. For each
+and Aut(G ) itself, and each model is solved with a 60 seconds                    coordinate j, choose g with gj = 1 and gℓ = 0 for
+time limit. If the first attempt to solve the model for H1 reaches                every ℓ ̸= j. The permutations P and Q induced by
+its time limit without an outcome, we first try the selected                      each ρg must satisfy both identities in (9). The verified
+subgroups of larger cardinality than H1 and then solve the                        translations generate an abelian subgroup.
+model for H1 again with a 30 minutes time limit. Algorithm 1                   Here, we use the standard translation symmetry of two-
+returns the first ASC-feasible schedule found among the se-                 block group-algebra codes [11], [13]. Let a, b ∈ F2 [G], and
+lected subgroups. The family need not contain every subgroup                let A = L(a) and B = R(b) be their matrices under left and
+of Aut(G ), since the nontrivial-subgroup models are used only              right multiplication on G, respectively. When G is abelian,
+to search for a feasible schedule with fewer variables than the             simultaneous translation of the checks and both data-qubit
+unreduced model. The identity subgroup H = {1} recovers                     blocks by any g ∈ G preserves the two PCMs in (2).
+the unreduced ASC model.                                                    Once the coordinate translations have been verified, their
+  V. C ONSTRUCTING AUTOMORPHISMS FOR L OCAL ASC                             compositions give all translations in G. The implementation
+                                                                            used here constructs the full translation group, corresponding
+   LocalASC requires a verified subgroup H ≤ Aut(G ) of
+                                                                            to the coset-based code QK     G (a, b) with K = {1}. It does
+the Tanner graph associated with the measured CSS PCMs.
+                                                                            not implement the general coset space G/K for an arbitrary
+This subgroup does not need to be the full Tanner graph
+                                                                            subgroup K ≤ G. The algebraic structure of the general
+automorphism group. When the code construction provides
+                                                                            coset-based two-block construction may also yield nonabelian
+candidate symmetries, we construct the induced permutations
+                                                                            candidates for H, which we do not study here.
+of the checks and data qubits and verify them directly on
+                                                                               Construction of the Translation Action: Algorithm 2 forms
+the measured PCMs. If no construction-based candidate is
+                                                                            the translation generators using (8) and verifies their induced
+available or all candidates fail verification, we use the generic
+                                                                            check and data-qubit permutations on the measured CSS
+graph-automorphism routine described in Section IV. In this
+                                                                            PCMs.
+section, we describe how to construct such subgroups, espe-
+                                                                               The output S of Algorithm 2 provides candidate subgroups
+cially for two-block and quantum Tanner codes.
+                                                                            H ≤ S for Algorithm 1. Preservation of the vertex classes and
+A. Automorphism Subgroups for Two-Block CSS Codes                           Tanner graph incidences does not guarantee that distinct edges
+   For a two-block CSS code of length n, the square matrices                incident on the same vertex belong to distinct edge orbits. This
+A and B have order ν ≜ n/2, so both PCMs have size ν ×2ν as                 condition is checked separately before solving, as required
+in (2). The first and second blocks of ν columns correspond to              by the proper-edge-coloring condition in Definition 2. Only a
+the data-qubit sets {q1 , . . . , qν } and {qν+1 , . . . , q2ν }, respec-   lifted assignment that passes the final verification is accepted
+tively.                                                                     as an ASC-feasible schedule.
+   For the construction-based candidates, identify the X-check                 For the [[36, 4, 4]], [[36, 4, 6]], and [[108, 12, 6]] codes in
+indices, the Z-check indices, and the indices within each data-             Table I, Algorithm 2 returns C3 × C6 , C3 × C6 , and C54 ,
+qubit block with the elements of the following abelian group                respectively. The orbit-reduced models of these groups are
+                                                     r                      infeasible at depth 6, but those of their odd-order subgroups
+                                                                            yield depth-6 schedules without computing Aut(G ). For the
+                                                     Y
+           G = Cd1 × · · · × Cdr ,      ν = |G| =          dj .
+                                                     j=1                    [[108, 12, 6]] code, this reduces the average LocalASC runtime
+                                                                            from 769 to 31 milliseconds.
+For u = (u1 , . . . , ur ) and g = (g1 , . . . , gr ) in G, define
+                                                                            B. Automorphism Groups of Quantum Tanner Codes
+                          ρg (u) ≜ u + g.                            (8)
+                                                                               Consider a classical Tanner code C with parity-check matrix
+In addition, in each coordinate j, the addition is modulo dj .              Tan(B, H) with bits on the variable nodes of an (l, s)-biregular
+We apply ρg to the X-check indices, the Z-check indices, and                base graph B = (Vc ⊔Vd , E) and constraints given by an m×l
+the indices within each data-qubit block. We verify the induced             parity-check matrix H with Tanner graph G H = (VcH ⊔VdH , E H ),
+permutations on the measured CSS PCMs.                                      at each local view. The code C has Tanner graph G with vertex
+  1) Cyclic coordinates. For r = 1 and d1 = ν, translation                  set Vx ⊔ Vd where Vd are the variable nodes and Vx = Vc × VcH
+      by g = (1) applies the same cyclic shift to the X-check               are the check nodes. An automorphism f ∈ Aut(B) induces
+      indices, the Z-check indices, and the qubit indices within            a map
+      each data-qubit block. We use this permutation only if
+                   PHX QT = HX ,          PHZ QT = HZ ,              (9)                      f˜ : Vx ⊔ Vd           Vx ⊔ Vd
+                                                                                                Vx ∋ (v, t)         (f (v), t)
+     where P applies the shift to the X- and Z-check indices
+     and Q applies it within each data-qubit block. If both                                       Vd ∋ q              f (q).
+  Algorithm 2: Construction and verification of an au-             Corollary 1. f˜ ∈ Aut(G ) if and only if id ⊔f |δ(v) ∈ Aut(G H )
+  tomorphism subgroup                                              for all v ∈ Vc . In particular, f˜ ∈ Aut(G ) if f ∈ Aut(B) is
+   Data: Binary CSS PCMs HX , HZ with the same                     label-preserving.
+           data-qubit columns.                                          Proof: See Appendix C.
+   Result: A verified subgroup S ≤ Aut(G ), represented               The definition of f˜σ generalizes straightforwardly to quan-
+             by a set of generators T , or no                      tum Tanner codes, where we have two local codes instead of
+             construction-based subgroup found.                    one. We write I (X ) = I (G0□ ) ∪ I (G1□ ) and call this the
+ 1 if both PCMs have size ν × 2ν then
+                                                                   vertex-square incidence graph of X . In Aut(I (X )), we only
+ 2     Form T from the shift by g = (1) in Cν using (8),           consider automorphisms that map V0 to V0 , V1 to V1 , and Q
+         acting on the X- and Z-check indices and within           to Q. Theorem 3 then follows the same way as Proposition 2.
+         each data-qubit block
+ 3     if the induced P and Q satisfy both identities in (9)       Theorem 3. Given f ∈ Aut(I (X )) and permutations σv on
+         then                                                      the check nodes of GGA ⊗GB for each vertex v of V0 and on
+ 4          return S = ⟨T ⟩                                        the check nodes of GHA ⊗HB for each v ∈ V1 , the map f˜σ is
+ 5     end                                                         an automorphism of the quantum Tanner code defined on X
+ 6     for each G = Q  Cd1 × · · · × Cdr with r = 2 or 3,          using HA ⊗ HB and GA ⊗ GB as local restrictions if and only
+                          r                                        if
+         dj ≥ 2, and j=1 dj = ν do
+ 7          Form T from the r coordinate shifts ρg with                  σv ⊔ f |δ(v) ∈ Aut(GGA ⊗GB ) for all v ∈ V0 , and
+              gj = 1 and gℓ = 0 for ℓ ̸= j, acting on the X-
+              and Z-check indices and within each                        σv ⊔ f |δ(v) ∈ Aut(GHA ⊗HB ) for all v ∈ V1 ,
+              data-qubit block                                     where δ(v) ⊆ E(I (X )).
+ 8          if each generator induces P and Q satisfying
+              both identities in (9) then                             It is sometimes easier to picture the graphs G0□ , G1□ rather
+ 9               return S = ⟨T ⟩                                   than the square complex X , and automorphisms on I (G0□ )
+10          end                                                    and I (G1□ ) form automorphisms on I (X ) if they agree on
+11     end                                                         Q. Quantum Tanner codes from the bipartite construction have
+12 end                                                             G0□ ∼= G1□ , with the isomorphism given, for example, by the
+13 return no construction-based subgroup found                     identity map on the underlying group when X is a left-right
+                                                                   Cayley complex. However, the map ϕ from the edges of G0□
+                                                                   to the edges of G1□ induced by the construction is not a graph
+                                                                   automorphism. The connection between the automorphism
+As a function on vertex sets, f˜ is well-defined and invertible.   group of the square complex and these graphs is given in
+More generally, we can, given a permutation σv : VcH → VcH         Proposition 3. In particular, an automorphism g ∈ Aut(I (X ))
+for each v ∈ Vc , define the function                              is uniquely defined by its restriction to I (G0□ ).
+
+               f˜σ : Vx ⊔ Vd           Vx ⊔ Vd                     Proposition 3. An automorphism f ∈ Aut(I (G0□ )) is a
+                                                                   restriction of an automorphism on I (X ) if and only if
+                Vx ∋ (v, t)         (f (v), σv (t))                ϕf |Q ϕ−1 induces a function on the vertices of G1□ . In that
+                   Vd ∋ q               f (q).                     case, the induced function is the only extension of f to I (X ).
+                                                                        Proof: f is an invertible function on the vertices of V0 and
+Next, we will consider sufficient conditions for f˜ and f˜σ        the squares of X . To extend f to X , squares sharing vertices
+to be graph homomorphisms of G , and hence Tanner graph            in V1 must be mapped to squares sharing vertices in V1 . The
+automorphisms for C .                                              induced map is ϕf ϕ−1 on the edges of G1□ .
+                                                                      When X is a left-right Cayley complex of an abelian group
+Proposition 2. Let f ∈ Aut(B) and permutations σv on VcH
+                                                                   G, the group G acts on X by group multiplication in a way that
+be given, and define f˜σ as above. Then
+                                                                   preserves edge labels. For example, an edge (g, ag) is mapped
+ f˜σ ∈ Aut(G ) ⇐⇒ σv ⊔ f |δ(v) ∈ Aut(G H ) for all v ∈ Vc .        by h ∈ G to an edge (hg, ahg), both of which are labeled
+                                                                   by a (and a−1 ). The induced map h̃ on G therefore respects
+     Proof: See Appendix B.                                        any local codes, leading to Theorem 4. Here, we say that a
+   The automorphisms f˜σ can be thought of as symmetries f         quantum Tanner code is constructed from the group G if the
+of the base graph B and symmetries ψv of the Tanner graph          underlying square complex X is a left-right Cayley complex
+G H that fit together, in the sense that ψv = σv ⊔ f |δ(v) . In    on G such as in Section II-D. In [16], it is shown that, in a more
+principle, one can also have automorphisms that come from          general setting, there is still an underlying group, in which case
+symmetries between G H and B, but we will not consider this        we say the code is constructed from that group. Also, recall
+case further here, as it is very restrictive.                      that quadripartite codes constructed from the group G can be
+                                                                   seen as codes from the bipartite construction on G × C2 .
+Theorem 4. Let G be the Tanner graph of a quantum                  no two edges sharing an endpoint are mapped to the same
+Tanner code constructed from the group G using the bipartite       edge in the quotient graph, an edge coloring on G /R defines
+construction. If G is abelian, then G ⊆ Aut(G ).                   an edge coloring on G . However, a quantum-valid ordered
+                                                                   coloring on G /R does not necessarily give a quantum-valid
+   More generally, let CG (A) ⊆ G denote the centralizer of A
+                                                                   ordered coloring on G (see Section A-A for an example). We
+in G, that is, CG (A) = {g ∈ G : ag = ga for all a ∈ A}.
+                                                                   therefore instead consider the graph G directly, demanding
+Then CG (A) acts on the square complex X on the left, and
+                                                                   that edges identified in G /R have the same color. In principle,
+CG (B) acts on X on the right.
+                                                                   any partition on the edges of G respecting X and Z edges
+Example 4. A [[45, 7, 4]] quantum Tanner code can be con-          could be used. When the partition comes from a partition of
+structed as follows. Take G = C10 , A = {7, 0, 3}, B =             vertices, the approach is equivalent to adding certain extra
+{4, 5, 6}, and                                                     constraints on the ordered coloring of G /R to make it lift to
+                                                                 a quantum-valid coloring of G . Each even parity constraint on
+                  1 0 1                          
+                                                                   G maps to an even parity constraint on G /R, possibly with
+      HA = GB =             , GA = HB = 1 1 1 .
+                  0 1 1                                            many redundant constraints.
+This leads to a maximum row and column weight of ∆ = 6,              For some quantum Tanner codes, there are apparent ways to
+as we have made sure that the third element of A and B,            partition the edges of their Tanner graphs. For quantum Tanner
+corresponding to the heavy column of HA and GB , is not self-      codes defined on a quadripartite square complex
+inverse. Using the (original) bipartite construction, we get n =
+1                             1                                              X = (V00 ⊔ V10 ⊔ V01 ⊔ V11 , EA ⊔ EB , Q),
+2 |G||A||B| = 45 and k ≥ 2 |G|(|A||B| − 4kA kB ) = 5. Since
+G is abelian, Theorem 4 tells us that G ⊆ Aut(G ). One can         such as those constructed using the quadripartite construc-
+construct a depth-6 schedule for the code using LocalASC with      tion, the following partition does not identify adjacent
+a subgroup C5 ⊆ G, thereby reducing the coloring problem           edges, and is therefore valid. Check nodes of G coming
+from 240 to 48 variables.                                          from the same set of vertices Vij and the same row of
+   The [[325, 14, 9]], [[666, 4, d ≥ 13]], [[666, 8, d ≥ 13]],     the corresponding local parity-check matrix are identified,
+[[1225, 32, d ≥ 13]], and [[1225, 225, 6]] quantum Tanner          as well as variable nodes with the same labels on the
+codes are constructed similarly to the [[45, 7, 4]] code, in       same vertex sets, i.e., ((g, 00), (ag, 10), (gb, 01), (agb, 11)) ∼
+such a way that G0□ and G1□ both are complete graphs.              ((h, 00), (ah, 10), (hb, 01), (ahb, 11)).
+In particular, these graphs have no parallel edges, which is          The edges of quantum Tanner codes where A and B
+believed to be beneficial for belief propagation decoders [14].    contain no self-inverse elements can be partitioned according
+The underlying groups are all cyclic, meaning that Theorem 4       to whether they connect to an X or Z type check and their
+applies, giving the automorphism groups C26 , C37 , C37 , C50 ,    label, which is the label of the variable node in the local view
+and C50 , respectively. Note that none of these codes are          of the check node it connects to. Note that this partition is not
+quadripartite, so the approach of [24] does not apply to them.     necessarily induced by any partition of the vertices.
+   In Example 4, the quantum Tanner codes are constructed             In the last case, a quantum-valid coloring of the two 0-rate
+from Cayley graphs following the construction described in         CSS codes (HA , GA ), (HB , GB ) will often lift to a quantum-
+Section II-D. Similar to how coset codes generalize two-block      valid coloring of the quantum Tanner code. The depth of this
+group-algebra codes, we can construct quantum Tanner codes         circuit is the product of the two circuit depths, and since
+from certain non-Cayley graphs. Then the subgroup obtained         the column and row weights are products of the local codes’
+from Theorem 4 will be somewhat smaller.                           column and row weights, the resulting circuit may be depth-
+                                                                   optimal. In this way, one can design codes with optimal-depth
+Example 5. Consider the [[180, 26, 6]] code from [16]. It is       circuits by choosing local codes with optimal-depth circuits.
+constructed using the same local codes HA , HB , GA , GB as in
+Example 4, leading to a maximum row and column weight of           Theorem 5. Quantum-valid ordered colorings for the CSS
+∆(G ) = 6. The square complex X is constructed using the           codes (GA , HA ), (GB , HB ) of depth λ1 and λ2 define a
+Petersen graph, a non-Cayley graph made by joining two 5-          quantum-valid coloring of depth λ1 λ2 for any quantum Tanner
+cycles to make a 3-regular graph with 10 vertices and girth        code with local codes defined by
+5. As such, Theorem 4 tells us that C5 × C2 ∼
+                                            = C10 ⊆ Aut(G ),           CA = ker(HA ) = im(GTA ),     CB = ker(HB ) = im(GTB ),
+since the quadripartite construction is used. LocalASC finds
+a depth-6 schedule for syndrome extraction using both the          if the local view of variable node b in G (GB , HB ) shares no
+subgroups C5 and C10 .                                             colors with the local view of b−1 for all b ∈ B.
+Remark 1. A partition of the VX , VD , and VZ vertices of a             Proof: See Appendix D.
+Tanner graph G defines a quotient graph G /R that can be              For there to exist a coloring of G (GB , HB ) where b and
+viewed as a Tanner graph of a CSS code. As all edges of            b−1 do not share any colors, we need B to have no self-
+G go between data vertices and check vertices, each edge of        inverse elements. This is the case, for example, for the
+G is mapped to an edge of the quotient graph. Therefore, if        [[666, 8, d ≥ 13]] quantum Tanner code. For B to contain
+no self-inverse elements, it must have even order, which is         by delaying the initialization of one of the groups of ancillas (Z
+the case for example for all codes in [21], which are also          or X) and starting to perform CNOTs while the second group
+quadripartite. We suspect it may be possible to apply a similar     of ancillas is initialized, as done in the syndrome-extraction
+strategy to that in Theorem 5 to the quadripartite case.            circuits of BB codes [7] or in the construction of left-right
+                                                                    circuits [3].
+                 VI. N UMERICAL R ESULTS                               For performance benchmarking, we run memory experi-
+   We apply LocalASC and ASC to selected pairs of measured          ments as described above using Higgott’s stimbposd [33]
+CSS PCMs. Both LocalASC and ASC use the CP-SAT solver               implementation of belief propagation with ordered statistics
+in OR-Tools [29]. The LocalASC runtimes reported in Ta-             decoding and combination-sweep of order 10 (BP+OSD-
+ble I include computing Aut(G ) using nauty [27], selecting         CS10). We use a maximum of 1000 BP iterations. Each X- or
+a subgroup, and solving the resulting orbit-reduced model.          Z-memory experiment consists of two independent runs, each
+The reported ASC runtime includes building and solving the          stopped after 50 logical errors or 106 samples. Within each
+unreduced model with the solver of [6]. Because the parallel        comparison, the experiments use the same code and differ
+CP-SAT search is nondeterministic, the reported LocalASC            only in the syndrome-extraction schedule. The logical error
+and ASC runtimes for each completed instance are averaged           rate (LER) per cycle in a W-basis experiment we compute is
+over 10 independent runs. Instances for which no ASC-feasible       defined by Aydin et al. [11, Sec. VI] as
+schedule is found within the 30 minutes time limit are not                                                1/d
+repeated and are reported as > 30 min. All computations                                         Ne,d,W (p)
+                                                                         pL,W (p) = 1 − 1 −                     , W ∈ {X, Z}.
+were performed on a single machine with an 8-core Apple                                         Ns,d,W (p)
+M3 processor and 24 GB of memory. Moreover, we verified             Here, Ne,d,W (p) is the number of logical errors that occurred
+all exact minimum distances reported in this paper using the        in a Monte Carlo simulation of the W-basis experiment with
+distance-computation methods of [30]. Table I lists the CSS         Ns,d,W (p) simulated trials and physical error rate p. We also
+code instances for which LocalASC finds an orbit assign-            report the LER per cycle as the complement to the simultane-
+ment whose lift satisfies all QCEC constraints. Consequently,       ous success probability
+χ′Q (HX , HZ ) = w = ∆(G ) for every entry. Each schedule is
+lower-bound-saturating and depth-optimal, while each pair of                        pL = 1 − (1 − pL,X )(1 − pL,Z ).
+measured CSS PCMs is weight-optimal and has γQ = 0. The
+                                                                    As in [11], the computed pseudo-threshold solves the break-
+code and the PCMs in Table I are available at [23].
+                                                                    even condition
+   To assess the circuit-level performance of the syndrome-
+extraction schedules, we simulate memory circuits using                                pL (pth ) = 1 − (1 − pth )k
+stim [31]. For Z (resp. X)-basis experiments, we initialize the
+data qubits in the |0⟩ (resp. |+⟩) state and perform d rounds       and the heuristic fitting formula for the sub-threshold regime
+of syndrome extraction following the obtained schedule for a        is quadratic in p in the exponent
+quantum code of minimum distance d. The Z-check (resp.                                                            2
+                                                                                      p̃L (p) = pdcirc /2 eα+βp+γp ,
+X-check) ancillas are initialized in |0⟩ (resp. |+⟩) and act
+as the target (resp. control) of the CNOT gates. Ancillas are       where dcirc is the overall circuit distance defined below. Since
+measured and reinitialized at each round. We perform a final        the schedules produced by LocalASC are solver dependent, we
+readout of all data qubits in the corresponding basis at the        go through the same circuit filtering step as Zhang et al. [6],
+end of the circuit. For a fair comparison with the numerical        but without a fixed random seed for the noise sampling. In this
+implementation of coset-based codes [11], we also do not            step, we run LocalASC a number of times. For each schedule
+consider a perfect final round in the experiments, in contrast      found, we run a decoding experiment with 105 trials at a single
+to other implementations of memory experiments [7].                 noise level p = 0.001 and a maximum of 10 BP iterations.
+   Since we extract both X- and Z-check syndromes, the re-          At the end, we select the schedule that induced the lowest
+sulting detector error model [32] becomes considerably large,       LER per cycle. For Fig. 4, we ran the filtering for 50 steps to
+particularly under the circuit-level noise model we consider.       select the best performing schedule. The results of the memory
+Here, all single- and two-qubit gates, state initializations,       experiments for the [[48, 4, 8]] coset-based code [11] reported
+measurements, and idle qubits in any circuit tick are prone         in Fig. 5 use the schedules obtained from the filtering step. We
+to errors. All noise locations have the same physical error         consider only points with at least 5 logical errors, summed
+rate p. Specifically, single-qubit gates and idle qubit locations   over the X- and Z-memory experiments. The extrapolation
+are followed by a single-qubit depolarizing channel with            uses only those below the computed pseudo-threshold.
+probability p; two-qubit gates are followed by a two-qubit             To analyze how different schedules preserve the code’s
+depolarizing channel with probability p; initializations in the     error-correcting capabilities, we consider the circuit distance,
+Z (resp. X) basis are followed by an X (resp. Z) error with         as in [3]. In general, the circuit distance is the minimum weight
+probability p, and measurement outcomes are flipped with            of an error e that does not flip any detectors but flips at
+probability p. Note that for some codes, there are ways to re-      least one observable [32]. That is, for a detector error matrix
+duce idle positions over several rounds of syndrome extraction      Hdem and a corresponding observables matrix L, the circuit
+distance is given by min |e| such that e ∈ ker(Hdem ) \ ker(L).                                               For the [[72, 12, 6]] BB code, we compare the depth-7
+Strikis et al. build on this definition and use the overall                                                syndrome-extraction schedule of Bravyi et al. [7] with a
+circuit distance dcirc = min{dX,circ , dZ,circ }, as it determines the                                     depth-7 LocalASC schedule using the same noise model and
+leading-order scaling of the logical failure probability. Here,                                            decoder settings. The LocalASC schedule gives an estimated
+dW,circ is the circuit distance of a W-basis memory experiment                                             LER comparable to that of the schedule of Bravyi et al. in
+with d rounds of syndrome extraction for W ∈ {X, Z}. In                                                    these simulations. This benchmark complements the [[48, 4, 8]]
+the simulations, we estimate the circuit distance by using                                                 comparison by considering an instance with χ′Q = 7 > ∆ = 6.
+QDistRndMW from Webster’s codeDistance package [34]                                                        The results are presented in Appendix E.
+running at most 5000 iterations. Using this, we found an upper
+bound of 5 for all [[48, 4, 8]] schedules, which we use in the                                                           VII. D ISCUSSION AND C ONCLUSION
+extrapolation.                                                                                                In this paper, we formulated low-depth CSS syndrome
+                                                                                                           extraction as an ordered edge-coloring problem with quantum
+                                                8                                                          parity constraints. The resulting QCEC number equals the
+                                                                                                           minimum two-qubit depth in the standard single-ancilla model.
+
+
+
+
+                       LER per cycle (×10−5 )
+                                                7                                                          We then introduced LocalASC, which reduces the QCEC con-
+                                                                                                           straint system to edge orbits under a vertex-class-preserving
+                                                6                                                          automorphism subgroup and lifts a feasible orbit assignment to
+                                                                                                           the full Tanner graph. LocalASC finds depth-w schedules for
+                                                                                                           18 pairs of measured CSS PCMs from two-block and quantum
+                                                5                                                          Tanner codes, with χ′Q = w = ∆(G ) and w ∈ {6, 8, 9, 12}.
+                                                                                                           All 18 PCM pairs are weight-optimal and have zero quantum
+                                                                                                           scheduling gap.
+                                                4                                                             Moreover, QCEC and LocalASC depend on the measured
+                                                    0      10       20       30       40           49      CSS PCMs rather than solely on the stabilizer group they gen-
+                                                        Schedules ordered by estimated LER                 erate. Removing dependent checks preserves the row spaces
+                                                                                                           but may change the Tanner graph and its automorphism group.
+Fig. 4. LocalASC filtering with 50 steps for the [[48, 4, 8]] coset-based code                             Conversely, dependent checks may be added to increase the
+at physical noise level p = 0.001.                                                                         available symmetry, provided that the original checks are
+                                                                                                           retained and the maximum Tanner graph degree ∆(G ) is
+                                                                                                           unchanged. Any schedule for the enlarged pair of PCMs can
+                                  10−1                                                                     then be restricted to the original checks without increasing
+                                                                                                           its depth. This observation motivates the joint selection of
+                                                                                                           bounded-weight stabilizer generators and a quantum-valid
+                                                                                                           edge coloring for them.
+                                  10−3
+                                                                                                              We remark that the infeasibility of the orbit-reduced ASC
+
+
+
+
+ LER per cycle (pL )
+                                                                                                           model at a given depth does not imply the infeasibility of the
+                                                                                                           unreduced ASC model at the same depth. For the 7 published
+                                  10−5                                                                     IBM BB codes [7], the translation subgroup reduces each
+                                                                                                           scheduling instance to 12 edge-orbit variables, independent
+                                                                                                           of the code length, and LocalASC rapidly finds and veri-
+                                                                                                           fies a depth-7 schedule. The optimality of these schedules
+                                  10−7                                                                     is established by combining the feasible depth-7 schedules
+                                                                  [[48, 4, 8]] schedule [11], depth 7      obtained using LocalASC with solver-certified infeasibility
+                                                                  [[48, 4, 8]] ASC [6], depth 6            of the corresponding unreduced ASC instances at depth 6,
+                                                                  [[48, 4, 8]] LocalASC, depth 6           obtained using the solver of [6].3
+                                  10−9 −4                                                                     Several research directions follow from this formulation.
+                                      10                                10−3                        10−2
+                                                                                                           First, the code instances with χ′Q = w = ∆ found here
+                                                               Physical error rate (p)                     motivate constructing qLDPC codes whose measured CSS
+Fig. 5. The same coset-based [[48, 4, 8]] code memory experiments using                                       3 The abstract of [6] states that the compiler “certifies that no depth-6
+BP+OSD-CS10 for circuits obtained from different scheduling methods.                                       syndrome-extraction circuit exists” for these codes, whereas Sec. V-A of
+Circuits were selected after a filtering step when possible.                                               the same paper describes the result more cautiously as “concrete evidence
+                                                                                                           supporting the conjecture.” In the released implementation, find_min_-
+    In Fig. 5, the depth-6 LocalASC schedule selected by circuit                                           depth() does not distinguish solver-certified infeasibility from a timeout:
+filtering gives a lower estimated LER than both the depth-6                                                solve() returns None for both the INFEASIBLE and UNKNOWN statuses,
+                                                                                                           after which the search proceeds to the next depth. In the computations,
+ASC schedule and the depth-7 schedule of Aydin et al. [11]                                                 we record the CP-SAT status explicitly and accept only INFEASIBLE as
+at the same simulated noise levels.                                                                        establishing infeasibility at the corresponding depth.
+PCMs admit depth-w syndrome extraction. We have begun                     the two edges in each orbit share neither endpoint. Hence no
+to study such constructions and obtained preliminary results.             orbit contains two edges incident on the same vertex.
+Deriving algebraic conditions for γQ = 0, especially for                  Step 2: Name the eight orbit variables. The following table
+two-block coset-based and quantum Tanner code families,                   lists every orbit. The symbols αℓ and βℓ are simply short
+could help identify further weight-optimal instances when                 names for the corresponding τo .
+w = ∆. Second, one may define a code-level invariant by
+minimizing χ′Q over all pairs of CSS PCMs that generate the                        ℓ      Orbit with tick αℓ         Orbit with tick βℓ
+same stabilizer group and satisfy a prescribed check-weight
+                                                                                   0      {(x0 , q0 ), (x1 , q6 )}   {(z0 , q0 ), (z1 , q6 )}
+bound. Finally, following Zhang et al. [6], we use circuit
+                                                                                   1      {(x0 , q1 ), (x1 , q7 )}   {(z0 , q1 ), (z1 , q7 )}
+filtering to select the schedule with the lowest estimated LER
+                                                                                   2      {(x0 , q2 ), (x1 , q4 )}   {(z1 , q2 ), (z0 , q4 )}
+among those found at a fixed depth. Although the LERs of
+                                                                                   3      {(x0 , q3 ), (x1 , q5 )}   {(z1 , q3 ), (z0 , q5 )}
+these schedules agree within the statistical error here, depth
+alone need not determine LER performance. This motivates
+                                                                          For example, t(x0 ,q2 ) = t(x1 ,q4 ) = α2 . Applying (6) at all
+extending the ASC constraints either to limit hook error
+                                                                          original vertices gives exactly
+propagation or to impose a lower bound on circuit distance
+when constructing low-depth syndrome-extraction schedules.                 αl ̸= αℓ , βl ̸= βℓ (0 ≤ l < ℓ ≤ 3), αℓ ̸= βℓ , ℓ ∈ [0 : 3]. (11)
+                   AUTHOR C ONTRIBUTIONS                                  The first two families come from the check vertices and the
+   E. Durazo Rocha and O. Å. Mostad contributed equally                   third from the data qubits.
+to this work. All authors contributed to the research and                 Step 3: Expand each original quantum-ordering constraint.
+reviewed the manuscript. Generative AI tools were used to                 All constraints derived from (7) can be written as follows:
+improve the clarity and presentation of the manuscript and
+to assist with intermediate mathematical checks and with the                 η00 (t) = 1{t(x0 ,q0 ) < t(z0 ,q0 ) } + 1{t(x0 ,q1 ) < t(z0 ,q1 ) }
+implementation, debugging, and checking of the LocalASC                                = 1{α0 < β0 } + 1{α1 < β1 } ≜ κ0 ,
+algorithms and numerical results. The authors independently                  η01 (t) = 1{t(x0 ,q2 ) < t(z1 ,q2 ) } + 1{t(x0 ,q3 ) < t(z1 ,q3 ) }
+verified all mathematical results, code, schedules, and numer-
+ical results through analytical checks, benchmarks, alternative                        = 1{α2 < β2 } + 1{α3 < β3 } ≜ κ1 ,
+implementations, and numerical computations. All authors
+                                                                             η10 (t) = 1{t(x1 ,q4 ) < t(z0 ,q4 ) } + 1{t(x1 ,q5 ) < t(z0 ,q5 ) }
+take full responsibility for the work.
+                                                                                       = 1{α2 < β2 } + 1{α3 < β3 } = κ1 ,
+                         A PPENDIX A
+                     P ROOF OF T HEOREM 2                                    η11 (t) = 1{t(x1 ,q6 ) < t(z1 ,q6 ) } + 1{t(x1 ,q7 ) < t(z1 ,q7 ) }
+   Before proving Theorem 2, we present an example illus-                              = 1{α0 < β0 } + 1{α1 < β1 } = κ0 .                       (12)
+trating how constraints (6) and (7) in Definition 6 rule out
+                                                                          Thus, (7) requires κ0 = 0, κ1 = 0, κ1 = 0, κ0 = 0. Removing
+quantum-invalid schedules.
+                                                                          identical whole equations leaves
+A. Proper Edge Coloring in O is Not Enough
+                                                                                                  κ0 = 0      and    κ1 = 0.                    (13)
+     Consider an [[8, 4, 2]] code with w = 4 and ∆D = 2, given
+by                                                                        After orbit substitution, the check pairs (x0 , z0 ) and (x1 , z1 )
+                                                                        yield the same parity constraint, as do (x0 , z1 ) and (x1 , z0 ).
+                         1   1   1   1   0   0   0   0                    Step 4: Compare with the constraint generated on the quo-
+              HX =                                       ,
+                         0   0   0   0   1   1   1   1                    tient. The vertex quotient has one X vertex, one Z vertex,
+                                                      
+                         1   1   0   0   1   1   0   0                    and four data vertices Q0 = {q0 , q6 }, Q1 = {q1 , q7 },
+              HZ =                                       .
+                         0   0   1   1   0   0   1   1                    Q2 = {q2 , q4 }, and Q3 = {q3 , q5 }. Each Qℓ is incident on
+The Tanner graph of this code has | Aut(G )| = 64 automor-                an X edge with tick αℓ and a Z edge with tick βℓ , as shown
+phisms. Fig. 6 (a) shows its standard CSS Tanner graph. We                in Fig. 6 (b). The check-orbit vertices are X = {x0 , x1 } and
+next consider an automorphism illustrating how treating the               Z = {z0 , z1 }. Applying Definition 2 directly to the quotient
+quotient as a new code collapses the distinct global parity               yields only one parity constraint for its single check pair:
+constraints preserved by exact orbit substitution into a single                     3
+                                                                                    X
+aggregate parity constraint on the quotient graph.                                        1{αl < βl } = κ0 + κ1 = 0             (mod 2).        (14)
+Step 1: Choose a locally injective action. Consider the auto-                       l=0
+
+morphism                                                                  This equation allows both (κ0 , κ1 ) = (0, 0) and (κ0 , κ1 ) =
+                                                                          (1, 1), whereas Definition 6 allows only (0, 0).
+g2 = (x0 x1 )(z0 z1 )(q0 q6 )(q1 q7 )(q2 q4 )(q3 q5 ), H2 = ⟨g2 ⟩. (10)
+                                                                          Step 5: Exhibit one valid assignment and one false positive.
+Every edge is paired with its image under g2 , so 16 = 2×8 and            At λ = 4, fix (α0 , α1 , α2 , α3 ) = (0, 1, 2, 3). Both choices
+|O| = 8. Both endpoints of every edge move under g2 . Thus,               below satisfy (11):
+      X checks                       data qubits                       Z checks
+                                           S00
+                                           q0
+                                                                                                 X-check orbit                 data-qubit orbits           Z-check orbit
+                                           q1
+                                           S01                                                                                        Q0
+          x0                                                                z0
+                                           q2                                                                             α0       {q0 , q6 }       β0
+                                           q3
+                                                                                                                          α1          Q1            β1
+                                           S10
+                                                                                                        X                          {q1 , q7 }       β2             Z
+                                           q4                                                                             α2
+                                           q5                                                      {x0 , x1 }                         Q2                     {z0 , z1 }
+                                                                                                                          α3                        β3
+          x1                                                                z1
+                                           S11                                                                                     {q2 , q4 }
+                                           q6                                                                                         Q3
+                                           q7
+                                                                                                                                   {q3 , q5 }
+(a) The CSS Tanner graph of the [[8, 4, 2]] code. The boxed qubit pairs are                (b) The quotient graph G /H2 for the action in (10). Each edge represents a
+the common supports S00 , S01 , S10 , and S11 . S00 is highlighted in orange.              size-2 edge orbit and carries the indicated orbit tick variable.
+                                       Fig. 6. The CSS Tanner graph of the [[8, 4, 2]] code and its orbit reduction under H2 .
+
+
+                                       Q0        β0 =                                                                                Q0         β0 =
+                          =0                          2                                                                 =0                           1
+                       α0                        β1 = 3                                                              α0                         β1 = 0
+                       α1 = 1          Q1                                                                            α1 = 1          Q1
+        X              α2 = 2                    β2 = 0                  Z                          X                α2 = 2                     β2 = 3                 Z
+                       α3 =            Q2             1                                                              α3 =            Q2              2
+                            3                    β3 =                                                                     3                     β3 =
+                                       Q3                                                                                            Q3
+               (a) (κ0 , κ1 ) = (0, 0): ASC-feasible after lifting.                                             (b) (κ0 , κ1 ) = (1, 1): quotient-only feasible.
+                      (1{αl < βl })3l=0 = (1, 1 | 0, 0).                                                            (1{αl < βl })3l=0 = (1, 0 | 1, 0).
+                   κ0 = 1 + 1 = 0, κ1 = 0 + 0 = 0 in F2 .                                                        κ0 = 1 + 0 = 1, κ1 = 1 + 0 = 1 in F2 .
+                                                                   tick 0         tick 1      tick 2            tick 3
+
+Fig. 7. Two depth-4 colorings of the quotient graph in Fig. 6 (b), with (α0 , α1 , α2 , α3 ) = (0, 1, 2, 3). Edge colors denote ticks, not orbit classes; numerical
+labels specify the same assignments. Solid and dashed edges carry αl and βl , respectively. Both colorings are proper and satisfy κ0 + κ1 = 0 in F2 . (a)
+With (β0 , β1 , β2 , β3 ) = (2, 3, 0, 1), both original-graph parities vanish, so the lifted schedule is ASC-feasible. (b) With (β0 , β1 , β2 , β3 ) = (1, 0, 3, 2), both
+parities are odd, so the quotient accepts an assignment that violates Definition 6. The separator in each comparison vector groups l = 0, 1 for κ0 and l = 2, 3
+for κ1 .
+
+
+(β0 , β1 , β2 , β3 )   (1{αl < βl })3l=0         (κ0 , κ1 )        Original graph          Second, for each original pair (xi , zj ) with Sij ̸= ∅, coordinate
+   (2, 3, 0, 1)             (1, 1, 0, 0)          (0, 0)            ASC-feasible           substitution gives
+   (1, 0, 3, 2)             (1, 0, 1, 0)          (1, 1)      violates all four parities                  X
+                                                                                               ηij (t) =      1{t(xi ,q) < t(zj ,q) } (mod 2)
+The first choice yields a depth-optimal schedule since w = 4.                                                   q∈Sij
+                                                                                                                 X
+The second passes (14), but each of its two separate odd                                                    =            1{τπ(xi ,q) < τπ(zj ,q) }       (mod 2) = 0,
+parities violates (13). This discrepancy is specific to the                                                     q∈Sij
+quotient-code construction and does not arise under the exact
+orbit-reduced formulation of Definition 6.                                                 where the last equality is (7) for this same pair. Thus, (5)
+                                                                                           holds. By Definition 2, t is ASC-feasible.
+B. The Proof                                                                               Third, π(h(e)) = π(e) for every h ∈ H, so
+   We prove the two directions separately.                                                                         th(e) = τπ(h(e)) = τπ(e) = te .
+Forward direction. Let τ satisfy Definition 6 and set te =
+                                                                                           Hence, the lifted schedule is H-invariant.
+τπ(e) for every original edge e.
+                                                                                           Reverse direction. Let t be an H-invariant schedule satisfy-
+First, all coordinates of t lie in [0 : λ − 1]. For any original
+                                                                                           ing Definition 2. For each orbit o, choose any representative
+vertex v and any distinct e, e′ ∈ δ(v), (6) gives
+                                                                                           eo ∈ o and set τo ≜ teo . Since teo ∈ [0 : λ − 1], every τo
+                        te = τπ(e) ̸= τπ(e′ ) = te′ .                                      lies in the tick domain required by Definition 6. If e′o ∈ o
+                                                                                           is another representative, then e′o = h(eo ) for some h ∈ H,
+This is exactly (4), simultaneously at the check vertices and                              and invariance gives te′o = teo . Thus τo is well defined and
+the data vertices.                                                                         te = τπ(e) for every edge.
+For every v and distinct e, e′ ∈ δ(v), (4) now gives τπ(e) =                                       10−1
+te ̸= te′ = τπ(e′ ) , which is (6). For each original overlapping
+check pair, the same term-by-term substitution into (5) gives
+(7). Therefore τ satisfies Definition 6. Its value on each orbit
+is forced by teo , proving uniqueness. The two constructions                                       10−3
+
+
+
+
+                                                                            LER per cycle (pL )
+are inverse.
+                         A PPENDIX B
+                   P ROOF OF P ROPOSITION 2                                                        10−5
+  When f is restricted to δ(v), the edges adjacent to a check
+node v in the base graph B, we can view it as a map
+         (µ|δ(v) )−1        f |δ(v)              µ|δ(f (v))                                        10−7
+   VdH       ∼
+             =
+                     δ(v)             δ(f (v))      ∼
+                                                    =
+                                                              VdH   (15)
+                                                                                                                      [[72, 12, 6]] BB code schedule [7]
+on the variable nodes of G H . Recall that ((f (v), σv (t)), f (q))
+                                                                                                                      [[72, 12, 6]] LocalASC
+is an edge in G if and only if (f (v), f (q)) ∈ E and
+                                                                                                   10−9 −4
+(µ(f (v), f (q)), σv (t)) ∈ E H . If we let p = µ|δ(v) (v, q) ∈ VdH ,                                  10                    10−3                      10−2
+then (15) maps p to µ(f (v), f (q)). Furthermore, if ((v, t), q)                                                    Physical error rate (p)
+is an edge in G , then (p, t) = (µ(v, q), t) ∈ E H , which is
+mapped by σv ⊔ f |δ(v) to (µ(f (v), f (q)), σv (t)). Therefore,            Fig. 8. We produce Z- and X-memory circuits with each schedule. These are
+an edge ((v, t), q) in G is mapped to an edge by f˜σ if and                decoded using BP+OSD-CS10 with a maximum of 1000 BP iterations and at
+                                                                           most 106 samples per noise level, stopping each experiment once it reaches
+only if σv ⊔ f |δ(v) is an automorphism on G H for all v ∈ Vc .            10 logical errors. For the extrapolation, we consider dcirc = 6 from [7, Table
+                                                                           1].
+                         A PPENDIX C
+                    P ROOF OF C OROLLARY 1
+  This is the special case where σ is the identity. The graph              and the two Z-checks are the (a, b−1 )-edge and (a−1 , b)-edge
+automorphism f is label-preserving if and only if the map                  of HA ⊗ HB . The X- and Z-edges have different colors since
+(15) is the identity for all v ∈ Vc , and the identity is an               tA and tB are both ASC-feasible. The two X-edges share no
+automorphism of G H .                                                      colors as b-edges and b−1 -edges share no colors, and the same
+                                                                           is true for the two Z-edges.
+                         A PPENDIX D
+                     P ROOF OF T HEOREM 5                                                                          A PPENDIX E
+   Let tA : EG (GA ,HA ) → [0 : λ1 − 1] and tB : EG (GB ,HB ) →                                   P ERFORMANCE OF THE [[72, 12, 6]] BB C ODE U NDER
+[0 : λ2 − 1] be the given quantum-valid ordered edge color-                                                   C IRCUIT-L EVEL N OISE
+ings. Since the edges of G (GA ⊗ GB , HA ⊗ HB ) are precisely
+                                                                              In Fig. 8, we compare the memory experiment performance,
+products of edges of G (GA , HA ) and G (GB , HB ), the product
+                                                                           as described in Section VI, of a syndrome-extraction schedule
+of the two colorings is of the form
+                                                                           obtained from LocalASC to that of the official schedule for BB
+  tA × tB : EG (GA ⊗GB ,HA ⊗HB ) → [0 : λ1 − 1] × [0 : λ2 − 1].            codes [7]. This is done by recreating the BB code circuits in
+                                                                           stim and running memory experiments on both circuits, using
+If we order [0 : λ1 − 1] × [0 : λ2 − 1] row-wise, meaning                  BP+OSD-CS. However, we use fewer BP iterations (1000 vs
+(i, j) < (i′ , j ′ ) when i < i′ or i = i′ and j < j ′ , then tA × tB      10000) and a higher CS order (10 vs 7 in their released code),
+becomes an ASC-feasible schedule for G (GA ⊗ GB , HA ⊗ HB ).               leading to differences in decoding performance for the same
+   The quantum-ordering constraint (5) is satisfied for tA × tB            code compared with [7, Fig. 3].
+also when restricting the variable nodes to any column/row of
+A × B, since tA and tB both satisfy it. Therefore, (5) is also                                                      R EFERENCES
+satisfied when lifting tA × tB to the quantum Tanner code:
+when the local view of an X-check node and a Z-check node                    [1] A. R. Calderbank and P. W. Shor, “Good quantum error-correcting codes
+                                                                                 exist,” Phys. Rev. A, vol. 54, no. 2, pp. 1098–1105, Aug. 1996.
+have nonzero intersection in the Tanner graph, they come from
+                                                                             [2] A. M. Steane, “Error correcting codes in quantum theory,” Phys. Rev.
+neighboring vertices of X , meaning that the intersection is one                 Lett., vol. 77, no. 5, pp. 793–797, Jul. 1996.
+or more rows or columns in both the local views.                             [3] A. Strikis, D. E. Browne, and M. E. Beverland, “High-performance
+   Lastly, we need to check (4) to ensure that we have a proper                  syndrome extraction circuits for quantum codes,” Mar. 2026,
+                                                                                 arXiv:2603.05481v1 [quant-ph].
+edge coloring. By construction, each check node is connected                 [4] D. Gottesman, “Stabilizer codes and quantum error correction,” Ph.D.
+only to edges of different colors. A variable node is connected                  dissertation, California Institute of Technology, Pasadena, CA, USA,
+to four check vertices, two X-checks and two Z-checks. If one                    1997.
+                                                                             [5] A. R. Calderbank, E. M. Rains, P. W. Shor, and N. J. A. Sloane,
+of the X-checks’ color is given by the (a, b)-edge of GA ⊗ GB ,                  “Quantum error correction via codes over GF(4),” IEEE Trans. Inf.
+then the other X-check is the (a−1 , b−1 )-edge of GA ⊗ GB                       Theory, vol. 44, no. 4, pp. 1369–1387, Jul. 1998.
+ [6] K. Zhang et al., “Optimal compilation of syndrome extraction circuits for   [20] ——, “Decoding quantum Tanner codes,” IEEE Trans. Inf. Theory,
+     general quantum LDPC codes,” Mar. 2026, arXiv:2603.21499v1 [quant-               vol. 69, no. 8, pp. 5100–5115, Aug. 2023.
+     ph], code available at https://github.com/iqubit-org/Auto-Stabilizer-Che    [21] A. Leverrier, W. Rozendaal, and G. Zémor, “Small quantum
+     ck.                                                                              Tanner codes from left–right Cayley complexes,” Dec. 2025,
+ [7] S. B. Bravyi et al., “High-threshold and low-overhead fault-tolerant             arXiv:2512.20532v1 [quant-ph].
+     quantum memory,” Nature, vol. 627, no. 8005, pp. 778–782, Mar. 2024,        [22] L. Wang, A. Z. Liu, R. Li, A. Kubica, and S. Gu, “Check-
+     code available at https://github.com/sbravyi/BivariateBicycleCodes.              weight-constrained quantum codes: Bounds and examples,” Jan. 2026,
+ [8] Z. Liang, K. Liu, H. Song, and Y.-A. Chen, “Generalized toric codes on           arXiv:2601.15446v1 [quant-ph].
+     twisted tori for quantum error correction,” PRX Quantum, vol. 6, no. 2,     [23] E. Durazo Rocha, O. Å. Mostad, H.-Y. Lin, and E. Rosnes, “LocalASC:
+     Jun. 2025.                                                                       Local automorphism-aware syndrome compilation,” 2026, GitHub
+ [9] J. J. Postema and S. J. J. M. F. Kokkelmans, “Existence and charac-              repository. [Online]. Available: https://github.com/Simula-UiB/LocalAS
+     terisation of bivariate bicycle codes,” Feb. 2025, arXiv:2502.17052v4            C
+     [quant-ph].                                                                 [24] M. T. P. Nguyen, M. Rimbach-Russ, and S. Bosco, “Disassembling
+[10] K. Wang et al., “Demonstration of low-overhead quantum error correc-             qLDPC codes for depth-optimal parity-check circuits,” Aug. 2026,
+     tion codes,” Nature Phys., vol. 22, no. 2, pp. 308–314, Jan. 2026.               arXiv:2608.19917v1 [quant-ph].
+[11] A. Aydin, I. Tamo, and A. Barg, “Breaking the bicycle frame: Coset-         [25] O. Å. Mostad, E. Rosnes, and H.-Y. Lin, “Improved construction of
+     based quantum LDPC codes,” Jun. 2026, arXiv:2606.17268v1 [quant-                 generalized quantum Tanner codes,” in Proc. Int. Symp. Topics Coding
+     ph], code available at https://github.com/aaydinnnn/Coset2BGACodes.              (ISTC), Los Angeles, CA, USA, Aug. 18–22, 2025.
+[12] M. Wang and F. Mueller, “Coprime bivariate bicycle codes and their          [26] R. Diestel, Graph Theory, 5th ed.           Berlin Heidelberg, Germany:
+     properties,” Aug. 2024, arXiv:2408.10001v7 [quant-ph].                           Springer, 2017.
+[13] H.-K. Lin and L. P. Pryadko, “Quantum two-block group algebra codes,”       [27] B. D. McKay and A. Piperno, “Practical graph isomorphism, II,” J.
+     Phys. Rev. A, vol. 109, no. 2, Feb. 2024, Art. no. 022407.                       Symbolic Comput., vol. 60, pp. 94–112, Jan. 2014.
+[14] O. Å. Mostad, E. Rosnes, and H.-Y. Lin, “Improved decoding of               [28] L. Cordella, P. Foggia, C. Sansone, and M. Vento, “A (sub)graph
+     quantum Tanner codes using generalized check nodes,” Mar. 2026,                  isomorphism algorithm for matching large graphs,” IEEE Trans. Pattern
+     arXiv:2603.05486v2 [quant-ph].                                                   Anal. Mach. Intell., vol. 26, no. 10, pp. 1367–1372, Oct. 2004.
+[15] E. Durazo Rocha, O. Å. Mostad, H.-Y. Lin, and E. Rosnes, “NISQEC:           [29] L. Perron and F. Didier, “CP-SAT,” https://developers.google.com/opti
+     Noisy intermediate-scale quantum error correction,” 2026, GitHub                 mization/cp/cp_solver, 2026, Google OR-Tools, version 9.15.
+     repository. [Online]. Available: https://github.com/Simula-UiB/nisqec       [30] Y.-F. Chen, S. M. R. Jafari, and C.-Y. Lai, “SAT, MaxSAT, and SMT
+[16] O. Å. Mostad, E. Rosnes, and H.-Y. Lin, “Asymptotically good gener-              for QLDPC distance computation: A large-scale empirical study,” Jun.
+     alized quantum Tanner codes,” IEEE J. Sel. Areas Inf. Theory, vol. 6,            2026, arXiv:2606.12445v1 [quant-ph]. [Online]. Available: https://githu
+     pp. 367–382, 2025.                                                               b.com/guluchen/DistQLDPC
+[17] E. Rosnes and Ø. Ytrehus, “An efficient algorithm to find all small-size    [31] C. Gidney, “Stim: A fast stabilizer circuit simulator,” Quantum, vol. 5,
+     stopping sets of low-density parity-check matrices,” IEEE Trans. Inf.            Jul. 2021, Art. no. 497.
+     Theory, vol. 55, no. 9, pp. 4167–4178, Sep. 2009.                           [32] P.-J. H. Derks, A. Townsend-Teague, A. G. Burchards, and J. Eisert,
+[18] E. Rosnes, Ø. Ytrehus, M. A. Ambroze, and M. Tomlinson, “Addendum                “Designing fault-tolerant circuits using detector error models,” Quantum,
+     to “An efficient algorithm to find all small-size stopping sets of low-          vol. 9, Nov. 2025, Art. no. 1905.
+     density parity-check matrices”,” IEEE Trans. Inf. Theory, vol. 58, no. 1,   [33] O. Higgott, “STIMBPOSD: A package for decoding Stim circuits using
+     pp. 164–171, Jan. 2012.                                                          belief propagation with ordered statistics decoding,” https://github.com/
+[19] A. Leverrier and G. Zémor, “Quantum Tanner codes,” in Proc. 63rd                 oscarhiggott/stimbposd, 2023.
+     Annu. IEEE Symp. Found. Comput. Sci. (FOCS), Denver, CO, USA,               [34] M. Webster, A. Jacob, and O. Higgott, “Distance-finding algorithms for
+     Oct. 31–Nov. 03, 2022, pp. 872–883.                                              quantum codes and circuits,” Mar. 2026, arXiv:2603.22532v1 [quant-
+                                                                                      ph].
+

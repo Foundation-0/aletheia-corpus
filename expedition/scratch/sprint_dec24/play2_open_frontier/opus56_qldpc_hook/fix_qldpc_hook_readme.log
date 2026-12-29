@@ -1,0 +1,121 @@
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/deliverable/README.md
+│ @@ -9,19 +9,23 @@
+│  A CSS code has data qubits, X-checks and Z-checks. Each check has one helper qubit, called its *ancilla*. A *schedule* gives a round to each two-qubit gate between an ancilla and a data qubit. The *depth* is the number of rounds.
+│
+│  * **No collision** (`Proper`). No qubit is used twice in one round.
+│ -* **Commutation** (`Commutes`). For each X-check and Z-check, the number of shared data qubits where the X gate comes first is even.
+│ +* **Commutation** (`Commutes`). For each X-check and Z-check, the number of shared data qubits where the X gate comes first is even, counted with gate-path multiplicity on multigraphs.
+│
+│ -A fault on an ancilla in the middle of the circuit spreads to all data qubits that the check has not visited yet. This is a *hook error*. The *distance* is the least number of data errors that damage the stored information without being noticed. The *effective distance* also allows one hook error to count as one fault.
+│ +A fault on an ancilla in the middle of the circuit spreads to the data qubits that the check has not visited yet on a simple Tanner graph (`T.Simple`). On a multigraph the error is the parity of the remaining gate paths, so two future CNOTs from the same ancilla to the same data qubit cancel. This is a *hook error*.
+│ +
+│ +The *distance* is the least number of data errors that damage the stored information without being noticed. The *effective distance* also allows one hook error to count as one fault.
+│
+│  ## Main results
+│
+│ -**1. Averaging.** Let A and B be matrices over F₂[G] for any finite group G, where every row and column of A has m terms and every row and column of B has n terms. The lifted product of A and B has checks of weight m + n. Suppose no two squares join the same pair of checks. For one-by-one matrices over a commutative group this says that the mn products a_s b_t are all different.
+│ +**1. Averaging.** Let A and B be matrices over F₂[G] for any finite group G, with positive row counts `0 < r` and `0 < r'`, where every row and column of A has m terms and every row and column of B has n terms. The lifted product of A and B has checks of weight m + n. Suppose no two squares join the same pair of checks (`SquareFree`). For one-by-one matrices over a commutative group this says that the mn products a_s b_t are all different.
+│
+│  > A collision-free commuting schedule of depth D exists exactly when m + n + (mn mod 2) ≤ D.
+│
+│  This covers all schedules, including those that treat copies of a gate differently. So two odd weights always cost one extra round. The condition on squares is needed: with A = B = 1 + x + x² over ℤ₄ some products coincide, and depth 6 is possible.
+│
+│ -**2. Fast schedules mix the blocks.** Let m, n ≥ 2. If a single check finishes one block before it starts the other, the depth is at least m + n + 2.
+│ +**2. Fast schedules mix the blocks.** Let A and B be regular with m, n ≥ 2, and let σ be collision-free and square-paired (`SquarePaired`). If a single check finishes one block before it starts the other, the depth is at least m + n + 2.
+│ +
+│ +Square-freeness gives square pairing from commutation, so the bound needs square pairing or square-freeness. The proper commuting depth-6 schedule over ℤ₄ with A = B = 1 + x + x² has repeated products, so it is not square-free and not square-paired, and does not contradict the bound.
+│
+│  **3. Speed against distance.** The code over ℤ₅ with A = 1 + x and B = 1 + x² has ten data qubits, checks of weight four and distance three.
+│
+│ @@ -60,32 +64,33 @@
+│  | `dih4_separates` | In the dihedral group of order 8, u = r² and v = s allow depth 4, and no homomorphism on the whole group sends u to 1. |
+│  | `separation_order` | Such a difference between subgroup and group needs at least 8 elements. |
+│
+│ -**B. Circuits and hook errors** (`Pauli.lean`, `Circuit.lean`, `Hook.lean`). These hold for every finite Tanner graph.
+│ +**B. Circuits and hook errors** (`Pauli.lean`, `Circuit.lean`, `Hook.lean`). These hold for every finite Tanner graph, with `hook_support_eq` requiring `T.Simple` (no parallel edges).
+│
+│  | Lean name | Statement |
+│  |---|---|
+│  | `circuit_correct_iff` | Run gate by gate on Pauli operators, the circuit of a collision-free schedule sends X on each X-ancilla to X times its check, and Z on each Z-ancilla to Z times its check, exactly when the code is a CSS code and the schedule commutes. |
+│ -| `x_clean_iff` | No X error passes from an X-ancilla to a Z-ancilla exactly when the schedule commutes. |
+│ -| `circuit_commutes_iff_holonomy` | For a lift by a finite group and a schedule copied from the base, the circuit is correct exactly when, for each group element k, the number of base paths with holonomy k and the number of those with X first are both even. |
+│ -| `hook_propagation`, `hook_support_eq` | A fault just before round t leaves an error on exactly the data qubits that the check visits in round t or later. |
+│ +| `x_clean_iff` | For a proper schedule of depth D, no X error reaches a Z-ancilla at the end of the circuit exactly when the schedule commutes; intermediate transfers may occur and cancel in parity. |
+│ +| `circuit_commutes_iff_holonomy` | For a lift by a finite group and a proper schedule of depth D copied from the base, the circuit is correct exactly when, for each X-check x, Z-check z and group element k, the number of base paths with holonomy k and the number of those with X first are both even. |
+│ +| `hook_propagation`, `hook_support_eq` | `hook_propagation` identifies the error just before round t with the parity `suffix` of remaining gate paths; `hook_support_eq` gives exact support on the data qubits visited in round t or later when the Tanner graph is simple (`T.Simple`). |
+│  | `hook_reduced` | For a check with at most w gates, this error equals one on at most ⌊w/2⌋ data qubits, up to the check itself. |
+│ -| `hook_distance_bound`, `hook_effective_distance` | If the code has distance at least d and checks of weight at most w, with w ≥ 2, every schedule has effective distance at least d/⌊w/2⌋, rounded up. |
+│ +| `hook_distance_bound`, `hook_effective_distance` | For a CSS code with `T.Orth`, whose k-checks have at most w incident gates (`T.checkDeg`), with w ≥ 2 and distance at least d, every schedule has effective distance at least d/⌊w/2⌋, rounded up. On simple graphs w is the Pauli check weight; with parallel edges the incident gate count can exceed it. |
+│  | `hook_safe_preserves_distance` | Suppose each logical operator has d sets of data qubits that it meets oddly, and each single fault meets at most one of them oddly. Then the effective distance is at least d. |
+│
+│ -**C. Lifted products** (`Balance.lean`, `LiftedProduct.lean`, `Averaging.lean`, `Bicycle.lean`, `Collision.lean`). A and B have any shape, and G is any finite group.
+│ +**C. Lifted products** (`Balance.lean`, `LiftedProduct.lean`, `Averaging.lean`, `Bicycle.lean`, `Collision.lean`). A and B have any shape with positive row counts `0 < r` and `0 < r'`, and G is any finite group.
+│
+│  | Lean name | Statement |
+│  |---|---|
+│  | `lp_universal_iff` | A schedule that gives all copies of a gate the same round commutes for every group and all group elements exactly when it is paired, that is, both data qubits of each square see X and Z in the same order. One cyclic group decides this. |
+│ -| `colour_schedule` | A paired schedule for one-by-one matrices gives one of the same depth for all matrices whose terms are coloured like the edges of a bipartite graph. |
+│ -| `checks_balanced` | At depth at most m + n + 1, at every check the A weights or the B weights add up to 0. |
+│ -| `saturated_balanced` | At depth m + n both add up to 0 at every check. |
+│ -| `lp_exact_depth` | Main result 1. |
+│ -| `lp_label_suffices` | Under the same conditions, if any schedule of depth D exists, one exists that gives all copies of a gate the same round. |
+│ +| `colour_schedule` | A paired label schedule with `LabProper` (no collision among labels) for one-by-one matrices gives a collision-free commuting schedule of the same depth for all matrices whose terms are coloured with m and n colours (`Colours`). |
+│ +| `checks_balanced` | For regular A and B with a square-paired, collision-free schedule of depth at most m + n + 1, at every check the A weights or the B weights add up to 0. |
+│ +| `saturated_balanced` | For regular A and B with a square-paired, collision-free schedule of depth m + n, both sums add up to 0 at every check. |
+│ +| `lp_exact_depth` | Main result 1, for `0 < r`, `0 < r'`, regular A and B, square-free squares and colourings of their terms. |
+│ +| `lp_label_suffices` | Under the same hypotheses (`0 < r`, `0 < r'`, regular, square-free and coloured), if any schedule of depth D exists, one exists that gives all copies of a gate the same round. |
+│  | `collision_depth_six` | The example over ℤ₄ in main result 1. |
+│ -| `block_order_depth` | Main result 2. |
+│ -| `block_order_exact` | For m = 2 and one-by-one matrices the bound in main result 2 is exact, and at that depth all checks can be block-ordered at once. |
+│ -| `bicycle_exact_depth`, `gross_depth` | The case of generalized bicycle codes, and the [[144,12,12]] gross code, which needs exactly 7 rounds. |
+│ +| `block_order_depth` | Main result 2, for regular A and B with m, n ≥ 2 and a square-paired, collision-free schedule. The depth-6 ℤ₄ repeated-product schedule is not square-free or square-paired, so it is outside the hypothesis. |
+│ +| `block_order_exact` | For a two-term a, an n-term b with n ≥ 2 and square-free squares, a proper commuting schedule of depth at most D with a block-ordered X-check exists exactly when D ≥ n + 4, and when D ≥ n + 4 every check can be block-ordered at once. |
+│ +| `bicycle_exact_depth` | For a commutative finite group G and distinct products `a_s b_t` (`DistinctProducts`), the exact depth of generalized bicycle codes. |
+│ +| `gross_depth` | The [[144,12,12]] gross code needs exactly 7 rounds. |
+│
+│  **D. Speed against distance** (`TwinHook.lean`, `Bicycle.lean`, `Tradeoff.lean`).
+│
+│ @@ -94,14 +99,14 @@
+│  | `twin_distance` | The codes in part A have distance 2. |
+│  | `twin_shallow_hook` | For these codes, every commuting schedule of depth at most 5 has, at every check, one fault that already causes a logical error. |
+│ … omitted 28 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/deliverable/README.md
+│ @@ -17,7 +17,9 @@
+│
+│  ## Main results
+│
+│ -**1. Averaging.** Let A and B be matrices over F₂[G] for any finite group G, with positive row counts `0 < r` and `0 < r'`, where every row and column of A has m terms and every row and column of B has n terms. The lifted product of A and B has checks of weight m + n. Suppose no two squares join the same pair of checks (`SquareFree`). For one-by-one matrices over a commutative group this says that the mn products a_s b_t are all different.
+│ +**1. Averaging.** Let A and B be matrices over F₂[G] for any finite group G, with positive row counts `0 < r` and `0 < r'`, where every row and column of A has m terms and every row and column of B has n terms. The lifted product of A and B has checks of weight m + n.
+│ +
+│ +Suppose no two squares join the same pair of checks (`SquareFree`). For one-by-one matrices over a commutative group this says that the mn products a_s b_t are all different.
+│
+│  > A collision-free commuting schedule of depth D exists exactly when m + n + (mn mod 2) ≤ D.
+│
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/FIX_QLDPC_HOOK_README_RECEIPT.md
+│ @@ -0,0 +1,15 @@
+│ +# Fix receipt: QldpcHook README Gate 3
+│ +Scope: only deliverable/README.md and deliverable/SHA256SUMS changed.
+│ +All 9 audit items fixed against the referenced Lean declarations.
+│ +1. Square pairing and square-freeness, properness, and the ℤ₄ depth-6 explanation at results 2 and block_order_depth, block_order_exact.
+│ +2. mixed_hook now states square-freeness, properness, commutation, and any finite group.
+│ +3. Simple graph vs multigraph parity, gate-path multiplicity, and T.Simple scoped to hook_support_eq.
+│ +4. x_clean_iff states zero final transfer with properness; holonomy criterion states properness and per-pair parity.
+│ +5. Hook bound states T.Orth, incident gate count T.checkDeg, and simple-graph weight equality.
+│ +6. Positive row counts 0 < r and 0 < r' stated for lp_exact_depth and lp_label_suffices.
+│ +7. colour_schedule states LabProper, Colours, Paired; balance theorems state Regular, SquarePaired, Proper.
+│ +8. bicycle_exact_depth states commutativity of G and DistinctProducts.
+│ +9. Li et al. attribution covers abelian two-block 3+3 codes, gross code, depth-6 repeated products, odd-component obstruction.
+│ +Gate 1: verify_apros_gate.py --dupes --strict -> 0 failure(s), 0 warning(s), RC=0.
+│ +Hygiene: 0 host paths, 0 internal IDs, 0 em dashes, 0 broken relative links.
+│ +Integrity: 30 non-README hashes unchanged; SHA256SUMS sorted, self-excluding, 31/31 OK, 0 strays or caches.
+Gate 3 is fixed. Only `deliverable/README.md` and `deliverable/SHA256SUMS` were changed; all 30 other files are byte-identical.
+
+What changed: all 9 audit items now match the Lean declarations verbatim, including square pairing/square-freeness and properness, `T.Simple` vs multigraph parity, zero final transfer, `T.Orth` and incident gate count, positive row counts, `LabProper`/`Regular`/`SquarePaired`, abelian + distinct products, and the corrected Li et al. attribution.
+
+Verified:
+- `verify_apros_gate.py --dupes --strict`: 0 failure(s), 0 warning(s), RC=0
+- 0 host paths, 0 internal IDs, 0 em dashes, 0 relative links in README
+- 30/30 non-README hashes unchanged; regenerated sorted `SHA256SUMS` gives 31/31 OK, 0 strays, no `.lake/` or `__pycache__/`
+- 15-line receipt written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/FIX_QLDPC_HOOK_README_RECEIPT.md`
+
+session_id: local-fb1349e54f137653a2b479799b3db84e30a816913c5e10f8124230c8499e75cb

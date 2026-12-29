@@ -1,0 +1,12 @@
+# SOP-27 Why-Peel & Neighbor Excavation (LPI-95): QldpcHook
+
+Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/deliverable/README.md` and inspect the key Lean modules (`Averaging.lean`, `Balance.lean`, `Subgroup.lean`, `TwinChar.lean`, `Hook.lean`, `Tradeoff.lean`, `Bicycle.lean`, `Collision.lean`, `LiftedProduct.lean`) to perform a rigorous SOP-27 Why-Peel + T1-T4 false-bedrock sieve + SOP-22/LPI-95 neighbor excavation.
+
+## Required Sections (concise, evidence-grounded, `<= 120` lines)
+1. **Peel 1 (Averaging & Parity Obstruction `m + n + (mn mod 2)`):** Why does `mn mod 2` force an extra round over ANY finite group $G$ whenever no two squares join the same pair of checks, and what EXACT structural assumption breaks in `Collision.lean` to allow depth 6 over $\mathbb{Z}_4$? Strip to bare combinatorial/linear-algebraic operator (Law 5 Stage A->B).
+2. **Peel 2 (Subgroup vs Global Character Obstruction `$H^1(H, \mathbb{Z}_2)$` vs `$H^1(G, \mathbb{Z}_2)$`):** Why does global `H^1(G, Z_2)` fail on `A_4`, `D_4`, `Z_2 x Z_4`, `Z_12` while subgroup `H^1(H, Z_2)` is exact (`twin_depth_four_iff_character`)? What is the exact bare-operator mechanism?
+3. **Peel 3 (Depth-5 Hook Distance Collapse vs Depth-6 Preservation):** Why does every depth-5 schedule force effective distance drop (`five_tradeoff`, `twin_shallow_hook`), while depth-6 preserves distance (`hook_safe_preserves_distance`)? Does this generalize to arbitrary weight $(m, n)$ lifted-product / BB codes (e.g. does depth 7 on the `[[144,12,12]]` gross code preserve distance `12` or admit hook-distance drop?)?
+4. **T1–T4 False-Bedrock Sieve:** Identify any hidden assumptions, over-claims, or open gaps (e.g., distinct-products hypothesis, weight-3+3 vs general weight, hook-distance on gross code vs twin codes, prior art vs arXiv:2509.26494).
+5. **SOP-22 / LPI-95 Neighbor Excavation (5 Lenses U-1..U-5):** Concrete highest-EV next theorems/cross-domain transfers (e.g., exact fault-tolerant distance of depth-7 BB / gross code schedules, multi-ancilla / flag-qubit schedules, non-CSS or hypergraph-product schedules, and whether any exact bare operator transfers to `SiliQuant` / `SphereMap` / `math0`!).
+
+Write output to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/SOP27_WHY_PEEL_QLDPC_HOOK.md`.

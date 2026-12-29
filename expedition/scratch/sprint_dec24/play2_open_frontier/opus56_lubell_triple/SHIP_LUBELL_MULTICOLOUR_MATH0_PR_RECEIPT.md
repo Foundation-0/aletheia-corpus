@@ -1,0 +1,12 @@
+# Ship LubellMulticolour to Foundation-0/math0 + formal-conjectures#12705 comment
+- math0 PR: https://github.com/Foundation-0/math0/pull/449 (branch `study/lubell-multicolour`, base `main`)
+- Head SHA: `e657ea9541f741f43e183f6d29cc8405efed4501`
+- Author check: `shahid arifuddin <shahid@askaconsult.com>` exact, committer exact, zero `Co-Authored-By` in commit/PR body/comment
+- CI: `3/3 SUCCESS` (Analyze (actions), Analyze (python), CodeQL), watched to completion
+- SHA256SUMS: `22/22 OK`, `23` files (`22` payload + manifest), `0` strays, digest `dbb514791a4ff8451bf6af0fc8d23b0a8d8bbe06a29ebc87ffc25bef8f1908d8`
+- Clean `git archive HEAD -- studies/lubell-multicolour`: `22/22 OK`, digest matched, temp dir removed
+- R4 3-mode check (`-I -B`, `-I -O -B`, `-I -B -W error`): `RC=0`, byte-identical output, `0` `__pycache__`
+- Leaks: `0` across all `23` files (internal IDs, host paths, em dashes, `Co-Authored-By`)
+- apros gate `--dupes --strict`: `0/0` on README, draft PR body, live PR body, draft `#12705` comment, live `#12705` comment
+- formal-conjectures#12705 comment URL: https://github.com/google-deepmind/formal-conjectures/pull/12705#issuecomment-8169522379
+- `ship_work/` deleted completely and confirmed absent; source `deliverable/` re-verified `22/22 OK` and digest unchanged

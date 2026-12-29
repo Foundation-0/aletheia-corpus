@@ -1,0 +1,13 @@
+# Ship Receipt — LFM3-1.7B Deconv Companion Study
+- PR: https://github.com/Moissanite-Labs/kernels/pull/81
+- Branch: `study/lfm3-1.7b-lut4-multiband-deconv`
+- Head commit: `84ef1792e699b75da3ee7a206321d4ee27e1699c`
+- Author: `shahid arifuddin <shahid@askaconsult.com>`; zero `Co-Authored-By` trailers
+- `gh pr checks 81`: 25/25 pass, 0 fail, 0 pending (100% SUCCESS)
+- #52 comment: https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8168078641
+- Live HF model: https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`
+- `SHA256SUMS`: 46 entries working tree, 46/46 OK, 0 extra; `git archive HEAD`, 46/46 OK, 0 extra
+- R4 tests: 11/11 OK in `-I -B`, 11/11 OK in `-I -O -B`, 11/11 OK in `-I -B -W error`; 0 bare asserts, 0 `__pycache__`
+- Leak scanner (raw bytes + decoded JSON): 0 hits, 0 weight files, 0 caches
+- `apros --dupes --strict`: 0 failure(s), 0 warning(s) on `README.md`, `M1_MAX_CROSSVAL_DIRECTIVE.md`, `pr_body.md`, `issue52_comment.md`, `live_pr_body.md`, `live_issue52_comment.md`
+- `ship_work/`: completely deleted

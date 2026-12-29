@@ -42,7 +42,22 @@ def save(path, obj):
 
 
 def load(path):
-    return json.loads(path.read_bytes())
+    obj = json.loads(path.read_bytes())
+    if path.name == 'repairs.json':
+        for entry in obj.values():
+            entry['diagnostic'] = ''.join(entry.pop('diagnostic_parts'))
+    return obj
+
+
+def store_repairs(repairs):
+    serial = {}
+    for name, evidence in repairs.items():
+        entry = dict(evidence)
+        lines = entry.pop('diagnostic').splitlines(keepends=True)
+        entry['diagnostic_parts'] = [line[i:i+300] for line in lines for i in range(0, len(line), 300)]
+        serial[name] = entry
+    save(REC / 'repairs.json', serial)
+    require(load(REC / 'repairs.json') == repairs, 'diagnostic round trip')
 
 
 def sources():
@@ -96,6 +111,9 @@ def guarded(*args, failed=False, cwd=WORK):
     while True:
         start = time.monotonic()
         p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+        if any(x in p.stderr for x in ('ERROR[COMPETING_LEAN_PROCESS]', 'ERROR[INSUFFICIENT_CPU_RAM]')):
+            time.sleep(4)
+            continue
         if 'ERROR[POOL_FULL]' not in p.stderr:
             break
     elapsed = round(time.monotonic() - start, 3)
@@ -144,7 +162,7 @@ def inspect_module(m, text):
     for r in rows:
         a, b = r['start'], r['stop']
         require(data[r['decl']:].startswith(b'theorem ') and r['decl'] < a < b, r['name'])
-        require(data[a:a+1] == b'|' if r['eqns'] else data[a-2:a] == b':=', r['name'])
+        require(data[a:a+1] == b'|' if r['eqns'] else data[:a].endswith((b':=', b'where')), r['name'])
         found.append(r['decl'])
         refs = set()
         for i, (j, name) in r['refs']:
@@ -218,6 +236,29 @@ def bridges(data, r):
 
 def mutations(data, r):
     # Distinct single-site candidates, in priority order. Only the first failure is kept.
+    if data[:r['start']].endswith(b'where'):
+        i = data.rfind(b'\n', r['start'], r['stop'])
+        if i >= r['start']:
+            yield i, r['stop'], '', 'omit_field'
+    for i, j, kind in r['steps']:
+        if kind not in ('rwSeq', 'simp'):
+            continue
+        tactic = data[i:j].decode()
+        if r['decl'] % 3 == 0:
+            arg = re.search(r"\[\s*(?:←\s*)?[\w'.]+,\s*", tactic)
+            if arg:
+                yield (i + len(tactic[:arg.start()+1].encode()),
+                       i + len(tactic[:arg.end()].encode()), '', 'omit_argument')
+                break
+        if kind == 'rwSeq' and r['decl'] % 3 == 1:
+            arg = re.match(r"rw\s*\[\s*(←\s*)?([\w'.]+)", tactic)
+            if arg:
+                left = i + len(tactic[:arg.start(2)].encode())
+                if arg[1]:
+                    yield left - len(arg[1].encode()), left, '', 'reverse_rewrite'
+                else:
+                    yield left, i + len(tactic[:arg.end()].encode()), '← ' + arg[2], 'reverse_rewrite'
+                break
     for i, j, kind in r['steps']:
         if kind in ('rwSeq', 'simp', 'unfold') and j-i <= 160:
             yield i, j, 'skip', 'omit_rewrite'
@@ -286,21 +327,26 @@ def repair_module(m, text, rows):
         options = ['-DwarningAsError=true']
         if m.startswith('LubellRigidity'):
             options.append('-DautoImplicit=false')
-        out, _ = guarded('lean', '-j2', *options, path_of(m))
+        out, wall = guarded('lean', '-j2', *options, path_of(m))
         require(not out and (WORK / path_of(m)).read_bytes() == data, m)
+        save(WORK / (m + '.success.json'), dict(module=m, repaired=digest(data),
+             names=sorted(repairs), rc=0, wall_with_wait_s=wall))
     return repairs, times
 
 
 def repair():
     src = sources()
     tables = load(REC / 'syntax.json')
-    repairs, timing = {}, {}
+    repairs, timing, clean = {}, {}, {}
     for m in sorted(src):
         results, times = repair_module(m, src[m], tables[m])
         repairs.update(results)
+        if results:
+            clean[m] = load(WORK / (m + '.success.json'))
         timing[m] = times
         save(WORK / 'repairs.json', repairs)
-    save(REC / 'repairs.json', repairs)
+    save(REC / 'restored.json', clean)
+    store_repairs(repairs)
     save(REC / 'probe_times.json', timing)
 
 
@@ -343,7 +389,7 @@ def check_sources():
             n = r['name']
             require(ax[n][:2] == [m, 'theorem'], n)
             require(data[r['decl']:r['start']].startswith(b'theorem '), n)
-            require(data[r['start']-2:r['start']] == b':=' if not r['eqns']
+            require(data[:r['start']].endswith((b':=', b'where')) if not r['eqns']
                     else data[r['start']:r['start']+1] == b'|', n)
             for i, j, target in r['refs']:
                 word = data[i:j].decode()
@@ -424,7 +470,7 @@ def cli_samples():
         path = path_of(m)
         dest = sample_dir / path
         dest.parent.mkdir(parents=True, exist_ok=True)
-        args = ['lean', '-j2']
+        args = ['lean', '-j2', '-DElab.async=false']
         if m.startswith('LubellRigidity'):
             args.append('-DautoImplicit=false')
         dest.write_text(row['prompt_prefix'] + row['broken_proof'] + row['prompt_suffix'])
@@ -443,6 +489,10 @@ def summarise(rows):
     src, tables, ax = check_sources()
     seen, assignments, kinds = set(), {}, collections.defaultdict(set)
     counts = {s: collections.Counter() for s in SPLITS}
+    identifiers = {s: set() for s in SPLITS}
+    verified = set()
+    clean = load(REC / 'restored.json')
+    repairs = load(REC / 'repairs.json')
     for r in rows:
         m, n, s, k = (r[f] for f in ('module', 'theorem_id', 'split', 'exercise_type'))
         require(s == split(m) and ax[n][0] == m and ax[n][2] == r['axioms'], n)
@@ -450,11 +500,23 @@ def summarise(rows):
         seen.add(r['id'])
         require(k in TYPES and r['prompt_prefix'] + r['completion'] + r['prompt_suffix']
                 == src[m] and digest(src[m]) == r['source_sha256'], n)
+        identifiers[s].add(n)
+        if k == 'proof_repair':
+            f = repairs[n]
+            bad = r['prompt_prefix'] + r['broken_proof'] + r['prompt_suffix']
+            require(r['diagnostic'] == f['diagnostic'] and r['diagnostic'] and
+                    digest(bad) == f['broken_sha256'] and bad != src[m] and
+                    clean[m]['rc'] == 0 and clean[m]['repaired'] == r['source_sha256'] and
+                    n in clean[m]['names'], n)
+            verified.add(n)
         counts[s][k] += 1
         kinds[n].add(k)
     total = sum(counts.values(), collections.Counter())
     require(all(counts[s].keys() == set(TYPES) for s in SPLITS), counts)
-    require(total['proof_repair'] == len(load(REC / 'repairs.json')), 'repair count')
+    require(total['proof_repair'] == len(repairs) == len(verified), 'repair count')
+    overlap = sum(len(ids) for ids in identifiers.values()) - len(set.union(*identifiers.values()))
+    forbidden = sorted({a for _, _, axioms in ax.values() for a in axioms} - ALLOW)
+    require(not forbidden and overlap == 0, 'purity')
     require(all('full_proof' in ks for ks in kinds.values()), 'full coverage')
     census = {}
     for root in STUDIES:
@@ -467,9 +529,12 @@ def summarise(rows):
     return dict(census=census, rows=total.total(), counts=counts, types=total,
                 distinct_theorems=len(kinds), by_split=collections.Counter(assignments.values()),
                 all_five=sum(len(ks) == 5 for ks in kinds.values()), exact_reconstructed=len(seen),
-                overlap=0, local_hints=sum(any(h in ax for h in r['hints']) for r in rows),
+                overlap=overlap, forbidden_axioms=forbidden, verified_repairs=len(verified),
+                local_hints=sum(any(h in ax for h in r['hints']) for r in rows),
                 mutations=collections.Counter(r['mutation'] for r in rows if r['mutation']),
-                gates={'K1': len(kinds) >= 400 and total.total() >= 2000, 'K2': True, 'K3': True})
+                gates={'K1': len(kinds) >= 400 and total.total() >= 2000,
+                       'K2': len(seen) == len(rows) and not forbidden and overlap == 0,
+                       'K3': len(verified) == total['proof_repair'] > 0})
 
 
 def emit(check=False):

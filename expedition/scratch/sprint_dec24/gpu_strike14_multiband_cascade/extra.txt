@@ -1,0 +1,34 @@
+def memory_roundtrip(src,data,state):
+    """Serialize only the replacements, in RAM. Compare against a fresh base."""
+    from safetensors.torch import save as encode,load as decode
+    from lens import project
+    updates={p+'.scales_f16':s for p,s in state[0].items()}
+    updates['model.norm_f.weight']=state[1]
+    copied=decode(encode(updates))
+    check(copied.keys()==updates.keys() and all(torch.equal(v.view(torch.uint8),
+          copied[k].view(torch.uint8)) for k,v in updates.items()),'roundtrip bytes')
+    restored={p:copied[p+'.scales_f16'] for p in state[0]},copied['model.norm_f.weight']
+    test={k:data[k] for k in SPLITS[:2]}
+    def hidden(weights):
+        m,_=src.load('v4',True)
+        restore(m,weights)
+        return extract(m,test,False)[0]
+    first=hidden(state)
+    release()
+    m,_=src.load('v4',True)
+    restore(m,restored)
+    second=extract(m,test,False)[0]
+    q,s,d,lut=m.lm_head.parts
+    w=torch.cat([m.lm_head.expand(i,j,d,lut,torch.bfloat16)
+        for i,j in zip(q.split(8192),s.split(8192),strict=True)])
+    differences={}
+    for k in test:
+        diff=[]
+        for a,b in zip(first[k].split(32),second[k].split(32),strict=True):
+            x,y=project(a.cuda(),w),project(b.cuda(),w)
+            check(torch.equal(x.view(torch.uint8),y.view(torch.uint8)),'logit bits')
+            diff.append((x.float()-y.float()).abs().max())
+        differences[k]=torch.stack(diff).max().item()
+    print('RAM reload',differences)
+    return dict(storage='RAM',tensors=len(copied),max_logit_diff=differences)
+

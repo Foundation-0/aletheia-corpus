@@ -1,0 +1,30 @@
+def greedy(m, prompts):
+    qs = prompts["math"] + prompts["arc"]
+    maximum = max(map(len, qs))
+    check(maximum + 16 <= 512, "prompt length")
+    ids = torch.tensor([[0] * (maximum - len(x)) + x for x in qs], device="cuda")
+    mask = (
+        torch.arange(maximum, device="cuda")[None, :]
+        >= torch.tensor([maximum - len(x) for x in qs], device="cuda")[:, None]
+    )
+    tokens = []
+    cache = None
+    for j in range(16):
+        pos = (mask.long().cumsum(1) - 1).clamp_min(0)[:, -ids.size(1) :]
+        out = m(
+            input_ids=ids,
+            attention_mask=mask,
+            position_ids=pos,
+            cache=cache,
+            use_cache=True,
+            logits_to_keep=1,
+        )
+        check(torch.isfinite(out.logits).all(), "greedy")
+        ids = out.logits[:, -1].argmax(-1, keepdim=True)
+        tokens.append(ids)
+        cache = out.cache
+        mask = F.pad(mask, (0, 1), value=True)
+    seq = torch.cat(tokens, 1).tolist()
+    return dict(math=seq[:8], arc=seq[8:])
+
+

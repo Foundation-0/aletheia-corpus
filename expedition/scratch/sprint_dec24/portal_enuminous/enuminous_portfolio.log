@@ -1,0 +1,516 @@
+│ scratch/sprint_dec24/portal_enuminous/excavate.py
+│ @@ -0,0 +1,103 @@
+│ +#!/usr/bin/env python3
+│ +"""SOP-9/10/18 full author-graph excavation for github.com/enuminous."""
+│ +import json, os, subprocess, sys, time
+│ +from concurrent.futures import ThreadPoolExecutor, as_completed
+│ +
+│ +OUT = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +os.makedirs(OUT, exist_ok=True)
+│ +ENV = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+│ +
+│ +def api(path, paginate=False, retries=3):
+│ +    cmd = ["gh", "api"]
+│ +    if paginate:
+│ +        cmd.append("--paginate")
+│ +    cmd.append(path)
+│ +    for attempt in range(retries):
+│ +        p = subprocess.run(cmd, capture_output=True, text=True, env=ENV)
+│ +        if p.returncode == 0:
+│ +            raw = p.stdout.strip()
+│ +            if not raw:
+│ +                return []
+│ +            if paginate:
+│ +                # gh --paginate outputs concatenated JSON arrays
+│ +                dec = json.JSONDecoder()
+│ +                out, idx = [], 0
+│ +                while idx < len(raw):
+│ +                    while idx < len(raw) and raw[idx] in ' \n\r\t':
+│ +                        idx += 1
+│ +                    if idx >= len(raw):
+│ +                        break
+│ +                    obj, idx = dec.raw_decode(raw, idx)
+│ +                    if isinstance(obj, list):
+│ +                        out.extend(obj)
+│ +                    else:
+│ +                        out.append(obj)
+│ +                return out
+│ +            try:
+│ +                return json.loads(raw)
+│ +            except json.JSONDecodeError:
+│ +                dec = json.JSONDecoder()
+│ +                return dec.raw_decode(raw)[0]
+│ +        time.sleep(1 + attempt * 2)
+│ +    return {"_error": p.stderr.strip()[:400], "_path": path}
+│ +
+│ +def save(name, obj):
+│ +    with open(os.path.join(OUT, name), "w") as f:
+│ +        json.dump(obj, f, indent=1)
+│ +
+│ +print("user, orgs, gists...", flush=True)
+│ +user = api("users/enuminous")
+│ +save("user.json", user)
+│ +save("orgs.json", api("users/enuminous/orgs"))
+│ +save("gists.json", api("users/enuminous/gists?per_page=100"))
+│ +repos = api("users/enuminous/repos?per_page=100&type=owner", paginate=True)
+│ +repos = [r for r in repos if isinstance(r, dict) and r.get("isPrivate") is False]
+│ +print("public owner repos:", len(repos), flush=True)
+│ +save("repos.json", repos)
+│ +
+│ +def inspect(repo):
+│ +    name = repo["name"]
+│ +    full = repo["full_name"]
+│ +    d = {
+│ +        "name": name, "full_name": full, "description": repo.get("description"),
+│ +        "license": (repo.get("license") or {}).get("spdx_id") if isinstance(repo.get("license"), dict) else None,
+│ +        "license_raw": repo.get("license"),
+│ +        "default_branch": repo.get("default_branch"),
+│ +        "language": repo.get("language"), "pushed_at": repo.get("pushed_at"),
+│ +        "created_at": repo.get("created_at"), "updated_at": repo.get("updated_at"),
+│ +        "stargazers_count": repo.get("stargazers_count"),
+│ +        "forks_count": repo.get("forks_count"),
+│ +        "fork": repo.get("fork"), "archived": repo.get("archived"),
+│ +        "homepage": repo.get("homepage"), "topics": repo.get("topics"),
+│ +        "size": repo.get("size"), "html_url": repo.get("html_url"),
+│ +        "isPrivate": repo.get("isPrivate"),
+│ +    }
+│ +    br = api(f"repos/{full}/branches?per_page=100", paginate=True)
+│ +    d["branches"] = [b.get("name") for b in br if isinstance(b, dict)]
+│ +    d["non_default_branches"] = [b for b in d["branches"] if b != repo.get("default_branch")]
+│ +    prs = api(f"repos/{full}/pulls?state=open&per_page=100", paginate=True)
+│ … omitted 25 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/portal_enuminous/excavate.py
+│ @@ -51,7 +51,7 @@
+│  save("orgs.json", api("users/enuminous/orgs"))
+│  save("gists.json", api("users/enuminous/gists?per_page=100"))
+│  repos = api("users/enuminous/repos?per_page=100&type=owner", paginate=True)
+│ -repos = [r for r in repos if isinstance(r, dict) and r.get("isPrivate") is False]
+│ +repos = [r for r in repos if isinstance(r, dict) and r.get("private") is False and r.get("isPrivate") is not True]
+│  print("public owner repos:", len(repos), flush=True)
+│  save("repos.json", repos)
+│
+│ scratch/sprint_dec24/portal_enuminous/analyze.py
+│ @@ -0,0 +1,22 @@
+│ +import json, glob, os, collections
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +repos=json.load(open(RAW+"/repos.json"))
+│ +details={}
+│ +for p in glob.glob(RAW+"/repo_*.json"):
+│ +    d=json.load(open(p)); details[d["name"]]=d
+│ +print("repos:",len(repos),"details:",len(details))
+│ +print("tree errors:",[(k,v.get("top_level_tree_error")) for k,v in details.items() if v.get("top_level_tree_error")][:5])
+│ +print("licenses:",collections.Counter(str(d["license"]) for d in details.values()))
+│ +print("branches total:",sum(len(d["branches"]) for d in details.values()), "non-default:",sum(len(d["non_default_branches"]) for d in details.values()))
+│ +print("open PRs:",sum(len(d["open_prs"]) for d in details.values()),"open issues:",sum(len(d["open_issues"]) for d in details.values()))
+│ +print("langs:",collections.Counter(d["language"] for d in details.values()).most_common(15))
+│ +print("\n=== ZOO name/desc/branch/tree ===")
+│ +for d in details.values():
+│ +    blob=(d["name"]+" "+(d["description"] or "")+" "+" ".join(d["branches"])+" "+" ".join(t["path"] for t in d["top_level_tree"])).lower()
+│ +    if "zoo" in blob:
+│ +        print(d["name"],"|",d["description"],"|",d["default_branch"],"|",d["license"],"| branches",len(d["branches"]))
+│ +print("\n=== audit/review/critique/bench/eval/verif/judge in name/desc ===")
+│ +for d in details.values():
+│ +    blob=(d["name"]+" "+(d["description"] or "")).lower()
+│ +    if any(w in blob for w in ["audit","review","critique","bench","zoo","eval","verif","judge","grader"]):
+│ +        print(d["name"],"|",d["description"])
+│ scratch/sprint_dec24/portal_enuminous/show_codesearch.py
+│ @@ -0,0 +1,5 @@
+│ +import json
+│ +d=json.load(open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/code_search_zoo.json"))
+│ +print("total",d.get("total_count"))
+│ +for x in d.get("items",[])[:100]:
+│ +    print(x["repository"]["name"],"|",x["path"],"|",x["html_url"])
+│ scratch/sprint_dec24/portal_enuminous/show_zoo.py
+│ @@ -0,0 +1,12 @@
+│ +import json, glob
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +g=json.load(open(RAW+"/gists.json"))
+│ +print("=== GISTS ===")
+│ +for x in g:
+│ +    print(x["id"],x.get("description"),list(x.get("files",{}).keys()),x["html_url"])
+│ +print("=== ZOO REPOS TOP TREES ===")
+│ +for p in sorted(glob.glob(RAW+"/repo_*.json")):
+│ +    d=json.load(open(p))
+│ +    if "zoo" in d["name"].lower():
+│ +        print("###",d["name"],"license",d["license"],"default",d["default_branch"],"branches",d["branches"],"openPRs",len(d["open_prs"]),"pushed",d["pushed_at"],"lang",d["language"])
+│ +        print("  ",[t["path"] for t in d["top_level_tree"]])
+│ scratch/sprint_dec24/portal_enuminous/fetch_trees.py
+│ @@ -0,0 +1,16 @@
+│ +#!/usr/bin/env python3
+│ +import json, os, subprocess, sys
+│ +from concurrent.futures import ThreadPoolExecutor, as_completed
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +ENV=dict(os.environ,PYTHONDONTWRITEBYTECODE="1")
+│ +repos=["Monolithic-Zoo-Lean4","EFMW_Post156_Zoo_Audit","Monolithic-102-Zoo-Lean4","Nightengale-Full-Zoo-Audit","Cadence-Zoo-Evidence","Zoo-Monster","papers","Monolithic_Zoo_Run","Boardy-Monolithic-Lean4-Zoo"]
+│ +def tree(r):
+│ +    p=subprocess.run(["gh","api",f"repos/enuminous/{r}/git/trees/main?recursive=1"],capture_output=True,text=True,env=ENV)
+│ +    if p.returncode!=0:
+│ +        return r, "ERR "+p.stderr[:200]
+│ +    d=json.loads(p.stdout)
+│ +    with open(f"{RAW}/tree_{r}.json","w") as f: json.dump(d,f,indent=1)
+│ +    return r, len(d.get("tree",[]))
+│ +with ThreadPoolExecutor(max_workers=6) as ex:
+│ +    for f in as_completed([ex.submit(tree,r) for r in repos]):
+│ +        print(f.result(),flush=True)
+│ scratch/sprint_dec24/portal_enuminous/show_trees.py
+│ @@ -0,0 +1,8 @@
+│ +import json, glob
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +for p in sorted(glob.glob(RAW+"/tree_*.json")):
+│ +    d=json.load(open(p))
+│ +    name=p.split("tree_")[1][:-5]
+│ +    print("###",name,"truncated",d.get("truncated"))
+│ +    for t in d.get("tree",[]):
+│ +        print("  ",t["path"])
+│ scratch/sprint_dec24/portal_enuminous/fetch_zoo_files.py
+│ @@ -0,0 +1,40 @@
+│ +#!/usr/bin/env python3
+│ +import os, subprocess, json
+│ +from concurrent.futures import ThreadPoolExecutor, as_completed
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/zoo_files"
+│ +os.makedirs(RAW,exist_ok=True)
+│ +FILES = {
+│ +"Monolithic-Zoo-Lean4": ["README.md","VERIFICATION.md","COVERAGE.md","EXACT_ARITHMETIC.md","FORMALIZATION_NOTES.md","ALTERNATIVE_REPORT.md","EXTENSION_COVERAGE.md","SOURCE_RECORD_COVERAGE.md","LICENSE","Zoo.lean","Audit.lean","ProofAudit.lean","Registry.lean","Core.lean","SourceRecords.lean","Extensions.lean","Main.lean","Regression.lean","verify.py","limiter-policy.json","limiter-input.example.json","limiter-output.example.json","coverage.json","reference-fixtures.json","ranked-components.json","UPSTREAM_SOURCES.json","lean-toolchain","lakefile.lean",".github/workflows/lean.yml","scripts/alternative_report.py","scripts/extension_fixtures.py","scripts/report_fixtures.py","scripts/test_alternative_report.py","scripts/test_axiom_audit.py","scripts/threshold_fixtures.py"],
+│ +"papers": ["README.md","The-Monolithic-Zoo-Dissertation.md","Monolithic-Zoo-Certified-Auditor-Licensing-Business-Model.md","What-Would-Change-Our-Minds-2026-11-22.md","EFMW-Zoo-R001-Primordial-Recursion-Boundary.md","Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md","EFMW-TLON-AUDIT-001-Ontological-Zoo-2026-11-25.md","research/rotation-convergence-001/ZOO-AUDIT.md","research/rotation-convergence-001/ZOO-RUN-2026-10-21.md","research/rotation-convergence-001/README.md","research/physlib-maxwell-zoo-2026-11-16/AUDIT_PLAN.md","research/physlib-maxwell-zoo-2026-11-16/README.md","The-Peer-Review-Apocalypse.md"],
+│ +"Monolithic-102-Zoo-Lean4": ["README.md","VERIFICATION.md","BUILD_REPORT.md","FORMALIZATION_STATUS.md","Monolithic102/ZooAudit.lean","Audit.lean","Monolithic102/Schema.lean","scripts/audit_zoo.py"],
+│ +"EFMW_Post156_Zoo_Audit": ["README.md","REVIEW_START_HERE.md","RELEASE_AND_REPRODUCIBILITY_POLICY.md","WHAT_THIS_DOES_NOT_CLAIM.md","CLAIMS_EVIDENCE_REGISTER.md","zoo/readme.md","zoo/CANONICAL_46_PASS.md","research_engine/README.md","research_engine/engine.py","research_engine/kernels.py","research_engine/catalog.py","research_engine/__main__.py","research_engine/data/zoo-specifications.json","research_engine/data/zoo-coverage.json","scripts/check_axioms.py","lean/ProofAudit.lean","docs/COUNTING_RULES.md"],
+│ +"Cadence-Zoo-Evidence": ["README.md","CADENCE_ZOO_REVIEW.md","audit-protocol.json","zoo-results.json","MANIFEST.json"],
+│ +"Zoo-Monster": ["README.md","LEAN_VERIFICATION.md"],
+│ +"Boardy-Monolithic-Lean4-Zoo": ["README.md","study/ZOO.md","study/PROTOCOL.md","verify.py"],
+│ +"Nightengale-Full-Zoo-Audit": ["README.md","REPORT.md","protocol.json","nightingale.py","run.py"],
+│ +}
+│ +# add all files in Zoo-Monster tree
+│ +t=json.load(open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/tree_Zoo-Monster.json"))
+│ +FILES["Zoo-Monster"] += [x["path"] for x in t["tree"] if x["type"]=="blob" and x["path"] not in FILES["Zoo-Monster"]]
+│ +# add all scripts in Monolithic-102-Zoo-Lean4
+│ +t=json.load(open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/tree_Monolithic-102-Zoo-Lean4.json"))
+│ +FILES["Monolithic-102-Zoo-Lean4"] += [x["path"] for x in t["tree"] if x["type"]=="blob" and x["path"].startswith("scripts/") and x["path"] not in FILES["Monolithic-102-Zoo-Lean4"]]
+│ +
+│ +def get(item):
+│ +    repo,path=item
+│ +    url=f"https://raw.githubusercontent.com/enuminous/{repo}/main/{path}"
+│ +    dest=os.path.join(RAW,repo,path)
+│ +    os.makedirs(os.path.dirname(dest),exist_ok=True)
+│ +    p=subprocess.run(["curl","-sS","-f","-L","-o",dest,url],capture_output=True,text=True)
+│ +    if p.returncode!=0:
+│ +        return "MISS "+repo+"/"+path
+│ +    return f"OK {repo}/{path} {os.path.getsize(dest)}"
+│ +
+│ +jobs=[(r,p) for r,ps in FILES.items() for p in ps]
+│ +ok=0
+│ +with ThreadPoolExecutor(max_workers=16) as ex:
+│ +    for f in as_completed([ex.submit(get,j) for j in jobs]):
+│ +        s=f.result()
+│ +        if s.startswith("MISS"): print(s)
+│ +        else: ok+=1
+│ +print("downloaded",ok,"/",len(jobs))
+│ scratch/sprint_dec24/portal_enuminous/show_all.py
+│ @@ -0,0 +1,8 @@
+│ +import json, glob
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +details=[]
+│ +for p in glob.glob(RAW+"/repo_*.json"):
+│ +    details.append(json.load(open(p)))
+│ +details.sort(key=lambda d:d["name"].lower())
+│ +for d in details:
+│ +    print(f"{d['name']} | lic={d['license']} | br={len(d['branches'])}({','.join(d['non_default_branches'][:2])}) | PR={len(d['open_prs'])} | iss={len(d['open_issues'])} | lang={d['language']} | pushed={d['pushed_at'][:10]} | desc={d['description']}")
+│ scratch/sprint_dec24/portal_enuminous/show_prs.py
+│ @@ -0,0 +1,20 @@
+│ +import json, glob, re
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +print("=== OPEN PRs ===")
+│ +for p in sorted(glob.glob(RAW+"/repo_*.json")):
+│ +    d=json.load(open(p))
+│ +    for pr in d["open_prs"]:
+│ +        print(d["name"],"| #",pr["number"],"|",pr["title"],"|",pr["head"],"->",pr["base"],"|",pr["url"])
+│ +print("=== OPEN ISSUES ===")
+│ +for p in sorted(glob.glob(RAW+"/repo_*.json")):
+│ +    d=json.load(open(p))
+│ +    for i in d["open_issues"]:
+│ +        print(d["name"],"| #",i["number"],"|",i["title"],"|",i["url"])
+│ +print("=== EXTERNAL LINKS in zoo_files ===")
+│ +links=set()
+│ +for p in glob.glob(RAW+"/zoo_files/**/*",recursive=True):
+│ +    try: t=open(p,errors="ignore").read()
+│ +    except: continue
+│ +    for m in re.findall(r'https?://(?:huggingface\.co|hf\.co|x\.com|twitter\.com|github\.com/orgs/[^\s\)\]>]+|arxiv\.org/[^\s\)\]>]+)',t):
+│ +        links.add((m,p.split('/zoo_files/')[1]))
+│ +for l in sorted(links)[:60]: print(l)
+│ scratch/sprint_dec24/portal_enuminous/get_it3.py
+│ @@ -0,0 +1,8 @@
+│ +#!/usr/bin/env python3
+│ +import subprocess, os
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/zoo_files"
+│ +p="papers/Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md"
+│ +dest=os.path.join(RAW,p)
+│ +os.makedirs(os.path.dirname(dest),exist_ok=True)
+│ +subprocess.run(["curl","-sS","-f","-L","-o",dest,f"https://raw.githubusercontent.com/enuminous/papers/main/{p}"],check=True)
+│ +print("size",os.path.getsize(dest))
+│ scratch/sprint_dec24/portal_enuminous/get_it3.py
+│ @@ -1,7 +1,7 @@
+│  #!/usr/bin/env python3
+│  import subprocess, os
+│  RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw/zoo_files"
+│ -p="papers/Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md"
+│ +p="Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md"
+│  dest=os.path.join(RAW,p)
+│  os.makedirs(os.path.dirname(dest),exist_ok=True)
+│  subprocess.run(["curl","-sS","-f","-L","-o",dest,f"https://raw.githubusercontent.com/enuminous/papers/main/{p}"],check=True)
+│ scratch/sprint_dec24/portal_enuminous/make_tables.py
+│ @@ -0,0 +1,183 @@
+│ +#!/usr/bin/env python3
+│ +"""Build full 197-repo table + compact grouped table covering all repos."""
+│ +import json, glob, collections, os
+│ +RAW="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/raw"
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous"
+│ +details=sorted([json.load(open(p)) for p in glob.glob(RAW+"/repo_*.json")],key=lambda d:d["name"].lower())
+│ +
+│ +ANIMAL_OPS={
+│ +"OWL":"sequential rank aggregation","OCTOPUS":"3-register component rank aggregation","GECKO":"component rank aggregation",
+│ +"HIVE":"component rank aggregation","EAGLE":"component rank aggregation","CRAB":"component rank aggregation",
+│ +"SHEPHERD":"component rank aggregation","PULSE":"component rank aggregation","FOX":"component rank aggregation",
+│ +"SPIDER":"component rank aggregation","RAVEN":"component rank aggregation","DOLPHIN":"component rank aggregation",
+│ +"ANT":"component rank aggregation","MOTH":"component rank aggregation","SHARK":"component rank aggregation",
+│ +"PENGUIN":"component rank aggregation","DRAGON":"component rank aggregation","TORTOISE":"Brier gain from two supplied scores",
+│ +"CAT":"ablation penalty and sign","BAT":"placebo-first baseline decision","HEDGEHOG":"summary decision + environment-ID disjointness",
+│ +"CROCODILE":"difference-in-differences arithmetic","TURTLE":"applicability/veto/group decision + duplicate-group control",
+│ +"MAGPIE":"groundedness / falling-groundedness alarm","WOLF":"EMA update","ELEPHANT":"active event filter + bounded lineage",
+│ +"CHAMELEON":"unexplained + noise-adjusted distances","JELLYFISH":"dynamic edge weight + single-node health update",
+│ +"BEAVER":"effectiveness/collateral/verification/bounds/rollback gates","MANTIS":"calibration, precursor & intervention decision",
+│ +"BISON":"served demand, queue & overflow","WEASEL":"supplied counterexample filter","SALMON":"unresolved mass + bounded ancestry",
+│ +"ORCA":"four-field handoff integrity","MOLE":"hidden-failure gap + coverage gate","LYNX":"novelty/yield arithmetic + emergence gates",
+│ +"HORSE":"workload penalty","TERMITE":"single-agent snapshot update","PHOENIX":"recovery completeness + finite-window stability",
+│ +"COBRA":"persistent divergence + confidence-weighted risk","WHALE":"cumulative deviation + history gap",
+│ +"FALCON":"latency, reaction margin & missed-hazard gate","RHINO":"performance retention","BONOBO":"exploitation sum + cooperative score",
+│ +"AXOLOTL":"recovery, efficiency & resilience","BUTTERFLY":"one nonlinear clipped layer step","woodpecker":"integer-scaled rational threshold arithmetic",
+│ +}
+│ +EXPLICIT={
+│ +"accelerando-8192":"8,192-token alien glyph alphabet / visual encoder",
+│ +"ACS-Framework-Audit":"interactive research documentary + reproducible verification",
+│ +"alex-mrtb-verify-bundle":"dual TS/Python offline verifier for signed ALEX proof bundles",
+│ +"aok":"Lean arguments-of-knowledge formalization",
+│ +"Archimedes-3D":"3D geometry atlas + Lean branch",
+│ +"Archimedes-Engine":"geometry engine docs + Lean branch",
+│ +"Archimedes-Field-Lab":"field-geometry lab atlas",
+│ +"Aristotle-102-Monolithic-Lean":"Lean audit of 102-equation catalogue",
+│ +"Aristotle-165-Einsteinian-Tensors":"Lean tensor audit of 165 Einsteinian triplets",
+│ +"Aristotle-Agreement-and-Surprise-Global-Equalibrium-from-Local-Repair":"Lean peer formalization (Mueller)",
+│ +"Aristotle-eNuminous":"Aristotle index / site",
+│ +"Aristotle-Ramtastic-Audit":"Lean audit of Ramtastic",
+│ +"Aristotle_EFMW_Lean":"EFMW Lean formalization",
+│ +"Boardy-Monolithic-Lean4-Zoo":"Boardy replay-protected Lean 4 Zoo study",
+│ +"bsa-r":"hypercubic compiler (Python)",
+│ +"Cadence-Zoo-Evidence":"NumPy CPU ablation/retention audit of muellerberndt/cadence",
+│ +"CFSG":"Lean formalization of Classification of Finite Simple Groups",
+│ +"Chimera":"Zoo structured-report / input-list processing kernel",
+│ +"Codex-888":"Codex 888 atlas",
+│ +"Codex-Universalis":"universal codex atlas",
+│ +"Counterfactual-Masking":"counterfactual masking study",
+│ +"Diagonalize-Dragon":"diagonalization / Dragon operator",
+│ +"EFMW":"EFMW canonical hub + external formal contribution intake",
+│ +"efmw-equation-review":"independent review & falsification plan for EFMW catalogue",
+│ +"EFMW-EXP-001":"bounded EFMW experimental toy model",
+│ +"EFMW-FULL":"EFMW experimental framework",
+│ +"EFMW-Lagrangian":"scalar-bridge Lagrangian Lean formalization",
+│ +"EFMW_Post156_Zoo_Audit":"Post-156 theorem/Zoo audit + 102x165x46 research engine",
+│ +"EFMW-Swarm":"EFMW swarm orchestration",
+│ +"Einsteinian-156-Aristotle":"156/165 Einsteinian tensor formalization",
+│ +"Emergentology":"unified emergence research architecture",
+│ +"fieldcore":"intelligent control systems",
+│ +"FieldSpace":"FieldSpace triplet/Zoo Lean simulation",
+│ +"GPU-Hour-Survey":"GPU-hour survey atlas",
+│ +"JEV-EFMW-Syncretic-Layer":"JEV syncretic layer (open issue)",
+│ +"lean-worker":"Lean worker utility",
+│ +"Ligo_EFMW_Search":"LIGO EFMW search",
+│ +"math-Sat3":"Lean SAT-3 formalization",
+│ +"Mathematics-and-Elite-Squad-Dynamics":"satirical journal",
+│ +"meta-meme":"Haskell meta-meme",
+│ +"Millie-01":"Millie-01 JS tool",
+│ +"Monlithic_EFMW_102_Lean4":"102-equation Lean tranche recovery (6 open PRs)",
+│ +"Monolithic":"Monolithic landing portal",
+│ +"Monolithic-102-Zoo-Lean4":"ME-001..102 ZooAudit dispositions + 102 Lean models",
+│ +"Monolithic-Deck":"Monolithic slide deck",
+│ +"Monolithic-Zoo-Lean4":"46-animal Lean 4 Zoo + axiom allowlist + 90 fixtures + limiter",
+│ +"Monolithic_102_EFMW":"canonical 102 equation catalogue",
+│ +"Monolithic_Zoo_Run":"102 Zoo Lean run + HUMMINGBIRD #47 PR",
+│ +"monster":"Rust Monster group properties",
+│ +"MultiValuedClassicalAction-Lean4":"multi-valued classical action Lean formalization",
+│ +"Nightengale":"Nightingale recursive row alignment / full-audit generator",
+│ … omitted 105 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/portal_enuminous/make_tables.py
+│ @@ -174,10 +174,11 @@
+│      groups[key].append(d)
+│  lines=[]
+│  for (l,bc,pc),ds in sorted(groups.items(), key=lambda x:(x[0][0], x[0][1], x[0][2])):
+│ -    items=[]
+│ -    for d in ds:
+│ -        items.append(f"{d['name']} [{op(d).replace('|','/')[:52]}]")
+│ -    lines.append(f"| {l} | {bc} br ({len(ds[0]['non_default_branches'])} non-def) | {pc} PR | " + "; ".join(items) + " |")
+│ +    pr_detail = "PR " + ",".join("#"+str(p["number"]) for d in ds for p in d["open_prs"]) if pc else "0 PR"
+│ +    for k in range(0,len(ds),9):
+│ +        chunk=ds[k:k+9]
+│ +        items=[f"{d['name']} [{op(d).replace('|','/')[:44]}]" for d in chunk]
+│ +        lines.append(f"| {l} | {bc} br ({len(chunk[0]['non_default_branches'])} non-def) | {pr_detail if k==0 else '—'} | " + "; ".join(items) + " |")
+│  with open(OUT+"/grouped_rows.txt","w") as f:
+│      f.write("\n".join(lines))
+│  print("details",len(details),"groups",len(groups),"grouped_lines",len(lines))
+│ scratch/sprint_dec24/portal_enuminous/register_lpi418.py
+│ @@ -0,0 +1,81 @@
+│ +#!/usr/bin/env python3
+│ +"""SOP-12 registration of LPI-418 across the 5 living cartography/verification files."""
+│ +import json, os
+│ +ROOT="[REDACTED_SECRET:unix_home_path]/Projects/expedition"
+│ +TS="2026-12-29T01:51:20Z"
+│ +
+│ +def append(path, text):
+│ +    p=os.path.join(ROOT,path)
+│ +    cur=open(p).read()
+│ +    if "LPI-418" in cur:
+│ +        print("SKIP already present:",path); return
+│ +    with open(p,"a") as f:
+│ +        if not cur.endswith("\n"): f.write("\n")
+│ +        f.write(text)
+│ +    print("APPENDED:",path)
+│ +
+│ +ledger = """
+│ +## Dec-29 `LPI-418` — `enuminous` / Monolithic LLC Cross-Pollination + "Zoo" Audit + Reciprocal Contribution (`SOP-9/10/12/18`, `2026-12-29T01:51Z`)
+│ +
+│ +- **`LPI-418` PI PORTAL / ZOO AUDIT — `ACTIVE`:** Author `github.com/enuminous` = Matthew Chenoweth Wright (Monolithic LLC, `x.com/enuminous`, bio "all rights reserved. Work distributed under license", 197 public owner repos, 0 linked orgs, 1 gist `28f3e913` `keybase.mid`, no blog/HF profile in inspected READMEs; 308 branches / 111 non-default, 21 open PRs, 3 open issues, 94 `none` / 63 `NOASSERTION` / 34 MIT / 3 AGPL-3.0 / 3 Apache-2.0). Author invited cross-pollination, welcomed contributions, and asked for ONE piece of our work to run through his **"zoo" audit system**. Dissected T^0 source: `papers/The-Monolithic-Zoo-Dissertation.md` (claim tuple `C=(I,S,A,D,O,M,E,P,V)`, obligation-sensitive non-majority aggregation, 8 MZAR operational gates), `Monolithic-Zoo-Lean4` (46 animals, Lean 4.19.0, MIT + upstream-snapshot carve-out, `Audit.lean` allowlist `{propext, Classical.choice, Quot.sound}`, `verify.py`, 90 fixtures, `ALTERNATIVE_REPORT.md` four-state limiter `d>=4/5, u<=1/10`), `Monolithic-102-Zoo-Lean4/Monolithic102/ZooAudit.lean`, `EFMW_Post156_Zoo_Audit/research_engine` (102x165x46 = 774,180 index slots, `hash/map/freeze/run` CLI), `Zoo-Monster` (CC0-1.0, `schemas/report.schema.json`, `src/monster.py`), `papers/Monolithic-Zoo-Certified-Auditor-Licensing-Business-Model.md` (MZAR v0.1 record schema); live external precedent `papers/Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md` (8 PASS / 2 FAIL / 16 UNRESOLVED / 20 N/A). **#1 recommended artifact:** `LFM3-1.7B-SphereMap-LUT4-Deconv-v2` / [Moissanite-Labs/kernels#82](https://github.com/Moissanite-Labs/kernels/pull/82) @ `37ff46f2466346297a2ef11310fb5e529bf3920d` (HF `ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2`) — best fit to MONSTER/CAT/BAT/WOODPECKER/TURTLE/MAGPIE gates + explicit causal-ordering caveat in PR body. Alternates: `QldpcHolonomy` / `QldpcHook` (`math0#448`) and `GPU_STRIKE22` Dory mismatch study (`KEEP_V1`). Reciprocal contribution: MONSTER-schema preregistered stress report + MZAR provenance ledger upstream. Kill gate: >=1 material unaddressed Zoo defect on the #1 artifact OR author declines. Zero outbound contact/PR until SOP-11 blinded audit + apros 0/0 + SOP-23 PI sign-off. Report: `scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md`; raw JSON: `scratch/sprint_dec24/portal_enuminous/raw/`.
+│ +"""
+│ +
+│ +frontier = """
+│ +### Dec-29 Author Portal — `enuminous` / Monolithic LLC + "Zoo" Audit System (`LPI-418`, 2026-12-29T01:51Z)
+│ +
+│ +- **Portal G — `github.com/enuminous`** (197 public owner repos, `isPrivate=false`, 0 orgs, 1 gist, 308 branches / 111 non-default, 21 open PRs, 3 open issues): Matthew Chenoweth Wright's EFMW / Monolithic research network spanning 46 Zoo animal kernels, 102-equation Lean catalogs, 165 Einsteinian tensor triplets, `papers` monographs (24 branches, 10 open PRs), and interactive HTML atlases. Full 197-repo table with branches/PRs/license/primitive: `scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md` + `ENUMINOUS_ALL_197_REPOS.md`; T^0 metadata `scratch/sprint_dec24/portal_enuminous/raw/`.
+│ +- **"Zoo" anatomy:** claim-evaluation architecture (not a physics theory) whose executable core is `Monolithic-Zoo-Lean4` (46 animal Lean 4 modules, MIT + upstream carve-out, axiom allowlist `{propext, Classical.choice, Quot.sound}`, 90 pinned numerical fixtures, 4-state limiter `d>=4/5, u<=1/10`, any FAIL vetoes), `Monolithic-102-Zoo-Lean4/Monolithic102/ZooAudit.lean`, `EFMW_Post156_Zoo_Audit/research_engine` (freeze/hash/map/run JSONL ledger over 774,180 slots), `Zoo-Monster` (CC0-1.0 JSON-schema stress gate checker), and MZAR v0.1 schema / 8 operational gates in `papers/Monolithic-Zoo-Certified-Auditor-Licensing-Business-Model.md`. Accepts prose, equations, Lean theorems, simulations, or code repos as a frozen claim packet; explicitly refuses to promote a formal/simulation result into empirical or physical truth. Live external precedent: IT3 referee audit `8 PASS / 2 FAIL / 16 UNRESOLVED / 20 N/A`.
+│ +- **Cross-pollination selection:** #1 `LFM3-1.7B-SphereMap-LUT4-Deconv-v2` / `Moissanite-Labs/kernels#82` @ `37ff46f2` (algorithmic/MONSTER/CAT/WOODPECKER fit + author's own causal-identification caveat); alternates `QldpcHolonomy`/`QldpcHook` (`math0#448`) and `GPU_STRIKE22` Dory mismatch (`KEEP_V1`). Thread `ACTIVE`; no outbound contact yet.
+│ +"""
+│ +
+│ +audit = """
+│ +## 2026-12-29T01:51Z | `LPI-418` — SOP-9/10/18 Full `enuminous` Excavation + "Zoo" Dissection + SOP-12 Living-Ledger Registration
+│ +
+│ +- **Excavation (CPU-only, `PYTHONDONTWRITEBYTECODE=1`):** `gh api users/enuminous` (id `1843350`, `public_repos=197`, `blog=""`, `company="Monolithic"`, bio `x.com/enuminous`), `users/enuminous/orgs` `[]`, `users/enuminous/gists` 1 (`28f3e913956fc948448c7d1e8ba0f24f`, `keybase.mid`), `users/enuminous/repos?per_page=100&type=owner` paginated -> **197 public repos** (`private=false`), all 197 per-repo JSON files under `scratch/sprint_dec24/portal_enuminous/raw/`: name, description, license, default branch, all non-default branches (111 total), open PRs (21 total), open issues (3 total), `pushed_at`, language, top-level tree. GitHub code search `q=zoo+user:enuminous` -> 181 hits; recursive trees + 100 T^0 files archived under `raw/zoo_files/`.
+│ +- **"Zoo" source verified:** `papers/The-Monolithic-Zoo-Dissertation.md`, `Monolithic-Zoo-Lean4/{README.md,verify.py,Audit.lean,ALTERNATIVE_REPORT.md,limiter-policy.json,LICENSE}`, `Monolithic-102-Zoo-Lean4/Monolithic102/ZooAudit.lean`, `EFMW_Post156_Zoo_Audit/research_engine/README.md`, `Zoo-Monster/{README.md,schemas/report.schema.json}`, `Cadence-Zoo-Evidence/audit-protocol.json`, `papers/Monolithic-Zoo-Certified-Auditor-Licensing-Business-Model.md`, `papers/research/rotation-convergence-001/{ZOO-AUDIT.md,ZOO-RUN-2026-10-21.md}`, `papers/Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md`.
+│ +- **ID confirmation:** exact max `LPI-*` across `cartography/` + `verification/` was `LPI-417` (used in `cartography/UPSTREAM_PR_QUEUE.md` section F, Wave 2); next free = **`LPI-418`**. Registered across all 5 files: `PI_IDEAS_LEDGER.md`, `PI_INBOX.jsonl`, `frontier_portals.md`, `EXPERIMENTATION_QUEUE.md` (row 142, `IN_PROGRESS`), `verification/AUDIT_LOG.md`. Queue WIP `22/25 -> 23/25 <= 25` (20 -> 21 K-09 open rows + 1 RUNNING + 1 reserved LPI-347 slot); no row archived/closed required. Report: `scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md`. Zero external posts/PRs; no GPU use; no secrets or host paths introduced.
+│ +"""
+│ +
+│ +append("cartography/PI_IDEAS_LEDGER.md", ledger)
+│ +append("cartography/frontier_portals.md", frontier)
+│ +append("verification/AUDIT_LOG.md", audit)
+│ +
+│ +# JSONL inbox
+│ +inbox=os.path.join(ROOT,"cartography/PI_INBOX.jsonl")
+│ +cur=open(inbox).read()
+│ +if '"id": "LPI-418"' in cur:
+│ +    print("SKIP already present:",inbox)
+│ +else:
+│ +    row={"id":"LPI-418","kind":"portal","ts_utc":TS,
+│ +         "text":"github.com/enuminous (Matthew Chenoweth Wright / Monolithic LLC; x.com/enuminous) cross-pollination + 'zoo' audit + reciprocal contribution thread. Full SOP-9/10/18 excavation of 197 public owner repos (0 orgs, 1 gist, 308 branches/111 non-default, 21 open PRs, 3 open issues). Zoo = claim-centered adversarial audit architecture: Monolithic-Zoo-Lean4 46-animal Lean 4 package (MIT+upstream carve-out, axiom allowlist propext/Classical.choice/Quot.sound, 90 fixtures, 4-state limiter d>=4/5 u<=1/10), Monolithic-102-Zoo-Lean4 ZooAudit.lean, EFMW_Post156_Zoo_Audit/research_engine (774,180 index slots, hash/map/freeze/run CLI), Zoo-Monster CC0-1.0 JSON-schema stress checker, MZAR v0.1 claim tuple C=(I,S,A,D,O,M,E,P,V) + 8 operational gates. #1 artifact to audit: LFM3-1.7B-SphereMap-LUT4-Deconv-v2 / Moissanite-Labs/kernels#82 @ 37ff46f2466346297a2ef11310fb5e529bf3920d (HF ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2); alternates QldpcHolonomy/QldpcHook (math0#448) and GPU_STRIKE22 Dory mismatch study. Reciprocal contribution: MONSTER-schema preregistered stress report + MZAR provenance ledger upstream. No outbound contact/PR until SOP-11 blinded audit + apros 0/0 + SOP-23 PI sign-off.",
+│ +         "status":"ACTIVE",
+│ +         "active_operators":["enuminous_author_graph_197_repos","monolithic_zoo_46_animals","mzar_v0.1_8_gates","limiter_d4_5_u1_10","monster_stress_schema","causal_identification_audit","reciprocal_contribution_staged"],
+│ +         "pointers":["scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md","scratch/sprint_dec24/portal_enuminous/ENUMINOUS_ALL_197_REPOS.md","scratch/sprint_dec24/portal_enuminous/raw/","https://github.com/Moissanite-Labs/kernels/pull/82"]}
+│ +    with open(inbox,"a") as f:
+│ +        if not cur.endswith("\n"): f.write("\n")
+│ +        f.write(json.dumps(row)+"\n")
+│ +    print("APPENDED:",inbox)
+│ +
+│ +# Queue header + row 142
+│ +qp=os.path.join(ROOT,"cartography/EXPERIMENTATION_QUEUE.md")
+│ +q=open(qp).read()
+│ +if "EXP-Q-DEC29-ENUMINOUS-ZOO-AUDIT" in q:
+│ +    print("SKIP already present:",qp)
+│ +else:
+│ +    old="## Active Ranked Queue (20 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `22/25 <= 25`, 2026-12-29 `WAVE_SYNC_DEC29_00Z`"
+│ +    new="## Active Ranked Queue (21 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `23/25 <= 25`, 2026-12-29 `LPI-418` — `WAVE_SYNC_DEC29_00Z`"
+│ +    assert old in q, "queue header not found"
+│ +    q=q.replace(old,new,1)
+│ +    anchor="\n\nSix seed-205 WAITLIST_CAP rows"
+│ +    assert anchor in q, "queue anchor not found"
+│ +    row142=("\n| 142 | **`EXP-Q-DEC29-ENUMINOUS-ZOO-AUDIT`** (`LPI-418`, SOP-9/10/12/18) | `2026-12-29` | `TBD` | "
+│ +            "`enuminous` / Monolithic LLC 197-public-repo excavation complete + T^0 dissection of his \"zoo\" audit system "
+│ +            "(MZAR v0.1 claim tuple `C=(I,S,A,D,O,M,E,P,V)` + 8 gates; `Monolithic-Zoo-Lean4` 46 animals, Lean 4.19.0 axiom allowlist, "
+│ +            "limiter `d>=4/5,u<=1/10`; `Zoo-Monster` CC0-1.0 schema; `research_engine` freeze/hash/run). #1 target for Zoo audit: "
+│ +            "`LFM3-1.7B-SphereMap-LUT4-Deconv-v2` / [kernels#82](https://github.com/Moissanite-Labs/kernels/pull/82) @ `37ff46f2` "
+│ +            "(alternates `QldpcHolonomy`/`QldpcHook`, `GPU_STRIKE22`). Kill gate: >=1 material unaddressed Zoo defect on the #1 artifact "
+│ +            "or author declines; zero outbound contact/PR until blinded audit + apros 0/0 + SOP-23 sign-off. "
+│ +            "Receipt: `scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md`. | Local CPU/Lean (`$0`, strict H4) | **`IN_PROGRESS`** |")
+│ … omitted 3 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/portal_enuminous/write_map.py
+│ @@ -0,0 +1,37 @@
+│ +#!/usr/bin/env python3
+│ +import os
+│ +D="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous"
+│ +grouped=open(D+"/grouped_rows.txt").read().strip().splitlines()
+│ +head="""# `enuminous` Portfolio Map + "Zoo" Audit Dissection (`SOP-9/10/12/18`, `LPI-418`)
+│ +
+│ +**Author graph:** `github.com/enuminous` = Matthew Chenoweth Wright (Monolithic LLC; `x.com/enuminous`; bio "owner of this work; all rights reserved. Work distributed under license"). `id=1843350`, `public_repos=197`, `blog=""`, `orgs=[]`, `gists=1` (`28f3e913` `keybase.mid`); no HF profile or external org in inspected READMEs. Excavated via `gh api users/enuminous`, `--paginate users/enuminous/repos?per_page=100&type=owner` (all `private=false`), `orgs`, `gists`, per-repo `branches`/`pulls?state=open`/`issues?state=open`/`git/trees/{default_branch}` + code search `q=zoo+user:enuminous` (181 hits). Raw T^0 JSON: `raw/` (197 `repo_*.json`, `repos.json`, `user.json`, `orgs.json`, `gists.json`, `code_search_zoo.json`, `tree_*.json`, `raw/zoo_files/`).
+│ +**Totals:** 197 public repos · 308 branches (111 non-default) · 21 open PRs · 3 open issues · licenses: 94 `none`, 63 `NOASSERTION` (custom, typically MIT+upstream carve-out), 34 `MIT`, 3 `AGPL-3.0`, 3 `Apache-2.0` · languages: 80 Python, 74 HTML, 22 Lean, 9 JS, 2 TS, 1 MDX, 1 Haskell, 1 Rust, 7 none. Last push range 2026-10-27..2026-12-29.
+│ +
+│ +## Complete table of ALL 197 public repos (grouped by license / branch count / open PRs; `name [primary primitive/operator]`)
+│ +| License | Branches (non-def) | Open PRs | Repo :: primary primitive/operator (ALL 197, one row per repo in `ENUMINOUS_ALL_197_REPOS.md`) |
+│ +|---|---|---|---|
+│ +"""
+│ +body="\n".join(grouped)
+│ +tail="""
+│ +
+│ +
+│ +## Exact anatomy of the "Zoo" audit system
+│ +**Canonical architecture + code (all `main`, public):** `papers/The-Monolithic-Zoo-Dissertation.md` (spec), `Monolithic-Zoo-Lean4` (46-animal executable Lean 4.19.0 package; root `LICENSE` = MIT + upstream-snapshot carve-out, API `NOASSERTION`), `Monolithic-102-Zoo-Lean4/Monolithic102/ZooAudit.lean` (102 dispositions), `EFMW_Post156_Zoo_Audit` (Post-156 audit + `research_engine`), `Zoo-Monster` (CC0-1.0), `Cadence-Zoo-Evidence` (NumPy ablation audit), `papers/Monolithic-Zoo-Certified-Auditor-Licensing-Business-Model.md` (MZAR v0.1), `papers/Monolithic-Zoo-Audit-IT3-Topological-Periodic-Matrix-2026-12-26.md` (live external precedent: 8 PASS/2 FAIL/16 UNRESOLVED/20 N/A). Also 9 zoo-named repos incl. `Nightengale-Full-Zoo-Audit` (MIT), `Boardy-Monolithic-Lean4-Zoo`, `Monolithic_Zoo_Run`, `EFMW_Post156_Zoo_Audit` (3 branches), `Monolithic-102-Zoo-Lean4` (13 branches), `Monolithic-Zoo-Lean4` (8 branches, 1 PR, 1 issue).
+│ +
+│ +**Mechanism / exact files:** claim tuple `C=(I,S,A,D,O,M,E,P,V)` (id, source, assumptions, domain/units, obligations, implementation, evidence+nulls, provenance/licensing, status); 46 named animals target distinct failure modes (TORTOISE scope/logical sufficiency, CIRCUS provenance/circularity, MONSTER preregistered perturbation envelope + first failure boundary, WOODPECKER spec↔code correspondence, CAT ablation penalty/sign, BAT placebo-first, RHINO retention, TURTLE applicability/veto/duplicate-group, MAGPIE groundedness, HEDGEHOG finite counterexample, WHALE history gaps, GOOSE unsupported leap, DUCK replication). `Monolithic-Zoo-Lean4/{Audit.lean,ProofAudit.lean,verify.py,Registry.lean,coverage.json,UPSTREAM_SOURCES.json,reference-fixtures.json,limiter-policy.json,scripts/alternative_report.py}` enforce axiom allowlist `{propext, Classical.choice, Quot.sound}`, reject `sorry/admit/axiom/unsafe/native_decide`, pin 46 upstream source SHA-1 blobs, run 90 finite fixtures, and aggregate PASS/FAIL/UNRESOLVED/N/A with `d>=4/5`, `u<=1/10`, any FAIL veto, cycle blocker. `Zoo-Monster/{animal.yaml,schemas/report.schema.json,templates/preregistration.json,templates/stress-report.json,src/monster.py}` provides a stdlib Python 3.10+ JSON-schema gate checker. `EFMW_Post156_Zoo_Audit/research_engine` CLI: `python -m research_engine hash/map/freeze/run PLAN_HASH INPUT.json` over 102×165×46=774,180 index slots (index count explicitly NOT completed tests), JSONL SHA-linked ledger.
+│ +
+│ +**Invocation & exact inputs:** NOT a one-shot turnkey CLI — a structured submission / bounded engagement (MZAR v0.1: `audit_id`, `scheme_version`, `customer_scope`, `claims[]`, `inputs[]`, `environment`, `assumptions[]`, `tests[]`, `comparators[]`, `provenance_graph`, `limitations[]`, `decision ∈ {PASS-BOUNDED, FAIL, INCONCLUSIVE, NOT-TESTED}`, `review`, `reproduce`, `privacy_and_rights`) with frozen commit, byte hashes, pinned toolchain, preregistered tolerances/seeds/matched baselines and null controls. Accepts prose, equations, Lean theorems, simulations, code repos, or research reports; separates syntactic/formal/implementation/empirical/interpretive layers and refuses formal→physical promotion. Local runnable commands: `python3 verify.py && lake build && lake build zoo46 regression && lake env lean -DwarningAsError=true Audit.lean && python3 scripts/test_axiom_audit.py && python3 scripts/alternative_report.py limiter-input.example.json`; `python src/monster.py templates/stress-report.json`; `python -m research_engine.examples.demo --output /tmp/efmw-demo`.
+│ +
+│ +**Top-3 candidates (selected strictly by Zoo audit fit):**
+│ +1. **#1 RECOMMENDATION — `LFM3-1.7B-SphereMap-LUT4-Deconv-v2` / [Moissanite-Labs/kernels#82](https://github.com/Moissanite-Labs/kernels/pull/82) @ `37ff46f2466346297a2ef11310fb5e529bf3920d`** (HF `ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv-v2`): strongest mutual signal — empirical+implementation artifact with frozen protocol, 153 scale tensors, `0 B`/`0 FLOPs`, 56/56 KL wins, `176/176` cold-reload exact logits, reflected null 0/56, F1≡S1 ablation falsification, and an explicit PR-body causal-identification caveat ("cannot attribute M2's win to causal ordering alone"). Directly exercises MONSTER (perturbation envelope/first failure boundary), CAT/BAT (ablation+placebo), WOODPECKER (spec↔code), TURTLE/MAGPIE (evidence groups/provenance) and GOOSE (KL-vs-PPL divergence); gives enuminous a modern quantized-inference case for his framework.
+│ +2. **`QldpcHolonomy` / `QldpcHook`** ([Foundation-0/math0#448](https://github.com/Foundation-0/math0/pull/448) @ `72bb3512`, 313 Init-only Lean 4.37.1 theorems + 11-case circuit oracle): direct CIRCUS/TORTOISE/WOODPECKER overlap with `Monolithic-Zoo-Lean4`'s axiom allowlist and source-to-claim tracing.
+│ +3. **`GPU_STRIKE22` Dory mismatch study (`KEEP_V1`, frozen `f5344f98`)**: honest negative result with preregistered prediction failure and matched baselines — exact MONSTER first-failure-boundary + denominator-discipline/GOOSE null-control target.
+│ +Reciprocal contribution: MONSTER-schema preregistered stress report + MZAR provenance ledger upstream; no outbound contact/PR until SOP-11 blinded audit + apros 0/0 + SOP-23 PI sign-off.
+│ +
+│ +## SOP-12 Registration Receipt (`LPI-418`)
+│ +Exact max `LPI-*` before registration = **`LPI-417`** (`cartography/UPSTREAM_PR_QUEUE.md` §F, Wave 2); next free = **`LPI-418`** (confirmed `2026-12-29T01:51Z`). Registered in all 5 living files: `cartography/PI_IDEAS_LEDGER.md` (new `LPI-418` section), `cartography/PI_INBOX.jsonl` (`id=LPI-418`, `ACTIVE`, JSONL valid), `cartography/frontier_portals.md` (Portal G + Zoo anatomy), `cartography/EXPERIMENTATION_QUEUE.md` (row 142 `EXP-Q-DEC29-ENUMINOUS-ZOO-AUDIT`, `IN_PROGRESS`; header WIP `22/25 -> 23/25 <= 25`, 21 K-09 open + 1 RUNNING + 1 reserved LPI-347 slot, no closure needed), `verification/AUDIT_LOG.md` (`2026-12-29T01:51Z` entry).
+│ +"""
+│ +text=head+body+"\n"+tail
+│ +out=os.path.join(D,"ENUMINOUS_PORTFOLIO_MAP.md")
+│ +open(out,"w").write(text)
+│ +print("lines",text.count("\n"),"bytes",len(text),"grouped rows",len(grouped))
+│ scratch/sprint_dec24/portal_enuminous/verify.py
+│ @@ -0,0 +1,15 @@
+│ +import json, glob
+│ +D="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous"
+│ +RAW=D+"/raw"
+│ +repos=json.load(open(RAW+"/repos.json"))
+│ +names={r["name"] for r in repos}
+│ +files=glob.glob(RAW+"/repo_*.json")
+│ +map_txt=open(D+"/ENUMINOUS_PORTFOLIO_MAP.md").read()
+│ +full_txt=open(D+"/ENUMINOUS_ALL_197_REPOS.md").read()
+│ +missing_map=sorted(n for n in names if n not in map_txt)
+│ +missing_full=sorted(n for n in names if "`"+n+"`" not in full_txt)
+│ +print("repos.json:",len(repos),"repo_*.json:",len(files),"zoo_files:",len(glob.glob(RAW+"/zoo_files/**/*",recursive=True)))
+│ +print("map lines:",map_txt.count("\n"),"missing from map:",missing_map)
+│ +print("missing from full table:",missing_full)
+│ +print("PR total:",sum(len(json.load(open(p))["open_prs"]) for p in files))
+│ +print("branch total:",sum(len(json.load(open(p))["branches"]) for p in files))
+│ scratch/sprint_dec24/portal_enuminous/make_tables.py
+│ @@ -177,7 +177,7 @@
+│      pr_detail = "PR " + ",".join("#"+str(p["number"]) for d in ds for p in d["open_prs"]) if pc else "0 PR"
+│      for k in range(0,len(ds),9):
+│          chunk=ds[k:k+9]
+│ -        items=[f"{d['name']} [{op(d).replace('|','/')[:44]}]" for d in chunk]
+│ +        items=[f"{d['name']} [{op(d).replace('|','/')[:64]}]" for d in chunk]
+│          lines.append(f"| {l} | {bc} br ({len(chunk[0]['non_default_branches'])} non-def) | {pr_detail if k==0 else '—'} | " + "; ".join(items) + " |")
+│  with open(OUT+"/grouped_rows.txt","w") as f:
+│      f.write("\n".join(lines))
+Done. Deliverable: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_enuminous/ENUMINOUS_PORTFOLIO_MAP.md` (61 lines, <=80).
+
+Excavation (verified):
+- `users/enuminous` = Matthew Chenoweth Wright / Monolithic LLC (`x.com/enuminous`), 197 public owner repos, 0 orgs, 1 gist, no blog/HF profile. All 197 per-repo JSONs saved in `raw/` (name, description, license, default + all 111 non-default branches, 21 open PRs, 3 open issues, `pushed_at`, language, top-level tree) plus 126 T^0 zoo files in `raw/zoo_files/`. Code search `zoo+user:enuminous`: 181 hits.
+- Full one-row-per-repo companion table: `ENUMINOUS_ALL_197_REPOS.md`; the map itself covers all 197 in 35 grouped rows with license/branch/PR/operator.
+
+"Zoo" system: claim-centered adversarial audit architecture (MZAR v0.1 claim tuple + 8 operational gates) whose executable core is `Monolithic-Zoo-Lean4` (46-animal Lean 4.19.0 package, MIT + upstream carve-out, axiom allowlist `{propext, Classical.choice, Quot.sound}`, 90 fixtures, four-state limiter `d>=4/5, u<=1/10`, FAIL veto), `Monolithic-102-Zoo-Lean4/Monolithic102/ZooAudit.lean`, `EFMW_Post156_Zoo_Audit/research_engine` (`hash/map/freeze/run`), and `Zoo-Monster` (CC0-1.0 JSON-schema stress gate checker). Structured submission, not a single turnkey CLI.
+
+#1 recommended artifact: `LFM3-1.7B-SphereMap-LUT4-Deconv-v2` / `Moissanite-Labs/kernels#82` @ `37ff46f2` — best fit to MONSTER/CAT/BAT/WOODPECKER/TURTLE/MAGPIE gates and its own explicit causal-identification caveat. Alternates: `QldpcHolonomy`/`QldpcHook` (`math0#448`) and `GPU_STRIKE22` Dory mismatch study.
+
+SOP-12 receipt: max existing ID was `LPI-417` (UPSTREAM_PR_QUEUE.md §F), so registered **`LPI-418`** across all 5 files (`PI_IDEAS_LEDGER.md`, `PI_INBOX.jsonl` JSONL-valid, `frontier_portals.md`, `EXPERIMENTATION_QUEUE.md` row 142, `AUDIT_LOG.md`). Queue WIP `22/25 -> 23/25 <= 25`; no closure needed. No outbound contact or PR made.
+
+session_id: local-499b15cab9ef89b718b1e5e85fe5b34cd1d9870fc50975664c84b185906702d6

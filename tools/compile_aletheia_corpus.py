@@ -117,6 +117,7 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset({
     "wc-showcase",
     "halo-private",
     "worktrees",
+    "activations",
 })
 
 EXCLUDED_TOP_EXPEDITION_DIRS: frozenset[str] = frozenset({
@@ -196,6 +197,8 @@ EXCLUDED_FILE_SUFFIXES: tuple[str, ...] = (
     ".avi",
     ".mov",
     ".pcm",
+    ".act",
+    ".bin",
     ".safetensors",
     ".gguf",
     ".ckpt",
@@ -732,8 +735,25 @@ def is_excluded_secret_filename(name: str) -> bool:
 
 
 def is_excluded_weight_filename(name: str) -> bool:
-    """Return True if `name` is a model weight/checkpoint filename (e.g. pytorch_model*.bin)."""
+    """Return True for raw weight/tensor/checkpoint/activation binaries, incl. .part* shards."""
     low = name.lower()
+    # Raw float activation tensors (*.act, *.act.part001, ...) and sharded weight binaries.
+    if low.endswith(".act") or ".act.part" in low:
+        return True
+    if any(
+        ext in low
+        for ext in (
+            ".bin.part",
+            ".safetensors.part",
+            ".pt.part",
+            ".pth.part",
+            ".ckpt.part",
+            ".gguf.part",
+            ".npz.part",
+            ".npy.part",
+        )
+    ):
+        return True
     if low.endswith(".bin") and (
         low.startswith("pytorch_model")
         or low.startswith("adapter_model")
@@ -2958,7 +2978,7 @@ class CorpusBuilder:
             if is_excluded_secret_filename(fname) or is_private_isolated_segment(fname):
                 self._note_excluded("carry_forward:forbidden_file")
                 continue
-            if fname.lower().endswith(EXCLUDED_FILE_SUFFIXES):
+            if fname.lower().endswith(EXCLUDED_FILE_SUFFIXES) or is_excluded_weight_filename(fname):
                 self._note_excluded(f"carry_forward:ext:{Path(fname).suffix.lower()}")
                 continue
             is_exec = mode_str == "100755" and fname.endswith((".sh", ".py"))
@@ -3870,6 +3890,37 @@ def run_self_test() -> dict[str, Any]:
             "SELF_TEST_SECRET_FILE_FP",
             f"blocked benign filename {allowed_name!r}",
         )
+
+    # Raw activation / weight / tensor / checkpoint binary exclusion test.
+    for blocked_bin in (
+        "0_0.act",
+        "0_0.act.part001",
+        "entry14_3.act.part002",
+        "pytorch_model.bin",
+        "model.safetensors",
+        "weights.gguf",
+        "state.pt",
+        "model.pth",
+        "array.npz",
+        "array.npy",
+        "ckpt.ckpt",
+        "model.bin.part001",
+    ):
+        require_ok(
+            _is_forbidden_corpus_file(f"expedition/scratch/run/work/activations/{blocked_bin}", blocked_bin),
+            "SELF_TEST_BINARY_EXCLUSION_MISS",
+            f"failed to block binary {blocked_bin!r}",
+        )
+    require_ok(
+        _is_forbidden_corpus_dir("expedition/scratch/run/work", "activations"),
+        "SELF_TEST_ACTIVATIONS_DIR_MISS",
+        "failed to block activations/ directory",
+    )
+    require_ok(
+        not _is_forbidden_corpus_file("expedition/scratch/run/notes.md", "notes.md"),
+        "SELF_TEST_BINARY_EXCLUSION_FP",
+        "blocked benign notes file",
+    )
 
     with tempfile.TemporaryDirectory(prefix="aletheia-corpus-selftest-") as td:
         td_path = Path(td)

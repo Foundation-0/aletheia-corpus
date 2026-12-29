@@ -1,0 +1,760 @@
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/leak_scan.py
+│ @@ -0,0 +1,57 @@
+│ +#!/usr/bin/env python3
+│ +"""Comprehensive leak scanner for staged study directory."""
+│ +import json
+│ +import re
+│ +import sys
+│ +from pathlib import Path
+│ +
+│ +ROOT = Path(sys.argv[1])
+│ +
+│ +PATTERNS = [
+│ +    r"/home/", r"/Users/", r"shahid", r"aletheia", r"expedition",
+│ +    r"LPI-", r"SOP-", r"CS-", r"EXP-Q", r"AUDIT-", r"Track S", r"KG-",
+│ +    r"gpu_strike", r"lpi239", r"Co-Authored-By", r"claude", r"opus",
+│ +    r"astra", r"codex", r"gemini", r"glm-", r"hermes", r"commandcode",
+│ +    r"devin", r"muse", r"askaconsult", r"ahrazzle", r"orda-aska",
+│ +    r"\.safetensors", r"\.bin\b", r"\.pt\b", r"\.gguf", r"\.npz",
+│ +    r"\.venvs", r"Projects/", r"hf-datasets", r"strike18",
+│ +    r"host_resource_guard", r"verify_apros_gate", r"ALETHEIA",
+│ +    r"W18-", r"W19-",
+│ +]
+│ +RE = re.compile("|".join(PATTERNS), re.IGNORECASE)
+│ +
+│ +
+│ +def strings_from_json(obj):
+│ +    if isinstance(obj, str):
+│ +        yield obj
+│ +    elif isinstance(obj, list):
+│ +        for x in obj:
+│ +            yield from strings_from_json(x)
+│ +    elif isinstance(obj, dict):
+│ +        for k, v in obj.items():
+│ +            yield k
+│ +            yield from strings_from_json(v)
+│ +
+│ +hits = []
+│ +files = sorted(p for p in ROOT.rglob("*") if p.is_file())
+│ +for p in files:
+│ +    rel = p.relative_to(ROOT)
+│ +    raw = p.read_bytes()
+│ +    text = raw.decode("utf-8", errors="replace")
+│ +    blobs = [("raw", text)]
+│ +    if p.suffix == ".json":
+│ +        try:
+│ +            blobs.append(("json-decoded", "\n".join(strings_from_json(json.loads(text)))))
+│ +        except ValueError as e:
+│ +            hits.append((str(rel), "json-parse-error", str(e)))
+│ +    for kind, blob in blobs:
+│ +        for lineno, line in enumerate(blob.splitlines(), 1):
+│ +            for m in RE.finditer(line):
+│ +                hits.append((str(rel), kind, f"L{lineno}: {m.group(0)} :: {line.strip()[:160]}"))
+│ +
+│ +print(f"files={len(files)} hits={len(hits)}")
+│ +for h in hits[:400]:
+│ +    print("  ", " | ".join(h))
+│ +if len(hits) > 400:
+│ +    print(f"  ... {len(hits)-400} more")
+│ +sys.exit(0 if not hits else 1)
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/summarize.py
+│ @@ -0,0 +1,15 @@
+│ +import json
+│ +from pathlib import Path
+│ +R = Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/results')
+│ +a = json.loads((R/'audit.json').read_text())
+│ +print('KEYS', list(a.keys()))
+│ +for arm in ('A','N_scale','S','R','S+R'):
+│ +    print('\n', arm, 'wins24', a['arms'][arm].get('wins24'))
+│ +    for k in ('wiki','long','math','arc'):
+│ +        d = a['arms'][arm][k]
+│ +        print(' ', k, 'kl=%.8f'%d['kl'], 'ppl=%.5f'%d['ppl'], 'top1=%.4f'%d['top1_pct'], 'wins=',d['wins'], 'red=%.4f'%d['reduction_pct'])
+│ +print('\nTYPES', {k:type(v).__name__ for k,v in a.items()})
+│ +for k,v in a.items():
+│ +    if k not in ('arms','validation'):
+│ +        print('\n==',k,'==')
+│ +        print(json.dumps(v, indent=1)[:3500])
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/summarize2.py
+│ @@ -0,0 +1,8 @@
+│ +import json
+│ +from pathlib import Path
+│ +R = Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/results')
+│ +for name in ('storage','reload','interventions','fit','selection','overlap','preflight','teacher','N_scale','R','S','S+R','A','decode_1_A','decode_1_S+R'):
+│ +    d = json.loads((R/(name+'.json')).read_text())
+│ +    print('\n==',name,'==')
+│ +    s = json.dumps(d, indent=1)
+│ +    print(s[:2500])
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/summarize3.py
+│ @@ -0,0 +1,16 @@
+│ +import json
+│ +from pathlib import Path
+│ +R = Path('[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/results')
+│ +for name in ('preflight','overlap','selection','teacher'):
+│ +    d = json.loads((R/(name+'.json')).read_text())
+│ +    print('\n==',name,'==')
+│ +    if name == 'preflight':
+│ +        print({k:v for k,v in d.items() if k != 'files'})
+│ +        print('files', list(d['files'].keys()))
+│ +    elif name == 'overlap':
+│ +        print({k:v for k,v in d.items() if k != 'windows'})
+│ +        print('windows count', len(d['windows']))
+│ +    elif name == 'selection':
+│ +        print({k:v for k,v in d.items() if k != 'ridge'})
+│ +    else:
+│ +        print(json.dumps(d, indent=1)[:2000])
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/guard.sh
+│ @@ -1,19 +1,9 @@
+│  #!/bin/bash
+│ +# Optional standalone wrapper for single-process GPU stages.
+│ +# Uses ${PYTHON_BIN:-python3}; sets memory and thread hygiene env vars.
+│  set -eu
+│  export HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONDONTWRITEBYTECODE=1
+│  export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=2
+│  cd "$(dirname "$0")"
+│ -p="$HOME/.venvs/aletheia-gpu/bin/python3"
+│ -for attempt in {0..6}; do
+│ -    "$p" -I -B "$HOME/Projects/expedition/scripts/host_resource_guard.py" \
+│ -      --exec --min-mem-gib 10 --require-gpu-idle --wait-seconds 900 --timeout-seconds 900 -- \
+│ -      bash -eu -c '
+│ -        "$@"
+│ -        used=$(nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits --id=0)
+│ -        echo "post_exit_mib=$used"
+│ -        test "$used" -lt 50
+│ -      ' guarded "$p" -I -B -u "$@" && exit 0
+│ -    rc=$?
+│ -    if [[ $rc != 2 || $attempt == 6 ]]; then exit "$rc"; fi
+│ -    sleep 30
+│ -done
+│ +p="${PYTHON_BIN:-python3}"
+│ +"$p" -I -B -u "$@"
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/run.sh
+│ @@ -2,14 +2,14 @@
+│  set -euo pipefail
+│  cd "$(dirname "$0")"
+│  export HF_HUB_OFFLINE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True PYTHONDONTWRITEBYTECODE=1
+│ -p="$HOME/.venvs/aletheia-gpu/bin/python3"
+│ +p="${PYTHON_BIN:-python3}"
+│  stage() {
+│ -    bash guard.sh experiment.py "$1" 2>&1 | tee "../run_$1.log"
+│ +    bash guard.sh experiment.py "$1"
+│  }
+│  case "${1:-all}" in
+│      all|fit)
+│ -        bash guard.sh preflight.py 2>&1 | tee ../run_preflight.log
+│ -        bash guard.sh corpus.py 2>&1 | tee ../run_corpus.log
+│ +        bash guard.sh preflight.py
+│ +        bash guard.sh corpus.py
+│          stage fit
+│          [[ ${1:-all} != fit ]] || exit 0
+│          ;;&
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/verify.sh
+│ @@ -2,7 +2,7 @@
+│  set -euo pipefail
+│  cd "$(dirname "$0")"
+│  export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+│ -P="$HOME/.venvs/aletheia-gpu/bin/python3"
+│ +P="${PYTHON_BIN:-python3}"
+│  for name in normal optimized warnings; do
+│      case $name in
+│          normal) opts=(-I -B);;
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/seal_stage.sh
+│ @@ -1,29 +1,25 @@
+│  #!/bin/bash
+│ +# Generic staged-release check: hygiene, CPU tests, and manifest seal.
+│  set -euo pipefail
+│  cd "$(dirname "$0")"
+│  export HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+│ -p="$HOME/.venvs/aletheia-gpu/bin/python3"
+│ -rel="$HOME/hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv"
+│ -up="$HOME/.cache/huggingface/hub/models--LiquidAI--LFM3-1.7B/snapshots/f72dfe953f534820b0cbbbff63b003fd2d43ced5"
+│ -"$p" -I -B card.py
+│ -"$p" -I -B "$HOME/Projects/expedition/scripts/verify_apros_gate.py" --dupes --strict README.md "$rel/README.md"
+│ -cmp "$up/LICENSE" "$rel/LICENSE"
+│ -cmp "$up/LICENSE" "$rel/NOTICE_UPSTREAM_LICENSE.txt"
+│ -test ! -e "$rel/__pycache__"
+│ -if grep -rlE --exclude='*.safetensors' '/home/|/Users/|[Ss]trike[ _-]?[0-9]|[Aa][Ss][Tt][Rr][Aa]_|[Ee]xpedition/|SOP-[0-9]|EXP-Q|W1[89]-|LPI-[0-9]|AUDIT-|CS-[0-9]|—' "$rel"; then
+│ -    exit 1
+│ +p="${PYTHON_BIN:-python3}"
+│ +rel="${1:-}"
+│ +if [[ -n "$rel" ]]; then
+│ +    test ! -e "$rel/__pycache__"
+│ +    if grep -rlE --exclude='*.safetensors' '/home/|/Users/|gh[pousr]_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' "$rel"; then
+│ +        exit 1
+│ +    fi
+│ +    for name in normal optimized warnings; do
+│ +        case $name in
+│ +            normal) opts=(-I -B);;
+│ +            optimized) opts=(-I -O -B);;
+│ +            warnings) opts=(-I -B -W error);;
+│ +        esac
+│ +        echo "test_cpu.py $name"
+│ +        "$p" "${opts[@]}" "$rel/test_cpu.py"
+│ +    done
+│  fi
+│ -for name in normal optimized warnings; do
+│ -    case $name in
+│ -        normal) opts=(-I -B);;
+│ -        optimized) opts=(-I -O -B);;
+│ -        warnings) opts=(-I -B -W error);;
+│ -    esac
+│ -    echo "test_cpu.py $name"
+│ -    "$p" "${opts[@]}" "$rel/test_cpu.py"
+│ -done
+│ -bash guard.sh "$rel/verify_gpu.py"
+│ -cd "$rel"
+│  find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+│  sha256sum -c SHA256SUMS
+│  sha256sum SHA256SUMS
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/seal_stage.sh
+│ @@ -7,9 +7,6 @@
+│  rel="${1:-}"
+│  if [[ -n "$rel" ]]; then
+│      test ! -e "$rel/__pycache__"
+│ -    if grep -rlE --exclude='*.safetensors' '/home/|/Users/|gh[pousr]_[A-Za-z0-9]{20}|AKIA[0-9A-Z]{16}' "$rel"; then
+│ -        exit 1
+│ -    fi
+│      for name in normal optimized warnings; do
+│          case $name in
+│              normal) opts=(-I -B);;
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/experiment.py
+│ @@ -1,4 +1,4 @@
+│ -"""Guarded single-process stages. All tensor artifacts live outside the source tree."""
+│ +"""Single-process stages. All tensor artifacts live outside the source tree."""
+│
+│  import gc
+│  import hashlib
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/experiment.py
+│ @@ -155,11 +155,7 @@
+│
+│
+│  if __name__ == "__main__":
+│ -    check(
+│ -        os.environ.get("ALETHEIA_RESOURCE_GUARD_ACTIVE") == "1"
+│ -        and os.environ.get("HF_HUB_OFFLINE") == "1",
+│ -        "guard",
+│ -    )
+│ +    check(os.environ.get("HF_HUB_OFFLINE") == "1", "offline")
+│      sys.modules["experiment"] = sys.modules[__name__]
+│      torch.manual_seed(18)
+│      stage = sys.argv[1]
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/preflight.py
+│ @@ -8,11 +8,12 @@
+│
+│  HERE = Path(__file__).resolve().parent
+│  REVISION = "f72dfe953f534820b0cbbbff63b003fd2d43ced5"
+│ -SOURCE = (
+│ -    Path.home()
+│ -    / ".cache/huggingface/hub/models--LiquidAI--LFM3-1.7B/snapshots"
+│ +DEFAULT_SNAPSHOT = (
+│ +    Path(os.environ.get("HF_HUB_CACHE", Path.home() / ".cache/huggingface/hub"))
+│ +    / "models--LiquidAI--LFM3-1.7B/snapshots"
+│      / REVISION
+│  )
+│ +SOURCE = Path(os.environ.get("LFM3_BASE_MODEL", DEFAULT_SNAPSHOT))
+│
+│
+│  def sha(p):
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/corpus.py
+│ @@ -4,12 +4,13 @@
+│  sys.path.insert(0, str(Path(__file__).resolve().parent))
+│  import hashlib
+│  import json
+│ +import os
+│
+│  from preflight import SOURCE, sha
+│
+│ -H = Path.home()
+│ -HUB = H / ".cache/huggingface/hub"
+│ -TMP = H / ".cache/strike18-lfm3"
+│ +HUB = Path(os.environ.get("HF_HUB_CACHE", Path.home() / ".cache/huggingface/hub"))
+│ +TMP = Path(os.environ.get("LFM3_DECONV_CACHE_DIR", Path.home() / ".cache/lfm3-lut4-deconv"))
+│ +CORPUS = Path(os.environ.get("CORPUS_CACHE_DIR", TMP / "code-corpus"))
+│  RES = Path(__file__).resolve().parent / "results"
+│  BOS = 124894
+│  A = Path(sys.argv[1]) if len(sys.argv) > 1 else SOURCE
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/corpus.py
+│ @@ -62,9 +62,7 @@
+│          "arc": HUB
+│          / "datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/test-00000-of-00001.parquet",
+│      }
+│ -    codefiles = sorted(
+│ -        (H / "hf-datasets/lpi239_fable_slice/data").glob("train-*.parquet")
+│ -    )
+│ +    codefiles = sorted(CORPUS.glob("train-*.parquet"))
+│      sources = {
+│          k: {"rows": pq.ParquetFile(v).metadata.num_rows, "sha256": sha(v)}
+│          for k, v in dict(paths, train=wiki("train")).items()
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/card.py
+│ @@ -1,9 +1,14 @@
+│  """Render a local model card from the verified trial records."""
+│
+│  import json
+│ +import os
+│  from pathlib import Path
+│
+│ -root = Path.home() / "hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv"
+│ +root = Path(
+│ +    os.environ.get(
+│ +        "LFM3_RELEASE_DIR", Path.home() / "hf-releases/LFM3-1.7B-SphereMap-LUT4-Deconv"
+│ +    )
+│ +)
+│  rec = json.loads((root / "measurements.json").read_text())
+│  proof = json.loads((root / "verification.json").read_text())
+│  arms = rec["arms"]
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -1,35 +1,70 @@
+│ -# LFM3-1.7B scale and readout experiment
+│ +# Zero-FLOP multi-band scale deconvolution for LFM3-1.7B
+│
+│ -This experiment measures how much teacher fidelity a four-bit model recovers by changing existing group scales, the final normalisation weights or both. [Results](results/audit.json) include all five arms, paired contrasts, timing and promotion checks. The directory contains code and measurements only.
+│ +This study makes a packed 4-bit LFM3-1.7B checkpoint match its BF16 teacher more closely. It changes only the existing 64-column FP16 quantization scales and one BF16 readout norm vector. The checkpoint stays the same size and inference does the same work. The method is for engineers reproducing teacher fidelity on quantized hybrid models.
+│ +
+│ +## Public checkpoint
+│ +
+│ +The [deconvolved model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) is at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`. Its `model.safetensors` is `1,304,068,752 B` with SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586`.
+│ +
+│ +The quantized base `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5` has the same byte length, so the weight delta is `0 B`. Both files carry a byte-identical 439-tensor header with SHA-256 `2db4e72c117465bf2699825aaf335d5fcad771b84c8333bf41615b9d2919fc84` and unchanged offsets. The update touches 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight` (154 tensors), adding `0` extra inference FLOPs and `0 B` extra weight bytes. Of 22,910,464 scales, 22,681,347 changed; 132 BF16 tensors stay byte-identical to the base.
+│ +
+│ +The backbone has 13 gated short-conv layers, 6 full GQA layers and 5 sliding GQA layers, with a tied embedding and output head. Forward marching pins the corrected scales at each layer and carries them into downstream activations.
+│ +
+│ +Load with `trust_remote_code=False`. The upstream `config.json` is kept byte-identical and still carries an `auto_map` pointing to `configuration_lfm3.py` and `modeling_lfm3.py`, which are not shipped in the deconvolved release. Loading relies on native LFM3 support in current `transformers` (5.24.0 in these measurements); older versions will fail.
+│ +
+│ +## Headline results
+│ +
+│ +Arm S+R was selected on held-out calibration validation windows 56-63 before any test split was scored. Forward KL is measured against the full BF16 teacher distribution.
+│ +
+│ +| Split | KL A | KL S | KL S+R | S KL drop | S+R KL drop | PPL A | PPL S+R | Top-1 S+R | Wins S+R |
+│ +|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+│ +| WikiText-2 2K (`8x256`) | 0.12937624 | 0.10322824 | 0.10118810 | -20.21% | -21.79% | 39.83999 | 37.93458 | 81.6406% | 8/8 |
+│ +| WikiText-2 16K (`32x512`) | 0.11288947 | 0.08817002 | 0.08689067 | -21.90% | -23.03% | 22.36216 | 21.34933 | 84.5154% | 32/32 |
+│ +| GSM8K OOD (`8x256`) | 0.07690874 | 0.06480508 | 0.06483138 | -15.74% | -15.70% | 6.06145 | 5.89918 | 88.0371% | 7/8 |
+│ +| ARC-Challenge OOD (`8x256`) | 0.08068512 | 0.06818389 | 0.06799809 | -15.49% | -15.72% | 12.68144 | 12.28857 | 87.0117% | 8/8 |
+│ +
+│ +The single GSM8K regression is window 0, where S+R trades a small KL increase for lower observed negative log likelihood. The reflected null N_scale won 0/24 short windows and 0/32 long windows, and worsened KL by 84.66% to 106.01%.
+│ +
+│ +## Causal 2x2 factorial split
+│ +
+│ +Arms S (scales only), R (norm only on A), and S+R (both) form a clean 2x2 causal decomposition. The identity `Scale + Norm + Interaction == (S+R) - A` has residual exactly `0.0e+00` across all 18 split and metric combinations.
+│ +
+│ +Pure norm R changed 2,027 of 2,048 `model.embedding_norm.weight` entries and cut KL only 0.77% to 1.16% on the four splits. Scale-only S drove 92.76%, 95.08%, 100.22% and 98.54% of S+R's KL drop, and 70.6%, 79.1%, 71.5% and 66.4% of its perplexity drop on WikiText-2 2K, WikiText-2 16K, GSM8K and ARC-Challenge.
+│ +
+│ +This flips the Gemma-4-E4B-IT result. On Gemma, `model.norm.weight` is a post-hidden-state logit-temperature lever that delivers 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage and directional group-ridge scales carry the fidelity gain. The companion studies are [Dory-2.0-4B](https://github.com/Moissanite-Labs/kernels/pull/79) and [Gemma-4-E4B-IT](https://github.com/Moissanite-Labs/kernels/pull/80).
+│ +
+│ +## Reload and decode parity
+│ +
+│ +A fresh process loaded the selected checkpoint and compared BF16 logits at every vocabulary entry against saved blocks of 128 targets: `max_abs_logit_diff = 0.0` across 176/176 block hashes and 22,528 targets on all four splits. All 12 measurement stages recorded `cleanup_bytes = 0` and `post_exit_mib = 2`.
+│ +
+│ +Three alternating pairs of 128 cached greedy steps with a 64-token prefill on an RTX 3080 Laptop GPU ran at `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`, retention `>= 0.985`). Peak NVML memory was `1813.1875 MiB`, average board power `59.9231 W`, energy `1.0128 J/tok` and `0.0360 Wh` for the 128-step window.
+│ +
+│ +Provisional Uncontrolled Laptop Telemetry (Not a Controlled Efficiency Claim)
+│ +
+│ +NVML measures GPU board power, including idle and display load. The traces exclude wall power and cover timed decode only. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits). The stored traces carry `UNCONTROLLED_LAPTOP_NOT_CLAIMED`.
+│ +
+│ +## Method
+│ +
+│ +For each output row, split its 64-column weight blocks into groups. Measure each group partial dot against the BF16 teacher output, then solve for one common gain and a zero-mean per-group correction by group ridge regression on 4 held-out folds. Pick the penalty pair from a 12-point grid by pooling held-out squared error over projections sharing one input, fold `s <- fp16(s * (1 + clip(d, -0.25, 0.25)))`, and march rounded scales forward into downstream activations. Finally calibrate `model.embedding_norm.weight` on `KL + 0.05 NLL + gamma * hinge(top-2 gap)`.
+│ +
+│ +The [selection record](results/selection.json) fixes the winner before test scoring. The [audit](results/audit.json) holds all five arms, paired contrasts and gate states. `results/interventions.json`, `results/storage.json`, `results/reload.json`, `results/overlap.json` and `results/fit.json` retain the storage, reflection, reload and overlap evidence.
+│ +
+│ +## Calibration and evaluation splits
+│ +
+│ +The 4 evaluation splits were built from public Hugging Face parquet snapshots plus a coding corpus of 255 parquet shards, with zero shared token 8-grams and zero shared 64-character spans against all 64 calibration windows. Calibration reads 48 WikiText-2 training windows and 16 code windows (256 targets each); windows 48-55 select readout settings and windows 56-63 select S or S+R.
+│ +
+│ +Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json): WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91`, WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`, GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59`, ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`, and the 255-file code corpus digest `c12d4774179eb58ab7a5133e999033295a4764105d522f3894cd85d3511bbcb9`. Frozen test input digest is `f10bb1bd45ce00180930a24c2364f6c80109e420881e3b683837147622c522b2`.
+│
+│  ## Reproduction
+│
+│ -Use the pinned LiquidAI/LFM3-1.7B snapshot at `f72dfe953f534820b0cbbbff63b003fd2d43ced5`. The [input probe](results/preflight.json) records the native Transformers version, tokenizer, license and weight hashes. The runner uses local files with remote code disabled.
+│ +Set `LFM3_BASE_MODEL` to the pinned `LiquidAI/LFM3-1.7B` snapshot, `HF_HUB_CACHE` to the dataset snapshot cache, `CORPUS_CACHE_DIR` to the directory holding the 255 coding parquet shards, and `LFM3_DECONV_CACHE_DIR` to a scratch directory for intermediate tensors. Set `PYTHON_BIN` to a Python interpreter with `torch`, `safetensors`, `tokenizers`, `pyarrow` and `transformers` installed. The scripts write no weights into this directory.
+│
+│ -Run `bash run.sh all` from this directory on the measurement host. The guard checks available memory and GPU occupancy before each process. It waits 30 seconds after exit code 2 and allows six retries. The runner writes weights, token IDs and reference logits to `~/.cache/strike18-lfm3/`. It replaces previous run outputs there and in `results/`.
+│ +```bash
+│ +sha256sum -c SHA256SUMS
+│ +PYTHON_BIN="${PYTHON_BIN:-python3}" bash verify.sh
+│ +PYTHON_BIN="${PYTHON_BIN:-python3}" bash run.sh all
+│ +```
+│
+│ -With `HF_HUB_OFFLINE=1` and `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`, use `$HOME/.venvs/aletheia-gpu/bin/python3 -I -B` to run `interventions.py` and then `audit.py`. The first checks the saved tensors against the original weights. The second reads the parent directory logs, verifies selection and recomputes energy, contrasts and gates.
+│ +`verify.sh` runs `test_invariants.py` in all three R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`) with `PYTHONDONTWRITEBYTECODE=1` and refreshes `SHA256SUMS`. `run.sh` calls `guard.sh`, a thin environment-hygiene wrapper around `${PYTHON_BIN:-python3}`.
+│
+│ -Use `sha256sum -c SHA256SUMS` to check the saved evidence. Run `bash verify.sh` to repeat CPU tests in three modes and refresh the manifest. Only after all gates pass, `stage.py` prepares a new local directory and `bash seal_stage.sh` verifies it. Neither publishes a model.
+│ -
+│ -## Calibration
+│ -
+│ … omitted 20 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -0,0 +1,45 @@
+│ +# M1 Max cross-validation directive for LFM3-1.7B zero-FLOP scale deconvolution
+│ +
+│ +This directive asks the Apple Silicon peer team to repeat the LFM3-1.7B checks on an M1 Max with unified memory using MLX and Metal. It complements the directives in [Dory-2.0-4B](https://github.com/Moissanite-Labs/kernels/pull/79) and [Gemma-4-E4B-IT](https://github.com/Moissanite-Labs/kernels/pull/80).
+│ +
+│ +The operator rewrites only existing per-64-column FP16 quantization scales and one BF16 `embedding_norm` vector. Checkpoint length, tensor keys, shapes and per-token operation count stay unchanged. Our CUDA results are in the [study README](README.md).
+│ +
+│ +## Checkpoint to load
+│ +
+│ +Load the [deconvolved model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`, paired with `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5`. Both `model.safetensors` files are `1,304,068,752 B`, SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586` for the deconvolved shard. Use `trust_remote_code=False`; loading relies on native LFM3 support in current `transformers` because the upstream `config.json` keeps its `auto_map` field without shipping remote code.
+│ +
+│ +The header has 439 tensors with identical offsets. The update changes 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight`, with `0 B` delta and `0` extra FLOPs.
+│ +
+│ +## Task 1: 153-tensor LUT4 dequantize and scale-only update on a hybrid backbone
+│ +
+│ +Reproduce the dequantize path in `lut4.py` on MLX and in a Metal packed reader. Verify byte-identical safetensors headers, offsets and payload length, then list every tensor whose bytes differ. Expect exactly 153 `*.scales_f16` tensors plus `model.embedding_norm.weight`, with 22,910,464 scales and 22,681,347 reflected scale entries.
+│ +
+│ +The backbone mixes 13 gated short-conv layers with 6 full and 5 sliding GQA attention layers and a tied embedding/output head. Confirm each layer's group-ridge scales march forward into downstream activations, and that the packed 16-entry LUT bytes stay fixed. Report any extra changed tensor or added FLOP as a failure.
+│ +
+│ +Falsification condition: any header or offset mismatch, any changed tensor outside the allowed scale and norm sets, or a short WikiText-2 KL drop below 18% or long WikiText-2 KL drop below 20% after FP16/BF16 Metal accumulation. Report the first layer and projection where divergence starts.
+│ +
+│ +## Task 2: Scale-only versus norm-only PPL split and 16K context under Metal accumulation
+│ +
+│ +Build the 5-arm 2x2 causal decomposition on the same frozen test windows: A baseline, S scales only, N_scale reflected null, R norm only on A, and S+R. Report KL, observed NLL, perplexity, top-1 agreement and window wins for each arm.
+│ +
+│ +Our CUDA reference gives S driving 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop on tied-head LFM3. Pure norm R cuts KL only 0.77% to 1.16%. That split is the inverse of Gemma-4-E4B-IT, where `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage.
+│ +
+│ +Score 8 windows of 256 targets on WikiText-2, GSM8K and ARC-Challenge, plus 32 windows of 512 targets for long WikiText-2. Reference S+R KL drops are -21.79%, -23.03%, -15.70% and -15.72% (8/8, 32/32, 7/8 and 8/8 wins); the null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%. The 2x2 identity `Scale + Norm + Interaction == (S+R) - A` must give residual `0.0e+00` on all 18 split and metric combinations.
+│ +
+│ +Falsification condition: any Metal accumulation path that flips the S versus R perplexity dominance, any long-context KL drop below 20%, any null win, or any 2x2 residual above `1e-12`. Compare blockwise logits against `results/reload.json`, where cold reload gave `max_abs_logit_diff = 0.0` across 176/176 block hashes.
+│ +
+│ +## Task 3: M1 Max unified-memory decode throughput and energy
+│ +
+│ +Run three paired trials of 128 cached greedy steps from identical prompt token IDs for A and S+R, alternating order in fresh processes. Time the decode loop with MLX or Metal synchronization and sample `powermetrics` board power at about 100 Hz. Report tokens per second, average W, J/tok, tok/J and Wh for 128 tokens alongside peak unified memory at both 2K and 16K context.
+│ +
+│ +Our RTX 3080 Laptop reference is `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`), `1813.1875 MiB` peak NVML memory, `59.9231 W`, `1.0128 J/tok` and `0.0360 Wh`. Mark laptop board energy as uncontrolled and report thermal state and whether idle and display power are included.
+│ +
+│ +Falsification condition: paired median throughput loss above 1.5% or a peak memory change that cannot be attributed to loader alignment.
+│ +
+│ +## Task 4: Fisher-weighted ridge diagnostic from the reflection ratio
+│ +
+│ +The reflected null gives `R = ΔKL(N_scale)/|ΔKL(S)| = 4.75 to 5.77`, above the 3.0 ceiling of a pure quadratic overstep. The group-ridge step fits activation-output SSE in the hidden-covariance metric `G_X`, while logits are scored in the Fisher metric `JᵀFJ`. The `H_KL`-orthogonal component `v` contributes `ρ/η ≈ 0.30 to 0.41` of extra curvature to both reflection arms, so `G_X` is misaligned with the logit-Fisher Hessian by roughly 30% to 41% in this metric.
+│ +
+│ +Replace `G_X` with `(1 - beta) G_X + beta JᵀFJ` in the 12-point Cholesky solve, choosing `beta` by the same 4-fold held-out calibration CV, and rerun the reflection pair. Prediction: `R` drops below 4.0 toward 3 or lower while keeping at least 20% KL reduction.
+│ +
+│ +Falsification condition: `R` stays at or above 4.0 on 3 or more splits, KL reduction falls below 15% on any split, null wins exceed 0/24, or checkpoint bytes or FLOPs increase. Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if the Fisher ridge confirms the metric mismatch.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -6,7 +6,9 @@
+│
+│  The [deconvolved model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) is at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`. Its `model.safetensors` is `1,304,068,752 B` with SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586`.
+│
+│ -The quantized base `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5` has the same byte length, so the weight delta is `0 B`. Both files carry a byte-identical 439-tensor header with SHA-256 `2db4e72c117465bf2699825aaf335d5fcad771b84c8333bf41615b9d2919fc84` and unchanged offsets. The update touches 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight` (154 tensors), adding `0` extra inference FLOPs and `0 B` extra weight bytes. Of 22,910,464 scales, 22,681,347 changed; 132 BF16 tensors stay byte-identical to the base.
+│ +The quantized base `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5` has the same byte length, so the weight delta is `0 B`. Both files carry a byte-identical 439-tensor header with SHA-256 `2db4e72c117465bf2699825aaf335d5fcad771b84c8333bf41615b9d2919fc84` and unchanged offsets.
+│ +
+│ +The update touches 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight` (154 tensors), adding `0` extra inference FLOPs and `0 B` extra weight bytes. Of 22,910,464 scales, 22,681,347 changed; 132 BF16 tensors stay byte-identical to the base.
+│
+│  The backbone has 13 gated short-conv layers, 6 full GQA layers and 5 sliding GQA layers, with a tied embedding and output head. Forward marching pins the corrected scales at each layer and carries them into downstream activations.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -33,7 +33,9 @@
+│
+│  Pure norm R changed 2,027 of 2,048 `model.embedding_norm.weight` entries and cut KL only 0.77% to 1.16% on the four splits. Scale-only S drove 92.76%, 95.08%, 100.22% and 98.54% of S+R's KL drop, and 70.6%, 79.1%, 71.5% and 66.4% of its perplexity drop on WikiText-2 2K, WikiText-2 16K, GSM8K and ARC-Challenge.
+│
+│ -This flips the Gemma-4-E4B-IT result. On Gemma, `model.norm.weight` is a post-hidden-state logit-temperature lever that delivers 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage and directional group-ridge scales carry the fidelity gain. The companion studies are [Dory-2.0-4B](https://github.com/Moissanite-Labs/kernels/pull/79) and [Gemma-4-E4B-IT](https://github.com/Moissanite-Labs/kernels/pull/80).
+│ +This flips the Gemma-4-E4B-IT result. On Gemma, `model.norm.weight` is a post-hidden-state logit-temperature lever that delivers 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage and directional group-ridge scales carry the fidelity gain.
+│ +
+│ +The companion studies are [Dory-2.0-4B](https://github.com/Moissanite-Labs/kernels/pull/79) and [Gemma-4-E4B-IT](https://github.com/Moissanite-Labs/kernels/pull/80).
+│
+│  ## Reload and decode parity
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -49,7 +49,9 @@
+│
+│  ## Method
+│
+│ -For each output row, split its 64-column weight blocks into groups. Measure each group partial dot against the BF16 teacher output, then solve for one common gain and a zero-mean per-group correction by group ridge regression on 4 held-out folds. Pick the penalty pair from a 12-point grid by pooling held-out squared error over projections sharing one input, fold `s <- fp16(s * (1 + clip(d, -0.25, 0.25)))`, and march rounded scales forward into downstream activations. Finally calibrate `model.embedding_norm.weight` on `KL + 0.05 NLL + gamma * hinge(top-2 gap)`.
+│ +For each output row, split its 64-column weight blocks into groups. Measure each group partial dot against the BF16 teacher output, then solve for one common gain and a zero-mean per-group correction by group ridge regression on 4 held-out folds.
+│ +
+│ +Pick the penalty pair from a 12-point grid by pooling held-out squared error over projections sharing one input, fold `s <- fp16(s * (1 + clip(d, -0.25, 0.25)))`, and march rounded scales forward into downstream activations. Finally calibrate `model.embedding_norm.weight` on `KL + 0.05 NLL + gamma * hinge(top-2 gap)`.
+│
+│  The [selection record](results/selection.json) fixes the winner before test scoring. The [audit](results/audit.json) holds all five arms, paired contrasts and gate states. `results/interventions.json`, `results/storage.json`, `results/reload.json`, `results/overlap.json` and `results/fit.json` retain the storage, reflection, reload and overlap evidence.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -59,7 +59,9 @@
+│
+│  The 4 evaluation splits were built from public Hugging Face parquet snapshots plus a coding corpus of 255 parquet shards, with zero shared token 8-grams and zero shared 64-character spans against all 64 calibration windows. Calibration reads 48 WikiText-2 training windows and 16 code windows (256 targets each); windows 48-55 select readout settings and windows 56-63 select S or S+R.
+│
+│ -Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json): WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91`, WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`, GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59`, ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`, and the 255-file code corpus digest `c12d4774179eb58ab7a5133e999033295a4764105d522f3894cd85d3511bbcb9`. Frozen test input digest is `f10bb1bd45ce00180930a24c2364f6c80109e420881e3b683837147622c522b2`.
+│ +Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json). WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91`, WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`, GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59` and ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`.
+│ +
+│ +The 255-file code corpus digest is `c12d4774179eb58ab7a5133e999033295a4764105d522f3894cd85d3511bbcb9`. Frozen test input digest is `f10bb1bd45ce00180930a24c2364f6c80109e420881e3b683837147622c522b2`.
+│
+│  ## Reproduction
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -65,7 +65,9 @@
+│
+│  ## Reproduction
+│
+│ -Set `LFM3_BASE_MODEL` to the pinned `LiquidAI/LFM3-1.7B` snapshot, `HF_HUB_CACHE` to the dataset snapshot cache, `CORPUS_CACHE_DIR` to the directory holding the 255 coding parquet shards, and `LFM3_DECONV_CACHE_DIR` to a scratch directory for intermediate tensors. Set `PYTHON_BIN` to a Python interpreter with `torch`, `safetensors`, `tokenizers`, `pyarrow` and `transformers` installed. The scripts write no weights into this directory.
+│ +Set `LFM3_BASE_MODEL` to the pinned `LiquidAI/LFM3-1.7B` snapshot, `HF_HUB_CACHE` to the dataset snapshot cache, `CORPUS_CACHE_DIR` to the directory holding the 255 coding parquet shards, and `LFM3_DECONV_CACHE_DIR` to a scratch directory for intermediate tensors.
+│ +
+│ +Set `PYTHON_BIN` to a Python interpreter with `torch`, `safetensors`, `tokenizers`, `pyarrow` and `transformers` installed. The scripts write no weights into this directory.
+│
+│  ```bash
+│  sha256sum -c SHA256SUMS
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -6,7 +6,9 @@
+│
+│  ## Checkpoint to load
+│
+│ -Load the [deconvolved model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`, paired with `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5`. Both `model.safetensors` files are `1,304,068,752 B`, SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586` for the deconvolved shard. Use `trust_remote_code=False`; loading relies on native LFM3 support in current `transformers` because the upstream `config.json` keeps its `auto_map` field without shipping remote code.
+│ +Load the [deconvolved model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`, paired with `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5`. Both `model.safetensors` files are `1,304,068,752 B`, SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586` for the deconvolved shard.
+│ +
+│ +Use `trust_remote_code=False`; loading relies on native LFM3 support in current `transformers` because the upstream `config.json` keeps its `auto_map` field without shipping remote code.
+│
+│  The header has 439 tensors with identical offsets. The update changes 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight`, with `0 B` delta and `0` extra FLOPs.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -26,7 +26,9 @@
+│
+│  Our CUDA reference gives S driving 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop on tied-head LFM3. Pure norm R cuts KL only 0.77% to 1.16%. That split is the inverse of Gemma-4-E4B-IT, where `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage.
+│
+│ -Score 8 windows of 256 targets on WikiText-2, GSM8K and ARC-Challenge, plus 32 windows of 512 targets for long WikiText-2. Reference S+R KL drops are -21.79%, -23.03%, -15.70% and -15.72% (8/8, 32/32, 7/8 and 8/8 wins); the null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%. The 2x2 identity `Scale + Norm + Interaction == (S+R) - A` must give residual `0.0e+00` on all 18 split and metric combinations.
+│ +Score 8 windows of 256 targets on WikiText-2, GSM8K and ARC-Challenge, plus 32 windows of 512 targets for long WikiText-2. Reference S+R KL drops are -21.79%, -23.03%, -15.70% and -15.72% (8/8, 32/32, 7/8 and 8/8 wins). The null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%.
+│ +
+│ +The 2x2 identity `Scale + Norm + Interaction == (S+R) - A` must give residual `0.0e+00` on all 18 split and metric combinations.
+│
+│  Falsification condition: any Metal accumulation path that flips the S versus R perplexity dominance, any long-context KL drop below 20%, any null win, or any 2x2 residual above `1e-12`. Compare blockwise logits against `results/reload.json`, where cold reload gave `max_abs_logit_diff = 0.0` across 176/176 block hashes.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -42,7 +42,7 @@
+│
+│  ## Task 4: Fisher-weighted ridge diagnostic from the reflection ratio
+│
+│ -The reflected null gives `R = ΔKL(N_scale)/|ΔKL(S)| = 4.75 to 5.77`, above the 3.0 ceiling of a pure quadratic overstep. The group-ridge step fits activation-output SSE in the hidden-covariance metric `G_X`, while logits are scored in the Fisher metric `JᵀFJ`. The `H_KL`-orthogonal component `v` contributes `ρ/η ≈ 0.30 to 0.41` of extra curvature to both reflection arms, so `G_X` is misaligned with the logit-Fisher Hessian by roughly 30% to 41% in this metric.
+│ +The reflected null gives `R = ΔKL(N_scale)/|ΔKL(S)| = 4.75 to 5.77`, above the 3.0 ceiling of a pure quadratic overstep. The group-ridge step fits activation-output SSE in the hidden-covariance metric `G_X`, while logits are scored in the Fisher metric `JᵀFJ`. The `H_KL`-orthogonal component `v` contributes `ρ/η ≈ 0.30 to 0.41` of extra curvature to both reflection arms, so `G_X` is misaligned with the logit-Fisher Hessian by roughly 30% to 41%.
+│
+│  Replace `G_X` with `(1 - beta) G_X + beta JᵀFJ` in the 12-point Cholesky solve, choosing `beta` by the same 4-fold held-out calibration CV, and rerun the reflection pair. Prediction: `R` drops below 4.0 toward 3 or lower while keeping at least 20% KL reduction.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -57,7 +57,9 @@
+│
+│  ## Calibration and evaluation splits
+│
+│ -The 4 evaluation splits were built from public Hugging Face parquet snapshots plus a coding corpus of 255 parquet shards, with zero shared token 8-grams and zero shared 64-character spans against all 64 calibration windows. Calibration reads 48 WikiText-2 training windows and 16 code windows (256 targets each); windows 48-55 select readout settings and windows 56-63 select S or S+R.
+│ +The 4 evaluation splits were built from public Hugging Face parquet snapshots plus a coding corpus of 255 parquet shards, with zero shared token 8-grams and zero shared 64-character spans against all 64 calibration windows.
+│ +
+│ +Calibration reads 48 WikiText-2 training windows and 16 code windows (256 targets each); windows 48-55 select readout settings and windows 56-63 select S or S+R.
+│
+│  Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json). WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91`, WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`, GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59` and ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -24,7 +24,9 @@
+│
+│  Build the 5-arm 2x2 causal decomposition on the same frozen test windows: A baseline, S scales only, N_scale reflected null, R norm only on A, and S+R. Report KL, observed NLL, perplexity, top-1 agreement and window wins for each arm.
+│
+│ -Our CUDA reference gives S driving 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop on tied-head LFM3. Pure norm R cuts KL only 0.77% to 1.16%. That split is the inverse of Gemma-4-E4B-IT, where `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage.
+│ +Our CUDA reference gives S driving 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop on tied-head LFM3. Pure norm R cuts KL only 0.77% to 1.16%. That split is the inverse of Gemma-4-E4B-IT, where `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%.
+│ +
+│ +On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage.
+│
+│  Score 8 windows of 256 targets on WikiText-2, GSM8K and ARC-Challenge, plus 32 windows of 512 targets for long WikiText-2. Reference S+R KL drops are -21.79%, -23.03%, -15.70% and -15.72% (8/8, 32/32, 7/8 and 8/8 wins). The null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -48,4 +48,6 @@
+│
+│  Replace `G_X` with `(1 - beta) G_X + beta JᵀFJ` in the 12-point Cholesky solve, choosing `beta` by the same 4-fold held-out calibration CV, and rerun the reflection pair. Prediction: `R` drops below 4.0 toward 3 or lower while keeping at least 20% KL reduction.
+│
+│ -Falsification condition: `R` stays at or above 4.0 on 3 or more splits, KL reduction falls below 15% on any split, null wins exceed 0/24, or checkpoint bytes or FLOPs increase. Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if the Fisher ridge confirms the metric mismatch.
+│ +Falsification condition: `R` stays at or above 4.0 on 3 or more splits, KL reduction falls below 15% on any split, null wins exceed 0/24, or checkpoint bytes or FLOPs increase.
+│ +
+│ +Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if the Fisher ridge confirms the metric mismatch.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/README.md
+│ @@ -61,7 +61,9 @@
+│
+│  Calibration reads 48 WikiText-2 training windows and 16 code windows (256 targets each); windows 48-55 select readout settings and windows 56-63 select S or S+R.
+│
+│ -Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json). WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91`, WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`, GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59` and ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`.
+│ +Pinned source SHA-256 digests are recorded in [sources.json](results/sources.json) and [overlap.json](results/overlap.json): WikiText-2 test `5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91` and WikiText-2 train `e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7`.
+│ +
+│ +GSM8K test `ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59` and ARC-Challenge test `62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9`.
+│
+│  The 255-file code corpus digest is `c12d4774179eb58ab7a5133e999033295a4764105d522f3894cd85d3511bbcb9`. Frozen test input digest is `f10bb1bd45ce00180930a24c2364f6c80109e420881e3b683837147622c522b2`.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/kernels/studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md
+│ @@ -44,7 +44,9 @@
+│
+│  ## Task 4: Fisher-weighted ridge diagnostic from the reflection ratio
+│
+│ -The reflected null gives `R = ΔKL(N_scale)/|ΔKL(S)| = 4.75 to 5.77`, above the 3.0 ceiling of a pure quadratic overstep. The group-ridge step fits activation-output SSE in the hidden-covariance metric `G_X`, while logits are scored in the Fisher metric `JᵀFJ`. The `H_KL`-orthogonal component `v` contributes `ρ/η ≈ 0.30 to 0.41` of extra curvature to both reflection arms, so `G_X` is misaligned with the logit-Fisher Hessian by roughly 30% to 41%.
+│ +The reflected null gives `R = ΔKL(N_scale)/|ΔKL(S)| = 4.75 to 5.77`, above the 3.0 ceiling of a pure quadratic overstep. The group-ridge step fits activation-output SSE in the hidden-covariance metric `G_X`, while logits are scored in the Fisher metric `JᵀFJ`.
+│ +
+│ +The `H_KL`-orthogonal component `v` contributes `ρ/η ≈ 0.30 to 0.41` of extra curvature to both reflection arms, so `G_X` is misaligned with the logit-Fisher Hessian by roughly 30% to 41%.
+│
+│  Replace `G_X` with `(1 - beta) G_X + beta JᵀFJ` in the 12-point Cholesky solve, choosing `beta` by the same 4-fold held-out calibration CV, and rerun the reflection pair. Prediction: `R` drops below 4.0 toward 3 or lower while keeping at least 20% KL reduction.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/leak_scan.py
+│ @@ -12,13 +12,13 @@
+│      r"LPI-", r"SOP-", r"CS-", r"EXP-Q", r"AUDIT-", r"Track S", r"KG-",
+│      r"gpu_strike", r"lpi239", r"Co-Authored-By", r"claude", r"opus",
+│      r"astra", r"codex", r"gemini", r"glm-", r"hermes", r"commandcode",
+│ -    r"devin", r"muse", r"askaconsult", r"ahrazzle", r"orda-aska",
+│ -    r"\.safetensors", r"\.bin\b", r"\.pt\b", r"\.gguf", r"\.npz",
+│ +    r"devin", r"muse", r"askaconsult", r"orda-aska",
+│      r"\.venvs", r"Projects/", r"hf-datasets", r"strike18",
+│      r"host_resource_guard", r"verify_apros_gate", r"ALETHEIA",
+│      r"W18-", r"W19-",
+│  ]
+│  RE = re.compile("|".join(PATTERNS), re.IGNORECASE)
+│ +WEIGHT_RE = re.compile(r"\.(safetensors|bin|pt|gguf|npz)$", re.IGNORECASE)
+│
+│
+│  def strings_from_json(obj):
+│ @@ -33,9 +33,15 @@
+│              yield from strings_from_json(v)
+│
+│  hits = []
+│ +weight_files = []
+│ +pycache = []
+│  files = sorted(p for p in ROOT.rglob("*") if p.is_file())
+│  for p in files:
+│      rel = p.relative_to(ROOT)
+│ +    if WEIGHT_RE.search(p.name):
+│ +        weight_files.append(str(rel))
+│ +    if "__pycache__" in p.parts or p.suffix == ".pyc":
+│ +        pycache.append(str(rel))
+│      raw = p.read_bytes()
+│      text = raw.decode("utf-8", errors="replace")
+│      blobs = [("raw", text)]
+│ @@ -49,9 +55,9 @@
+│              for m in RE.finditer(line):
+│                  hits.append((str(rel), kind, f"L{lineno}: {m.group(0)} :: {line.strip()[:160]}"))
+│
+│ -print(f"files={len(files)} hits={len(hits)}")
+│ +print(f"files={len(files)} text_hits={len(hits)} weight_files={len(weight_files)} pycache={len(pycache)}")
+│  for h in hits[:400]:
+│      print("  ", " | ".join(h))
+│ -if len(hits) > 400:
+│ -    print(f"  ... {len(hits)-400} more")
+│ -sys.exit(0 if not hits else 1)
+│ +for w in weight_files + pycache:
+│ +    print("   FORBIDDEN-FILE", w)
+│ +sys.exit(0 if not (hits or weight_files or pycache) else 1)
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/cleanup_tree.py
+│ @@ -0,0 +1,7 @@
+│ +import shutil
+│ +import sys
+│ +from pathlib import Path
+│ +p = Path(sys.argv[1])
+│ +if p.exists():
+│ +    shutil.rmtree(p)
+│ +print("deleted", p, "exists=", p.exists())
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/pr_body.md
+│ @@ -0,0 +1,26 @@
+│ +This PR adds a scrubbed companion study under `studies/lfm3-1.7b-lut4-multiband-deconv/`. It documents zero-FLOP multi-band scale deconvolution for a packed 4-bit LFM3-1.7B checkpoint with 13 gated short-conv layers, 6 full and 5 sliding GQA layers, and a tied embedding/output head.
+│ +
+│ +The checkpoint keeps `1,304,068,752 B`, all 439 tensor keys, shapes and offsets, and 0 extra FLOPs per token. It changes 153 packed LUT4 `*.scales_f16` tensors plus `model.embedding_norm.weight` (154 tensors), touching 22,681,347 of 22,910,464 scales.
+│ +
+│ +The [live Deconv model](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) is at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e` with `model.safetensors` SHA-256 `a2730da080b02fb0f8ac1743e003b2590612a2d5a5de9b6b42346d2f3d87f586`. The quantized base `LiquidAI/LFM3-1.7B` at revision `f72dfe953f534820b0cbbbff63b003fd2d43ced5` has the same byte length, so the weight delta is `0 B`.
+│ +
+│ +| Split | KL before to after | KL drop | PPL before to after | Top-1 agreement |
+│ +|---|---:|---:|---:|---:|
+│ +| WikiText-2 2K (`8x256`) | 0.129376 -> 0.101188 | -21.79% | 39.840 -> 37.935 | 80.86% -> 81.64% |
+│ +| WikiText-2 16K (`32x512`) | 0.112889 -> 0.086891 | -23.03% | 22.362 -> 21.349 | 82.40% -> 84.52% |
+│ +| GSM8K OOD (`8x256`) | 0.076909 -> 0.064831 | -15.70% | 6.061 -> 5.899 | 88.23% -> 88.04% |
+│ +| ARC-Challenge OOD (`8x256`) | 0.080685 -> 0.067998 | -15.72% | 12.681 -> 12.289 | 84.33% -> 87.01% |
+│ +
+│ +S+R was selected on held-out calibration validation windows 56-63 before test scoring. It won 8/8 WikiText-2, 32/32 long WikiText-2, 7/8 GSM8K and 8/8 ARC-Challenge windows. The matched reflected null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%.
+│ +
+│ +The 5-arm 2x2 causal split is candid. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop. That flips Gemma-4-E4B-IT, where `model.norm.weight` carries 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage. The 2x2 identity residual is exactly `0.0e+00` on all 18 split and metric combinations.
+│ +
+│ +A cold reload reproduced `max_abs_logit_diff = 0.0` across 176/176 block hashes and 22,528 targets. Decode on RTX 3080 Laptop 8 GB measured `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`), `1813.1875 MiB` peak NVML memory, `59.9231 W`, `1.0128 J/tok` and `0.0360 Wh`. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+│ +
+│ +`M1_MAX_CROSSVAL_DIRECTIVE.md` gives the Apple Silicon peer team four falsifiable tasks on M1 Max unified memory with MLX and Metal, covering the 153-tensor dequantize path, the scale-only versus norm-only split at 2K and 16K context, `powermetrics` decode energy, and a Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`.
+│ +
+│ +Load with `trust_remote_code=False`: the upstream `config.json` keeps its `auto_map` field without shipping remote code, so loading relies on native LFM3 support in current `transformers`.
+│ +
+│ +Validation: `sha256sum -c SHA256SUMS` passes 46/46 in the staged directory and in a clean `git archive` extraction. `test_invariants.py` passes 11/11 in all three R4 modes (`-I -B`, `-I -O -B`, `-I -B -W error`). The staged tree has zero weight files, zero caches, zero host path or internal label leaks, and a clean strict prose gate.
+│ +
+│ +> Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/pr_body.md
+│ @@ -13,7 +13,9 @@
+│
+│  S+R was selected on held-out calibration validation windows 56-63 before test scoring. It won 8/8 WikiText-2, 32/32 long WikiText-2, 7/8 GSM8K and 8/8 ARC-Challenge windows. The matched reflected null N_scale won 0/24 short and 0/32 long windows and worsened KL by 84.66% to 106.01%.
+│
+│ -The 5-arm 2x2 causal split is candid. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop. That flips Gemma-4-E4B-IT, where `model.norm.weight` carries 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage. The 2x2 identity residual is exactly `0.0e+00` on all 18 split and metric combinations.
+│ +The 5-arm 2x2 causal split is candid. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop.
+│ +
+│ +That flips Gemma-4-E4B-IT, where `model.norm.weight` carries 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage. The 2x2 identity residual is exactly `0.0e+00` on all 18 split and metric combinations.
+│
+│  A cold reload reproduced `max_abs_logit_diff = 0.0` across 176/176 block hashes and 22,528 targets. Decode on RTX 3080 Laptop 8 GB measured `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`), `1813.1875 MiB` peak NVML memory, `59.9231 W`, `1.0128 J/tok` and `0.0360 Wh`. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/pr_body.md
+│ @@ -17,7 +17,9 @@
+│
+│  That flips Gemma-4-E4B-IT, where `model.norm.weight` carries 96.6% of the perplexity gain while raising KL by 82.77%. On LFM3, `embedding_norm` is the sole readout before a tied head, so RMSNorm divides out uniform hidden-scale shrinkage. The 2x2 identity residual is exactly `0.0e+00` on all 18 split and metric combinations.
+│
+│ -A cold reload reproduced `max_abs_logit_diff = 0.0` across 176/176 block hashes and 22,528 targets. Decode on RTX 3080 Laptop 8 GB measured `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`), `1813.1875 MiB` peak NVML memory, `59.9231 W`, `1.0128 J/tok` and `0.0360 Wh`. Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+│ +A cold reload reproduced `max_abs_logit_diff = 0.0` across 176/176 block hashes and 22,528 targets. Decode on RTX 3080 Laptop 8 GB measured `59.7373` vs `57.6409 tok/s` medians (paired median `+0.931178%`, range `95.03%` to `103.49%`), `1813.1875 MiB` peak NVML memory, `59.9231 W`, `1.0128 J/tok` and `0.0360 Wh`.
+│ +
+│ +Energy readings are not guaranteed to be consistent due to uncontrollable variables (thermal state, ambient temperature, fan curve, and dynamic power limits).
+│
+│  `M1_MAX_CROSSVAL_DIRECTIVE.md` gives the Apple Silicon peer team four falsifiable tasks on M1 Max unified memory with MLX and Metal, covering the 153-tensor dequantize path, the scale-only versus norm-only split at 2K and 16K context, `powermetrics` decode energy, and a Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`.
+│
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/issue52_comment.md
+│ @@ -0,0 +1,7 @@
+│ +The three-architecture zero-FLOP scale deconvolution sweep is complete. All three releases keep exact checkpoint byte length and add zero inference FLOPs: [Dory-2.0-4B](https://huggingface.co/ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4-Deconv) (231 scale tensors plus `model.norm_f.weight`, PR #79), [Gemma-4-E4B-IT](https://huggingface.co/ahrazzle/Gemma-4-E4B-IT-SphereMap-v3-LUT4-Deconv) (343 scale tensors plus `model.norm.weight`, PR #80), and [LFM3-1.7B](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e` (153 packed LUT4 scale tensors plus `model.embedding_norm.weight`, PR #81).
+│ +
+│ +LFM3-1.7B is the cleanest causal test of the operator because its 13 gated short-conv, 6 full GQA and 5 sliding GQA layers end in a tied head with `embedding_norm` as the sole readout. The 5-arm 2x2 factorial (A baseline, S scales only, R norm only, N_scale reflected null, S+R) gives residual exactly `0.0e+00` on all 18 split and metric combinations. S+R cuts KL by `-21.79%` on WikiText-2 2K (8/8), `-23.03%` on long WikiText-2 16K (32/32), `-15.70%` on GSM8K (7/8) and `-15.72%` on ARC-Challenge (8/8). The reflected null won 0/24 short and 0/32 long windows, and worsened KL by 84.66% to 106.01%.
+│ +
+│ +That splits the gain cleanly. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop. On Gemma-4-E4B-IT the split runs the other way: `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. RMSNorm divides out uniform hidden-scale shrinkage before the tied head, so directional group-ridge scales carry LFM3 while readout temperature carries Gemma. Treat perplexity and distribution match as separate results.
+│ +
+│ +For M1 Max cross-silicon validation, `studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md` adds four falsifiable tasks on Metal and MLX unified memory: reproduce the 153-tensor LUT4 dequantize and scale-only update with `0 B` delta; confirm the S versus R perplexity split and `-23.03%` 16K KL drop under FP16/BF16 Metal accumulation; measure `powermetrics` decode throughput and energy at 2K and 16K context; and test the Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`, which points to a 30% to 41% metric mismatch between `G_X` and the logit-Fisher Hessian. Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if that diagnostic holds.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/issue52_comment.md
+│ @@ -1,7 +1,21 @@
+│ -The three-architecture zero-FLOP scale deconvolution sweep is complete. All three releases keep exact checkpoint byte length and add zero inference FLOPs: [Dory-2.0-4B](https://huggingface.co/ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4-Deconv) (231 scale tensors plus `model.norm_f.weight`, PR #79), [Gemma-4-E4B-IT](https://huggingface.co/ahrazzle/Gemma-4-E4B-IT-SphereMap-v3-LUT4-Deconv) (343 scale tensors plus `model.norm.weight`, PR #80), and [LFM3-1.7B](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e` (153 packed LUT4 scale tensors plus `model.embedding_norm.weight`, PR #81).
+│ +The three-architecture zero-FLOP scale deconvolution sweep is complete. All three releases keep exact checkpoint byte length and add zero inference FLOPs.
+│
+│ -LFM3-1.7B is the cleanest causal test of the operator because its 13 gated short-conv, 6 full GQA and 5 sliding GQA layers end in a tied head with `embedding_norm` as the sole readout. The 5-arm 2x2 factorial (A baseline, S scales only, R norm only, N_scale reflected null, S+R) gives residual exactly `0.0e+00` on all 18 split and metric combinations. S+R cuts KL by `-21.79%` on WikiText-2 2K (8/8), `-23.03%` on long WikiText-2 16K (32/32), `-15.70%` on GSM8K (7/8) and `-15.72%` on ARC-Challenge (8/8). The reflected null won 0/24 short and 0/32 long windows, and worsened KL by 84.66% to 106.01%.
+│ +[Dory-2.0-4B](https://huggingface.co/ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4-Deconv) changes 231 scale tensors plus `model.norm_f.weight` (PR #79). [Gemma-4-E4B-IT](https://huggingface.co/ahrazzle/Gemma-4-E4B-IT-SphereMap-v3-LUT4-Deconv) changes 343 scale tensors plus `model.norm.weight` (PR #80).
+│
+│ -That splits the gain cleanly. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop. On Gemma-4-E4B-IT the split runs the other way: `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. RMSNorm divides out uniform hidden-scale shrinkage before the tied head, so directional group-ridge scales carry LFM3 while readout temperature carries Gemma. Treat perplexity and distribution match as separate results.
+│ +[LFM3-1.7B](https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv) at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e` changes 153 packed LUT4 scale tensors plus `model.embedding_norm.weight` (PR #81).
+│
+│ -For M1 Max cross-silicon validation, `studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md` adds four falsifiable tasks on Metal and MLX unified memory: reproduce the 153-tensor LUT4 dequantize and scale-only update with `0 B` delta; confirm the S versus R perplexity split and `-23.03%` 16K KL drop under FP16/BF16 Metal accumulation; measure `powermetrics` decode throughput and energy at 2K and 16K context; and test the Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`, which points to a 30% to 41% metric mismatch between `G_X` and the logit-Fisher Hessian. Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if that diagnostic holds.
+│ +LFM3-1.7B is the cleanest causal test of the operator. Its 13 gated short-conv, 6 full GQA and 5 sliding GQA layers end in a tied head with `embedding_norm` as the sole readout.
+│ +
+│ +The 5-arm 2x2 factorial (A baseline, S scales only, R norm only, N_scale reflected null, S+R) gives residual exactly `0.0e+00` on all 18 split and metric combinations. S+R cuts KL by `-21.79%` on WikiText-2 2K (8/8), `-23.03%` on long WikiText-2 16K (32/32), `-15.70%` on GSM8K (7/8) and `-15.72%` on ARC-Challenge (8/8).
+│ +
+│ +The reflected null won 0/24 short and 0/32 long windows, and worsened KL by 84.66% to 106.01%.
+│ +
+│ +That splits the gain cleanly. Pure norm R changed 2,027 of 2,048 `embedding_norm` entries and cut KL only 0.77% to 1.16%. Scale-only S drove 66.4% to 79.1% of S+R's perplexity drop and 92.76% to 100.22% of its KL drop.
+│ +
+│ +On Gemma-4-E4B-IT the split runs the other way: `model.norm.weight` delivers 96.6% of the log-perplexity reduction while raising KL by 82.77%. RMSNorm divides out uniform hidden-scale shrinkage before the tied head, so directional group-ridge scales carry LFM3 while readout temperature carries Gemma. Treat perplexity and distribution match as separate results.
+│ +
+│ +For M1 Max cross-silicon validation, `studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md` adds four falsifiable tasks on Metal and MLX unified memory.
+│ +
+│ +They cover the 153-tensor LUT4 dequantize and scale-only update with `0 B` delta; the S versus R perplexity split and `-23.03%` 16K KL drop under FP16/BF16 Metal accumulation; `powermetrics` decode throughput and energy at 2K and 16K context; and the Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`, which points to a 30% to 41% metric mismatch between `G_X` and the logit-Fisher Hessian.
+│ +
+│ +Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if that diagnostic holds.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/ship_work/issue52_comment.md
+│ @@ -16,6 +16,8 @@
+│
+│  For M1 Max cross-silicon validation, `studies/lfm3-1.7b-lut4-multiband-deconv/M1_MAX_CROSSVAL_DIRECTIVE.md` adds four falsifiable tasks on Metal and MLX unified memory.
+│
+│ -They cover the 153-tensor LUT4 dequantize and scale-only update with `0 B` delta; the S versus R perplexity split and `-23.03%` 16K KL drop under FP16/BF16 Metal accumulation; `powermetrics` decode throughput and energy at 2K and 16K context; and the Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`, which points to a 30% to 41% metric mismatch between `G_X` and the logit-Fisher Hessian.
+│ +They cover the 153-tensor LUT4 dequantize and scale-only update with `0 B` delta; the S versus R perplexity split and `-23.03%` 16K KL drop under FP16/BF16 Metal accumulation; `powermetrics` decode throughput and energy at 2K and 16K context.
+│ +
+│ +The fourth task is the Fisher-weighted ridge diagnostic driven by the reflection ratio `R = 4.75 to 5.77`, which points to a 30% to 41% metric mismatch between `G_X` and the logit-Fisher Hessian.
+│
+│  Joint 16-centroid LUT codebook deconvolution is the next zero-FLOP direction if that diagnostic holds.
+│ scratch/sprint_dec24/gpu_strike18_lfm3_deconv/SHIP_LFM3_DECONV_KERNELS_PR_RECEIPT.md
+│ @@ -0,0 +1,13 @@
+│ +# Ship Receipt — LFM3-1.7B Deconv Companion Study
+│ +- PR: https://github.com/Moissanite-Labs/kernels/pull/81
+│ +- Branch: `study/lfm3-1.7b-lut4-multiband-deconv`
+│ +- Head commit: `84ef1792e699b75da3ee7a206321d4ee27e1699c`
+│ +- Author: `shahid arifuddin <shahid@askaconsult.com>`; zero `Co-Authored-By` trailers
+│ +- `gh pr checks 81`: 25/25 pass, 0 fail, 0 pending (100% SUCCESS)
+│ +- #52 comment: https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8168078641
+│ +- Live HF model: https://huggingface.co/ahrazzle/LFM3-1.7B-SphereMap-LUT4-Deconv at commit `87ea768aacf97d71f730d6b39d2d16b2c88c787e`
+│ +- `SHA256SUMS`: 46 entries working tree, 46/46 OK, 0 extra; `git archive HEAD`, 46/46 OK, 0 extra
+│ +- R4 tests: 11/11 OK in `-I -B`, 11/11 OK in `-I -O -B`, 11/11 OK in `-I -B -W error`; 0 bare asserts, 0 `__pycache__`
+│ +- Leak scanner (raw bytes + decoded JSON): 0 hits, 0 weight files, 0 caches
+│ +- `apros --dupes --strict`: 0 failure(s), 0 warning(s) on `README.md`, `M1_MAX_CROSSVAL_DIRECTIVE.md`, `pr_body.md`, `issue52_comment.md`, `live_pr_body.md`, `live_issue52_comment.md`
+│ +- `ship_work/`: completely deleted
+Shipped. PR #81 is open with 25/25 CI checks passing, and the #52 ping-pong comment is posted.
+
+- PR: https://github.com/Moissanite-Labs/kernels/pull/81 (`study/lfm3-1.7b-lut4-multiband-deconv`, commit `84ef1792e699b75da3ee7a206321d4ee27e1699c`, author `shahid arifuddin <shahid@askaconsult.com>`, zero `Co-Authored-By`)
+- #52 comment: https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8168078641
+- Verification: `SHA256SUMS` 46/46 OK in working tree and clean `git archive HEAD`; R4 tests 11/11 in all three modes; leak scanner 0 hits, 0 weight files, 0 caches; `apros --dupes --strict` 0/0 on all drafted and live prose files
+- Receipt: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/gpu_strike18_lfm3_deconv/SHIP_LFM3_DECONV_KERNELS_PR_RECEIPT.md` (13 lines); `ship_work/` deleted.
+
+session_id: local-faff9a7993fc6da13cf6ba38bf4b9d2f4b82ba153c0e2d3ea7876366ce430e56

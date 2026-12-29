@@ -1,0 +1,118 @@
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/ship_work/pr_body.md
+│ @@ -0,0 +1,30 @@
+│ +# QldpcHook
+│ +
+│ +`studies/qldpc-hook-cohomology/` adds an `Init`-only Lean 4.37.1 package about the circuits that run the checks of a quantum error-correcting code. It proves how short those circuits can be, and when a short circuit makes the code weaker because one fault spreads to several qubits. It uses no outside library: 629 theorems in 25 modules, of which 394 lie outside the ten reused `Base` modules. Every constant depends only on `propext` and `Quot.sound`, with zero `sorry`, `admit`, custom `axiom` or `native_decide`.
+│ +
+│ +A CSS code has data qubits, X-checks and Z-checks, each check with one helper qubit (an ancilla). A schedule assigns a round to each two-qubit gate between an ancilla and a data qubit, and the depth is the number of rounds. A schedule is collision-free when no qubit is used twice in one round, and it commutes when every X-check and Z-check see an even number of shared data qubits with X first. A matching-type ancilla fault (X on an X-ancilla or Z on a Z-ancilla) can spread to data qubits the check has not visited yet, which is a hook error.
+│ +
+│ +## What it proves
+│ +
+│ +**A. Exact depth for lifted products.** Let A and B be regular matrices over F₂[G] for any finite group G, with m terms per row and column of A and n of B, with square-free squares and colourings of the terms. The lifted product has checks of weight m + n, and a collision-free commuting schedule of depth D exists if and only if m + n + (m * n mod 2) ≤ D. Two odd weights always cost one extra round. The generalized bicycle theorem `bicycle_exact_depth` gives the same formula m + n + (m * n mod 2) ≤ D for a finite abelian group with distinct products `a_s b_t`.
+│ +
+│ +Square-freeness is needed. With A = B = 1 + x + x² over ℤ₄ some products coincide, and `collision_depth_six` gives a proper commuting depth-6 schedule with repeated products. `block_order_depth` shows that a fast schedule must mix the blocks when squares are square-paired: if one check finishes one block before it starts the other, the depth is at least m + n + 2. `gross_depth` certifies that the [[144,12,12]] gross code needs exactly 7 rounds.
+│ +
+│ +**B. Hook errors and distance.** `hook_propagation` and `hook_support_eq` identify the error left by a matching-type fault on a check ancilla, as the parity of remaining gate paths on the data qubits visited from its round onward. `hook_reduced` bounds its support by ⌊w/2⌋ for a check with at most w gates. In one Pauli sector k (X for k = true, Z for k = false), with orthogonal checks, w ≥ 2 and k-checks of degree at most w, `hook_distance_bound` and `hook_effective_distance` give d ≤ ⌊w/2⌋ · F.length for every fault list F whose error is a nontrivial type-k logical operator. So X-check weight bounds X-sector distance under X faults on X-ancillas, and Z-check weight bounds Z-sector distance under Z faults on Z-ancillas.
+│ +
+│ +**C. Speed against distance.** Over ℤ₅ with A = 1 + x and B = 1 + x², the code has ten data qubits, weight-four checks and distance three. Commuting schedules exist from depth 4. Up to depth 5 every commuting schedule lets two faults do the damage at every check; from depth 6 there is a schedule that needs three faults (`five_shallow`, `five_tradeoff`). For the twin family H_X = [a, a], H_Z = [b, b] with separated a and b, `twin_depth_four_iff_character` reduces depth 4 to a homomorphism from the subgroup ⟨a₀⁻¹a₁, b₀⁻¹b₁⟩ to ℤ₂ sending both generators to 1. A homomorphism on all of G is too strong: A₄ has none and still allows depth 4 (`alt4_separates`).
+│ +
+│ +## Verification
+│ +
+│ +| Check | Result |
+│ +| --- | --- |
+│ +| `lake build --wfail` (Lean 4.37.1) | RC=0 |
+│ +| `lake env lean AxiomAudit.lean` | RC=0, 1,105 constants, 629 theorems (394 outside `Base`), axioms `[propext, Quot.sound]` only |
+│ +| `lake env leanchecker --fresh QldpcHook` | RC=0 |
+│ +| `search/hook_oracle.py` under `-I -B`, `-I -O -B`, `-I -B -W error` | 0 failures in all 3 modes |
+│ +| `sha256sum -c --strict SHA256SUMS` | 31/31 OK, 0 strays |
+│ +| Prose gate on `README.md` | 0 failures, 0 warnings |
+│ +
+│ +The Python oracle needs only the standard library and shares no code with the Lean proofs. It checks the depth-4 search on 12 groups, the circuit criterion, code and effective distances on sampled schedules, the averaging inequalities, least depths of six small codes, and the depth-7 and depth-6 explicit schedules.
+│ +
+│ +> Automated posting by agentic team with human oversight.
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/ship_work/pr_body.md
+│ @@ -1,18 +1,32 @@
+│  # QldpcHook
+│
+│ -`studies/qldpc-hook-cohomology/` adds an `Init`-only Lean 4.37.1 package about the circuits that run the checks of a quantum error-correcting code. It proves how short those circuits can be, and when a short circuit makes the code weaker because one fault spreads to several qubits. It uses no outside library: 629 theorems in 25 modules, of which 394 lie outside the ten reused `Base` modules. Every constant depends only on `propext` and `Quot.sound`, with zero `sorry`, `admit`, custom `axiom` or `native_decide`.
+│ +`studies/qldpc-hook-cohomology/` adds an `Init`-only Lean 4.37.1 package about the circuits that run the checks of a quantum error-correcting code. It proves how short those circuits can be, and when a short circuit makes the code weaker because one fault spreads to several qubits.
+│
+│ -A CSS code has data qubits, X-checks and Z-checks, each check with one helper qubit (an ancilla). A schedule assigns a round to each two-qubit gate between an ancilla and a data qubit, and the depth is the number of rounds. A schedule is collision-free when no qubit is used twice in one round, and it commutes when every X-check and Z-check see an even number of shared data qubits with X first. A matching-type ancilla fault (X on an X-ancilla or Z on a Z-ancilla) can spread to data qubits the check has not visited yet, which is a hook error.
+│ +It uses no outside library: 629 theorems in 25 modules, with 394 outside the ten reused `Base` modules. Every constant depends only on `propext` and `Quot.sound`, with zero `sorry`, `admit`, custom `axiom` or `native_decide`.
+│ +
+│ +A CSS code has data qubits, X-checks and Z-checks, each check with one helper qubit (an ancilla). A schedule assigns a round to each two-qubit gate between an ancilla and a data qubit, and the depth is the number of rounds.
+│ +
+│ +A schedule is collision-free when no qubit is used twice in one round, and it commutes when every X-check and Z-check see an even number of shared data qubits with X first. A matching-type ancilla fault (X on an X-ancilla or Z on a Z-ancilla) can spread to data qubits the check has not visited yet, which is a hook error.
+│
+│  ## What it proves
+│
+│ -**A. Exact depth for lifted products.** Let A and B be regular matrices over F₂[G] for any finite group G, with m terms per row and column of A and n of B, with square-free squares and colourings of the terms. The lifted product has checks of weight m + n, and a collision-free commuting schedule of depth D exists if and only if m + n + (m * n mod 2) ≤ D. Two odd weights always cost one extra round. The generalized bicycle theorem `bicycle_exact_depth` gives the same formula m + n + (m * n mod 2) ≤ D for a finite abelian group with distinct products `a_s b_t`.
+│ +**A. Exact depth for lifted products.** Let A and B be regular matrices over F₂[G] for any finite group G, with m terms per row and column of A and n of B, with square-free squares and colourings of the terms. The lifted product has checks of weight m + n.
+│
+│ -Square-freeness is needed. With A = B = 1 + x + x² over ℤ₄ some products coincide, and `collision_depth_six` gives a proper commuting depth-6 schedule with repeated products. `block_order_depth` shows that a fast schedule must mix the blocks when squares are square-paired: if one check finishes one block before it starts the other, the depth is at least m + n + 2. `gross_depth` certifies that the [[144,12,12]] gross code needs exactly 7 rounds.
+│ +A collision-free commuting schedule of depth D exists if and only if m + n + (m * n mod 2) ≤ D. Two odd weights always cost one extra round. The generalized bicycle theorem `bicycle_exact_depth` gives the same formula m + n + (m * n mod 2) ≤ D for a finite abelian group with distinct products `a_s b_t`.
+│
+│ -**B. Hook errors and distance.** `hook_propagation` and `hook_support_eq` identify the error left by a matching-type fault on a check ancilla, as the parity of remaining gate paths on the data qubits visited from its round onward. `hook_reduced` bounds its support by ⌊w/2⌋ for a check with at most w gates. In one Pauli sector k (X for k = true, Z for k = false), with orthogonal checks, w ≥ 2 and k-checks of degree at most w, `hook_distance_bound` and `hook_effective_distance` give d ≤ ⌊w/2⌋ · F.length for every fault list F whose error is a nontrivial type-k logical operator. So X-check weight bounds X-sector distance under X faults on X-ancillas, and Z-check weight bounds Z-sector distance under Z faults on Z-ancillas.
+│ +Square-freeness is needed. With A = B = 1 + x + x² over ℤ₄ some products coincide, and `collision_depth_six` gives a proper commuting depth-6 schedule with repeated products.
+│
+│ -**C. Speed against distance.** Over ℤ₅ with A = 1 + x and B = 1 + x², the code has ten data qubits, weight-four checks and distance three. Commuting schedules exist from depth 4. Up to depth 5 every commuting schedule lets two faults do the damage at every check; from depth 6 there is a schedule that needs three faults (`five_shallow`, `five_tradeoff`). For the twin family H_X = [a, a], H_Z = [b, b] with separated a and b, `twin_depth_four_iff_character` reduces depth 4 to a homomorphism from the subgroup ⟨a₀⁻¹a₁, b₀⁻¹b₁⟩ to ℤ₂ sending both generators to 1. A homomorphism on all of G is too strong: A₄ has none and still allows depth 4 (`alt4_separates`).
+│ +`block_order_depth` shows that a fast schedule must mix the blocks when squares are square-paired: if one check finishes one block before it starts the other, the depth is at least m + n + 2. `gross_depth` certifies that the [[144,12,12]] gross code needs exactly 7 rounds.
+│ +
+│ +**B. Hook errors and distance.** `hook_propagation` and `hook_support_eq` identify the error left by a matching-type fault on a check ancilla, as the parity of remaining gate paths on the data qubits visited from its round onward. `hook_reduced` bounds its support by ⌊w/2⌋ for a check with at most w gates.
+│ +
+│ +In one Pauli sector k (X for k = true, Z for k = false), with orthogonal checks, w ≥ 2 and k-checks of degree at most w, `hook_distance_bound` and `hook_effective_distance` give d ≤ ⌊w/2⌋ · F.length for every fault list F whose error is a nontrivial type-k logical operator.
+│ +
+│ +So X-check weight bounds X-sector distance under X faults on X-ancillas, and Z-check weight bounds Z-sector distance under Z faults on Z-ancillas.
+│ +
+│ +**C. Speed against distance.** Over ℤ₅ with A = 1 + x and B = 1 + x², the code has ten data qubits, weight-four checks and distance three. Commuting schedules exist from depth 4. Up to depth 5 every commuting schedule lets two faults do the damage at every check; from depth 6 there is a schedule that needs three faults (`five_shallow`, `five_tradeoff`).
+│ +
+│ +For the twin family H_X = [a, a], H_Z = [b, b] with separated a and b, `twin_depth_four_iff_character` reduces depth 4 to a homomorphism from ⟨a₀⁻¹a₁, b₀⁻¹b₁⟩ to ℤ₂ sending both generators to 1. A homomorphism on all of G is too strong: A₄ has none and still allows depth 4 (`alt4_separates`).
+│
+│  ## Verification
+│
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/ship_work/check_live.py
+│ @@ -0,0 +1,10 @@
+│ +import json
+│ +import pathlib
+│ +
+│ +base = pathlib.Path(__file__).resolve().parent
+│ +d = json.loads((base / "live_pr.json").read_text())
+│ +local = (base / "pr_body.md").read_text()
+│ +print("URL:", d["url"])
+│ +print("headRefOid:", d["headRefOid"])
+│ +print("body_exact_match:", d["body"] == local)
+│ +(base / "live_pr_body.md").write_text(d["body"])
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/cleanup_ship_work.py
+│ @@ -0,0 +1,8 @@
+│ +import os
+│ +import shutil
+│ +
+│ +base = os.path.dirname(os.path.abspath(__file__))
+│ +target = os.path.join(base, "ship_work")
+│ +if os.path.exists(target):
+│ +    shutil.rmtree(target)
+│ +print("ship_work exists:", os.path.exists(target))
+│ scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/SHIP_QLDPC_HOOK_RECEIPT.md
+│ @@ -0,0 +1,14 @@
+│ +# Ship QldpcHook Receipt
+│ +
+│ +- PR: https://github.com/Foundation-0/math0/pull/450
+│ +- PR number: 450
+│ +- Commit SHA: 48835b2e79cdefa1212f03a21947769ec02052b6
+│ +- Branch: study/qldpc-hook-cohomology
+│ +- Payload: 32 files in studies/qldpc-hook-cohomology, sha256sum -c --strict SHA256SUMS 31/31 OK
+│ +- git archive HEAD parity: 32/32 byte-identical to deliverable (diff -r clean, SHA256SUMS digest def471d3...)
+│ +- Commit hygiene: author shahid arifuddin <shahid@askaconsult.com>, 0 Co-Authored-By, 0 internal IDs, 0 host paths, 0 em dashes
+│ +- PR body apros gate (local): --dupes --strict PASS, 0 failure(s), 0 warning(s)
+│ +- Live PR body: exact byte match to staged file, headRefOid matches commit SHA
+│ +- Live PR body apros gate: --dupes --strict PASS, 0 failure(s), 0 warning(s)
+│ +- CI checks: Analyze (actions) pass 37s, Analyze (python) pass 1m17s, CodeQL pass 2s
+│ +- ship_work/ deletion: confirmed removed
+Shipped. PR #450: https://github.com/Foundation-0/math0/pull/450 (commit `48835b2e79cdefa1212f03a21947769ec02052b6`, branch `study/qldpc-hook-cohomology`).
+
+- Payload: 32 files under `studies/qldpc-hook-cohomology/`, `sha256sum -c --strict SHA256SUMS` 31/31 OK; `git archive HEAD` extraction 32/32 byte-identical to `deliverable/`.
+- Commit hygiene clean; local and live PR bodies both pass `verify_apros_gate.py --dupes --strict` with 0 failures, 0 warnings, and live body matches staged file and `headRefOid`.
+- CI: `Analyze (actions)` pass 37s, `Analyze (python)` pass 1m17s, `CodeQL` pass 2s.
+- `ship_work/` deleted; receipt at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/play2_open_frontier/opus56_qldpc_hook/SHIP_QLDPC_HOOK_RECEIPT.md`.
+
+session_id: local-3439fd318411b51914385d4c79578388e2d02aba0a9878ba1e5c74713389fee4

@@ -1,0 +1,169 @@
+│ scratch/sprint_dec24/play2_open_frontier/opus56_krawtchouk_zero/work/curve_factor.py
+│ @@ -0,0 +1,74 @@
+│ +"""Exact fixed-m curve factorization for Krawtchouk zeros (MO 515696)."""
+│ +import sys
+│ +from math import comb
+│ +from fractions import Fraction
+│ +import sympy as sp
+│ +
+│ +
+│ +def coeff(A, B, k):
+│ +    """[x^k] (1-x)^A (1+x)^B, exact integer."""
+│ +    if k < 0 or k > A + B:
+│ +        return 0
+│ +    # convolve (1-x)^A and (1+x)^B up to degree k
+│ +    pa = [(-1) ** i * comb(A, i) for i in range(min(A, k) + 1)]
+│ +    pb = [comb(B, j) for j in range(min(B, k) + 1)]
+│ +    s = 0
+│ +    for i, ci in enumerate(pa):
+│ +        j = k - i
+│ +        if 0 <= j < len(pb):
+│ +            s += ci * pb[j]
+│ +    return s
+│ +
+│ +
+│ +def Fm(m, A, B):
+│ +    """coeff(A,B,(A+B-m)/2), exact integer; 0 if parity/range invalid."""
+│ +    s = A + B - m
+│ +    if s < 0 or s % 2:
+│ +        return None
+│ +    return coeff(A, B, s // 2)
+│ +
+│ +
+│ +def fit_poly_m(m, D, Amax=30, Bmax=30, parityA=None):
+│ +    """Try fitting a total-degree-D polynomial in (A,B) to Fm(m,A,B)."""
+│ +    A, B = sp.symbols('A B')
+│ +    pts = []
+│ +    for a in range(0, Amax + 1):
+│ +        if parityA is not None and a % 2 != parityA:
+│ +            continue
+│ +        for b in range(0, Bmax + 1):
+│ +            if (a + b - m) % 2:
+│ +                continue
+│ +            v = Fm(m, a, b)
+│ +            if v is not None:
+│ +                pts.append((a, b, v))
+│ +    monos = [(i, j) for i in range(D + 1) for j in range(D + 1 - i)]
+│ +    need = len(monos)
+│ +    # use first `need` well-spread points, then verify on the rest
+│ +    if len(pts) < need + 10:
+│ +        return None, 'too few points'
+│ +    step = max(1, len(pts) // need)
+│ +    train = pts[::step][:need]
+│ +    if len(train) < need:
+│ +        train = pts[:need]
+│ +    M = sp.Matrix([[sp.Rational(a) ** i * sp.Rational(b) ** j for (i, j) in monos]
+│ +                   for (a, b, _) in train])
+│ +    rhs = sp.Matrix([v for (_, _, v) in train])
+│ +    try:
+│ +        sol = M.LUsolve(rhs)
+│ +    except Exception as e:
+│ +        return None, str(e)
+│ +    poly = sum(sol[t] * A ** monos[t][0] * B ** monos[t][1] for t in range(need))
+│ +    poly = sp.expand(poly)
+│ +    bad = [(a, b, v, poly.subs({A: a, B: b})) for (a, b, v) in pts
+│ +           if sp.simplify(poly.subs({A: a, B: b}) - v) != 0]
+│ +    return poly, bad[:5]
+│ +
+│ +
+│ +if __name__ == '__main__':
+│ +    m = int(sys.argv[1]) if len(sys.argv) > 1 else 4
+│ +    for D in range(1, 9):
+│ +        p, bad = fit_poly_m(m, D)
+│ +        print('m', m, 'D', D, 'ok' if isinstance(bad, list) and not bad else str(bad)[:120])
+│ +        if isinstance(bad, list) and not bad:
+│ +            print('POLY:', sp.factor(p))
+│ +            break
+│ scratch/sprint_dec24/play2_open_frontier/opus56_krawtchouk_zero/work/curve_discover.py
+│ @@ -0,0 +1,24 @@
+│ +"""Scan exact zeros for fixed m using duality reduction (imports search.py)."""
+│ +import sys
+│ +from search import zeros_for, coeff_direct
+│ +
+│ +def scan(m, Amax, kmin=0):
+│ +    out = []
+│ +    for A in range(0, Amax + 1):
+│ +        ks = zeros_for(A, m)
+│ +        if ks is None:
+│ +            out.append((A, None, None, 'IDENTICALLY_ZERO'))
+│ +            continue
+│ +        for k in ks:
+│ +            B = 2 * k + m - A
+│ +            if k < kmin or B < 0:
+│ +                continue
+│ +            assert coeff_direct(A, B, k) == 0
+│ +            out.append((A, B, k, 'ZERO'))
+│ +    return out
+│ +
+│ +if __name__ == '__main__':
+│ +    m = int(sys.argv[1]); Amax = int(sys.argv[2])
+│ +    kmin = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+│ +    for row in scan(m, Amax, kmin):
+│ +        print(m, *row, flush=True)
+│ scratch/sprint_dec24/play2_open_frontier/opus56_krawtchouk_zero/work/curve_discover.py
+│ @@ -1,5 +1,6 @@
+│  """Scan exact zeros for fixed m using duality reduction (imports search.py)."""
+│ -import sys
+│ +import sys, os
+│ +sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+│  from search import zeros_for, coeff_direct
+│
+│  def scan(m, Amax, kmin=0):
+│ scratch/sprint_dec24/play2_open_frontier/opus56_krawtchouk_zero/work/curve_fit.py
+│ @@ -0,0 +1,44 @@
+│ +"""Discover exact low-degree algebraic curves through the fixed-m zeros."""
+│ +import os, sys
+│ +from fractions import Fraction
+│ +import sympy as sp
+│ +
+│ +D = os.path.dirname(os.path.abspath(__file__))
+│ +A, B = sp.symbols('A B')
+│ +
+│ +def sym_monos(deg):
+│ +    out = []
+│ +    for i in range(deg + 1):
+│ +        for j in range(i, deg + 1 - i):
+│ +            out.append(sp.expand(A**i * B**j + (A**j * B**i if i != j else 0)))
+│ +    return out
+│ +
+│ +def load(m):
+│ +    pts = set()
+│ +    with open(os.path.join(D, 'zeros_m0_20.txt')) as f:
+│ +        for line in f:
+│ +            p = line.split()
+│ +            if len(p) == 5 and p[0] == str(m) and p[3] == 'ZERO':
+│ +                a, b = int(p[1]), int(p[2])
+│ +                pts.add((a, b)); pts.add((b, a))
+│ +    return sorted(pts)
+│ +
+│ +if __name__ == '__main__':
+│ +    for m in range(1, 21):
+│ +        pts = load(m)
+│ +        if len(pts) < 4:
+│ +            print('m=%2d: %d points (too few)' % (m, len(pts)), pts); continue
+│ +        found = False
+│ +        for deg in range(1, 5):
+│ +            monos = sym_monos(deg)
+│ +            M = sp.Matrix([[e.subs({A: a, B: b}) for e in monos] for (a, b) in pts])
+│ +            ns = M.nullspace()
+│ +            if ns:
+│ +                print('m=%2d deg=%d points=%d nullity=%d' % (m, deg, len(pts), len(ns)))
+│ +                for v in ns:
+│ +                    poly = sp.factor(sum(sp.Rational(c) * e for c, e in zip(v, monos)))
+│ +                    print('   ', poly)
+│ +                found = True
+│ +                break
+│ +        if not found:
+│ +            print('m=%2d: NO symmetric curve of degree<=4 through all %d points' % (m, len(pts)))
+│ scratch/sprint_dec24/play2_open_frontier/opus56_krawtchouk_zero/work/curve_fit.py
+│ @@ -18,7 +18,7 @@
+│      with open(os.path.join(D, 'zeros_m0_20.txt')) as f:
+│          for line in f:
+│              p = line.split()
+│ -            if len(p) == 5 and p[0] == str(m) and p[3] == 'ZERO':
+│ +            if len(p) == 5 and p[0] == str(m) and p[4] == 'ZERO':
+│                  a, b = int(p[1]), int(p[2])
+│                  pts.add((a, b)); pts.add((b, a))
+│      return sorted(pts)
+
+session_id: local-3e363d76ceccd212dbe4faad36cbf17175304b4e37ba68c7a85e8aa3ded62020

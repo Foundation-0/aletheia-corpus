@@ -1,0 +1,146 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_gate1.py
+│ @@ -0,0 +1,40 @@
+│ +import os, hashlib, re, sys
+│ +root = sys.argv[1]
+│ +lines = open(os.path.join(root, 'SHA256SUMS')).read().splitlines()
+│ +man = {}
+│ +for l in lines:
+│ +    h, p = l.strip().split('  ', 1)
+│ +    man[p] = h
+│ +paths = [l.split('  ', 1)[1] for l in lines]
+│ +print('n_lines', len(lines), 'unique_paths', len(set(paths)), 'self_excluding', 'SHA256SUMS' not in man)
+│ +print('sorted_by_path', paths == sorted(paths))
+│ +actual = {}
+│ +symlinks = []
+│ +for d, ds, fs in os.walk(root):
+│ +    for n in ds + fs:
+│ +        fp = os.path.join(d, n)
+│ +        if os.path.islink(fp):
+│ +            symlinks.append(os.path.relpath(fp, root))
+│ +    for f in fs:
+│ +        fp = os.path.join(d, f)
+│ +        p = os.path.relpath(fp, root)
+│ +        actual[p] = hashlib.sha256(open(fp, 'rb').read()).hexdigest()
+│ +print('manifest==actual', man == actual)
+│ +print('strays', sorted(set(actual) - set(man)), 'missing', sorted(set(man) - set(actual)))
+│ +print('symlinks', symlinks)
+│ +print('forbidden_dirs', [p for p in actual if '.lake' in p.split('/') or '__pycache__' in p.split('/')])
+│ +pats = [r'/home/', r'shahid', r'Track S\d', r'EXP-Q', r'LPI-', r'SOP-', r'CS-', r'AUDIT-']
+│ +for p in sorted(actual):
+│ +    txt = open(os.path.join(root, p), 'r', errors='replace').read()
+│ +    hits = [(i + 1, pat) for i, line in enumerate(txt.splitlines()) for pat in pats if re.search(pat, line)]
+│ +    if hits:
+│ +        print('LEAK', p, hits[:20])
+│ +md = open(os.path.join(root, 'README.md')).read()
+│ +links = re.findall(r'\[[^\]]*\]\(([^)]+)\)', md)
+│ +for l in links:
+│ +    if l.startswith('http') or l.startswith('#') or l.startswith('mailto:'):
+│ +        continue
+│ +    t = l.split('#')[0]
+│ +    if t and not os.path.exists(os.path.join(root, t)):
+│ +        print('BROKEN_LINK', l)
+│ +print('md_links', links)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_gate4_runner.py
+│ @@ -0,0 +1,19 @@
+│ +import os, subprocess, sys, time
+│ +snap = '[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/krawtchouk_zero_audit'
+│ +modes = [['-I','-B'], ['-I','-O','-B'], ['-I','-B','-W','error']]
+│ +cmds = [
+│ +    ['search/root_search.py','self-test'],
+│ +    ['search/krawtchouk_oracle.py'],
+│ +    ['search/root_search.py','grid','9','40','9','3000'],
+│ +    ['search/root_search.py','grid','8','8','9','50000'],
+│ +    ['search/thue_seven.py'],
+│ +]
+│ +env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+│ +for m in modes:
+│ +    for c in cmds:
+│ +        t0 = time.time()
+│ +        p = subprocess.run([sys.executable] + m + c, cwd=snap, env=env,
+│ +                           capture_output=True, text=True)
+│ +        tail = (p.stdout + p.stderr).strip().splitlines()
+│ +        print('MODE', ' '.join(m), 'CMD', ' '.join(c), 'EXIT', p.returncode,
+│ +              'SECS', round(time.time()-t0, 1), 'LAST', tail[-1] if tail else '', flush=True)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/audit_gate4_independent.py
+│ @@ -0,0 +1,96 @@
+│ +"""Independent exact int/Fraction spot-check of KrawtchoukZero claims (zero shared code)."""
+│ +from fractions import Fraction
+│ +from math import comb
+│ +
+│ +
+│ +def coefficient(A, B, k):
+│ +    """[x^k] (1-x)^A (1+x)^B via exact binomial sum."""
+│ +    if k < 0 or k > A + B:
+│ +        return 0
+│ +    return sum((-1)**j * comb(A, j) * comb(B, k - j)
+│ +               for j in range(0, min(A, k) + 1))
+│ +
+│ +
+│ +def polynomial_coeff(A, B):
+│ +    """Independent multiplication of (1-x)^A (1+x)^B over Fraction."""
+│ +    p = [Fraction(1)]
+│ +    for _ in range(A):
+│ +        p = [a - b for a, b in zip(p + [Fraction(0)], [Fraction(0)] + p)]
+│ +    for _ in range(B):
+│ +        p = [a + b for a, b in zip(p + [Fraction(0)], [Fraction(0)] + p)]
+│ +    return p
+│ +
+│ +
+│ +def check_zero(m, A, B, k, tag):
+│ +    c1 = coefficient(A, B, k)
+│ +    c2 = polynomial_coeff(A, B)[k] if k < A + B + 1 else Fraction(0)
+│ +    assert c1 == c2 == 0, (tag, A, B, k, c1, c2)
+│ +    assert A <= k and A + B - 2 * k == m, (tag, A, B, k)
+│ +
+│ +
+│ +def idx(m, A, B):
+│ +    return (A + B - m) // 2
+│ +
+│ +
+│ +def main():
+│ +    n_checked = 0
+│ +    # m=3, n>0: (2n, 6n+1, 4n-1)
+│ +    for n in range(1, 9):
+│ +        check_zero(3, 2*n, 6*n + 1, 4*n - 1, 'm3')
+│ +        n_checked += 1
+│ +    # m=3 n=0 trap: (0,1,0) has coeff 1, not a zero
+│ +    assert coefficient(0, 1, 0) == 1
+│ +
+│ +    # m=4: seed (14,84), step (a,b) -> (b, 6b+2-a)
+│ +    a, b = 14, 84
+│ +    for step in range(8):
+│ +        k = idx(4, a, b)
+│ +        check_zero(4, a, b, k, 'm4')
+│ +        assert 14 + step <= a
+│ +        n_checked += 1
+│ +        a, b = b, 6*b + 2 - a
+│ +
+│ +    # m=5: alternating orbits from (23,44) and (61,116)
+│ +    for O, E in ((23, 44), (61, 116)):
+│ +        o, e = O, E
+│ +        for step in range(6):
+│ +            assert O + step <= o
+│ +            check_zero(5, o, e, idx(5, o, e), 'm5-oe')
+│ +            nextO = 10*e + 4 - o
+│ +            nextE = 2*nextO - e
+│ +            check_zero(5, e, nextO, idx(5, e, nextO), 'm5-eO')
+│ +            n_checked += 2
+│ +            o, e = nextO, nextE
+│ +
+│ +    # m=6: seeds (34,480), (62,870), step (a,b) -> (b, 14b+6-a)
+│ +    for A, B in ((34, 480), (62, 870)):
+│ +        a, b = A, B
+│ +        for step in range(5):
+│ +            check_zero(6, a, b, idx(6, a, b), 'm6')
+│ +            assert A + step <= a
+│ +            n_checked += 1
+│ +            a, b = b, 14*b + 6 - a
+│ +
+│ +    # m=8: seeds (19,113), (31,183), step (a,b) -> (b, 6b+2-a)
+│ +    for A, B in ((19, 113), (31, 183)):
+│ +        a, b = A, B
+│ +        for step in range(6):
+│ +            check_zero(8, a, b, idx(8, a, b), 'm8')
+│ … omitted 18 diff line(s) across 1 additional file(s)/section(s)
+
+session_id: local-5a60a9a18619e1c9591950af696ad9413e18d639d11d47bad1143b1a1415b5c2
