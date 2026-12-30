@@ -1,0 +1,50 @@
+p='evolution.cpp'
+s=open(p).read().replace('Vec energy,shear;', '''Vec energy,shear;
+// Cell integrals by degree-12 interpolation of the densities.
+Vec cumulative(Vec v,int parity){
+    static R weight[2][13]={};
+    if(!weight[0][0]){
+        for(int k=-6;k<=6;k++){
+            R b[13]={1};int m=0;
+            for(int j=-6;j<=6;j++)if(j!=k){
+                m++;
+                for(int a=m;a>=0;a--)b[a]=((a?b[a-1]:0)-j*b[a])/(k-j);
+            }
+            R t=1;
+            for(int j=0;j<=12;j++){
+                t/=2;weight[0][k+6]+=t*b[j]/(j+1)*(j%2?-1:1);
+                if(j%2==0)weight[1][k+6]+=2*t*b[j]/(j+1);
+            }
+        }
+    }
+    Vec y(n+1);R sum=0;
+    for(int i=0;i<n;i++){
+        R part=0,full=0;
+        for(int k=-6;k<=6;k++){
+            int z=i+k;
+            R a=z<0?-v[-1-z]:z<n?v[z]:parity*v[2*n-1-z];
+            part+=a*weight[0][k+6];full+=a*weight[1][k+6];
+        }
+        y[i]=sum+part;sum+=full;
+    }
+    y[n]=sum;return y;
+}
+void conserved(Reading &o){
+    Vec f(n),j(n),u(n);
+    for(int i=0;i<n;i++){
+        R da=h*lat[i]*rad[i];
+        f[i]=da*state[i][F];u[i]=da*state[i][U];
+        j[i]=-da*lat[i]*state[i][T]/4;
+    }
+    auto phi=cumulative(u,-1);
+    for(int i=0;i<n;i++)j[i]+=phi[i]*f[i];
+    o.charge=cumulative(f,1)[n];o.spin=cumulative(j,1)[n];
+}''').replace('cout<<"slice "', 'conserved(o);cout<<"slice "')
+s=s.replace('for(R stop:stops){','''bool fourth=false;
+    size_t count=stops.size();
+    if(last>1) for(size_t j=4;j<count;j++)stops.push_back(stops[j]);
+    for(size_t row=0;row<stops.size();row++){
+        if(row==count){d=-0.1L;fourth=true;}
+        R stop=stops[row];''').replace('if(stop>last)break;', 'if(stop+(fourth?1:0)>last)break;').replace('cout<<"slice "', 'cout<<(fourth?"later ":"slice ")').replace('if(d==-0.1L)base','if(fourth)continue;\n        if(d==-0.1L)base')
+s=s.replace('R top=', 'R top=').replace('if(elapsed>0.065L && d<0.001L)','if(elapsed>0.065L && d<0.001L)').replace('bool see=d>=0||d==stop||elapsed>0.065L;', 'bool see=d>=0||d==stop||elapsed>0.065L;')
+open(p,'w').write(s)

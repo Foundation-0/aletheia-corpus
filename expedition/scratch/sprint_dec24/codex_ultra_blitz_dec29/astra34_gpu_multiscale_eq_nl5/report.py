@@ -22,6 +22,18 @@ def table(headers,body):
         return '| '+' | '.join(str(x) for x in values)+' |'
     return '\n'.join([line(headers),line(['---']*len(headers)),*(line(r) for r in body)])
 
+def exact_delta(text):
+    # Raw max differences are FP32. Restore the exact binary fraction from
+    # the shortest round-trip JSON value, using Decimal only.
+    value=D(text)
+    if not value:
+        return '0'
+    e=0
+    while value<D(2)**e:
+        e-=1
+    step=D(2)**(e-23)
+    return format(((value/step).to_integral_value()*step).normalize(),'f')
+
 def render(v):
     parts=[]
     add=parts.append
@@ -54,13 +66,17 @@ def render(v):
     add('## G4 · Isolating the dense-byte discrepancy')
     diag=rows('DIAGNOSTICS')
     labels={'baseline':'ASTRA-32 · TF32 off','workspace':'Workspace `:4096:8`','fp32_head':'FP32 vocabulary head',
-            'fp32_mix':'FP32 mixer output','fp32_down':'FP32 FFN down','no_reduction':'BF16 reduced reduction off',
+            'fp32_mix':'FP32 mixer output','fp32_down':'FP32 FFN down','no_reduction':'BF16 reduced-precision reduction off',
             'no_splitk':'Also disable split-K','split_down':'Tile FFN down only','split_down_qkv':'Tile down and QKV',
             'split_qkv_no_reduction':'**Reduction off + tile QKV**'}
     add('The first batch-dependent affine operation was **block 0 FFN `down` (512 → 256)**. The B=64 and B=128 runs entered it with identical inputs on the first cached token. Replaying the same activation at each of the 17 original row and step pairs changed '+str(min(int(r['changed_vs64']) for r in rows('PIN_AFFINE')))+'–'+str(max(int(r['changed_vs64']) for r in rows('PIN_AFFINE')))+' of 256 outputs versus both B=64 and the bulk matrix height. Two 64-row tiles matched bulk on all 17. With that difference removed, the remaining shape-dependent affine maps in the identical-input probe were QKV projections. The trace identifies the operations and the effective controls. It does not identify a proprietary kernel implementation.')
+    shape=rows('SHAPE_PROBES')
+    def changed(mode,op):
+        return sum(int(x['same_bulk_changed']) for x in shape if x['mode']==mode and x['op'].endswith(op))
+    add(f"Across all four blocks and three seeds at the first decode step, identical-input B=128 versus bulk shape tests changed {changed('baseline','down'):,} FFN down elements, {changed('baseline','qkv')} QKV elements and zero mixer or head elements. After tiling only down, {changed('split_down','qkv')} QKV elements still changed. Disabling reduced-precision reduction fixed 16 original decisions but introduced one different failure. Tiling QKV then removed both remaining discrepancies.")
     add('Both paths received the same archived feedback for all 32 steps at all five batch sizes. The bulk reference processes four 8,223-byte sequences at a time, with a smaller group at B=1. Maxima are absolute differences over the 256 dense logits before intervention. Greedy comparisons apply the original copy mask. A pinned count covers only the historical 17 positions. A full count includes newly introduced differences.')
     add(table(['Intervention','Max Δz · 17','Max Δz · B=128','Max Δz · all','Diffs /17','Diffs /22,368'],
-              [[labels[r['mode']],r['max_pinned'],r['max_B128'],r['max_abs'],r['pinned_diffs'],r['mismatches']] for r in diag]))
+              [[labels[r['mode']],*[exact_delta(r[k]) for k in ('max_pinned','max_B128','max_abs')],r['pinned_diffs'],r['mismatches']] for r in diag]))
     add('**Serving policy.** TF32 was already off. We set `torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction = False` and apply the existing QKV projection to two row groups only for a 128 × 1 cached step. This tiles one affine operation per block instead of two in the other zero-difference configuration. The choice minimizes extra calls among the successful trials. We did not time the two repairs head to head. A, C and NL5 all use this policy in serving. No checkpoint, recurrence equation, output tie rule or training precision changed. [All 170 pinned comparisons](PIN_REPLAY.csv) · [Identical-input tests](SHAPE_PROBES.csv) · [First down projection](PIN_AFFINE.csv)')
     add('## G2 · Held-out answer accuracy')
     add('Cells give hits out of 768 and percentage. Each seed supplies 128 pairs per cell. One equal-length destination changes within each pair. Scoring compares the target-length prefix of seven greedy bytes with feedback. Each cell requires ≥692 hits, ≥576 more than both dense baselines, zero hits for A and C, and ≤76 after shuffling occupied destinations. Matched RF3 is NL5-narrow. Mixed is NL5 with the projection split equally between Equilibrium and centered bare features.')
@@ -81,8 +97,14 @@ def render(v):
         return sum(int(r[key]) for r in arr)
     cuts=rows('CAUSAL')
     add(f"On the archive, originals scored {summed(h,'base'):,}/3,840 and edits {summed(h,'counterfactual'):,}/3,840. Both answers were right in {summed(h,'both_correct'):,} pairs. Among {7680-total} misses, {summed(misses,'query')} involved an incorrect question commit, {summed(misses,'stale')} returned a stale value and {sum(summed(misses,'edge_'+str(i)) for i in (1,2,3))} lacked a required edge. Across both grids {summed(cuts,'exact')}/360 unique causal tests preserved the full dense and augmented logits through the cut, with exact digests and zero maximum change on passing cuts. [Predictions](PREDICTIONS.csv) · [Failures](FAILURES.csv) · [Cuts](CAUSAL.csv)")
+    stats=rows('ABLATIONS_POOLED')
+    def count(arm,key):
+        return summed([r for r in stats if r['arm']==arm and primary(r)],key)
+    def outside(arm):
+        return count(arm,'write_pred')-count(arm,'write_tp')
+    add(f"**Where accuracy changed.** Both NL4 and NL5 committed all 7,680 gold questions exactly. Exact fact commits rose from {count('nl4','write_parsed'):,} to {count(DEPLOY,'write_parsed'):,} of 122,880. The gain therefore tracks better writes. The proposed missing-span explanation for question parsing was unsupported. Writes outside gold fact positions also rose from {outside('nl4'):,} to {outside(DEPLOY):,}. [Event counts](ABLATIONS_POOLED.csv)")
     add('## G5 · What the wider context contributes')
-    add('The frozen 2,240,256-parameter C supplies its last normalized state minus the causal eight-byte mean. A weighted sum over the first seven letters of each completed word uses weights 3,1,1,1,1,1,1. A shared bias-free 256 → 24 projection and L2 normalization feed a five-word 120 → 40 SiLU layer. A second five-word layer applies a 200 → 40 SiLU transform to neighbor differences from the center and adds the result to the local representation. A 40 → 6 classifier and 9 → 32 → 3 action head complete the **19,689 FP32 parameters** (78,756 bytes, **0 bytes added to C**). The two convolutions span nine words within the clause. The router has no recurrent hidden state. The inherited 32-slot last-write table and online byte buffers are external.')
+    add('The frozen 2,240,256-parameter C supplies its last normalized state minus the causal eight-byte mean. A weighted sum over the first seven letters of each completed word uses weights 3,1,1,1,1,1,1. A shared bias-free 256 → 24 projection and L2 normalization feed a five-word 120 → 40 SiLU layer. A second five-word layer applies a 200 → 40 SiLU transform to neighbor differences from the center and adds the result to the local representation. A 40 → 6 classifier and 9 → 32 → 3 action head complete the **19,689 FP32 parameters** (78,756 bytes, **0 bytes added to C**). The two convolutions span nine words within the clause. The router has no recurrent hidden state. The parameter count includes the zero center difference in the second layer. The inherited 32-slot last-write table and online byte buffers are external.')
     add('Each fit used 4,096 four-clause training examples, 1,024 replacement draws of 128 clauses, the same FP32 AdamW recipe and final update. NL4 and the original window reproduce their archived parameter digests. The archived window keeps its original schedule. Only the bare and mixed controls access static embeddings. The inference path receives no entity lists, templates, relation dictionaries, regular expressions or gold offsets. The generator and scorer retain their labels.')
     dev=rows('DEVELOPMENT')
     add('**Development.** Each seed used 768 independent episodes with new pseudowords, new sentence compositions and WikiText validation filler. The criterion was all four gold events present, with total events as tie-breaker. The selected two-layer contrast model reproduced its development parameter digest in all final fits. [Selection rule](DEVELOPMENT.md) · [Records](DEVELOPMENT.csv)')
@@ -99,6 +121,7 @@ def render(v):
         [[s,*[summed([r for r in cells if r['arm']==k and r['seed']==str(s)],'correct') for k in controls]] for s in SEEDS]+
         [['All',*[v['totals'][k] for k in controls]]]))
     add(f"The archived comparisons require ≥77 hits over RF1 in six multi-hop and passive cells, a strict win over bare in every cell and mixed overall, and a tie or win over Window overall or a strict multi-hop win. First-write must yield ≤115 correct and ≥653 stale at each length. NL5 also had to beat NL4 and RF3 overall. Relative to RF5 alone the change was {total-v['totals']['local']:+,} hits. This comparison isolates the outer receptive field more directly than NL4, which also changes depth and width. [Paired outcomes](DELTAS.csv) · [All decisions](DECISIONS.json)")
+    add(f"NL5 beat NL4 in {sum(c[DEPLOY]>c['nl4'] for c in ordered.values())}/10 cells. The mixed control lost {total-v['totals']['combined']:,} answers overall. It allocates 12 channels to each source, so this comparison also changes the Equilibrium channel budget. The results do not establish that bare features always hurt.")
     add('## G1 · Fresh 8,192-byte training')
     add('Each fresh run used six discarded warm-up steps, then 128 measured updates. Each C-selckpt run must beat A on all three metrics. C and C-selckpt use identical inputs and initialization. These fits are separate from the six archived joint checkpoints. [Loss and final digest parity](PARITY.csv) · [Training records](TRAIN.csv)')
     tr={(int(r['seed']),r['arm']):r for r in rows('TRAIN') if r['task']=='wiki'}
@@ -118,7 +141,7 @@ def render(v):
     cross=rows('BATCH_STABILITY')
     x64=[r for r in cross if r['smaller']=='64']
     add(f"**Free-running parity.** Greedy, copied and action fields had {m['greedy_mismatch']}, {m['copy_mismatch']} and {m['action_mismatch']} differences respectively over 22,368 positions each. Initial copy spans disagreed with retrieval on {m['initial_copy_mismatch']}/699 rows. The separate probe recorded {m['probes']} field differences across 7,680 steps ({summed(probes,'writes')} writes, {summed(probes,'queries')} queries). Adjacent batches differed on {m['cross_batch']}/315 shared rows, including {summed(x64,'divergent_rows')}/192 at B=64 versus 128. The old 9 differences were all in this last pair.")
-    add(f"Pre-copy dense logits differed in {summed(logits,'different_vectors'):,}/22,368 vectors. The maximum absolute difference was {max(D(r['max_abs']) for r in logits)}. Greedy parity is a discrete criterion. The parallel scan and incremental ring still use different floating-point evaluation orders. B=1 is descriptive. NL5 adds routing time and memory over C. [Per-seed measurements](DECODE.csv) · [Overhead](OVERHEAD.csv) · [Serving chart](SERVING_NL5.svg) · [Logits](SERVING_LOGITS.csv) · [Cross-batch checks](BATCH_STABILITY.csv)")
+    add(f"Pre-copy dense logits differed in {summed(logits,'different_vectors'):,}/22,368 vectors. The maximum absolute difference was {max(D(r['max_abs']) for r in logits).normalize()}. Greedy parity is a discrete criterion. The parallel scan and incremental ring still use different floating-point evaluation orders. At B=1, NL5 is slower and less energy efficient than A. This size is descriptive. NL5 adds routing time and memory over C at every batch size. [Per-seed measurements](DECODE.csv) · [Overhead](OVERHEAD.csv) · [Serving chart](SERVING_NL5.svg) · [Logits](SERVING_LOGITS.csv) · [Cross-batch checks](BATCH_STABILITY.csv)")
     add('## G6 · Reproduction and evidence checks')
     mutation=read('MUTATIONS.json')
     groups=mutation['groups']
@@ -135,6 +158,7 @@ def render(v):
     workers=rows('WORKERS')
     pilots=rows('PILOTS')
     add(f"All {len(pilots)} pilots and {len(workers)} final workers released all live CUDA allocations. Maximum post-worker GPU usage was {max(int(r['post_mib']) for r in workers+pilots)} MiB. Maximum sampled board usage in the final workers was {fmt(max(D(r['peak_board_mib']) for r in workers))} MiB. The standard-library audit uses integers and Decimal, checks for zero bare assertions, replays detector decisions and table logic, integrates raw NVML samples and verifies the manifest. Its mutation scope covers every output field position, probe field, retrieval target, causal cut and paired training loss plus targeted faults. It checks recorded evidence and cannot independently attest hardware execution.")
+    add(f"**Mutation scope.** A preflight found two equivalent role swaps between separate occurrences of the same word in filler. The final suite checks every reversed write in the first 32 passive prompts of each cell and seed. It rejects {groups['passive_roles']:,} distinct-value swaps by semantic replay and {groups['equal_value_pointer']} equal-value swaps by ordered-pointer integrity. The latter leave the graph values unchanged.")
     add('The [final seal](PREREGISTRATION.json) `'+SEAL+'` followed diagnostics and development and preceded all final workers. A provisional CPU preflight compared different vector lanes and flagged a numerical difference outside the intended receptive field. The corrected test contrasts the same lane across two evaluations. The [provisional test](reference/preflight/test_router.py) and seal are retained. No final worker used that seal.')
     add('Run from this directory with the sibling ASTRA-32 archive available. The R4 runner checks both tools under `-I -B`, `-I -O -B` and `-I -B -W error`. [GPU reproduction](REPRODUCE.md) · [All verdicts](VERDICTS.json) · [Mutation cases](MUTATIONS.json) · [Manifest](SHA256SUMS)')
     add('''```bash

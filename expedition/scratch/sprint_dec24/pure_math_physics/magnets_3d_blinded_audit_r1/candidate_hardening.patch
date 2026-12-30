@@ -1,0 +1,62 @@
+--- a/CANDIDATE_3D_MAGNETS_REPORT.md
++++ b/CANDIDATE_3D_MAGNETS_REPORT.md
+@@ -2,7 +2,7 @@
+ 
+ ## Findings
+ 
+-The uniform pyrochlore lower bound reaches **-14059891/25000000 (-0.562396) per spin**. This improves the analytic seven-site result by 2609/25000000 (0.000104). The published 18-site crown remains stronger. The largest relative change among the highlighted examples is on FCC, where the centered 13-site cluster improves the tetrahedron value by 312499/500000 (0.624998).
++The uniform pyrochlore lower bound reaches **-14059891/25000000 (-0.562396) per spin**. This improves the analytic seven-site result by 2609/25000000 (0.000104). The published 18-site crown remains stronger. The largest absolute gain over the corresponding elementary control among the highlighted examples is on FCC, where the centered 13-site cluster improves the tetrahedron value by 312499/500000 (0.624998).
+ 
+ | Problem | Best ID | Certified interval per spin | U − L |
+ |---|---|---|---|
+@@ -46,7 +46,7 @@
+ | [F10](certificates/F10.json) | N1 | uniform | pyr | -104162147/100000000 (-1.041621) | -1483/2738 (-0.541636) | 45837853/100000000 (0.458379) |
+ | [F13](certificates/F13.json) | N1 | uniform | shell | -437501/500000 (-0.875002) | -1483/2738 (-0.541636) | 312499/500000 (0.624998) |
+ 
+-N0 includes the known analytic hourglass even though it is stronger than the tetrahedron. N1 indicates an exact rational replay that improves the elementary reference, without a verified prior rational package for that case in the search. For J rows the reference combines a tetrahedron with independent second-neighbor bonds. For S rows it is the six-arm star at zero and the weighted face at positive j. Stronger Anderson constructions can exist. The [ledger](PRIOR_ART_3D_MAGNETS.md) derives each one. In spin units both the pyrochlore tetrahedron and hyperkagome triangle have energy **−1/4 per bond**. Dividing their local minima by the number of sites in the isolated motif would instead give a different normalization.
++N0 includes the known analytic hourglass even though it is stronger than the tetrahedron. N1 indicates an exact rational replay that improves the elementary reference, without a verified prior rational package for that case in the search. For J rows the reference combines a tetrahedron with independent second-neighbor bonds. This elementary J reference is deliberately weak, so the large L − Anderson entries for J10 and J25 overstate the progress; the informative comparison for all B and J rows is the same-suite hourglass replay in the "Also verified" table below (gains between 0.000105 and 0.077501 per spin). Kránitz and Penc print optimized further-neighbor values only on the J₂ = J₃b line, which is a different Hamiltonian. For S rows it is the six-arm star at zero and the weighted face at positive j. Stronger Anderson constructions can exist. The [ledger](PRIOR_ART_3D_MAGNETS.md) derives each one. In spin units both the pyrochlore tetrahedron and hyperkagome triangle have energy **−1/4 per bond**. Dividing their local minima by the number of sites in the isolated motif would instead give a different normalization.
+ 
+ ### Motif key
+ 
+--- a/PRIOR_ART_3D_MAGNETS.md
++++ b/PRIOR_ART_3D_MAGNETS.md
+@@ -38,7 +38,7 @@
+ | [Same, Eq. (63)](https://arxiv.org/pdf/2601.07800) and [Schäfer et al., Table I and supplemental Table S1](https://arxiv.org/pdf/2210.07235) | A product of bare disjoint hexagons gives about −0.467. The optimized dressed-hexagon variational estimate is **−0.489472(8)**, with second-order numerical linked-cluster expansion −0.4917(5). |
+ | [Hagymási et al., abstract and Fig. 1](https://arxiv.org/pdf/2010.03563) | SU(2) DMRG with size and bond-dimension extrapolations, **−0.490(6)**. |
+ | [Astrakhantsev et al., Sec. III A and Table II](https://arxiv.org/pdf/2101.08787) | Isotropic limit. Many-variable VMC on 256 spins gives −0.4831(1). The infinite-volume fit gives −0.477(3). Both concern j = 0. The phase diagram also varies anisotropy and further-neighbor coupling. |
+-| [Pohle, Yamaji and Imada, Eq. (S32)](https://arxiv.org/pdf/2311.11561) | Variance and size extrapolations from optimized wavefunctions, **−0.4921(4)**. This is an estimate with two extrapolations. |
++| [Pohle, Yamaji and Imada, Eq. (S32)](https://arxiv.org/pdf/2311.11561) | Variance and size extrapolations from optimized wavefunctions, **−0.4921(4)**. This is an estimate with two extrapolations. The blinded audit could not reopen the equation label; the same value is reported with the Appendix B / Fig. 12 extrapolation, so cite the location as "Appendix B, Fig. 12 and supplement". |
+ | [Cheng and Li, Conclusions](https://arxiv.org/pdf/2509.13746) | Extrapolated nearest-neighbor and generalized RVB estimates −0.4827 and −0.4846, respectively. |
+ | [Ravi Chandra and Sahoo, Eq. (1), Fig. 2 and Table I](https://arxiv.org/pdf/1710.11316) | Breathing ED on finite [111] sections, with second tetrahedron exchange called J₂ in that paper. At equal coupling the 28- and 36-site energies are −0.482081 and −0.466971. Surfaces and the finite geometry preclude using this curve as a bulk upper bound. |
+ | [Iqbal et al., Sec. III](https://arxiv.org/pdf/1802.09546) | Pseudofermion FRG and classical phase analysis of competing exchanges. A flow instability or ordering vector provides no variational energy. |
+--- a/verify_3d_magnets.py
++++ b/verify_3d_magnets.py
+@@ -285,10 +285,13 @@
+ def ring_upper(couplings,amps):
+     js = dict(couplings)
+     wave = dict(zip((x for x in range(64) if x.bit_count()==3),amps,strict=True))
+-    counts = Counter(ring_terms(r,js) for r in hexagons())
++    rings = hexagons()
++    counts = Counter(ring_terms(r,js) for r in rings)
+     # Each site has zero polarization by fixed Sz and spin reversal.
+     # Inter-ring terms thus vanish, even across cell boundaries.
+-    return sum(m*rayleigh(ts,wave) for ts,m in counts.items())/192
++    sites = 6*len(rings)
++    check(sites==192,"hexagon count")
++    return sum(m*rayleigh(ts,wave) for ts,m in counts.items())/sites
+ 
+ 
+ def partner(lat,x):
+@@ -505,7 +508,11 @@
+     try:
+         obj = json.loads(data.decode("ascii"),object_pairs_hook=unique,parse_float=reject,
+                          parse_constant=reject)
+-    except (UnicodeError,json.JSONDecodeError):
++    except Invalid:
++        raise
++    except (UnicodeError,ValueError,RecursionError):
++        # JSONDecodeError, int-digit limit (sys.get_int_max_str_digits) and deep nesting
++        # all fail closed with the same documented gate instead of escaping parse().
+         raise Invalid("malformed JSON") from None
+     check(packed(obj)+b"\n"==data,"canonical JSON")
+     return obj

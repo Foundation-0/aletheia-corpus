@@ -1,0 +1,94 @@
+diff -ruN a/CANDIDATE_REPORT.md b/CANDIDATE_REPORT.md
+--- a/CANDIDATE_REPORT.md	2026-12-30 08:13:06.165418972 -0600
++++ b/CANDIDATE_REPORT.md	2026-12-30 08:13:20.058888132 -0600
+@@ -33,7 +33,7 @@
+ | N0 | 7 | Four sharp controls and three additional five-vertex bounds with unresolved priority. |
+ | Total | 12 | Eight research targets and four controls. |
+ 
+-**Limits of the novelty claims.** Only \(G_3\) among the four N2 targets is closed exactly. Both noncarousel regular tournaments improve the ceiling inherited from the full regular class. For \(P_7\) the tighter comparison below uses the six-vertex Paley claim. I found no prior numerical table specific to the third regular tournament. Its improvement concerns the individual target. The joint regular-set maximum remains \(1/64\). The two parity objectives are sums of induced densities over several patterns. The search cannot establish universal priority. The [prior-art ledger](PRIOR_ART_FLAG_ALGEBRAS.md) records the full-text checks, late preprints and the defective five-vertex bibliography.
++**Limits of the novelty claims.** Only \(G_3\) among the four N2 targets is closed exactly. Both noncarousel regular tournaments improve the ceiling inherited from the full regular class. For \(P_7\) the tighter comparison below uses the six-vertex Paley claim. I found no prior numerical table specific to the third regular tournament. Its improvement concerns the individual target. The joint regular-set maximum remains \(1/64\). The two parity objectives are sums of induced densities over several patterns. The search cannot establish universal priority. The [prior-art ledger](PRIOR_ART_FLAG_ALGEBRAS.md) records the full-text checks, late preprints and the defective five-vertex bibliography. For \(E_7\) the certified upper bound is \(64U\approx1.8843\) in the normalisation of Sikora–Kuc, whereas their Appendix B remarks, without certificates, that the normalised \(E_m\)-density stayed below \(1.7\) in all their computations with odd \(m\). The \(E_7\) N2 tag therefore rests only on the rigorous comparator \(C_7\), our own specialisation of their inequality (12) of v3, numbered (11) in v4. It is not an improvement on their numerical evidence.
+ 
+ ## 1. Exact intervals and comparisons
+ 
+@@ -145,7 +145,7 @@
+ \]
+ The error accounts for sampling without replacement. Independent batches square this expectation, and the disjoint sampling estimate in §2 applies.
+ 
+-Consequently an extremal sequence has vanishing diamond density and almost all normalized outdegrees tend to \(1/2\) in probability. Every convergent subsequence therefore has a balanced, locally transitive limit. By [Coregliano, Lemma 3.2](https://arxiv.org/pdf/1503.04124v2#page=14) this is the carousel limit. Compactness, or a diagonal subsequence on all the finite densities, gives the stated convergence of the whole sequence. This does not assert finite-order uniqueness.
++Consequently an extremal sequence has vanishing diamond density and almost all normalized outdegrees tend to \(1/2\) in probability. Every convergent subsequence therefore has a balanced, locally transitive limit. By [Coregliano, Lemma 3.2](https://arxiv.org/pdf/1503.04124v2#page=13) this is the carousel limit. Compactness, or a diagonal subsequence on all the finite densities, gives the stated convergence of the whole sequence. This does not assert finite-order uniqueness.
+ 
+ ## 5. Remaining lower constructions
+ 
+diff -ruN a/verify_flag_algebras.py b/verify_flag_algebras.py
+--- a/verify_flag_algebras.py	2026-12-30 08:13:06.165418972 -0600
++++ b/verify_flag_algebras.py	2026-12-30 08:13:20.058248523 -0600
+@@ -37,6 +37,18 @@
+             )
+         if isinstance(x, ast.Pow):
+             raise Rejected("power")
++        # Attribute access can also leak floats (math.sqrt, math.pow, math.e,
++        # int.__truediv__ ...); only exact integer helpers of math are allowed.
++        if isinstance(x, ast.Attribute):
++            check(
++                not (isinstance(x.value, ast.Name) and x.value.id == "math")
++                or x.attr in ("comb", "factorial", "gcd", "prod"),
++                "inexact math attribute",
++            )
++            check(
++                x.attr not in ("__truediv__", "__rtruediv__", "__float__", "__pow__", "__rpow__"),
++                "unsafe attribute",
++            )
+     print("AST OK  floats=0 true_div=0 assert=0 imports=stdlib")
+ 
+ 
+@@ -53,9 +65,15 @@
+ 
+ 
+ def parse(raw):
+-    return json.loads(
+-        raw, object_pairs_hook=unique, parse_float=invalid_number, parse_constant=invalid_number
+-    )
++    # Every malformed input is reported as a rejection, never as a crash.
++    try:
++        return json.loads(
++            raw, object_pairs_hook=unique, parse_float=invalid_number, parse_constant=invalid_number
++        )
++    except Rejected:
++        raise
++    except (ValueError, RecursionError):
++        raise Rejected("malformed JSON") from None
+ 
+ 
+ def keys(obj, names):
+@@ -142,14 +160,14 @@
+         tables.append(tab)
+ 
+     def orbit(x):
+-        parts = [tab[(x >> (7 * i)) & 127] for i, tab in enumerate(tables)]
+-        if len(parts) == 3:
+-            return [a ^ b ^ c for a, b, c in zip(*parts)]
+-        if len(parts) == 2:
+-            return [a ^ b for a, b in zip(*parts)]
+-        if parts:
+-            return parts[0]
+-        return flips
++        # Fold every 7-bit chunk; correct for any number of chunks.
++        check(0 <= x < 1 << len(es), "word range")
++        if not tables:
++            return flips
++        words = tables[0][x & 127]
++        for i, tab in enumerate(tables[1:], 1):
++            words = [a ^ b for a, b in zip(words, tab[(x >> (7 * i)) & 127])]
++        return words
+ 
+     return orbit
+ 
+@@ -636,7 +654,7 @@
+ 
+ 
+ def read(name):
+-    path = __file__.rpartition("/")[0] + "/certificates/" + name + ".json"
++    path = (__file__.rpartition("/")[0] or ".") + "/certificates/" + name + ".json"
+     with open(path, "rb") as f:
+         return f.read()
+ 

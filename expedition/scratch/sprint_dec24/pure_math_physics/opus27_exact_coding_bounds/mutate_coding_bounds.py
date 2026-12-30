@@ -324,7 +324,7 @@ def source_mutants(tmpdir):
         "src_float_literal": "_X = 0.5\n",
         "src_true_division": "_X = (3 / 2)\n",
         "src_assert": "assert True\n",
-        "src_foreign_import": "import numpy\n",
+        "src_foreign_import": "import thirdpartymod\n",
         "src_float_call": "_X = float\n",
     }
     res = []

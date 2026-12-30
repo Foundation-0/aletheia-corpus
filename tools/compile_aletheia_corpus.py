@@ -1276,6 +1276,14 @@ def _sanitize_pass107_expedition_bytes(rel_path: str, raw: bytes) -> tuple[bytes
         "expedition/cartography/alphaxiv_portal_state.json",
         "expedition/scratch/FINDINGS_ALPHAXIV_PULSE9_DEC15.md",
         "expedition/scratch/p653_p654_optifab_maxwell5/verify_p653_p654.py",
+        # Cycle 138 air-gap scrub (not exclusion): the OPUS-37 blinded-audit
+        # hardening patch embeds excluded-recon-org issue-tracker URLs and .patch
+        # is outside the generic scratch text-scrub extension set, so the ref would
+        # survive scrub and trip POST_SCRUB_SECRETS_REMAIN. Scrub this file
+        # explicitly so the B1-B4 fix deliverable stays in the corpus (lossless)
+        # with only the non-exportable org refs redacted. Verified: post-scrub
+        # find_pass107_privacy_leaks == [] and credential scan == [] on this file.
+        "expedition/scratch/sprint_dec24/pure_math_physics/quantum_codes_blinded_audit_r1/candidate_hardening.patch",
     }:
         text = raw.decode("utf-8")
         if rel_path == "expedition/scratch/KAIZEN_L1_FTS5_REPORT.md":
