@@ -1,0 +1,66 @@
+import Hubbard.PH
+@IMPORTS@
+
+/-!
+# A lower bound for the half-filled Hubbard model on the infinite square lattice
+
+`t = 1`, `t' = 0`, `U = 8`, one electron per site.  The certificate is a sum of squares over @NF@ orbits of operators `E(D) c_r`, their
+adjoints, and @NT@ orbits of spin-triplet operators; its complete evaluation (@NC@ operator classes) is carried out by the kernel, in the
+segments `Run.*`.  Only `Init` is imported.
+
+* `CAR A`: a ring with involution containing fermion annihilators `c i s` for every site `i` of `ℤ²` and spin `s`.
+* `State M K`: the real part of a state, with values in a linearly ordered commutative ring `K` (for instance the reals).
+* `TransInv S`: translation invariance of all normal ordered monomials.
+* `M.ham`: the energy per site `-t ∑ (c⁺c + h.c.) + U n↑ n↓`;  `M.hamPH`: the same with `U (n↑ - 1/2)(n↓ - 1/2)`.
+
+Neither particle-hole symmetry nor spin or pseudospin rotation symmetry of the state is assumed.
+-/
+
+namespace HalfFilledHubbardU8
+open Hubbard Lean.Grind
+attribute [local instance] Semiring.natCast Ring.intCast
+
+/-- The exact value of the certificate: `e ≥ -@NU@/@DE@ = -@DEC@…`. -/
+theorem energy_exact : EnergyBound @NU@ @DE@ := by
+@PROOF@
+
+section
+variable {A : Type} [Ring A] (M : CAR A) {K : Type} [CommRing K] [LE K] [LT K] [Std.LawfulOrderLT K] [Std.IsLinearOrder K] [OrderedRing K]
+  (S : State M K)
+
+/-- the bound for `U n↑ n↓`, written out -/
+theorem energy_std (ti : TransInv S) (density : S.w (M.dens (0, 0) false + M.dens (0, 0) true) = 1) :
+    -(@NU@ : K) ≤ @DE@ * S.w M.ham := by
+  have h := energy_exact M S ti density
+  rwa [← Semiring.ofNat_eq_natCast, ← Semiring.ofNat_eq_natCast] at h
+
+/-- the bound for `U (n↑ - 1/2)(n↓ - 1/2)`: `e ≥ -@PNU@/@DE@ = -@PDEC@…` -/
+theorem energy_ph (ti : TransInv S) (density : S.w (M.dens (0, 0) false + M.dens (0, 0) true) = 1) :
+    -(@PNU@ : K) ≤ @DE@ * S.w M.hamPH := by
+  have h := energy_std M S ti density
+  have o : (0 : K) < 1 := OrderedRing.zero_lt_one
+  rw [S.w_hamPH density]
+  grind
+
+/-- in decimals: `e ≥ -@D12@` -/
+theorem energy_std_decimal (ti : TransInv S) (density : S.w (M.dens (0, 0) false + M.dens (0, 0) true) = 1) :
+    -(@R12@ : K) ≤ 1000000000000 * S.w M.ham := by
+  have h := energy_std M S ti density
+  have o : (0 : K) < 1 := OrderedRing.zero_lt_one
+  grind
+
+/-- rounded: `e ≥ -@D5@`, above the value `-0.565` of the numerical bootstrap -/
+theorem energy_std_rounded (ti : TransInv S) (density : S.w (M.dens (0, 0) false + M.dens (0, 0) true) = 1) :
+    -(@R5@ : K) ≤ 100000 * S.w M.ham := by
+  have h := energy_std M S ti density
+  have o : (0 : K) < 1 := OrderedRing.zero_lt_one
+  grind
+
+/-- strictly better than `-0.565` -/
+theorem energy_beats_565 (ti : TransInv S) (density : S.w (M.dens (0, 0) false + M.dens (0, 0) true) = 1) :
+    -(565 : K) < 1000 * S.w M.ham := by
+  have h := energy_std M S ti density
+  have o : (0 : K) < 1 := OrderedRing.zero_lt_one
+  grind
+end
+end HalfFilledHubbardU8

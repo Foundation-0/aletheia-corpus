@@ -54,4 +54,4 @@ def sf_load(tag,n=7/8,U=8,tp=None):
     p.k1=next(i for i,c in enumerate(cl) if c[0]==1 and abs(c[1]-c[3])+abs(c[2]-c[4])==1);p.kn=ix[(1,0,0,0,0)];p.kd=ix[(2,0,0,0,0,0,0,0,0)]
     p.kx=next(i for i,c in enumerate(cl) if c[0]==1 and abs(c[1]-c[3])==1 and abs(c[2]-c[4])==1)
     c=np.zeros(N);c[p.k1]=-4;c[p.kd]=U/2;c[p.kx]=-4*tp;p.c=c;p.tp=tp;return p
-def sf_solve(p,n=float(os.environ.get('NN','0.875')),**kw): return ipm_c(p,2*n,**kw)   # reduced() fixes class kn at fixn/2 = n
+def sf_solve(p,n=float(os.environ.get('NN','1')),**kw): return ipm_c(p,2*n,**kw)   # reduced() fixes class kn at fixn/2 = n

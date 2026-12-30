@@ -12104,3 +12104,21 @@ Entries verified against the on-disk receipt files before writing; commit SHAs a
 **Ledger registrations:** `cartography/PI_IDEAS_LEDGER.md` Dec-30 LPI-424/425/426/427 entries appended; `cartography/EXPERIMENTATION_QUEUE.md` log row appended, open WIP recount confirmed `<= 25`; `cartography/frontier_portals.md` completion status recorded for arXiv:2612.39689v1, Scholze Jugendtraum.pdf Footnote 6, evaccorp, and weft-loom#92. Parent threads remain `ALIVE` — nothing closed.
 
 **Disk:** documentation-only sync; no GPU workloads, no Lean builds, no GitHub/HF writes in this sync (all 8 PRs/HF datasets were shipped in their own prior receipts).
+
+---
+
+## Dec 30 08:50Z Wave Sync — SOP-7/SOP-8 Ledger Update (receipt-backed, CPU-only)
+
+### Live PRs (SHIPPED, AUDIT_PASS)
+
+**`physics0#38`** — [Foundation-0/physics0#38](https://github.com/Foundation-0/physics0/pull/38) @ `06b1abdbcadcf59d03f84b4d4f8f3712732427d8` (branch `feat/hubbard-2d-halffilled-u8-exact-bounds`, 114 files). Half-filled 2D Hubbard U=8 n=1 exact SOS bounds. Lean 4.37.1 `leanchecker --fresh` RC=0 (Double-Family AUDIT_PASS); axioms `[propext, Classical.choice, Quot.sound]`. 3x R4 stdout SHA-256: primary `be6f8bc6bf1da879328bb3db6999e69578a9a8305a1a25abdcf20a81aa2e0881`, independent `4ab194f8a1686e95c5f88a1681421e22634e6283dc688e8dd443b7987bd1d1ab`. Mutation kills: primary 80/80, independent 102/102, 0 survived. Fresh clone SHA256SUMS 112 OK / 0 FAILED. apros 0/0. Receipt: `scratch/sprint_dec24/codex_ultra_blitz_dec29/hubbard_halffilled_u8_n1_sos/OPUS19_PHYSICS0_SHIP_RECEIPT.md`.
+
+**`continuum#106` + `#102`** — [Foundation-0/continuum#106](https://github.com/Foundation-0/continuum/pull/106) @ `f60f0f240e41fbadd84b51a3a23ee5ad423c047e` (branch `feat/equilibrium-resolution-obstructions`, 18 files, Kerr-Newman third-bounce diagnosis) + [PR #102 comment 8214558573](https://github.com/Foundation-0/continuum/pull/102#issuecomment-8214558573). 3x R4 stdout SHA-256 `28d30c8162b59d9ab7d930d5e04cacf9f13614b31c174c31902fda278995140b`. Mutation kills 52/52, 0 survived. Fresh clone SHA256SUMS 17/17 OK. apros 0/0 (README + REPORT + PR comment, staged + live). Receipt: `scratch/sprint_dec24/codex_ultra_blitz_dec29/opus20_continuum102_third_bounce/OPUS20_CONTINUUM_PINGPONG_RECEIPT.md`.
+
+**`weft-loom#94`** — [Moissanite-Labs/weft-loom#94](https://github.com/Moissanite-Labs/weft-loom/pull/94) @ `8fca6fe538e5673b801c64609e633f790a377cf4` (branch `feat/dilated-operator-adaptive-gamma-mixed-graph`, 12 files). 3x R4 stdout SHA-256 `8cad503d98b5447ca48eeb7cfbfa2e824d06731c4fb72dbbd634b53efc01b3d8`. Mutation kills 93/93, 0 survived. Exact algebra 144 nonzero + 16 zero-skew Q(sqrt(D)) cases. Graph replay 4,608/4,608. Verdicts E1 PASS / E2 FALSIFIED / E3 PASS. SHA256SUMS 11 entries 0 failed. apros 0/0. Preregistration digest `860f36c7c41f94bae254f97582e08fcd73d7746d65be2ab0d9d02e14aee1e7d6`. Receipt: `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra16_gpu_promotion/ASTRA16_WEFT_PR_SHIP_RECEIPT.md`.
+
+### IN_BLINDED_AUDIT (SHA-256 preregistration / pre-audit hashes — honest Law-4 accounting, NOT yet AUDIT_PASS)
+
+**`OPUS-21` Mott Curve** — `IN_BLINDED_AUDIT` (blinded audit by `ASTRA-19` pending). 2D Hubbard Mott curve U in [0,12]. Verifier 3x R4 stdout SHA-256 `121738535814caceb03f16adcd45e11eab60fcf95c6345719efcd9eab01c0d56`; `ed_sanity.py` 3x R4 SHA-256 `6975dab5d8658e713c87784125d5b287639ebbd51ee0577dfe4d70e60ef9fa60`. 14 certificates, 1,196 mutations rejected, 0 survived. Certificate SHA-256 preregistration: `cert_u2` `bdab27b9...`, `cert_u4` `509e4896...`, `cert_u6` `a973a531...`, `cert_u8` `67dead30...`, `cert_u12` `c4e8e30d...`, plus 9 stationarity certs (full values in report). Honest Law-4: U=6 target missed; no Lean proof. Report: `scratch/sprint_dec24/pure_math_physics/hubbard_halffilled_mott_curve/OPUS21_MOTT_CURVE_REPORT.md`.
+
+**`ASTRA-17` Grothendieck K_G(4..8)** — `IN_BLINDED_AUDIT` (blinded audit by `OPUS-22` pending). Real Grothendieck constants strict lower bounds. Verifier 3x R4 stdout SHA-256 `643330031c551222abe20dc6433d28f67778decca8678baf5bb2074e3e5b1109`. 72/72 mutations rejected, 0 survivors. Certificate files: `cert_dual_4.json.gz` through `cert_dual_8.json.gz` (SHA-256 in report). CPU-only. Report: `scratch/sprint_dec24/codex_ultra_blitz_dec29/grothendieck_kg_frontier/ASTRA17_GROTHENDIECK_REPORT.md`.

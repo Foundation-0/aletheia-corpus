@@ -74,10 +74,10 @@ def enc (d : PL) : Nat := lrec 1 (fun q _ ih => Nat.add (Nat.mod q B24) (Nat.mul
 
 /-- account for `W * (moment of d)` -/
 def step (tab nc : Nat) (W : Int) (d : PL) (c : Cont) : Cont := fun h P N S =>
-  force (Nat.mod h 16384) fun i => force (Nat.mul 4097 (Nat.land (Nat.shiftRight h 14) 975)) fun t => force (tfld tab nc i) fun F =>
+  force (Nat.mod h 32768) fun i => force (Nat.mul 4097 (Nat.land (Nat.shiftRight h 15) 975)) fun t => force (tfld tab nc i) fun F =>
   bif' (Nat.ble (Nat.succ i) nc)
    (bif' (Nat.beq (enc d) (Nat.add (Nat.div F 8) (Nat.mul t (Nat.mod 0x1000001000001000001000001000001000001 (Nat.pow 2 (Nat.mul 24 (Nat.mod F 8)))))))
-    (force (Nat.shiftRight h 24) fun h' =>
+    (force (Nat.shiftRight h 25) fun h' =>
       Int.rec (motive := fun _ => Bool)
         (fun m => seqN (Nat.add P (Nat.shiftLeft m (Nat.mul 128 i))) fun P' => force (Nat.add S m) fun S' => c h' P' N S')
         (fun m => seqN (Nat.add N (Nat.shiftLeft (Nat.succ m) (Nat.mul 128 i))) fun N' => force (Nat.add S (Nat.succ m)) fun S' => c h' P N' S') W)
@@ -101,7 +101,7 @@ def prodF (tab nc : Nat) (sec : Sec) (W : Int) (x y : CS) (c : Cont) : Cont :=
       (forceInt (Int.mul 2 W) fun W2 => mulF (step tab nc W2) x.1 (revK y.1) [] (forceInt (Int.neg W) fun Wm =>
         mulF (fun z c' => mulF (step tab nc Wm) z (revK y.1) [] c') x.1 [mkp (fs y.2) (fs x.2)] [] c))
       (forceInt (Int.neg W) fun Wm => mulF (fun z c' => mulF (step tab nc Wm) z (revK y.1) [] c') x.1 [mkp (fs y.2) (fs x.2)] [] c))
-    (forceInt (Int.neg W) fun Wm => mulF (step tab nc Wm) (mkp (sn x.2) (fs x.2) :: revK x.1) (mkp (fs y.2) (sn y.2) :: y.1) []
+    (forceInt (Int.neg W) fun Wm => mulF (step tab nc Wm) (mkp (sn x.2) (fs x.2) :: revK x.1) (ins (mkp (fs y.2) (sn y.2)) y.1) []
       (forceInt (Int.mul (-2) W) fun W2 => mulF (fun z c' => mulF (step tab nc W2) z y.1 [mkp (sn x.2) (sn y.2)] c') (revK x.1) [mkp (fs y.2) (fs x.2)] []
         (bif' (Nat.beq (fs x.2) (fs y.2)) (forceInt (Int.mul 4 W) fun W4 => mulF (step tab nc W4) (revK x.1) y.1 [mkp (sn x.2) (sn y.2)] c) c)))
     sec

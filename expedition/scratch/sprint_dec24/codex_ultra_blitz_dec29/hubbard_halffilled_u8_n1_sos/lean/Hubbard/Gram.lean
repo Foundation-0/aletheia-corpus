@@ -37,7 +37,7 @@ theorem intCast_lsum {ι : Type} (l : List ι) (f : ι → Int) : ((lsum l f : I
 theorem im (a b : Int) : ((a * b : Int) : K) = (a : K) * (b : K) := Ring.intCast_mul a b
 
 /-- Schur-type identity: the `psi`-weighted sum over orientations is a double sum over the group. -/
-theorem grp (sec : Bool) (ph : List Int) (X Y : Seed Site) {p q : Nat} (hp : p < 8) (hq : q < 8) :
+theorem grp (sec : Sec) (ph : List Int) (X Y : Seed Site) {p q : Nat} (hp : p < 8) (hq : q < 8) :
     lsum (List.range 8) (fun k => ((psi ph p q k : Int) : K) * S.Yb sec X (onS (act k) Y))
       = lsum (List.range 8) (fun g0 => lsum (List.range 8) (fun h => ((nth 0 ph g0 : Int) : K) * ((nth 0 ph h : Int) : K)
           * S.Yb sec (onS (act g0) (onS (act p) X)) (onS (act h) (onS (act q) Y)))) := by
@@ -58,15 +58,15 @@ theorem grp (sec : Bool) (ph : List Int) (X Y : Seed Site) {p q : Nat} (hp : p <
 where onS_mulT' {g h : Nat} (hg : g < 8) (hh : h < 8) {x : Seed Site} : onS (act g) (onS (act h) x) = onS (act (mulT g h)) x := State.onS_mulT hg hh x
 
 /-- the bilinear form of averaged moments -/
-def B2 (sec : Bool) (U V : List (Int × Seed Site)) : K := lsum U (fun t => lsum V (fun t' => (t.1 : K) * (t'.1 : K) * S.Yb sec t.2 t'.2))
+def B2 (sec : Sec) (U V : List (Int × Seed Site)) : K := lsum U (fun t => lsum V (fun t' => (t.1 : K) * (t'.1 : K) * S.Yb sec t.2 t'.2))
 
-theorem B2_symm (sec : Bool) (U V : List (Int × Seed Site)) : B2 S sec U V = B2 S sec V U := by
+theorem B2_symm (sec : Sec) (U V : List (Int × Seed Site)) : B2 S sec U V = B2 S sec V U := by
   unfold B2
   rw [lsum_swap]
   apply lsum_congr; intro t _; apply lsum_congr; intro t' _
   rw [S.Yb_symm]; grind
 
-theorem B2_flat {ι : Type} (sec : Bool) (l : List ι) (T : ι → List (Int × Seed Site)) :
+theorem B2_flat {ι : Type} (sec : Sec) (l : List ι) (T : ι → List (Int × Seed Site)) :
     B2 S sec (l.flatMap T) (l.flatMap T) = lsum l (fun x => lsum l (fun y => B2 S sec (T x) (T y))) := by
   unfold B2
   rw [lsum_flatMap]
@@ -79,11 +79,11 @@ noncomputable def Tx (b : Blk × Nat) (C : Nat) (o : Orb) : List (Int × Seed Si
   (nth [] o.rows b.2).flatMap (fun p => (List.range 8).map (fun g0 => (ent C p.1 * nth 0 b.1.ph g0, onS (act g0) (onS (act p.2) (Xo o)))))
 
 /-- the double sum over the group for two rows -/
-noncomputable def ZZ (sec : Bool) (ph : List Int) (X Y : Seed Site) (p q : Nat) : K :=
+noncomputable def ZZ (sec : Sec) (ph : List Int) (X Y : Seed Site) (p q : Nat) : K :=
   lsum (List.range 8) (fun g0 => lsum (List.range 8) (fun h => ((nth 0 ph g0 : Int) : K) * ((nth 0 ph h : Int) : K)
           * S.Yb sec (onS (act g0) (onS (act p) X)) (onS (act h) (onS (act q) Y))))
 
-theorem B2_Tx (sec : Bool) (b : Blk × Nat) (C : Nat) (x y : Orb) : B2 S sec (Tx b C x) (Tx b C y)
+theorem B2_Tx (sec : Sec) (b : Blk × Nat) (C : Nat) (x y : Orb) : B2 S sec (Tx b C x) (Tx b C y)
     = lsum (nth [] x.rows b.2) (fun p => lsum (nth [] y.rows b.2) (fun q => ((ent C p.1 * ent C q.1 : Int) : K) * ZZ S sec b.1.ph (Xo x) (Xo y) p.2 q.2)) := by
   unfold B2 Tx ZZ
   simp only [lsum_flatMap, lsum_map]
@@ -97,11 +97,11 @@ theorem B2_Tx (sec : Bool) (b : Blk × Nat) (C : Nat) (x y : Orb) : B2 S sec (Tx
   simp only [im]; grind
 
 /-- total weight of a pair of orbits in the sum of squares -/
-noncomputable def AA (sec : Bool) (bs : List Blk) (x y : Orb) : K :=
+noncomputable def AA (sec : Sec) (bs : List Blk) (x y : Orb) : K :=
   lsum (ib bs 0) (fun b => ((b.1.wt : Int) : K) * lsum b.1.cols (fun C => B2 S sec (Tx b C x) (Tx b C y)))
 
 /-- total weight of a pair of orbits as computed -/
-noncomputable def PV (sec : Bool) (bs : List Blk) (f : Int) (x y : Orb) : K :=
+noncomputable def PV (sec : Sec) (bs : List Blk) (f : Int) (x y : Orb) : K :=
   ks 8 (fun k => ((wk f (rxOf x.rows bs 0) y.rows k : Int) : K) * S.Yb sec (Xo x) (onS (act k) (Xo y)))
 
 def BsOk (bs : List Blk) : Prop := bs.length ≤ 8 ∧ ∀ b ∈ bs, blkOk b = true
@@ -146,7 +146,7 @@ theorem ryOk {bs : List Blk} {x y : Orb} (hy : RowsOk bs y) : RyOk (rxOf x.rows 
   obtain ⟨b0, h0, rfl⟩ := List.mem_map.mp hb'
   exact ⟨(hy b0 h0).1, fun q hq => ((hy b0 h0).2 q hq).2⟩
 
-theorem PV_eq (sec : Bool) {bs : List Blk} (hb : BsOk bs) (f : Int) {x y : Orb} (hx : RowsOk bs x) (hy : RowsOk bs y) :
+theorem PV_eq (sec : Sec) {bs : List Blk} (hb : BsOk bs) (f : Int) {x y : Orb} (hx : RowsOk bs x) (hy : RowsOk bs y) :
     PV S sec bs f x y = (f : K) * AA S sec bs x y := by
   have e0 : PV S sec bs f x y = lsum (List.range 8) (fun k => ((wk f (rxOf x.rows bs 0) y.rows k : Int) : K) * S.Yb sec (Xo x) (onS (act k) (Xo y))) := rfl
   have e1 : ∀ k, ((wk f (rxOf x.rows bs 0) y.rows k : Int) : K) * S.Yb sec (Xo x) (onS (act k) (Xo y))
@@ -187,11 +187,11 @@ theorem PV_eq (sec : Bool) {bs : List Blk} (hb : BsOk bs) (f : Int) {x y : Orb} 
   show _ = _ * (_ * (_ * ZZ S sec b.1.ph (Xo x) (Xo y) p.2 q.2))
   unfold ZZ; grind
 
-theorem AA_symm (sec : Bool) (bs : List Blk) (x y : Orb) : AA S sec bs x y = AA S sec bs y x := by
+theorem AA_symm (sec : Sec) (bs : List Blk) (x y : Orb) : AA S sec bs x y = AA S sec bs y x := by
   unfold AA; apply lsum_congr; intro b _; congr 1; apply lsum_congr; intro C _; exact B2_symm S sec _ _
 
 /-- **The whole pair sum is a sum of squares.** -/
-theorem AA_nonneg (sec : Bool) (bs : List Blk) (orbs : List Orb) : 0 ≤ lsum orbs (fun x => lsum orbs (fun y => AA S sec bs x y)) := by
+theorem AA_nonneg (sec : Sec) (bs : List Blk) (orbs : List Orb) : 0 ≤ lsum orbs (fun x => lsum orbs (fun y => AA S sec bs x y)) := by
   have e : lsum orbs (fun x => lsum orbs (fun y => AA S sec bs x y))
       = lsum (ib bs 0) (fun b => ((b.1.wt : Int) : K) * lsum b.1.cols (fun C => B2 S sec (orbs.flatMap (Tx b C)) (orbs.flatMap (Tx b C)))) := by
     unfold AA
@@ -208,14 +208,14 @@ theorem AA_nonneg (sec : Bool) (bs : List Blk) (orbs : List Orb) : 0 ≤ lsum or
   · apply lsum_nonneg; intro C _; exact S.psd sec _
 
 /-- sum over the first `n` rows of unordered pairs -/
-noncomputable def tri (sec : Bool) (bs : List Blk) : List Orb → Nat → K
+noncomputable def tri (sec : Sec) (bs : List Blk) : List Orb → Nat → K
   | _, 0 => 0
   | [], _ + 1 => 0
   | x :: t, n + 1 => PV S sec bs 1 x x + (lsum t (fun y => PV S sec bs 2 x y) + tri sec bs t n)
 
-theorem tri_nil (sec : Bool) (bs : List Blk) (n : Nat) : tri S sec bs [] n = 0 := by cases n <;> rfl
+theorem tri_nil (sec : Sec) (bs : List Blk) (n : Nat) : tri S sec bs [] n = 0 := by cases n <;> rfl
 
-theorem tri_add (sec : Bool) (bs : List Blk) (m n : Nat) : ∀ xs, tri S sec bs xs (m + n) = tri S sec bs xs m + tri S sec bs (xs.drop m) n := by
+theorem tri_add (sec : Sec) (bs : List Blk) (m n : Nat) : ∀ xs, tri S sec bs xs (m + n) = tri S sec bs xs m + tri S sec bs (xs.drop m) n := by
   induction m with
   | zero => intro xs; simp [tri]; grind
   | succ m ih =>
@@ -224,7 +224,7 @@ theorem tri_add (sec : Bool) (bs : List Blk) (m n : Nat) : ∀ xs, tri S sec bs 
     | nil => simp [tri_nil]; grind
     | cons x t => rw [show m + 1 + n = (m + n) + 1 by omega]; simp only [tri, List.drop_succ_cons]; rw [ih t]; grind
 
-theorem tri_full (sec : Bool) {bs : List Blk} (hb : BsOk bs) (xs : List Orb) (h : ∀ x ∈ xs, RowsOk bs x) :
+theorem tri_full (sec : Sec) {bs : List Blk} (hb : BsOk bs) (xs : List Orb) (h : ∀ x ∈ xs, RowsOk bs x) :
     tri S sec bs xs xs.length = lsum xs (fun x => lsum xs (fun y => AA S sec bs x y)) := by
   induction xs with
   | nil => rfl

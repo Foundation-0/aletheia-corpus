@@ -368,14 +368,14 @@ theorem step_good (ti : TransInv S) (ht : tabOk nc tab = true) (W : Int) (d : PL
   have h1 := bif_and hr
   have h2 := bif_and h1.2
   have h3 := h2.2
-  have hi : Nat.mod h 16384 < nc := Nat.le_of_ble_eq_true h1.1
-  have hi' : Nat.sub (Nat.pred nc) (Nat.mod h 16384) < nc := by
-    show nc - 1 - Nat.mod h 16384 < nc
+  have hi : Nat.mod h 32768 < nc := Nat.le_of_ble_eq_true h1.1
+  have hi' : Nat.sub (Nat.pred nc) (Nat.mod h 32768) < nc := by
+    show nc - 1 - Nat.mod h 32768 < nc
     omega
-  have v : val S d = cv S tab nc (Nat.mod h 16384) := cmp_val ti (tabOk_sound nc tab ht _ hi') (Nat.eq_of_beq_eq_true h2.1)
+  have v : val S d = cv S tab nc (Nat.mod h 32768) := cmp_val ti (tabOk_sound nc tab ht _ hi') (Nat.eq_of_beq_eq_true h2.1)
   rw [v]
   obtain ⟨p, n, hP, hN, hS, ha⟩ := hA
-  generalize Nat.mod h 16384 = i at *
+  generalize Nat.mod h 32768 = i at *
   cases W with
   | ofNat m =>
     have hA' : Acc S tab nc (Nat.add P (Nat.shiftLeft m (Nat.mul 128 i))) N (Nat.add T m) (a + (m : K) * cv S tab nc i) := by
@@ -517,13 +517,40 @@ theorem mul_wbs1_perm (p : Nat × Nat) {z z' B B' : List (Nat × Nat)} (h : z.Pe
   rw [M.E_perm (show (onP (act g) (onP st z)).Perm (onP (act g) (onP st z')) from (h.map _).map _),
     M.E_perm (show (onP (act g) (onP st B)).Perm (onP (act g) (onP st B')) from (h'.map _).map _)]
 
+/-- the nested product only depends on the lists up to order -/
+theorem mul2_perm (p : Nat × Nat) {z z' : List (Nat × Nat)} (h : z.Perm z') (B B' : List (Nat × Nat)) :
+    lsum (mul Nat.beq z B) (fun u => lsum (mul Nat.beq u B') (fun d => wbs S (p :: d)))
+      = lsum (mul Nat.beq z' B) (fun u => lsum (mul Nat.beq u B') (fun d => wbs S (p :: d))) := by
+  have hst : ∀ g x y, seq (act g (st x)) (act g (st y)) = Nat.beq x y := by
+    intro g x y; rw [← st_beq]; unfold seq; simp [act_inj]
+  have e : ∀ z : List (Nat × Nat), lsum (mul Nat.beq z B) (fun u => lsum (mul Nat.beq u B') (fun d => wbs S (p :: d)))
+      = lsum (List.range 8) (fun g => S.w (M.phi (act g (st p.1)) (act g (st p.2))
+          (M.E (onP (act g) (onP st z)) * M.E (onP (act g) (onP st B)) * M.E (onP (act g) (onP st B'))))) := by
+    intro z
+    simp only [lsum_mul_wbs1]
+    rw [lsum_swap]
+    apply lsum_congr; intro g _
+    have c1 : ∀ D : List (Nat × Nat), onP (act g) (onP st D) = onP (fun x => act g (st x)) D := fun D => State.onP_onP _ _ D
+    simp only [c1]
+    rw [M.E_mul, mul_map Nat.beq seq (fun x => act g (st x)) (hst g), lsum_map, ← lsum_mul_right, M.phi_lsum, S.lsum]
+  rw [e, e]
+  apply lsum_congr; intro g _
+  rw [M.E_perm (show (onP (act g) (onP st z)).Perm (onP (act g) (onP st z')) from (h.map _).map _)]
+
 theorem mulC_val (z B : PL) : lsum (mulC z B) (val S) = lsum (mul Nat.beq (z.map dc) (B.map dc)) (wbs S) := by
   rw [mul_dc, lsum_map]; rfl
 
 /-- the decoded seed -/
-def dS (x : CS) : Seed Nat := (x.1.map dc, x.2)
+def dS (x : CS) : Seed Nat := (x.1.map dc, fs x.2, sn x.2)
 
-theorem prodF_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) (W : Int) (x y : CS) (hx : x.2 < 4096) (hy : y.2 < 4096)
+theorem mulC_val1 {p q : Nat} (hp : p < 4096) (hq : q < 4096) (z B : PL) : lsum (mulC z B) (fun d => val S ([mkp p q] ++ d))
+    = lsum (mul Nat.beq (z.map dc) (B.map dc)) (fun d => wbs S ((p, q) :: d)) := by
+  rw [mul_dc, lsum_map]
+  apply lsum_congr; intro d _
+  show wbs S (dc (mkp p q) :: d.map dc) = _
+  rw [dc_mkp hp hq]
+
+theorem prodF_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Sec) (W : Int) (x y : CS)
     {c : Cont} {X : K} (hc : Good S tab nc Q c X) :
     Good S tab nc Q (prodF tab nc sec W x y c) ((W : K) * S.Yb sec (onS st (dS x)) (onS st (dS y)) + X) := by
   have hY : S.Yb sec (onS st (dS x)) (onS st (dS y)) = lsum (prod Nat.beq sec (dS x) (dS y)) (fun t => (t.1 : K) * wbs S t.2) := by
@@ -532,61 +559,117 @@ theorem prodF_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) (W 
   have hstep : ∀ W : Int, ∀ d c X, Good S tab nc Q c X → Good S tab nc Q (step tab nc W d c) ((W : K) * val S d + X) :=
     fun W d c X hc => step_good ti ht W d hc
   have hp : ∀ W : Int, ∀ d d' : PL, d.Perm d' → (W : K) * val S d = (W : K) * val S d' := fun W d d' h => by rw [val_perm S h]
+  have hx := fs_lt x.2
+  have hy := fs_lt y.2
+  have hx' := sn_lt x.2
+  have hy' := sn_lt y.2
   cases sec with
-  | false =>
-    have h := mulF_good (step tab nc W) (fun d => (W : K) * val S d) (hstep W) (hp W) (revK x.1) y.1 [mkp x.2 y.2] c X hc
-    show Good S tab nc Q (mulF (step tab nc W) (revK x.1) y.1 [mkp x.2 y.2] c) _
+  | m =>
+    have h := mulF_good (step tab nc W) (fun d => (W : K) * val S d) (hstep W) (hp W) (revK x.1) y.1 [mkp (fs x.2) (fs y.2)] c X hc
+    show Good S tab nc Q (mulF (step tab nc W) (revK x.1) y.1 [mkp (fs x.2) (fs y.2)] c) _
     refine h.congr ?_
     rw [lsum_mul_left]
-    simp only [prod, Bool.false_eq_true, ite_false, lsum_map]
+    simp only [prod, lsum_map]
     have one : ((1 : Int) : K) = 1 := Ring.intCast_one
-    have e1 : lsum (mulC (revK x.1) y.1) (fun d => val S ([mkp x.2 y.2] ++ d))
-        = lsum (mul Nat.beq ((revK x.1).map dc) (y.1.map dc)) (fun d => wbs S ((x.2, y.2) :: d)) := by
-      rw [mul_dc, lsum_map]
-      apply lsum_congr; intro d _
-      show wbs S (dc (mkp x.2 y.2) :: d.map dc) = _
-      rw [dc_mkp hx hy]
-    rw [e1, mul_wbs1_perm (x.2, y.2) (revK_perm x.1) (List.Perm.refl _)]
+    rw [mulC_val1 hx hy, mul_wbs1_perm (fs x.2, fs y.2) (revK_perm x.1) (List.Perm.refl _)]
     congr 2
-    apply lsum_congr; intro d _; rw [one]; show _ = 1 * wbs S ((x.2, y.2) :: d); grind
-  | true =>
-    have inner : Good S tab nc Q (forceInt (Int.neg W) fun Wm => mulF (fun z c' => mulF (step tab nc Wm) z (revK y.1) [] c') x.1 [mkp y.2 x.2] [] c)
-        ((W : K) * lsum ((mul Nat.beq (dS x).1 [((dS y).2, (dS x).2)]).flatMap (fun z => (mul Nat.beq z (rev (dS y).1)).map (fun d => ((-1 : Int), d)))) (fun t => (t.1 : K) * wbs S t.2) + X) := by
+    apply lsum_congr; intro d _; rw [one]; show _ = 1 * wbs S ((fs x.2, fs y.2) :: d); grind
+  | p =>
+    have inner : Good S tab nc Q (forceInt (Int.neg W) fun Wm => mulF (fun z c' => mulF (step tab nc Wm) z (revK y.1) [] c') x.1 [mkp (fs y.2) (fs x.2)] [] c)
+        ((W : K) * lsum ((mul Nat.beq (dS x).1 [(fs y.2, fs x.2)]).flatMap (fun z => (mul Nat.beq z (rev (dS y).1)).map (fun d => ((-1 : Int), d)))) (fun t => (t.1 : K) * wbs S t.2) + X) := by
       rw [forceInt_eq]
       have h := mulF_good (fun z c' => mulF (step tab nc (Int.neg W)) z (revK y.1) [] c')
         (fun z => lsum (mulC z (revK y.1)) (fun d => ((Int.neg W : Int) : K) * val S ([] ++ d)))
         (fun z c X hc => mulF_good (step tab nc (Int.neg W)) (fun d => ((Int.neg W : Int) : K) * val S d) (hstep _) (hp _) z (revK y.1) [] c X hc)
         (fun z z' hz => by
           simp only [List.nil_append, lsum_mul_left]
-          rw [mulC_val, mulC_val, mul_wbs_perm (hz.map dc) (List.Perm.refl _)]) x.1 [mkp y.2 x.2] [] c X hc
+          rw [mulC_val, mulC_val, mul_wbs_perm (hz.map dc) (List.Perm.refl _)]) x.1 [mkp (fs y.2) (fs x.2)] [] c X hc
       refine h.congr ?_
       have e1 : ∀ z : PL, lsum (mulC z (revK y.1)) (val S) = lsum (mul Nat.beq (z.map dc) (rev (dS y).1)) (wbs S) := by
         intro z; rw [mulC_val]; exact mul_wbs_perm (List.Perm.refl _) (revK_perm y.1)
-      have e2 : lsum (mulC x.1 [mkp y.2 x.2]) (fun z => lsum (mul Nat.beq (z.map dc) (rev (dS y).1)) (wbs S))
-          = lsum (mul Nat.beq (dS x).1 [((dS y).2, (dS x).2)]) (fun z => lsum (mul Nat.beq z (rev (dS y).1)) (wbs S)) := by
-        have m := mul_dc x.1 [mkp y.2 x.2]
-        rw [show [mkp y.2 x.2].map dc = [(y.2, x.2)] by rw [List.map_cons, dc_mkp hy hx]; rfl] at m
-        rw [show mul Nat.beq (dS x).1 [((dS y).2, (dS x).2)] = mul Nat.beq (x.1.map dc) [(y.2, x.2)] from rfl, m, lsum_map]
+      have e2 : lsum (mulC x.1 [mkp (fs y.2) (fs x.2)]) (fun z => lsum (mul Nat.beq (z.map dc) (rev (dS y).1)) (wbs S))
+          = lsum (mul Nat.beq (dS x).1 [(fs y.2, fs x.2)]) (fun z => lsum (mul Nat.beq z (rev (dS y).1)) (wbs S)) := by
+        have m := mul_dc x.1 [mkp (fs y.2) (fs x.2)]
+        rw [show [mkp (fs y.2) (fs x.2)].map dc = [(fs y.2, fs x.2)] by rw [List.map_cons, dc_mkp hy hx]; rfl] at m
+        rw [show mul Nat.beq (dS x).1 [(fs y.2, fs x.2)] = mul Nat.beq (x.1.map dc) [(fs y.2, fs x.2)] from rfl, m, lsum_map]
       simp only [List.nil_append, lsum_mul_left, lsum_flatMap, lsum_map, e1, e2]
       rw [show ((Int.neg W : Int) : K) = -(W : K) from Ring.intCast_neg W, show ((-1 : Int) : K) = -1 from Ring.intCast_neg_one]
       grind
-    by_cases hb : Nat.beq x.2 y.2 = true
+    by_cases hb : Nat.beq (fs x.2) (fs y.2) = true
     · have h := mulF_good (step tab nc (Int.mul 2 W)) (fun d => ((Int.mul 2 W : Int) : K) * val S d) (hstep _) (hp _) x.1 (revK y.1) [] _ _ inner
-      show Good S tab nc Q (bif' (Nat.beq x.2 y.2) _ _) _
+      show Good S tab nc Q (bif' (Nat.beq (fs x.2) (fs y.2)) _ _) _
       rw [hb]
       show Good S tab nc Q (forceInt (Int.mul 2 W) fun W2 => mulF (step tab nc W2) x.1 (revK y.1) [] _) _
       rw [forceInt_eq]
       refine h.congr ?_
-      simp only [prod, show Nat.beq (dS x).2 (dS y).2 = true from hb, ite_true, lsum_append, lsum_map, List.nil_append, lsum_mul_left]
+      simp only [prod, show Nat.beq (dS x).2.1 (dS y).2.1 = true from hb, ite_true, lsum_append, lsum_map, List.nil_append, lsum_mul_left]
       rw [mulC_val, mul_wbs_perm (List.Perm.refl _) (revK_perm y.1)]
       rw [show ((Int.mul 2 W : Int) : K) = ((2 : Int) : K) * (W : K) from Ring.intCast_mul 2 W]
-      show _ = (W : K) * (((2 : Int) : K) * lsum (mul Nat.beq (x.1.map dc) (rev (y.1.map dc))) (wbs S) + _) + X
+      show _ = (W : K) * (((2 : Int) : K) * lsum (mul Nat.beq (x.1.map dc) (rev (y.1.map dc))) (wbs S)
+        + lsum ((mul Nat.beq (dS x).1 [(fs y.2, fs x.2)]).flatMap (fun z => (mul Nat.beq z (rev (dS y).1)).map (fun d => ((-1 : Int), d)))) (fun t => (t.1 : K) * wbs S t.2)) + X
       grind
-    · have hb' : Nat.beq x.2 y.2 = false := Bool.eq_false_iff.mpr hb
-      show Good S tab nc Q (bif' (Nat.beq x.2 y.2) _ _) _
+    · have hb' : Nat.beq (fs x.2) (fs y.2) = false := Bool.eq_false_iff.mpr hb
+      show Good S tab nc Q (bif' (Nat.beq (fs x.2) (fs y.2)) _ _) _
       rw [hb']
       refine Good.congr inner ?_
-      simp only [prod, show Nat.beq (dS x).2 (dS y).2 = false from hb', ite_true, Bool.false_eq_true, ite_false, List.nil_append]
+      simp only [prod, show Nat.beq (dS x).2.1 (dS y).2.1 = false from hb', Bool.false_eq_true, ite_false, List.nil_append]
+      rfl
+  | t =>
+    -- the contraction term, present if the two creation sites agree
+    have i4 : Good S tab nc Q (bif' (Nat.beq (fs x.2) (fs y.2)) (forceInt (Int.mul 4 W) fun W4 => mulF (step tab nc W4) (revK x.1) y.1 [mkp (sn x.2) (sn y.2)] c) c)
+        ((W : K) * lsum (if Nat.beq (fs x.2) (fs y.2) = true then (mul Nat.beq (rev (dS x).1) (dS y).1).map (fun d => ((4 : Int), (sn x.2, sn y.2) :: d)) else [])
+          (fun t => (t.1 : K) * wbs S t.2) + X) := by
+      by_cases hb : Nat.beq (fs x.2) (fs y.2) = true
+      · rw [hb]
+        show Good S tab nc Q (forceInt (Int.mul 4 W) fun W4 => mulF (step tab nc W4) (revK x.1) y.1 [mkp (sn x.2) (sn y.2)] c) _
+        rw [forceInt_eq]
+        refine (mulF_good (step tab nc (Int.mul 4 W)) (fun d => ((Int.mul 4 W : Int) : K) * val S d) (hstep _) (hp _) (revK x.1) y.1 [mkp (sn x.2) (sn y.2)] c X hc).congr ?_
+        simp only [ite_true, lsum_map, lsum_mul_left]
+        rw [mulC_val1 hx' hy', mul_wbs1_perm (sn x.2, sn y.2) (revK_perm x.1) (List.Perm.refl _),
+          show ((Int.mul 4 W : Int) : K) = ((4 : Int) : K) * (W : K) from Ring.intCast_mul 4 W]
+        show _ = (W : K) * (((4 : Int) : K) * lsum (mul Nat.beq (rev (x.1.map dc)) (y.1.map dc)) (fun d => wbs S ((sn x.2, sn y.2) :: d))) + X
+        grind
+      · rw [Bool.eq_false_iff.mpr hb]
+        refine Good.congr hc ?_
+        simp only [Bool.false_eq_true, ite_false, lsum_nil]; grind
+    -- the exchange term
+    have i2 := mulF_good (fun z c' => mulF (step tab nc (Int.mul (-2) W)) z y.1 [mkp (sn x.2) (sn y.2)] c')
+      (fun z => lsum (mulC z y.1) (fun d => ((Int.mul (-2) W : Int) : K) * val S ([mkp (sn x.2) (sn y.2)] ++ d)))
+      (fun z c X hc => mulF_good (step tab nc (Int.mul (-2) W)) (fun d => ((Int.mul (-2) W : Int) : K) * val S d) (hstep _) (hp _) z y.1 [mkp (sn x.2) (sn y.2)] c X hc)
+      (fun z z' hz => by
+        simp only [lsum_mul_left]
+        rw [mulC_val1 hx' hy', mulC_val1 hx' hy', mul_wbs1_perm _ (hz.map dc) (List.Perm.refl _)]) (revK x.1) [mkp (fs y.2) (fs x.2)] [] _ _ i4
+    have i1 := mulF_good (step tab nc (Int.neg W)) (fun d => ((Int.neg W : Int) : K) * val S d) (hstep _) (hp _)
+      (mkp (sn x.2) (fs x.2) :: revK x.1) (ins (mkp (fs y.2) (sn y.2)) y.1) [] _ _ i2
+    show Good S tab nc Q (forceInt (Int.neg W) fun Wm => mulF (step tab nc Wm) (mkp (sn x.2) (fs x.2) :: revK x.1) (ins (mkp (fs y.2) (sn y.2)) y.1) []
+      (forceInt (Int.mul (-2) W) fun W2 => mulF (fun z c' => mulF (step tab nc W2) z y.1 [mkp (sn x.2) (sn y.2)] c') (revK x.1) [mkp (fs y.2) (fs x.2)] [] _)) _
+    rw [forceInt_eq, forceInt_eq]
+    refine i1.congr ?_
+    simp only [prod, lsum_append, lsum_flatMap, lsum_map, List.nil_append, lsum_mul_left]
+    have e2 : lsum (mulC (revK x.1) [mkp (fs y.2) (fs x.2)]) (fun z => lsum (mulC z y.1) (fun d => val S ([mkp (sn x.2) (sn y.2)] ++ d)))
+        = lsum (mul Nat.beq (rev (dS x).1) [(fs y.2, fs x.2)]) (fun z => lsum (mul Nat.beq z (dS y).1) (fun d => wbs S ((sn x.2, sn y.2) :: d))) := by
+      simp only [mulC_val1 hx' hy']
+      have m := mul_dc (revK x.1) [mkp (fs y.2) (fs x.2)]
+      rw [show [mkp (fs y.2) (fs x.2)].map dc = [(fs y.2, fs x.2)] by rw [List.map_cons, dc_mkp hy hx]; rfl] at m
+      have r := lsum_map (mulC (revK x.1) [mkp (fs y.2) (fs x.2)]) (List.map dc) (fun z => lsum (mul Nat.beq z (y.1.map dc)) (fun d => wbs S ((sn x.2, sn y.2) :: d)))
+      rw [← m] at r
+      show _ = lsum (mul Nat.beq (rev (x.1.map dc)) [(fs y.2, fs x.2)]) (fun z => lsum (mul Nat.beq z (y.1.map dc)) (fun d => wbs S ((sn x.2, sn y.2) :: d)))
+      rw [← r]
+      exact mul2_perm (sn x.2, sn y.2) (revK_perm x.1) _ _
+    have e3 : lsum (mulC (mkp (sn x.2) (fs x.2) :: revK x.1) (ins (mkp (fs y.2) (sn y.2)) y.1)) (val S)
+        = lsum (mul Nat.beq ((sn x.2, fs x.2) :: rev (dS x).1) ((fs y.2, sn y.2) :: (dS y).1)) (wbs S) := by
+      have hl : ((mkp (sn x.2) (fs x.2) :: revK x.1).map dc).Perm ((sn x.2, fs x.2) :: rev (dS x).1) := by
+        rw [List.map_cons, dc_mkp hx' hx]; exact List.Perm.cons _ (revK_perm x.1)
+      have hr : ((ins (mkp (fs y.2) (sn y.2)) y.1).map dc).Perm ((fs y.2, sn y.2) :: (dS y).1) := by
+        refine ((ins_perm _ _).map dc).trans ?_
+        rw [List.map_cons, dc_mkp hy hy']; exact List.Perm.refl _
+      rw [mulC_val]; exact mul_wbs_perm hl hr
+    rw [e2, e3, show ((Int.neg W : Int) : K) = -(W : K) from Ring.intCast_neg W, show ((-1 : Int) : K) = -1 from Ring.intCast_neg_one,
+      show ((Int.mul (-2) W : Int) : K) = ((-2 : Int) : K) * (W : K) from Ring.intCast_mul (-2) W]
+    show _ = (W : K) * (lsum (if Nat.beq (fs x.2) (fs y.2) = true then (mul Nat.beq (rev (dS x).1) (dS y).1).map (fun d => ((4 : Int), (sn x.2, sn y.2) :: d)) else [])
+        (fun t => (t.1 : K) * wbs S t.2) + (((-2 : Int) : K) * lsum (mul Nat.beq (rev (dS x).1) [(fs y.2, fs x.2)]) (fun z => lsum (mul Nat.beq z (dS y).1) (fun d => wbs S ((sn x.2, sn y.2) :: d)))
+      + -1 * lsum (mul Nat.beq ((sn x.2, fs x.2) :: rev (dS x).1) ((fs y.2, sn y.2) :: (dS y).1)) (wbs S))) + X
+    grind
 
 end Good
 end Hubbard

@@ -33,3 +33,5 @@ def pairs2(R,ds): W=disk(R);return [(a,b) for a,b in it.combinations(W,2) if e2(
 def fl(L_): return [z for l in L_ for z in l]
 def sect(tag): return S__(tag)
 def S2(t,k): return pickle.load(open(TMP+'/'+t+'.seeds2','rb'))[k]
+def spc(R,ds): # S_x.sigma c_y type strings, x,y in disk(R), |x-y|^2 in ds
+    W=disk(R);return [s for x in W for y in W if x!=y and e2(x,y) in ds for s in ((((x,x),),y),(((x,y),),x))]

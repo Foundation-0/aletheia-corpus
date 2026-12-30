@@ -1,0 +1,13 @@
+# PROGRESS
+- 02:11 PH shift e_std = e_PH + U/4 verified exactly (ed_sanity.py: dimer, open 2x2, periodic 2x2; U = 2,4,6,8,12). U=4 solve started with the 150+39 orbit basis (basis selected at U=8).
+- 02:17 U=4 EXACT: EXACT -136612444539834744871029/151115727451828646838272 = -0.904025324455 (150+39 orbits, U=8-selected basis). Saved cert_u4.json.gz (first version).
+- 02:17 U=2 EXACT: EXACT -1456482737212002632486617/1208925819614629174706176 = -1.204774282740 (one-body range r^2<=100 helps: -1.2159 -> -1.2047 float). Saved cert_u2.json.gz (first version).
+- 02:21 U=4 EXACT: -1088498418372748858926431/1208925819614629174706176 = -0.900384788473 (225+50 orbits). verify_mott_curve.py drafted, 86/86 mutations rejected per certificate.
+- 02:25 U=12 EXACT: -467218082995978437538481/1208925819614629174706176 = -0.386473740088 (170+46 orbits). Saved cert_u12.json.gz.
+- 02:25 U=6 EXACT: -838308135385288791618755/1208925819614629174706176 = -0.693432236936. Saved cert_u6.json.gz (target -0.692 not yet met; larger basis queued).
+- 02:25 Stationarity rows [H,X] (as in Han) added to solver and verifier for the double-occupancy certificates; they are NOT used in the energy bounds.
+- 02:29 Double-occupancy certificates with stationarity rows work end to end (U=4: objective V=8 and V=2; exact, 84/84 mutations rejected on the V=8 one). Queue for U=2,6,8,12 running.
+- 02:33 U=6 improved to -0.692575815277 (218+50 orbits). Double-occupancy certificates done for U=2,4,6,8,12. Larger U=4 and U=6 bases running; then 3x R4 and the report.
+- 02:37 U=4 EXACT: -1087595618222593003201429/1208925819614629174706176 = -0.899638009691 (target -0.900 met).
+- 02:41 Final set: U=2 -1.204774, U=4 -0.899638, U=6 -0.692576 (target -0.692 missed by 0.0006), U=8 -0.553795, U=12 -0.386474; 9 double-occupancy certificates with stationarity rows. 3x R4 running.
+- 02:44 3x R4 passed (verifier and ED), 1196/1196 mutations rejected, report written.

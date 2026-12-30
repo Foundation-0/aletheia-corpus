@@ -1,0 +1,20 @@
+# CONTINUUM & OPUS-19 SCOUT — 2026-12-30T07:25Z (01:25 CST); cutoff 2026-12-30T03:00Z
+Read-only recon. No GitHub writes, no lake/leanchecker runs, no GPU.
+
+## 1. Foundation-0/continuum ping-pong (orda-aska)
+YES — fresh orda-aska activity on **PR #102** (head `e9f0baca5737ad463fc3696bdff483c7ff6bd970`), 4 new comments after cutoff:
+- **04:01:45Z** (comment 8209327107): independently confirmed ahrazzle's κ-with-spin formula — 5-case Kerr–Newman table matches to 4 digits (κ 0.7245/0.7210/10.1059/9.0846/7.2876); c₁ sign change at a = 0.99621677 confirmed. Weakness noted: E_c/10⁶ curvature floor rule.
+- **04:37:19Z** (8210054294): registered runs phase 1.9→2 done (commit `c2a60851`, QUIET_STRETCH_SPIN.md). Curvature stays ≤9.1% of E_c in 7 counted cases; orda-aska admits 3 wrong predictions (twist share, only 1 case reaches phase 2, growth 3.6·10¹³).
+- **05:57:07Z** (8211664406): cross-checked ahrazzle's stored results vs own finest grids — agree ≤1% everywhere except 2 spots where orda-aska's numbers were wrong. Preregisters independent third-bounce check T1–T7 (PREREGISTRATION_THIRD_BOUNCE_CHECK.md, commit `edd114c`).
+- **07:15:38Z** (8213339644): first T1–T7 results — (Q,a,E_c)=(0.9,0.1,30) crosses phase 2 and third bounce up to 2.9 on 400/560/800 points, all 7 theorems inside limits on 800 pts (T2 0.40825…, T6 2.2·10¹²), BUT largest |Ric₃| differs 15% between finest grids vs the 5% rule → does NOT count yet; second attempt with frozen points after 2.001 running. (0.2,0.9,100) and (0.5,0.5,100) unresolved.
+New #102 commits after cutoff: `d890ff3` (04:01:29Z), `c2a60851` (04:36:53Z), `edd114cc` (05:56:49Z), `63b0e16c` (06:08:23Z), `e9f0baca` (07:14:37Z).
+PR **#106** (ahrazzle) new commits after cutoff: `0dcd4496` (03:49:42Z, next order of first-bounce size for charge+spin), `4fd5a2e3` (05:26:54Z, third-bounce predictions), `184ea796` (05:51:30Z, polar solver past phase 1.99). PRs #101, #104: no activity since cutoff.
+
+## 2. Moissanite-Labs — NO fresh peer input since 03:00Z
+Recent PRs are all ahrazzle commits with ZERO comments: weft-loom #91 (`96b8966e`, 04:13:12Z), #92 (`d4474b46`, 05:07:41Z); kernels #91 (`783db82d`, 04:01:09Z); holosphere #37 (`5ee60c83`, 04:03:39Z). No orda-aska comments/commits in weft-loom, kernels, or holosphere after 03:00Z.
+
+## 3. OPUS-19 hubbard_halffilled_u8_n1_sos
+- **cert_halffilled_u8.json.gz** (460455 B gz, 07:11:47Z): 130 fermion + 37 triplet orbits, ward 2121 entries, scale 2^80 = 1208925819614629174706176, mu 4835701562888792149747436. **verify PASS (15.7 s)**: e_std ≥ **-41933872420224234341557/75557863725914323419136 = -0.554990180404** (h_std; h_PH = −2 shift), 80/80 mutations rejected.
+- **cert_fF150.json.gz** (612218 B gz, rewritten 07:22:26Z): 150 + 39 orbits, ward 2634, mu 4835703093981456499253921, sha256 67dead30efc432122778c254db9701e66857ec0d853867b2b7e1aea35c730a4a. **verify FAILS**: "proves -0.553795191452054, above the claim by 0.001194988952450" — embedded bound claim is stale (= old u8 bound); log shows fF150 SOS proves EXACT **-669497305724815777794505/1208925819614629174706176 = -0.553795191452**. Certificate needs bound-field regeneration before it can pass.
+- **Lean state (log opus19_halffilled_hubbard.log)**: 07:18:49Z `lake build` FAILED (✖ [202/204], HalfFilledHubbardU8.lean:115:8 "typeclass instance problem is stuck: Ring ?m.1254", 8 GiB peak). 07:21:07Z sed fix applied (`exact hf.bound` → `exact @Reach.bound _ _ _ _ _ _ hf`); rebuild then said "Build completed successfully (204 jobs)" and wrote HalfFilledHubbardU8.olean (07:21:07.52Z) — **but `leanchecker --fresh HalfFilledHubbardU8` then failed rc=1: "Could not find any oleans for: HalfFilledHubbardU8"** (0.785 s, /tmp/full2.txt). So leanchecker did NOT pass; **Controls.lean (written 07:14:25Z) never ran**; no lean_receipt.txt exists. Log ends 07:22:29Z; no OPUS-19 processes still running.
+- **Remaining step**: diagnose why leanchecker cannot find the olean despite the successful lake build (LEAN_PATH/env under lk.sh's systemd-run scope), then run Controls.lean. cert_fF150 bound field also needs regeneration.

@@ -1,0 +1,21 @@
+# PROGRESS
+- 01:28 start. No numpy in system python; made local .venv (py3.13, numpy 2.3.5, mpmath, scipy, sympy; from offline uv cache).
+- 01:33 read both solvers, both registrations, 4 newest comments.
+- 01:33 interior.cpp = templated C++ port of the peer's Potential solver; at 2-0.01, N=400: sigma^2, Ric3, area, step count agree with the peer's Python to ~1e-8.
+- 01:33 (0.9,0.1,30): frozen grid after 2.001: max|Ric3| after phase 2 = 1.21565e-5 (N=400), 1.21535e-5 (N=560): 0.03%. Moving grid 1.996e-5, 1.649e-5 (21%). Reproduces the peer's effect.
+- 01:34 (0.2,0.9,100), N=400: double and 80-bit long double die at the SAME phase (2-2.3e-12), same errors. NOT float64 exhaustion: resolution.
+- 01:37 T5 mechanism (N=400, restart from the same slice at 2.001): frozen grid max|Ric3| = 1.2157e-5 (cfl .9) .. 1.2371e-5 (cfl .05). Moving grid 2.0e-5, 3.0e-4, 0.139, 3.84 for cfl .9,.45,.225,.1125. Displacement per STEP is fixed in the peer's drift(), so the moving grid does not converge as dt->0.
+- 01:39 pace scaled with dt: 1.99e-5, 1.51e-5, 1.36e-5, 1.355e-5 (no blow-up): confirms the per-step displacement as the cause.
+- 01:39 67-digit MPFR build of the same PDE solver: third bounce of (0.9,0.1,30), N=400 from 2.001: max|Ric3| 1.21565e-5, same as double and quad.
+- 01:39 (0.2,0.9,100) double: N=400/800/1600/2400 end at 2-2e-12, <1e-12, 2-2.1e-13, 2-3.2e-13. Not resolved by N alone; 80-bit runs at 1600 and 2400 started.
+- 01:43 KEY: conserved clock W=alpha*sqrt(eta)=C sin T sin y. (0.5,0.5,100): T_eq/pi = 0.0008 at 2-1e-11, vs 0.18 for (0.9,0.1,30). Phase 2 needs T~0.3-0.5 pi: extrapolates to d*~1e-43. Double and 80-bit die alike in (0.2,0.9,100). The stall = length of the quiet stretch, not float64 and not a singularity.
+- 01:45 Building a conformal-gauge bridge 2-1e-4 -> 2+1e-4 (same PDEs, K a field), then relax to the constant-K slice; validate on (0.9,0.1,30), where the direct crossing is known.
+- 01:49 conformal-gauge run of (0.5,0.5,100) from 2-1e-4: N=800,1600 agree; reaches tau_eq=7.6e22 (constant-K equivalent d=3.4e-25), max|Ric3|=1.41e-4, clock W/C=0.016 only. Peer's stall was d=5e-18. No curvature blow-up; phase 2 is many decades further. No landing on the constant-K slice after phase 2 achieved: T1-T7 for the two E_c=100 cases stay UNRESOLVED.
+- 01:49 T5 ladder (frozen): 400: 1.21565e-5, 560: 1.21535e-5, 800: 1.2150e-5, 1200: 1.2518e-5 (round-off noise at the first pole node, +3%).
+- 01:54 crossing phase 2, N=400: double vs 67-digit MPFR agree to 13 digits (|Ric3| 1.02573888393e-5). Long double full run N=400: 1.21534e-5.
+- 01:54 NEGATIVE: frozen double at 1200 / 1600 points gives 1.2518e-5 / 1.3200e-5 (+3.0% / +8.7% over 800): the pair 1200/1600 fails the 5% rule. Max sits at the first pole nodes; consistent with round-off growing ~n^3.6. 400/560/800 agree to 0.06%.
+- 01:55 writing constraint_norm.py, curvature_floor.py, verifier, report.
+- 01:58 verifier passes (11 s): live third bounce in double and 67 digits, injections, conformal run, 44 + 8 planted errors caught. Writing report; 80-bit N=800 run finishing.
+- 02:01 R4 3/3, byte-identical stdout, stderr empty. 80-bit N=800 full run: |Ric3|/E_c = 4.04997e-7 (double 4.04999e-7).
+- 02:02 corrected: light energy is 1.467e-7 E_c (an earlier 1.439e-7 came from a key collision near phase 2 in my own table code).
+- OPEN: T1-T7 for (0.5,0.5,100) and (0.2,0.9,100); round-off as the cause of the drift at 1200/1600 points; no formula in kappa and E_c alone.

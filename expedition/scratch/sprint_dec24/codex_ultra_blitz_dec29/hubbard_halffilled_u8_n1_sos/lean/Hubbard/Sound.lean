@@ -4,7 +4,7 @@ import Hubbard.Gram
 # Soundness of the checker
 
 For every certificate: if the checker accepts, the energy bound holds for every translation-invariant state with density
-`7/8`.  `Reach` is the invariant that lets the run be split over several theorems.
+one.  `Reach` is the invariant that lets the run be split over several theorems.
 -/
 
 namespace Hubbard
@@ -82,35 +82,42 @@ theorem actP_sound {g : Nat} (hg : g < 8) (r : Bool) (D : PL) (h : ∀ q ∈ D, 
       rw [a1.1, a2.1]; exact List.Perm.refl _
 
 theorem imOk_sound {o : Orb} (h : imOk o = true) {g : Nat} (hg : g < 8) :
-    (nth ([], 0) o.im g).2 < 4096 ∧ (onS st (dS (nth ([], 0) o.im g))).1.Perm (onS (act g) (Xo o)).1
-      ∧ (onS st (dS (nth ([], 0) o.im g))).2 = (onS (act g) (Xo o)).2 := by
+    (onS st (dS (nth ([], 0) o.im g))).1.Perm (onS (act g) (Xo o)).1 ∧ (onS st (dS (nth ([], 0) o.im g))).2 = (onS (act g) (Xo o)).2 := by
   have h1 := bif_and h
   have h2 := bif_and h1.2
+  have hs := bif_and h2.1
   have h3 := bif_and (all'_mem h2.2 g (by rw [← range8]; exact List.mem_range.mpr hg))
-  have h4 := bif_and h3.2
-  refine ⟨Nat.lt_succ_of_le (Nat.le_of_ble_eq_true h4.2), ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · show (onP st ((nth ([], 0) o.im g).1.map dc)).Perm _
     rw [beqL_sound _ _ h3.1]
     exact actP_sound hg false _ (sitesOk_sound h1.1)
-  · show st (nth ([], 0) o.im g).2 = _
-    rw [Nat.eq_of_beq_eq_true h4.1]
-    exact (actN_sound hg h2.1).1
+  · show (st (fs (nth ([], 0) o.im g).2), st (sn (nth ([], 0) o.im g).2)) = (act g (st (fs (nth ([], 0) o.im 0).2)), act g (st (sn (nth ([], 0) o.im 0).2)))
+    have a1 := actN_sound hg hs.1
+    have a2 := actN_sound hg hs.2
+    rw [Nat.eq_of_beq_eq_true h3.2]
+    have d := dc_mkp a1.2 a2.2
+    rw [show ∀ q, (st (fs q), st (sn q)) = (st (dc q).1, st (dc q).2) from fun _ => rfl, d]
+    show (st (actN g _), st (actN g _)) = _
+    rw [a1.1, a2.1]
 
 section
 variable {A : Type} [Ring A] {M : CAR A} {K : Type} [CommRing K] [LE K] [LT K] [Std.LawfulOrderLT K] [Std.IsLinearOrder K]
   [OrderedRing K] {S : State M K}
 
-theorem Yb_perm (sec : Bool) {x x' y y' : Seed Site} (h1 : x.1.Perm x'.1) (h2 : x.2 = x'.2) (h3 : y.1.Perm y'.1) (h4 : y.2 = y'.2) :
+theorem Yb_perm (sec : Sec) {x x' y y' : Seed Site} (h1 : x.1.Perm x'.1) (h2 : x.2 = x'.2) (h3 : y.1.Perm y'.1) (h4 : y.2 = y'.2) :
     S.Yb sec x y = S.Yb sec x' y' := by
   unfold State.Yb
   apply lsum_congr; intro h _
   have op : ∀ s (x x' : Seed Site), x.1.Perm x'.1 → x.2 = x'.2 → M.op sec s (onS (act h) x) = M.op sec s (onS (act h) x') := by
     intro s x x' h1 h2
-    unfold CAR.op
     have e : M.E (onS (act h) x).1 = M.E (onS (act h) x').1 := M.E_perm (h1.map _)
-    rw [e, show (onS (act h) x).2 = (onS (act h) x').2 from congrArg (act h) h2]
+    have e2 : (onS (act h) x).2 = (onS (act h) x').2 := by unfold onS; rw [h2]
+    unfold CAR.op
+    rw [e, e2]
   unfold CAR.Y
-  rw [op false x x' h1 h2, op true x x' h1 h2, op false y y' h3 h4, op true y y' h3 h4]
+  congr 1
+  apply lsum_congr; intro s _
+  rw [op s x x' h1 h2, op s y y' h3 h4]
 
 theorem wb_act {g : Nat} (hg : g < 8) (D : List (Site × Site)) : S.wb (onP (act g) D) = S.wb D := by
   unfold State.wb
@@ -126,7 +133,7 @@ variable {tab nc : Nat} {Q : K → Prop}
 
 /-! ### The loops -/
 
-theorem kstep_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {x y : Orb} (hx : imOk x = true) (hy : imOk y = true) {k : Nat} (hk : k < 8)
+theorem kstep_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Sec) {x y : Orb} (hx : imOk x = true) (hy : imOk y = true) {k : Nat} (hk : k < 8)
     (W : Int) {c : Cont} {X : K} (hc : Good S tab nc Q c X) :
     Good S tab nc Q (kstep tab nc sec x.im y.im k W c) ((W : K) * S.Yb sec (Xo x) (onS (act k) (Xo y)) + X) := by
   intro h P N T a hA hr
@@ -138,15 +145,15 @@ theorem kstep_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {x 
   have ix := imOk_sound hx hg
   have iy := imOk_sound hy hg2
   have e : S.Yb sec (onS st (dS (nth ([], 0) x.im g))) (onS st (dS (nth ([], 0) y.im (mulK g k)))) = S.Yb sec (Xo x) (onS (act k) (Xo y)) := by
-    rw [Yb_perm sec ix.2.1 ix.2.2 iy.2.1 iy.2.2, mulK_eq, ← State.onS_mulT hg hk, S.Yb_act sec hg]
+    rw [Yb_perm sec ix.1 ix.2 iy.1 iy.2, mulK_eq, ← State.onS_mulT hg hk, S.Yb_act sec hg]
   rw [bif_eq] at hr
   split at hr
-  · have := prodF_good ti ht sec W _ _ iy.1 ix.1 hc _ _ _ _ _ hA hr
+  · have := prodF_good ti ht sec W _ _ hc _ _ _ _ _ hA hr
     rwa [S.Yb_symm, e] at this
-  · have := prodF_good ti ht sec W _ _ ix.1 iy.1 hc _ _ _ _ _ hA hr
+  · have := prodF_good ti ht sec W _ _ hc _ _ _ _ _ hA hr
     rwa [e] at this
 
-theorem kloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {x y : Orb} (hx : imOk x = true) (hy : imOk y = true)
+theorem kloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Sec) {x y : Orb} (hx : imOk x = true) (hy : imOk y = true)
     {c : Cont} {X : K} (hc : Good S tab nc Q c X) (n : Nat) : ∀ (k V : Nat) (f : Nat → Int), k + n ≤ 8 → V = (pkI B128 n (fun i => f i + offW)).toNat →
       (∀ i < n, (f i).natAbs ≤ 0x2000000000000000000000000000000) →
       Good S tab nc Q (kloop tab nc sec x.im y.im c n k V) (ks n (fun i => ((f i : Int) : K) * S.Yb sec (Xo x) (onS (act (k + i)) (Xo y))) + X) := by
@@ -176,7 +183,7 @@ theorem kloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {x 
 
 def OrbOk (bs : List Blk) (o : Orb) : Prop := imOk o = true ∧ RowsOk bs o
 
-theorem yloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {bs : List Blk} (hb : BsOk bs) {x : Orb} (hx : OrbOk bs x)
+theorem yloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Sec) {bs : List Blk} (hb : BsOk bs) {x : Orb} (hx : OrbOk bs x)
     {f : Int} (hf : f.natAbs ≤ 2) (ys : List Orb) (hys : ∀ y ∈ ys, OrbOk bs y) {c : Cont} {X : K} (hc : Good S tab nc Q c X) :
     ∀ hs : List Nat, Good S tab nc Q (fun _ => yloop tab nc sec x.im (rxOf x.rows bs 0) f ys c hs) (lsum ys (fun y => PV S sec bs f x y) + X) := by
   induction ys with
@@ -199,7 +206,7 @@ theorem yloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {bs
       rw [lsum_cons, show PV S sec bs f x y + lsum ys (fun y => PV S sec bs f x y) + X = PV S sec bs f x y + (lsum ys (fun y => PV S sec bs f x y) + X) by grind]
       exact this
 
-theorem xloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Bool) {bs : List Blk} (hb : BsOk bs) {c : Cont} {X : K} (hc : Good S tab nc Q c X)
+theorem xloop_good (ti : TransInv S) (ht : tabOk nc tab = true) (sec : Sec) {bs : List Blk} (hb : BsOk bs) {c : Cont} {X : K} (hc : Good S tab nc Q c X)
     (hs : List (List Nat)) : ∀ xs : List Orb, (∀ x ∈ xs, OrbOk bs x) →
       Good S tab nc Q (fun _ => xloop tab nc sec bs c hs xs) (tri S sec bs xs hs.length + X) := by
   induction hs with

@@ -4,7 +4,7 @@ import Hubbard.Sound
 # The energy bound
 
 The Hamiltonian per site of the square-lattice Hubbard model with hopping `t = 1` and repulsion `U = 8`, and the theorem that an
-accepted certificate bounds its expectation value from below in every translation-invariant state of density `7/8`.
+accepted certificate bounds its expectation value from below in every translation-invariant state of density one (half filling).
 -/
 
 namespace Hubbard
@@ -228,7 +228,7 @@ theorem pos_cancel {lam : Nat} (hl : 1 ≤ lam) {z : K} (h : 0 ≤ ((lam : Nat) 
     grind
 
 theorem final_sound {tab nc lam nu de P N T : Nat} {a : K} (h4 : 4 ≤ nc) (hl : 1 ≤ lam) (hA : Acc S tab nc P N T a) (ha : 0 ≤ a)
-    (hf : final tab nc lam nu de P N T = true) (v0 : cv S tab nc 0 = 8) (v1 : cv S tab nc 1 = 7) :
+    (hf : final tab nc lam nu de P N T = true) (v0 : cv S tab nc 0 = 8) (v1 : cv S tab nc 1 = 8) :
     0 ≤ 2 * ((nu : Nat) : K) + ((de : Nat) : K) * (cv S tab nc 3 - cv S tab nc 2) := by
   obtain ⟨p, q, hP, hN, hS, hv⟩ := hA
   have h1 := bif_and hf
@@ -247,16 +247,19 @@ theorem final_sound {tab nc lam nu de P N T : Nat} {a : K} (h4 : 4 ≤ nc) (hl :
       (pk_split m (fun i => r (i + 1 + 1 + 1)) (hr 3 (by omega))).2]
   simp only [forceInt_eq] at h2
   rw [sh p hp, sh q hq, show Nat.sub (m + 4) 4 = m from rfl, tailAbs_eq _ _ m _ _ _ _ _ (fun i hi => hp (i + 4) (by omega)) (fun i hi => hq (i + 4) (by omega))] at h2
-  have h3 : (de : Int) * (8 * ((p 0 : Int) - (q 0 : Int)) + 7 * ((p 1 : Int) - (q 1 : Int))
+  have h3 : (de : Int) * (8 * ((p 0 : Int) - (q 0 : Int)) + 8 * ((p 1 : Int) - (q 1 : Int))
       + ((cw tab (m + 4) 2 * ((p 2 : Int) - (q 2 : Int) + (lam : Int)).natAbs + cw tab (m + 4) 3 * ((p 3 : Int) - (q 3 : Int) - (lam : Int)).natAbs
         + absS m (fun i => cw tab (m + 4) (i + 4)) (fun i => p (i + 4)) (fun i => q (i + 4)) : Nat) : Int))
       ≤ ((2 * lam * nu : Nat) : Int) := (Int.ble'_eq_true _ _).mp h2
   have r := rest_le m (fun i => cw tab (m + 4) (i + 4)) (fun i => p (i + 4)) (fun i => q (i + 4)) (fun i => cv S tab (m + 4) (i + 4)) (fun i _ => cv_bound S)
   have r2 := abs_le (cw tab (m + 4) 2) ((p 2 : Int) - (q 2 : Int) + (lam : Int)) (cv S tab (m + 4) 2) (cv_bound S)
   have r3 := abs_le (cw tab (m + 4) 3) ((p 3 : Int) - (q 3 : Int) - (lam : Int)) (cv S tab (m + 4) 3) (cv_bound S)
-  have hv' : a = (((p 0 : Nat) : K) - ((q 0 : Nat) : K)) * 8 + ((((p 1 : Nat) : K) - ((q 1 : Nat) : K)) * 7 + ((((p 2 : Nat) : K) - ((q 2 : Nat) : K)) * cv S tab (m + 4) 2
+  have hv' : a = (((p 0 : Nat) : K) - ((q 0 : Nat) : K)) * 8 + ((((p 1 : Nat) : K) - ((q 1 : Nat) : K)) * 8 + ((((p 2 : Nat) : K) - ((q 2 : Nat) : K)) * cv S tab (m + 4) 2
       + ((((p 3 : Nat) : K) - ((q 3 : Nat) : K)) * cv S tab (m + 4) 3 + num (fun i => cv S tab (m + 4) (i + 4)) m (fun i => p (i + 4)) (fun i => q (i + 4))))) := by
-    rw [hv, ← v0, ← v1]; rfl
+    have e : a = (((p 0 : Nat) : K) - ((q 0 : Nat) : K)) * cv S tab (m + 4) 0 + ((((p 1 : Nat) : K) - ((q 1 : Nat) : K)) * cv S tab (m + 4) 1
+        + ((((p 2 : Nat) : K) - ((q 2 : Nat) : K)) * cv S tab (m + 4) 2 + ((((p 3 : Nat) : K) - ((q 3 : Nat) : K)) * cv S tab (m + 4) 3
+        + num (fun i => cv S tab (m + 4) (i + 4)) m (fun i => p (i + 4)) (fun i => q (i + 4))))) := by rw [hv]; rfl
+    rwa [v0, v1] at e
   have h4 := ints_le (K := K) h3
   generalize ((p 2 : Int) - (q 2 : Int) + (lam : Int)).natAbs = a2 at *
   generalize ((p 3 : Int) - (q 3 : Int) - (lam : Int)).natAbs = a3 at *
@@ -267,10 +270,9 @@ theorem final_sound {tab nc lam nu de P N T : Nat} {a : K} (h4 : 4 ≤ nc) (hl :
   generalize cv S tab (m + 4) 2 = c2 at *
   generalize cv S tab (m + 4) 3 = c3 at *
   have n8 : ((8 : Int) : K) = 8 := (Ring.intCast_ofNat (α := K) 8)
-  have n7 : ((7 : Int) : K) = 7 := (Ring.intCast_ofNat (α := K) 7)
-  simp only [Ring.intCast_mul, Ring.intCast_add, Ring.intCast_sub, Ring.intCast_natCast, Semiring.natCast_mul, Semiring.natCast_add, n8, n7] at h4 r2 r3
+  simp only [Ring.intCast_mul, Ring.intCast_add, Ring.intCast_sub, Ring.intCast_natCast, Semiring.natCast_mul, Semiring.natCast_add, n8] at h4 r2 r3
   rw [show ((2 : Nat) : K) = 2 from (Semiring.ofNat_eq_natCast 2).symm] at h4
-  have key : 0 ≤ (8 * (((p 0 : Nat) : K) - ((q 0 : Nat) : K)) + 7 * (((p 1 : Nat) : K) - ((q 1 : Nat) : K))
+  have key : 0 ≤ (8 * (((p 0 : Nat) : K) - ((q 0 : Nat) : K)) + 8 * (((p 1 : Nat) : K) - ((q 1 : Nat) : K))
       + (((w2 : Nat) : K) * ((a2 : Nat) : K) + ((w3 : Nat) : K) * ((a3 : Nat) : K) + ((a4 : Nat) : K))) + ((lam : Nat) : K) * (c3 - c2) := by grind
   have k2 := OrderedRing.mul_nonneg (natCast_nonneg (K := K) de) key
   apply pos_cancel hl
