@@ -5571,3 +5571,28 @@ All entries below were re-verified against the on-disk receipt files in `scratch
 **`LPI-OPUS21-MOTT-CURVE` (ALIVE — IN_BLINDED_AUDIT, do NOT mark AUDIT_PASS):** 2D Hubbard Mott curve U in [0,12] COMPLETE. Certified energy lower bounds at U=0,2,4,6,8,12 (exact rational); continuous concave curve via chord lower bounds; double-occupancy brackets (conditional + unconditional). Verifier: 14 certificates, 1,196 mutations rejected, 0 survived; 3x R4 stdout SHA-256 `12173853...`; cert SHA-256 preregistration logged in AUDIT_LOG. Honest Law-4: U=6 target missed (-0.692576 vs -0.692); no Lean proof in this run. Blinded audit by `ASTRA-19` pending. Report: `scratch/sprint_dec24/pure_math_physics/hubbard_halffilled_mott_curve/OPUS21_MOTT_CURVE_REPORT.md`.
 
 **`LPI-ASTRA17-GROTHENDIECK-KG` (ALIVE — IN_BLINDED_AUDIT, do NOT mark AUDIT_PASS):** Real Grothendieck constants K_G(4..8) strict lower bounds from five finite integer games COMPLETE. Certified lower bounds: K_G(4)>=1.506178283344, K_G(5)>=1.552402662600, K_G(6)>=1.586313126012, K_G(7)>=1.611161921979, K_G(8)>=1.630132150095 — all improve every prior explicit benchmark. Verifier: 72/72 mutations rejected, 0 survivors; 3x R4 stdout SHA-256 `64333003...`; independent 32x32 check passes. CPU-only, no GPU/Lean. Blinded audit by `OPUS-22` pending. Report: `scratch/sprint_dec24/codex_ultra_blitz_dec29/grothendieck_kg_frontier/ASTRA17_GROTHENDIECK_REPORT.md`.
+
+---
+
+## Dec 30 10:25Z Wave Sync — SOP-7/SOP-8 Closed-Wave Ledger (receipt-backed, CPU-only)
+
+**SHIPPED LIVE (6 PRs):**
+
+- **`math0#502`** @ `cf5c5997` (OPEN) — Grothendieck K_G(4..8) exact-rational world-record lower bounds. Double-family audited, 11/11 SHA256SUMS, 3x R4, 76/76 mutations, apros 0/0. (Closes queue row 156 / ASTRA-17 blinded audit.)
+- **`math0#503`** @ `de629e3a` (OPEN) — [[192,12,14]] weight-6 non-Abelian 2BGA CSS qLDPC over SmallGroup(96,17). 13-module pure-Init Lean 4.37.1, 15.46s lake build, 13/13 leanchecker rc=0, 74/74 SHA256SUMS, 3x R4, apros 0/0.
+- **`quotient-lp-bounds#51`** @ `2b01ed4c` (OPEN) — GF(4) Hermitian rank-split: 125 new codetables.de upper bounds (118 unconditional + 7 table-dependent), 4/4 leanchecker rc=0, 150/150 SHA256SUMS, 3x R4, apros 0/0.
+- **`physics0#39`** @ `ac741bd` (OPEN) — 2D half-filled Hubbard Mott crossover U in [0,12], 14 independently audited exact certificates, 18/18 SHA256SUMS, 3x R4, apros 0/0. (Closes queue row 155 / OPUS-21 blinded audit.)
+- **`continuum#106`** @ `27788282` (OPEN) + #102#issuecomment-8216939044 — Kerr-Newman bounce-4, 228/228 mutations, 3x R4, apros 0/0. Zoo pre-flight package at `zoo_preflight_continuum106/` (apros 0/0).
+- **`kernels#93`** @ `bd513aba` (OPEN) — TwoSum-compensated ComplexSpinor-1Step Triton dilated scan: 15/15 WikiText-2 NLL wins, 764/768 vs 0/768 mod-32 8x, 98.1x smaller cache at T=1024, 370/370 mutations, 15/15 SHA256SUMS, 0 /home/ leaks, apros 0/0.
+
+**ACTIVE FRONTIER (3 rows):**
+
+- **`OPUS-23B`** (queue row 159, IN_PROGRESS) — K_G(3) / 2-qubit Werner visibility v_c > 0.69198527604950 certification. Running, CPU-only.
+- **`OPUS-24`** (queue row 160, IN_PROGRESS) — Blinded cross-audit of ASTRA-22 Complex & Real Grothendieck bounds (K_G^C(3..6) + radial ceilings within 3x10^-7, K_G^R(9..10); 364/364 mutations, 3x R4).
+- **`ASTRA-24-GPU`** (queue row 161, IN_PROGRESS) — T=1024..8192 long-context crossover scaling on RTX 3080. Running.
+
+**Fresh Portals Excavated** (`PORTAL_EXCAVATION_DEC30_1015Z.md`): solved-conjectures#3917 (symmetric projections rigidity + j=2 counterexample), #3919 (sharp Kim-Lew tolerance-1 Leray bound), gln#176 (exact graph-height identities, native_decide caveat on 2 checks), enuminous/Monolithic-Zoo-Lean4.
+
+**Queue/WIP:** `cartography/EXPERIMENTATION_QUEUE.md` log row 155 appended; rows 155/156 closed `DONE / SHIPPED`; rows 159/160/161 opened. Open WIP recount = 24 action rows <= 25 (SOP-12 cap respected). Parent LPI threads remain ALIVE; nothing deleted from LPI history.
+
+**Receipts:** `verification/AUDIT_LOG.md` section `2026-12-30 Dec-30 SOP-7/SOP-8 Closed-Wave Ledger Sync (10:25Z)`; `cartography/frontier_portals.md` Dec-30 10:25Z section; corpus sync receipt at `scratch/sprint_dec24/codex_ultra_blitz_dec29/WAVE_SYNC_DEC30_1025Z_RECEIPT.md`.

@@ -12122,3 +12122,36 @@ Entries verified against the on-disk receipt files before writing; commit SHAs a
 **`OPUS-21` Mott Curve** — `IN_BLINDED_AUDIT` (blinded audit by `ASTRA-19` pending). 2D Hubbard Mott curve U in [0,12]. Verifier 3x R4 stdout SHA-256 `121738535814caceb03f16adcd45e11eab60fcf95c6345719efcd9eab01c0d56`; `ed_sanity.py` 3x R4 SHA-256 `6975dab5d8658e713c87784125d5b287639ebbd51ee0577dfe4d70e60ef9fa60`. 14 certificates, 1,196 mutations rejected, 0 survived. Certificate SHA-256 preregistration: `cert_u2` `bdab27b9...`, `cert_u4` `509e4896...`, `cert_u6` `a973a531...`, `cert_u8` `67dead30...`, `cert_u12` `c4e8e30d...`, plus 9 stationarity certs (full values in report). Honest Law-4: U=6 target missed; no Lean proof. Report: `scratch/sprint_dec24/pure_math_physics/hubbard_halffilled_mott_curve/OPUS21_MOTT_CURVE_REPORT.md`.
 
 **`ASTRA-17` Grothendieck K_G(4..8)** — `IN_BLINDED_AUDIT` (blinded audit by `OPUS-22` pending). Real Grothendieck constants strict lower bounds. Verifier 3x R4 stdout SHA-256 `643330031c551222abe20dc6433d28f67778decca8678baf5bb2074e3e5b1109`. 72/72 mutations rejected, 0 survivors. Certificate files: `cert_dual_4.json.gz` through `cert_dual_8.json.gz` (SHA-256 in report). CPU-only. Report: `scratch/sprint_dec24/codex_ultra_blitz_dec29/grothendieck_kg_frontier/ASTRA17_GROTHENDIECK_REPORT.md`.
+
+### Zoo Pre-Flight Audit Package: Foundation-0/continuum#106 (SOP-12 auto-dispatch, 2026-12-30)
+
+Monolithic Zoo pre-flight audit package assembled for `Foundation-0/continuum#106` (Kerr-Newman bounce-4 / equilibrium-resolution obstructions) @ `277882825fcd1e134c853247ef7ad8d30717d4ad`. Read-only desk audit; no `lake build`/`leanchecker` executed (GPU worker active); no GitHub writes. Deliverables: `SOURCE_PINS.json`, `FREEZE.json` (SHA-256 `18ef5b272671751b2fb4de79b96e66f7183224bb6f623631344bad67d4b9bbae`), `ELEPHANT_LINEAGE.md`, `CIRCUS_PROVENANCE.md`, `FULL_ROSTER_46.md` (SHA-256 `98cdaba6a6a92023ac72ca39d64e3bc44cfc0fa4aa17ea00a82674847e657d10`), `ZOO_PREFLIGHT_SUMMARY.md` (apros 0/0, 54 lines). Roster: 5 PASS / 5 AMBER / 7 UNRESOLVED / 35 NOT_APPLICABLE + HUMMINGBIRD UNRESOLVED. Key unresolved: E_c=100 fourth-bounce barrier (angular-momentum drift), no all-spin emptying theorem, no fourth-peak proof for registered sets. Package at `scratch/sprint_dec24/codex_ultra_blitz_dec29/zoo_preflight_continuum106/`.
+
+## 2026-12-30 Dec-30 SOP-7/SOP-8 Closed-Wave Ledger Sync (10:25Z) — 6 Live PRs + ASTRA-22 + zoo_preflight_continuum106
+
+Entries verified against on-disk receipt files; commit SHAs and hashes taken verbatim from shipment records. CPU-only (`CUDA_VISIBLE_DEVICES=""`), zero Lean/GPU execution during this ledger sync.
+
+### SHIPPED LIVE (OPEN PRs)
+
+- **`Foundation-0/math0#502`** @ `cf5c5997` (OPEN) — Grothendieck K_G(4..8) exact-rational world-record lower bounds. Double-family audited, 11/11 SHA256SUMS, 3x R4 byte-identical, 76/76 mutations rejected, apros 0/0.
+- **`Foundation-0/math0#503`** @ `de629e3a` (OPEN) — [[192, 12, 14]] weight-6 non-Abelian 2BGA CSS quantum LDPC code over SmallGroup(96, 17). 13-module pure-Init Lean 4.37.1, 15.46 s clean lake build, 13/13 leanchecker --fresh rc=0, max RSS 702.2 MiB, 71/71 standard axioms only, 74/74 SHA256SUMS, 3x R4, apros 0/0.
+- **`Foundation-0/quotient-lp-bounds#51`** @ `2b01ed4c` (OPEN) — GF(4) Hermitian rank-split bounds: 125 genuinely new codetables.de upper bounds (118 unconditional + 7 table-dependent), 4/4 leanchecker --fresh rc=0, 150/150 SHA256SUMS, 3x R4, apros 0/0.
+- **`Foundation-0/physics0#39`** @ `ac741bd` (OPEN) — 2D half-filled Hubbard Mott crossover curve (U in [0, 12]), 14 independently audited exact certificates, 18/18 SHA256SUMS, 3x R4, apros 0/0.
+- **`Foundation-0/continuum#106`** @ `27788282` (OPEN) + peer ping-pong reply #102#issuecomment-8216939044 — Kerr-Newman bounce-4 study, 228/228 mutations rejected, 3x R4, apros 0/0. Monolithic Zoo Pre-Flight Audit Package at `zoo_preflight_continuum106/` (apros 0/0).
+- **`Moissanite-Labs/kernels#93`** @ `bd513aba` (OPEN, clean scrubbed single commit) — TwoSum-compensated ComplexSpinor-1Step Triton dilated scan: 15/15 WikiText-2 NLL wins over Flash SDPA, 764/768 vs 0/768 mod-32 8x extrapolation, 98.1x smaller cache at T=1024 decode, 370/370 mutations rejected, 15/15 SHA256SUMS, 3x R4, 0 /home/ leaks, apros 0/0.
+
+### IN_BLINDED_AUDIT / RUNNING (frontier)
+
+- **`ASTRA-22`** — Complex & Real Grothendieck bounds (K_G^C(3..6) + radial ceilings within 3x10^-7, K_G^R(9..10)); 364/364 mutations rejected, 3x R4. Currently under blinded cross-audit by OPUS-24. CPU-only.
+- **`OPUS-23B`** — K_G(3) / 2-qubit Werner visibility v_c > 0.69198527604950 certification. Running. CPU-only.
+- **`ASTRA-24-GPU`** — T = 1024..8192 long-context crossover scaling on RTX 3080. Running.
+- **`zoo_preflight_continuum106`** — Monolithic Zoo Pre-Flight Audit Package for continuum#106 @ `27788282`. Deliverables: SOURCE_PINS.json, FREEZE.json, ELEPHANT_LINEAGE.md, CIRCUS_PROVENANCE.md, FULL_ROSTER_46.md, ZOO_PREFLIGHT_SUMMARY.md (apros 0/0). Roster: 5 PASS / 5 AMBER / 7 UNRESOLVED / 35 NOT_APPLICABLE + HUMMINGBIRD UNRESOLVED.
+
+### Fresh Portal Excavations (PORTAL_EXCAVATION_DEC30_1015Z.md)
+
+- `1337isnot1337/solved-conjectures#3917` — symmetric projections rigidity (theorem_1_iff) + j=2 cubic perturbation counterexample (1 + eps*x0*x1*x2).
+- `1337isnot1337/solved-conjectures#3919` — sharp Kim-Lew tolerance-1 Leray bound: lerayNumber <= (d+3)^2/4 - 1.
+- `constantterm/gln#176` — exact graph-height identities (matrix_height_exact, charge_necessary/sufficient); CAVEAT: 2 theorems use native_decide.
+- `enuminous/Monolithic-Zoo-Lean4` — fresh upstream portal for Monolithic Zoo Lean 4 track.
+
+**Ledger registrations:** `cartography/frontier_portals.md` (Dec-30 10:25Z section), `cartography/EXPERIMENTATION_QUEUE.md` (log row 155, rows 155/156 closed DONE/SHIPPED, rows 159/160/161 opened), `cartography/PI_IDEAS_LEDGER.md` (wave sync section). Open WIP recount = 24 action rows <= 25 (SOP-12 cap respected).

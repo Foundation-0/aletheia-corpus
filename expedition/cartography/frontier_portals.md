@@ -7194,3 +7194,20 @@ Full wave log: `verification/AUDIT_LOG.md` section `2026-12-30 Dec-30 Final Sync
 | physics0#34/#35/#36/#37 + 3 HF datasets | **COMPLETED** | Kagome -0.445942291 (`c03ad439`/`81cc1f7c`); square J1-J2 (`187fc0e9`/`4a94e3b0`); Cuprate t-t'-U 4-point (`9d9532f5`); triangular J1-J2 (`02ffcf59`/`ff96b218`) | `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra07_kagome_beat_446/` + `astra11_j1j2_spin_liquid_sos/` + `opus15_cuprate_ttprime_hubbard/` + `astra12_triangular_spin_liquid_sos/` |
 
 Full wave log: `verification/AUDIT_LOG.md` section `2026-12-30 Dec-30 SOP-7/SOP-8 Wave Ledger Sync`. Ledger: `cartography/PI_IDEAS_LEDGER.md` (LPI-424/425/426/427 all ALIVE).
+
+### Dec-30 SOP-7/SOP-8 Closed-Wave Ledger Sync — Portal Notes (2026-12-30T10:25Z)
+
+| Portal | Status | Landing | Link |
+|---|---|---|---|
+| `1337isnot1337/solved-conjectures#3917` (symmetric projections rigidity) | **EXCAVATED** | `theorem_1_iff`: all j-projections completely symmetric iff K = closedBall (j >= 3); `planar_counterexample`: j=2 fails via support `1 + eps*x0*x1*x2` (eps <= 1/12). Rigidity dichotomy for Grothendieck/operator-norm track. | `scratch/sprint_dec24/codex_ultra_blitz_dec29/PORTAL_EXCAVATION_DEC30_1015Z.md` |
+| `1337isnot1337/solved-conjectures#3919` (Kim-Lew tolerance-1 Leray) | **EXCAVATED** | `theorem_two`: `lerayNumber k (tolerance K 1) <= (d+3)^2/4 - 1` (sharp); `theorem_one`: link-intersection bound. Simplicial LP-bound weapon for quotient-lp-bounds track. | `scratch/sprint_dec24/codex_ultra_blitz_dec29/PORTAL_EXCAVATION_DEC30_1015Z.md` |
+| `constantterm/gln#176` (exact graph-height identities) | **EXCAVATED** | `matrix_height_exact`, `charge_necessary`/`charge_sufficient` (morphism iff degree-null divisor); Python replay harness. CAVEAT: 2 theorems use `native_decide` (`allVerified`/`allWitnesses`, 30 cases) — not kernel-verified. | `scratch/sprint_dec24/codex_ultra_blitz_dec29/PORTAL_EXCAVATION_DEC30_1015Z.md` |
+| `enuminous/Monolithic-Zoo-Lean4` | **EXCAVATED** | Fresh upstream portal identified for Monolithic Zoo Lean 4 formalization track. | `scratch/sprint_dec24/codex_ultra_blitz_dec29/PORTAL_EXCAVATION_DEC30_1015Z.md` |
+| `Foundation-0/math0#502` (Grothendieck K_G(4..8)) | **SHIPPED** | @ `cf5c5997` — exact-rational world-record lower bounds, double-family audited, 11/11 SHA256SUMS, 3x R4, 76/76 mutations, apros 0/0 | `verification/AUDIT_LOG.md` |
+| `Foundation-0/math0#503` ([[192,12,14]] qLDPC) | **SHIPPED** | @ `de629e3a` — weight-6 non-Abelian 2BGA CSS over SmallGroup(96,17), 13-module pure-Init Lean 4.37.1, 15.46s lake build, 13/13 leanchecker rc=0, 74/74 SHA256SUMS | `verification/AUDIT_LOG.md` |
+| `Foundation-0/quotient-lp-bounds#51` (GF(4) Hermitian) | **SHIPPED** | @ `2b01ed4c` — 125 new codetables.de upper bounds (118 unconditional + 7 table-dependent), 4/4 leanchecker rc=0, 150/150 SHA256SUMS | `verification/AUDIT_LOG.md` |
+| `Foundation-0/physics0#39` (Hubbard Mott crossover) | **SHIPPED** | @ `ac741bd` — 2D half-filled Hubbard U in [0,12], 14 independently audited exact certificates, 18/18 SHA256SUMS | `verification/AUDIT_LOG.md` |
+| `Foundation-0/continuum#106` (Kerr-Newman bounce-4) | **SHIPPED** | @ `27788282` + peer reply `#102#issuecomment-8216939044` — 228/228 mutations, zoo_preflight_continuum106/ package | `verification/AUDIT_LOG.md` |
+| `Moissanite-Labs/kernels#93` (ComplexSpinor-1Step Triton) | **SHIPPED** | @ `bd513aba` — TwoSum-compensated dilated scan, 15/15 WikiText-2 NLL wins, 764/768 vs 0/768 mod-32 8x extrapolation, 98.1x smaller cache at T=1024, 370/370 mutations, 0 /home/ leaks | `verification/AUDIT_LOG.md` |
+
+Full wave log: `verification/AUDIT_LOG.md` section `2026-12-30 Dec-30 SOP-7/SOP-8 Closed-Wave Ledger Sync (10:25Z)`. Ledger: `cartography/PI_IDEAS_LEDGER.md`. Queue: `cartography/EXPERIMENTATION_QUEUE.md` log row 155.

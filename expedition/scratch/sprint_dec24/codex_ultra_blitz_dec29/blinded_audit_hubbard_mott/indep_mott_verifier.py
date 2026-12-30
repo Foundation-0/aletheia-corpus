@@ -557,10 +557,21 @@ def extra(r,values):
 
 def export(u,v,r):
     # Expanded residual only, as input to a separate Fock-space check.
-    with gzip.open('remainder_%d_%d.json.gz'%(u,v),'wt',encoding='ascii') as f:
-        json.dump([[[[*xy(a),*xy(b)] for a,b in k],n] for k,n in sorted(r.items()) if n],f)
+    records=[[[[*xy(a),*xy(b)] for a,b in k],n] for k,n in sorted(r.items()) if n]
+    with open('remainder_%d_%d.json.gz'%(u,v),'wb') as f:
+        f.write(gzip.compress(json.dumps(records).encode('ascii'),mtime=0))
 
 def main():
+    # Independently check every Fourier weight by group convolution.
+    for (name,g,h),weights in WEIGHT.items():
+        def F(action):
+            x,y=xy(action(128))
+            z,w=xy(action(1))
+            return {'A1':1,'A2':x*w-y*z,'B1':x*x-y*y,'B2':x*w+y*z,'E':x}[name]
+        for k,a in enumerate(weights):
+            inv=0 if not h else 3
+            expected=sum(F(lambda t:rot(j,t))*F(lambda t:rot(j,rot(g,rot(k,rot(inv,t))))) for j in range(8))
+            test((2 if name=='E' else 1)*expected==8*a,'Fourier kernel')
     report=chalk()
     values={}
     npiv=blocks=0
