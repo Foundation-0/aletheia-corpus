@@ -1,0 +1,960 @@
+--- a/CLAIMS_SPEC.md
++++ b/CLAIMS_SPEC.md
+@@ -1,7 +1,7 @@
+ # CLAIMS_SPEC.md — KP599 / Kneser–Poulsen (`1337isnot1337/solved-conjectures#599`)
+ 
+-This file is the **only** input for the blind re-checker (`independent_recheck.py`). Every claim is
+-a polynomial identity, an exact rank/inertia statement, a sign table, or an exact rational witness.
++This is the mathematical specification for the second verifier. Its hygiene check also reads both
++verifier sources. The finite checks cover identities, exact ranks, inertia, signs and rational witnesses.
+ Recompute each one from the definitions given here, using `int` / `fractions.Fraction` only.
+ No floats, no `/` operator, no `assert`.
+ 
+@@ -80,13 +80,14 @@
+       Phi(a,b,c,Ri,Rj,Rl) + Phi(c,a,b,Rj,Rl,Ri) + Phi(b,c,a,Rl,Ri,Rj) = -(2(ab+ac+bc) - a^2 - b^2 - c^2).
+ 
+   The right side is `-CM`, where `CM = 16 Area^2`.
+-* (d) In the plane, for 30 generator draws (same LCG, continuing), let `lambda_l` be the barycentric
+-  coordinate, at vertex `l`, of the radical center. Then `Phi_{ij|l} = -lambda_l * CM`.
++* (d) For noncollinear planar triples the coordinate λ_l of the in-plane radical center
++  satisfies Φ_{ij|l} = −λ_l · CM. Use the next 30 planar draws (none collinear).
++  The cyclic sum in (c) remains valid for collinear points.
+ 
+ Consequence used in the report: `Phi > 0` means ball `l` strictly power-owns the radical foot of `(i,j)`.
+ At most two of the three feet of a triangle can be owned in this sense.
+ 
+-## C6. Example E1 (Theorem A applies; Gorbovickis Thm 1.3, BC Remark 1, and N<=d+3 do not)
++## C6. E1 separates Theorem A from the count bound and the dimension test on the specified lift
+ 
+ d = 3, all `R_i = 1`. The centers (index order) are:
+ 
+@@ -100,11 +101,13 @@
+ Checks:
+ 
+ * (a) It is an expansion, and every pair is strictly changed (`D' > D`).
+-* (b) `jrank(all) = 6`, so BC Remark 1 / Cor. 3 do not apply, and `N = 16 > d+3`.
++* (b) jrank(all) = 6 and N = 16 > d+3. BC Cor. 3 does not apply.
++  BC Remark 1 applies via straight interpolation. For v_i=p'_i−p_i the minimum of
++  (p_i−p_j)·(v_i−v_j) over all pairs is 1.
+ * (c) A pair is called possibly-intersecting unless it is certified disjoint. The certificate is
+   `t = D - Ri - Rj > 0` and `t^2 > 4 Ri Rj`. For every possibly-intersecting pair `(i,j)`, let
+   `Nhat_ij = {i,j} ∪ {k : neither (i,k) nor (j,k) is certified disjoint}`. Then `jrank(Nhat_ij) <= 5`.
+-  The maximum observed is 3.
++  There are 45 such pairs, with maximum rank 3.
+ * (d) Gorbovickis' hypothesis fails. The pair `(0,1)` and the five other cluster balls all contain the
+   point `(3/7,3/7,3/7)`, so 5 > d+1 = 4 other balls meet `B_0 ∩ B_1`.
+ 
+@@ -117,7 +120,7 @@
+ * `f(0) = 3/2`, `f(1) = 57/40`, and the disk radius squared `Ri - f^2` is positive at both times.
+   Expansion holds: `d_ij: 1 -> 5/4`, `d_ik: 1 -> 1`, `d_jk: 2 -> 9/4`.
+ * (I2, "halfspace cuts the wall") with `Rk = 198/25`: `pow_i(f) - pow_k(f) = Rk - 5 - 2f` is `-2/25 < 0`
+-  at time 0 (k does not cut) and `7/100 > 0` at time 1 (k cuts: the whole wall lies in k's cell).
++  at time 0 and 7/100 > 0 at time 1 (the entire candidate disk is removed, leaving an empty wall).
+ * (I1, "ball touches the wall disk") with `Rk = 15129/2500`: `pow_k(f(0)) = 124/625 > 0` (does not touch)
+   and `pow_k(f(1)) < 0` (touches).
+ * In both cases `B_i ∩ B_j ∩ B_k` is nonempty at time 0, with witness `x = 1`. This is consistent with
+--- a/KNESER_POULSEN_599_REPORT.md
++++ b/KNESER_POULSEN_599_REPORT.md
+@@ -1,40 +1,43 @@
+ # KP599 — Kneser–Poulsen (`1337isnot1337/solved-conjectures#599`): a proof of the wall-local joint-affine-rank criterion, a precise radial-convexity criterion, and exact-rational certificates
+ 
+-**Scope label:** `ALETHEIA-SCOPE: pure-lean`. **Date:** 2026-12-30.
+-**Verdict:** The unrestricted Kneser–Poulsen (KP) conjecture is **not** resolved. Both criteria proposed in #599
+-turn out to be **correct** theorems once stated properly; no counterexample to either exists. The main points:
++Original submission dated 2026-12-30. Revised with referee corrections.
++**Scope.** This report proves conditional union comparisons. It makes no claim to settle the unrestricted problem.
++
+ 
+ 1. **Theorem A (Track A, proved).** Fix an expansion `p → p'` in `R^d`. Suppose that for every pair of balls
+    that intersect and whose center distance strictly increases, the balls meeting `B_i ∩ B_j` in the initial
+    configuration have joint affine rank `<= d+2`. Then `Vol_d(∪B') >= Vol_d(∪B)`. This strictly contains
+    Gorbovickis' theorem (CDM 2014), which counts balls instead of measuring rank. The bound `d+2` is sharp for
+    the wall-by-wall method (Prop. A3).
+-2. **Adversarial finding (Track A).** The influence set must be defined through triple intersections in the
+-   initial configuration. Influence sets defined from the wall disk are **not** monotone under expansion. This
+-   holds both for "the halfspace cuts the wall" and for "the ball touches the radical disk". Exact certificate E2.
+-3. **Theorem B (Track B, proved).** If every influencing ball strictly power-owns the radical foot along the
++2. **Track A.** Initial triple intersections give a sufficient monotone influence set. Neither cutting the radical
++   disk nor meeting that disk is a monotone predicate (E2).
++3. **Theorem B (Track B, proved).** If every other influencing ball strictly power-owns the radical foot along the
+    Bezdek–Connelly motion (the "lower bounds along rays" situation), the admissible local joint rank rises from
+    `d+2` to `d+4`. For `d ∈ {3,4}` this removes the rank condition entirely. The exact limit of the method is
+    `b >= 2k−4` (sign table C4B).
+-4. **Triangle identity (new tool, likely classical).**
++4. **Triangle identity (elementary algebra).**
+    `Φ_{ij|l} + Φ_{jl|i} + Φ_{li|j} = −16·Area(p_i p_j p_l)^2`. So at most two of a triangle's three radical feet
+-   are owned by the third ball. This constrains where Theorem B can be used.
++   are strictly owned by the third ball. This constrains where Theorem B can be used.
+ 5. **Track C.** The question "does an inertia/rank condition on the Gram difference give an `R^{d+2}` motion?"
+    has the answer *yes, and it is essentially Bezdek–Connelly Remark 1*. The exact invariant is
+    `jrank = rank(G+G')`. A clean sufficient test is `n_+(G'−G) <= 2` or `n_-(G'−G) <= 2`, which is strictly weaker than
+    `rank(G'−G) <= 2` (certificate E3b). Neither condition is necessary for a monotone motion to exist (E3).
+-6. **Verification package.** Two zero-shared-code, zero-float verifiers pass 77/77 and 76/76 exact checks. All 53
+-   adversarial mutants are killed, with no survivors. 3×R4 parity is 9/9.
++6. **Verification package.** Two separately implemented rational verifiers pass 77/77 and 76/76 exact checks.
++   All 53 adversarial mutants are killed, with no survivors. 3×R4 parity is 9/9.
+ 
+ ---------------------------------------------------------------------------------------------------
+ 
+ ## 1. Setting and notation
+ 
+-Balls `B_i = B(p_i, r_i) ⊂ R^d` with `R_i := r_i^2`. The expanded configuration has centers `p'_i`, with
++Take finitely many closed balls with positive radii and distinct initial centers in dimension d ≥ 2.
++Zero radii may be dropped for union volumes. Among coincident initial centers retain one largest ball,
++which preserves the initial union and can only decrease the final one. On retained pairs the initial
++influence sets only shrink. This also gives the reduction for Gorbovickis' theorem in d ≥ 2.
++Write B_i = B(p_i, r_i) ⊂ R^d and R_i = r_i². The expanded configuration has centers p'_i, with
+ `D_ij = |p_i−p_j|^2 <= D'_ij = |p'_i−p'_j|^2`. Power functions are `π_i(x) = |x−p_i|^2 − R_i`. Power cells are
+ `V_i = {π_i <= π_l ∀l}`, radical hyperplanes are `H_ij = {π_i = π_j}`, and walls are `W_ij = B_i ∩ B_j ∩ V_i ∩ V_j ⊂ H_ij`.
+ The *radical foot* `f_ij` is the point of the line `p_i p_j` lying on `H_ij`. Explicitly,
+-`f_ij = p_i + λ(p_j−p_i)` with `λ = (D_ij+R_i−R_j)/(2D_ij)`, and it is the center of the disk `B_i ∩ H_ij`.
++`f_ij = p_i + λ(p_j−p_i)` with `λ = (D_ij+R_i−R_j)/(2D_ij)`, and it is the center of the disk `B_i ∩ H_ij` when this disk is nonempty.
+ 
+ * **Joint affine rank.** For an index set `S`, `jrank(S)` is the affine dimension of `{(p_i, p'_i) : i ∈ S} ⊂ R^{2d}`.
+ * **Initial influence sets.** For `i<j`, `N_ij := {i,j} ∪ {k : B_i ∩ B_j ∩ B_k ≠ ∅}`, computed in the
+@@ -60,8 +63,8 @@
+ * **[G]** Gorbovickis, Contrib. Discrete Math. 9(1) (2014). Thm 1.3 assumes "the intersection of every pair of
+   balls has common points with no more than `d+1` other balls". His proof runs Alexander's motion in
+   `E^{d+2k}` with `d+2k >= N−1` and uses the `s`-derivative calculus (Lemma 3.1, Cor. 3.2, Lemma 3.3).
+-* **[Cs]** Csikós' formula (DCG 1998), as quoted identically in [BC, Thm 2] and [G, Thm 2.2]: for a smooth motion
+-  in `R^n` with pairwise distinct points, `d/dt Vol_n(∪B_i) = Σ_{i<j} d'_ij Vol_{n−1}(W_ij)`.
++* **[Cs]** The union variation formula as printed in [BC, Thm 2] and [G, Thm 2.2] requires care at
++  coincident radical hyperplanes with the closed walls defined here. We justify the integrated version below.
+ * **[CTZ]** Cheng–Tan–Zheng, arXiv:1107.0140: `2d` dimensions are needed in general for a continuous expansion.
+ * **[AL]** Aishwarya–Li, arXiv:2609.07041v2: abstract only. Not used.
+ 
+@@ -83,27 +86,32 @@
+ 
+ This is [G, Cor. 3.2] / [BC, Lemma 7] in integrated form.
+ 
+-**Lemma 3.2 (wall structure).** Fix `t`, a pair `(i,j)`, and `|u| < δ`. Put `H = H_ij`, `f = f_ij`, and
++**Lemma 3.2 (wall structure).** Write p_i=q_i(t) locally. Fix `t`, a pair `(i,j)`, and `|u| < δ`. Put `H = H_ij`, `f = f_ij`, and
+ `ρ^2 = R_i − |f − p_i|^2`. Then `W_ij^{(u)} = P ∩ {x ∈ H : |x−f|^2 <= ρ^2 + u}`. The polyhedron is
+ `P = {x ∈ H : π_i(x) <= π_l(x), l ∈ N^δ_ij(t)}`, where `N^δ_ij(t)` is computed with the enlarged balls
+ `B^{(δ)}` at time `t`.
+ 
+ *Proof.* Take `l ∉ N^δ_ij(t)`. Suppose `x` lies in the `δ`-disk and `π_l(x) < π_i(x)`. Then
+-`π_l(x) < π_i(x) = π_j(x) <= 0` at level `δ`, so `x ∈ B_i^{(δ)} ∩ B_j^{(δ)} ∩ B_l^{(δ)}`, which is a
++π_l(x) < π_i(x) = π_j(x) <= δ in unshifted powers, so x belongs to the enlarged triple intersection, a
+ contradiction. So constraint `l` is redundant on the `δ`-disk. ∎
+ 
+ **Lemma 3.3 (propagation).** The configuration `q(t)` is an expansion of `q(0)`. By Kirszbraun's theorem
+ [BC Cor. 7; G §5], `N^δ_ij(t) ⊆ N^δ_ij(0)`. For `δ` small enough, `N^δ_ij(0) = N_ij`. The reason is that a finite
+-family of empty triple intersections of compact balls stays empty under a small enlargement.
++family of empty pair and triple intersections of compact balls stays empty under a small enlargement
++(otherwise take a converging subsequence of witnesses). Orthogonal projection to the endpoint plane
++preserves membership, so this test is the same in the lift. Fix one such δ for all pairs and triples.
+ 
+ **Lemma 3.4 (radial representation).** Let `L = span{q_l − q_i : l ∈ N^δ_ij(t) ∪ {j}}`, with
+ `ℓ := dim L <= jrank(N_ij)` by (1.2) and Lemma 3.3. Put `L_0 = L ∩ (q_j−q_i)^⊥`, with `a' := ℓ−1`, and
+ `b := D−1−a' = d+2k−ℓ`. Then `P = f + (Q × L^⊥)` with `Q ⊂ L_0` a closed convex polyhedron, and
+ 
+-    m(u) := Vol_{D−1}(W_ij^{(u)}) = ω_b ∫_0^{ρ^2+u} (ρ^2+u−s)^{b/2} h(s) ds = ω_b (K_b * h)(ρ^2+u),     (3.1)
++    m(u) = Vol_{D−1}(W_ij^{(u)}) = ω_b (K_b * μ)(ρ²+u).                         (3.1)
+ 
+-where `K_b(x) = x_+^{b/2}` (with `K_0 = 1_{x>0}`), and `h(s) = ½ s^{a'/2−1} σ_Q(√s)`. Here
+-`σ_Q(R) = H^{a'−1}{θ ∈ S^{a'−1} : Rθ ∈ Q}`, so `h ds` is the pushforward of Lebesgue measure on `Q` under `y ↦ |y|^2`.
++Here μ is the pushforward of Lebesgue measure on Q by y ↦ |y|². Use K_b(x) = x_+^{b/2} for b>0
++and K_0 = 1_{x>0}. A negative disk parameter gives zero. When b=0 the sphere of equality has
++measure zero because a'=D−1>0. For a'=0 use μ=δ_0 if Q={0} and μ=0 if Q is empty.
++For a'>0, μ=h(s)ds on s>0 with h(s)=½ s^{a'/2−1} σ_Q(√s), where σ_Q(R) is the surface
++measure of the unit directions θ with Rθ ∈ Q. Extend the density by zero for s<0.
+ 
+ *Proof.* The constraint normals `q_l − q_i` lie in `L`, and `f − q_i ∈ L`. Use Fubini over `L^⊥`, whose
+ dimension is `b`. ∎
+@@ -112,6 +120,28 @@
+ `Vol_D(∪B^{(u)}(q(1))) − Vol_D(∪B^{(u)}(q(0))) = ∫_0^1 Σ_{i<j} d'_ij(t) m_ij(t,u) dt`. Here
+ `d'_ij(t) >= 0` by (1.1), and `d'_ij ≡ 0` for unchanged pairs.
+ 
++*Proof.* Use unshifted powers. For any fixed level the union volume is Lipschitz in time by
++bounding the symmetric difference by the sum of the swept spherical shells. Its derivative is the sum
++of velocity fluxes on exposed spherical patches. Indeed, replace the balls one at a time in a time
++increment h. In radial coordinates about the old center the moving boundary shifts by
++h times its normal velocity plus O(h²) uniformly. Away from the other boundary spheres the
++exposure indicator has a limit. Those exceptional sphere intersections are surface-null since centers
++are distinct. Bounded convergence in the shells gives the flux formula.
++
++Apply zero flux of each constant velocity vector on its full-dimensional truncated cell. Paired
++internal facets then contribute (q'_j−q'_i)·(q_j−q_i)/d_ij = d'_ij, with the sign for unions.
++Faces of codimension at least two contribute nothing. If a facet has more than two tied indices,
++their centers are collinear. At any interior time this implies joint collinearity by (1.2).
++Write q_l=q_i+α(q_j−q_i) with fixed α distinct from 0,1. Coincident bisectors require
++R_l=(1−α)R_i+αR_j−α(1−α)d_ij². This happens at most once for a changed pair.
++Otherwise all distances of that triple are constant. Thus outside finitely many times every
++multiply counted facet contributes zero, both for the two actual adjacent full cells and for every
++pair in the closed-wall sum. Cells without interior contribute no exposed spherical patch of
++positive measure. This proves the identity by integration. In particular the argument requires
++no pointwise counting convention at exceptional times. The wall volumes are measurable in (t,u)
++by local continuous orthonormal coordinates on the moving hyperplanes and integration of
++indicators of closed inequalities. The volumes and speeds are uniformly bounded. ∎
++
+ **Master inequality.** Take `φ ∈ C_c^∞((−δ,δ))` with `φ >= 0`. Lemma 3.1 at both endpoints, Lemma 3.5, and
+ Fubini (all integrands are bounded) give
+ 
+@@ -119,17 +149,25 @@
+ 
+ Here `⟨∂_u^k m, φ⟩ := (−1)^k ∫ m φ^{(k)} du` is the distributional derivative. So **if every changed, intersecting
+ pair has `∂_u^k m_ij(t,·) >= 0` as a distribution on `(−δ,δ)` for a.e. `t`, then `V_1 >= V_0` on `(−δ,δ)`.**
+-Continuity then gives `V_1(0) >= V_0(0)`, which is KP. No continuity of the wall terms in `t` is needed, so walls
+-may vanish or reappear and centers may pass through degenerate affine positions. This is how we avoid
+-Gorbovickis' affine-independence perturbation step.
+-
+-By (3.1), `∂_u^k m = ω_b (K_b^{(k)} * h)(ρ^2+·) = ω_b (K_b^{(k−1)} * h')(ρ^2+·)`. The second form uses
+-`h(0+) = 0`, which holds in case (b) below. Write `P(β,j) := Π_{m=0}^{j−1}(β−m)` (certificate C4):
+-
+-* `K_b^{(k)} = P(b/2,k) x_+^{b/2−k}`, which is `> 0` and locally integrable for `b >= 2k−1`. It equals
+-  `(k−1)! δ_0 >= 0` for `b = 2k−2`, and has a negative coefficient for `b = 2k−3` (C4A).
+-* `K_b^{(k−1)}` is `> 0` and locally integrable for `b >= 2k−3`. It equals `(k−2)! δ_0 >= 0` for `b = 2k−4`, and has a
+-  negative coefficient for `b = 2k−5` (C4B).
++Continuity then gives `V_1(0) >= V_0(0)`, which is KP. No continuity of the wall terms in `t` is needed, so wall births,
++deaths and affine degeneracies cause no difficulty. In fact, for fixed u the set of σ where a given
++wall is nonempty is an interval. Given witnesses at two parameters, concatenate their configurations
++and witnesses with weights √(1−s), √s in orthogonal blocks. Powers interpolate, as do squared
++distances. The centers are congruent to those at the intermediate parameter. Project the witness
++to their affine span, preserving power differences and decreasing powers weakly.
++The distributional argument dispenses with the affine-independence perturbation used by Gorbovickis.
++
++By (3.1), ∂_u^k m = ω_b (K_b^{(k)} * μ)(ρ²+·). In case (b) with a'≥2 this also equals
++ω_b (K_b^{(k−1)} * h')(ρ²+·). These distributional convolutions are proper locally since both
++supports are bounded below. Put P(β,j) = Π_{m=0}^{j−1}(β−m) (C4). For the indicated
++nonnegative b and derivative orders, ordinary differentiation on x>0 gives the coefficients.
++Integration by parts gives no endpoint term until differentiating a step, which gives a unit atom.
++Below the threshold, the coefficient refers only to the restriction to x>0.
++
++* K_b^{(k)} = P(b/2,k) x_+^{b/2−k}, positive on x>0 and locally integrable for b ≥ 2k−1. It equals
++  `(k−1)! δ_0 >= 0` for `b = 2k−2`, and has a negative coefficient for b=2k−3 when k≥2 (C4A).
++* For k≥2, K_b^{(k−1)} is positive on x>0 and locally integrable for b ≥ 2k−3. It equals
++  (k−2)! δ_0 for b=2k−4 and has a negative coefficient for b=2k−5 when k≥3 (C4B).
+ 
+ ## 4. Track A — the wall-local joint-affine-rank criterion
+ 
+@@ -138,7 +176,7 @@
+ `Vol_d(∪_i B(p'_i, r_i)) >= Vol_d(∪_i B(p_i, r_i))`.
+ 
+ *Proof.* Take `ℓ <= jrank(N_ij) <= d+2` (Lemma 3.4). Then `b = d+2k−ℓ >= 2k−2`, so `K_b^{(k)} >= 0`. Since
+-`h >= 0`, we get `∂_u^k m_ij = ω_b K_b^{(k)} * h >= 0` for every `t ∈ (0,1)`.
++μ is a positive measure, (3.1) gives ∂_u^k m_ij ≥ 0 for every interior time.
+ 
+ Two kinds of pair need no condition. Unchanged pairs have `d'_ij ≡ 0`. Pairs that are disjoint at time 0 stay
+ disjoint at level `δ` for all `t`, by Kirszbraun and smallness of `δ`, so `m_ij ≡ 0`. Now apply (3.2). ∎
+@@ -146,45 +184,48 @@
+ **Corollary A1 ([G, Thm 1.3] recovered).** If `|N_ij| <= d+3` for all pairs, then `jrank(N_ij) <= d+2`.
+ 
+ **Remarks.** (i) The influence set is taken at the initial configuration. Propagation along the motion is
+-automatic by Kirszbraun (Lemma 3.3). (ii) Replacing Alexander's motion by the BC motion is essential. Along
+-Alexander's affinely independent motion, local rank equals `|N_ij|−1`, so only cardinality can be controlled.
+-Along the BC motion, local rank equals the joint affine rank (1.2).
++automatic by Kirszbraun (Lemma 3.3). (ii) An affinely independent perturbation would force local rank
++to be cardinality minus one. The unperturbed interpolation preserves joint affine relations.
++BC §2 already relates the motion to Alexander's formula.
+ 
+ **Example E1 (certificate C6).** Take `d = 3`, `R_i = 1`, and 16 balls: a 7-ball unit-cube cluster, three
+ 2-ball arms, and three movers. The motion is `p' = 2p` except that the movers receive the out-of-pattern
+-offsets `(0,½,0)`, `(0,0,½)`, `(½,0,0)`. Every pair is strictly changed. Then:
++offsets `(0,½,0)`, `(0,0,½)`, `(½,0,0)`. Every pair is strictly changed.
+ 
+-* `jrank(all) = 6 > d+2`, so BC Remark 1 / Cor. 3 do not apply.
++* jrank(all) = 6 > d+2, so the standard lift misses the dimension test. The displacement subspace also
++  has dimension three, outside BC Cor. 3.
+ * `N = 16 > d+3`, so BC Cor. 4 does not apply.
+ * Pair `(0,1)` has 5 > `d+1` other balls through the common point `(3/7,3/7,3/7)`, so Gorbovickis' hypothesis fails.
+ * Every possibly-intersecting pair (45 pairs; disjointness certified exactly) has `jrank(N̂_ij) <= 3 <= 5`.
+ 
+-So Theorem A applies. (We do not claim that no ad hoc chaining argument handles this particular instance.)
++Thus Theorem A applies outside the count bound. BC Remark 1 also applies by a different motion.
++For v_i=p'_i−p_i the minimum of (p_i−p_j)·(v_i−v_j) over all pairs is 1. Hence straight
++interpolation strictly expands every distance and spans dimension at most three.
+ 
+-**Proposition A2 (influence must be defined Kirszbraun-monotonically; certificate C7).** Put all centers on
++**Proposition A2 (failure of two monotonicity tests, C7).** Put all centers on
+ one line in `R^d`. Take `p_i = 0` with `R_i = 4`, `p_k = −1` (fixed), and move `p_j` from 1 to `5/4` with
+ `R_j = 2`. The pairwise distances go `1→5/4`, `1→1`, `2→9/4`, so this is an expansion. The radical foot moves
+ from `3/2` to `57/40`, and the radical disk stays nondegenerate.
+ 
+ * With `R_k = 198/25`: `π_i(f) − π_k(f)` is `−2/25` at time 0 and `+7/100` at time 1. So `k`'s halfspace does
+-  not cut the wall initially, but at time 1 it swallows the whole wall (collinear centers).
++  not cut the wall initially, but at time 1 it swallows the whole candidate disk (collinear centers).
+ * With `R_k = 15129/2500`: `π_k(f)` is `124/625 > 0` at time 0 and `< 0` at time 1. So `B_k` misses the radical
+   disk initially and meets it later.
+ 
+-In both cases `B_i ∩ B_j ∩ B_k ∋ 1` at time 0. *Hence a wall-local hypothesis stated with endpoint-wall
+-influence sets is not preserved along expansions.* The triple-intersection set `N_ij` must be used, or the
+-hypothesis must be imposed along the whole motion.
++In both cases the initial triple contains 1. This disproves propagation of the two disk tests
++from the initial time. It does not characterize all sufficient influence sets.
+ 
+ **Proposition A3 (sharpness of `d+2` for wall-by-wall positivity).** Let `k >= 2` and `D = d+2k`. Take any wall
+-whose polyhedron in `H` has the form `f + (Q × R^{2k−3})`, with `Q` a bounded polytope in a `(d+2)`-dimensional
++whose polyhedron in H has the form f + (Q × R^{2k−3}), with Q a bounded full-dimensional polytope in a (d+2)-dimensional
+ `L_0` lying strictly inside the disk `|y|^2 < ρ^2`. For example, `Q` can be a `(d+2)`-simplex cut out by `d+3`
+-balls whose normals span `L`, so the local rank is `d+3`; this is realizable by choosing centers in `L` and
+-radii. Then near `u = 0`,
++balls. In coordinates f=0 take base centers ±e normal to H with squared radii 1+ρ². For each
++inequality n·y ≤ c choose a third center w=n+αe with squared radius |w|²+ρ²−2c, taking |α|
++large if necessary. The projected normals span L_0. Thus the centers have affine rank d+3.
++For a compact full-dimensional Q strictly inside the disk, differentiation under the integral near u=0 gives
+ `∂_u^k m = ω_{2k−3} P(k−3/2, k) ∫_Q (ρ^2+u−|y|^2)^{−3/2} dy < 0`, because `P(k−3/2,k) < 0` (C4A).
+-So individual wall terms in (3.2) can be strictly negative once the local rank reaches `d+3`. Any proof beyond
+-Theorem A must use cancellation between walls or more geometry. Theorem B is such geometry. (This is a statement
+-about configurations in `R^{d+2k}`. We do not claim such a wall occurs along a BC motion with `d'_ij > 0`, and it
+-is not a counterexample to KP.)
++This proves a sharp threshold for arbitrary individual walls. A growing pair with this behavior
++on the actual interpolation is given in the referee examples below. No conclusion about the
++sign of the sum or its time integral follows.
+ 
+ ## 5. Track B — radial convexity from the radical foot
+ 
+@@ -195,9 +236,10 @@
+ 
+ *Proof.* `π_i(f)−π_l(f) = R_l−R_i−D_il−2λ⟨p_i−p_l, p_j−p_i⟩` and `⟨p_i−p_l, p_j−p_i⟩ = (D_jl−D_il−D_ij)/2`. ∎
+ 
+-**Lemma B1′ (lower bounds along rays).** Let `Q = ∩_l {y ∈ R^{a'} : ⟨y,n_l⟩ <= c_l}` with all `c_l < 0` and
+-`a' >= 2`. Every ray from the origin meets `Q` in `[α(θ),∞)` or not at all, with
+-`α(θ) >= min_l |c_l|/|n_l| > 0`. So `σ_Q(R)` is nondecreasing, `h` is nondecreasing, and `h ≡ 0` near `0`.
++**Lemma B1′ (lower bounds along rays).** Take a finite nonempty system Q of inequalities
++⟨y,n_l⟩ ≤ c_l < 0 in dimension a'≥2. A zero normal makes Q empty. Otherwise every ray
++meets Q in [α(θ),∞) or misses it, with α(θ) ≥ min_l |c_l|/|n_l| > 0. Hence σ_Q and h are
++nondecreasing, and h vanishes near zero.
+ 
+ *Proof.* If `⟨θ,n_l⟩ >= 0`, then `R⟨θ,n_l⟩ >= 0 > c_l` has no solution. Otherwise the constraint reads
+ `R >= c_l/⟨θ,n_l⟩ > 0`. ∎
+@@ -212,29 +254,34 @@
+ Then KP holds for `p → p'`. For `d ∈ {3,4}` the rank bound in (b) is automatic (`jrank <= 2d <= d+4`), so (b) is
+ just the radial condition.
+ 
+-*Proof.* Case (a) is Theorem A. In case (b), take `t ∈ (0,1)`. By (1.1) and Lemma B1, every
+-`l ∈ N^δ_ij(t) ⊆ N_ij` has `f_ij(t)` strictly outside its halfspace. So in Lemma 3.4 all `c_l < 0`.
+-
+-If `a' <= 1`, then `ℓ <= 2 <= d+2` and case (a) applies. Otherwise Lemma B1′ gives `h' >= 0` (a measure) and
++*Proof.* Use the pairwise argument of A in case (a) or whenever the current ℓ≤d+2, regardless
++of initial rank. Otherwise use (b) at this interior time. Remove i and j from the list of constraints.
++The remaining list is nonempty since ℓ>d+2. By Lemmas 3.3 and B1 every retained inequality
++has negative offset relative to the foot. Now a'=ℓ−1≥2. Lemma B1′ gives h' ≥ 0 (a measure) and
+ `h(0+) = 0`. Also `ℓ <= d+4` gives `b >= 2k−4`, so `K_b^{(k−1)} >= 0`. Hence
+ `∂_u^k m = ω_b K_b^{(k−1)} * h' >= 0`. Conclude with (3.2). ∎
+ 
+ **Why this is the right form of the #599 "radial convexity" test.** For `k = 2`, which is all that `d ∈ {3,4}`
+-needs, `∂_u^2 m >= 0` says exactly that the wall volume is **convex in `u = r^2`-shift**. Case (b) supplies this
+-because `m = M∘g` with `M` convex and nondecreasing and `g(u) = (ρ^2+u)_+^{(D−1)/2}` convex. For `k >= 3`, radial
+-lower bounds alone are not enough in our argument. One needs `b >= 2k−4`, and C4B shows the coefficient turns
+-negative at `b = 2k−5`. **Upper bounds along rays are harmful.** A ray leaving `P` inside the disk gives a
+-downward kink, and its delta enters `∂_u^2 m` with a negative sign.
++needs, `∂_u^2 m >= 0` says exactly that the wall volume is **convex in the common squared-radius increment**. Case (b) supplies this
++because in the full wall space each allowed ray contributes (g−α^{D−1})_+/(D−1), where
++g(u)=(ρ²+u)_+^{(D−1)/2} is convex. For k≥3 the bound b≥2k−4 is sharp for the kernel
++argument. Below it the derivative kernel fails positivity (already test h a single upward step at 1
++for b=2k−5). This test alone would not prove geometric sharpness. See the referee examples.
++For lower b the same kernel obstruction follows by convolution with the positive radial
++measure of the missing free coordinates to reach 2k−5. An upper cutoff contributes a negative kink on its individual ray. The angular average may smooth it.
+ 
+ **Lemma B2 (triangle identity; certificates C5c, C5d).** As a polynomial identity in
+ `(D_ij, D_il, D_jl, R_i, R_j, R_l)`,
+ 
+     Φ_{ij|l} + Φ_{jl|i} + Φ_{li|j} = −(2(D_ijD_il + D_ijD_jl + D_ilD_jl) − D_ij^2 − D_il^2 − D_jl^2) = −16·Area^2 .
+ 
+-More precisely, `Φ_{ij|l} = −λ_l · 16·Area^2`, where `λ_l` is the barycentric coordinate of the radical center
+-at vertex `l`. **Consequence:** at most two of the three radical feet of any triangle are strictly owned by the
+-opposite ball. So three changed walls `(i,j), (j,l), (i,l)` with `B_i ∩ B_j ∩ B_l ≠ ∅` can never all be handled
+-by (b) at the same time.
++For a noncollinear triangle only, Φ_{ij|l} = −λ_l · 16·Area², where λ_l is the coordinate
++at l of the unique radical center in the triangle plane. Indeed write that center as f+λ_l h,
++where h is the component of p_l−p_i perpendicular to p_j−p_i. The power difference at f
++is −2λ_l |h|². Multiplying by 2D_ij proves the formula, and summation proves the cyclic
++identity, which also follows by polynomial expansion and holds in degenerate cases.
++Consequently at most two of the three feet are strictly owned. Thus three changed walls
++(i,j), (j,l), (i,l) with a common initial triple point cannot all be handled by (b).
+ 
+ **Example E4 (local certificate for (b) where (a) fails; certificate C9).** Take `d = 3` and `R = 2` for all
+ balls. The pair is `i = (−1,0,0) → (−6/5,0,0)` and `j = (1,0,0) → (6/5,0,0)`. Five balls `l` near the origin move
+@@ -245,10 +292,42 @@
+ * `jrank(N_ij) = 6 > 5`, so (a) fails.
+ * Each `Φ_l(σ)` is positive on `[0,1]`, by exact quadratic certificates.
+ 
+-**5.4 Honest limitation (open).** A randomized search over `d = 3` two-rigid-body configurations
+-(`explore/search_thmB*.py`; exploration only, not a certificate) found **no complete** configuration in which
+-every changed wall satisfies (a) or (b) while some wall needs (b). Lemma B2 explains part of the obstruction.
+-Whether Theorem B is strictly stronger than Theorem A on complete configurations is **open**.
++**Referee examples.** The following additions are separate from the C1–C10 receipts.
++
++For a complete separation take m=3 or 4, d=m+2. Use anchors 0,e_1/2,e_2/2 and the first m
++directions u in (e_1,e_2,−e_1,−e_2), each assigned a different axis w among e_3,…,e_d.
++For each direction take A=2u+w/10 and B=u+w/10. Change only B to u−w/10 in every pair.
++Use R_x=10^6+|x|²+Z_x, with Z_A=100 and all other Z=0. All balls contain 0 initially.
++Only matched distances grow, from square 1 to 26/25. The fixed centers span d dimensions
++and the m displacements are independent, so every initial influence set has joint rank d+m.
++At parameter σ write the lifted centers as a,b. They retain their norms. The foot is
++f=a−λ(a−b), λ=(52+σ/50)/(1+σ/25), with 50≤λ≤52. Smaller power corresponds to larger
++score 2x·f+Z_x at lifted center x. The common pair score 108+1/50−(4+σ/25)λ is below −91.
++All other scores are at least −50 by orthogonality and the anchor lengths. Thus every changed
++pair passes (b). At σ=1/2 the point (w,501w) in the two blocks has tied scores 100+1/5
++for this pair, strictly above every other score and strictly inside both balls. The wall has
++positive relative volume. This separates the hypotheses even at d+4 when m=4.
++
++For a negative A3 term in d=3, take ±e_1 going to ±5e_1 and six centers ±2e_s going to
++±8e_s+w_s, with (w_1,w_2,w_3)=(e_2,e_3,−e_2−e_3). Every distance increases by direct
++comparison. Write v for the lifted centers at t=1/2 in six coordinates before padding.
++Set R=100+|v|² on the first pair and R=100+|v|²−1/10 on the six others. All eight
++initial balls contain 0. The wall in the first six coordinates satisfies y·v_1=0 for the first
++center and 2y·v_l≤1/10 for the six cutters. Their normals sum to zero. Omitting each cutter
++in order (+ then − per axis), the other five equalities and the bisector give unique vertices
++of squared norms 287/400, 287/400, 397/800, 301/800, 193/800, 97/800. Positive balance
++and full projected rank make this a simplex. The disk parameter is 100. One free coordinate
++remains, so A3 gives strict negativity. All strict margins persist on a time neighborhood.
++
++For a sharp radial wall in the ambient problem let k≥3, b=2k−5 and n=d+3. In dimension
++a'=n+1 take Q_ε given by x≥1 and |y_j|≤ε(x−1/2) for j=1,…,n. All offsets are negative.
++Use the realization in A3 with these inequalities and b free coordinates. After division by
++ω_b(2ε)^n the volume at disk parameter T tends locally uniformly as ε↓0 to
++∫_1^∞ (x−1/2)^n (T−x²)_+^{b/2} dx by rescaling the box and uniform continuity on compact
++sets. At T=1+u, u>0, substitution z=x²−1 gives u^{k−3/2} times a smooth factor positive
++at zero (scale z by u). Its kth derivative is strictly negative just to the right of zero.
++Positive distributions are closed under limits, so sufficiently thin boxes violate positivity.
++This concerns individual walls, without a global expansion hypothesis.
+ 
+ ## 6. Track C — Gram, inertia, and the `R^{d+2}` question
+ 
+@@ -262,9 +341,12 @@
+ there is `dim ker G − dim(ker G ∩ ker G') = (N−rank G) − (N−jrank)`. ∎
+ 
+ **Proposition C1 ([BC] Lemma 1 + Remark 1; N0).** If `jrank(all) <= d+2`, then KP holds for unions and
+-intersections. The reason is that the BC motion then has piecewise-constant affine span of dimension `<= d+2`.
+-BC Cor. 3 (`p_i − p'_i` in a 2-plane) and Cor. 4 (`N <= d+3`) are special cases. Equivalently, there is an affine
+-map `A` with `p'_i − Ap_i` in a fixed 2-plane.
++intersections. The dimension of the affine span is piecewise constant and ≤d+2. BC Cor. 3
++and Cor. 4 follow. For r=rank G the equivalent affine condition is that all p'_i−Ap_i lie in
++a linear space of dimension ≤d+2−r for some affine A. Indeed project the joint direction
++space to the first factor and choose a linear section on its image. The residuals after
++translation lie in the kernel of that projection, of dimension jrank−r. Conversely a graph
++over the initial affine hull plus the residual space bounds joint rank by r plus its dimension.
+ 
+ **Corollary C3.** If `n_+(G'−G) <= d+2−rank G` or `n_−(G'−G) <= d+2−rank G'`, then KP holds. In particular
+ **at most two positive or at most two negative eigenvalues of `G'−G` suffice, in every dimension and for every
+@@ -272,10 +354,13 @@
+ E3b has `inertia(G'−G) = (2,2,3)` and `rank(G'−G) = 4`, so the inertia test strictly extends `rank(G'−G) <= 2`.
+ 
+ **Remark C4 (no characterization).** `jrank <= d+2` characterizes exactly when *the BC/Gram-linear motion*
+-fits in `R^{d+2}`. It does **not** characterize the existence of *some* monotone motion in `R^{d+2}`. In E3
+-(certificate C8), three straight-line outward moves of hull vertices give a monotone motion inside `R^3`, yet
+-`jrank = 6` and `inertia(G'−G) = (3,3,1)`. [CTZ] shows that in general no characterization by a fixed extra
+-dimension can hold.
++can be realized up to time-dependent isometry in R^{d+2}. For sufficiency, translate away the
++centroid and take the positive square root of the interpolated centered Gram matrix on its
++fixed interior column space. It is smooth there and continuous to the ends. Embed that space
++isometrically in R^{d+2}, then append rigid motions to match endpoint placements (each endpoint
++span has positive codimension so a proper rotation suffices). E3 instead has an expanding
++motion in R³ despite jrank=6 and inertia (3,3,1). [CTZ] rules out a universal constant number
++of extra dimensions independent of d.
+ 
+ ## 7. Verification receipts
+ 
+@@ -287,9 +372,9 @@
+ | `python3 -I -B run_r4.py` | `R4: 9/9 runs exit 0 with empty stderr; stdout parity per script: YES` |
+ 
+ * **Hygiene.** No float literals or calls, no `/` or `//`, no `assert`, and imports limited to
+-  `sys, ast, fractions` in both verifiers. Each verifier enforces this on itself by AST check, and the
+-  independent one also checks the primary verifier.
+-* **Independence.** The re-checker shares no code. It uses different algorithms: Bareiss rank,
++  sys, ast, fractions in both verifiers. The syntax checks cover the listed direct forms and selected
++  additional patterns. They do not certify exactness of arbitrary edited programs.
++* **Independence.** The re-checker uses different algorithms for key operations, including Bareiss rank,
+   Faddeev–LeVerrier characteristic polynomial with Descartes' rule for inertia, and a grid `{0..3}^6`
+   determination proof of the polynomial identities.
+ * **Mutant coverage.** Certificate and data tampering, matrix and sign flips, counterexample invalidation, and
+@@ -297,8 +382,7 @@
+ * **R4 history.** The first R4 run caught `ResourceWarning`s under `-W error` from unclosed files. These were
+   fixed, and the final run is clean.
+ * **Pinned files.** All release files are pinned in `SHA256SUMS`, including the two archived prior-art PDFs.
+-* **CPU.** At most 2 workers were used, only during exploration. All verification runs are sequential, and
+-  temporary directories are removed.
++* Verification is sequential. The mutation harness requires explicit failed checks and clean stderr.
+ 
+ ## 8. Novelty separation (summary; full table in `PRIOR_ART_KP599.md`)
+ 
+@@ -319,12 +403,11 @@
+ 
+ ## 9. Limitations and open questions
+ 
+-1. KP remains open for `d >= 3`. Theorems A and B are conditional criteria for **unions**. The intersection
+-   analogue would use farthest-point walls with reversed signs and is not done here.
+-2. Theorem B's hypothesis (b) is time-dependent. It is checkable exactly (quadratics in `σ`), but no complete
+-   configuration separating B from A was found (§5.4).
+-3. Open: do negative wall terms (Prop. A3) actually occur along BC motions of `d`-dimensional expansions? If
+-   not, BC Remark 3 might hold for structural reasons. If they do, cancellation between walls is unavoidable.
+-4. Open: a version of Theorem A in which the rank hypothesis is checked along the motion. This could use
+-   `N^δ_ij(t)` and time-dependent ranks, possibly via a better choice of motion than BC's. Such a version could
+-   cover configurations whose initial influence sets are large but shrink immediately.
++1. Theorems A and B address unions. A farthest-wall analogue is outside this report.
++2. B is strictly more general than A as a sufficient test. No separation from all other motion arguments is claimed.
++3. A negative individual term need not give a negative time-integrated sum.
++4. With the same endpoint conditions, a uniform shift interval and a piecewise smooth expansion
++   with distinct centers and a valid integrated formula, the master inequality already suffices if the
++   current ranks of enlarged influence sets obey the bound almost everywhere on moving pairs.
++   For this interpolation the enlarged triples persist near time zero by the strict enlargement
++   and finiteness, so this observation alone gives no improved initial test.
+--- a/PRIOR_ART_KP599.md
++++ b/PRIOR_ART_KP599.md
+@@ -1,7 +1,7 @@
+ # PRIOR_ART_KP599.md — prior-art ledger for KP599 (Kneser–Poulsen, `1337isnot1337/solved-conjectures#599`)
+ 
+-Law-4 policy: every attribution below was checked against a primary source that was actually read
+-in this session, unless the entry says "not re-read". Status labels used for our results:
++The table records the scope of the original reading. The appended comparisons are separate.
++The classifications distinguish known results from provisional claims.
+ **N0** = already in the literature (no novelty claimed). **N1_provisional** = we found no prior statement, but
+ priority is provisional and the item may be folklore.
+ 
+@@ -30,12 +30,15 @@
+   has monotone distances.
+ * Thm 1: a piecewise-smooth expansion inside `E^{n+2}` implies the union and intersection inequalities in `E^n`.
+ * Cor. 3: KP holds if the vectors `p_i − q_i` lie in a 2-dimensional subspace.
+-* Remark 1: it suffices that the affine span of the motion has dimension `<= n+2` and is piecewise constant.
++* Remark 1 asks that the dimension of the moving affine span be piecewise constant and at most n+2.
+ * Cor. 4: `N <= n+3`.
+-* Cor. 5: KP holds if `q_i ∈ {p_i, λp_i}`.
++* Cor. 5 assumes a common λ>1 with q_i in {p_i, λp_i} and an expansion.
+ * Cor. 7: nonemptiness of intersections is monotone (Kirszbraun).
+ * Thm 3: the weighted boundary volume is monotone under smooth expansions.
+-* Remark 3: positivity of the mixed derivative `∂^{k+1}_{t,s^k}` of the walls in `E^{4k}` would give KP in `E^{2k}`.
++* Remark 3 asks for opposite signs of the mixed derivatives of the total union and intersection
++  volumes in E^{4k}, expressed as weighted sums of wall derivatives.
++* Theorem 2 as printed needs care with coincident power facets under the closed-wall convention.
++  See the direct proof of the integrated formula in the report.
+ 
+ **Gorbovickis 2014.**
+ * Thm 1.3: KP holds if, in the initial configuration, the intersection of every pair of balls meets at most
+@@ -43,10 +46,10 @@
+ * The mechanism:
+   * Lemma 3.1 = BC Cor. 6.
+   * Cor. 3.2 gives `π^k Vol_n` as a `k`-th `s`-derivative.
+-  * Lemma 3.3: if a polyhedron is cut out by `n` halfspaces in `E^{n+2k}`, the `(k+1)`-th `s`-derivative is
+-    nonnegative.
++  * Lemma 3.3 assumes n≥3 and k≥0, with n halfspaces in E^{n+2k}. It proves nonnegativity
++    of the (k+1)-st derivative. For walls the substitutions are n=d+1 and k replaced by k−1.
+   * Lemmas 4.3 and 5.1 and Cor. 5.3 run this along Alexander's motion. That motion keeps the points affinely
+-    independent in `E^{d+2k}` with `d+2k >= N−1`.
++    independent after perturbation in E^{d+2k} with d+2k ≥ N−1. See pp. 9–10 for the limit.
+   * Kirszbraun propagates "niceness" along the motion.
+ 
+ **Cheng–Tan–Zheng 2011.** For every `d >= 2` there are configurations of `(d+1)^2` points in `E^d` with
+@@ -64,19 +67,23 @@
+ | Lemma C2: `jrank = rank(G+G') = dim(col G + col G')`; `n_+(G'−G) >= jrank − rank G` and `n_-(G'−G) >= jrank − rank G'` (§6) | elementary linear algebra; no prior statement found | N1_provisional (minor) |
+ | Cor. C3: `n_+(G'−G) <= 2` or `n_-(G'−G) <= 2` ⇒ KP (§6) | reformulation of BC Remark 1 through Lemma C2 | N1_provisional (minor; substance is BC) |
+ | Remark C4 / E3: `jrank <= d+2` is not necessary for a monotone motion in `R^{d+2}` (§6) | trivial observation, certified exactly | N0-level |
+-| **Theorem A**: wall-local joint-affine-rank criterion, with only strictly changed, intersecting pairs constrained (§4) | The idea is the #599 lead ("joint affine rank of the balls capable of influencing each power wall"). The derivative mechanism is Gorbovickis'. New here: BC's 2d-dimensional motion replaces Alexander's, joint rank replaces cardinality, and a distributional proof removes the affine-independence perturbation step. | N1_provisional. Credit for the formulation belongs to the #599 author. We supply a complete proof. |
++| Theorem A | The local joint-rank proposal is credited to #599. The proof combines the unperturbed lift with the derivative mechanism of Gorbovickis, using distributions to dispense with his independence perturbation. BC §2 relates its lift to Alexander. | N1_provisional |
+ | Cor. A1: Theorem A ⇒ Gorbovickis Thm 1.3 (§4) | recovers known result | N0 |
+ | Prop. A2 / E2: influence sets defined by the wall disk (halfspace cuts or ball touches) are not monotone under expansion; triple-intersection sets are (BC Cor. 7) (§4) | no prior statement found | N1_provisional (small) |
+-| Prop. A3: wall-level `k`-th derivative can be strictly negative once local joint rank is `d+3` (sharpness of `d+2` in the wall-by-wall method) (§4) | complements Gorbovickis Lemma 3.3 and qualifies BC Remark 3 wall-by-wall | N1_provisional |
++| Prop. A3 | A negative wall derivative at affine rank d+3, including a referee example on the actual interpolation. No sign conclusion for the weighted sum. | N1_provisional |
+ | **Theorem B**: radial (lower-bound-only) criterion. Local joint rank up to `d+4` is allowed when every influencing ball strictly power-owns the radical foot along the motion. For `d ∈ {3,4}` there is no rank condition. (§5) | The idea is the #599 "radial convexity" lead. We give the precise form, a proof, and its limit `b >= 2k−4`. | N1_provisional (credit for the idea: #599 author) |
+-| Lemma B2 (triangle identity `Φ_{ij|l}+Φ_{jl|i}+Φ_{li|j} = −16·Area²`; `Φ_{ij|l} = −λ_l·CM`) (§5) | elementary barycentric identity for the radical centre; likely classical in some form | identity: N0-likely; consequence for Theorem B: N1_provisional |
+-| Example E1 (Theorem A applies; BC Remark 1/Cor 3/Cor 4 and Gorbovickis Thm 1.3 do not) (§4) | illustrative; ad-hoc chaining arguments for this specific instance are not excluded | N1_provisional (illustration only) |
++| Lemma B2 | Polynomial cyclic identity for all triples and radical-center interpretation for noncollinear triples. | N0-level algebra, N1_provisional application |
++| E1 | Theorem A applies outside the count bound and the global lift test. BC Remark 1 applies via straight interpolation. | illustration |
+ 
+ ## 4. Explicit non-claims
+ 
+-* **The Kneser–Poulsen conjecture is NOT resolved** for any `d >= 3`.
++* This report does not resolve unrestricted KP. No priority or verification claim is made about recent preprints.
++  In particular see the [d+5 result](https://arxiv.org/abs/2611.41086) and the
++  [proposed spherical-cap proof](https://hexagonmath.org/2612.04790v1).
++  The endpoint integral is also explicit in [equations (2.7)–(2.8)](https://arxiv.org/pdf/2611.41086#page=4).
+ * We claim no priority for: Csikós' formula; the BC motion; BC Theorem 1, Remark 1, Cor. 3, Cor. 4, Cor. 5,
+   Cor. 7; the `(d+2k)`-dimensional `s`-derivative mechanism (Gorbovickis / BC Remark 3); Kirszbraun's theorem.
+ * Theorems A and B are proved for **unions** only. The intersection analogue (farthest-point walls) is not
+   treated.
+-* No complete configuration was found in which Theorem B applies but Theorem A does not (see report §5.4).
++* The original search did not separate B from A on complete configurations. The referee examples
++  in the revised report give a separation of the conditions.
+--- a/R4.json
++++ b/R4.json
+@@ -7,21 +7,21 @@
+    "mode": "-I -B",
+    "script": "verify_kp599.py",
+    "stderr_bytes": 0,
+-   "stdout_sha256": "e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929"
++   "stdout_sha256": "40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d"
+   },
+   {
+    "exit": 0,
+    "mode": "-I -O -B",
+    "script": "verify_kp599.py",
+    "stderr_bytes": 0,
+-   "stdout_sha256": "e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929"
++   "stdout_sha256": "40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d"
+   },
+   {
+    "exit": 0,
+    "mode": "-I -B -W error",
+    "script": "verify_kp599.py",
+    "stderr_bytes": 0,
+-   "stdout_sha256": "e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929"
++   "stdout_sha256": "40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d"
+   },
+   {
+    "exit": 0,
+--- a/R4_logs/verify_kp599.IB.out
++++ b/R4_logs/verify_kp599.IB.out
+@@ -60,7 +60,7 @@
+ PASS  C5c triangle identity Phi_ij|l + Phi_jl|i + Phi_li|j = -CM (symbolic expansion)
+ PASS  C5d Phi_ij|l = -lambda_l(radical center) * CM, CM = 16 Area^2, 30 planar LCG triangles
+ PASS  C6a E1 is an expansion with every pair strictly changed
+-PASS  C6b E1 global jrank = 6 > d+2 = 5 and N = 16 > d+3 (BC Remark 1/Cor 3/Cor 4 inapplicable)
++PASS  C6b E1 jrank = 6, N = 16, straight interpolation expands (BC Remark 1 applies)
+ PASS  C6c E1 every possibly-intersecting pair (45 pairs) has jrank(Nhat_ij) <= 5 (max 3)
+ PASS  C6d E1 Gorbovickis hypothesis fails: (3/7,3/7,3/7) lies in balls 0..6 (5 > d+1 others meet B_0 cap B_1)
+ PASS  C7 E2 radical feet f(0)=3/2, f(1)=57/40, disk radius^2 Ri-f^2 > 0 at both times
+--- a/R4_logs/verify_kp599.IBWerror.out
++++ b/R4_logs/verify_kp599.IBWerror.out
+@@ -60,7 +60,7 @@
+ PASS  C5c triangle identity Phi_ij|l + Phi_jl|i + Phi_li|j = -CM (symbolic expansion)
+ PASS  C5d Phi_ij|l = -lambda_l(radical center) * CM, CM = 16 Area^2, 30 planar LCG triangles
+ PASS  C6a E1 is an expansion with every pair strictly changed
+-PASS  C6b E1 global jrank = 6 > d+2 = 5 and N = 16 > d+3 (BC Remark 1/Cor 3/Cor 4 inapplicable)
++PASS  C6b E1 jrank = 6, N = 16, straight interpolation expands (BC Remark 1 applies)
+ PASS  C6c E1 every possibly-intersecting pair (45 pairs) has jrank(Nhat_ij) <= 5 (max 3)
+ PASS  C6d E1 Gorbovickis hypothesis fails: (3/7,3/7,3/7) lies in balls 0..6 (5 > d+1 others meet B_0 cap B_1)
+ PASS  C7 E2 radical feet f(0)=3/2, f(1)=57/40, disk radius^2 Ri-f^2 > 0 at both times
+--- a/R4_logs/verify_kp599.IOB.out
++++ b/R4_logs/verify_kp599.IOB.out
+@@ -60,7 +60,7 @@
+ PASS  C5c triangle identity Phi_ij|l + Phi_jl|i + Phi_li|j = -CM (symbolic expansion)
+ PASS  C5d Phi_ij|l = -lambda_l(radical center) * CM, CM = 16 Area^2, 30 planar LCG triangles
+ PASS  C6a E1 is an expansion with every pair strictly changed
+-PASS  C6b E1 global jrank = 6 > d+2 = 5 and N = 16 > d+3 (BC Remark 1/Cor 3/Cor 4 inapplicable)
++PASS  C6b E1 jrank = 6, N = 16, straight interpolation expands (BC Remark 1 applies)
+ PASS  C6c E1 every possibly-intersecting pair (45 pairs) has jrank(Nhat_ij) <= 5 (max 3)
+ PASS  C6d E1 Gorbovickis hypothesis fails: (3/7,3/7,3/7) lies in balls 0..6 (5 > d+1 others meet B_0 cap B_1)
+ PASS  C7 E2 radical feet f(0)=3/2, f(1)=57/40, disk radius^2 Ri-f^2 > 0 at both times
+--- a/independent_recheck.py
++++ b/independent_recheck.py
+@@ -19,7 +19,9 @@
+ 
+ 
+ def claim(tag, cond):
+-    RESULTS.append(bool(cond))
++    if type(cond) is not bool:
++        cond = False
++    RESULTS.append(cond)
+     print("[%s] %s" % ("ok" if cond else "XX", tag))
+ 
+ 
+@@ -35,13 +37,19 @@
+     return (a * b) * recip(x) if x else 0
+ 
+ 
++def integral(x):
++    if x.denominator != 1:
++        raise ArithmeticError("nonintegral scaling")
++    return x.numerator
++
++
+ def bareiss_rank(rows):
+     M = []
+     for r in rows:
+         L = 1
+         for v in r:
+-            L = int(lcm(L, Q(v).denominator))
+-        M.append([int(Q(v) * L) for v in r])
++            L = integral(lcm(L, Q(v).denominator))
++        M.append([integral(Q(v) * L) for v in r])
+     if not M:
+         return 0
+     m, n = len(M), len(M[0])
+@@ -58,6 +66,8 @@
+             for j in range(col + 1, n):
+                 num = M[i][j] * M[rk][col] - M[i][col] * M[rk][j]
+                 qq, rr = divmod(num, prev)
++                if rr:
++                    raise ArithmeticError("non-exact Bareiss step")
+                 M[i][j] = qq
+             M[i][col] = 0
+         prev = M[rk][col]
+@@ -323,7 +333,7 @@
+         if pw[0] != pw[1] or Phi(Dij, sq(pi_, pl), sq(pj, pl), R[0], R[1], R[2]) != 2 * Dij * (pw[0] - pw[2]):
+             good = False
+         cnt += 1
+-    claim("C5a Phi = 2 D_ij (pow_i - pow_l)(radical foot), 40 LCG draws", good)
++    claim("C5a Phi = 2 D_ij (pow_i - pow_l)(radical foot), 40 LCG draws", good and st == 1751560842)
+     grid = range(4)
+     gs = True
+     gt = True
+@@ -376,7 +386,7 @@
+         if Phi(D01, D02, D12, R[0], R[1], R[2]) != -l2 * cm or cm != 4 * twoA * twoA:
+             good = False
+         cnt += 1
+-    claim("C5d Phi = -lambda_l * CM (Cramer barycentrics), CM = 16 Area^2, 30 draws", good)
++    claim("C5d Phi = -lambda_l * CM (Cramer barycentrics), CM = 16 Area^2, 30 draws", good and st == 1367191900)
+ 
+ 
+ def disjoint_cert(D, Ra, Rb):
+@@ -389,14 +399,16 @@
+     claim("C6a E1 strict expansion", expansion(P, Pp, strict=True))
+     claim("C6b E1 jrank(all)=6, N=16", joint_rank(P, Pp, range(16)) == 6 and len(P) == 16)
+     mx = 0
++    kept = 0
+     for i in range(16):
+         for j in range(i + 1, 16):
+             if disjoint_cert(sq(P[i], P[j]), R[i], R[j]):
+                 continue
++            kept += 1
+             S = [k for k in range(16) if k == i or k == j or
+                  not (disjoint_cert(sq(P[i], P[k]), R[i], R[k]) or disjoint_cert(sq(P[j], P[k]), R[j], R[k]))]
+             mx = max(mx, joint_rank(P, Pp, S))
+-    claim("C6c E1 max jrank(Nhat_ij) over possibly-intersecting pairs = %d <= 5 (spec: 3)" % mx, mx == 3)
++    claim("C6c E1 max jrank(Nhat_ij) over possibly-intersecting pairs = %d <= 5 (spec: 3)" % mx, mx == 3 and kept == 45)
+     x = (Q(3, 7),) * 3
+     claim("C6d E1 (3/7,3/7,3/7) in balls 0..6", all(sq(x, P[t]) <= R[t] for t in range(7)))
+ 
+@@ -406,9 +418,14 @@
+ 
+     def f(dd):
+         return (dd * dd + Ri - Rj) * recip(2 * dd)
+-    f0, f1 = f(Q(1)), f(Q(5, 4))
++    start, end = (0, 1, -1), (0, Q(5, 4), -1)
++    f0, f1 = f(start[1]), f(end[1])
+     claim("C7 feet and disk radii", f0 == Q(3, 2) and f1 == Q(57, 40) and f0 * f0 < Ri and f1 * f1 < Ri)
+-    claim("C7 expansion 1->5/4, 1->1, 2->9/4", Q(5, 4) >= 1 and Q(9, 4) >= 2)
++    def lengths(x):
++        return tuple(abs(x[i] - x[j]) for i, j in ((0, 1), (0, 2), (1, 2)))
++    before, after = lengths(start), lengths(end)
++    claim("C7 expansion 1->5/4, 1->1, 2->9/4", before == (1, 1, 2) and
++          after == (Q(5, 4), 1, Q(9, 4)) and all(a <= b for a, b in zip(before, after)))
+     Rk = Q(198, 25)
+     g0 = Rk - 5 - 2 * f0
+     g1 = Rk - 5 - 2 * f1
+@@ -419,7 +436,7 @@
+     Rk1 = Q(15129, 2500)
+     claim("C7 (I1) pow_k(f0)=124/625>0, pow_k(f1)<0", (f0 + 1) ** 2 - Rk1 == Q(124, 625) and (f1 + 1) ** 2 - Rk1 < 0)
+     claim("C7 witness x=1 in B_i, B_j(time 0), B_k (both radii)",
+-          1 <= Ri and 0 <= Rj and 4 <= Rk1 and 4 <= Rk)
++          all((1 - x) ** 2 <= r for z in (Rk, Rk1) for x, r in zip(start, (Ri, Rj, z))))
+ 
+ 
+ def c8():
+@@ -478,6 +495,12 @@
+                 bad += 1
+             elif isinstance(nd, (ast.BinOp, ast.AugAssign)) and type(nd.op) in (ast.Div, ast.FloorDiv):
+                 bad += 1
++            elif isinstance(nd, ast.Assign) and getattr(nd.value, "id", None) in {"complex", "float"}:
++                bad += 1
++            elif isinstance(nd, ast.BinOp) and type(nd.op) is ast.Pow and type(getattr(nd.right, "op", None)) is ast.USub:
++                bad += 1
++            elif isinstance(nd, ast.Call) and getattr(nd.func, "id", None) in {"Q", "Fr", "Fraction"} and any(type(getattr(a, "value", None)) is bool for a in nd.args):
++                bad += 1
+             elif isinstance(nd, ast.Assert):
+                 bad += 1
+             elif isinstance(nd, ast.Import) and any(a.name.split(".")[0] not in ("sys", "ast", "fractions", "hashlib") for a in nd.names):
+@@ -492,5 +515,5 @@
+     for f in (c1, c2, c3, c4, c5, c6, c7, c8, c9, c10):
+         f()
+     good = sum(RESULTS)
+-    print("INDEPENDENT_RECHECK: %d/%d claims confirmed%s" % (good, len(RESULTS), "" if good == len(RESULTS) else " -- FAILURE"))
+-    sys.exit(0 if good == len(RESULTS) else 1)
++    print("INDEPENDENT_RECHECK: %d/%d claims confirmed%s" % (good, len(RESULTS), "" if good == len(RESULTS) == 76 else " -- FAILURE"))
++    sys.exit(0 if good == len(RESULTS) == 76 else 1)
+--- a/mutate_kp599.py
++++ b/mutate_kp599.py
+@@ -3,8 +3,8 @@
+ 
+ Each mutant is a single exact-substring replacement (which must occur exactly once) in
+ verify_kp599.py or independent_recheck.py.  The mutant is run in a private temporary copy of
+-the release directory; it is KILLED iff its exit status is nonzero or its stdout differs from the
+-golden stdout of the unmutated program.  Required: 100% killed, 0 survivors, 0 invalid mutants.
++the release directory; it is KILLED iff its exit status is 1 with a reported failed check,
++empty stderr and changed stdout.  Required: 100% killed, 0 survivors, 0 invalid mutants.
+ Runs strictly sequentially (1 worker); temporary directories are removed afterwards.
+ """
+ import os
+@@ -63,7 +63,7 @@
+     # ---- AST hygiene (primary)
+     ("float literal injected", V, "HALF = Fraction(1, 2)", "HALF = Fraction(1, 2) + 0 * 0.0"),
+     ("division operator injected", V, "HALF = Fraction(1, 2)", "HALF = Fraction(1) / 2"),
+-    ("assert injected", V, "def check(name, ok):\n    ok = bool(ok)", "def check(name, ok):\n    assert True\n    ok = bool(ok)"),
++    ("assert injected", V, "def check(name, ok):\n    ok = type(ok) is bool and ok", "def check(name, ok):\n    assert True\n    ok = type(ok) is bool and ok"),
+     ("non-stdlib-whitelist import injected", V, "import ast\n", "import ast\nimport math\n"),
+     ("float() call injected", V, "def Fr(a, b=1):\n    return Fraction(a, b)", "def Fr(a, b=1):\n    return Fraction(a, b) if float(1) else 0"),
+     ("floor-division injected", V, "return (1103515245 * x + 12345) % 2147483648", "return (1103515245 * x + 12345) // 1 % 2147483648"),
+@@ -84,6 +84,8 @@
+ def run(path, cwd):
+     p = subprocess.run([sys.executable, "-I", "-B", path], cwd=cwd, capture_output=True, text=True,
+                        env={"PYTHONHASHSEED": "0", "LC_ALL": "C", "PATH": os.environ.get("PATH", "")})
++    if p.stderr:
++        raise RuntimeError("unexpected child stderr", p.stderr)
+     return p.returncode, p.stdout
+ 
+ 
+@@ -112,7 +114,8 @@
+             with open(os.path.join(d, target), "w", encoding="utf-8") as fh:
+                 fh.write(src.replace(old, new))
+             rc, out = run(os.path.join(d, target), d)
+-            if rc != 0 or out != golden[target]:
++            marker = "FAIL  " if target == V else "[XX] "
++            if rc == 1 and out != golden[target] and any(line.startswith(marker) for line in out.splitlines()):
+                 killed += 1
+                 print("M%02d KILLED   (rc=%d) [%s] %s" % (idx, rc, target, desc))
+             else:
+@@ -120,11 +123,11 @@
+                 print("M%02d SURVIVED (rc=%d) [%s] %s" % (idx, rc, target, desc))
+             shutil.rmtree(d)
+     finally:
+-        shutil.rmtree(tmp, ignore_errors=True)
++        shutil.rmtree(tmp)
+     total = len(MUTANTS)
+     print("MUTATION: %d mutants, %d killed, %d survived, %d invalid -> kill rate %d/%d" %
+           (total, killed, survived, invalid, killed, total))
+-    return 0 if (killed == total and survived == 0 and invalid == 0 and total >= 40) else 1
++    return 0 if (killed == total and survived == 0 and invalid == 0 and total == 53) else 1
+ 
+ 
+ if __name__ == "__main__":
+--- a/run_r4.py
++++ b/run_r4.py
+@@ -19,7 +19,7 @@
+ def main():
+     logd = os.path.join(HERE, "R4_logs")
+     os.makedirs(logd, exist_ok=True)
+-    env = {"PYTHONHASHSEED": "0", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "PATH": os.environ.get("PATH", "")}
++    env = {"TMPDIR": HERE, "PYTHONHASHSEED": "0", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1", "PATH": os.environ.get("PATH", "")}
+     runs = []
+     ok_all = True
+     parity_all = True
+--- a/verify_kp599.py
++++ b/verify_kp599.py
+@@ -13,7 +13,7 @@
+ 
+ 
+ def check(name, ok):
+-    ok = bool(ok)
++    ok = type(ok) is bool and ok
+     CHECKS.append((name, ok))
+     sys.stdout.write(("PASS  " if ok else "FAIL  ") + name + "\n")
+     return ok
+@@ -155,6 +155,9 @@
+ 
+ 
+ def to_frac_pts(L):
++    if any(len(p) != 3 or any(type(x) not in (int, Fraction) for x in p) for p in L):
++        check("invalid coordinates", False)
++        sys.exit(1)
+     return [tuple(Fraction(x) for x in p) for p in L]
+ 
+ 
+@@ -456,7 +459,7 @@
+         if not (powi == powj and val == 2 * Dij * (powi - powl)):
+             okA = False
+         done += 1
+-    check("C5a Phi = 2 D_ij (pow_i(f) - pow_l(f)) at the radical foot, 40 LCG configurations in Z^3", okA)
++    check("C5a Phi = 2 D_ij (pow_i(f) - pow_l(f)) at the radical foot, 40 LCG configurations in Z^3", okA and x == 1751560842)
+     a, b, c, Ri, Rj, Rl = [pvar(i) for i in range(6)]
+     P1 = phi_poly(a, b, c, Ri, Rj, Rl)
+     P1s = phi_poly(a, c, b, Rj, Ri, Rl)
+@@ -498,7 +501,7 @@
+         if val != -lam2 * cmv or cmv != 4 * A2 * A2:
+             okD = False
+         done += 1
+-    check("C5d Phi_ij|l = -lambda_l(radical center) * CM, CM = 16 Area^2, 30 planar LCG triangles", okD)
++    check("C5d Phi_ij|l = -lambda_l(radical center) * CM, CM = 16 Area^2, 30 planar LCG triangles", okD and x == 1367191900)
+ 
+ 
+ def C6():
+@@ -506,8 +509,11 @@
+     N = len(P)
+     check("C6a E1 is an expansion with every pair strictly changed", is_expansion(P, Q, strict=True))
+     jr = jrank(P, Q, range(N))
+-    check("C6b E1 global jrank = 6 > d+2 = 5 and N = 16 > d+3 (BC Remark 1/Cor 3/Cor 4 inapplicable)",
+-          jr == 6 and N == 16)
++    velocity = [vsub(q, p) for p, q in zip(P, Q, strict=True)]
++    check("C6b E1 jrank = 6, N = 16, straight interpolation expands (BC Remark 1 applies)",
++          jr == 6 and N == 16 and
++          min(dot(vsub(P[i], P[j]), vsub(velocity[i], velocity[j]))
++              for i in range(N) for j in range(i)) == 1)
+     worst = -1
+     ok = True
+     npairs = 0
+@@ -524,7 +530,7 @@
+             if r > 5:
+                 ok = False
+     check("C6c E1 every possibly-intersecting pair (%d pairs) has jrank(Nhat_ij) <= 5 (max %d)" % (npairs, worst),
+-          ok and worst == 3)
++          ok and npairs == 45 and worst == 3)
+     c = (Fr(3, 7), Fr(3, 7), Fr(3, 7))
+     check("C6d E1 Gorbovickis hypothesis fails: (3/7,3/7,3/7) lies in balls 0..6 (5 > d+1 others meet B_0 cap B_1)",
+           all(sqd(c, P[t]) <= R[t] for t in range(7)))
+@@ -541,7 +547,8 @@
+     check("C7 E2 radical feet f(0)=3/2, f(1)=57/40, disk radius^2 Ri-f^2 > 0 at both times",
+           f0 == Fr(3, 2) and f1 == Fr(57, 40) and Ri - f0 * f0 > 0 and Ri - f1 * f1 > 0)
+     exp_ok = ((xj1 - xi) ** 2 >= (xj0 - xi) ** 2 and (xj1 - xk) ** 2 >= (xj0 - xk) ** 2)
+-    check("C7 E2 expansion: d_ij 1->5/4, d_ik 1->1, d_jk 2->9/4", exp_ok and (xj1 - xk) == Fr(9, 4))
++    check("C7 E2 expansion: d_ij 1->5/4, d_ik 1->1, d_jk 2->9/4", exp_ok and
++          (xj0 - xi, xj1 - xi, xi - xk, xj0 - xk, xj1 - xk) == (1, Fr(5, 4), 1, 2, Fr(9, 4)))
+     Rk2 = Fr(198, 25)
+ 
+     def cut(f, Rk):  # pow_i(f) - pow_k(f) ; > 0 means k strictly owns the foot (halfspace cuts the wall)
+@@ -573,7 +580,7 @@
+     P, Q, R = example_E4()
+     N = len(P)
+     check("C9a E4 expansion on all 21 pairs and D'_ij > D_ij for the wall (i,j)=(0,1)",
+-          is_expansion(P, Q) and sqd(Q[0], Q[1]) > sqd(P[0], P[1]))
++          N == 7 and Q[2][0] == Fr(1, 100) and is_expansion(P, Q) and sqd(Q[0], Q[1]) > sqd(P[0], P[1]))
+     o = (Fraction(0),) * 3
+     check("C9b E4 origin lies in all 7 balls at time 0, so N_01 contains all five l", all(sqd(o, P[t]) <= R[t] for t in range(N)))
+     jr = jrank(P, Q, range(N))
+@@ -617,6 +624,12 @@
+             bad.append("float()/complex() call")
+         if isinstance(node, (ast.BinOp, ast.AugAssign)) and isinstance(node.op, (ast.Div, ast.FloorDiv)):
+             bad.append("'/' or '//' operator")
++        if isinstance(node, ast.Assign) and getattr(node.value, "id", "") in ("float", "complex"):
++            bad.append("inexact name")
++        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow) and isinstance(node.right, ast.UnaryOp) and isinstance(node.right.op, ast.USub):
++            bad.append("negative exponent")
++        if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("Fr", "Fraction") and any(isinstance(a, ast.Constant) and type(a.value) is bool for a in node.args):
++            bad.append("boolean argument")
+         if isinstance(node, ast.Assert):
+             bad.append("assert")
+         if isinstance(node, ast.Import):
+@@ -635,7 +648,7 @@
+     for fn in (C1, C2, C3, C4, C5, C6, C7, C8, C9, C10):
+         fn()
+     npass = sum(1 for _, ok in CHECKS if ok)
+-    if npass == len(CHECKS):
++    if npass == len(CHECKS) == 77:
+         sys.stdout.write("VERIFY_KP599: ALL %d CHECKS PASS\n" % len(CHECKS))
+         return 0
+     sys.stdout.write("VERIFY_KP599: %d/%d CHECKS PASS -- FAILURE\n" % (npass, len(CHECKS)))
+--- a/SHA256SUMS
++++ b/SHA256SUMS
+@@ -1,7 +1,7 @@
+-e5e3a2ef6c776d975c2bf5bd4dc4fb6e3a0c401669eeac6e5a0675e74ab374ca  CLAIMS_SPEC.md
+-8e16249f2e1edf766207ea81450ca376886a9b548d39d240182eba085993123b  KNESER_POULSEN_599_REPORT.md
+-bc33c6dd1468a5c1ddf1117c6e23d6444c170a2b3a618560f2394b2e97d9905d  PRIOR_ART_KP599.md
+-5985095b4ac7bc7fc787a80b226a78948c0ac34a657ce8cb392686383658056b  R4.json
++5ec643a26cdecf6f99702d23d8e2bd97731bc1068631792a36b170b56cb673c6  CLAIMS_SPEC.md
++6b6a320a09b0716eca49d87abd8a03f2a47c65263a8c8189e6344994fe01146c  KNESER_POULSEN_599_REPORT.md
++691dccc97d1d0c40b9e56d06a14897a57a3c4b72d1cb38a4655368d08e911fa2  PRIOR_ART_KP599.md
++c977fe31f27b09ba9a2a70ae0a9c0c94aeafbd1b125cbd605b57c17b757b71f9  R4.json
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/independent_recheck.IB.err
+ 70189c6781b84136d76fc382d624d31b600085454303ee12f00b832c3782802f  R4_logs/independent_recheck.IB.out
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/independent_recheck.IBWerror.err
+@@ -15,14 +15,14 @@
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/mutate_kp599.IOB.err
+ 7fce25ce7872263374f0339945c36aec08a5d842a417311ae9ec251051ee3355  R4_logs/mutate_kp599.IOB.out
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/verify_kp599.IB.err
+-e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929  R4_logs/verify_kp599.IB.out
++40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d  R4_logs/verify_kp599.IB.out
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/verify_kp599.IBWerror.err
+-e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929  R4_logs/verify_kp599.IBWerror.out
++40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d  R4_logs/verify_kp599.IBWerror.out
+ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  R4_logs/verify_kp599.IOB.err
+-e5bbe912869e822056e163f784a0cc586e25475bb663c84a86c330e4b1a27929  R4_logs/verify_kp599.IOB.out
+-90df873731db02beed60ce69bdae1532915eda1f99ed213a93799d40c59c7b1b  independent_recheck.py
+-8b6fbe54d08a2c11d2cd17be2ae32af202becdffdaa8d554f7b513abcef9605b  mutate_kp599.py
++40f3523fe2f9c5db8a27bec574ba5961880b0cfc2d03361966670ff590668a6d  R4_logs/verify_kp599.IOB.out
++e206483dbb65f9b192746f05c0784c3f9f4e59b4550db493a4770ae23f951157  independent_recheck.py
++2303cd9fc1b5b5655ba10c35a421d63c75b07590c30b4f8354470ad6e5ca966e  mutate_kp599.py
+ 40e36d188a4dd69236770b169238993301d42aa7d1586ac740d19fc637a6b5bc  prior_art_sources/bezdek_connelly_math0108098v1.pdf
+ be9679f31ce54b6f516e5d8ddbc7756f281369b2a40e0793b757ca7c88127e23  prior_art_sources/gorbovickis_cdm_9_1_2014.pdf
+-0d954104b4284e06ed07432a7fefcf2346a21b50b47a50896ba2ddcbe33a2df0  run_r4.py
+-914abea0ba336b6abe1883f0eebe18c2a226b6c5ddd9d78c1e5adf1061cddd5d  verify_kp599.py
++eab9068bf4f50f1e1e40f57c7b98328af6ddb91b838954750bd1e28dd9626e59  run_r4.py
++1e31a2135d2a42557a100f2f6a9974e973468a745e69e2fae59bcdf55ae88a83  verify_kp599.py

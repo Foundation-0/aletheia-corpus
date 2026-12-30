@@ -1,0 +1,46 @@
+def forest_code(edges):
+    # Unrooted trees by minimizing the rooted parenthesis word. Also allow triangles.
+    links=defaultdict(set)
+    for u,v in edges:
+        links[u].add(v)
+        links[v].add(u)
+    def tree(x,y):
+        return '('+''.join(sorted(tree(z,x) for z in links[x] if z!=y))+')'
+    V=set(links)
+    code=[]
+    while V:
+        comp={min(V)}
+        while True:
+            old=len(comp)
+            comp|=set.union(*(links[i] for i in comp))
+            if len(comp)==old:break
+        V-=comp
+        e=sum(len(links[i]) for i in comp)//2
+        if e==len(comp)-1:code.append(min(tree(i,None) for i in comp))
+        else:
+            require(e==len(comp)==3,'component')
+            code.append('T')
+    return tuple(sorted(code))
+
+@lru_cache(None)
+def extension(h,g,info):
+    require(len(g)==len(h)+2 and len(h) in (5,6) and len(rows(h))>=9,'extension size')
+    require(automorphisms(h)==list(info),'component group')
+    tag=forest_code(h)
+    for x in (0,1,2,4,8):
+        for y in (0,1,2,4,8):
+            pool=[e for i,e in enumerate(g[::-1]) if not (x|y)>>i&1]
+            require(any(forest_code(z)==tag for z in combinations(pool,len(h))),'long intersection')
+    require(Fraction(5,2**len(g))>Fraction(1,2**len(h)),'long density')
+    return tag
+
+def long_cases(w):
+    seen=set()
+    for h,g,meta in w['long'].values():
+        for z in (h,g):
+            require(z==sorted(z) and len(set(map(tuple,z)))==len(z) and
+                    all(0<=x<y<17 for x,y in z),'long graph')
+        seen.add(extension(tuple(map(tuple,h)),tuple(map(tuple,g)),tuple(meta)))
+    require(len(seen)==len(w['long'])==14,'large orders')
+    return 25*len(seen)
+

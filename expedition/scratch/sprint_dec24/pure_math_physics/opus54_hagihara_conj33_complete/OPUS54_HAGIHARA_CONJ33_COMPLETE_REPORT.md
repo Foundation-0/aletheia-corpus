@@ -593,6 +593,87 @@ becomes `REJECT`.
 
 *Untrusted numerical sanity (floats, outside the certificate).* Exact orbits (V13) show sign
 changes for W4, W5, W8, W10. In the well-conditioned Euler coordinates, the Euler-regime witnesses
-W1–W3 show log-periodic sign changes at ratio about $e^{\pi/v}$, while the controls do not (§11.5).
+W1–W3 show log-periodic sign changes at ratio about $e^{\pi/v}$, while the controls do not.
 
-__VERIFICATION_RESULTS__
+### 11.3 Independent re-checker (`independent_recheck.py`)
+
+`independent_recheck.py` was written blind from `CLAIMS_SPEC.md` alone (no other project
+file was read) and shares no code with the verifier: it transcribes every claim into literal
+tables, parses them with a private AST evaluator into exact `(Laurent-)polynomials, rational
+functions and truncated series, and recomputes each object independently with `int`/`Fraction`
+arithmetic only. It AST-audits its own source before running (no floats, no `/`, no `assert`,
+no `eval`/`exec`/`compile`/`__import__`, imports outside `{ast, os, re, sys, fractions}`
+rejected). Measured result (exit 0, empty stderr):
+
+```
+INDEPENDENT RECHECK: ALL 11 IDENTITY CLAIMS (R1-R11) AND 16 WITNESSES (R12) VERIFIED
+```
+
+stdout SHA-256 `b43a7510c515606fe008122f780ebe969919c913d12f662e813a3a47961a7e61` (byte-identical across all three R4 modes, §11.5).
+
+### 11.4 Adversarial mutation harness (`mutation_test.py`)
+
+`mutation_test.py` attacks both programs. Kill criterion: a mutant is killed iff on at least
+one input of its test set its (exit code, stdout) differs from the reference behaviour.
+Certificate/file/argument mutants must make the unmodified verifier exit 1 with a single
+`REJECT:` line and empty stderr; verifier-source mutants are run on the golden certificate
+plus targeted malicious inputs; re-checker-source mutants are run against the golden
+reference. A run counts as a crash iff its exit code is not in {0,1} or its stderr is
+nonempty. Measured result (exit 0, empty stderr):
+
+```
+golden verifier: exit 0, stdout sha256 7f24944915bc61b7d34bd27cb705b76abdfbd188279f81978e0e17e8169f1a93
+golden recheck : exit 0, stdout sha256 b43a7510c515606fe008122f780ebe969919c913d12f662e813a3a47961a7e61
+verifier certificate/file/argument mutants               1287 / 1287 killed
+verifier source mutants                                    89 /   89 killed
+independent_recheck source mutants (claim literals)       414 /  414 killed
+configuration equivalence audit (CONFIG_* truncation/depth/grid)   32 /   32 behavior-identical
+crashes (exit not in {0,1} or nonempty stderr) across all mutant runs: 0
+mutant id list sha256 6fe4686a9a708259c5f795a3229b94b21b6153c76de456079d3c6c8c34a779ee
+TOTAL 1790 kill-rate mutants, 1790 killed, 0 survivors, kill rate 100%
+```
+
+- verifier input (certificate / file / argument) mutants: **1287/1287 killed (100%)**
+- verifier source mutants: **89/89 killed (100%)**
+- re-checker source mutants (claim literals + self-audit liveness): **414/414 killed (100%)**
+- configuration equivalence audit: **32/32 `CONFIG_*` mutants behavior-identical to golden**
+  (the `CONFIG_*` tables -- series truncation orders, Laurent depth, hypothesis-grid
+  points -- are labeled "configuration (not claims)" in `independent_recheck.py`; a +1
+  perturbation there is an equivalent mutant, so each must leave behaviour unchanged,
+  which the harness enforces loudly, and they are excluded from the kill-rate denominator)
+- survivors: **0**; crashes: **0** (exit 0, empty stderr).
+
+### 11.5 R4 parity & SHA-256 manifest
+
+`run_r4.sh` runs each of the three scripts under three interpreter modes
+(`-I -B`, `-I -O -B`, `-I -B -W error`) and requires exit 0, empty stderr and
+byte-identical stdout across the modes. Measured result: **9/9 runs exit 0 with empty
+stderr; stdout parity per script: YES** (Python 3.14.8).
+
+| script | stdout SHA-256 (all 3 modes) |
+|---|---|
+| `verify_conj33_complete.py` | `7f24944915bc61b7d34bd27cb705b76abdfbd188279f81978e0e17e8169f1a93` |
+| `independent_recheck.py` | `b43a7510c515606fe008122f780ebe969919c913d12f662e813a3a47961a7e61` |
+| `mutation_test.py` | `90c50c214afddfa9702a4e08d91aa489da44e6e1a44e2ce94fb57f66fad79eaf` |
+
+Verifier final line: `ACCEPT (14 checks)`.
+
+SHA-256 of the release artifacts (this report's own digest is recorded in `SHA256SUMS`):
+
+| file | SHA-256 |
+|---|---|
+| `CLAIMS_SPEC.md` | `0deebace83ebe431805168165ae045c181fbc6ebd94de7327bdf6c81abaa200d` |
+| `build_cert.py` | `988be6d1288d78d90629ef7ff96dfc7223c10efb8ca1f2707b2a5d21383bd1b0` |
+| `verify_conj33_complete.py` | `86d24f8e55058100085975971fa46b6e52f4cb37c56dc7a0e73e3ccf58e7be32` |
+| `independent_recheck.py` | `dd74f4cf18421097d1f05c30d9b6277fe1f88fb3e24d3878a01d52111baa972c` |
+| `mutation_test.py` | `8ca8ddfa38e2f0404d02fb937be092a2fbd70b0715aa07821780b2bcd3aebbcf` |
+| `run_r4.sh` | `97a7a1497bf915fc1ba7d0dfed247e01ffa01d0ff3e6c470ba77f47b01b2c32f` |
+| `R4.json` | `bc08559d619f53f7e0436493bd3ebff5a3dff4abc4725d83bf793b76463de231` |
+| `cert/conj33_certificate.json` | `09972b931445f477ffcc630d981a7956b1e63814f3bf59fc7c70740723d6fd62` |
+
+Reproduce:
+
+```sh
+CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 bash run_r4.sh   # 9/9, parity YES, 100% kills
+sha256sum -c SHA256SUMS                                            # all OK
+```

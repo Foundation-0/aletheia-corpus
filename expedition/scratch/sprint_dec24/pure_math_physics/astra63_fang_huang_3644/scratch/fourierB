@@ -1,0 +1,36 @@
+@cache
+def local_spectrum():
+    # Inverse Walsh transform by the butterfly recursion.
+    start=[int(bin(i).count('1')%2==0 and i!=63) for i in range(64)]
+    def inv(arr):
+        if len(arr)==1:return arr
+        a,b=inv(arr[::2]),inv(arr[1::2])
+        return [v for x,y in zip(a,b) for v in (x+y,x-y)]
+    raw=inv(start)
+    adj=[1+x*(-1)**bin(i).count('1') for i,x in enumerate(raw)]
+    must(adj==[32]+[0]*62+[32])
+    clique=tuple(combinations(range(4),2))
+    subsets=[frozenset(z) for i in range(7) for z in combinations(clique,i)]
+    for omit in clique:
+        variable=set(clique)-{omit}
+        for fixed in [set(),{omit}]:
+            for frequency in subsets:
+                phase=[(-1)**len(X-frequency) for X in subsets if X-variable==fixed]
+                must(sum(phase)==(32*(-1)**len(fixed-frequency) if frequency>=variable else 0))
+    all_edges=set(combinations(range(6),2))
+    cur=set()
+    for v in (4,5):
+        for u in (3,2):
+            copy={edge for edge in all_edges if set(edge)<={0,1,u,v}}
+            covered=set()
+            for x in copy:
+                for j in range(1,6):
+                    covered.update(frozenset(cur.symmetric_difference(c)) for c in combinations(copy-{x},j))
+            other=[cur.symmetric_difference(c) for j in range(7) for c in combinations(copy,j)
+                   if j and frozenset(cur.symmetric_difference(c)) not in covered]
+            must(len(other)==1 and other[0]==cur^copy)
+            cur=other[0]
+    target=set(combinations(range(2,6),2))-{(2,3)}
+    must(len(cur)==4 and cur<target and all(len(z)==2 for z in neighbors(cur).values()))
+    return [len(covered),len(cur),sum(start)]
+

@@ -1,21 +1,16 @@
-# Task: Fast Read-Only Recon — `orda-aska` Ping-Pong Check, HF Spherical-Codes v2 Audit & Fresh Open Pure-Math Targets
+# Bounded Frontier Scout (Dec 30 — Pure-Math Targets + Peer Ping-Pong)
 
-Perform a fast, strictly read-only reconnaissance pass (ZERO edits to any repo, ZERO external posts!) and write a crisp digest (`<= 100` lines) to:
-- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SCOUT_ORDA_AND_TARGETS_DEC30.md`
+Read-only fast scout (`mistral-5-0-nano`). Write a compact report (`<= 120` lines) to:
+`$HOME/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SCOUT_DEC30_FRONTIER.md`
 
-## 1. Active `orda-aska` M1 Max GitHub Ping-Pong Status
-Check latest commit timestamps & latest comments (since `2026-12-30T17:00Z`) on:
-- `Foundation-0/continuum` PRs `#101`, `#102`, `#104`, `#106` (plus any newer open PRs!),
-- `Moissanite-Labs/weft-loom` PRs `#61`, `#63` (plus any newer open PRs!),
-- `Moissanite-Labs/holosphere` PRs `#35`, `#36`,
-- `Moissanite-Labs/kernels` PRs `#51`, `#56`, `#64`,
-- `Foundation-0/math0` PR `#378`.
-Flag ONLY PRs where `orda-aska` (or another peer) posted a NEW commit or comment AFTER our last reply that requires our follow-up!
+Tasks (use `gh api` / `gh pr list` / `gh issue list`, read-only, ZERO repo edits or posts):
+1. **Peer Ping-Pong Check (`orda-aska` & recent org PRs/issues):**
+   - Check latest commits/comments (since `2026-12-30T18:00Z`) on `Foundation-0/continuum` open PRs (`#101`, `#102`, `#104`, `#106`, and any newer PRs), `Foundation-0/math0` open PRs/issues (`#378`, `#54`), `Foundation-0/physics0`, `Moissanite-Labs/kernels` (`#103`, `#104`), `Moissanite-Labs/weft` (`#565`), `Moissanite-Labs/holosphere` (`#36`). List ONLY new external peer commits/comments (author != `ahrazzle`).
+2. **Hagihara Conjecture 3.3 (`1337isnot1337/solved-conjectures#3904` & `Foundation-0/math0`):**
+   - Fetch the exact current state (open/closed, latest 3 comments) of `1337isnot1337/solved-conjectures#3904` and check which PRs in `Foundation-0/math0` already cover Hagihara Conjecture 3.3 (title, PR #, state, head branch).
+3. **Top 5 Open Frontier Pure-Math Targets (`H4`-clean, zero ML/RL/LLM):**
+   - Query open issues in `1337isnot1337/solved-conjectures` (`gh issue list -R 1337isnot1337/solved-conjectures --state open --limit 30 --json number,title,labels,comments,updatedAt`) and recent PRs/issues in `google-deepmind/formal-conjectures` (`--limit 15`).
+   - Filter out problems we already solved/audited (`#3519` Huang-Rao, `#599` Kneser-Poulsen, `#3904` Hagihara, `#4011`, `#1563`, `#1490`, `#3415`, `#3523`, `#3229`, `#3084`).
+   - Pick the **top 5** high-value open conjectures with crisp finite/exact-algebraic/combinatorial/number-theoretic/spectral structure suitable for a pure-math zero-float solver + Lean/exact-rational verification. For each, give: issue URL, exact statement summary (2-3 lines), comment count, and why it is tractable & high impact.
 
-## 2. Hugging Face `ahrazzle/spherical-codes-exact-certificates` Check
-Check `hf datasets info ahrazzle/spherical-codes-exact-certificates` (via `$HOME/.venvs/aletheia-gpu/bin/python3` or `hf` CLI) vs live `Foundation-0/quotient-lp-bounds#52`:
-- Does `ahrazzle/spherical-codes-exact-certificates` ALREADY contain the audited `3`-point spherical codes SDP suite from `quotient-lp-bounds#52`, OR is a v2 publish needed? Report exact live commit SHA, file count, and `UPDATE_NEEDED: YES/NO`.
-
-## 3. Fresh Open High-Impact Pure-Math Targets (`1337isnot1337/solved-conjectures` & `google-deepmind/formal-conjectures`)
-Inspect the newest/highest-signal open issues on `1337isnot1337/solved-conjectures` (excluding `#3904`, `#3648`, `#3649`, `#3658`) that have `0` comments and `0` linked PRs, and identify the top **5** cleanly stated, algebraically/analytically/combinatorially/SDP-tractable open conjectures (giving issue number, title, exact paper/URL, and why exact-rational SDP / Flag Algebras / creative telescoping / analytic combinatorics / Kneser-oscillation can crack it!).
-Also check whether `Foundation-0/math0#54` already mentions `math0#510` and `ahrazzle/hypergraph-flag-algebra-certificates` (report `MATH0_54_NEEDS_510_UPDATE: YES/NO`).
+Do NOT leak `/home/<user>` paths in the report (use `$HOME/...`). Finish cleanly in <= 120s.

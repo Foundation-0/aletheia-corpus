@@ -1,262 +1,227 @@
-# Blinded audit of Hagihara Conjecture 3.3, case (II-2)
+VERDICT: PASS_WITH_FIXES
 
-**Verdict — PASS_WITH_FIXES** · **Novelty — N1_provisional** · 30 December 2026
+# Independent audit of Hagihara Conjecture 3.3, v2
 
-Theorem 1 and the necessity direction of Corollary 2 survive the audit. Together with Hagihara's sufficiency theorem they settle the full **(II-2)** slice for real rational functions with the stipulated domain and nonvanishing. This is unconditional in the mathematical sense. Priority remains provisional. Corollary 3 is valid in its stated partial range. Corollary 4 has the advertised halting criterion **on real-algebraic inputs**. The snapshot needs corrections to that scope, a renewal inequality and the verification claims.
+**Theorem A passes.** Under the stated hypotheses, failure of the threshold confines all ultimately positive solutions to a single real subspace of dimension at most one. The argument rules out an open set of such initial values. With [Hagihara v2, Theorem 3.1(II), pp. 5–6](https://arxiv.org/pdf/2611.10920v2#page=5), this settles the stated equivalence. I found no counterexample to the theorem, the DPL, Lemma P or Lemma Q∞. The finite searches below supplement the hand audit.
 
-The read-only snapshot is unchanged. [The patch](candidate_hardening.patch) applies at its root with `patch -p1` and includes a refreshed manifest. The [independent verifier](independent_audit_conj33.py) reads only the certificate and its own source. It uses no candidate implementation. I examined the report, claims, certificate and execution setup before building it and reviewed the candidate checker implementations for the adversarial tests. This was code-independent verification with access to the claims and data.
+**Blockers to the mathematical conclusion — none.** The snapshot needs corrections before an unqualified release. Three defects affect the accuracy of the manuscript and one affects the verifier's advertised input contract. The supplied data themselves pass. I distinguish these required fixes B1–B4 from optional clarifications P1–P8 below. I retain `N1_provisional` for the full necessity result relative to the cited paper. I do not certify priority.
 
-## Findings and disposition
+## Provenance and independence
 
-Line numbers below refer to the **original** `CONJECTURES_WAVE2_REPORT.md` unless another file is named. B labels denote corrections required before relying on the indicated claim. None defeats the necessity theorem.
+- Read-only source was `[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/hagihara_conj33_complete_blinded_r1`. The manuscript SHA-256 is `7384d457db1bdec5299ab0979c92ff84669f4ea1a67deb8088bafe98c73030a1`. The audit date is 2026-12-30.
+- H denotes `HAGIHARA_CONJ33_COMPLETE_REPORT.md`, S denotes `CLAIMS_SPEC.md`, V denotes `verify_conj33_complete.py`, I denotes `independent_recheck.py`, M denotes `mutation_test.py`, C denotes `cert/conj33_certificate.json`, and Bld denotes `build_cert.py`. All cited line numbers refer to the original snapshot. The eight manifest lines are in `SHA256SUMS`.
+- I preserved the pre-existing verdict as `BLINDED_AUDIT_VERDICT.preexisting.md.bak` without reading it. I did not consult the other pre-existing audits, patches, scripts, results or logs. This audit's artifacts are under [review/](review/). The older top-level archive, checksums and patch belong to the earlier work.
+- I used the paper, H, S and certificate data as specifications and comparison targets. I wrote [algebra.py](review/algebra.py), [witnesses.py](review/witnesses.py) and [euler_prefix.py](review/euler_prefix.py) from scratch. They import no project code. All calculations use standard-library integers, integer square roots and fractions. The tests of the original programs are separate subprocesses. I inspected the snapshot source to check coverage, additional test inputs and implementation claims. This is a zero-shared-code referee audit with the submitted proof visible. It cannot establish the historical authorship, blinding or model-family provenance of the two submitted programs.
+- [release.py](review/release.py) checks syntax trees, rebuilds in a temporary copy, exercises the validator and compares the raw R4 outputs. [rerun.sh](review/rerun.sh) reproduces the original-snapshot checks. Run `bash review/rerun.sh` from the audit directory. The runner writes only in the audit workspace or temporary directories. The candidate changes are separate. The archive contains this verdict, the new scripts, logs, the source copy and the candidate revisions. From the extracted root, run `sha256sum -c review/AUDIT_SHA256SUMS` to check the bundle.
 
-| ID | Finding | Disposition |
+## Required corrections
+
+**B1 — FAIL for the unrestricted cubic description, H343–346, H365–371, H524–525.** The decisive threshold is the *lower* discriminant boundary. There are three real roots counted with multiplicity precisely when $-2t^3\le C\le2t^3$. W1c already disproves interpreting the holding side as all-real. It has $s=2,C=4$ and discriminant $32-432=-400$. The nonreal pair on this side is subordinate in real part. The proof uses only the lower side, correctly.
+
+At $C=-2t^3$ the repeated root is exactly double only if $t>0$. A one-term change to W2 gives the missing endpoint. Write $y=x+1$ and take
+$$P=-1/3-1/(9y^2),\qquad Q=1/27+1/(27y^2)+1/(27y^3).$$
+Here $Q>0$, $p_2=-1/9$, $p_3=2/9$, $q_3=-1/27$, $\alpha_3=1$ and $s=t=C=0$. Thus $\Phi=(\gamma-1)^3$. Equality holds. The strict failure argument and W14 are unaffected. See [algebra log](review/logs/algebra.txt) and [extra witnesses](review/logs/witnesses.txt).
+
+**B2 — FAIL for the universal coupling estimates, H415–418.** Use the slow scaling of each subsequent section, with no fast power scaling yet. Let $D_s$ be the multiplier on the second slow coordinate. The raw off-diagonal blocks are the column $(0,D_s'\zeta)^T$ and row $(\alpha,(\beta-\alpha/k)/D_s)$. The following are bounds on their norms, in that order.
+
+| Regime | Raw | Refined | Refined product |
+|---|---|---|---|
+| Euler | $O(1),O(n^{-2})$ | $O(n^{-1}),O(n^{-2})$ | $O(n^{-3})$ |
+| Square root | $O(n^{-1/2}),O(n^{-1})$ | $O(n^{-1}),O(n^{-3/2})$ | $O(n^{-5/2})$ |
+
+W7 has $\beta\equiv0$ and $\alpha_2\ne0$, giving raw Euler product $\asymp n^{-3}$. W8 has $k=3/2,b_1=9/4,a_1=-9/8$, giving raw square-root product $\asymp n^{-3/2}$ and refined product $\asymp n^{-5/2}$. In the latter, $N_{02}$ has coefficient $8/9$ and $N_{21}$ has coefficient $15/4$ at $n^{-1}$. Even without slow scaling W7 has raw product $\asymp n^{-4}$. Rescaling the fast coordinate by $n^m$ changes the norm product by $(1+1/n)^m$, preserving its order. The later individual estimates H425–427 and H464–468 suffice independently. Replace the motivation with the table's bounds.
+
+**B3 — FAIL for the Boolean exclusion, H544–547, V109–124, V256–267, V309–311, V1248–1251.** A single JSON value suffices. Change C1329 (W6) from `0` to `false`, leaving all other bytes intact. The verifier emits the same `ACCEPT (14 checks)` in all three modes. The same happens at C1714 (W13) and with `1` changed to `true` at C1662 (W12). Numeric equality in Python allows each substitution. The existing Boolean tests at M172–173 and M333–334 do not cover this field. Use `jint(w["order"], where + ".order") == order` in the failure branch. The zero and one in the original certificate are actual integers. [Original results](review/logs/probes.txt) and [patched results](review/logs/patched.txt) reproduce the difference.
+
+**B4 — FAIL for four printed release digests, H661–672.** The external manifest passes. H665, H667, H669 and H672 disagree with `SHA256SUMS` lines 2, 4, 6 and 8 respectively. The correct original values are below. H666, H668, H670 and H671 match, with the last checked after generating `R4.json`. The latter file is absent from the distributed snapshot and outside the eight-entry manifest. Refer to the manifest as the single source for versioned digests.
+
+| H | File | Actual SHA-256 |
 |---|---|---|
-| B1 | L49–53, 256–262 leave the procedure's input representation unrestricted. The standing domain is real rational functions. | State the real-algebraic input convention, the successful branch's certificate and the exceptional subspace separately. |
-| B2 | L193–204 silently reuse K, subtract a prefix that can include negative pre-tail terms, allow all positive ε in a lower bound raised to the nth power and describe a growth rate ambiguously. | Correct the prefix and parameter ranges and use an nth-root rate. The strict contradiction persists. |
-| B3 | A changed version or case passes `independent_recheck.py`. Both checkers accept fewer than six runs. `verify_wave2_exact.py` also accepts internally consistent replacements for fixed examples and constants. | Pin the statement and experiment inputs, preserve independent recomputation of outputs and verify the external manifest. |
-| B4 | A 5,000-digit rational triggers a traceback in the rechecker. A missing file triggers one in the main verifier, which also ignores an extra argument. Several sizes in the latter have only lower bounds. | Bound input sizes and protocol values before expensive checks, reject bad invocation cleanly and require reduced representations. |
-| N1 | L85, 240–243, 337–344, 375–383 overstate several boundary descriptions. | Correct the cancellation explanation, the comparison with −A, the p₂ = 0 exceptions and the description of uncovered parameters. |
-| N2 | L56–57, 348–359 overstate what the scripts certify. Finite tests alone cannot establish the analytic claims. | Delimit the machine checks. This audit gives a symbolic determinant and general finite summation derivation as well as the analytic proof below. |
-| N3 | The source reports a gap and the search found no matching published resolution. Classical tools and some subcases predate the candidate. | Retain `N1_provisional` for the criterion as applied here and the full (II-2) necessity statement. No claim of priority for each ingredient or each corollary. |
+| 665 | S | `6f317a0c52f7e05e606b635005633cdf869d5b5bde9681be46ed5ef95431782a` |
+| 667 | V | `712b0581dd4dd275f5a0b74533bc0931577e1894dae1838a3732fff091e475b4` |
+| 669 | M | `c30c68357ebcddb9cee3bbf0bcbb36f324fd1d220e0c4fa537e27f91c3c914cf` |
+| 672 | C | `dd89826a4f27e02af7e315702e06a0dea3f8b42f48ee5ddb0ac5ba2083dfd90d` |
 
-## Source alignment
+## Non-blocking clarifications and hardening
 
-I used the [versioned arXiv record](https://arxiv.org/abs/2611.10920v2) and [24-page v2 PDF](https://arxiv.org/pdf/2611.10920v2), revised 23 December 2026. Some search mirrors serve v1, with a different recurrence number and conjecture range.
+**P1 — Source precision.** H3–15, H49–50, H71–77, H514 and H518–533. Use the full title, singular author, v2 and the specific Lemma 5.6 for perturbations of basis coefficients. Refer to the preprint as stated in v2. Specify the third edition of Elaydi. See the literature assessment below.
 
-* [Pages 1–2](https://arxiv.org/pdf/2611.10920v2#page=2) use $\mathbb N=\{0,1,\ldots\}$ and strict $f(n)>0$ at every or eventually every index. Use the all-index recurrence with no coefficient poles there. Thm 1.2 gives the positive-root equivalence under a Poincaré limit, unique simple nonzero dominant root and nonvanishing bottom coefficient. Its robustness definition concerns small changes of initial values, allowing the positivity starting time to depend on the perturbation. The candidate uses that definition. The simple-root premise generally fails here.
-* [Pages 4–5, §§2.1–2.3](https://arxiv.org/pdf/2611.10920v2#page=4) give (5) with both coefficients evaluated at $n$. For $d\in\mathbb N$, $U\succeq_d T$ means $U>T-Mx^{-d}$ eventually for some $M>0$. The strict lower relation $U\prec_d T$ excludes $U-T=O(x^{-d})$ and requires $U<T$ eventually. For rational functions these are complementary. The missing positivity qualifier on M in L74 does not change the existential test since M can be increased. Inequality (6) means $\kappa\succeq_3-1/4-1/(16x^2)$.
-* [Thm 3.1 and Conj 3.3, pp. 5–6](https://arxiv.org/pdf/2611.10920v2#page=5) require $0\notin Q(\mathbb N)$ and, in the conjecture, $-1/3-1/(9x^2)\preceq_3 P\prec_2 1-2/x$. Theorem 3.1 gives sufficiency. Condition (I) concerns $\lim P\ge1$ and cannot intervene in (II-2). The conjecture asks for necessity of (II) in the indicated strip. Both strip inequalities are automatic when $p_0=-1/3,p_1>0$.
-* [Page 6](https://arxiv.org/pdf/2611.10920v2#page=6) limits Thm 3.4 to $P\prec_3 0$ satisfying (6) with $\kappa=P$. It even tests ordinary ultimate positivity there. Thm 3.5 is an existence/sharpness result with $p_0>-1/3$. Neither gives (II-2). [Page 18](https://arxiv.org/pdf/2611.10920v2#page=18) explicitly says “we failed to show the necessity of Theorem 3.1 in case (II-2)” after explaining the obstruction to constructing such P. This is evidence about the author's construction.
-* [Thm 3.6, p. 7](https://arxiv.org/pdf/2611.10920v2#page=7), [Procedure 1 and Lemma 5.2, pp. 8–10](https://arxiv.org/pdf/2611.10920v2#page=8) give the input and halting conditions used below. The exceptional space is allowed to have any dimension at most two.
+**P2 — Domains and quantifiers.** H93–114 uses the bounded expansion of $P$. State first that the two bounds together force boundedness, since either inequality alone allows some unbounded functions. At H139–151 explicitly make the coordinate maps and bounds common to all solutions. At H164–170 exclude the zero solution from the oscillation assertion. It is in the cone but has no argument or sign changes. H263's local minimum requires $s>0$. S10 uses the rational-coefficient setting of the witnesses, while the theorem is over $\mathbb R(x)$. S37 requires $k\ne0$. Escape or replace the inner vertical bars in S174 to preserve the table.
 
-Here is the complete threshold cross-check for $P=\sum_{j=0}^3p_jx^{-j}+O(x^{-4})$ in the strip. The test is $Q\succeq_d R_P$.
+**P3 — Regime language.** At H308 use a separate zero case for $B\equiv0$. At H320–321 insert “eventually, when $h<1$”. For example $h=2$ gives $\sqrt7-1<3$. W11 itself can have large $h$ initially. H327 should explicitly leave $p_2$ unrestricted in II-2. H291 and H309 already do. H440–441 and H475 give sufficient ranges of scaling exponents. Cancellations can permit others. H497's positive $v$ denotes an imaginary part, whereas the coordinate $v$ in H384 has either sign.
 
-| Branch | d | $R_P$ |
-|---|---:|---|
-| II-1, $p_0>-1/3$ | 3 | $u^3-u^2-p_0u-p_1u/x-[p_2u+(u+p_0+p_1)^2/(4\sqrt{1+3p_0})]/x^2$, $u=(1+\sqrt{1+3p_0})/3$ |
-| II-2, $p_0=-1/3,\ p_1>0$ | 2 | $1/27-p_1/(3x)$ |
-| II-3, $p_0=-1/3,\ p_1=0$ | 4 | $1/27-p_2/(3x^2)-c/x^3$, $c=(p_2+p_3)/3+2r/27$, $r=((1+9p_2)/3)^{3/2}$ |
+**P4 — Square-root notation and necessity of averaging.** H459–481 should define $\widehat S=(I+K)(Y_0,Y_1/h)^T$, state the fast multiplier, pair the two eigenvectors with conjugate eigenvalues and distinguish $\varepsilon=n^{-1/2}$ from the DPL error $\varepsilon_n$. With the former symbol read literally, H469 and H474 give incorrect ratios. The surrounding text specifies the correct error. At H477–478 the transform is generally useful at $a=1$. For $P=1-3/(x+1)$ and $Q=-1-1/(x+1)$ one has $\kappa=4$, $\eta^2=2$ and $c=0$, so $K=0$ works. H465–466 give upper bounds before the bounded change. Include the $O(n^{-1/4})|r|$ term in H481.
 
-In particular the last coefficient of $c$ in the paper is $2(1+9p_2)^{3/2}/(81\sqrt3)$. The report's normalization agrees.
+**P5 — Sharpness and numerical scope.** H509–510 does not derive an asymptotic basis or prove existence of the suggested power solution in general. A line also contains negatives and zero. Use W2, for which $A\equiv0$ gives $g=1$ exactly and hence the positive ray through $f(n)=3^{-n}$. W3 has the same ray. They also rule out universal sign changes over all initial triples in H594–596. Give the initial data and range for numerical observations, or retain only V13. H251–252 and H590 should tie minimal $N=4$ to $L=5$. For $L=3$ the minimum is 2.
 
-## Detailed proof audit
+**P6 — Machine coverage.** H17–24, H515–516 and H537–571 should restrict the two-checker claim to the specified identities and supplied examples. V1003–1023 checks finite coefficients, I1587 onward checks the exact first entries, and the DPL estimates remain hand proofs. H549's historical 20,000-value test has no replay artifact here. H553–554 should describe the enumerated exceptions at V1465–1474. H600–605 has an unmatched backtick. I1837–1842 and I2067–2072 concern the *formal template* for $R_P$. At $P=-1/[6(x+1)^2]$, $b=0$, $R_P=-4/27$ and $d=3$ stays fixed even though the lowest surviving power is zero. S169,171 use `disc` for the numerator, as does V1337–1341. Divide by $k^2$ to obtain the monic discriminant.
 
-### L65–105 — operator and tail hypotheses
+**P7 — Certificate semantics.** C865–873, V23–51, V1175–1184, V1273–1286, V1353–1365 and V1421–1435. Pinned statement strings summarize the manuscript with inherited assumptions. For example C871 needs $p_0\in[-1/3,1]$. Without it $p_0=2,q_0=-3$ gives $q_0<r_0$ but $\chi(-2)=-5$. C866 needs $\kappa>0$, C867 the real-linear bijection and sign-preserving observable, and C870 the outer hypotheses throughout. V00 tests text equality. V12 pins IDs and validates supplied data, with only II-3 controls supported. Replacing all W14 fields except its ID by W1c's data passes all modes. Editing only W14's $C$ fails. The original W14 is correct and I298, I342–346, I2014–2048 check its special properties separately. The candidate adds an explicit W14 contact and next-coefficient check. Use the manifest for byte identity. Scaling O1's initial values by 2 is a valid alternative record.
 
-Multiplying (5) by $3^{n+3}$ gives $g_{n+3}=3g_{n+2}+9P_ng_{n+1}+27Q_ng_n$. Subtract $3g_{n+2}-3g_{n+1}+g_n$. This leaves $B_ng_{n+1}+(27Q_n-1)g_n=A_ng_n+B_n\Delta g_n$ for $B=9P+3,\ A=B+27Q-1$. Cancellation of the second difference holds for any P,Q. The limiting characteristic polynomial is $(\lambda-1/3)^3$ specifically at $(-1/3,1/27)$.
+**P8 — Casoratian count.** H571, C321–408 and V1401–1414. The original loop checks 300 determinants per orbit, comprising $W(0)=1$ and 299 transitions. If `casoratian_checked` counts transitions, use `range(0,nmax+1)`. The candidate does this. The independent check verifies all 300 transitions per orbit and all sign indices strictly below 300.
 
-With $D_n=\Delta g_n$, $b_n=B_{n-1}$ and $V_n=\Delta^2g_n-b_ng_n$ for $n\ge1$, subtraction gives
+## Hand audit of the argument
 
-$$
-\Delta V_n=\Delta^3g_n-B_ng_{n+1}+B_{n-1}g_n
-          =(27Q_n-1+B_{n-1})g_n=-a_ng_n.
-$$
+### H28–132 and H501–516 — statement, quantifiers and exhaustion, PASS
 
-Thus $a_n+b_n=1-27Q_n$. Only B shifts. Replacing $b_n$ with $B_n$ in V generally leaves an uncancelled $g_{n+1}$ term. No $P(-1)$ is needed. The transition on $(g,D,V)^t$ has rows $(1,1,0),(b_n,1,1),(-a_n,0,1)$ and determinant $1-a_n-b_n=27Q_n$. Advance the tail start past the index needed for $b\ge0$, and past all pre-positive values. Then $a>0$, $b\le\Lambda a$ for $\Lambda=1/K$, and $a_n\ge K/n^2$.
+The convention on [pp. 1–2 of v2](https://arxiv.org/pdf/2611.10920v2#page=2) fixes all $n\ge0$, no poles, a nonvanishing trailing coefficient, strict eventual positivity and perturbations of initial values. The source allows real rational functions. Its algebraic-input restrictions concern decision procedures. [Section 2.1 and Theorem 3.1](https://arxiv.org/pdf/2611.10920v2#page=4) give exactly H35–65. [Conjecture 3.3](https://arxiv.org/pdf/2611.10920v2#page=6) is the equivalence in H67–69. “Every nearby triple is eventually positive” allows a different tail for each triple. Empty interior excludes even this weak interpretation. A fixed finite change of basis preserves interior.
 
-### L107–133 — Lemma B, including endpoints
+Multiplying $F$ by $x^d$ gives either zero, a finite limit or signed infinity. The weak lower order excludes exactly $-\infty$ and the strict upper order requires it. Thus a negative coefficient at exponent exactly $-d$ is allowed for the weak lower bound. Simultaneous bounds exclude either divergent sign of $P$. At $p_0=1$ the entire face $p_1=-2$ is excluded, including negative $p_2$. At the lower face $p_2=-1/9$ every $p_3$ is allowed. The table at H104–108 is disjoint and exhaustive. The tail inequalities H110–114 follow with any fixed permissible slack.
 
-For arbitrary signed data set
-$$
-U(t)=\begin{pmatrix}1&t&t(t-1)/2\\0&1&t\\0&0&1\end{pmatrix},
-\quad X_{k+1}=U(1)X_k+(0,b_k,-a_k)^t g_k.
-$$
-Direct multiplication gives $U(0)=I,\ U(t)U(v)=U(t+v)$. Multiplying the recursion by $U(n-k-1)$ and telescoping gives the free term $g_s+(n-s)D_s+\binom{n-s}{2}V_s$ and impulse weight
-$$
-(n-1-k)b_k-\tfrac12(n-1-k)(n-2-k)a_k.
-$$
-The $k=n-1$ term vanishes. At $k=n-2$ the weight is $b_k$. These two endpoints distinguish the correct kernel from an index-shifted one.
+The limits and first disagreements in H116–132 give all twelve cells below. Each entry is the applicable result. A dash excludes failure, including exact equality.
 
-If $V_s<0$, the free term $p(n)$ tends to $-\infty$. For $d=\lceil2\Lambda\rceil+2$ and $k\le n-d-1$, $n-2-k\ge d-1>2\Lambda$, so the weight is nonpositive. Once $n\ge s+d$, at most $d-1$ other weights remain, each at most $d b_k$. Multiplication by $g_k>0$ preserves the bound. Since the tail supremum $\beta_n=\sup_{k\ge n-d}b_k$ tends to zero, choose $n_2$ with $p(n)<0$ and $d^2\beta_n\le1/2$ thereafter. With $M=\max_{s\le k\le n_2}g_k>0$, induction gives $g_n\le p(n)+M/2<M$ for $n>n_2$, since every window index precedes n. The same bound becomes negative. This contradiction works even when K is arbitrarily small and the required starting index very large. Hence $V\ge0$ and strict decrease actually forces $V>0$.
+| Leading exponent in $Q-R_P$ with negative coefficient | II-1, $d=3$ | II-2, $d=2$ | II-3, $d=4$ |
+|---|---|---|---|
+| $\ge1$ | Q∞ | Q∞ | Q∞ |
+| $0$ | P | P | P |
+| $-1$ | square root | cube root | cube root |
+| $-2$ | Euler, order two | — | cube root |
+| $-3$ | — | — | Euler, order three |
+| $\le-4$ | — | — | — |
 
-### L135–169 — shape, summation by parts and sign
+A polynomial part of any positive degree is handled by its leading sign. Earlier agreements are mandatory before a later failure. The complementary sufficient condition (I) can overlap the allowed $P$ window only at $p_0=1$. There $-P-R_P=(2+p_1)^2/(8x^2)+O(x^{-3})>0$ eventually, so $Q\ge-P$ forces (II). No contradictory sufficient branch survives. H81–91 then follows from the initial-value bijection. Nothing requires positivity of an initial prefix. Companion determinant $Q(n)$ ensures that an arbitrary tail triple pulls back uniquely, even when an early coefficient changes sign or the limiting matrix is singular.
 
-The finite total $\sum a_kg_k=V_N-\lim V$ follows by telescoping. Now $\Delta D=V+bg>0$. If $D_j>0$, then $g_k\ge(k-j)D_j$ for $k\ge j$ and the total dominates a divergent harmonic tail. Equality $D_j=0$ would give $D_{j+1}>0$. Thus $D<0$, $g\downarrow G\ge0$, and $D\uparrow0$ since a strictly negative limit would force negative g. In particular
-$-D_j=\sum_{i\ge j}\Delta^2g_i$ and $0<\Delta^2g_j\le-D_j\le g_j$. A positive limit of V would contradict this finite sum. Hence $V_i=\sum_{k\ge i}a_kg_k$.
+### H134–231 — Dominant-Pair Lemma, PASS
 
-The same matrix telescope run backward, with $t=M-n>0$, yields the exact finite identity
-$$
-g_n=g_M-tD_M+\frac{t(t+1)}2V_M
- +\sum_{i=n}^{M-1}(i-n+1)b_i g_i
- +\sum_{k=n}^{M-1}\frac{(k-n+1)(k-n+2)}2 a_k g_k.
-$$
-For the infinite identity use $g_n-G=\sum_{j\ge n}(-D_j)$ and the tails above. All summands are nonnegative. Counting occurrences gives $i-n+1$ for $b_i g_i$ and $w(k-n)$ for $a_k g_k$, where $w(m)=(m+1)(m+2)/2$. This avoids assuming that the weighted boundary terms vanish merely because $D_M,V_M\to0$. If $G>0$, the second sum dominates $GK\sum_{k\ge n}w(k-n)/k^2=\infty$. Hence $G=0$.
+- **H139–170.** Fix one common set of maps. The companion is invertible at each finite time. For a nonzero vector in the closed cone, $w\ne0$. Normalize by $|\lambda|$ and put $d=\delta/|\lambda|\in(0,1]$, $b=\varepsilon/|\lambda|\le d/8$. The bounds are $1-d/4$ below for the complex factor and $1-3d/4$ above for the real coordinate in units of the old $|w|$. Strict separation includes the rim, $\rho=0$ and either sign of $\rho$.
+- **H172–178.** The coefficient comparison has slack $(1-d/2)(1-2b)-(1-d+b)=d/2-3b+db\ge d/8$. Also $b/(1-2b)\le2b=o(d)$. For each fixed positive tolerance the positive excess contracts by at most $1-d/2$ eventually. The tail product tends to zero by divergence of $\sum d$. This works for arbitrarily small gaps and for decaying absolute amplitudes.
+- **H180–195.** The disk about 1 of radius $|\xi|<1$ subtends half-angle $\arcsin|\xi|$. The phase error is $o(\psi)$ by the separate phase hypothesis. On a sufficiently late tail the lift increases by at least $\psi/2$ and by less than $2\pi/3$. For each sufficiently late target arc take the first index reaching its left endpoint. The step bound prevents overshooting its right endpoint, including exact endpoint hits. Each arc therefore recurs. The strict eventual observable bound below $|t||w|$ preserves both signs. This uses neither equidistribution nor a uniform positive lower bound on a step.
+- **H197–224.** Fix $N$ once. If two independent solutions stay strictly outside, their real-coordinate functional at $N$ has a nonzero real kernel vector $Y$ in their span. Normalize its two coefficients once. Invertibility gives $w_Y(N)\ne0$. Its cone lower product and the sum of the two outside upper products bound $|w_Y(N)|$ by $G(N)$ times the product of $(1-3d/4)/(1-d/4)$. Each quotient is at most $1-d/2$ with cross-multiplied slack $d^2/8$. Hence $w_Y(N)=0$, a contradiction. There is no assumption that the outside set is linear, no choice of coefficients depending on the terminal index and no division by $\rho$. If the outside set is empty its span has dimension zero.
+- **H226–231.** One matrix row contributes at most $\|E\|_{\max}(|r|+2|w|)$. The paired bases respect conjugation. All asymptotic changes are invertible for each sufficiently late index. A uniformly bounded inverse for the entire time-dependent change is unnecessary once the transformed error and observable are estimated.
 
-Keeping $b_n g_n$, $a_n g_n$ and $3a_{n+1}g_{n+1}$ gives $27Q_ng_n\ge3a_{n+1}g_{n+1}>0$. Thus every ultimately positive solution forces eventual **strictly positive** Q. Eventual negative Q precludes every ultimately positive solution. The zero sequence is still a solution of the homogeneous recurrence and is never strictly positive.
+Removing hypotheses can really break the reasoning. With $\lambda=1$, $\rho=1/2$ and zero errors, phase winding fails and a positive real $w$ stays positive. With a summable normalized gap even a diagonal example can keep an open set outside the cone. For example take $\lambda_n=(3+4i)/5$, $\rho_n=1-1/(n+2)^2$ and zero error. The product of real moduli tends to $1/2$, so $|r_0|>2|w_0|$ stays outside. These are tests of the abstract mechanism with a hypothesis removed.
 
+### H233–282 — the two coarse regimes, PASS
 
-### L171–220 — Casoratian and all limits
+**Q∞, H235–253.** Set $s_j=f_{j+2}+f_{j+1}-Lf_j-f_{j+3}\ge0$ on a purported positive tail. Direct substitution gives $F_5-f_5=2s_0+s_1+s_2$. The negative coefficients multiply only original positive terms, so no reversed majorization enters. Even at $L=3$, $F_5=-f_1-6f_0<0$. The argument uses no lower bound on $P$ and applies to every negative divergence. At $P=1,Q=-3$ one can have five consecutive positives, for example $1,1,4,2,3$, followed by $-7$. The sixth-term contradiction is substantive. The $P\le1$ constraint matters, as $P=3,Q=-3$ has the constant solution.
 
-Three independent solutions give independent initial triples. Rescaling multiplies the initial determinant by $1\cdot3\cdot9=27$. On shifting the columns of W, the new third column is a linear combination of the old columns. Only $27Q_n$ times the old first column survives, with the positive sign of a three-cycle. Hence
-$$
-W(n+1)=27Q_nW(n),\qquad
-0<|W(N)|\prod_{k=N}^{n-1}|27Q_k|=|W(n)|\le6\prod_{i=1}^3g_i(n).
-$$
-The bottom coefficient must never vanish, including before the common tail N. A negative factor flips the sign. The upper bound follows term by term from the six permutations and rowwise decrease. Rational Q has an extended limit, and $27Q_n=1-a_n-b_n<1$ eventually.
+**Lemma P, H257–282.** For $s>0$ the extrema are ordered and the lower level is $r_0$ at $a$. For $s=0$ the graph is a translated cubic. In either case a strictly lower level intersects only the increasing left branch, before $(1-s)/3$. Alternatively the discriminant equals $-27(q_0-r_0)(q_0-r_{\max})<0$. The root is simple and $u=(1-z)/2>0$. Since $r_0+p_0^3\le0$ including both endpoints, $\chi(-p_0)>0$ puts $-p_0$ strictly to the right of $z$. Vieta gives $|\lambda|^2-z^2=-p_0-z>0$. The Vandermonde determinant is nonzero. The limiting constant gap and angle dominate any $o(1)$ matrix error. Neither $q_0=0$ nor $r_0=0$ requires inversion of the limit. Relaxing $q_0<r_0$ at $p_0=-1/3$ gives a triple root, showing exactly why strictness matters.
 
-* **Negative limit or negative tail, including $-\infty$.** The one-step inequality already contradicts positivity.
-* **Zero limit from above.** Here $a_{k+1}\to1$. The per-step upper factor for each $g_i$ is $9Q_k/a_{k+1}$. Divide the cubed bound by the volume factor to get $27Q_k^2/a_{k+1}^3$. This tends to zero and is eventually at most $1/2$. A positive constant $|W(N)|$ cannot be bounded by a constant times this vanishing product.
-* **Interior limit $0<q_0<1/27$.** Write $K_0=1-27q_0$. Choose $0<h<K_0$ and $L\ge N$ with $a_k\ge h$ for all $k\ge L$. For $1<s<(1-h^{1/3})^{-1}$, the sum $h\sum w(m)s^{-m}=h(1-1/s)^{-3}$ exceeds one, by multiplying the series by $(1-y)^3$ or counting triples of nonnegative integers. Truncate at J with sum at least $1+\delta$. Put $u_j=s^jg_j$, $S_M=\sum_{L\le j\le M}u_j$, $C_J=\sum_{L\le j<L+J}u_j$. Every shifted summation interval $[L+m,M+m]$, $0\le m\le J$, contains $[L+J,M]$ for $M\ge L+J$. Thus $S_M\ge(1+\delta)(S_M-C_J)$ and $\delta S_M\le(1+\delta)C_J$. This gives $g_i(n)=O(s^{-n})$ for each i. **B2** matters because the prefix in L198, if read from zero, includes terms with unrestricted signs. For $0<\epsilon<27q_0$ the determinant is at least $c_\epsilon(27q_0-\epsilon)^n$ eventually. Larger ε can give a false statement on even n. Take nth roots first, then $\epsilon\downarrow0$, s up to its endpoint, $h\uparrow K_0$. This forces $27q_0\le(1-K_0^{1/3})^3$, impossible since $1-z^3-(1-z)^3=3z(1-z)>0$ for $z=K_0^{1/3}\in(0,1)$. On the f scale, $\mu=(1-K_0^{1/3})/3$ is the positive real root and the conjugate pair has squared modulus $q_0/\mu>\mu^2$. For a nonsingular fundamental matrix $|W_f(n)|^{1/n}\to q_0$. A fixed multiple of $q_0^n$ need not describe the size. For example factors $Q_k=q_0(k+1)/(k+2)$ give an extra $1/(n+1)$.
-* **Threshold $q_0=1/27$.** On $n\le k\le2n$, $a_k\ge K/(4n^2)$ and $g_k\ge g_{2n}$. The sum of weights is $(n+1)(n+2)(n+3)/6\ge n^3/6$, so $g_{2n}\le24g_n/(Kn)$. For each $M>0$ choose integer $n_0\ge\max(N,24\cdot2^M/K)$. On $[2^jn_0,2^{j+1}n_0)$, $g_n\le2^{-jM}g_{n_0}=O(n^{-M})$. Rationality gives $0<a_k+b_k=1-27Q_k\le C/k$ eventually. Enlarge N so $C/k\le1/2$ and use $\log(1-t)\ge-2t$ on that interval. The product is at least $c n^{-2C}$, contradicting the upper bound $O(n^{-3M})$ for $3M>2C$. This is one point where general convergent sequences need extra justification.
+### H284–371 — triple-root reductions, PASS subject to B1 wording
 
-Every spanning subset in dimension three contains a basis if its span is full. Thus the span of the ultimately positive solutions has dimension at most two. A proper linear subspace has empty interior. Conversely three independent ultimately positive solutions would already generate an open cone by positive linear combinations on their common tail. The argument concerns the span of a cone. It makes no assertion that positivity is closed under subtraction.
+**H286–315.** In II-2 the cancellation leaves $A=27D+O(n^{-2})$. In II-3 it leaves $27D+(9p_3-27c)n^{-3}+O(n^{-4})$. For the three cube cells $A/h^3=-1+O(n^{-1})$. Each $\sigma-1=O(n^{-1})$ and $(\sigma-1)/h$ has power $-2/3$ or $-1/3$. The three bounds for $B/h^2$ have powers $-1/3,-4/3,-2/3$ in table order H309–311. They survive vanishing $B$, either sign and any II-2 $p_2$. A naive extension to $e=-3$ would generally keep a nonzero scale correction, justifying the different Euler treatment.
 
-### L222–243 — Corollary 2 and an independent check of sufficiency
+**H317–327.** The rescaled error in the fixed eigenbasis is $o(h)$. The positive-angle root gives modulus squared $1+h+h^2$. Eventually $|1-h|=1-h$ and $|1+h\omega|\le1+h$, so the asserted gap lower bound follows. Angle and gap are both comparable to the nonsummable $h$. The first row of the basis gives exactly the required observable. No statement at $n=0$ about these scales is needed.
 
-For a nonzero rational difference $Q-R$, write its leading term as $c x^{-e}$, where $e=\deg(\mathrm{den})-\deg(\mathrm{num})\in\mathbb Z$. Its eventual sign is the sign of c. Failure of $\succeq_d$ occurs exactly for $c<0,\ e<d$. This includes growth to $-\infty$ and a negative constant gap. Infinite sign oscillations and nonintegral e cannot occur. The zero difference passes. Finite prefix sign changes of Q do not affect this test.
+**H331–363.** The full Euler transfer and its $1/n$ term agree. The eigenvectors form a Vandermonde basis after an elementary row operation. With $s=3t^2$ the sign comparison requires $C<0$ before squaring. On strict failure the cubic is positive on $[-2t,\infty)$, while its derivative is strictly positive to the left of $-2t$. There is one simple real root $\tau_r<-2t$ and a nonreal pair with real part $-\tau_r/2$. Its advantage $-3\tau_r/2$ is strictly positive. The factors $1+\gamma/n$ have modulus $1+\operatorname{Re}\gamma/n+O(n^{-2})$ and argument $\operatorname{Im}\gamma/n+O(n^{-2})$ on the late right half-plane. Both required sums diverge, and the transformed error is $O(n^{-2})$. At $t=0,C<0$ the same strict argument works. H365–371's W2, W3 and W14 pass. The triple endpoint in B1 lies on the holding side.
 
-For (II-2) the only $0<e<2$ is 1. Thus failure gives $27(Q-R_P)\le-\kappa/x$ eventually, for some $\kappa>0$. With $E(x)=x^2(P+1/3-p_1/x)=O(1)$,
-$$
-1-27R_P(x)-B(x-1)
-=\frac{-9p_1(x-1)-9xE(x-1)}{x(x-1)^2}.
-$$
-Hence $a_n\ge\kappa/(2n)$ eventually, $B_n\to0$ from above, and $0<b_n\le10p_1/n$ eventually. The proposed $K=\min(\kappa/(20p_1),\kappa/2)$ works without any uniformity in the data. A negative $-\epsilon/x$ gap fails for arbitrarily small fixed $\epsilon>0$. Every $O(x^{-2})$ gap passes, however negative its second coefficient. A term $-x^{-3/2}$ would spoil the claimed domination of $b_n$ by $a_n$ and illustrates why rationality matters.
+### H373–497 — double-root reductions and degeneracies, PASS subject to B2 wording
 
-**Second derivation of the successful branch.** This check specializes the scaled-difference method from [Hagihara §§4–5](https://arxiv.org/pdf/2611.10920v2#page=8). It also verifies sufficiency directly for arbitrary real coefficients. On the success side $A_n\ge-C/n^2$ for some $C>0$. Choose a fixed $c>C/(9p_1)$, $H_n=g_{n+1}-(1+c/n)g_n$, $J_n=H_{n+1}-H_n$. Eliminating the next two g terms gives
-$$
-J_{n+1}=\left(1-\frac c{n+2}\right)J_n
-+\left(B_n+\frac{c(2-c)}{(n+1)(n+2)}\right)H_n
-+\left(A_n+\frac{cB_n}{n}-\frac{c(c-1)(c-2)}{n(n+1)(n+2)}\right)g_n.
-$$
-The three coefficients are eventually positive by $B_n=9p_1/n+O(n^{-2})$. Thus $g,H,J>0$ propagate. At a large fixed index these three coordinates are an invertible triangular transform of three consecutive g terms. Pulling this open orthant back to initial data is legitimate because every $Q_n\ne0$. This gives a nonempty open set of ultimately positive solutions. The verifier checks the cleared polynomial identity with symbolic $n,c,B,27Q,g,H,J$.
+**H375–395.** Factoring the limiting polynomial at equality gives $(Z-a)^2(Z-(1-2s)/3)$. Division by $a$ sends the last mode to $1-k$. The two difference identities and inversion of $(u,v,\varphi)$ are exact. First failure at $-1$ gives $a_1=c_D/a^3<0$. At $-2$ the $-1$ coefficient cancels and $q_2+b<0$. In fact $a^3\alpha_2=q_2+b-(a+p_0+p_1)^2/(4s)<0$.
 
-**A versus a.** E3 refutes the bare sign test $A<0$. For rational P under (i), either $B\equiv0$ or $B(x)\sim Cx^{-j}$ with $j\ge1$ and $C>0$. Then $B(n)-B(n-1)=O(n^{-j-1})=o(b_n)$. Consequently the quantitative condition using $-A$ in place of a is equivalent up to shrinking K. The shift is essential for the exact identity and for a pure sign comparison. It does not invalidate this quantitative variant.
+**H396–414.** Multiplying the raw difference evolution by the coordinate changes gives S99. The determinant of $R$ is one. The shifted inverse contains the term $-\mu'\nu'$ with the displayed sign. All 18 entries check with independent formal coefficients and shifted arguments. Rationality in $n$ gives convergent expansions near $1/n=0$ after removing any removable singularity. Constants can depend on the fixed recurrence. No uniformity as $k\downarrow0$ is needed.
 
-### L245–254, 337–346 — Corollary 3
+**H420–448.** The next-time scale belongs on the left of the matrix. In the stated order the four cross terms have bounds $O(n^{-3/2}),O(n^{-3/2}),O(n^{-5/2}),O(n^{-3/2})$. The slow discriminant is $4s(q_2+b)/(a^4k^2)<0$. A purely imaginary first-order slow pair is allowed. At $a<1$ the limiting fast modulus is below one, including $k=1$. At $a=1$ the negative fast factor must be negated before expansion. For general exponent $m$ the gap coefficient is $(2-p_1)/4-m$, giving $-p_1/4>1/2$ at $m=1/2$. The phase is asymptotic to $v/n$. The error is smaller than both scales and the inverse observable has the required bounded fast term.
 
-The extra eventual sign assumption gives $p_2\ge0$, $0\le b_n\le C/n^2$ for some $C\ge1$, and $B(n)-B(n-1)=-18p_2/n^3+O(n^{-4})$. With $T=1/27-p_2/(3x^2)$ we have $A=27(Q-T)+O(x^{-3})$. Failure of $Q\succeq_3 T$ has a negative leading term with $e\le2$. Thus $A_n\le-\kappa/n^2$ eventually and $a_n=-A_n+B(n)-B(n-1)\ge\kappa/(2n^2)$. Use $K=\kappa/(2C)$. When $Q-T\sim-\epsilon/x^2$ the exact limiting ratio is
-$$
-\frac{a_n}{\max(b_n,n^{-2})}\longrightarrow
-\frac{27\epsilon}{\max(9p_2,1)}>0.
-$$
-There is no minimum size of ε. A zero second-order gap with an adverse cubic term is outside the claim.
+**H450–481.** Set $J=\left(\begin{smallmatrix}0&1\\-1&0\end{smallmatrix}\right)$ and let $H_0$ exchange the two coordinates. The unaveraged quadratic term is $\operatorname{diag}(0,c)$. The commutator contribution $-(c/4)[H_0,J]=\operatorname{diag}(c/2,-c/2)$ averages it. The shift of $K$ is $O(\varepsilon^3)$ and $\det(I+K)=1-c^2\varepsilon^2/(16\eta^2)\to1$. The principal matrix has eigenvector $(1,i)$ for the positive imaginary part. The four cross terms in H465–466 have bounds with powers $5/2,5/2,7/2,7/2$ in $\varepsilon$. Bounded averaging preserves the overall estimate. The DPL error is $O(n^{-5/4})$. The phase is asymptotic to $\eta n^{-1/2}$.
 
-For the full paper threshold,
-$A=27(Q-R_P)-(9p_2+2r)/x^3+O(x^{-4})$.
-Hence the unshifted comparison in V09 is correct. At $Q=R_P+O(x^{-4})$, $x^3a(x)\to2r-9p_2$, agreeing with $c'=9p_2+2r$ precisely at $p_2=0$. The shifted coefficient even vanishes at $p_2=2/9$, as seen from $4(1+9p_2)^3-27(9p_2)^2=(9p_2-2)^2(36p_2+1)$. At cubic order the uniform obstruction is $a=O(n^{-3})$. The statement that $b/a$ must be unbounded fails for $P\equiv-1/3$, where $b=0$. Also $P=-1/3-(x+1)^{-3}$ has $p_2=0$ and fails the eventual sign assumption while remaining in the strip. The caveats about (II-1) likewise require examination of the lower coefficients when $p_0=-1/4$ or $0$.
+For $a=1$ the slow modulus coefficient is $1/4+p_1/4+3\kappa/8$ and the fast one is $m+p_1/2+\kappa/4$. At $m=1/4$ their difference is $-p_1/4+\kappa/8>1/2$. For $0<m<1/2$ cross terms are $O(n^{-1-m})$ and $O(n^{-3/2+m})$ and the gap remains positive. For $a<1$ the constant gap suffices. In both cases $Y_0=2\operatorname{Re}w+O(\varepsilon)|w|$, $Y_1=O(\varepsilon)|w|$, $Y_2=n^{-1/4}r$. This verifies the last DPL hypothesis.
 
-### L256–262 — Corollary 4
+**H483–497.** The enumerated limits are safe under their local meanings. Neither $1-k$ nor $k+\beta_1$ is a divisor. The strict square-root failure makes $\eta>0$. When that coefficient is zero the first disagreement selects another cell. Coalescence at $s=0$ in II-1 is assigned to the triple-root cases. Threshold equality at the final compared coefficient always belongs to sufficiency. All required tail indices can be increased for a fixed recurrence. There is no exchange of a parameter limit with a tail estimate.
 
-Take coefficients in $(\overline{\mathbb Q}\cap\mathbb R)(x)$ and initial values in $(\overline{\mathbb Q}\cap\mathbb R)^3$. The comparison is decidable by polynomial arithmetic and real-algebraic sign tests. We have $P\succ_2-1/3$ while (6) fails by the constant term. If the Q test passes, [Thm 3.6(2)](https://arxiv.org/pdf/2611.10920v2#page=7) applies, using Procedure 1, certificate (8) and the parameters of Lemma 5.2. The source takes the space of bounded normalized solutions in (9). If it fails, use the real span H of all ultimately positive initial triples, of dimension at most two by Theorem 1. Every everywhere-positive solution starts in H. Searching from $n=0$ for $f(n)\le0$ therefore halts exactly for
-$$
-\neg\mathrm{positive}\quad\Longleftrightarrow\quad
-(v\notin H)\ \lor\ \neg\mathrm{positive}.
-$$
-This is the precise disjunction in the paper. Membership in H need never be decided. In particular a positive input in H can run forever. There is no general algorithmic claim for unspecified real numbers. B1 has no bearing on the real-coefficient equivalence of Corollary 2.
+## Exact results of the independent verifier
 
+[Algebra results](review/logs/algebra.txt) report 310 internal comparisons including matrix components, structural checks and counterexample confirmations. The two ancillary FAIL lines are B1 and B2. Optimized replays of the independent algebra and witness scripts also produced identical output. [Witness results](review/logs/witnesses.txt) include the case, leading coefficient, complete certificate data and first tail index used for the numerator test. The following summarizes the mathematical claims at H556–571.
 
-## L264–360 — exact recheck and adversarial evidence
+| Claim | Snapshot | Result | Independent computation |
+|---|---|---|---|
+| V00 | C2, C279–320, C409–414, C865–873 | PASS for supplied data | Canonical bytes, format, inventory, protocol and reading of statements under H. See P7 |
+| R1/V01 | S17–22 | PASS | Substitute the recurrence in $\Delta^3g$ and expand the triple factor |
+| R2/V02 | S24–33 | PASS | Parameterize by $a$, substitute $s=3a-1$, check all side relations, rescaling, both limiting factors and extrema |
+| R3/V03 | S35–46 | PASS | Conjugate the forward-difference transfer to recover $G$, both inverse identities and all three updates |
+| R4/V04 | S48–67 | PASS | Exact transfer, leading matrix, determinant, eigenvectors, depressed cubic, both factorizations, radical coefficient and resultant |
+| R5/V05 | S69–77 | PASS | General two-scale transfer, remainder matrix, characteristic polynomial, eigenvectors, modulus identities and all three exponents |
+| R6/V06 | S79–86 | PASS | Clear $4s$ and $a^4$ in the threshold relation, then check the monic slow pencil and eigenvectors |
+| R7/V07 | S88–91 | PASS | Vieta reduction, cubic at $-p_0$, companion determinant and Vandermonde determinant |
+| R8/V08 | S93–110, C415–864 | PASS 18/18 | Multiply with independent primed variables before substituting $1/(n+1)$. Check both first entries exactly, both shifts, all leading terms and generic first omitted powers |
+| R9/V09 | S112–122, C114–278 | PASS | Compute with the adjugate and determinant of $I+K$, include the prime shift, verify four averaged entries |
+| R10/V10 | S124–128, C3–113 | PASS 6/6 | Extract coefficients from transformed blocks and squared moduli, including the negative fast sign |
+| R11/V11 | S130–137 | PASS | Polynomial identity, value at three and three independent residuals |
+| R12/V12 | S139–180, C874 onward | PASS 16/16 for the supplied file | Direct comparison with the source thresholds, all Laurent coefficients through $x^{-4}$, denominators, nonvanishing, regimes and data |
+| V13 | C321–408 | PASS 4/4 | Propagate three fundamental rows and project on each specified initial triple. Check all 1,200 determinant transitions |
 
-The submitted `CLAIMS_SPEC.md` separates algebraic data from proof. [The independent JSON](independent_audit_conj33.json) records the checks. The standard-library implementation reconstructs the entire typed object, including the six initial triples and all polynomials, and compares every field recursively. Prime factorization of monomial labels supplies independent sparse polynomial arithmetic. The two-sided matrix law proves the finite weights for arbitrary length. Extra checks iterate formal feedback through 10 steps and 13 exact rational systems through 67 steps. The series check uses the identically zero third difference of w and its three initial convolution coefficients, with finite checks through degree 400. The rate polynomial, remainder numerators, shifted cubic coefficient and Casoratian identity were compared symbolically. None of this serves as a machine proof of Tonelli, convergence, asymptotic comparison or priority.
+### Individual witnesses
 
-### Exact witnesses
+I transcribed the displayed functions into shifted powers, including the half shift in W11. Equality with the certificate functions is checked at more points than the degree of the cross-multiplied polynomial. The Laurent coefficients come from the negative binomial expansion. For every denominator and $Q$ numerator, translation beyond the last uncertain integer gives coefficients of a common weak sign and a nonzero constant, with each preceding integer checked directly. This proves the infinite-domain condition. The threshold code compares rational expressions $u+v\sqrt d$ by signs and, only with opposite signs, by comparing squares. It handles irrational thresholds without numerical approximations. A PASS in this table means the manuscript's classification and data were reproduced.
 
-All examples have $P=-1/3+1/(x+1)$, $p_1=1$ and $b_n=9/n$. The denominators are positive for $n\ge0$ in the input recurrences. The Q numerators have no nonnegative integer zeros. The first two roots are $53/2,53/18$, and the third discriminant is 85. The independent code tests integer divisors of the constant coefficients as well.
+| ID | S / H / C ID line | Audit | Case | Threshold and decisive result |
+|---|---|---|---|---|
+| W1 | 161 / 577 / 915 | PASS | II-3 | Fails $-3$, $s=2,C=-2$, discriminant $-76$, $\Phi=\gamma^3-3\gamma^2+\gamma+3$ |
+| W1c | 162 / 578 / 973 | PASS | II-3 | Holds, $q_3=5/27,\alpha_3=3,C=4$ |
+| W2 | 163 / 579 / 1037 | PASS | II-3 | Fails $-3$, $s=0,C=-1$, $\Phi=(\gamma-1)^3+1$ |
+| W2c | 164 / 580 / 1095 | PASS | II-3 | Holds, $s=0,C=1,\alpha_3=2$ |
+| W3 | 165 / 581 / 1159 | PASS | II-3 | Fails $-3$, $s=1/2,C=-1/2$, discriminant $-25/4$, roots $0,3/2\pm i/2$ |
+| W4 | 166 / 582 / 1218 | PASS | II-3 | Fails $-2$, $D,A,B$ coefficients $-1/27,-1,-1/2$ at that order |
+| W5 | 167 / 583 / 1275 | PASS | II-3 | Fails $-1$, $D,A$ coefficients $-1/54,-1/2$, $B$ has order $-2$ |
+| W6 | 168 / 584 / 1328 | PASS | II-3 | Fails $0$, $q_0=1/54$, $\chi(1/3)=1/54$ |
+| W7 | 169 / 585 / 1386 | PASS | II-1 | Fails $-2$, $k=3/5,q_2+b=-11/2304,\alpha_2=-27/125$, numerator $-99/625$, monic discriminant $-11/25$ |
+| W8 | 170 / 586 / 1440 | PASS | II-1 | Fails $-1$, $a=2/3,k=3/2,c_D=-1/3,\alpha_1=-9/8$ |
+| W9 | 171 / 587 / 1501 | PASS | II-1 | Fails $-2$, $b=25/8,q_2+b=-7/8$, numerator $-7$, monic discriminant $-7/4$, gap $3/4$ |
+| W10 | 172 / 588 / 1557 | PASS | II-1 | Fails $-1$, $q_1=5/2,\kappa=1/2$, gap $13/16$ |
+| W11 | 173 / 589 / 1612 | PASS | II-2 | Fails $-1$, coefficients $-2/3,-18,9$ for $D,A,B$. Zero at $53/2$ lies between 26 and 27 |
+| W12 | 174 / 590 / 1661 | PASS | II-3 | Fails $+1$, $Q=-x-1$, $P=-1/3$, least $N=L-1$ for integer $L\ge3$ |
+| W13 | 175 / 591 / 1713 | PASS | II-1 | Fails $0$, $q_0=-2<r_0=-1$, $\chi(-1)=1$ |
+| W14 | 176 / 592 / 1771 | PASS | II-3 | Holds at equality, first actual difference $-(2/3)x^{-4}$ |
 
-| Example | $a_n$ | Limit of $x(Q-R_P)$ | Outcome |
-|---|---|---:|---|
-| E1 | $(36n-9)/(n(2n+1))$ | $-2/3$ | fails |
-| E2 | $(-108n-9)/(n(18n+1))$ | $2/9$ | passes |
-| E3 | $(-8n-9)/(n(n+1)^2)$ | $0$ | passes, $x^2(Q-R_P)\to8/27$ and $A=-1/(x+1)^2$ |
+For W14 the independently expanded tuples $(p_0,\ldots,p_4)$ and $(q_0,\ldots,q_4)$ are $(-1/3,0,2/9,-4/3,6)$ and $(1/27,0,-2/27,8/27,-2/3)$. Thus $s=3,t=1,\alpha_3=-4,C=-2,c=-8/27$ and $q_3+c=0$. The cubic is $\gamma^3-3\gamma^2+4=(\gamma+1)(\gamma-2)^2$. Multiplying $D$ by $x^4$ gives limit $-2/3$, so a sufficiently large fixed slack works. This exercises the distinction between exact leading contact and identical functions.
 
-For E1, $a-b=18(n-1)/(n(2n+1))$ and $a-1/n^2=(36n^2-11n-1)/(n^2(2n+1))$. In $m=n-1$ the reduced primitive numerator lists are $[0,1]$ and $[24,61,36]$. The denominators are positive for $n\ge1$, giving $\Lambda=K=1$, including equality in the first comparison at $n=1$.
+### Finite checks and attempts to falsify the result
 
-An integer fundamental matrix with common row denominators evaluates all 300 terms per orbit and checks the full sign-change arrays, counting transitions to or from zero. A dash below denotes null.
+| Orbit | C lines | Result | Sign-change indices for $0\le n<300$ |
+|---|---|---|---|
+| O1, W4, $(1,1,1)$ | 322–339 | PASS | 11, 45, 111, 220 |
+| O2, W8, $(1,1,1)$ | 340–361 | PASS | 10, 28, 53, 84, 122, 166, 217, 275 |
+| O3, W10, $(1,1,1)$ | 362–380 | PASS | 6, 28, 70, 131, 212 |
+| O4, W5, $(1,2,3)$ | 381–408 | PASS | 10, 23, 40, 58, 79, 101, 125, 150, 177, 206, 235, 266, 298 |
 
-| Initial triple | Changes | Negative terms | First negative V during positive prefix from 1 | First subsequent negative g |
-|---|---:|---:|---:|---:|
-| (1,1,1) | 30 | 148 | 1 | 3 |
-| (1,0,0) | 31 | 148 | — | — |
-| (0,1,0) | 33 | 148 | 1 | 6 |
-| (0,0,1) | 31 | 149 | — | — |
-| (1,2,3) | 30 | 149 | 1 | 6 |
-| (3,−1,2) | 32 | 151 | — | — |
+All four zero lists are empty. There are 30 changes. The following independent attempts are recorded in [witnesses.py](review/witnesses.py), lines 220–402.
 
-Total changes are 187. The g-scale unit Casoratian starts at 27 and all 297 updates $0\le n\le296$ hold, with exactly 27 sign flips at $n=0,\ldots,26$. I separately extended the six trajectories to index 6000 by [integer rescaling](e1_prefix.py). The [observed final nine gaps](e1_prefix.json) for each are 27 or 28. This checks the numerical observation at L284. The phase heuristic and the outcome of any preexisting float run are outside the proof.
+- **V1347–1355, PASS.** The nine threshold signs in source order are $0,-1,+1,-1,0,+1,0,-1,+1$. This includes equality at $t=0,1/3,1$.
+- **I390–393 and I1826–1842, PASS.** The original 1,890 bounded coefficient tuples yield 630 II-1, 42 II-2, 15 II-3 and 1,203 excluded cases. Adding signed linear leading terms rejects 3,780 further cases. These are tests of expansions at infinity.
+- **H93–132, PASS.** 13,896 comparisons include agreement, either sign at every compared position, cutoff equality, a much larger later term of opposite sign, and perturbations of size $10^{-25}$. All twelve failure cells occur. Additional functions exercise $D\equiv0$, $B\equiv0$, $q_0=0$, both $r_0=0$ regimes, zero trace, $c=0$ in §8.4, a nonsquare radicand, an II-2 $p_2<-1/9$ and the missing triple endpoint. In II-2 an adverse $x^{-2}$ term alone still holds.
+- **H134–282, PASS.** 4,896 extreme-error cone comparisons, 854 strict Lemma P tests with $s$ from zero to two and 91,125 six-term attempts under time-dependent majorant bounds yielded no violations. The sampled cone comparisons use worst possible scalar errors. The phase and subspace conclusions follow from the hand proof.
+- **H81–85, PASS within the search.** I chose two independent positive solutions first. With $y=n+m$ let their ratios be two distinct functions $R,S$ of the form $a+u/y+v/y^2$, where $a\in\{1/4,1/3,1/2,2/3,1\}$ and $u,v\in\{-1,0,1\}$. For $T(R)=R(n)R(n+1)(R(n+2)-1)$ solve $P=(T(R)-T(S))/(R-S)$ and $Q=T(R)-PR$. Translation gives constant-sign polynomial certificates for both ratios, the denominator and the $Q$ numerator. Among 990 unordered pairs, one had $Q\equiv0$ and 21 missed the $P$ window. All 932 admissible II-1 and 36 admissible II-3 pairs satisfied the required threshold. These are pair counts and may include the same recurrence more than once.
+- **II-2 supplement, PASS.** Take $B=1/(x+8)+j/(x+8)^2$ for $j=7,8,9$, $P=-1/3+B/9$ and $Q=(1-B)/27$. Then $0<B<1$, $A=0$ and $g=1$ is one solution. Take a second with $g(0)=1$ and $d(0)=d(1)=1$ for $d=\Delta g$. The equation $\Delta^2 d=Bd$ keeps $d$ positive and nondecreasing. These three recurrences have two independent positive solutions and $x^{-2}$ differences of all three signs. All pass the order-two test.
+- **H594–596, finite corroboration only.** My additional [interval experiment](review/logs/euler_prefix.txt) starts with $f=(1,1,1)$, tracks $(g,\Delta g,\Delta^2g)$ with outward rounding in integer units of $2^{-320}$, and certifies each sign for $0\le n<2,000,000$. W1 changes at 275 and 57029, W2 at 19, 709, 26683 and 1003870, W3 at 189 and 101065. W1c, W2c and W14 remain positive on that prefix. Bounds for $1000e^{\pi/v}$ are $(205831,205832)$, $(37622,37623)$ and $(535491,535492)$ respectively. The final observed ratios are consistent with the suggested scale. No limiting spacing theorem is assumed.
 
-### Boundary probes
+## Dependency and novelty assessment
 
-* For $t=x+10^8$, $d=1,2$ the code takes $B=9p/t^d$, $27Q=1-9p/t^d+27c/t^e+27h/t^{d+1}$, $1\le e\le d+1$. It compares with the **unshifted** target in x and computes $b=B(x-1)$. A uniform absolute bound gives $Q>0$ on all of $\mathbb N$. Parameters include $p=10^{-18},1/9,2/9,10^6$, $c=0,\pm10^{-28},\pm1$, and $h=0,\pm10^5$. Leading coefficients after clearing positive denominators decide the eventual inequalities. All 24 failures among 120 II-2 cases and all 48 among 180 II-3 cases satisfied both lower bounds. All complementary controls were consistent.
-* For $t=n+s$, $b=L/t^d,\ a=\epsilon/t^d$, use $B(x)=L/(x+s+1)^d$ and $27Q=1-(L+\epsilon)/(x+s)^d$. Choose $s>L+\epsilon$. For $n\ge s$ one can take $K=\epsilon/\max(1,L,2^d)$. This family includes $L=0$ and ratios as small as $10^{-27}$. Of 120 exact initial-state trials, 40 stayed positive through index 110 despite negative V after the first step. The kernel proof excludes perpetual positivity on that same tail. Fourteen further cases cover negative, divergent, vanishing and interior limits.
-* For a check against overclaiming, take $B=1/(x+10)$ and $27Q=1-(1-\rho)^3-\rho B$ with $\rho=1/100,1/2,99/100$. Then $Q>0$, $a\to(1-\rho)^3>0$ and $g_n=\rho^n$ is everywhere positive. Failure of the II-2 comparison is compatible with individual positive solutions. Conversely $B=9/(x+10),\ 27Q=1-B$ admits $g=1$ and passes the quasi-order test.
+**External sufficiency, PASS.** I used the [23 December 2026 revision by Fugen Hagihara](https://arxiv.org/abs/2611.10920v2), *Positivity Proofs for Third-Order Holonomic Sequences via Differences Scaled by Rational Functions*. The PDF I inspected has SHA-256 `a4d574a70212cd64e84bbc6e545536a548efeddfea44a8cd119a736064979222`. Earlier formulations are inappropriate for this audit. The acknowledgement on p. 1 credits Yucong Jiang with refining the conjecture. The normalized recurrence here is (5).
 
-### Integrity, arithmetic and adversarial probes
+I followed the [sufficiency proof, pp. 9–14](https://arxiv.org/pdf/2611.10920v2#page=9), beyond checking the statement. The triangular map to $(f,\Delta_S f,\Delta_L\Delta_S f)$ has diagonal one. Choosing its three entries positive at a late index gives an open set, and equation (12) preserves it with the indicated coefficient signs. The inequality for $L$ follows from the rational barrier (16). After normalization the product in that argument is
+$$1/4+1/(16x^2)+(1/16-\kappa_3)x^{-3}+O(x^{-4}).$$
+At exact second-order contact, addition of $\kappa(x)$ leaves positive $1/16$ at order $-3$. Earlier positive differences also suffice.
 
-The [original integrity log](runs/integrity.txt) covers all ten files. The SHA-256 digest of the original manifest is `43ed53651ef0b2b63b20cca92085fe0d3c01473aca39d8f8578b4b42bec076af`. The final patched manifest is `5a4e62d16f9717247100b2297178dff2ed0d27f92a04b9f45e209b19a12a27a5`. The unchanged certificate digest is `ddf932de05e311d1cbf0a6818ae96f3f462df9bf5b13a059cf6e6f30f614c710`. Rebuilding via the untrusted builder on a writable copy reproduced the exact bytes.
+For the three choices of $S$ in Lemma 5.4, the freely adjustable coefficients in the next remainder term are respectively $a(3a-1)>0$, $p_1>0$ and $-(t+1/3)^2<0$. The last stays strictly negative even at $t=0$. The associated second-order comparison in II-1 has strict limiting excess for $a<1$ and an eventually positive quotient at $a=1$ because the selected first coefficient is $(2+p_1)/4<0$. II-2 has positive first correction $9p_1/4$. II-3 attains the second-order boundary. [algebra.py, lines 325–359](review/algebra.py) independently checks these expansions and the difference identities. This covers the imported implication used here. I did not audit the paper's unrelated decision procedure.
 
-On Python 3.14.8 the original [shell report](runs/original_R4.json) and [final patched shell report](runs/final_R4.json) were each byte-identical to the supplied R4.json. All nine runs per copy returned 0 with empty stderr. The [independent mode comparison](audit_R4.json) additionally compares actual stdout bytes for all four scripts in all three modes. An independent negative control with the leading B coefficient changed from 9 to 8 was rejected under optimization. Independent output SHA-256 is `55ad632b685798add1acfeb09ba67cfcba356cf0ca337a1b6b211bce7aefcd6b`. The original and patched versions each produced 12 main checks, 103 rechecks and 681 of 681 killed mutants with zero harness crashes. The separate historical 25 corruptions mentioned at L334 have no bundled transcript.
+**Scope accounting, H10–15, H71–77, H499–533.** No definition of “Law 4” is supplied. The following is a relative assessment, without assuming an external grading rubric.
 
-The [probe suite](adversarial_probe_conj33.py) uses subprocesses against writable copies. The AST inspection of both candidate checkers, the mutation harness and the new verifier found zero float/complex literals, inexact constructors tested, true divisions, bare asserts and unmanaged opens. Rational validation uses `re.fullmatch`. The builder alone has `num / den` at L172 with Fraction operands. This is exact, and the builder is outside the trusted replay. Deliberately malformed strings in the mutation harness include float syntax. AST checking covers the executable arithmetic of the inspected files, with no claim about internal Python library objects. Source mutations with an assert, float literal or division in unused code were rejected even under `-O`.
-
-| CLI suite | Valid controls | Unexpected accepts | Unclean errors | Expected clean rejections observed |
-|---|---:|---:|---:|---:|
-| [Original](adversarial_probe_conj33.json) main | 3 | 8 | 1 | 48 |
-| Original recheck | 3 | 16 | 1 | 40 |
-| [Patched](adversarial_probe_patched.json) main | 3 | 0 | 0 | 57 |
-| Patched recheck | 3 | 0 | 0 | 57 |
-
-Counts are per 60 cases. The policy here is fixed-snapshot reproduction. Stronger test depths, equivalent objects, or updated valid examples can pass mathematical consistency checks while failing that policy.
-
-* Both originals correctly rejected terminal newlines in rational strings, sign or whitespace tricks, Unicode digits, booleans used as integers, integers used as flags, decoded duplicate keys, lone or malformed surrogates, raw invalid UTF-8, noninteger numbers and ordinary wrong coefficients. A **valid** surrogate pair in a changed role was accepted only by the original rechecker. This is a missing role check.
-* `independent_recheck.py` L914, 926–945, 966, 985–1007 and 1491ff validate types but leave the target, roles, protocol metadata or run selection flexible. The wrong v1 and II-3 labels both reported 103 checks. Replacing all six runs with one zero triple and its exact statistics reported 78 checks. It also accepted reordering of polynomial terms and a common factor $x-1$ in E2's P. Rational-function equivalence after cancellation explains the latter. It fails the fixed coefficient representation.
-* `verify_wave2_exact.py` L687–699, 867–919 and 1043–1077 allow higher depths, a different E2 with $Q=(18x-26)/(486x+27)$, its corresponding a and limit $5/18$, and $K=1/2$ with primitive list $[51,124,72]$. These are consistent alternative witnesses. Both scripts accepted deleting two runs, scaling an initial triple, padding a primitive list and inserting a removable factor in a closed form. These acceptances weaken reproducibility. No incorrect polynomial identity was accepted in these tests.
-* The patch keeps the independent derivations and adds checks on fixed parameters, example inputs, reduced fractions, roles, ordered runs and bounded parsing. The protocol accepts JSON reformatting and equivalent key escapes. Neither math checker authenticates the accompanying prose. The audit wrapper separately pins the manifest and checks all listed bytes. It tests changing the report alone and changing its manifest entry as well. The digest must be trusted independently of the copy.
-
-
-## L361–385 and PRIOR_ART_WAVE2 — novelty review
-
-**N1_provisional** under the snapshot's bounded-search definition. The specific contribution supported here is the use of the shifted decreasing functional, bounded positive kernel window and volume comparison to prove necessity in **all** of (II-2), especially $\lim Q=1/27$ with a strictly adverse $x^{-1}$ coefficient. I found no published theorem or prior claim in the sources checked that already supplies this result. No inference of absolute priority follows.
-
-I searched by identifier, author, title, “Conjecture 3.3”, “robustly ultimately positive”, multiple dominant roots, holonomic positivity, Kneser/property A, third-order oscillation, quasi-adjoints, negative middle terms and the named authors. Web and scholarly searches were supplemented by public issue queries limited to the cited project. [Issue 3904](https://github.com/1337isnot1337/solved-conjectures/issues/3904) concerns witnesses for Example 3.7. Queries for Hagihara and the arXiv ID each returned that issue. A generic conjecture-number search also returned unrelated issues. The unrelated problem triage in PRIOR_ART is immaterial to the present priority assessment.
-
-| Source checked | Relevance and limit |
+| Label | Assessment |
 |---|---|
-| [Hagihara v2, pp. 3, 5–7, 18](https://arxiv.org/pdf/2611.10920v2#page=6) | Supplies sufficiency, the definition, an earlier exceptional-space argument and the conjectured extension. The case split and threshold are already in this paper. The author identifies the missing implication. |
-| [Cecchi, Došlá and Marini, 1997](https://doi.org/10.1007/BF01783478) | Classical properties A and B and Kneser behavior for differential equations. The discrete shifted three-step recurrence and its coefficient test would require a separate derivation. |
-| [Parhi and Tripathy, 2002, §§2–3](https://www.researchgate.net/publication/233135338_On_the_Behaviour_of_Solutions_of_a_Class_of_Third_Order_Difference_Equations) | Their convention is $(r_n,q_n,p_n)=(-1,-P_n,-Q_n)$. At the hard boundary the signs are $(-,+,-)$. The variable-coefficient Thms 3.1–3.2 use $p_n>0$, 3.4 uses all negative, 3.5 uses $r_n>0$. A constant-coefficient classification cannot resolve a splitting of order $1/n$. |
-| [Parhi and Panda, 2008, §§3–4](https://emis.de/ft/45723) and [Parhi, 2011, abstract](https://doi.org/10.1016/j.camwa.2011.09.029) | The all-oscillation criteria and special reduction (15) give different hypotheses or conclusions. Equation (15) admits the constant solution. In the normalized f equation that would require $P+Q=0$, which fails near the triple root. The 2011 abstract describes sufficient conditions for nonoscillation of all solutions. I could not check that full text. |
-| [Došlá and Kobza, 2006, (E), (1.1), Cor. 4.5](https://doi.org/10.1155/ADE/2006/65652) and [their 2004 paper](https://faculty.kfupm.edu.sa/math/akca/papers/dosla.pdf) | Positive nested quasi-differences with shifted zeroth-order terms, Kneser solutions, adjoints and oscillatory bases are close precedents. Equation (1.1) also records Smith's related shifted trinomial. There is no demonstrated reduction here giving the full threshold and span assertion. A basis with two oscillatory vectors alone cannot preclude a different, entirely positive basis. |
-| [Smith, 1992, equation (E)](https://doi.org/10.1216/rmjm/1181072673) | Uses a shifted $\Delta U_{n+2}$ and $U_{n+2}$, sign and divergent-sum conditions, and an energy argument. Existence of an oscillatory solution is weaker than the needed obstruction. |
-| [Benoit, Joldes and Mezzarobba, §3.1, Thm 3.3](https://marc.mezzarobba.net/ecrits/BenoitJoldesMezzarobba_UnifApprox_v2_2017.pdf#page=12) | General Birkhoff–Trjitzinsky theory gives asymptotic bases. Extracting the particular branches, applying them to initial-data positivity and treating ties would still require work. Formal asymptotics in PRIOR_ART are heuristic evidence only. |
+| N0 | The stated thresholds, sufficiency, the strict finite-level conjugate dominance observation on p. 6, and the prior partial results are already present in v2. Elementary linear algebra, asymptotic expansions and cone arguments alone carry no separate priority claim. |
+| N1_provisional | The uniform necessity proof, including both triple-root cases and the remaining double-root regimes, and the common one-dimensional upper bound go beyond what I found proved in v2. This is the appropriate provisional description. |
+| N2 | No basis here for a stronger priority or independent-discovery claim. Neither an exhaustive literature exclusion nor cross-family provenance follows from a passing audit. |
 
-A simple illustration of the basis distinction is the span of $2^n,(-1)^n,(-1/2)^n$. Adding the first vector to each of the last two produces three independent ultimately positive vectors. Also, for eventual $Q<0$ the exclusion of a positive tail follows directly from a second-order comparison. Indeed $P<-1/4-\eta$ eventually for some $\eta>0$. Positive ratios $r_n=f_{n+1}/f_n$ would obey $r_{n+2}\le1-(1/4+\eta)/r_{n+1}$, hence eventually $0<r_n<1$ and $r_{n+2}-r_{n+1}\le-\eta$. This arm alone warrants no strong novelty claim. Corollary 4 is a short consequence anticipated on p. 7. Older works cited indirectly, particularly Smith's 1988 quasi-adjoint paper, were not exhaustively inspected. Search coverage, unindexed work and alternative transformations remain limitations.
+[Theorems 3.4 and 3.5, p. 6](https://arxiv.org/pdf/2611.10920v2#page=6) distinguish an ordinary ultimate-positivity equivalence on part of II-1 from existence of sharpness examples. In the former range the prior negative result actually excludes *every* ultimately positive solution on failure. Theorem A's dimension bound alone does not recover that stronger local conclusion. [Lemma 5.6, pp. 15–16](https://arxiv.org/pdf/2611.10920v2#page=15) already uses phase winding and an exceptional real direction for specially constructed solutions. [Page 18](https://arxiv.org/pdf/2611.10920v2#page=18) discusses incomplete II-3 sharpness and the II-2 obstruction. [Section 7](https://arxiv.org/pdf/2611.10920v2#page=20) still lists the conjecture. The earlier internal note at H529–531 is absent, so its date, method and exact scope remain unverified.
 
-## Reproduction
+I searched the web and arXiv full-text index using the paper ID, title, author, Jiang, conjecture number, “robustly ultimately positive”, third-order holonomic necessity and later-result queries. I found no subsequent public proof or additional partial theorem settling these remaining cases in the results checked. [Ibrahim's work on several dominant eigenvalues](https://arxiv.org/abs/2503.14264) addresses simple dominant eigenvalues. [Benzaid and Lutz (1987)](https://doi.org/10.1002/sapm1987773195) treats asymptotic representation under dichotomy and perturbation conditions. [Elaydi, third edition, Chapter 8](https://link.springer.com/book/10.1007/0-387-27602-5) is relevant background. A general asymptotic theorem may shorten individual steps. The snapshot supplies its own estimates for nonsummable errors as well as summable ones. None of the located references establishes global novelty of the individual transformations.
 
-From the designated working directory, use Bash and Python 3.14.8 for direct comparison to the supplied transcripts. The commands below use fresh directories under this workspace. Running the candidate shell script rewrites the copy's R4.json, so let it finish before checking the copied manifest.
+## Reproduction, integrity and corrective patch
 
-```bash
-set -eu
-export CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
-W="$PWD"
-export TMPDIR="$W"
-S=[REDACTED_SECRET:unix_home_path]/.cache/aletheia-snaps/hagihara_conj33_blinded_r1
-D=$(mktemp -d "$W/replay.XXXXXXXX")
-(cd "$S" && sha256sum -c SHA256SUMS && sha256sum SHA256SUMS)
-cp -R "$S" "$D/base"
-cp -R "$S" "$D/fixed"
-chmod -R u+w "$D/base" "$D/fixed"
-patch --batch --fuzz=0 -p1 -d "$D/fixed" < candidate_hardening.patch
-for k in base fixed
-do
-  (cd "$D/$k" && sha256sum -c SHA256SUMS)
-  bash "$D/$k/run_R4.sh" > "$D/$k.json" 2> "$D/$k.err"
-  test ! -s "$D/$k.err"
-  cmp "$S/R4.json" "$D/$k.json"
-  (cd "$D/$k" && sha256sum -c SHA256SUMS)
-done
-python3 -I -B -W error "$D/base/build_cert.py" "$D/built.json"
-cmp "$D/built.json" "$S/cert/wave2_certificate.json"
-python3 -I -B independent_audit_conj33.py "$D/base/cert/wave2_certificate.json" > "$D/independent.json"
-cmp "$D/independent.json" independent_audit_conj33.json
-python3 -I -B adversarial_probe_conj33.py "$D/base" --r4 > "$D/parity.json"
-cmp "$D/parity.json" audit_R4.json
-python3 -I -B adversarial_probe_conj33.py "$D/base" > "$D/original_probes.json"
-python3 -I -B adversarial_probe_conj33.py "$D/fixed" --strict > "$D/fixed_probes.json"
-python3 -I -B -W error e1_prefix.py > "$D/extended.json"
-cmp "$D/extended.json" e1_prefix.json
-```
+The original `run_r4.sh` changes to its own directory and writes there (lines 6, 12, 19–21, 33). I ran it in a checked byte copy at [review/suite/](review/suite/), keeping the source read-only. The clone and original passed `sha256sum -c SHA256SUMS` before and after execution, 8/8 each time. The manifest itself hashes to `535076998a8089ec1b2a60a79beac9d184bc242bdcc502f55a32012176f9ff88`. [Source before](review/logs/checksums.before), [source after](review/logs/checksums.after), [copy before](review/logs/copy.before) and [copy after](review/logs/copy.after) agree.
 
-The wrapper's `--r4` mode also writes `independent_audit_conj33.json` and compares the three byte streams per script. Default probe mode records original anomalies without failing for their presence. Strict mode requires clean results. The patch SHA-256 is `7de6c1c4f8d7e365d54516f1888edea6f404851af19f61428ce011baa2633a0b`. The finite artifacts are reproducibility evidence. The mathematical conclusion rests on the proof above.
+**Original R4, PASS 9/9.** Python 3.14.8. Each cell below means exit 0, empty stderr and identical stdout bytes per script, checked against the saved bytes as well as the hashes. [Runner log](review/logs/r4.log), [R4.json](review/suite/R4.json), [raw streams](review/suite/R4_logs/) and [independent comparisons](review/logs/probes.txt) are included.
 
+| Program | `-I -B` | `-I -O -B` | `-I -B -W error` | stdout SHA-256 |
+|---|---|---|---|---|
+| V | PASS | PASS | PASS | `7f24944915bc61b7d34bd27cb705b76abdfbd188279f81978e0e17e8169f1a93` |
+| I | PASS | PASS | PASS | `b43a7510c515606fe008122f780ebe969919c913d12f662e813a3a47961a7e61` |
+| M | PASS | PASS | PASS | `90c50c214afddfa9702a4e08d91aa489da44e6e1a44e2ce94fb57f66fad79eaf` |
+
+The generated R4 JSON hashes to `bc08559d619f53f7e0436493bd3ebff5a3dff4abc4725d83bf793b76463de231`. V ended with `ACCEPT (14 checks)`. I reported 11 identity groups and 16 witnesses. H609–612, H625–644 and H648–659 reproduce in substance. Each M run killed 1,287 input, 89 verifier-source and 414 rechecker-source mutants, with 32 separate configuration equivalences, zero survivors and zero crashes. The ID-list digest is `6fe4686a9a708259c5f795a3229b94b21b6153c76de456079d3c6c8c34a779ee`. M517–524, M541–554, M567–584 and M590–602 implement those categories. The count concerns the enumerated set. Configuration equality means observed agreement on those runs. B3 is an additional test outside that set.
+
+**Zero bare assertions, PASS.** All four original Python files had zero `ast.Assert` nodes with optimization disabled and zero `assert` name tokens. Mutation strings are data. Bld separately regenerated the byte-identical certificate under all three modes. Bld9–17 uses V, so regeneration only tests reproducibility. Independent orbit and Laurent checks are above.
+
+**Remedy.** [review/candidate_hardening.patch](review/candidate_hardening.patch) targets this exact snapshot. It updates H, S, V and their manifest entries. Apply with `patch -p1` in a separate writable copy. I applied it to a fresh copy, compared the result to [review/patched/](review/patched/) and checked all eight revised hashes. See [application log](review/logs/patch-apply.txt). The patched verifier passed the original file and all targeted regression expectations in each mode, including rejection of the three Boolean variants and the W14 substitution. The patched builder reproduced C in each mode. The patched mutation harness also passed once under `python3 -I -B`, with [identical output](review/logs/patched-mutation.txt) and empty stderr. The full 9/9 result above is for the original snapshot. To replay the additional patch probes, run `python3 -I -B -W error review/release.py review/patched --patched`.
+
+**Bottom line.** The strict-failure proof uses correct individual bounds and a valid dimension argument. The failed auxiliary assertions, validator type check and release metadata have local repairs. None changes the theorem's hypotheses, threshold or conclusion.

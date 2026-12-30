@@ -1,8 +1,12 @@
 """Pins the small ASCII byte-pair encoding subset needed by the experiment."""
+
 from pathlib import Path
 import sys
-sys.path.insert(0,str(Path(__file__).resolve().parent))
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from records58 import *
+
+
 class BPE:
     """ASCII-only standard library replay of the two cached tokenizers on our fixtures."""
 
@@ -94,6 +98,14 @@ def tokenizer_subset():
         ranks={" ".join(pair): tok.pairs[pair] for pair in sorted(tok.used)},
         vocab={v: tok.v[v] for v in sorted(tok.tokens)},
     )
-if __name__=='__main__':
-    check(digest(cache('instruct')/'tokenizer.json')==obj('MODELS.json')['models']['instruct']['files']['tokenizer.json'],'tokenizer')
-    Path('bpe.gz').write_bytes(gzip.compress(json.dumps(tokenizer_subset(),separators=(',',':')).encode(),mtime=0))
+
+
+if __name__ == "__main__":
+    check(
+        digest(cache("instruct") / "tokenizer.json")
+        == obj("MODELS.json")["models"]["instruct"]["files"]["tokenizer.json"],
+        "tokenizer",
+    )
+    Path("bpe.gz").write_bytes(
+        gzip.compress(json.dumps(tokenizer_subset(), separators=(",", ":")).encode(), mtime=0)
+    )

@@ -1,0 +1,34 @@
+@lru_cache(None)
+def character_audit():
+    # A tight local K4-minus-edge face. Direct unnormalized Walsh transform.
+    fs=[(32*int(s in (0,63))-1)*(-1)**s.bit_count() for s in range(64)]
+    spectrum=[]
+    for t in range(64):
+        spectrum.append(sum(z*(-1)**(s&t).bit_count() for s,z in enumerate(fs)))
+    require(spectrum==[64*int(t.bit_count()%2==0 and t!=63) for t in range(64)],'local transform')
+    # Character cancellation on each free five-coordinate face.
+    for j in range(6):
+        gap=1<<j
+        for base in (0,gap):
+            for t in range(64):
+                total=sum((-1)**((s&t).bit_count()+s.bit_count()) for s in range(64) if s&gap==base)
+                expect=32*(-1)**((base&t).bit_count()+base.bit_count()) if t|gap==63 else 0
+                require(total==expect,'character sum')
+    edges=list(combinations(range(6),2))
+    position=0
+    for x in (2,3):
+        for y in (4,5):
+            block=sum(1<<i for i,(a,b) in enumerate(edges) if {a,b}<={0,1,x,y})
+            holes=[block^(1<<i) for i in range(15) if block>>i&1]
+            forced=set()
+            for m in holes:
+                v=m
+                while v:
+                    forced.add(position^v)
+                    v=(v-1)&m
+            require(len(forced)==62 and position^block not in forced,'propagation')
+            position^=block
+    cycle=sum(1<<i for i,(x,y) in enumerate(edges) if x in (2,3) and y in (4,5))
+    require(position==cycle and cycle.bit_count()==4,'diamond obstruction')
+    return [len(forced),position.bit_count(),sum(bool(a) for a in spectrum)]
+

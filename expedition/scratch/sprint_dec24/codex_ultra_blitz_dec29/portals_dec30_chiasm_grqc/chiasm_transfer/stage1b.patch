@@ -1,0 +1,62 @@
+--- a/reader.py
++++ b/reader.py
+@@ -194,7 +194,12 @@
+         for j in range(0, len(rows), stride):
+             # Read strictly before predicting and applying this transition.
+             snaps = [tab.snapshot()] if net.spec.feedback else None
+-            tags, gate, mem = net.heads(words[j:j+stride], ctx[j:j+stride], snaps)
++            if hasattr(net, "proposal_heads"):
++                lengths = [len(ws) for _, ws in rows[j:j+stride]]
++                tags, gate, _ = net.proposal_heads(words[j:j+stride], ctx[j:j+stride], lengths)
++                mem = []
++            else:
++                tags, gate, mem = net.heads(words[j:j+stride], ctx[j:j+stride], snaps)
+             finite(tags, gate)
+             scores, ops = tags.tolist(), gate.tolist()
+             for k, (line, ws) in enumerate(rows[j:j+stride]):
+--- a/training.py
++++ b/training.py
+@@ -50,10 +50,17 @@
+                 snapshots.append(table.snapshot())
+                 table.apply(label)  # previous training clauses only
+         words, ctx, _ = net.encode(inputs)
+-        tags, gate, memory = net.heads(words, ctx, snapshots)
++        if hasattr(net, "proposal_heads"):
++            tags, gate, aux = net.proposal_heads(words, ctx, [len(ws) for _, ws in inputs])
++            memory = []
++        else:
++            tags, gate, memory = net.heads(words, ctx, snapshots)
+         gold, ops = targets(inputs, batch, memory, words.shape[1], tags.shape[1])
+         loss = F.cross_entropy(tags.flatten(0, 1), tensor(gold, dev).flatten(), weight=weights)
+-        loss = loss + F.cross_entropy(gate, tensor(ops, dev))
++        if hasattr(net, "proposal_heads"):
++            loss = loss + net.operation_loss(gate, tensor(ops, dev), aux)
++        else:
++            loss = loss + F.cross_entropy(gate, tensor(ops, dev))
+         if not net.spec.graph:
+             z = net.spell(ctx[q_index]).view(-1, ALPHABET)
+             loss = loss + F.cross_entropy(z, tensor(character_ids(answer), dev))
+--- a/run_gpu_stage1.py
++++ b/run_gpu_stage1.py
+@@ -121,7 +121,11 @@
+     torch.random.default_generator.manual_seed(seed)
+     if board:
+         torch.cuda.manual_seed(seed)
+-    net = Reader(arm, d).to(device)
++    if arm == "1":
++        from stage1b_gate import Stage1b
++        net = Stage1b(d).to(device)
++    else:
++        net = Reader(arm, d).to(device)
+     before = next(net.parameters()).detach().clone()
+     train(net, seed, steps)
+     if torch.equal(before, next(net.parameters())):
+@@ -227,7 +231,7 @@
+     if hist != json.loads((HERE / "fixtures/replay102.json").read_bytes()):
+         raise ValueError("historical replay mismatch")
+     import torch
+-    config = dict(utc=datetime.now(timezone.utc).isoformat(), torch=torch.__version__, seeds=SEEDS, splits=splits,
++    config = dict(arm1_version="ASTRA62-stage1b", utc=datetime.now(timezone.utc).isoformat(), torch=torch.__version__, seeds=SEEDS, splits=splits,
+                   arms={name: budget(name) for name in ARMS}, d=D, steps=STEPS, block=BLOCK,
+                   system_uj=str(args.system_uj) if args.system_uj else None, replay=fingerprint(hist),
+                   parser=[profile(next(frozen(SEEDS[0]))[0].text, mode) for mode in MODES],

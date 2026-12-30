@@ -46,6 +46,10 @@ def fresh(tag):
         p.chmod(0o755 if p.is_dir() else 0o644)
     for v in VERIFIERS:
         shutil.copyfile(CODE_SRC / v, d / v)
+    if CODE_SRC != SNAP:
+        lines = (d / "SHA256SUMS").read_text().splitlines()
+        (d / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256((d / l.split('  ')[1]).read_bytes()).hexdigest()}  {l.split('  ')[1]}\n" for l in lines))
     return d
 
 

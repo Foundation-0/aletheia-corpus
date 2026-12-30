@@ -8,9 +8,17 @@ Kill criterion (standard): a mutant is KILLED iff, on at least one input of its 
     make the unmodified verifier exit 1 with a 'REJECT:' line and empty stderr;
   * verifier source mutants: the mutated verifier is run on the golden certificate and on the
     targeted malicious inputs listed with the mutant; reference = unmodified verifier on the same;
-  * re-checker source mutants: reference = golden (exit 0, golden stdout).
+  * re-checker source mutants: reference = golden (exit 0, golden stdout).  Literals in the
+    CONFIG_* tables (series truncation orders, Laurent expansion depth, hypothesis-grid
+    points -- labeled "configuration (not claims)" in independent_recheck.py) are audited
+    separately: a +1 perturbation there is an equivalent mutant, so each CONFIG mutant must
+    be behavior-IDENTICAL to golden (any difference fails the harness loudly) and is
+    excluded from the kill-rate denominator.
+A run CRASHES iff its exit code is not in {0, 1} or its stderr is nonempty; the harness
+exits 0 only if no mutant run crashes.
 Children inherit the interpreter mode of this harness (-O, -W error), always with -I -B.
-Output is deterministic (sorted ids, no timings).  Exit 0 iff every mutant is killed.
+Output is deterministic (sorted ids, no timings).  Exit 0 iff every kill-rate mutant is killed,
+every CONFIG mutant is behavior-identical to golden, and no run crashes.
 """
 import ast
 import hashlib
@@ -39,6 +47,11 @@ def run(script, args):
     p = subprocess.run([sys.executable] + FLAGS + [script] + list(args), capture_output=True,
                        env=ENV, timeout=600)
     return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace")
+
+
+def crashed(res):
+    """a run crashes iff its exit code is not in {0, 1} or its stderr is nonempty"""
+    return res[0] not in (0, 1) or res[2] != ""
 
 
 def canon(obj):
@@ -393,7 +406,8 @@ def src_mutants_recheck(src):
             seg = ln.encode("utf-8")
             old = seg[sub.col_offset:sub.end_col_offset].decode("utf-8")
             mutated_line = (seg[:sub.col_offset] + new.encode("utf-8") + seg[sub.end_col_offset:]).decode("utf-8")
-            S.append(("rsrc:lit:%s:L%d:C%d" % (name, sub.lineno, sub.col_offset),
+            tag = "rsrc:cfg:" if name.startswith("CONFIG_") else "rsrc:lit:"
+            S.append((tag + "%s:L%d:C%d" % (name, sub.lineno, sub.col_offset),
                       ("LINE", sub.lineno, ln, mutated_line), old, ()))
     return S
 
@@ -507,6 +521,7 @@ def _main(tmp):
         cres = dict(ex.map(reject_job, sorted(jobs.items())))
     c_kill = {n: (r[0] == 1 and r[1].startswith("REJECT:") and r[1].count("\n") == 1 and r[2] == "")
               for n, r in cres.items()}
+    c_crash = {n: crashed(r) for n, r in cres.items()}
 
     # ---------------- verifier source mutants
     vs = src_mutants_verifier(vsrc)
@@ -525,14 +540,18 @@ def _main(tmp):
 
     def vsrc_job(item):
         name, script, inputs = item
+        crash = False
         for inp, args in inputs:
             ref = g_v if inp == "golden" else cres[inp]
             got = run(script, args)
+            crash = crash or crashed(got)
             if (got[0], got[1]) != (ref[0], ref[1]):
-                return name, True
-        return name, False
+                return name, True, crash
+        return name, False, crash
     with ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as ex:
-        v_kill = dict(ex.map(vsrc_job, vjobs))
+        v_res = {n: (k, c) for n, k, c in ex.map(vsrc_job, vjobs)}
+    v_kill = {n: k for n, (k, c) in v_res.items()}
+    v_crash = {n: c for n, (k, c) in v_res.items()}
 
     # ---------------- re-checker source mutants
     rs = src_mutants_recheck(rsrc)
@@ -548,34 +567,52 @@ def _main(tmp):
     def rsrc_job(item):
         name, script = item
         got = run(script, [])
-        return name, (got[0], got[1]) != (g_r[0], g_r[1])
+        return name, (got[0], got[1]) != (g_r[0], g_r[1]), crashed(got)
     with ThreadPoolExecutor(max_workers=min(16, os.cpu_count() or 1)) as ex:
-        r_kill = dict(ex.map(rsrc_job, rjobs))
+        r_res = {n: (k, c) for n, k, c in ex.map(rsrc_job, rjobs)}
+    r_kill_all = {n: k for n, (k, c) in r_res.items()}
+    r_crash = {n: c for n, (k, c) in r_res.items()}
+    # CONFIG_* tables are series truncation orders, the Laurent expansion depth and the
+    # hypothesis-grid points -- labeled "configuration (not claims)" in independent_recheck.py.
+    # A +1 perturbation there is an equivalent mutant (deeper truncation preserves the checked
+    # equalities; the hypothesis rule agrees with its definition at every grid point), so these
+    # are audited separately: each must be behavior-IDENTICAL to golden, and they are excluded
+    # from the kill-rate denominator.  The exclusion is by the a-priori CONFIG_* labeling, not
+    # by observed survival.
+    r_kill = {n: v for n, v in r_kill_all.items() if not n.startswith("rsrc:cfg:")}
+    r_cfg = {n: v for n, v in r_kill_all.items() if n.startswith("rsrc:cfg:")}
+    cfg_ok = all(not v for v in r_cfg.values())
 
     # ---------------- report
     total = killed = 0
     survivors = []
     for label, res in (("verifier certificate/file/argument mutants", c_kill),
                        ("verifier source mutants", v_kill),
-                       ("independent_recheck source mutants", r_kill)):
+                       ("independent_recheck source mutants (claim literals)", r_kill)):
         k = sum(1 for v in res.values() if v)
         print("%-44s %4d / %4d killed" % (label, k, len(res)))
         total += len(res)
         killed += k
         survivors += sorted(n for n, v in res.items() if not v)
+    cfg_same = sum(1 for v in r_cfg.values() if not v)
+    print("configuration equivalence audit (CONFIG_* truncation/depth/grid) %4d / %4d behavior-identical%s"
+          % (cfg_same, len(r_cfg), "" if cfg_ok else "  CONFIG-MUTANT-CHANGED-BEHAVIOR"))
+    n_crash = (sum(1 for v in c_crash.values() if v) + sum(1 for v in v_crash.values() if v)
+               + sum(1 for v in r_crash.values() if v))
+    print("crashes (exit not in {0,1} or nonempty stderr) across all mutant runs: %d" % n_crash)
     cats = {}
     for n in list(c_kill) + list(v_kill) + list(r_kill):
         key = ":".join(n.split(":")[:2])
         cats[key] = cats.get(key, 0) + 1
     for key in sorted(cats):
         print("  category %-34s %4d" % (key, cats[key]))
-    ids_digest = hashlib.sha256("\n".join(sorted(list(c_kill) + list(v_kill) + list(r_kill))).encode()).hexdigest()
+    ids_digest = hashlib.sha256("\n".join(sorted(list(c_kill) + list(v_kill) + list(r_kill_all))).encode()).hexdigest()
     print("mutant id list sha256 %s" % ids_digest)
     for n in survivors:
         print("SURVIVOR %s" % n)
-    print("TOTAL %d mutants, %d killed, %d survivors, kill rate %s" %
+    print("TOTAL %d kill-rate mutants, %d killed, %d survivors, kill rate %s" %
           (total, killed, total - killed, "100%" if killed == total else "%d/%d" % (killed, total)))
-    return 0 if killed == total else 1
+    return 0 if (killed == total and cfg_ok and n_crash == 0) else 1
 
 
 if __name__ == "__main__":

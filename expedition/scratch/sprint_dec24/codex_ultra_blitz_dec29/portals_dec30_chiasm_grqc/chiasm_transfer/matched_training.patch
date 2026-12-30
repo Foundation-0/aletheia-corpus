@@ -1,0 +1,34 @@
+--- a/training_data.py
++++ b/training_data.py
+@@ -1,7 +1,7 @@
+ """Deterministic training set order. No dependency on the neural runtime."""
+ import random
+ from arms_spec import BLOCK, LENGTHS
+-from benchmark_gen import archive, BRANCHES, generated
++from benchmark_gen import archive, BRANCHES, generated, names, tail
+ from causal_span_tokenizer import clauses
+ from graph_ledger import Event
+ 
+@@ -9,6 +9,8 @@
+ def batches(seed, steps):
+     bank = archive()[str(seed)]["train"]
+     rng = random.Random(seed)
++    pair_rng = random.Random(62000 + seed)
++    people = names(seed, "train")
+     for step in range(steps):
+         case = generated(seed, LENGTHS[0], step, BRANCHES[(step+7) % len(BRANCHES)], "train")
+         lines = list(clauses(case.text))
+@@ -29,4 +31,13 @@
+             else:
+                 op = "WRITE"
+             rows.append((line.encode("ascii"), Event(op, s, r, o), ()))
++        # Replace exactly five archive fillers, following the query. No held vocabulary.
++        if query_index >= BLOCK - 5 or len(rows) != BLOCK:
++            raise ValueError("quintet does not fit")
++        s, o = pair_rng.sample(people, 2)
++        kinds = list(BRANCHES[1:6])
++        pair_rng.shuffle(kinds)
++        for i, kind in enumerate(kinds):
++            op = "WRITE" if kind == "affirmative" else "RETRACT" if kind == "retracted" else "REJECT"
++            rows[BLOCK-5+i] = (tail(kind, s, o, False).encode("ascii"), Event(op, s, 0, o), ())
+         yield rows, query_index, case.target
