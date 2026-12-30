@@ -1,0 +1,39 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.Statement
+import AbelianVarieties.IsogenyEstimate.AuxiliaryPolynomial.Statements
+import AbelianVarieties.IsogenyEstimate.AuxiliaryPolynomial.Core
+import AbelianVarieties.IsogenyEstimate.AuxiliaryPolynomial.IrreducibleRelation
+import AbelianVarieties.IsogenyEstimate.AuxiliaryPolynomial.Construction
+import AbelianVarieties.IsogenyEstimate.Multiplicity.MultiplicityEstimate
+import AbelianVarieties.IsogenyEstimate.Elimination.GenericElimination
+import AbelianVarieties.IsogenyEstimate.Assembly.CoreAssembly
+import AbelianVarieties.IsogenyEstimate.Lifting.FunctionFieldFromSeries
+import AbelianVarieties.IsogenyEstimate.Assembly.SmallSumBound
+import AbelianVarieties.IsogenyEstimate.Assembly.CyclicSubgroupBound
+import AbelianVarieties.IsogenyEstimate.Assembly.CyclicSubgroupBoundExplicit
+import AbelianVarieties.IsogenyEstimate.Assembly.FrameExistence
+import AbelianVarieties.IsogenyEstimate.Assembly.RadicalBound
+import AbelianVarieties.IsogenyEstimate.Assembly.NormalClosureSymmetricSums
+import AbelianVarieties.IsogenyEstimate.GeneralLemmas.RadicalNormSums
+import AbelianVarieties.IsogenyEstimate.GeneralLemmas.HeightsAndPlaces
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.MainTheorems₂
+
+theorem X5_holds : IsogenyEstimate.X.X5 := IsogenyEstimate.X.X5_of_M5_X2_X4c IsogenyEstimate.M.multiplicity_estimate IsogenyEstimate.X.X2_holds IsogenyEstimate.X.auxiliaryPolynomial_construction_holds
+
+theorem Core_holds : IsogenyEstimate.Core.Core := IsogenyEstimate.X.core_of_E2_X5 IsogenyEstimate.E.E2_holds X5_holds
+
+theorem F2core_holds : IsogenyEstimate.F.F2core := IsogenyEstimate.F.F2core_of_Core_L3 Core_holds IsogenyEstimate.L.L3_holds
+
+theorem heightOrRootDiscriminantBound_of_F2 (h2 : IsogenyEstimate.F.F2) : IsogenyEstimate.F.HeightOrRootDiscriminantBound :=
+  IsogenyEstimate.F.small_sum_bound F2core_holds h2 IsogenyEstimate.F.torsionFieldDescent_holds IsogenyEstimate.G.RadSum_holds IsogenyEstimate.G.finitePlaceAbsFacts_holds
+
+theorem cyclicSubgroupBoundOfAbc_of_discriminant (h2 : IsogenyEstimate.F.F2) : IsogenyEstimate.CyclicSubgroupBoundOfAbc :=
+  IsogenyEstimate.F.cyclicSubgroupBound_of_legendreRadicalBound IsogenyEstimate.F.FrameEx_holds IsogenyEstimate.F.legendreRadicalBound_holds (heightOrRootDiscriminantBound_of_F2 h2)
+
+theorem nonCMBoundOfAbcAndIsogenyEstimate_of_discriminant (h2 : IsogenyEstimate.F.F2) : IsogenyEstimate.NonCMBoundOfAbcAndIsogenyEstimate := IsogenyEstimate.F.explicit_cyclicSubgroupBound_of_cyclicSubgroupBound (cyclicSubgroupBoundOfAbc_of_discriminant h2)
+
+end IsogenyEstimate.MainTheorems₂

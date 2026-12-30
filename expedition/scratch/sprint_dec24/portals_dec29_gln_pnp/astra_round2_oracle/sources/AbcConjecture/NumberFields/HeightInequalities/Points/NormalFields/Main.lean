@@ -1,0 +1,15 @@
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.LogarithmicSlopeTimesCoordinate
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.NormalOfTangentDirections
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.FieldsOfDirections
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.SolubleOrExceptionalPoint
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.SmallWitness
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.TraceHeightBound
+import AbcConjecture.NumberFields.HeightInequalities.Points.NormalFields.Assembly
+
+namespace AbcNumberFields.Points
+open AbcNumberFields.Extra.Points.NormalFieldsOf
+
+theorem normalFieldsOf : NormalFieldsOf :=
+  parts (fieldsOfDirections mulLogSlope normalOfDirections) solubleOrExceptional smallWitness lambdaBounds
+
+end AbcNumberFields.Points

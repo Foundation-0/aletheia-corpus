@@ -1,0 +1,131 @@
+import Init
+
+abbrev CyclicWord (p : Nat) := Fin p → Bool
+
+def window {p : Nat} (w : CyclicWord p) (a : Fin p) (k : Nat) : Fin (k+1) → Bool :=
+  have hp : 0 < p := Nat.lt_of_le_of_lt (Nat.zero_le a.val) a.isLt
+  fun i => w ⟨(a.val + i.val) % p, Nat.mod_lt _ hp⟩
+
+def delAt {k : Nat} (x : Fin (k+1) → Bool) (d : Fin (k+1)) : Fin k → Bool :=
+  fun i =>
+    if h : i.val < d.val then
+      x ⟨i.val, Nat.lt_trans h d.isLt⟩
+    else
+      x ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩
+
+def CoversByDeletion (k : Nat) {p : Nat} (w : CyclicWord p) : Prop :=
+  ∀ y : Fin k → Bool, ∃ (a : Fin p) (d : Fin (k+1)), delAt (window w a k) d = y
+
+-- Custom DecidableEq for Fin k → Bool
+def decode {k : Nat} (n : Nat) : Fin k → Bool :=
+  fun i => Nat.testBit n i.val
+
+def encode {k : Nat} (f : Fin k → Bool) : Nat :=
+  match k with
+  | 0 => 0
+  | k+1 => 
+    (if f ⟨0, Nat.zero_lt_succ k⟩ then 1 else 0) + 
+    2 * encode (fun (i : Fin k) => f ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩)
+
+-- include the decode_encode proof from Probe9 (abbreviated here)
+theorem mod_two_add_two_mul (b m : Nat) (hb : b < 2) : (b + 2 * m) % 2 = b := by
+  rw [Nat.add_mod]
+  have h2m : (2 * m) % 2 = 0 := by
+    rw [Nat.mul_mod]
+    have h2 : 2 % 2 = 0 := by decide
+    rw [h2]
+    simp
+  rw [h2m, Nat.add_zero]
+  rw [Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide : 0 < 2))]
+  rw [Nat.mod_eq_of_lt hb]
+
+theorem div_two_add_two_mul (b m : Nat) (hb : b < 2) : (b + 2 * m) / 2 = m := by
+  have hmod : (b + 2 * m) % 2 = b := mod_two_add_two_mul b m hb
+  have hdivmod := Nat.div_add_mod (b + 2 * m) 2
+  rw [hmod] at hdivmod
+  have hcancel : 2 * ((b + 2 * m) / 2) = 2 * m := by
+    apply Nat.add_right_cancel (m := b)
+    rw [Nat.add_comm (2*m) b]
+    exact hdivmod
+  exact Nat.eq_of_mul_eq_mul_left (by decide : 0 < 2) hcancel
+
+theorem testBit_add_two_mul_zero (b m : Nat) (hb : b < 2) : Nat.testBit (b + 2 * m) 0 = decide (b = 1) := by
+  rw [Nat.testBit_zero, mod_two_add_two_mul b m hb]
+
+theorem testBit_add_two_mul_succ (b m j : Nat) (hb : b < 2) : Nat.testBit (b + 2 * m) (j+1) = Nat.testBit m j := by
+  rw [Nat.testBit_succ, div_two_add_two_mul b m hb]
+
+theorem decode_encode {k : Nat} (f : Fin k → Bool) : decode (encode f) = f := by
+  induction k with
+  | zero =>
+      funext i; exact Fin.elim0 i
+  | succ k ih =>
+      funext i
+      unfold decode
+      rw [encode]
+      let b := (if f ⟨0, Nat.zero_lt_succ k⟩ then 1 else 0)
+      let m := encode (fun (i : Fin k) => f ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩)
+      have hb_lt : b < 2 := by
+        unfold b; split <;> decide
+      by_cases hi : i.val = 0
+      · have hi_eq : i = ⟨0, Nat.zero_lt_succ k⟩ := Fin.ext (by simpa using hi)
+        subst hi_eq
+        rw [testBit_add_two_mul_zero b m hb_lt]
+        unfold b
+        split
+        · rename_i h; rw [h]; rfl
+        · rename_i h; rw [Bool.not_eq_true] at h; rw [h]; rfl
+      · cases Nat.exists_eq_succ_of_ne_zero hi with
+        | intro j hj =>
+          have hj' : i.val = j + 1 := by simpa [Nat.succ_eq_add_one] using hj
+          rw [hj']
+          rw [testBit_add_two_mul_succ b m j hb_lt]
+          unfold m
+          have hj_lt : j < k := by
+            have := i.isLt
+            rw [hj'] at this
+            exact Nat.lt_of_succ_lt_succ this
+          have ih' := ih (fun (i : Fin k) => f ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩)
+          unfold decode at ih'
+          have hpoint := congrFun ih' ⟨j, hj_lt⟩
+          have hfin : (⟨j + 1, Nat.add_lt_add_right hj_lt 1⟩ : Fin (k+1)) = i :=
+            Fin.ext hj'.symm
+          rw [← hfin]
+          exact hpoint
+
+-- encode_lt: encode f < 2^k
+theorem encode_lt {k : Nat} (f : Fin k → Bool) : encode f < 2 ^ k := by
+  induction k with
+  | zero =>
+      unfold encode; decide
+  | succ k ih =>
+      rw [encode]
+      let b := (if f ⟨0, Nat.zero_lt_succ k⟩ then 1 else 0)
+      let m := encode (fun (i : Fin k) => f ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩)
+      have hb : b < 2 := by unfold b; split <;> decide
+      have hm : m < 2 ^ k := ih (fun (i : Fin k) => f ⟨i.val + 1, Nat.add_lt_add_right i.isLt 1⟩)
+      -- goal: b + 2*m < 2^(k+1) = 2*2^k
+      rw [Nat.pow_succ]
+      -- goal: b + 2*m < 2^k * 2
+      -- Actually 2^(k+1) = 2^k * 2
+      -- We have b < 2 and m < 2^k
+      -- b + 2*m < 2 + 2*m = 2*(1+m) ≤ 2*2^k = 2^(k+1)
+      have h1 : b + 2 * m < 2 + 2 * m := Nat.add_lt_add_right hb (2 * m)
+      have h2 : 2 + 2 * m = 2 * (1 + m) := by ring
+      -- ring doesn't exist! Use explicit rewriting
+      sorry
+
+-- DecidableEq for Fin k → Bool
+instance decEqFinFun (k : Nat) : DecidableEq (Fin k → Bool) :=
+  fun f g =>
+    if h : ∀ i : Fin k, f i = g i then
+      isTrue (funext h)
+    else
+      isFalse (fun heq => h (fun i => congrFun heq i))
+
+-- Test: can we decide the inner proposition?
+def w2 : CyclicWord 2 := fun i => i.val == 1
+
+-- inner prop: ∀ j : Fin (2^1), ∃ a d, delAt (window w2 a 1) d = decode j.val
+example : ∀ j : Fin (2^1), ∃ (a : Fin 2) (d : Fin 2), delAt (window w2 a 1) d = decode j.val := by
+  decide

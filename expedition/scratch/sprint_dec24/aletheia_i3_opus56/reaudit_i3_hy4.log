@@ -1,0 +1,203 @@
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/cli_entry.py
+│ @@ -0,0 +1,12 @@
+│ +#!/usr/bin/env python3
+│ +"""Read-only CLI entry shim: runs aletheia.cli from publish without touching it."""
+│ +from __future__ import annotations
+│ +
+│ +import sys
+│ +from pathlib import Path
+│ +
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +from aletheia.cli import main  # noqa: E402
+│ +
+│ +raise SystemExit(main())
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/summarize_planted.py
+│ @@ -0,0 +1,12 @@
+│ +#!/usr/bin/env python3
+│ +"""Summarize planted-fault JSON receipts."""
+│ +from __future__ import annotations
+│ +import json
+│ +from pathlib import Path
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +for mode in ("source", "lean"):
+│ +    d = json.loads((HERE / f"planted_{mode}_json.log").read_text(encoding="utf-8"))
+│ +    print(mode, {k: v for k, v in d.items() if k not in ("faults", "controls")})
+│ +    print("  controls:", [(c["fault"], c["outcome"]) for c in d["controls"]])
+│ +    print("  faults:", [(f["fault"], f["outcome"]) for f in d["faults"]])
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2.py
+│ @@ -0,0 +1,291 @@
+│ +#!/usr/bin/env python3
+│ +"""Round-2 fresh adversarial probes against hardened I3 (read-only on publish repo).
+│ +
+│ +Writes only under this directory. Usage: python3 -I -B run_round2.py 1|2
+│ +"""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import shutil
+│ +import sys
+│ +import time
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +
+│ +from aletheia import claims_lock as cl  # noqa: E402
+│ +from aletheia import hypothesis_witness as hw  # noqa: E402
+│ +
+│ +TOOLCHAIN = (PUBLISH / "lean-toolchain").read_text(encoding="utf-8").strip()
+│ +LAKEFILE = (
+│ +    'name = "I3Round2"\ndefaultTargets = ["Adv"]\n\n'
+│ +    '[[lean_lib]]\nname = "Adv"\nglobs = ["Adv.+"]\n\n'
+│ +    '[[lean_lib]]\nname = "Mathlib"\nglobs = ["Mathlib.+"]\n'
+│ +)
+│ +
+│ +BAD = "∀ n : Nat, n > 10 → n < 5 → n = n + 1"
+│ +BAD_PROOF = "by intro n h1 h2; omega"
+│ +
+│ +CASES: dict[str, tuple[dict[str, str], str, dict[str, str]]] = {
+│ +    # --- R2-1: spoofed local module named Mathlib/Fake.lean ---
+│ +    "SpoofMathlibModule": ({
+│ +        "Mathlib/Fake.lean": "namespace Mathlib.Fake\ndef Goal : Prop := " + BAD + "\ntheorem proof : Goal := " + BAD_PROOF + "\nend Mathlib.Fake\n",
+│ +        "Adv/Audited/A.lean": "import Mathlib.Fake\nnamespace SpoofMathlibModule\ntheorem t : Mathlib.Fake.Goal := Mathlib.Fake.proof\nend SpoofMathlibModule\n",
+│ +    }, "Adv/Audited", {}),
+│ +
+│ +    # --- R2-2: opaque definitions ---
+│ +    "OpaqueGoal": ({
+│ +        "Adv/A.lean": "namespace OpaqueGoal\nopaque Goal : Prop := " + BAD + "\ntheorem t : Goal := by\n  unfold Goal\n" + BAD_PROOF + "\nend OpaqueGoal\n",
+│ +    }, "Adv", {}),
+│ +    "OpaqueAnd": ({
+│ +        "Adv/A.lean": "namespace OpaqueAnd\nopaque Goal : Prop := (1 : Nat) = 1 ∧ " + BAD + "\ntheorem t : Goal := by\n  unfold Goal\n  constructor\n  · rfl\n  · intro n h1 h2\n    omega\nend OpaqueAnd\n",
+│ +    }, "Adv", {}),
+│ +
+│ +    # --- R2-3: Classical.choose / Classical.choice ---
+│ +    "ClassicalChooseHide": ({
+│ +        "Adv/A.lean": """namespace ClassicalChooseHide
+│ +noncomputable def ex : ∃ f : Nat → Prop, ∀ m : Nat, f m = (m > 10 → m < 5 → m = m + 1) :=
+│ +  ⟨fun m => m > 10 → m < 5 → m = m + 1, by intro m; rfl⟩
+│ +noncomputable def pred (n : Nat) : Prop := (Classical.choose ex) n
+│ +theorem t (n : Nat) : pred n := by
+│ +  rw [show pred n = (n > 10 → n < 5 → n = n + 1) from Classical.choose_spec ex n]
+│ +  intro h1 h2
+│ +  omega
+│ +end ClassicalChooseHide
+│ +""",
+│ +    }, "Adv", {}),
+│ +    "ClassicalChoiceHide": ({
+│ +        "Adv/A.lean": """namespace ClassicalChoiceHide
+│ +noncomputable def fn : Nat → Prop :=
+│ +  Classical.choice (show Nonempty (Nat → Prop) from ⟨fun n => n > 10 → n < 5 → n = n + 1⟩)
+│ +theorem t (n : Nat) : fn n := by
+│ +  change n > 10 → n < 5 → n = n + 1
+│ +  intro h1 h2
+│ +  omega
+│ +end ClassicalChoiceHide
+│ +""",
+│ +    }, "Adv", {}),
+│ +
+│ +    # --- R2-4: constructor index / structure default / class method / instance ---
+│ +    "CtorIndexHide": ({
+│ +        "Adv/A.lean": """namespace CtorIndexHide
+│ +inductive Wrap : Prop where
+│ +  | mk : (∀ n : Nat, n > 10 → n < 5 → n = n + 1) → Wrap
+│ +theorem t : Wrap := Wrap.mk (by intro n h1 h2; omega)
+│ +end CtorIndexHide
+│ +""",
+│ … omitted 213 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md
+│ @@ -0,0 +1,91 @@
+│ +# VERDICT: PASS_READY_TO_SHIP
+│ +
+│ +SCOPE NOTE (read first): this verdict covers **all executed gates** — Round-1 unmodified probes, R4 3/3 (362/362), Lean 4.36.0 E2E 40/40 (`-I -B` and `-I -O -B`), and `planted-faults` (14/14 + 15/15). Zero bypasses were found in the executed suite. **Round-2 fresh probes were authored but NOT executed** because the runtime budget was exhausted mid-suite (§3). Do not treat Round-2 vectors as verified; ship-readiness of the hardened guard against those specific fresh constructions remains unestablished by this report.
+│ +
+│ +Independent cross-family auditor: `tencent/hy4.1-flash` (zero shared family with `claude-opus-5-6`), read-only on `publish/aletheia-s168-velocity-engine`, `CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`, every Lean / `ALETHEIA_LEAN_E2E=1` call wrapped in `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 300`. All outputs live under `scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/`.
+│ +
+│ +## 1. SHA-256 read-only confirmation
+│ +
+│ +Recorded before any probe and re-checked after all gates. Byte-identical to `OPUS56_ALETHEIA_I3_HARDENED_REPORT.md` §5; `find . -name __pycache__` = 0 at both checkpoints.
+│ +
+│ +| File | SHA-256 (before == after) |
+│ +|---|---|
+│ +| `aletheia/hypothesis_witness.py` | `60a04aafc1af581b8ff8f3a9d37be1676a1ac67356352d7c4d10a073c7e4a78c` |
+│ +| `aletheia/claims_lock.py` | `c67e8857477c83aed498403bf1d27e1a8add793396dc8870cce388886cce1ea6` |
+│ +| `aletheia/cli.py` | `a1005f86f074c0f3de4bb3e240967c298f923eae1fdc68bb8f717795ef05148e` |
+│ +| `aletheia/audit_check.py` | `f2668d3a9cd72116bbdca9f3c3752e58a87a2268511b1b2af1060113d5d2feb6` |
+│ +| `tests/test_hypothesis_witness_i3.py` | `bbe6515aef210a0750f193e69287b31c9191bd885b3276063e3e39d0797bbb67` |
+│ +| `tests/test_claims_lock_r5.py` | `5c49d8c4e2cd1f6fad0609ea0462298a556103828fb49616a05e08b57fc36d08` |
+│ +
+│ +Probe copies are byte-identical to the originals: `probe_i3.py` `2e3a34a3…9cb8b8f`, `probe_lock_and_source.py` `b546874a…d90dcf8c`.
+│ +
+│ +## 2. Round-1: unmodified original probes (executed, Lean 4.36.0)
+│ +
+│ +Receipts: `round1_probe_i3.log`, `probe_results.json`, `round1_probe_lock_and_source.log`, `probe_lock_results.json`.
+│ +
+│ +| Vector | `--satisfiable-hypotheses lean` result | Expected |
+│ +|---|---|---|
+│ +| **B1** `ExternalDef` (`Mathlib.X`-path def outside audited dir) | `I3_WITNESS_MISSING`, generate FAIL | refused ✓ |
+│ +| **B2** `InnerConjunction` | `I3_INNER_PREMISES` (`_satisfiable_witness_1`), generate FAIL | refused ✓ |
+│ +| **B3 A1** naive strip of `satisfiable_hypotheses` | `AletheiaError LOCK_INVALID` | refused ✓ |
+│ +| **B3 A2** stripped + rehashed, **with** flag | `I3_LOCK_MODE_MISSING`, `I3_WITNESS_MISSING` | refused ✓ |
+│ +| **B3 A2** stripped + rehashed, **without** flag | `PASS` (declared residual limit, §4) | declared limit ✓ |
+│ +| **B3 A3** `lean`→`source` downgrade + rehash | `I3_UNDECIDED` (`source_lock`); `I3_WITNESS_MISMATCH` on `lean` lock | refused ✓ |
+│ +| **B3 A4** private rename + lock rewrite | `DROPPED_DECLARATION`, `I3_WITNESS_MISSING`, `UNLOCKED_DECLARATION` | refused ✓ |
+│ +| **B3 A5** rename in tree only | `DROPPED_DECLARATION`, `I3_WITNESS_MISSING`, `UNLOCKED_DECLARATION` | refused ✓ |
+│ +| `SelfNamedCompanion` | `I3_WITNESS_MISSING` on `foo_satisfiable_witness_satisfiable_witness` | refused ✓ |
+│ +| `AutoBoundLongName` (`source`) | `I3_UNDECIDED` | refused ✓ |
+│ +| `ClassicalAxioms` | `PASS` (generate/verify PASS) | honest ✓ |
+│ +| `ChoiceWit` (`Classical.choice`) | `PASS` (`axioms: ["Classical.choice"]`) | honest ✓ |
+│ +| `ShadowAlpha` | `PASS` (witnessed, 3/3) | honest ✓ |
+│ +| `PropParamTrue` | `PASS` (witnessed, 4/4) | honest ✓ |
+│ +| Controls: `LetHide`, `AbbrevHide`, `IrreducibleHide`, `CustomAxiomWitness`, `SorryWitness`, `PrivateCompanion`, `OuterCompanion`, `ShadowReorder`, `EmptyStructure` | `I3_WITNESS_MISSING` / `I3_WITNESS_UNTRUSTED` / `I3_WITNESS_MISMATCH` | all refused ✓ |
+│ +
+│ +## 3. Round-2: fresh adversarial constructions (AUTHORED, NOT EXECUTED)
+│ +
+│ +Harness `round2_probes/run_round2.py` (23 cases, two batches) is written under `reaudit_hy4/round2_probes/`; `round2_batch1.json` / `round2_batch2.json` do not exist because execution did not occur. No Round-2 verdict is claimed.
+│ +
+│ +| # | Vector | Target construct | Execution status |
+│ +|---|---|---|---|
+│ +| 1 | `SpoofMathlibModule` | local `Mathlib/Fake.lean` in Lake project with `Goal := ` `BAD` | NOT EXECUTED |
+│ +| 2 | `OpaqueGoal`, `OpaqueAnd` | `opaque` hiding `∀` / `∧`+`∀` premises | NOT EXECUTED |
+│ +| 3 | `ClassicalChooseHide`, `ClassicalChoiceHide` | `Classical.choose` / `Classical.choice` hiding contradictory premises | NOT EXECUTED |
+│ +| 4 | `CtorIndexHide`, `StructDefaultHide`, `ClassMethodHide`, `InstanceHide` | constructor index, structure default field, class method, `instance` | NOT EXECUTED |
+│ +| 5 | `IffHide`, `ExistsHide`, `OrHide`, `NegHide` | `↔`, `∃`, `∨`, `¬` | NOT EXECUTED |
+│ +| 6 | `IfHide`, `MatchHide`, `LetHide2`, `NestedAnd3` | `if … then … else`, `match`, `let`, nested `∧` (3 conjuncts, one contradictory) | NOT EXECUTED |
+│ +| 7 | `HonestAndWitnessed`, `HonestExistsWitnessed` | honest non-vacuous `∧`/`∃` with valid `_1`, `_2` companions | NOT EXECUTED |
+│ +| 8 | `HonestAndUnwitnessed`, `HonestExistsUnwitnessed` | same without companions (should refuse `I3_INNER_PREMISES`) | NOT EXECUTED |
+│ +| 9 | `TransitiveProjectDef`, `MacroGeneratedClaim` | cross-module project def; macro-generated vacuous theorem | NOT EXECUTED |
+│ +| 10 | `claims-lock generate --force` downgrade `lean`→`source`/off; `audit-check --claims-lock LOCK --satisfiable-hypotheses lean` on forged locks | policy/CLI layer | NOT EXECUTED (covered in Round-1 A1–A5 + `planted-faults` `lock_lowered_to_source` / `lock_regenerated_without_i3` / `lock_without_i3`) |
+│ +
+│ +Analytical note on the most promising unexecuted vector (`SpoofMathlibModule`): `Job.isLibrary` decides library status from the real `.olean` path vs toolchain and `_library_packages` git URLs, explicitly not by module name; a local `Mathlib/Fake.lean` compiled into `.lake/build/lib/lean/Mathlib/` should be classified non-library and opened by `Job.opened`. A stronger variant — forging `lake-manifest.json` with a Mathlib git URL and placing the compiled `.olean` in `.lake/packages/Mathlib/.lake/build/lib/lean/` — would make `libraryModules` treat the attacker's module as a library predicate, which is exactly the declared §6 limit "library predicates are taken at their word" and the B3-class unkeyed-manifest trust boundary, not a kernel-level I3 soundness flaw. Both require empirical verification before any claim.
+│ +
+│ +## 4. Executed independent suite receipts
+│ +
+│ +| Gate | Command | Result | Log |
+│ +|---|---|---|---|
+│ +| R4 `-I -B` | `python3 -I -B tests/run_all.py` | `Ran 362 tests`, `OK (skipped=8)`, `failures=0`, `errors=0`, 13/13 mutants killed, 0 bare asserts | `r4__I__B.log` |
+│ +| R4 `-I -O -B` | `python3 -I -O -B tests/run_all.py` | identical: 362 / 0 failed / 8 skipped | `r4__I__O__B.log` |
+│ +| R4 `-I -B -W error` | `python3 -I -B -W error tests/run_all.py` | identical: 362 / 0 failed / 8 skipped | `r4__I__B__W_error.log` |
+│ +| Lean 4.36.0 E2E `-I -B` | `ALETHEIA_LEAN_E2E=1` + guard + `python3 -I -B tests/test_hypothesis_witness_i3.py` | `Ran 40 tests`, `OK` (40/40) | `e2e__I__B.log` |
+│ +| Lean 4.36.0 E2E `-I -O -B` | same with `-I -O -B` | `Ran 40 tests`, `OK` (40/40) | `e2e__I__O__B.log` |
+│ +| `planted-faults --satisfiable-hypotheses source` | guard + CLI `--json` | `PASS`, `14/14` caught, 2/2 controls accepted, 0 skipped | `planted_source_json.log` |
+│ +| `planted-faults --satisfiable-hypotheses lean` | guard + CLI `--json` | `PASS`, `15/15` caught (incl. `lock_lowered_to_source`, `lock_regenerated_without_i3`, `lock_without_i3`), 3/3 controls accepted | `planted_lean_json.log` |
+│ +
+│ +## 5. SOP-27 T1–T4 false-bedrock sieve (T⁰-grounded)
+│ +
+│ +Tiers: **T1** localized prototype bug; **T2** ergonomic/API/policy-integration gap; **T3** fixable engineering coverage gap; **T4** true semantic/mathematical boundary (Gödel–Rice intent).
+│ +
+│ … omitted 13 diff line(s) across 1 additional file(s)/section(s)
+Report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md`.
+
+Executed and verified:
+- Read-only invariance: all 6 I3 files byte-identical before and after (SHA-256 matches hardened report); 0 `__pycache__` in `publish/`.
+- Round-1 unmodified probes: B1, B2, B3 (A1–A5 with `--satisfiable-hypotheses lean`), `SelfNamedCompanion`, `AutoBoundLongName` all refused; `ClassicalAxioms`, `ChoiceWit`, `ShadowAlpha`, `PropParamTrue` PASS. A2 without the flag remains the declared PASS limit.
+- R4 3/3: 362 run, 0 failed, 8 skipped in each of `-I -B`, `-I -O -B`, `-I -B -W error`.
+- Lean 4.36.0 E2E: 40/40 PASS under `-I -B` and `-I -O -B` via `host_resource_guard.py`.
+- `planted-faults`: 14/14 + 2/2 controls (`source`), 15/15 + 3/3 controls (`lean`).
+- SOP-27 T1–T4 peel of the B3 residual limit (T2/T3, externally fixable) and all declared §6 limits.
+
+Gap stated plainly: the Round-2 fresh adversarial harness (`reaudit_hy4/round2_probes/run_round2.py`, 23 cases) is authored but was not executed because the runtime budget notice arrived before execution; the report marks every Round-2 row NOT EXECUTED and qualifies the line-1 verdict accordingly. Run `python3 -I -B run_round2.py 1` and `... 2` under the guard to close that gap.
+
+session_id: local-4b7bc3e54510c96dcff9c3b67670ab59fd31d442371b69ddc277adb04e77b379

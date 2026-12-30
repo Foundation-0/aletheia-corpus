@@ -1,0 +1,105 @@
+def change_lattice(T,p,k,d):
+ """Polar substitution last = d*z - sum(previous), modulo p**k.
+ States store the sorted completed axes, unprocessed axes, residual degree.
+ """
+ mod=p**k
+ B={((),a[:i]+a[i+1:],j):x%mod for a,x in T.items() if x%mod for i,j in enumerate(a)}
+ rank=len(next(iter(T)))
+ for _ in range(rank-1):
+  V={}
+  for (done,t,z),c in B.items():
+   for i,j in enumerate(t):
+    if i and j==t[i-1]:continue
+    rest=t[:i]+t[i+1:]
+    for h in range(max(0,done[-1]-j) if done else 0,z+1):
+     if rest and j+h>rest[0]+z-h:break
+     if not rest and pow(d,z-h,mod)==0:continue
+     x=c*comb(j+h,h)*(-1)**h%mod
+     if not x:continue
+     slot=(done+(j+h,),rest,z-h)
+     V[slot]=(V.get(slot,0)+x)%mod
+  B={t:x for t,x in V.items() if x}
+ return {done+(z,):x*d**z%mod for (done,_,z),x in B.items() if x*d**z%mod}
+
+def classical_prime(t,n,p):
+ """Expand the two alternants together, grouped by their relative permutation.
+ An omitted orbit has polar valuation strictly above the current trial value.
+ """
+ e={'A':range(1,n+1),'B':range(1,2*n,2),'C':range(1,2*n,2),'D':range(0,2*n,2)}[t]
+ d={'A':n+1,'B':2,'C':1,'D':2}[t]
+ f=[leg(i,p) for i in range(4*n+1)]
+ base=2*sum(f[i] for i in e)
+ pref=2*n if t=='C' and p==2 else 0
+ coeffs=[[f[x+r]-f[x]-f[r] for r in e] for x in e]
+ for level in range(leg(n*(1+max(e))*2,p)+1):
+  order=sorted(range(n),key=lambda l:sum(c<=level for c in coeffs[l]))
+  sign=(-1)**sum(x>y for l,y in enumerate(order) for x in order[:l])
+  choices=[[(k,r+e[l],coeffs[l][k]) for k,r in enumerate(e) if coeffs[l][k]<=level] for l in order]
+  @lru_cache(None)
+  def lower(mask):
+   l=mask.bit_count()
+   if l==n:return 0
+   return min((c+lower(mask|1<<k) for k,u,c in choices[l] if not mask>>k&1),default=level+1)
+  if lower(0)>level:continue
+  total=Counter()
+  def go(l,mask,a,rem,s):
+   if l==n:
+    total[tuple(sorted(a))]+=s
+    return
+   if lower(mask)>rem:return
+   for k,u,c in choices[l]:
+    if mask>>k&1 or c>rem:continue
+    m=a.count(u)
+    cc=c+f[m+1]-f[m]
+    if cc<=rem:go(l+1,mask|1<<k,a+[u],rem-cc,-s if (mask>>k).bit_count()%2 else s)
+  go(0,0,[],level,sign)
+  T={a:exact(c*fact(a)*multi(a),p**base) for a,c in total.items() if c}
+  if not T:continue
+  if d%p==0:
+   W=change_lattice(T,p,level+1,d)
+  else:W={a:c for a,c in T.items() if c%(p**(level+1))}
+  if W:
+   a=min(W)
+   check(val(W[a],p)==level and sum(a)==2*sum(e),'first nonzero residue')
+   return base+level+pref,a,('kernel' if d%p==0 else 'axes')
+ raise ArithmeticError('finite source bound')
+
+def classical_case(t,n,h):
+ # Coordinates are differences from the last entry in A. Otherwise ordinary
+ # Euclidean coordinates. Clear the lattice index before shifting to dominance.
+ scale={'A':n+1,'B':2,'C':1,'D':2}[t]
+ e={'A':range(1,n+1),'B':range(1,2*n,2),'C':range(1,2*n,2),'D':range(0,2*n,2)}[t]
+ check(all(a+b==h for a,b in zip(e,reversed(e))),'complement permutation')
+ # Balanced diagonal entries are positive after taking absolute values.
+ balanced=factorial(n)*factorial(h)**n*scale**(n*h)*(4**n if t=='C' else 1)
+ labels=[]
+ for i in range(n):
+  y=[scale*j for j in basis(n)[i]]
+  if t=='A':check(sum(y)%(n+1)==0,'A kernel')
+  if t in 'BD':check(sum(y)%2==0,'even lattice')
+  last={'A':y[-1],'B':y[-1],'C':2*y[-1],'D':y[-2]+y[-1] if n>1 else 0}[t]
+  labels.append(tuple(a-b for a,b in zip(y,y[1:]))+(last,))
+ res={}
+ for p in primes(h):
+  v,a,frame=classical_prime(t,n,p)
+  check(v>0,'factorial lower')
+  res[p]=v
+  print('minimum',p,v,frame,a)
+ return res,[(balanced,(h,)*n,labels)]
+
+def full_small(t,R):
+ """Full expansion in fundamental coweights, det Cartan = 1."""
+ n=len(R[0]);D={(0,)*n:1}
+ for root in R*2:
+  out=Counter()
+  for i,x in enumerate(root):
+   if x:
+    for a,v in D.items():out[a[:i]+(a[i]+1,)+a[i+1:]]+=v*x
+  D=out
+ check(sum(D.values())==prod(map(sum,R))**2,'all coefficients')
+ entries={a:c*fact(a) for a,c in D.items()}
+ M=gcd(*entries.values())
+ check(M=={'G':345600,'F':1342818994461121865318400000000}[t],'Door 17 mixed')
+ print('full expansion',len(D))
+ return M,[(x,a,basis(n)) for a,x in sorted(entries.items())]
+

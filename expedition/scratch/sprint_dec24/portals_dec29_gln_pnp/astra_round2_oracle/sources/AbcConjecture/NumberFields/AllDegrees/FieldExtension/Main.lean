@@ -1,0 +1,23 @@
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.FrobeniusLaw
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.Power
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.PowerAction
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.StablePart
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.VariableFiltrationModelParty
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.WordLaws
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.NormCharacter
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ScalarIndexWords
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ScalarIndexMembers
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ReductionLength
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ReductionLaws
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ColengthSum
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.ArithmeticDatum
+import AbcConjecture.NumberFields.AllDegrees.FieldExtension.Degree
+import AbcConjecture.NumberFields.AllDegrees.GeometryOfNumbers.ReducedIntegralBasis
+
+namespace AbcNumberFields.DegreeFree
+
+theorem existsOver_of_pairPrime (prime : PairPrime) : ExistsOver :=
+  existsOver_of existsGoodBasis existsPower powerAct existsStablePart existsPartitionModelExtensionParty_holds normCharacter prime
+    wordLawsHold scalarIndexWords scalarIndexAll redLengthOf redLawsHold redSumOf arithOverOf degreeOverOf
+
+end AbcNumberFields.DegreeFree

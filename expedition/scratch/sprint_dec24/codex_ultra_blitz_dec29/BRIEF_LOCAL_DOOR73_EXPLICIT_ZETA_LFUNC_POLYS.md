@@ -1,0 +1,50 @@
+# Frontier Breakthrough Brief: Zero-Float Extremal Nonnegative Trigonometric Polynomials (Fejer-Riesz SOS), Explicit Zero-Free Region Constants for Zeta & Automorphic GL_n L-Functions, Beurling-Selberg Majorants & Explicit Prime-Distribution Certificates
+
+## Scientific Mission
+Explicit analytic number theory — governing the prime number theorem, zero-free regions for $\zeta(s)$, Dirichlet $L(s, \chi)$, Dedekind $\zeta_K(s)$, and automorphic $GL_n$ Rankin–Selberg $L$-functions $L(s, \pi \times \tilde{\pi})$, as well as explicit bounds on $S(t)$ and prime gaps — rests on **extremal nonnegative trigonometric polynomials** $P(\theta) = \sum_{k=0}^d a_k \cos(k\theta) \ge 0$ (whose exact nonnegativity is certified by a **rational Fejér–Riesz sum-of-squares** $P(\theta) = \sum_j c_j |Q_j(e^{i\theta})|^2$ or exact Sturm/interval certificate) and **extremal Beurling–Selberg bandlimited majorants/minorants**.
+
+Your mission is to build a **100% zero-float, exact-rational extremal harmonic optimization & certification engine** pushing the sharpest explicit constants across classical, Dirichlet, Dedekind, and automorphic $GL_n$ zero-free regions — hunting strict **`N1` constant improvements** over published literature benchmarks, certifying exact obstructions, and formalizing the Fejér–Riesz / Stechkin inequality in pure-`Init` Lean `4.37.1`!
+
+Write all code, certificates, proofs, and reports strictly inside your current working directory (`door73_explicit_zeta_lfunc_polys/`).
+
+## Three High-Impact Pillars
+
+### Pillar A — Extremal Nonnegative Trigonometric Polynomials & Exact Fejér–Riesz SOS Certificates for Zero-Free Regions ($\zeta(s)$, Dirichlet $L(s,\chi)$, Dedekind $\zeta_K(s)$, and $GL_n$ Rankin–Selberg $L(s, \pi \times \tilde{\pi})$)
+1. **Fetch Live Literature Benchmarks:** Retrieve exact published constants and references from public sources (e.g., Mossinghoff–Trudgian–Yang 2024 `arXiv:2212.06867` for $\zeta(s)$ classical de la Vallée Poussin / Stechkin constant $V(P) = \frac{a_1}{(\sqrt{a_1} - \sqrt{a_0})^2}$ or full Stechkin $V_\kappa(P)$ with $\kappa = (5 - \sqrt{5})/10$; Khale 2024 / Bellotti 2024 / Kadiri for Dirichlet $L(s,\chi)$ where $a_k \ge 0$ and the real-character / complex-character zero-free objectives differ; Humphries–Thorner `arXiv:2102.07725` / Brumley–Thorner / Lichtman–Thorner for $GL_n$ Rankin–Selberg automorphic $L$-functions where the objective depends on $n$ and the constraint requires $a_k \ge 0$ for all $k \ge 1$ with higher-order pole cancellation at $s=1$!). Record exact URLs, retrieved constants, and exact degree/parameter definitions!
+2. **High-Degree Exact-Rational Extremal Optimization (`C++17` / Python SDP/LP discovery -> 100% ZERO-FLOAT Rational Fejér–Riesz SOS Certification):**
+   - For **Problem 1 (Classical $\zeta(s)$ / Stechkin constant $V(P)$ & $V_\kappa(P)$):** Optimize high-degree trigonometric polynomials $P(\theta) = \sum_{k=0}^d a_k \cos(k\theta) \ge 0$ ($a_0 \ge 0, a_1 > a_0, a_k \ge 0$, degree $d = 20, 40, 60, 80, 100+$) AND **exact rational dual lower-bound witnesses (dual probability measures $\mu$ on $[0, \pi]$)** certifying how close $V(P)$ is to the exact global infimum $V_*$! Check whether higher degree $d > 40$ (Mossinghoff–Trudgian–Yang used $d=40$!) strictly beats their published `V(P)` (and hence strictly sharpens the implied explicit zero-free region constant $R$ via exact rational arithmetic!).
+   - For **Problem 2 (Dirichlet $L(s, \chi)$ Real & Complex Character Zero-Free Polynomials & Dedekind $\zeta_K(s)$):** Optimize the exact degree-$d$ nonnegativity family for Dirichlet $L$-functions (both complex characters and real/Siegel-zero avoidance polynomials $P(\theta) \ge 0$ with two-zero repulsion at $\beta_1, \beta_2$!) and Dedekind $\zeta_K(s)$ of degree $n_K = [K:\mathbb{Q}] \in \{2, 3, 4, 6, 8, \dots\}$, hunting strict **`N1` improvements** over published low-degree polynomials (e.g., Kadiri, Ahn–Kwon, Lee, Khale)!
+   - For **Problem 3 ($GL_n$ Automorphic / Rankin–Selberg Zero-Free Polynomials — Direct Bridge to Langlands $GL_n$!):** Optimize the exact Humphries–Thorner / Brumley–Thorner extremal cosine polynomial problem for $GL_n \times GL_n$ ($n = 2, 3, 4, 5, 6, 8, \dots$) where the functional is governed by the $GL_n$ pole multiplicity / symmetric-power / Rankin–Selberg positivity weights, hunting strict **`N1` constant reductions** over published low-degree choices (often degree `4`–`12` in the literature!) with exact rational Fejér–Riesz SOS certificates $P(\theta) = \sum_j w_j |Q_j(e^{i\theta})|^2$ (`w_j \in \mathbb{Q}_{>0}`, `Q_j \in \mathbb{Q}[z]` — zero floating-point trust!)!
+   - **Exact Dual Obstruction Certificates:** Whenever an extremal constant hits a sharp lower wall (e.g., at fixed degree $d$ or asymptotically as $d \to \infty$), construct an **exact rational dual measure certificate** proving an unconditional lower bound on $V(P)$ across ALL nonnegative polynomials of degree $\le d$!
+
+### Pillar B — Exact Zero-Float Beurling–Selberg Extremal Functions & Explicit Finite-Range Prime / Chebyshev / Mertens Certificates
+1. **Discrete / Trigonometric Beurling–Selberg Majorants & Minorants (Vaaler / Montgomery–Vaughan / Carneiro–Littmann):**
+   - Construct exact rational Fejér–Riesz SOS certificates for optimal trigonometric majorants/minorants of indicator and truncated-exponential/Poisson kernels $\chi_{[-\alpha,\alpha]}(\theta)$ and $e^{-\lambda |\theta|}$ at degrees $N = 10..60$, proving exact rational $L^1$ integral optimality gaps against Vaaler's exact benchmark and checking the implied explicit bounds for:
+     - Large sieve / Montgomery–Vaughan inequality constants,
+     - Explicit $S(t)$ / zero-counting remainder constants under RH (Carneiro–Chandee–Milinovich framework),
+     - Explicit short-interval Chebyshev $\psi(x+h) - \psi(x)$ weights!
+2. **Exact Integer Prime-Counting / Chebyshev / Mertens Finite-Range Verification:**
+   - Implement a blazing-fast zero-float exact integer C++17 segmented sieve certifying exact extrema of $(\psi(x)-x)/\sqrt{x}$, $(\theta(x)-x)/\sqrt{x}$, and $|M(x)|/\sqrt{x}$ over an explicit audited range (e.g., $x \le 10^8$ or $10^9$ within CPU time budget), together with an exact rational Dusart/Platt–Trudgian-style explicit prime-gap / Chebyshev-bracket verification table tying the Pillar A zero-free constant directly to an explicit finite-$x$ error bound (honestly labeling `N0` reproductions vs any `N1` tightened explicit constant)!
+
+### Pillar C — Pure-`Init` Lean `4.37.1` Formalization `ExplicitZetaPolynomials.lean`
+- Write a completely self-contained pure-`Init` Lean `4.37.1` module `ExplicitZetaPolynomials.lean` (`0 sorry`, `0 axiom`, `0 native_decide`, `0 Mathlib` imports; clearly marked `uncompiled_source` unless compiled cleanly).
+- Formalize:
+  1. Exact Chebyshev polynomial recurrence $T_0(x) = 1, T_1(x) = x, T_{n+2}(x) = 2x T_{n+1}(x) - T_n(x)$ over $\mathbb{Z}$ / $\mathbb{Q}$ and the exact algebraic Fejér–Riesz SOS nonnegativity theorem: any cosine polynomial equal to a nonnegative rational combination of squares $|Q_j(e^{i\theta})|^2 = (\mathrm{Re}\,Q_j)^2 + (\mathrm{Im}\,Q_j)^2$ is pointwise $\ge 0$!
+  2. Exact **Stechkin / de la Vallée Poussin algebraic zero-free-region inequality**: given $a_0 \ge 0, a_1 > a_0, a_k \ge 0$, proving the exact rational identity connecting the linear combination $\sum_{k=0}^d a_k \mathrm{Re}(-L'/L(\sigma + ikt))$ to the extremal ratio $V(P)$!
+  3. Exact weak-duality theorem for extremal cosine polynomials: any discrete nonnegative rational dual measure $\sum_m w_m \delta_{\theta_m}$ certifies an unconditional lower bound on $V(P)$!
+
+## Verification, Honesty & Hygiene Standards
+- **Zero-Shared-Code Independent Verifier:** Write `verify_zeta_polys_exact.py` and `run_r4_all.py` using Python standard library only (`int`, `fractions.Fraction`, `json`, `hashlib`), checking EVERY single claimed extremal polynomial from scratch:
+  1. Exact algebraic expansion of $\sum_j w_j (A_j(x)^2 + (1-x^2) B_j(x)^2)$ (or exact Hermitian Toeplitz Gram matrix $G \succeq 0$ via exact rational $LDL^T$ with strictly positive pivots!) equals $\sum_{k=0}^d a_k T_k(x)$ identically in $\mathbb{Q}[x]$ — **ZERO floats anywhere in verification!**
+  2. Exact positivity $a_0 \ge 0, a_1 > a_0, a_k \ge 0$ and exact rational evaluation of the objective $V(P)$ / $V_\kappa(P)$ / $GL_n$ constant and strict `<` comparison against the recorded published comparator!
+  3. Exact verification of every dual lower-bound measure certificate and every finite-range prime/Chebyshev receipt!
+- **Strict 3x R4 Parity:** Run `run_r4_all.py` across `python3 -I -B`, `python3 -I -O -B`, and `python3 -I -B -W error`, confirming byte-identical outputs and **ZERO bare `assert` statements** anywhere!
+- **Adversarial Mutation Suite:** Reject 100% of perturbed Gram/SOS pivots, negative $a_k$ coefficients, non-matching Chebyshev expansions, invalid dual weights, and inflated constant claims across all 3 R4 modes.
+- **No `.zip` archives:** Store certificates as clean JSON/CSV/markdown files under `results/` with a verified `SHA256SUMS` manifest.
+- **Honest Novelty & Clean Prose:** Tag `N1` ONLY for strictly improved constants over the named exact literature benchmark (citing exact paper, equation/table, and degree!), `N0` for exact reproductions, `OBSTRUCTION` for proved dual lower bounds. Zero internal IDs (`Door *`, `LPI-*`, `SOP-*`, `CS-*`, `KG-*`, `Track S*`), zero `/home/<user>` paths, zero model/vendor/CLI names, zero em dashes (`—`).
+
+## Deliverables (in current working directory)
+1. `DOOR73_EXPLICIT_ZETA_LFUNC_REPORT.md` — concise, publication-grade summary with complete comparator tables ($\zeta$, Dirichlet $L$, Dedekind $\zeta_K$, $GL_n$ Rankin–Selberg, Beurling–Selberg), every `N1` constant improvement, dual obstructions, mutation audit, and Lean index.
+2. `run_r4_all.py`, `verify_zeta_polys_exact.py`, `R4.txt`, `SHA256SUMS`.
+3. `results/` containing every exact rational Fejér–Riesz SOS / $LDL^T$ certificate and dual measure witness.
+4. `ExplicitZetaPolynomials.lean` (pure-`Init` Lean `4.37.1`).

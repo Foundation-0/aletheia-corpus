@@ -1,0 +1,29 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.ComplexBound
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.LatticeBounds
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.Parts.Items
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.Pigeonhole
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.Extrapolation
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.CauchyEstimate
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.LiouvilleHeight
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.TranscendenceArgument
+
+theorem A2d_holds : IsogenyEstimate.TranscendenceArgument.A.PeriodLowerBound := IsogenyEstimate.TranscendenceArgument.A2d_of IsogenyEstimate.C.legendreTorsionComplexBound_holds
+theorem A2e_holds : IsogenyEstimate.TranscendenceArgument.A.A2e := IsogenyEstimate.TranscendenceArgument.A2e_of IsogenyEstimate.C.legendreTorsionComplexBound_holds
+theorem A2f_holds : IsogenyEstimate.TranscendenceArgument.A.A2f := IsogenyEstimate.TranscendenceArgument.A2f_of IsogenyEstimate.C.legendreTorsionComplexBound_holds
+theorem A2g_holds : IsogenyEstimate.TranscendenceArgument.A.A2g := IsogenyEstimate.TranscendenceArgument.A2g_of IsogenyEstimate.C.legendreTorsionComplexBound_holds
+theorem A3a_holds : IsogenyEstimate.TranscendenceArgument.A.SineProductFactorCount := IsogenyEstimate.TranscendenceArgument.Items₂.A3a_of A2f_holds
+theorem A3c_holds : IsogenyEstimate.TranscendenceArgument.A.SineProductUpperBound := IsogenyEstimate.TranscendenceArgument.Items₂.A3c_of A2e_holds A2f_holds
+theorem A3d_holds : IsogenyEstimate.TranscendenceArgument.A.SineProductLowerBound := IsogenyEstimate.TranscendenceArgument.Items₂.A3d_of A2f_holds
+theorem auxiliaryFunction_bound : IsogenyEstimate.TranscendenceArgument.A.A3f := IsogenyEstimate.TranscendenceArgument.Items₂.A3f_of A2e_holds A2f_holds A2g_holds
+theorem auxiliaryFunction_pigeonhole : IsogenyEstimate.TranscendenceArgument.A.A4 := IsogenyEstimate.TranscendenceArgument.AuxiliaryPolyPigeonhole.pigeonhole_of_auxiliaryFunction_bound auxiliaryFunction_bound
+theorem auxiliaryFunction_extrapolation : IsogenyEstimate.TranscendenceArgument.A.AuxiliaryFunctionSmallOnDisc := IsogenyEstimate.TranscendenceArgument.AuxiliaryPolyPigeonhole.extrapolation_of_auxiliaryFunction_bound auxiliaryFunction_bound
+theorem auxiliaryFunction_cauchy_estimate : IsogenyEstimate.TranscendenceArgument.A.DirectionalDerivativeCauchyBound :=
+  IsogenyEstimate.TranscendenceArgument.WeierstrassChainRule.cauchy_estimate_of_lattice_bounds A2e_holds A2f_holds A2g_holds A3d_holds IsogenyEstimate.TranscendenceArgument.A3e_holds
+theorem auxiliaryFunction_liouville_vanishing : IsogenyEstimate.TranscendenceArgument.A.DerivativeVanishingByLiouville := IsogenyEstimate.TranscendenceArgument.IntegerDerivationLift.liouville_vanishing_of_lattice_bound A2g_holds
+
+end IsogenyEstimate.TranscendenceArgument

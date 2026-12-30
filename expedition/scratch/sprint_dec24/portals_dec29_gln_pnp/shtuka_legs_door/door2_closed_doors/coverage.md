@@ -1,0 +1,31 @@
+| Results target | Direct local | Local closure | External boundary | Other explicit sites |
+|---|---:|---:|---:|---:|
+| words | 25 | 2919 | 1956 | 69 |
+| cusp_forms_are_covers | 4 | 1517 | 1394 | 16 |
+| ramanujan_selberg | 12 | 821 | 1130 | 5 |
+| riemann_hypothesis_standard_and_pairs | 17 | 772 | 975 | 5 |
+| base_change_induction_strong_artin | 13 | 1704 | 1613 | 36 |
+| purity_and_riemann_hypothesis | 12 | 1652 | 1561 | 37 |
+| eigenvalue_one_quarter_implies_artin | 8 | 960 | 1210 | 4 |
+| cusp_forms_equiv_irreducible_representations | 38 | 2258 | 1602 | 13 |
+| functoriality_all_representations | 12 | 3414 | 1858 | 59 |
+| galois_to_automorphic | 9 | 2215 | 1761 | 63 |
+| riemann_hypothesis_automorphic_and_sato_tate | 24 | 1551 | 1447 | 17 |
+| automorphic_to_galois | 24 | 2189 | 1619 | 54 |
+| arithmetic_representations_de_rham | 10 | 1398 | 1476 | 34 |
+| weight_monodromy_theorem | 5 | 1939 | 1626 | 61 |
+| artin_type_implies_artin | 10 | 1901 | 1550 | 46 |
+| weights_zero_one_iff_abelian_varieties | 15 | 1812 | 1801 | 47 |
+| hasse_weil_smooth_proper | 17 | 2601 | 2031 | 59 |
+| section_conjecture_theorem | 63 | 1827 | 1814 | 36 |
+| p_curvature_theorem | 12 | 92 | 424 | 0 |
+| ramanujan | 12 | 821 | 1130 | 5 |
+| riemannForMotives | 27 | 3490 | 2188 | 76 |
+| automorphyOfMotives | 22 | 3306 | 2136 | 76 |
+| grandRiemann | 37 | 1606 | 1456 | 17 |
+| eigenvalueOneQuarter | 18 | 2267 | 1794 | 46 |
+| points_are_zeros_definition | 4 | 519 | 696 | 3 |
+| shtukas_definition | 35 | 1783 | 1198 | 45 |
+| periodRings | 2 | 800 | 688 | 20 |
+| arthurForm | 6 | 78 | 354 | 0 |
+| genericTempered | 1 | 63 | 349 | 0 |

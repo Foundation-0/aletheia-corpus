@@ -1,0 +1,9 @@
+import AbcConjecture.NumberFields.AllDegrees.Laws.FibreInequalities.IntegerPointStatement
+import AbcConjecture.NumberFields.AllDegrees.Laws.CurveFibres.HeightStatement
+
+open scoped NNReal ENNReal BigOperators
+noncomputable section
+namespace AbcNumberFields.DegreeFree.Laws.CurveB
+open AbcFoundations AbcFoundations.Heights HCone NumberField UniformInequality AbcNumberFields.DegreeFree AbcNumberFields.DegreeFree.Layer
+
+end AbcNumberFields.DegreeFree.Laws.CurveB

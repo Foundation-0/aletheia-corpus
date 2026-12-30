@@ -1,0 +1,1 @@
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/door31_qldpc_challenge_records/official/.venv/bin/python verify/check_prose.py --body-file [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/door31_qldpc_challenge_records/drafts/13-9-2.md --base pin/main --pr-author ahrazzle 

@@ -1,0 +1,14 @@
+import Mathlib
+import ZilberPink.ModularCurves.GeneralField.ZilberPinkOfCount
+import ZilberPink.ModularCurves.Counting.Main
+import ZilberPink.ModularCurves.GeneralField.LargeOrbits
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace ZilberPinkModularCurves.Top
+
+theorem zilberPinkModularCurves_holds : ZilberPinkModularCurves.ZilberPinkModularCurves₂ :=
+  ZilberPinkModularCurves.C.zilberPink_of_count_of_largeOrbit ZilberPinkModularCurves.E.curvePointCount_holds ZilberPinkModularCurves.C.largeOrbitOverField_holds
+
+end ZilberPinkModularCurves.Top

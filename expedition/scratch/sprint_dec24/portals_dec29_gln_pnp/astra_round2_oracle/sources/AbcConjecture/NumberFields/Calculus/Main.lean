@@ -1,0 +1,27 @@
+import AbcConjecture.NumberFields.Calculus.Assembly
+import AbcConjecture.NumberFields.Calculus.MirrorAnnihilator
+import AbcConjecture.NumberFields.Calculus.RelativeDimensionLowerBound
+import AbcConjecture.NumberFields.Calculus.IndexLocality
+import AbcConjecture.NumberFields.Calculus.GridVanishing
+import AbcConjecture.NumberFields.Calculus.TemplateInequalities
+import AbcConjecture.NumberFields.Calculus.TemplateWellFormed
+import AbcConjecture.NumberFields.Calculus.TemplateFit
+import AbcConjecture.NumberFields.Calculus.TemplateAdmissibleValues
+import AbcConjecture.NumberFields.Calculus.ValueAtGridPoint
+import AbcConjecture.NumberFields.Calculus.StageInduction
+import AbcConjecture.NumberFields.Calculus.ProductWeightedDegree
+import AbcConjecture.NumberFields.Calculus.PlaceFormDegrees
+import AbcConjecture.NumberFields.Calculus.PlaceFormPowers
+import AbcConjecture.NumberFields.Calculus.TaylorExpansionModuloGrid
+import AbcConjecture.NumberFields.Calculus.DimensionRecursion
+import AbcConjecture.NumberFields.Calculus.LastStageVanishing
+import AbcConjecture.NumberFields.Calculus.RelationProducts
+
+namespace AbcNumberFields.BlockC
+
+theorem calcOf_sizeBound_of_relationProducts (h : C9Y) : CalcOf szC :=
+  calcOf_sizeBound_of_local_lemmas c1 c1e c1f c2 (templatesWellFormed_of_countExceedsError c11) c8f c8v c8s stageProductMemOfParts_holds c9c c9d h uniformizerPowMem_holds taylorExpansionAtCopy_holds c10 lastStageVanishes_holds c11
+
+theorem calcOf : CalcOf szC := calcOf_sizeBound_of_relationProducts c9y
+
+end AbcNumberFields.BlockC

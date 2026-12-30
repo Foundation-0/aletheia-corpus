@@ -1,0 +1,1049 @@
+diff --git a/.github/workflows/verify-entropic-madelung-equilibrium.yml b/.github/workflows/verify-entropic-madelung-equilibrium.yml
+new file mode 100644
+index 0000000..caa0fe0
+--- /dev/null
++++ b/.github/workflows/verify-entropic-madelung-equilibrium.yml
+@@ -0,0 +1,56 @@
++name: Verify Entropic Madelung Inner-Horizon Theorem
++
++on:
++  push:
++    branches: [main]
++    paths:
++      - "studies/entropic-madelung-equilibrium/**"
++      - ".github/workflows/verify-entropic-madelung-equilibrium.yml"
++  pull_request:
++    paths:
++      - "studies/entropic-madelung-equilibrium/**"
++      - ".github/workflows/verify-entropic-madelung-equilibrium.yml"
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++env:
++  CUDA_VISIBLE_DEVICES: ""
++  PYTHONDONTWRITEBYTECODE: "1"
++
++jobs:
++  verify-study:
++    name: Symbolic Verification (Python ${{ matrix.python-version }})
++    runs-on: ubuntu-24.04
++    timeout-minutes: 15
++    strategy:
++      fail-fast: false
++      matrix:
++        python-version: ["3.11", "3.12", "3.13"]
++    steps:
++      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
++        with:
++          persist-credentials: false
++
++      - name: Set up Python ${{ matrix.python-version }}
++        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
++        with:
++          python-version: ${{ matrix.python-version }}
++
++      - name: Install pinned dependencies
++        run: python3 -m pip install "sympy==1.14.0" "numpy==2.3.5"
++
++      - name: Run the study verification
++        working-directory: studies/entropic-madelung-equilibrium
++        shell: bash
++        run: |
++          set -euo pipefail
++          for flags in "-I -B" "-I -O -B" "-I -B -W error"; do
++            python3 $flags verify.py > "${RUNNER_TEMP}/cert.out"
++            cmp "${RUNNER_TEMP}/cert.out" CERT.json
++          done
++
++      - name: Run the inner-horizon comparison
++        working-directory: studies/entropic-madelung-equilibrium
++        run: python3 -I -B -W error inner_horizon.py
+diff --git a/studies/entropic-madelung-equilibrium/CERT.json b/studies/entropic-madelung-equilibrium/CERT.json
+new file mode 100644
+index 0000000..ee17a3c
+--- /dev/null
++++ b/studies/entropic-madelung-equilibrium/CERT.json
+@@ -0,0 +1,91 @@
++{
++  "checks": {
++    "action": {
++      "aligned_null_flux_leaves_det_unchanged": true,
++      "control_det_positive_does_not_imply_log_domain": true,
++      "control_naive_lambda_equals_lambda_prime_fails": true,
++      "control_printed_action_has_extra_linear_term": true,
++      "lambda_map_closes_embedding_identity": true,
++      "lambda_map_leading_order_is_lambda_prime": true,
++      "repaired_eliminates_to_minus_log": true,
++      "repaired_stationary_H_is_inverse_of_I_plus_X": true
++    },
++    "btz_string": {
++      "constant_curvature_minus_one_over_l2": true,
++      "kappa_minus": "(r_m - r_p)*(r_m + r_p)/(l**2*r_m)",
++      "kappa_minus_verified_as_killing_horizon_surface_gravity": true
++    },
++    "de_sitter": {
++      "X_is_minus_beta_LambdaPrime_identity": true,
++      "control_unmapped_lambda_rejected": true,
++      "mapped_lambda_solves": true
++    },
++    "degenerate_example": {
++      "control_double_root_has_wrong_sign_at_centre": true,
++      "every_shift_has_simple_inner_root_and_satisfies_wall": true,
++      "horizon_eigenvalue_1": "1/(x**2 + 1)",
++      "horizon_eigenvalue_2_is_zero": true,
++      "m0": "(7*r**2 - 10*r + 13)/(2*r**2 + 8)",
++      "shifted_by_-1/100": "r_minus=1.40049 kappa_minus=-0.0280078 max_eigenvalue_on_horizon=0.378595",
++      "shifted_by_1/100": "r_minus=0.727870 kappa_minus=-0.0619723 max_eigenvalue_on_horizon=1.76854",
++      "triple_root_at_1": true
++    },
++    "kasner_control": {
++      "control_wrong_scalar_amplitude_rejected": true
++    },
++    "kasner_scalar": {
++      "X_vanishes_identically": true,
++      "all_nonlinear_field_equations_hold": true,
++      "ricci_diverges_at_t0": "-11/(18*t**2)",
++      "ricci_nonzero": true
++    },
++    "kerr_kappa": {
++      "abs_kappa_minus_slow_spin_expansion": "M/a**2 - 3/(4*M) - a**2/(16*M**3)",
++      "kappa_minus_closed_form": true,
++      "kretschmann_formula_at_rational_point": true,
++      "slow_spin_expansion_matches_text": true
++    },
++    "madelung": {
++      "control_transcript_coefficient_one_half_fails": true,
++      "density_equation_bohm_coefficient_is_one": true,
++      "effective_mass_squared_factor_at_H_equal_I": "4"
++    },
++    "newman_janis": {
++      "constant_m_is_ricci_flat": true,
++      "ricci_minimal_polynomial": true,
++      "ricci_trace": true,
++      "spectrum_invariant_under_constant_shift_of_m": true,
++      "surface_gravity_is_half_DeltaPrime_over_r2_plus_a2": true
++    },
++    "plane_wave": {
++      "ricci_flat_for_arbitrary_profile": true,
++      "riemann_operator_nonzero": true,
++      "riemann_operator_squares_to_zero": true,
++      "two_form_wall_determinant_is_one": true
++    },
++    "schwarzschild": {
++      "all_static_field_equations_hold": true,
++      "ricci_flat": true
++    },
++    "schwarzschild_de_sitter": {
++      "all_static_field_equations_hold": true,
++      "control_unmapped_lambda_rejected": true,
++      "ricci_is_LambdaPrime_identity": true
++    },
++    "tachyon": {
++      "dispersion": "beta*(k - omega)*(k + omega)*(beta*k**2 - beta*omega**2 - 2)/2",
++      "dispersion_is_P_times_1_plus_half_beta_P": true,
++      "growth_rate_squared_at_k0_is_2_over_beta": true,
++      "no_linear_term": true
++    },
++    "vortex": {
++      "K_plus_and_K_minus_vanish_together_only_trivially": true,
++      "indicial_exponents_zero_and_2iK_over_DeltaPrime": true,
++      "indicial_polynomial": "s*(D1*s - 2*I*K0)",
++      "ingoing_radial_equation": true,
++      "klein_gordon_separates_for_arbitrary_Delta": true
++    }
++  },
++  "failed": [],
++  "verdict": "PASS"
++}
+diff --git a/studies/entropic-madelung-equilibrium/REPAIRED_WALL.md b/studies/entropic-madelung-equilibrium/REPAIRED_WALL.md
+new file mode 100644
+index 0000000..4752039
+--- /dev/null
++++ b/studies/entropic-madelung-equilibrium/REPAIRED_WALL.md
+@@ -0,0 +1,96 @@
++# A repaired logarithmic wall (working draft)
++
++**Status:** work in progress, 2026-12-29. Each claim below carries its own label. Nothing here is peer reviewed.
++
++- **CHECKED**: verified by computer algebra.
++- **COMPUTED**: a numerical result, reproducible with [`inner_horizon.py`](inner_horizon.py).
++- **HAND**: derived by hand, not yet checked by machine.
++- **CONJECTURE**: a target, not a result.
++- **KNOWN**: already in the literature.
++
++## Why a repair is needed
++
++[THEOREM.md](THEOREM.md) shows that the transcript's wall cannot work as written. It is built from the Ricci tensor, so it equals the identity on every vacuum solution, Kerr included, and it never sees the blueshift at the inner horizon.
++
++The idea behind it, a logarithm that diverges before the geometry becomes singular, can be kept if the wall is built from a curvature that is nonzero in vacuum. In spherical symmetry there is a natural choice, the curvature of the round spheres:
++
++    ψ = (1 − (∇r)²)/r²,     W = 1 − βψ,     wall at W = 0.
++
++This is a **different action** from the transcript's and from Bianconi's. It is a model of the mechanism, restricted to spherical symmetry.
++
++## The field equation
++
++Impose −ln W = 2βM/r³, where M is the mass inside radius r (G = c = 1). Equivalently
++
++    h(ψ) = 2M/r³,     h(ψ) = −ln(1 − βψ)/β = ψ + βψ²/2 + β²ψ³/3 + …
++
++Theories with field equation h(ψ) = 2M/r³ for a chosen function h are KNOWN (two-dimensional Horndeski and quasi-topological gravity, see Prior work). Only the choice of h is suggested by the transcript, and that choice may also be in the literature already.
++
++## Results so far
++
++| # | Claim | Label |
++|---|---|---|
++| 1 | Static solution f = 1 − (r²/β)(1 − e^{−2βM/r³}). At large r, f = 1 − 2M/r + 2βM²/r⁴ + O(β²) | CHECKED |
++| 2 | W = e^{−2βM/r³} is strictly between 0 and 1 for r > 0. The wall is reached only at r = 0 | CHECKED |
++| 3 | f″, f′/r and (1−f)/r² equal 1/β times functions of y = 2βM/r³ alone, bounded for all y ≥ 0. So the curvature has a bound that depends on β and not on M | CHECKED |
++| 4 | The centre is de Sitter with radius √β (the three functions tend to −2, −2, 1) | CHECKED |
++| 5 | First law dM = T dS with M = −(r₊³/2β) ln(1 − β/r₊²) and S = πr₊² + πβ ln(r₊² − β) + const | CHECKED |
++| 6 | The effective coupling is 1/h′(ψ) = W, so gravity switches off exponentially at the wall | CHECKED |
++| 7 | A reduced 2D Horndeski action gives the null constraint `∂_v(e^{−2σ} r_v) = −4πL e^{−2σ}/(r h′)`. The vacuum side was compared at random points for h = ψ, ψ², ψ³ and ψⁿ at n = 7/2 | CHECKED (vacuum side) |
++| 8 | The same action gives `r_uv = −e^{2σ}(r/4h′)(3h − 2ψh′)`, compared in the same way | CHECKED |
++| 9 | If independent masses multiply W at fixed r, then h must be the logarithm | HAND |
++| 10 | Homogeneous cosmology: H² + k/a² = (1 − e^{−8πβρ/3})/β, so de Sitter at high density and GR at low density. Marginally bound dust never reaches R = 0 | HAND |
++
++## The main target: the inner horizon
++
++κ₋ ≠ 0 here in general, so the exponential blueshift is still present. The question is what it does to the geometry.
++
++arXiv:2604.27980 argues that null thin shells do not exist in ordinary distribution theory for this class of theories, which would undermine the usual thin-shell argument. So everything below uses **continuous** ingoing and outgoing null flux.
++
++### Reduced system
++
++    ds² = −e^{2σ} du dv + r² dΩ²
++    r_uv = −e^{2σ} (r/4h′)(3h − 2ψh′)
++    ∂_v(e^{−2σ} r_v) = −L(v) e^{−2σ}/(r h′)
++    ∂_u(e^{−2σ} r_u) = −K(u) e^{−2σ}/(r h′)
++
++The factor 4π is absorbed into the fluxes L and K. In the trapped region put p = −r_u, q = −r_v, F = −(∇r)² > 0 and a = F/2q. The whole system becomes (HAND)
++
++    M_v = L F/2q = L a,     M_u = K F/2p,     p_v = q_u = f_r pq/F,     (ln a)_u = K/(r p h′),
++
++where F and f_r are the static functions evaluated at (r, M). The gauge is a = 1 on the first outgoing ray that carries flux.
++
++### Numerical result (COMPUTED)
++
++Ingoing flux L = v⁻⁴, constant outgoing flux, β = 0.5, final mass 1. Here κ = |κ₋|, V = ∫dv/2a is a coordinate that stays finite at the Cauchy horizon, and R_VV is the Ricci component along the ingoing null direction in that coordinate.
++
++| Theory | Growth of M | Final M_v ÷ prediction | R_VV at the Cauchy horizon |
++|---|---|---|---|
++| General relativity with charge, h = ψ | exponential, measured rate 0.5873 against 0.5873 expected | 0.9945 | grows exponentially |
++| Hayward type, h = ψ/(1 − βψ) | linear | 0.9999 | grows like a power of v, exponent rising 1.55, 1.68, 1.75, 1.79 towards 2 |
++| **Logarithmic wall**, h = −ln(1 − βψ)/β | linear | 0.9999 | falls faster than any power, about 10⁻⁷¹ by v = 240 |
++
++The prediction is M_v = F(r₋, M) · κr₋h′(r₋)/2 · (1 − P/κv + …) for L ∝ v^{−P}. At late times F tends to r₋²/β − 1 in the last two theories, so M_v tends to a constant.
++
++Both bounded theories stop the exponential growth. **Only the logarithm also removes the null singularity in this comparison.** With the Hayward-type function the scalars stay bounded, but the curvature felt by an observer crossing the horizon still diverges.
++
++### Target theorem (CONJECTURE)
++
++For the logarithmic wall with these fluxes, M grows linearly in v and the metric extends as a C^∞ metric across the Cauchy horizon, where it matches de Sitter space of radius √β to all orders in V. A proof is being written.
++
++**What would refute it:** exponential growth of M for some admissible continuous flux, or a derivative of the metric in V that fails to converge.
++
++## Limits
++
++- Spherical symmetry only. Nothing here applies yet to Kerr, which was the transcript's actual question.
++- κ₋ is not forced to zero. This is the transcript's second option, a tamed attractor.
++- The fluxes are null dust that crosses without scattering. Scattering, and fields other than null dust, are not covered.
++- The Madelung or vortex sector plays no part yet.
++
++## Prior work
++
++These papers were read only through abstracts and search summaries, because arXiv is not reachable from this environment. Each needs checking against its text.
++
++- Regular black holes from pure gravity, D ≥ 5: Bueno, Cano, Hennigar, [2403.04827](https://arxiv.org/abs/2403.04827). A static metric of the form in row 1 may already appear in this line of work.
++- Reduced action and collapse: [2412.02742](https://arxiv.org/abs/2412.02742), [2505.09680](https://arxiv.org/abs/2505.09680). Four-dimensional versions: [2509.19016](https://arxiv.org/abs/2509.19016), [2510.25823](https://arxiv.org/abs/2510.25823).
++- Mass inflation in these theories: [2601.01861](https://arxiv.org/abs/2601.01861), [2604.27980](https://arxiv.org/abs/2604.27980), [2611.04618](https://arxiv.org/abs/2611.04618).
+diff --git a/studies/entropic-madelung-equilibrium/THEOREM.md b/studies/entropic-madelung-equilibrium/THEOREM.md
+new file mode 100644
+index 0000000..99a49ce
+--- /dev/null
++++ b/studies/entropic-madelung-equilibrium/THEOREM.md
+@@ -0,0 +1,200 @@
++# The logarithmic wall does not control the inner horizon
++
++**Status:** analytic proofs, with the algebra checked by [`verify.py`](verify.py) (sympy, 14 checks). Not peer reviewed.
++
++This is the calculation requested in turns 19–21 of the session captured in PR #101. The question was a fork: does `det G̃ > 0` force the inner horizon of a rotating solution to be degenerate (κ₋ = 0), or does it lead to a tamed attractor with κ₋ ≠ 0?
++
++**Answer: neither. The proposed mechanism does not exist in the model as written.**
++
++1. Every solution of general relativity with a massless scalar field is an exact solution of the toy theory, and on all of them `G̃g̃⁻¹` is a constant multiple of the identity, equal to I when Λ = 0 (Theorem 1). Kerr is one of them, with its usual κ₋ ≠ 0, its ring singularity and its closed timelike curves.
++2. So the wall never acts in that sector. Whatever general relativity does at a vacuum inner horizon, the toy theory does too, including forming null singularities (Corollary 1.3).
++3. Within the Newman–Janis ansatz, no condition on the wall can determine κ₋ (Theorem 2).
++4. A stationary quantized vortex cannot supply the missing stress: it cannot pass smoothly through the inner horizon (Theorem 3).
++5. Adding the Riemann sector of the full theory does not restore the implication (Theorem 4).
++
++This refutes the mechanism proposed in the session. It does not refute Bianconi's Gravity from Entropy (GfE), whose curvature operator is larger than the 4×4 one used here.
++
++## 0. Setting
++
++Signature (−+++), φ = √ρ e^{iθ/ħ}, inverse Compton length m, constants α, β > 0, and
++
++    X = (αM − βRic) g⁻¹,     M_{μν} = Re(∇_μφ ∇_νφ*) + m²|φ|² g_{μν},     W = G̃g̃⁻¹ = I + X
++    S = ℓ_P⁻⁴ ∫ √−g [ −Tr ln W − 2βΛ ],     Λ a fixed constant.
++
++This is the transcript's "4×4 matrix sector". In Madelung variables the derivative part of M is ρ∇θ∇θ/ħ² + ∇ρ∇ρ/4ρ.
++
++The transcript needs these corrections before anything can be derived from it. The first two were found by orda-aska in the PR #101 discussion.
++
++| Transcript | Correction |
++|---|---|
++| Auxiliary term −Tr[(H − I)X] | It eliminates to −ln(I+X) + X, which has no Einstein–Hilbert term. Use −Tr[HX], which gives H = (I+X)⁻¹ and L = −Tr ln(I+X). |
++| Λ varied freely | This would impose √−g = 0. Λ is held fixed here. |
++| Bohm term with coefficient ½ "+ O(∇𝒢)" | The density equation is H^{μν}∇_μθ∇_νθ/ħ² + m² Tr H − ρ^{−1/2}∇_μ(H^{μν}∇_ν√ρ) = 0. The coefficient is 1 and there is no remainder. |
++| "Exact Klein–Gordon" limit with mass m | The mass term is traced over four dimensions, so the limit has mass 2m. |
++| `det G̃ > 0` as the domain of the logarithm | Not sufficient: diag(−1,−1,1,1) has determinant 1. The condition is that the spectrum of W avoids (−∞, 0]. |
++| κ₋ = 0 from a double root of Δ | A root of multiplicity at least 3 is needed (§2). |
++
++## 1. The embedding theorem
++
++**Theorem 1.** Let m = 0 and let (g, φ) be a smooth solution of
++
++    β(R_{μν} − ½R g_{μν} + Λ′g_{μν}) = α(Re ∇_μφ∇_νφ* − ½ g_{μν}|∇φ|²),     □φ = 0,     βΛ′ < 1.     (GR)
++
++Then (g, φ) solves the full nonlinear toy theory with
++
++    Λ = −(2/β) ln(1 − βΛ′) − Λ′/(1 − βΛ′) = Λ′ + O(β),
++
++and W = (1 − βΛ′) I at every point. Conversely, every toy solution with W = wI, w > 0 constant, arises this way.
++
++*Proof.* The trace-reversed form of (GR) is βRic = αM + βΛ′g, so X = −ξI with ξ = βΛ′. For any variation, δ Tr ln(I+X) = Tr[(I+X)⁻¹δX] = (1−ξ)⁻¹ Tr δX, because (I+X)⁻¹ is a constant multiple of the identity. Hence
++
++    δS_toy ∝ ∫ −(1−ξ)⁻¹ √−g Tr δX + [−4 ln(1−ξ) − 2βΛ] δ√−g.
++
++The general relativity action S_GR ∝ ∫ √−g[−Tr X − 2βΛ′] has variation ∫ −√−g Tr δX + [4ξ − 2ξ] δ√−g. The first is (1−ξ)⁻¹ times the second exactly when (1−ξ)[−4 ln(1−ξ) − 2βΛ] = 2ξ, which is the stated Λ. So δS_GR = 0 implies δS_toy = 0.
++
++Conversely, W = wI means βRic = αM + (1−w)g, which is (GR) with βΛ′ = 1 − w. Then δS_GR = 0 under metric variations, so the δ√−g coefficients must match, which fixes Λ. The φ equation is ∇_μ(w⁻¹∇^μφ) = 0. ∎
++
++*Remarks.*
++- For Λ = Λ′ = 0 the argument uses only that the Lagrangian is Tr F(X) with F(0) = 0. The logarithm plays no role. The conclusion also holds for the uncorrected auxiliary action in the transcript.
++- For m ≠ 0, solutions of the leading-order equations have X = −αm²ρ I. The strain is then a pure trace that follows the density, and the embedding is no longer exact.
++
++**Corollary 1.1 (the requested rotating calculation).** Take φ = 0, Λ = 0. The static spherical branch is Schwarzschild. The Newman–Janis shift takes it to Kerr, which is Ricci-flat and therefore an exact solution with W = I. For 0 < a < M (G = c = 1),
++
++    |κ₋| = √(M² − a²) / (2M r₋) = M/a² − 3/(4M) − a²/(16M³) + …,     r₋ = M − √(M² − a²).
++
++- κ₋ vanishes only at extremality, a = M. As the spin goes to zero it **diverges**, which is the opposite of the conjecture.
++- With the transcript's a = nħ/Mc and a ≪ M, |κ₋| ≈ (M/m_P)³/(n² ℓ_P). That relation assumes one quantum; for N quanta, J = Nnħ.
++- Expanding in a around Schwarzschild at fixed r misses this, because r₋ ≈ a²/2M moves to r = 0.
++- The curvature invariant R_{abcd}R^{abcd} diverges at the ring, and g_φφ < 0 near the ring in the extension to r < 0, while det W = 1. So the wall prevents neither the singularity nor closed timelike curves.
++
++**Corollary 1.2 (the branch is rigid).** Let g = g₀ + βg₁ + β²g₂ + … be a formal power series solution of the toy equations with φ = 0, Λ = 0. Then Ric(g) = 0 to all orders. In particular the spherical branch is exactly Schwarzschild, with no de Sitter core, and Λ_𝒢 ≡ 0.
++
++*Proof.* Expanding the logarithm gives E/β = G_{μν} + Σ_{k≥2} β^{k−1}E^{(k)}, where E^{(k)} comes from Tr(Ric^k)/k, so every term in it contains Ric or its derivatives at least once. If Ric = O(β^j), the sum is O(β^{j+1}), so G_{μν} = O(β^{j+1}) and Ric = O(β^{j+1}). Induct on j. Birkhoff's theorem gives the spherical statement. ∎
++
++So a Newman–Janis metric with non-constant m(r) is not a solution on this branch.
++
++**Corollary 1.3 (the inner-horizon instability is not tamed).** Every vacuum evolution of general relativity is a toy evolution with W = I throughout. Luk constructed vacuum spacetimes with weak null singularities, and Luk and Sbierski prove that such a singularity forms inside rotating vacuum black holes that settle down to subextremal Kerr, under their hypotheses. These are toy solutions on which the wall is constant up to the singularity. The second horn of the fork, the tamed attractor the transcript cites from [arXiv:2507.03581](https://arxiv.org/abs/2507.03581), is described there for regular-core collapse solutions; Corollary 1.2 excludes such a core on this branch.
++
++*Explicit example with matter.* For ds² = −dt² + Σ t^{2p_i}dx_i² with p = (½, ⅓, ⅙) and φ = √(11β/18α) ln t, both αM and βRic diverge like t⁻² and cancel identically. The "lockstep cancellation" described in the transcript does happen, and the singularity at t = 0 is still there. `verify.py` confirms this by direct variation of the nonlinear action, without using Theorem 1.
++
++## 2. The wall cannot determine κ₋ in the Newman–Janis class
++
++Let g_m be the Kerr metric with M replaced by a function m(r): Σ = r² + a²cos²ϑ, Δ = r² − 2m(r)r + a², and κ = Δ′/2(r² + a²) at a horizon. These metrics are members of the ansatz, not solutions; the theorem tests whether the wall by itself can imply κ₋ = 0.
++
++**Theorem 2.** (a) Ric has two double eigenvalues,
++
++    λ₁ = (r m″Σ + 2a²cos²ϑ m′)/Σ²,     λ₂ = 2r²m′/Σ²,
++
++so the spectrum of W = I − βRic g⁻¹ at each (r, ϑ) is unchanged by m → m + δM for constant δM.
++
++(b) Suppose Δ₀ has a root of odd multiplicity k ≥ 3 at r₋ > 0, so that κ₋ = 0. For every sufficiently small δM ≠ 0, the metric with m₀ + δM has an inner horizon near r₋ with κ₋ ≠ 0, and exactly the same wall function.
++
++Hence no condition stated in terms of the spectrum of W as a function of (r, ϑ) can imply κ₋ = 0.
++
++*Proof.* (a) is a direct computation. For (b), put h = Δ₀/2r, so the new horizon function is 2r(h − δM). Near r₋, h = c(r − r₋)^k(1 + …) is strictly monotone with h′ ≠ 0 away from r₋. So h = δM has one nearby root, it differs from r₋, and there Δ′ = 2r h′ ≠ 0. ∎
++
++*Why the multiplicity is odd.* Δ is positive at r = 0 and at infinity and negative between the horizons. If there is a single inner horizon, Δ changes sign there. So κ₋ = 0 requires Δ = Δ′ = Δ″ = 0, which was noted for regular black holes by Carballo-Rubio et al. Degeneracy is a fine-tuned condition, whereas W > 0 is an open one.
++
++*Example.* With a = 1, m₀ = (7r² − 10r + 13)/(2(r² + 4)) gives Δ₀ = (r−1)³(r−4)/(r²+4). These three metrics have the same wall function, and for β ≤ ½ all of them satisfy the wall on their inner horizon:
++
++| δM | r₋ | κ₋ | largest Ricci eigenvalue on the inner horizon |
++|---|---|---|---|
++| 0 | 1 | 0 | 1 |
++| +1/100 | 0.7279 | −0.0620 | 1.77 |
++| −1/100 | 1.4005 | −0.0280 | 0.38 |
++
++*Slow rotation of a nondegenerate branch* (orda-aska, PR #101). If a static branch has a simple inner root and Δ(r, a) is smooth in a², then Δ′(r₋(a), a) = Δ₀′(r₀) + O(a²), which stays nonzero for small spin. This would also apply to any regular static solution found outside the branch of Corollary 1.2.
++
++## 3. A stationary vortex cannot reach the inner horizon
++
++Let φ have winding n ≠ 0 and real frequency ω, so ∂_tφ = −iωφ and ∂_φφ = inφ. The horizon generators are ξ_± = ∂_t + Ω_±∂_φ.
++
++**Theorem 3.** (a) *Any metric theory.* Let both horizons be smooth bifurcate Killing horizons with κ_± ≠ 0 and Ω₊ ≠ Ω₋, and let φ be smooth on them. Then φ and all its derivatives vanish on at least one of the two horizons. If the vortex is synchronized with the outer horizon (ω = nΩ₊), that is the inner one, and the vortex contributes nothing to W there.
++
++(b) *Newman–Janis class, a ≠ 0, r₋ < r₊, κ₊ ≠ 0, κ₋ zero or not.* A bound solution of □φ = μ²φ (ω² < μ², exponentially decaying at infinity) that is C¹ in ingoing coordinates across r₊ and continuous at r₋ is identically zero for r > r₋.
++
++*Proof of (a).* We have ξ_±φ = iσ_±φ with σ_± = nΩ_± − ω, and these cannot both vanish. Take a horizon with σ ≠ 0. Near its bifurcation surface there are coordinates (Rácz–Wald) with ξ = κ(U∂_U − V∂_V). On U = 0, χ_j = ∂_U^jφ satisfies κ(j − V∂_V)χ_j = iσχ_j, so χ_j = c V^{j − iσ/κ}. Its j-th V-derivative oscillates without limit as V → 0 unless c = 0. The other branch is the same with U and V exchanged. ∎
++
++*Proof of (b).* The equation separates for any Δ(r). With K = (r² + a²)ω − an and dy = dr/Δ, the radial function satisfies
++
++    d²R/dy² + [K² − Δ(λ + μ²r²)] R = 0,
++
++and the flux Im(R* dR/dy) is independent of y. The ingoing-regular function is ψ = R e^{i∫K dy}. The flux is zero outside because the solution is bound. At a horizon it equals −K|ψ|², so continuity across r₊ carries zero flux inside. Since a ≠ 0 and r₊ ≠ r₋, K(r₊) and K(r₋) cannot both vanish.
++
++- *K(r₋) ≠ 0.* As r → r₋, R = A e^{−i∫K dy}(1+o(1)) + B e^{+i∫K dy}(1+o(1)) up to convergent phases. The WKB error integral is ∫O((r−r₋)^{k−1})dr, which is finite for every root multiplicity k ≥ 1. Then ψ tends to A plus an oscillating term proportional to B, so continuity gives B = 0. Zero flux gives |A| = |B|, so R ≡ 0 between the horizons and ψ(r₊) = 0. At r₊ the C¹ solution is fixed by ψ(r₊), so R ≡ 0 outside as well.
++- *K(r₋) = 0.* Then K(r₊) ≠ 0, and zero flux gives ψ(r₊) = 0 directly, so R ≡ 0 on both sides.
++
++Applying this to each spheroidal harmonic gives φ ≡ 0. ∎
++
++So the "vortex stress flattens the inner root" step has nothing to act with. If nontrivial stationary hair exists outside, as for Kerr black holes with synchronized hair, the conclusion is that there is no smooth inner horizon, not that κ₋ = 0. Part (b) is a test-field statement on the given metric. "No inner horizon with scalar hair" results are known for charged hair (Cai–Li–Yang), and arXiv:2110.06225 reportedly has an appendix on the rotating case, so this theorem may overlap with existing work.
++
++## 4. Adding the Riemann sector does not restore the implication
++
++The full GfE operator also contains the Riemann tensor acting on 2-forms, W₂ = I − βRiem. Kerr is then no longer expected to be an exact solution, although Pereira reports that Ricci-flat metrics still solve the equations through quadratic order in curvature. The implication "wall ⇒ κ₋ = 0" still fails.
++
++**Theorem 4.** Let the Lagrangian be any smooth function of the metric and the Riemann tensor, minus 2βΛ.
++
++(a) For any ℓ > 0 and a suitable Λ, the metric ds² = dχ² + cosh²(χ/ℓ) ds²(rotating BTZ, 0 < r₋ < r₊) is an exact solution. Its wall operators are constant and larger than the identity in every sector (1 + β/ℓ² on 2-forms, 1 + 3β/ℓ² on vectors), and it has a smooth rotating inner Killing horizon with κ₋ = −(r₊² − r₋²)/(ℓ²r₋) ≠ 0.
++
++(b) The plane waves ds² = −2du dv + h(u)(x² − y²)du² + dx² + dy² are exact solutions for Λ = 0 (Lagrangian vanishing at zero curvature) and **every** profile h, and the wall determinant is 1 in every sector.
++
++*Proof.* (a) The metric is locally AdS₄. On a maximally symmetric space the field equations are a multiple of g, so one choice of Λ solves them. (b) Riem is built from two copies of the null covector du, so every curvature contraction beyond linear order vanishes, and Ric = 0. This is a known property of these waves (Horowitz–Steif; Pereira for GfE). Riem² = 0 as an operator on 2-forms, so its spectrum is {0}. ∎
++
++The example in (a) is a black string that is locally AdS₄. It is a counterexample to the local implication, not an asymptotically flat black hole.
++
++**Why the wall misses the blueshift.** The eigenvalues of W do not change under local Lorentz boosts, and the e^{κ₋v} blueshift is a boost. A one-directional null flux adds a term E k⊗k aligned with a null eigenvector k, which leaves det W unchanged for every E. Part (b) is the extreme case: tidal forces h(u) can diverge on a null surface with all eigenvalues equal to 1. For two crossing fluxes the invariant product can grow, but in the sector of Theorem 1 the field equations cancel it against βRic.
++
++## 5. Stability
++
++Expanding the toy action to second order in a transverse-traceless wave on flat space gives the dispersion relation
++
++    P(1 + ½βP) = 0,     P = ω² − k².
++
++Besides the graviton there is a spin-2 mode with mass² = −2/β. It grows at a rate up to √(2/β). Matching to Newton's constant gives β = ℓ_P²/16π, so the rate is about 10/ℓ_P. Pereira found the corresponding mode for the full theory, with mass² = −6/(5β).
++
++There are two ways to read the model, and neither gives a tamed inner horizon:
++
++- **Taken literally**, flat space itself is unstable on the Planck time.
++- **Taken as an expansion in β**, the vacuum sector is exactly general relativity by Corollary 1.2, so Corollary 1.3 applies.
++
++## 6. Status of the session's claims
++
++| Claim | Status for the 4×4 toy action |
++|---|---|
++| Low-energy limit is GR plus a scalar | True after the corrections in §0. For m = 0 it is exact, not just a limit. |
++| `det G̃ > 0` prevents singularities | False (Corollaries 1.1, 1.3) |
++| De Sitter core from Λ_𝒢 | Absent on the branch connected to GR (Corollary 1.2) |
++| `det G̃ > 0` forces κ₋ = 0 "for any spin" | False (Corollary 1.1, Theorems 2 and 4) |
++| Exponential mass inflation is "variationally forbidden" | False (Corollary 1.3) |
++| Quantized vortex flattens the inner root | False (Theorem 3) |
++| No closed timelike curves | False (Kerr is a solution) |
++| Franzin–Liberati geometry derived from the action | Not derived; excluded on the branch connected to GR (Corollary 1.2) |
++
++## 7. What remains open
++
++- Whether the toy theory has regular static solutions that are not power series in β. If one exists with a simple inner root, slow rotation keeps κ₋ ≠ 0 (§2).
++- Rotating solutions of the full GfE theory with the Riemann sector. Theorem 4 removes the general argument for κ₋ = 0, but does not compute that solution.
++- The massive, fully coupled rotating problem. Theorem 3(a) constrains it, but nothing here solves it.
++
++Any future argument for κ₋ = 0 has to use something other than positivity of W.
++
++## 8. Reproduction and sources
++
++```bash
++python3 -m pip install "sympy==1.14.0"
++python3 -I -B verify.py | cmp - CERT.json     # about 25 s on 4 cores; silent on success
++```
++
++The script checks the algebra: field equations by direct variation, curvature, surface gravities, separation, indicial exponents and the dispersion relation. It includes negative controls. The arguments in the proofs (the variation identity, the induction, the WKB and flux steps) are not machine-checked.
++
++arXiv could not be reached from the environment where this was written. The works below were used through abstracts and search summaries, not read in full, and should be checked before publication. Only Corollary 1.3 depends on them, through the two theorems of Luk and Luk–Sbierski.
++
++- G. Bianconi, *Gravity from entropy*, [arXiv:2408.14391](https://arxiv.org/abs/2408.14391); *Λ-Gravity from Entropy*, [arXiv:2610.34496](https://arxiv.org/abs/2610.34496)
++- D. S. Pereira, *Vacuum Gravity from Entropy: Stability, Spectra, and Exact Waves*, [arXiv:2607.18518](https://arxiv.org/abs/2607.18518)
++- *Spherically symmetric black holes in Gravity from Entropy and spontaneous emission*, [arXiv:2602.13694](https://arxiv.org/abs/2602.13694). It reports r⁻⁴ corrections to Schwarzschild in the full theory, which is consistent with Corollary 1.2 being specific to the 4×4 action.
++- J. Luk, *Weak null singularities in general relativity*, [arXiv:1311.4970](https://arxiv.org/abs/1311.4970); J. Luk and J. Sbierski, [arXiv:2604.04877](https://arxiv.org/abs/2604.04877)
++- R. Carballo-Rubio et al., *Regular black holes without mass inflation instability*, [arXiv:2205.13556](https://arxiv.org/abs/2205.13556); E. Franzin et al., *Stable Rotating Regular Black Holes*, [arXiv:2207.08864](https://arxiv.org/abs/2207.08864)
++- R.-G. Cai, L. Li, R.-Q. Yang, [arXiv:2009.05520](https://arxiv.org/abs/2009.05520); O. Dias, G. Horowitz, J. Santos, [arXiv:2110.06225](https://arxiv.org/abs/2110.06225)
++- I. Rácz and R. Wald, *Extensions of spacetimes with Killing horizons* (1992); G. Horowitz and A. Steif, *Spacetime singularities in string theory* (1990)
++
++I found no earlier statement of Theorem 1 or Theorem 2 for this action, but the search was limited and novelty is not claimed.
+diff --git a/studies/entropic-madelung-equilibrium/inner_horizon.py b/studies/entropic-madelung-equilibrium/inner_horizon.py
+new file mode 100644
+index 0000000..4bcd90e
+--- /dev/null
++++ b/studies/entropic-madelung-equilibrium/inner_horizon.py
+@@ -0,0 +1,168 @@
++"""Mass inflation with continuous ingoing and outgoing null flux (no thin shell).
++
++Metric ds^2 = -e^{2s} du dv + r^2 dOmega^2, field equation h(psi) = 2M/r^3 (plus a charge
++term in the general relativity run). With p = -r_u, q = -r_v, F = (-(grad r)^2) > 0 and
++W = 1/h'(psi), the reduced field equations are equivalent to
++
++    r_v = -F/(2a),   M_v = L(v) a,   (ln p)_v = f_r/(2a),   (ln a)_u = K(u) W/(r p),
++
++with a = F/(2q) and a = 1 on the first ray u = u0. The remaining equation M_u = K F/(2p) is
++not imposed. It is used as an error estimate.
++
++The variables are advanced in v with RK4 on a logarithmic grid in u - u0, because the
++transition layer has width e^{-kappa v}. Three theories are compared, each at two resolutions:
++
++    gr   h = psi (Reissner-Nordstrom background)
++    hay  h = psi/(1 - beta psi)          bounded curvature, algebraic wall
++    log  h = -ln(1 - beta psi)/beta      bounded curvature, logarithmic wall
++
++Requires numpy. Prints a table and exits non-zero if a check fails.
++"""
++
++import sys
++from concurrent.futures import ProcessPoolExecutor
++
++import numpy as np
++
++MASS, CHARGE2, BETA = 1.0, 0.9, 0.5
++FLUX_IN, POWER, FLUX_OUT = 1.0, 4.0, 0.05  # L = v^-4, K constant for u > u0
++V_START, P_START = 12.0, 0.02
++
++
++def geometry(kind, r, m):
++    """Return F = -f, f_r at fixed M, and W = 1/h'."""
++    if kind == "gr":
++        return -(1 - 2 * m / r + CHARGE2 / r**2), 2 * m / r**2 - 2 * CHARGE2 / r**3, np.ones_like(r)
++    y = 2 * m / r**3
++    if kind == "log":
++        psi, w = -np.expm1(-BETA * y) / BETA, np.exp(-BETA * y)
++    else:
++        psi, w = y / (1 + BETA * y), 1 / (1 + BETA * y) ** 2
++    return r**2 * psi - 1, -2 * r * psi + 3 * r * y * w, w
++
++
++def inner_horizon(kind):
++    grid = np.linspace(0.05, 2, 200001)
++    f = geometry(kind, grid, np.full_like(grid, MASS))[0]
++    lo, hi = next((grid[i], grid[i + 1]) for i in range(len(f) - 1) if f[i] < 0 <= f[i + 1])
++    for _ in range(80):
++        mid = (lo + hi) / 2
++        if geometry(kind, np.array(mid), MASS)[0] < 0:
++            lo = mid
++        else:
++            hi = mid
++    _, fr, w = geometry(kind, np.array(hi), MASS)
++    return hi, -float(fr) / 2, float(w)
++
++
++def ingoing(v):
++    return FLUX_IN * v**-POWER
++
++
++def first_ray_mass(v):
++    return MASS - FLUX_IN * v ** (1 - POWER) / (POWER - 1)
++
++
++def run(task):
++    kind, dx, dv, v_end = task
++    np.seterr(all="ignore")
++    r_minus, kappa, w_minus = inner_horizon(kind)
++
++    r0, v, steps = r_minus + 0.02, 5.0, 4000
++    step = (V_START - v) / steps
++    slope = lambda r, t: -float(geometry(kind, np.array(r), first_ray_mass(t))[0]) / 2
++    for _ in range(steps):
++        k1 = slope(r0, v)
++        k2 = slope(r0 + step * k1 / 2, v + step / 2)
++        k3 = slope(r0 + step * k2 / 2, v + step / 2)
++        k4 = slope(r0 + step * k3, v + step)
++        r0, v = r0 + step * (k1 + 2 * k2 + 2 * k3 + k4) / 6, v + step
++
++    span = 1.3 * kappa * (v_end - V_START) + 40
++    x = np.concatenate([[-np.inf], np.arange(-int(span / dx), 1) * dx])  # x = ln(u - u0)
++    log_du = np.where(np.isinf(x), -745.0, x)
++
++    def integrate(g):  # integral over u - u0; g already carries the Jacobian (u - u0)
++        out = np.zeros_like(g)
++        out[1] = g[1]
++        out[2:] = g[1] + np.cumsum((g[1:-1] + g[2:]) / 2) * dx
++        return out
++
++    r, lnp, big_v = r0 - P_START * np.exp(x), np.full_like(x, np.log(P_START)), np.zeros_like(x)
++    m = np.full_like(x, first_ray_mass(V_START))
++    for _ in range(300):
++        new = first_ray_mass(V_START) + integrate(FLUX_OUT * geometry(kind, r, m)[0] * np.exp(x) / (2 * P_START))
++        done = np.max(np.abs(new - m)) < 1e-15
++        m = new
++        if done:
++            break
++
++    def rhs(t, r, m, lnp):
++        f, fr, w = geometry(kind, r, m)
++        a = np.exp(integrate(FLUX_OUT * w / r * np.exp(log_du - lnp)))
++        return (-f / (2 * a), ingoing(t) * a, fr / (2 * a), 1 / (2 * a)), a, f, w
++
++    rows, v = [], V_START
++    total = int(round((v_end - V_START) / dv))
++    marks = {round(total * i / 6) for i in range(7)}
++    for i in range(total + 1):
++        if i in marks:
++            _, a, f, w = rhs(v, r, m, lnp)
++            expected = (FLUX_OUT * f * np.exp(log_du - lnp) / 2)[1:]
++            residual = np.max(np.abs(np.gradient(m[1:], dx) - expected)[3:-3]) / np.max(np.abs(expected))
++            # R_VV = 2 L (dv/dV)^2 W/r^2 with dv/dV = 2a, in the regular coordinate V
++            tidal = 2 * ingoing(v) * (2 * a[-1]) ** 2 * w[-1] / r[-1] ** 2
++            rows.append((v, m[-1], ingoing(v) * a[-1], r[-1], big_v[-1], tidal, residual))
++        if i == total:
++            break
++        y = (r, m, lnp, big_v)
++        k1 = rhs(v, *y[:3])[0]
++        k2 = rhs(v + dv / 2, *[y[j] + dv / 2 * k1[j] for j in range(3)])[0]
++        k3 = rhs(v + dv / 2, *[y[j] + dv / 2 * k2[j] for j in range(3)])[0]
++        k4 = rhs(v + dv, *[y[j] + dv * k3[j] for j in range(3)])[0]
++        r, m, lnp, big_v = (y[j] + dv * (k1[j] + 2 * k2[j] + 2 * k3[j] + k4[j]) / 6 for j in range(4))
++        v += dv
++    # Prediction: M_v = F(r_-, M) kappa r_-/(2 W(r_-, MASS)) (1 - POWER/(kappa v) + ...)
++    factor = kappa * r_minus / (2 * w_minus)
++    predicted = [float(geometry(kind, np.array(r_minus), row[1])[0]) * factor * (1 - POWER / (kappa * row[0])) for row in rows]
++    limit = None if kind == "gr" else (r_minus**2 / BETA - 1) * factor
++    return kind, dx, r_minus, kappa, limit, rows, predicted
++
++
++def main():
++    ends = {"gr": 48.0, "hay": 1200.0, "log": 240.0}
++    steps = {"gr": 0.04, "hay": 0.1, "log": 0.04}  # kappa * dv is about 0.03 in every run
++    tasks = [(kind, dx, steps[kind], end) for dx in (0.05, 0.1) for kind, end in ends.items()]
++    with ProcessPoolExecutor() as pool:
++        results = {(res[0], res[1]): res for res in pool.map(run, tasks)}
++    ok = True
++    for kind in ends:
++        _, dx, r_minus, kappa, limit, rows, predicted = results[kind, 0.05]
++        print(f"\n{kind}: r_- = {r_minus:.6f}, kappa = {kappa:.5f}, limit of M_v: {limit or 'none, exponential'}")
++        print(f"{'v':>8} {'M':>12} {'M_v':>11} {'M_v pred.':>11} {'r':>9} {'V':>11} {'R_VV':>11} {'residual':>9}")
++        for row, guess in zip(rows, predicted):
++            print("%8.2f %12.6g %11.5g %11.5g %9.6f %11.8f %11.4g %9.1e" % (*row[:3], guess, *row[3:]))
++        last, before, coarse = rows[-1], rows[-2], results[kind, 0.1][5][-1]
++        change = abs(last[1] / coarse[1] - 1)
++        ratio = last[2] / predicted[-1]
++        print(f"final M_v / prediction = {ratio:.4f}; change of final M between resolutions = {change:.1e}")
++        ok &= change < 2e-2 and abs(ratio - 1) < 2e-2 and all(row[6] < 2e-2 for row in rows)
++        if kind == "gr":
++            growth = np.log(last[2] / before[2]) / (last[0] - before[0])
++            expected = kappa - POWER * np.log(last[0] / before[0]) / (last[0] - before[0])
++            print(f"exponential rate of M_v = {growth:.4f}, expected {expected:.4f}")
++            ok &= abs(growth / expected - 1) < 1e-2
++        else:
++            late = rows[2:]
++            powers = [np.log(y[5] / x[5]) / np.log(y[0] / x[0]) for x, y in zip(late, late[1:])]
++            print("local exponent n in R_VV ~ v^n: " + ", ".join(f"{n:.2f}" for n in powers))
++            if kind == "log":  # faster than any power: the exponent itself keeps falling
++                ok &= all(y < x < -20 for x, y in zip(powers, powers[1:]))
++            else:  # tends to POWER - 2 from below, slowly because M = c v - O(ln v)
++                ok &= all(x < y < POWER - 2 for x, y in zip(powers, powers[1:])) and powers[-1] > POWER - 2.3
++    print("\nPASS" if ok else "\nFAIL")
++    return 0 if ok else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/studies/entropic-madelung-equilibrium/verify.py b/studies/entropic-madelung-equilibrium/verify.py
+new file mode 100644
+index 0000000..2d0e07b
+--- /dev/null
++++ b/studies/entropic-madelung-equilibrium/verify.py
+@@ -0,0 +1,402 @@
++#!/usr/bin/env python3
++"""Exact symbolic checks behind THEOREM.md (sympy only; the strings under `shifted_*` are 6-digit numerics).
++
++Each check returns a JSON-able dict of booleans / exact strings.  A check passes
++when every boolean in it is True; negative controls are phrased so that True
++means "the wrong statement was correctly rejected".  Output is canonical JSON.
++"""
++import json
++import sys
++from concurrent.futures import ProcessPoolExecutor
++
++from sympy import (Dummy, Function, I, Matrix, Poly, Rational, cancel, diag, diff, discriminant, exp, expand,
++                   eye, factor, log, series, simplify, sqrt, symbols, together, zeros)
++from sympy.calculus.euler import euler_equations
++
++al, be = symbols("alpha beta", positive=True)
++
++
++# ---------------------------------------------------------------- geometry
++def christoffel(g, xs):
++    n = len(xs)
++    gi = g.inv().applyfunc(cancel)
++    dg = [g.diff(q) for q in xs]
++    return gi, [[[cancel(sum(gi[i, l] * (dg[k][l, j] + dg[j][l, k] - dg[l][j, k]) for l in range(n)) / 2)
++                  for k in range(n)] for j in range(n)] for i in range(n)]
++
++
++def ricci_mixed(g, xs):
++    n = len(xs)
++    gi, G = christoffel(g, xs)
++    R = zeros(n)
++    for j in range(n):
++        for k in range(j, n):
++            R[j, k] = R[k, j] = cancel(together(sum(
++                diff(G[i][j][k], xs[i]) - diff(G[i][j][i], xs[k])
++                + sum(G[i][i][l] * G[l][j][k] - G[i][k][l] * G[l][j][i] for l in range(n)) for i in range(n))))
++    return (gi * R).applyfunc(cancel)
++
++
++def riemann_two_form_operator(g, xs, at=None):
++    """R^{ab}_{cd} as a 6x6 matrix on 2-forms (a<b, c<d)."""
++    n = len(xs)
++    gi, G = christoffel(g, xs)
++    s = (lambda e: e.subs(at)) if at else (lambda e: e)
++    Gn = [[[s(G[i][j][k]) for k in range(n)] for j in range(n)] for i in range(n)]
++    gin = gi.applyfunc(s)
++    up = {}
++    for i in range(n):
++        for j in range(n):
++            for k in range(n):
++                for l in range(k + 1, n):
++                    up[i, j, k, l] = s(diff(G[i][j][l], xs[k])) - s(diff(G[i][j][k], xs[l])) + sum(
++                        Gn[i][k][q] * Gn[q][j][l] - Gn[i][l][q] * Gn[q][j][k] for q in range(n))
++    pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
++    return Matrix(6, 6, lambda A, B: cancel(together(sum(
++        gin[pairs[A][1], q] * up[(pairs[A][0], q) + pairs[B]] for q in range(n)))))
++
++
++def euler_lagrange(L, q, t, sol, reduce=simplify):
++    """Euler-Lagrange expression of L(q, q', q'') evaluated on the explicit fields `sol`."""
++    out = 0
++    for k in range(3):
++        d = diff(q, t, k) if k else q
++        if k:
++            e = diff(L, d)
++        else:  # shield derivatives of q while differentiating with respect to q itself
++            d1, d2, d0 = Dummy(), Dummy(), Dummy()
++            e = diff(L.subs(diff(q, t, 2), d2).subs(diff(q, t), d1).subs(q, d0), d0)
++            e = e.subs(d0, q).subs(d1, diff(q, t)).subs(d2, diff(q, t, 2))
++        out += (-1) ** k * diff(e.subs(sol).doit(), t, k)
++    return reduce(out)
++
++
++# ---------------------------------------------------------------- checks
++def check_action():
++    h, x, xi = symbols("h x xi", positive=True)
++    repaired = log(h) - h + 1 - h * x
++    printed = log(h) - h + 1 - (h - 1) * x
++    s = 1 / (1 + x)
++    Lam = (-2 * log(1 - xi) - xi / (1 - xi)) / be          # Lambda(Lambda'), xi = beta Lambda'
++    bracket = (1 - xi) * (-4 * log(1 - xi) - 2 * be * Lam) - 2 * xi
++    two_neg = diag(-1, -1, 1, 1)
++    w, k2, E0 = symbols("w kk E0")
++    W0 = Matrix([[w, k2], [0, w]])                         # k = e1 is an eigenvector of W0
++    return {
++        "repaired_stationary_H_is_inverse_of_I_plus_X": simplify(diff(repaired, h).subs(h, s)) == 0,
++        "repaired_eliminates_to_minus_log": simplify(repaired.subs(h, s) + log(1 + x)) == 0,
++        "control_printed_action_has_extra_linear_term": simplify(printed.subs(h, s) + log(1 + x) - x) == 0,
++        "lambda_map_closes_embedding_identity": simplify(bracket) == 0,
++        "lambda_map_leading_order_is_lambda_prime": series(Lam * be, xi, 0, 2).removeO() == xi,
++        "control_naive_lambda_equals_lambda_prime_fails":
++            simplify((1 - xi) * (-4 * log(1 - xi) - 2 * xi) - 2 * xi) != 0,
++        "control_det_positive_does_not_imply_log_domain":
++            two_neg.det() == 1 and min(two_neg.eigenvals()) < 0,
++        "aligned_null_flux_leaves_det_unchanged":
++            expand((W0 + Matrix([[0, E0], [0, 0]])).det() - W0.det()) == 0,
++    }
++
++
++def check_madelung():
++    """Density equation of L = -[H |phi'|^2 + 4 m^2 |phi|^2] in polar form, one direction, H(x) arbitrary."""
++    x, hb, m = symbols("x hbar m", positive=True)
++    rho, th, H = Function("rho")(x), Function("theta")(x), Function("H")(x)
++    T = symbols("T", positive=True)                         # T = Tr H
++    dr = diff(rho, x)
++    L = -(H * (rho * diff(th, x) ** 2 / hb ** 2 + dr ** 2 / (4 * rho)) + m ** 2 * T * rho)
++    EL = diff(L, rho) - diff(diff(L, dr), x)
++    boh = diff(H * diff(sqrt(rho), x), x) / sqrt(rho)
++    good = -(H * diff(th, x) ** 2 / hb ** 2 + m ** 2 * T - boh)
++    half = -(H * diff(th, x) ** 2 / hb ** 2 + m ** 2 * T - boh / 2)
++    return {
++        "density_equation_bohm_coefficient_is_one": simplify(EL - good) == 0,
++        "control_transcript_coefficient_one_half_fails": simplify(EL - half) != 0,
++        "effective_mass_squared_factor_at_H_equal_I": str(eye(4).trace()),
++    }
++
++
++def _minisuperspace(sol_a, sol_f, Lam, mu2=0):
++    """-ds^2 = N^2 dt^2 - sum a_i^2 dx_i^2, real phi(t); full nonlinear toy Lagrangian, no use of the embedding."""
++    t = symbols("t", positive=True)
++    N, f = Function("N")(t), Function("f")(t)
++    A = [Function("a%d" % i)(t) for i in range(3)]
++    D = lambda e: diff(e, t) / N
++    H = [D(q) / q for q in A]
++    ric = [sum(D(h) + h ** 2 for h in H)] + [D(h) + h * sum(H) for h in H]
++    M = [-D(f) ** 2 + mu2 * f ** 2] + [mu2 * f ** 2] * 3
++    X = [al * M[i] - be * ric[i] for i in range(4)]
++    L = N * A[0] * A[1] * A[2] * (-sum(log(1 + q) for q in X) - 2 * be * Lam)
++    sol = [(N, 1), (f, sol_f(t))] + [(A[i], sol_a[i](t)) for i in range(3)]
++    Xs = [simplify(q.subs(sol).doit()) for q in X]
++    rs = [simplify(q.subs(sol).doit()) for q in ric]
++    return Xs, [euler_lagrange(L, q, t, sol) for q in [N, f] + A], rs, t
++
++
++def _kasner(ps, q, mu2=0):
++    return _minisuperspace([lambda t, p=p: t ** p for p in ps], lambda t: q * log(t), 0, mu2)
++
++
++KP = [Rational(1, 2), Rational(1, 3), Rational(1, 6)]
++KQ = sqrt(be / al * (1 - sum(p ** 2 for p in KP)))
++
++
++def check_kasner_scalar():
++    X, E, ric, t = _kasner(KP, KQ)
++    return {
++        "X_vanishes_identically": X == [0] * 4,
++        "all_nonlinear_field_equations_hold": E == [0] * 5,
++        "ricci_diverges_at_t0": str(ric[0]),
++        "ricci_nonzero": ric[0] != 0,
++    }
++
++
++def check_kasner_control():
++    X, E, _, _ = _kasner(KP, KQ / 2)
++    return {"control_wrong_scalar_amplitude_rejected": any(e != 0 for e in E)}
++
++
++def check_de_sitter():
++    h = symbols("h", positive=True)
++    xi = 3 * be * h ** 2
++    Lam = (-2 * log(1 - xi) - xi / (1 - xi)) / be
++    a = [lambda t: exp(h * t)] * 3
++    X, E, _, _ = _minisuperspace(a, lambda t: 0 * t, Lam)
++    _, bad, _, _ = _minisuperspace(a, lambda t: 0 * t, 3 * h ** 2)
++    return {
++        "X_is_minus_beta_LambdaPrime_identity": all(simplify(q + xi) == 0 for q in X),
++        "mapped_lambda_solves": all(simplify(e) == 0 for e in E),
++        "control_unmapped_lambda_rejected": any(simplify(e) != 0 for e in bad),
++    }
++
++
++def _static(Af, Lam):
++    """-A dt^2 + B dr^2 + C dOmega^2 in the full nonlinear toy vacuum Lagrangian, evaluated at B = 1/A, C = r^2."""
++    r = symbols("r", positive=True)
++    A, B, C = (Function(n)(r) for n in "ABC")
++    s = sqrt(A * B)
++    u, w, z = diff(A, r) / (2 * A), diff(C, r) / (2 * C), diff(B, r) / (2 * B)
++    Rt = -diff(diff(A, r) * C / s, r) / (2 * s * C)
++    Rr = -(diff(u, r) + u ** 2 - u * z + 2 * (diff(w, r) + w ** 2 - w * z)) / B
++    Rth = 1 / C - diff(A * diff(C, r) / s, r) / (2 * s * C)
++    ric = [Rt, Rr, Rth, Rth]
++    L = s * C * (-sum(log(1 - be * q) for q in ric) - 2 * be * Lam)
++    sol = [(A, Af(r)), (B, 1 / Af(r)), (C, r ** 2)]
++    red = lambda e: cancel(together(e.replace(lambda q: q.func == log, lambda q: log(cancel(together(q.args[0]))))))
++    return [cancel(together(q.subs(sol).doit())) for q in ric], [euler_lagrange(L, q, r, sol, red) for q in (A, B, C)]
++
++
++def check_schwarzschild_de_sitter():
++    M, xi = symbols("M xi", positive=True)
++    Lam = (-2 * log(1 - xi) - xi / (1 - xi)) / be
++    f = lambda r: 1 - 2 * M / r - xi / be * r ** 2 / 3
++    ric, E = _static(f, Lam)
++    flat = all(cancel(be * q - xi) == 0 for q in ric)
++    M, xi = Rational(1), Rational(1, 2)                     # the control only needs one exact counterexample
++    _, bad = _static(lambda r: 1 - 2 * M / r - xi / be * r ** 2 / 3, xi / be)
++    return {
++        "ricci_is_LambdaPrime_identity": flat,
++        "all_static_field_equations_hold": all(simplify(e) == 0 for e in E),
++        "control_unmapped_lambda_rejected": any(simplify(e) != 0 for e in bad),
++    }
++
++
++def check_schwarzschild():
++    M = symbols("M", positive=True)
++    ric, E = _static(lambda r: 1 - 2 * M / r, 0)
++    return {"ricci_flat": ric == [0] * 4, "all_static_field_equations_hold": E == [0] * 3}
++
++
++def _nj(m, r, x, a):
++    S, s2 = r ** 2 + a ** 2 * x ** 2, 1 - x ** 2
++    D = r ** 2 - 2 * m * r + a ** 2
++    return S, D, Matrix([
++        [-(1 - 2 * m * r / S), 1, 0, -2 * a * m * r * s2 / S], [1, 0, 0, -a * s2], [0, 0, S / s2, 0],
++        [-2 * a * m * r * s2 / S, -a * s2, 0, s2 * ((r ** 2 + a ** 2) ** 2 - D * a ** 2 * s2) / S]])
++
++
++def check_newman_janis():
++    v, r, x, p, a, dM = symbols("v r x p a dM", real=True)
++    m = Function("m")(r)
++    S, D, g = _nj(m, r, x, a)
++    R = ricci_mixed(g, [v, r, x, p])
++    m1, m2 = diff(m, r), diff(m, r, 2)
++    l1, l2 = (r * m2 * S + 2 * a ** 2 * x ** 2 * m1) / S ** 2, 2 * r ** 2 * m1 / S ** 2
++    xi = Matrix([1, 0, 0, a / (r ** 2 + a ** 2)])           # horizon generator, components frozen at r = r_h
++    rh = symbols("r_h", positive=True)
++    gen = Matrix([1, 0, 0, a / (rh ** 2 + a ** 2)])
++    norm = (gen.T * g * gen)[0]
++    # on Delta = 0:  d(xi.xi) = -2 kappa xi_flat ; eliminate m(r_h)
++    kap = diff(D, r) / (2 * (r ** 2 + a ** 2))
++    m0, mp = symbols("m0 mp")
++    ev = lambda e: cancel(together(e.subs(m1, mp).subs(m, m0).subs(rh, r).subs(m0, (r ** 2 + a ** 2) / (2 * r))))
++    flat = g * xi
++    zero_mode = all(ev(diff(norm, q) + 2 * kap * flat[i]) == 0 for i, q in enumerate([v, r, x, p]))
++    const = {m2: 0, m1: 0}
++    return {
++        "ricci_minimal_polynomial": ((R - l1 * eye(4)) * (R - l2 * eye(4))).applyfunc(cancel) == zeros(4),
++        "ricci_trace": cancel(R.trace() - 2 * l1 - 2 * l2) == 0,
++        "constant_m_is_ricci_flat": R.subs(const) == zeros(4),
++        "spectrum_invariant_under_constant_shift_of_m":
++            all(cancel(e.subs(m, Function("n")(r) + dM).doit() - e.subs(m, Function("n")(r)).doit()) == 0
++                for e in (l1, l2)),
++        "surface_gravity_is_half_DeltaPrime_over_r2_plus_a2": zero_mode,
++    }
++
++
++def check_kerr_kappa():
++    M, a, r, x, v, p = symbols("M a r x v p", positive=True)
++    q = sqrt(M ** 2 - a ** 2)
++    rm = M - q
++    k = simplify((2 * rm - 2 * M) / (2 * (rm ** 2 + a ** 2)))
++    ser = series(-k, a, 0, 3).removeO()
++    S, D, g = _nj(M, r, x, a)
++    pt = {M: 1, a: Rational(1, 2), r: Rational(2, 3), x: Rational(1, 5)}
++    op = riemann_two_form_operator(g, [v, r, x, p], pt)
++    y = (a ** 2 * x ** 2)
++    K = (48 * M ** 2 * (r ** 2 - y) * (S ** 2 - 16 * r ** 2 * y) / S ** 6).subs(pt)
++    return {
++        "kappa_minus_closed_form": simplify(k + q / (2 * M * rm)) == 0,
++        "abs_kappa_minus_slow_spin_expansion": str(expand(ser)),
++        "slow_spin_expansion_matches_text": expand(ser - M / a ** 2 + 3 / (4 * M) + a ** 2 / (16 * M ** 3)) == 0,
++        "kretschmann_formula_at_rational_point": 4 * (op * op).trace() == K,
++    }
++
++
++def check_degenerate_example():
++    """a = 1: inner-degenerate member with a triple root, and its constant shifts."""
++    r, x = symbols("r x", real=True)
++    D0 = (r - 1) ** 3 * (r - 4) / (r ** 2 + 4)
++    m0 = cancel((r ** 2 + 1 - D0) / (2 * r))
++    S = r ** 2 + x ** 2
++    L1, L2 = (r * diff(m0, r, 2) * S + 2 * x ** 2 * diff(m0, r)) / S ** 2, 2 * r ** 2 * diff(m0, r) / S ** 2
++    l1, l2 = L1.subs(r, 1), L2.subs(r, 1)
++    split, shown = {}, {}
++    for s in (Rational(1, 100), Rational(-1, 100)):
++        P = Poly((r - 1) ** 3 * (r - 4) - 2 * r * s * (r ** 2 + 4), r)
++        split[str(s)] = discriminant(P) != 0 and P.count_roots(Rational(1, 2), 2) == 1
++        z = [q for q in P.nroots(n=30) if q.is_real and Rational(1, 2) < q < 2][0]
++        kap = (diff(D0 - 2 * r * s, r) / (2 * (r ** 2 + 1))).subs(r, z)
++        top = max(e.subs({r: z, x: Rational(i, 50)}).evalf(20) for e in (L1, L2) for i in range(51))
++        shown["shifted_by_" + str(s)] = "r_minus=%s kappa_minus=%s max_eigenvalue_on_horizon=%s" % (
++            z.evalf(6), kap.evalf(6), top.evalf(6))
++        split[str(s) + " wall at beta=1/2"] = top < 2
++    double = (r - 1) ** 2 * (r - 4)
++    return {
++        "m0": str(m0),
++        "triple_root_at_1": all(diff(D0, r, k).subs(r, 1) == 0 for k in range(3)),
++        "horizon_eigenvalue_1": str(cancel(l1)),
++        "horizon_eigenvalue_2_is_zero": cancel(l2) == 0,
++        "every_shift_has_simple_inner_root_and_satisfies_wall": all(split.values()),
++        **shown,
++        "control_double_root_has_wrong_sign_at_centre": double.subs(r, 0) < 0,
++    }
++
++
++def check_vortex():
++    r, x, w, a, mu, n, lam = symbols("r x omega a mu n lambda", real=True)
++    D, Rf = Function("Delta")(r), Function("R")(r)
++    s2 = 1 - x ** 2
++    S = r ** 2 + a ** 2 * x ** 2
++    K = (r ** 2 + a ** 2) * w - a * n
++    # Boyer-Lindquist (t,phi) block with arbitrary Delta(r)
++    g = Matrix([[-(D - a ** 2 * s2) / S, -a * s2 * (r ** 2 + a ** 2 - D) / S],
++                [-a * s2 * (r ** 2 + a ** 2 - D) / S, s2 * ((r ** 2 + a ** 2) ** 2 - D * a ** 2 * s2) / S]])
++    kv = Matrix([-w, n])
++    quad = (kv.T * g.inv() * kv)[0]
++    sep = cancel(together(S * quad + K ** 2 / D - (a * w * s2 - n) ** 2 / s2)) == 0
++    vol = cancel(g.det() * (S / D) * (S / s2) + S ** 2) == 0
++    # R_BL = exp(-i int K/Delta) R  turns the radial equation into the ingoing-regular one
++    d = lambda e: diff(e, r) - I * K / D * e
++    radial = expand(d(D * d(Rf)) + (K ** 2 / D - lam - mu ** 2 * r ** 2) * Rf)
++    ingoing = D * diff(Rf, r, 2) + (diff(D, r) - 2 * I * K) * diff(Rf, r) - (2 * I * w * r + lam + mu ** 2 * r ** 2) * Rf
++    s, D1, K0 = symbols("s D1 K0", real=True)
++    ind = factor(D1 * s * (s - 1) + (D1 - 2 * I * K0) * s)
++    rp, rm = symbols("r_p r_m", positive=True)
++    Kp, Km = K.subs(r, rp), K.subs(r, rm)
++    return {
++        "klein_gordon_separates_for_arbitrary_Delta": bool(sep and vol),
++        "ingoing_radial_equation": simplify(radial - expand(ingoing)) == 0,
++        "indicial_polynomial": str(ind),
++        "indicial_exponents_zero_and_2iK_over_DeltaPrime": simplify(ind - D1 * s * (s - 2 * I * K0 / D1)) == 0,
++        "K_plus_and_K_minus_vanish_together_only_trivially":
++            factor(Matrix([[diff(Kp, w), diff(Kp, n)], [diff(Km, w), diff(Km, n)]]).det()
++                   - a * (rm - rp) * (rm + rp)) == 0,
++    }
++
++
++def check_btz_string():
++    """Locally AdS4 warped product over rotating BTZ; w = sinh(chi/l)."""
++    v, r, p, w = symbols("v r p w", real=True)
++    l, rp, rm = symbols("l r_p r_m", positive=True)
++    f = (r ** 2 - rp ** 2) * (r ** 2 - rm ** 2) / (l ** 2 * r ** 2)
++    N = -rp * rm / (l * r ** 2)
++    c = 1 + w ** 2
++    g = Matrix([[c * (-f + r ** 2 * N ** 2), c, c * r ** 2 * N, 0], [c, 0, 0, 0],
++                [c * r ** 2 * N, 0, c * r ** 2, 0], [0, 0, 0, l ** 2 / c]])
++    op = riemann_two_form_operator(g, [v, r, p, w])
++    gen = Matrix([1, 0, -N.subs(r, rm), 0])
++    norm = (gen.T * g * gen)[0]
++    kap = diff(f, r).subs(r, rm) / 2
++    ok = all(cancel((diff(norm, q) + 2 * kap * (g * gen)[i]).subs(r, rm)) == 0 for i, q in enumerate([v, r, p, w]))
++    return {
++        "constant_curvature_minus_one_over_l2": (op + eye(6) / l ** 2).applyfunc(cancel) == zeros(6),
++        "kappa_minus": str(factor(kap)),
++        "kappa_minus_verified_as_killing_horizon_surface_gravity": ok,
++    }
++
++
++def check_plane_wave():
++    u, v, x, y = symbols("u v x y", real=True)
++    h = Function("h")(u)
++    g = Matrix([[h * (x ** 2 - y ** 2), -1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
++    X = [u, v, x, y]
++    op = riemann_two_form_operator(g, X)
++    b = symbols("b")
++    return {
++        "ricci_flat_for_arbitrary_profile": ricci_mixed(g, X) == zeros(4),
++        "riemann_operator_nonzero": op != zeros(6),
++        "riemann_operator_squares_to_zero": (op * op).applyfunc(cancel) == zeros(6),
++        "two_form_wall_determinant_is_one": cancel((eye(6) - b * op).det()) == 1,
++    }
++
++
++def check_tachyon():
++    t, z, e = symbols("t z epsilon", real=True)
++    X = [t, symbols("x"), symbols("y"), z]
++    h = Function("h")(t, z)
++    R = ricci_mixed(diag(-1, 1 + e * h, 1 - e * h, 1), X)
++    trunc = lambda q, k: sum(diff(q, e, j).subs(e, 0).doit() * e ** j / (1 if j < 2 else 2) for j in range(k + 1))
++    R1 = R.applyfunc(lambda q: trunc(q, 1))
++    L2 = expand((be * trunc(R.trace(), 2) + be ** 2 / 2 * (R1 * R1).trace())).coeff(e, 2)
++    # sqrt(-g) = 1 + O(e^2) and R has no O(1) part, so it does not contribute at this order
++    lin = simplify(diff(R.trace(), e).subs(e, 0).doit()) == 0
++    q, k = symbols("omega k")
++    EL = euler_equations(L2, [h], [t, z])[0].lhs
++    mode = exp(I * (k * z - q * t))
++    sym = factor(simplify((EL.subs(h, mode).doit()) / mode))
++    P = q ** 2 - k ** 2
++    return {
++        "no_linear_term": lin,
++        "dispersion": str(sym),
++        "dispersion_is_P_times_1_plus_half_beta_P": simplify(sym - be * P * (1 + be * P / 2)) == 0,
++        "growth_rate_squared_at_k0_is_2_over_beta": simplify((1 + be * P / 2).subs(k, 0).subs(q, I * sqrt(2 / be))) == 0,
++    }
++
++
++CHECKS = [check_action, check_madelung, check_kasner_scalar, check_kasner_control, check_de_sitter,
++          check_schwarzschild, check_schwarzschild_de_sitter, check_newman_janis, check_kerr_kappa, check_degenerate_example,
++          check_vortex, check_btz_string, check_plane_wave, check_tachyon]
++
++
++def main():
++    with ProcessPoolExecutor() as ex:
++        futs = [(f.__name__[6:], ex.submit(f)) for f in CHECKS]
++        res = {name: {k: val if isinstance(val, str) else bool(val) for k, val in fut.result().items()} for name, fut in futs}
++    bad = [n + "." + k for n, d in res.items() for k, val in d.items() if val is False]
++    out = {"checks": res, "failed": bad, "verdict": "PASS" if not bad else "FAIL"}
++    sys.stdout.write(json.dumps(out, indent=2, sort_keys=True, default=str) + "\n")
++    return 1 if bad else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

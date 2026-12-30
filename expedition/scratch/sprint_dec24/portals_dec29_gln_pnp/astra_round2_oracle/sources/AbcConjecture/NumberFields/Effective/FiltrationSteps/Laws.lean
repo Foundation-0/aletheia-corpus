@@ -1,0 +1,17 @@
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.AssemblyLaws
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.TruncatedIndexBounds
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.DegreeMarkov
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.LatticeWordReduction
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.NormalTail
+import AbcConjecture.NumberFields.Effective.FiltrationSteps.NormalSteps
+
+noncomputable section
+
+namespace AbcNumberFields.E.Steps
+
+theorem oneIndexStepLaws_holds : OneIndexStepLaws :=
+  oneIndexStepLaws_of_parts lenAt_nonneg_and_le lenAt_triangle iotaAt_bounds deg_eval_bound_of_iotaAt_bounds card_bad_le_of_tsum
+    card_bad_le_of_sum redDef_le_off_card d1_red_sup_inf_le d1_red_eval_le_of_d1_red_sup_inf abs_normalTail_sub_le
+    val_step_of_gaussian d1_step_le_of_gaussian
+
+end AbcNumberFields.E.Steps

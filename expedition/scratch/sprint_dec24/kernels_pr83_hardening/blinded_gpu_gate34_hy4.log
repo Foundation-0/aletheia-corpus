@@ -1,0 +1,107 @@
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/gpu_probe_independent.py
+│ @@ -0,0 +1,73 @@
+│ +"""Independent GPU probe for LUT4 affine relabel invariance (audit gates 3 & 4)."""
+│ +import sys
+│ +
+│ +import torch
+│ +
+│ +REPO = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/kernels_pr83_hardening/.audit_snap_gpu/repo"
+│ +sys.path.insert(0, REPO)
+│ +from lut4_decode import gemma4_lut4, runtime  # noqa: E402
+│ +
+│ +assert torch.cuda.is_available(), "CUDA unavailable"
+│ +print("GPU:", torch.cuda.get_device_name(0), flush=True)
+│ +
+│ +MS = (1, 2, 3, 4, 8, 16, 64)
+│ +PERM = lambda i: (5 * i + 3) % 16
+│ +results = {}
+│ +
+│ +
+│ +def make_layer(decoder, packed, scales, signs, lut_buffer, m):
+│ +    if decoder is runtime:
+│ +        layer = decoder.Packed(packed.size(0), packed.size(1) * 2, 17, packed.device)
+│ +        layer.packed.copy_(packed)
+│ +        layer.scales.copy_(scales)
+│ +        layer.signs.copy_(signs)
+│ +        layer.lut = lut_buffer
+│ +        buf = layer.packed
+│ +    else:
+│ +        layer = decoder.PackedLinear(
+│ +            packed.clone(), scales, signs, lut_buffer, torch.bfloat16, accelerated=True
+│ +        )
+│ +        buf = layer.data
+│ +    if m <= 4:
+│ +        def unexpected_expand(*args, **kwargs):
+│ +            raise RuntimeError("small-batch CUDA case did not use fused decode")
+│ +        layer.rows = unexpected_expand
+│ +    return layer, buf
+│ +
+│ +
+│ +for name, decoder in (("runtime", runtime), ("gemma4_lut4", gemma4_lut4)):
+│ +    for codebook in ("gaussian", "custom"):
+│ +        diffs = []
+│ +        for m in MS:
+│ +            codes = torch.arange(16, device="cuda")
+│ +            packed = (17 * codes[:, None].expand(16, 128)).to(torch.uint8)
+│ +            scales = torch.ones((16, 4), device="cuda", dtype=torch.float16)
+│ +            signs = torch.ones(256, device="cuda", dtype=torch.int8)
+│ +            x = torch.zeros((m, 256), device="cuda", dtype=torch.bfloat16)
+│ +            x[:, 0] = 0.125
+│ +            lut_buffer = torch.empty(16, device="cuda", dtype=torch.float16)
+│ +            layer, buf = make_layer(decoder, packed, scales, signs, lut_buffer, m)
+│ +            values = decoder.GAUSSIAN if codebook == "gaussian" else [i / 8 - 0.75 for i in range(16)]
+│ +            lut = torch.tensor(values, device="cuda", dtype=torch.float16)
+│ +            expected = lut.bfloat16().expand(m, -1).contiguous().view(torch.int16)
+│ +            buf.copy_(packed)
+│ +            lut_buffer.copy_(lut)
+│ +            base = layer(x).view(torch.int16)
+│ +            d0 = (base.float() - expected.float()).abs().max().item()
+│ +            perm = (5 * codes + 3) % 16
+│ +            renamed = (perm[(packed & 15).long()] | (perm[(packed >> 4).long()] << 4)).to(torch.uint8)
+│ +            new_lut = lut[perm.argsort()]
+│ +            buf.copy_(renamed)
+│ +            lut_buffer.copy_(new_lut)
+│ +            relabeled = layer(x).view(torch.int16)
+│ +            d1 = (relabeled.float() - expected.float()).abs().max().item()
+│ +            diffs.append((m, d0, d1))
+│ +            del layer, buf, x, lut_buffer, lut, expected, base, relabeled, packed, scales, signs, renamed, new_lut, perm, codes
+│ +        results[(name, codebook)] = diffs
+│ +        print(f"{name} {codebook}: " + ", ".join(f"m={m}:{max(d0,d1)}" for m, d0, d1 in diffs), flush=True)
+│ +
+│ +all_diffs = [max(d0, d1) for diffs in results.values() for _, d0, d1 in diffs]
+│ +print("MAX_ABS_DIFF_OVERALL:", max(all_diffs), flush=True)
+│ +del results, all_diffs
+│ +torch.cuda.empty_cache()
+│ +print("CUDA_MEMORY_ALLOCATED_AFTER_EMPTY_CACHE:", torch.cuda.memory_allocated(), flush=True)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_audit_snap.py
+│ @@ -0,0 +1,7 @@
+│ +import shutil
+│ +from pathlib import Path
+│ +
+│ +p = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/kernels_pr83_hardening/.audit_snap_gpu")
+│ +if p.exists():
+│ +    shutil.rmtree(p)
+│ +print("exists_after:", p.exists())
+│ scratch/sprint_dec24/kernels_pr83_hardening/BLINDED_AUDIT_KERNELS_PR83_GPU.md
+│ @@ -0,0 +1,11 @@
+│ +# VERDICT: PASS
+│ +GPU: NVIDIA GeForce RTX 3080 Laptop GPU (nvidia-smi --query-gpu=name; torch.cuda.get_device_name(0) identical).
+│ +Isolated checkout: clone of repo_kernels main @ 869165e3929d94d318874d14a32ada1147cf18b0; git apply clean; git status -s -uall = exactly 4 files (.github/workflows/ci.yml, lut4_decode/gemma4_lut4.py, lut4_decode/runtime.py, tests/test_decode_fiber_invariance.py).
+│ +Guarded pytest (host_resource_guard.py --exec --min-mem-gib 10 --require-gpu-idle --wait-seconds 300 --timeout-seconds 240): 58 passed, 0 failed, 0 skipped = 30 CPU + 28 CUDA (2 runtimes x 2 tests x 7 batch sizes per device, plus 2 CPU-only tie tests).
+│ +Guarded GPU probe, affine relabel pi(i)=(5i+3) mod 16, m in {1,2,3,4,8,16,64}, Gaussian and custom codebooks: max_abs_diff = 0.0 for all 28 combinations across both lut4_decode/runtime.py and lut4_decode/gemma4_lut4.py (baseline and relabeled vs expected); fused CUDA path enforced for m<=4.
+│ +torch.cuda.memory_allocated() = 0 after torch.cuda.empty_cache().
+│ +Post-run nvidia-smi memory.used,utilization.gpu: 2 MiB, 0 % (< 50 MiB).
+│ +PR body claim alignment: GPU name exact; 30 CPU / 28 CUDA exact; 0.0 error exact for Gaussian and custom affine relabel; "Gaussian decode vs original kernel 0.0" not separately re-measured against base kernel (baseline vs expected = 0.0).
+│ +Cleanup: .audit_snap_gpu/ deleted (exists_after: False); input SHA-256s unchanged.
+│ +patch.diff SHA-256: 1c6d2be8f014e44265237a4d080827cdaf0e36dbf750757003827110d1c5bec9 (matches expected).
+│ +pr_body.md SHA-256: 22d3095fcc1fdbaaae4d080e0e0cf482c5635c73c6bfcb78fb767bd73f730c6e (matches expected).
+# VERDICT: PASS
+
+Report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/kernels_pr83_hardening/BLINDED_AUDIT_KERNELS_PR83_GPU.md` (11 lines).
+
+- GPU: NVIDIA GeForce RTX 3080 Laptop GPU; guarded pytest: 58 passed, 0 failed, 0 skipped (30 CPU + 28 CUDA).
+- Independent probe: `max_abs_diff = 0.0` for all 28 runtime/codebook/batch combinations under π(i)=(5i+3) mod 16; `torch.cuda.memory_allocated() == 0` after `empty_cache()`.
+- Post-run `nvidia-smi`: 2 MiB, 0 %. `.audit_snap_gpu/` removed; both input SHA-256s unchanged.
+- PR body claims align on GPU name, 30/28 counts, and 0.0 error; the "Gaussian decode vs original kernel" row was not separately re-measured against the base kernel (baseline vs expected was 0.0).
+
+session_id: local-38f44f5671aea72e119176142ad9bb8c58fd9a7ccfa37a845efda2d388122988

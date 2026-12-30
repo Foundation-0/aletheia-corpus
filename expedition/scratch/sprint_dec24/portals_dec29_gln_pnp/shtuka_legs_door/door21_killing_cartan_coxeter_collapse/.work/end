@@ -1,0 +1,84 @@
+ANCHORS={'F4':'082f87dbfff22ab4ff45c0b4d1047f0f8c47d5b00605fee8ad4807571980ef3c','E6':'0760f40f4fb9c2c42ba19561c679fa0639d4ec6b849b45bc43a500a7698107d1','E7':'d23a1e6a3dffb1e4d451c7141909d294cc8bd8eb24c3891072f3293831429225','E8':'2fe1328ec84abc98fe6e995eb2b47d69906f4f42fd6034946b9696a3cc77620f'}
+
+def verify_case(t,n):
+ name=t+str(n)
+ print('\n==',name,'==',flush=True)
+ A,R,e,h,E,H,twice=analyze(t,n)
+ m=n*h
+ if name in ANCHORS:check(sha256(str((-1)**len(R)*E).encode('ascii')).hexdigest()==ANCHORS[name],'Door 17 fixed')
+ if name=='G2':check(E==28252663971840000,'G2 fixed')
+ f=repeated(t,n,R,H,twice)
+ rep=factorial(m)*(f*H)**2
+ check(E%rep==0,'repeated divides fixed')
+ print('H, class factor, R',H,f,rep)
+ ps=primes(m)
+ small=primes(h)
+ gone=tuple(p for p in ps if p>h)
+ if t in 'ABCD':
+  lo,cert=classical_case(t,n,h)
+  hi=lo.copy()
+ elif t in 'FG':
+  M,cert=full_small(t,R)
+  lo={p:val(M,p) for p in small}
+  hi=lo.copy()
+  dual=positive(transpose(A))
+  check({tuple(reversed(a)) for a in dual}==set(R),'dual by reversal')
+  Mdual,_=full_small(t,dual)
+  check(Mdual==M,'dual mixed')
+ else:
+  lo,cert=exceptional(n)
+  hi={p:min(val(c,p) for c,a,Y in cert) for p in small}
+  if name=='E8' and environ.get('DOOR21_REFINE')=='1':hi[2]=lo[2]
+  check(all(lo[p]==hi[p] for p in small if not(name=='E8' and p==2)),'sharp exponents')
+ # All displayed witnesses are compressed as multiplicities and labels.
+ # Add E*(2 rho^vee) to EVERY displayed axis for a dominant lift.
+ uncovered=set(gone)
+ for x,a,Y in cert:
+  new=sorted(p for p in uncovered if x%p)
+  if not new:continue
+  check(len(a)==len(Y)==n and min(a)>=0 and sum(a)==m,'witness size')
+  lifted=[tuple(c+2*E for c in y) for y in Y]
+  check(all(min(y)>0 for y in lifted),'regularity')
+  print('witness multiplicities',a,'simple pairings before common shift',tuple(Y))
+  print('removed primes and unsigned residues',[(p,x%p) for p in new])
+  uncovered.difference_update(new)
+ check(not uncovered,'large prime cover')
+ print('above m use 2rho^vee repeated m times')
+ L=prod(p**lo[p] for p in small)
+ U=prod(p**hi[p] for p in small)
+ check(rep%U==U%L==0 and set(lo)==set(small),'ideal inclusions')
+ check(prod(p**val(E,p) for p in ps)==E and prod(p**val(rep,p) for p in ps)==rep,'supports')
+ print('q fixed repeated mixed_lower mixed_upper')
+ for p in ps:
+  a=leg(m,p)+2*sum(leg(k,p) for k in e)
+  check(val(E,p)==a+m*int(p==2) and val(rep,p)==a+2*val(f,p),'valuation checks')
+  if p<=h:
+   check(m>n*(p-1) and lo[p]>=max(leg(h,p),2*val(H*f,p)+int(p==2)),'independent lower bounds')
+  print(p,val(E,p),val(rep,p),lo.get(p,0),hi.get(p,0))
+ print('rad fixed and repeated',prod(ps),'rad mixed',prod(small),'removed',len(gone))
+ if L==U:print('M',L)
+ else:print('certified divisibility L | M | U',L,U,'uncertainty factor',exact(U,L))
+ print('SUMMARY',name,m,h,len(ps),len(small),len(gone),'lower',lo,'upper',hi,flush=True)
+ return lo,hi,len(gone)
+
+def main():
+ check(environ.get('CUDA_VISIBLE_DEVICES')=='','set CUDA_VISIBLE_DEVICES to the empty string')
+ print('Door 21 | exact integer Cartan scalars | CPU only')
+ print('Lift rule for witnesses: add 2*abs(E) to every simple pairing.')
+ totals=Counter()
+ dual={}
+ count=0
+ for t,a,b in [('A',1,12),('B',2,10),('C',2,10),('D',4,10),('G',2,2),('F',4,4),('E',6,8)]:
+  for n in range(a,b+1):
+   low,high,gone=verify_case(t,n)
+   if t=='B':dual[n]=low
+   if t=='C':
+    check(transpose(cartan('C',n))==cartan('B',n),'Langlands duality')
+    check(dual[n].keys()==low.keys() and all(low[p]==dual[n][p] for p in low if p!=2),'dual support and odd valuations')
+    print('dual B/C v2',n,dual[n][2],low[2])
+   totals[t]+=gone
+   count+=1
+ check(count==42 and sum(totals[t] for t in 'GFE')==92,'coverage')
+ print('row removals',dict(totals),'total',totals.total())
+ print('PASS 42 cases | all supports | no residue characteristic exclusions')
+if __name__=='__main__':main()

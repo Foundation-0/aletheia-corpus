@@ -858,3 +858,13 @@
 - **Devin `fusion` Blocked by Pro Paywall (`rc=1`):** Attempting `devin --model fusion` for the Dory 2.0 4B KV-repair & FT blueprint (`scratch/sprint_dec24/devin_dory2_blueprint.jsonl`, `70 B`, `2026-12-25T03:52:10Z`) failed with `Error: Upgrade to Pro to access this model (https://devin.ai/pricing)` (coordinator-observed `rc=1`).
 - **Routing Rule (`model_pareto_db.json` updated):** Marked `devin/fusion` as `"status": "exhausted"` (reversible if PI upgrades to Devin Pro). Route **heavy weight-space / quant / ML blueprints** to **`codex/gpt-6.3-astra`** (proven fallback: `scratch/sprint_dec24/astra_dory2_blueprint.jsonl`, `561,968 B` -> `DORY2_GAUGE_REPAIR_AND_FT_BLUEPRINT.md`, `59,830 B`, `$0` marginal credit burn) or free unlimited **`devin/swe-2-1`** (remains `"active"`). Follow-up: `ext_worker_run.py:69` `DEFAULT_MODELS["devin"]` and `data/devin_ro_config.json:4,6` still alias `fusion-gpt-6-2-astra-high-sidekick-swe-2-1-medium`.
 - **Modal H200 Rate Correction (`DORY2_GAUGE_REPAIR_AND_FT_BLUEPRINT.md` §3):** Live Modal pricing for `1x H200 SXM + 4 vCPU + 64 GiB RAM` is **`$0.00158048/s` (`$5.689728/hr`)**, superseding the stale `$4.54/hr` estimate used in earlier budgeting.
+
+---
+
+## 60. Dec-30 Quota & Routing Refresh (`2026-12-30T02:15Z`, post-reset state)
+
+- **Codex Max 20x (`gpt-6.3-astra`):** Weekly quota **RESET** at `2026-12-30T02:15Z`; active at **normal speed ONLY** (`xhigh`/`ultra`) — ZERO fast/ultrafast flags, permanently. Heavy math/physics/Lean frontier work routed here at `$0` marginal credit burn.
+- **OpenCode Go (`opencode-go/subq-savant-1.5`):** **DOUBLED usage quota** announced `2026-12-30T02:15Z`; automated 4M-context retroactive holospheric convergence sweep cadence doubled from 10 to **5 compactions** (`cartography/kaizen_watermark.json`).
+- **Mistral Vibe (`mistral-5-0-flash` / `mistral-5-0-nano`):** `>50%` quota remaining (~3d reset); primary medium/light workhorse.
+- **Claude Opus 5.6 (`claude-opus-5-6`):** Strict `H4`-clean pure math / pure physics / pure-`Init` Lean 4.37.1 frontier peer.
+- **Gemini Neon:** Hold new spawns to preserve quota.

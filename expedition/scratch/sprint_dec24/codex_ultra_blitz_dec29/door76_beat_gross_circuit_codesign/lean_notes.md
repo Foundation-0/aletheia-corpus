@@ -1,0 +1,25 @@
+# Formal results
+
+[BilayerCircuitCoDesign.lean](BilayerCircuitCoDesign.lean) imports only `Init`. It passed `lean -DwarningAsError=true BilayerCircuitCoDesign.lean` under Lean 4.37.1, release commit `6be762c4573d467cf3159beda61a8e74cc269a36`. There are no added axioms, proof placeholders, calls to native evaluation, or external library imports. Standard foundations inherited from Lean include propositional extensionality, choice and quotient soundness. The namespace is `BilayerCircuitCoDesign`.
+
+## Binary checks
+
+* `twoBlockCSS` proves both directions of the equivalence between the full binary product $H_X H_Z^T=0$ for $H_X=[A\mid B]$, $H_Z=[B^T\mid A^T]$ and $AB=BA$. The summation indices come from a list. `Enumeration` adds completeness and uniqueness.
+* `actionProduct` and `commutingActionsCSS` expand products of binary sums of actions as double XOR sums. `leftRightCSS` specializes to left and right multiplication for any finite associative operation. Internal commutativity of the group is unnecessary.
+* `Twist.shift` reduces the normal form for multiplication by $x^a y^b$ to $(i+a\bmod\ell,j+b+t\lfloor(i+a)/\ell\rfloor\bmod m)$, with reduction of each whole coordinate. `Twist.compose`, `Twist.xRelation`, `Twist.yRelation` and `Twist.twistedCSS` prove addition of exponents, $x^\ell=y^t$, $y^m=1$, and binary check orthogonality for arbitrary exponent lists. `Twist.shiftInverse` supplies a two-sided inverse by commutation. `Twist.routed` specializes the prism construction to distinct triples of twisted shifts. The model is the regular action of the monomials on the $\ell m$ normal forms.
+
+## Routing and Euler characteristic
+
+* `Routing.splitSix` partitions the oriented incidences for distinct triples $(a,c,d)$ and $(e,f,b)$ into $(a,c;b)$ and $(e,f;d)$, with the data blocks exchanged in the second layer. The two double terms of each layer must commute individually with its matching. `Routing.prismLayer` proves the adjacency isomorphism. The matching identifies two copies of the same cycles.
+* `Prism.flipProperties` and `Prism.rotationProperties` give a fixed-point-free reversal and opposite local rotations on the two copies. `Prism.componentIso`, `Prism.edgeIso` and `Prism.faceIso` identify the actual quotients by adjacency, reversal and facial successor. For $u$ rim vertices and $c$ rim orbits they give $V=2u$, $E=3u$, $F=u+2c$. `Prism.euler` proves $V+F=E+2c$. `Routing.Bilayer.certified` supplies the two Euler certificates together with edge coverage and disjointness.
+* `Routing.minFace`, `Routing.planarBudget` and `Routing.noOneLayerSix` exclude one spherical layer. The premises are alternating colors, no immediate reversal, face closure, and the total boundary length. The simple degree-six Tanner graph has these properties in any rotation. Its $4m$ vertices and $12m$ edges violate the bound for $m>0$.
+* Planarity here uses the orientable rotation criterion. The topological classification of surfaces is external. A bound on degree, a toroidal embedding, or commutation of the two sums alone does not supply the cycle identification used in this proof. The expanded rotation systems are checked individually even for graphs outside the theorem.
+
+## Memory and hooks
+
+* `Memory.detectorInverse`, `Memory.detectorSurjective`, `Memory.detectorIndependent` and `Memory.silence` prove invertibility of binary temporal differencing at fixed initial syndrome. This is a change of coordinates on readout histories. Actual detector bits can be statistically dependent.
+* `Memory.silentClosing`, `Memory.repeatedLower`, `Memory.padFront` and `Memory.repeatedExact` prove the all-round projected lower bound and padding of a witness by clean initial rounds. Equality follows when a single-round witness attains that bound. `Memory.peelLast` proves the exact identity for removing a last round in the [memory checker](check_memory_exact.py). `Memory.parityFold` gives an additional necessary condition from either parity of time slices.
+* `Memory.preservedLower` and `Memory.independentHooks` prove a sufficient condition for full distance. A correction computed from detector bits vanishes on a silent record. Its contributions must reduce each event's data footprint to weight at most one. For weight-two hooks it suffices to recover the parity of hooks assigned to each excess site without contamination from shorter events. Under these premises, every silent logical failure costs at least the static distance. An accessible final data boundary realizes the matching upper bound.
+* `Memory.Example.codeFour`, `bothSlices` and `masked` refute the inference from individual hook visibility alone. In an abstract detector model with static bound four, complementary weight-two events each trigger both detector slices and jointly produce an undetected weight-four logical. This example concerns a detector model. It makes no claim that a particular gate schedule realizes those events.
+
+The formal module proves reusable statements. Concrete matrices, gate effects, searches, and numerical counts are checked by the separate integer replay.

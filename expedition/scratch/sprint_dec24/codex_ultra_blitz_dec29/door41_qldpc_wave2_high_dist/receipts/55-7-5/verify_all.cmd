@@ -1,0 +1,1 @@
+[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/door41_qldpc_wave2_high_dist/official/.venv/bin/python verify/verify_all.py --ler-base pin/main --circuit-base pin/main --jobs 1 --circuit-jobs 1 

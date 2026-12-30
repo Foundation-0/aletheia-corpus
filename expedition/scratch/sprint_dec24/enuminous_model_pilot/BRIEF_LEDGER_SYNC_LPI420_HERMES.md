@@ -1,0 +1,23 @@
+# SOP-7 Disk-Backed Ledger Sync: LPI-420 Wave (Blueprints B v1.1, A1, C v1.1, A2 v1.1 & Pivot to Blueprint D)
+
+## Mission & Strict Rules
+- Update `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md` (`LPI-420` and `LPI-418` rows ONLY — preserve all other rows intact!) and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md` (strictly keeping open WIP count `<= 25` — close/archive completed `LPI-420` B/A1/C/A2 sub-rows and open Blueprint D!).
+- Do NOT edit `verification/AUDIT_LOG.md` or any frozen blueprint files.
+- Read ONLY the verified primary receipts below (never invent numbers!):
+  1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/ASTRA_LPI420_STAGE1_B_V1_1_REPORT.md` & `SOP27_WHY_PEEL_LPI420_B_V1_1.md`
+  2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_a/ASTRA_LPI420_STAGE1_A_REPORT.md` & `SOP27_WHY_PEEL_LPI420_A.md`
+  3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_c/ASTRA_LPI420_STAGE1_C_V1_1_REPORT.md`, `SOP27_WHY_PEEL_LPI420_C_V1_1.md`, & `PINGPONG_KERNELS52_RECEIPT.md`
+  4. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_a2/ASTRA_LPI420_STAGE1_A2_V1_1_REPORT.md` & `SOP27_WHY_PEEL_LPI420_A2_V1_1.md`
+  5. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/BRIEF_SCAFFOLD_LPI420_BLUEPRINT_D.md`
+  6. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md` (tail/LPI-420 & LPI-418 sections)
+  7. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md`
+
+## Exact Facts to Record
+1. In `cartography/PI_IDEAS_LEDGER.md` under **`LPI-420`** (stays **`ALIVE`**!):
+   - **Blueprint B v1.1 (`Moth` byte Transformer):** `KILLED_STAGE1` (`macro ΔNLL = -0.006318`, `TURTLE = -0.2867`, `notSupported`). Independent Why-Peel (`SOP27_WHY_PEEL_LPI420_B_V1_1.md`, `T4` false bedrock): 3x4 bias-swap proved `emb[:, :, :16]` near-init embeddings caused correlated weight distortion; raw-byte n-gram match + zero-init gate + value injection noted for optional `B2`.
+   - **Blueprint A1 (`Qwen2.5-1.5B` rank-8 + `RSI`):** `KILLED_STAGE1` uncalibrated (`+0.005263`, 1 GSM8K veto). Independent Why-Peel (`SOP27_WHY_PEEL_LPI420_A.md`, `T4` false bedrock): `T=1.5` lifted `rsi` to `+0.1087` (`+0.0295` over `grad + T=1.5`), isolating `Component 3` letter-logit inflation (`20/20` seeds).
+   - **Blueprint C v1.1 (`LFM3-1.7B` `SphereMap LUT4 x Rotation + RSI`):** `KILLED_STAGE1` on 16-angle Givens+RSI increment (`ΔKL = 2.64e-5`, `TURTLE = 0.0258` mixed), **PLUS major side discovery (`KEEP_H64_FOR_SPHEREMAP`)**: fixed `D blockdiag(H_64/8)` delivered **`99.31%`** of the held-out KL drop (**`4.80x` reduction**, `0.02639 -> 0.00550` nats, `96/96` wins on all 3 studies, C4 en NLL `5.0827` beating BF16 teacher `5.0843`) at only `0.29%` of GEMM FLOPs (`SOP27_WHY_PEEL_LPI420_C_V1_1.md`, `CERTIFIED_BEDROCK_CEILING` for 16 tied post-Hadamard Givens angles; exact dyadic `1/8192` proof for `347` midpoint ties). Ping-ponged to M1 Max Metal swarm at `Moissanite-Labs/kernels#52#issuecomment-8174644666` (`apros 0/0`).
+   - **Blueprint A2 v1.1 (`Qwen2.5-1.5B` rank-32 calibrated + 20-seed `RSI`, 128 fresh rows/study):** **Passed Post156 Zoo `TURTLE = 0.2299` (`rsi_T`) / `0.1981` (`rsi_det`), `3/3`, `0` vetoes, `supported`, `accepted` vs `uniform_T`** (`+0.00481`), but `KILLED_STAGE1` vs calibrated `grad_T` (`-0.000224`, `8/20` joint seeds, false-emission ceiling failed 6/6). Independent cross-family Why-Peel (`SOP27_WHY_PEEL_LPI420_A2_V1_1.md`) falsified damping-only repair (`g_damp_only = -0.005778`, `0/20` seeds) and certified **`T4` TRUE BEDROCK** at 32-coordinate linear-readout scaling -> **`PIVOT_TO_BACKBONE_RSI`**.
+   - **Blueprint D (ACTIVE — Scaffolding now):** `Qwen2.5-1.5B-Instruct` vanilla `28 -> 22` layer discrete backbone pruning (`-21.4%` depth/KV-cache, `-18.2%` params) + 44 zero-overhead folded `(alpha_l, beta_l)` residual gains via `enuminous/RSI` vs `ShortGPT` BI, `L2-norm`, matched-budget 5-seed `uniform`, and `greedy_22l` diagnostic; exports 100% vanilla `Qwen2ForCausalLM` (`trust_remote_code=False`).
+2. In `cartography/EXPERIMENTATION_QUEUE.md`: update `LPI-420` rows cleanly and verify open WIP count `<= 25`!
+3. Write concise receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/LEDGER_SYNC_LPI420_RECEIPT.md` (`# STATUS: SYNCED`, exact WIP count, SHA-256 of updated ledger files).

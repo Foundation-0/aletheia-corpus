@@ -1,0 +1,105 @@
+98:noncomputable def fixF (x : α) (a : Acc r x) : C x := by
+99-  induction a with
+100-  | intro x₁ _ ih => exact F x₁ ih
+101-
+102-theorem fixF_eq (x : α) (acx : Acc r x) : fixF F x acx = F x (fun (y : α) (p : r y x) => fixF F y (Acc.inv acx p)) := by
+103-  induction acx with
+104-  | intro x r _ => exact rfl
+--
+135:noncomputable def fix (hwf : WellFounded r) (F : ∀ x, (∀ y, r y x → C y) → C x) (x : α) : C x :=
+136-  fixF F x (apply hwf x)
+137-
+138--- Well-founded fixpoint satisfies fixpoint equation
+139:theorem fix_eq (hwf : WellFounded r) (F : ∀ x, (∀ y, r y x → C y) → C x) (x : α) :
+140-    fix hwf F x = F x (fun y _ => fix hwf F y) :=
+141-  fixF_eq F x (apply hwf x)
+142-end WellFounded
+143-
+144-open WellFounded
+145-
+--
+494:def Nat.fix : (x : α) → motive x :=
+495-  let rec go : ∀ (fuel : Nat) (x : α), (h x < fuel) → motive x :=
+496-    Nat.rec
+497-      (fun _ hfuel => (Nat.not_succ_le_zero _ hfuel).elim)
+498-      (fun _ ih x hfuel => F x (fun y hy => ih y (by exact Nat.lt_of_lt_of_le hy (Nat.le_of_lt_add_one hfuel))))
+499-  fun x => go (Nat.eager (h x + 1)) x (Nat.eager_eq _ ▸ Nat.lt_add_one _)
+500-
+--
+513:theorem Nat.fix_eq (x : α) :
+514-    Nat.fix h F x = F x (fun y _ => Nat.fix h F y) := by
+515-  unfold Nat.fix
+516-  simp [Nat.eager_eq]
+517-  exact congrArg (F x) (funext fun _ => funext fun _ => Nat.fix.go_congr ..)
+518-
+519-end WellFounded
+Lean/Meta/Tactic/Cases.lean:278:def cases (mvarId : MVarId) (majorFVarId : FVarId) (givenNames : Array AltVarNames := #[])
+Lean/Meta/Tactic/Cases.lean-279-    (useNatCasesAuxOn : Bool := false) (interestingCtors? : Option (Array Name) := none) : MetaM (Array CasesSubgoal) := do
+Lean/Meta/Tactic/Cases.lean-280-  try
+Lean/Meta/Tactic/Cases.lean-281-    mvarId.withContext do
+Lean/Meta/Tactic/Cases.lean-282-      mvarId.checkNotAssigned `cases
+Lean/Meta/Tactic/Cases.lean-283-      let context? ← mkCasesContext? majorFVarId
+Lean/Meta/Tactic/Cases.lean-284-      match context? with
+Lean/Meta/Tactic/Cases.lean-285-      | none     => throwTacticEx `cases mvarId "not applicable to the given hypothesis"
+Lean/Meta/Tactic/Cases.lean-286-      | some ctx =>
+--
+Lean/Meta/Tactic/Cases.lean:314:def _root_.Lean.MVarId.cases (mvarId : MVarId) (majorFVarId : FVarId) (givenNames : Array AltVarNames := #[]) (useNatCasesAuxOn : Bool := false)
+Lean/Meta/Tactic/Cases.lean-315-  (interestingCtors? : Option (Array Name) := none) : MetaM (Array CasesSubgoal) :=
+Lean/Meta/Tactic/Cases.lean-316-  Cases.cases mvarId majorFVarId givenNames (useNatCasesAuxOn := useNatCasesAuxOn) (interestingCtors? := interestingCtors?)
+Lean/Meta/Tactic/Cases.lean-317-
+Lean/Meta/Tactic/Cases.lean-318-/--
+Lean/Meta/Tactic/Cases.lean-319-Keep applying `cases` on any hypothesis that satisfies `p`.
+Lean/Meta/Tactic/Cases.lean-320--/
+Lean/Meta/Tactic/Cases.lean:321:def _root_.Lean.MVarId.casesRec (mvarId : MVarId) (p : LocalDecl → MetaM Bool) : MetaM (List MVarId) :=
+Lean/Meta/Tactic/Cases.lean-322-  saturate mvarId fun mvarId =>
+Lean/Meta/Tactic/Cases.lean-323-    mvarId.withContext do
+Lean/Meta/Tactic/Cases.lean-324-      for localDecl in (← getLCtx) do
+Lean/Meta/Tactic/Cases.lean-325-        if (← p localDecl) then
+Lean/Meta/Tactic/Cases.lean-326-          let r? ← observing? do
+Lean/Meta/Tactic/Cases.lean-327-            let r ← mvarId.cases localDecl.fvarId
+Lean/Meta/Tactic/Cases.lean-328-            return r.toList.map (·.mvarId)
+Lean/Meta/Tactic/Cases.lean-329-          if r?.isSome then
+--
+Lean/Meta/Tactic/Cases.lean:336:def _root_.Lean.MVarId.casesAnd (mvarId : MVarId) : MetaM MVarId := do
+Lean/Meta/Tactic/Cases.lean-337-  let mvarIds ← mvarId.casesRec fun localDecl => return (← instantiateMVars localDecl.type).isAppOfArity ``And 2
+Lean/Meta/Tactic/Cases.lean-338-  exactlyOne mvarIds
+Lean/Meta/Tactic/Cases.lean-339-
+Lean/Meta/Tactic/Cases.lean-340-/--
+Lean/Meta/Tactic/Cases.lean-341-Applies `cases` to any hypothesis of the form `h : r = s`.
+Lean/Meta/Tactic/Cases.lean-342--/
+Lean/Meta/Tactic/Cases.lean-343-def _root_.Lean.MVarId.substEqs (mvarId : MVarId) : MetaM (Option MVarId) := do
+Lean/Meta/Tactic/Cases.lean-344-  let mvarIds ← mvarId.casesRec fun localDecl => do
+Lean/Meta/Tactic/Injection.lean:23:inductive InjectionResultCore where
+Lean/Meta/Tactic/Injection.lean-24-  | solved
+Lean/Meta/Tactic/Injection.lean-25-  | subgoal (mvarId : MVarId) (numNewEqs : Nat)
+Lean/Meta/Tactic/Injection.lean-26-
+Lean/Meta/Tactic/Injection.lean-27-def injectionCore (mvarId : MVarId) (fvarId : FVarId) : MetaM InjectionResultCore :=
+Lean/Meta/Tactic/Injection.lean-28-  mvarId.withContext do
+Lean/Meta/Tactic/Injection.lean-29-    mvarId.checkNotAssigned `injection
+Lean/Meta/Tactic/Injection.lean-30-    let decl ← fvarId.getDecl
+Lean/Meta/Tactic/Injection.lean-31-    let type ← whnf decl.type
+--
+Lean/Meta/Tactic/Injection.lean:77:inductive InjectionResult where
+Lean/Meta/Tactic/Injection.lean-78-  | solved
+Lean/Meta/Tactic/Injection.lean-79-  | subgoal (mvarId : MVarId) (newEqs : Array FVarId) (remainingNames : List Name)
+Lean/Meta/Tactic/Injection.lean-80-
+Lean/Meta/Tactic/Injection.lean-81-
+Lean/Meta/Tactic/Injection.lean-82-def injectionIntro (mvarId : MVarId) (numEqs : Nat) (newNames : List Name) (tryToClear := true) : MetaM InjectionResult := do
+Lean/Meta/Tactic/Injection.lean-83-  let rec go : Nat → MVarId → Array FVarId → List Name → MetaM InjectionResult
+Lean/Meta/Tactic/Injection.lean-84-    | 0, mvarId, fvarIds, remainingNames =>
+Lean/Meta/Tactic/Injection.lean-85-      return InjectionResult.subgoal mvarId fvarIds remainingNames
+--
+Lean/Meta/Tactic/Injection.lean:102:inductive InjectionsResult where
+Lean/Meta/Tactic/Injection.lean-103-  /-- `injections` closed the input goal. -/
+Lean/Meta/Tactic/Injection.lean-104-  | solved
+Lean/Meta/Tactic/Injection.lean-105-  /--
+Lean/Meta/Tactic/Injection.lean-106-  `injections` produces a new goal `mvarId`. `remainingNames` contains the user-facing names that have not been used.
+Lean/Meta/Tactic/Injection.lean-107-  `forbidden` contains all local declarations to which `injection` has been applied.
+Lean/Meta/Tactic/Injection.lean-108-  Recall that some of these declarations may not have been eliminated from the local context due to forward dependencies, and
+Lean/Meta/Tactic/Injection.lean-109-  we use `forbidden` to avoid non-termination when using `injections` in a loop.
+Lean/Meta/Tactic/Injection.lean-110-  -/
+--
+Lean/Meta/Tactic/Injection.lean:119:partial def injections (mvarId : MVarId) (newNames : List Name := []) (maxDepth : Nat := 5) (forbidden : FVarIdSet := {}) : MetaM InjectionsResult :=
+Lean/Meta/Tactic/Injection.lean-120-  mvarId.withContext do
+Lean/Meta/Tactic/Injection.lean-121-    let fvarIds := (← getLCtx).getFVarIds
+Lean/Meta/Tactic/Injection.lean-122-    go maxDepth fvarIds.toList mvarId newNames forbidden

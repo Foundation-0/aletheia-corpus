@@ -1,0 +1,14 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.Estimates
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.Count
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.AuxiliaryFunction.Interpolation
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.TranscendenceArgument
+
+theorem auxiliaryFunction_holds : IsogenyEstimate.TranscendenceArgument.AuxiliaryFunctionExists₂ :=
+  IsogenyEstimate.TranscendenceArgument.A.aux_of IsogenyEstimate.TranscendenceArgument.auxiliaryFunction_count auxiliaryFunction_pigeonhole auxiliaryFunction_extrapolation auxiliaryFunction_cauchy_estimate auxiliaryFunction_liouville_vanishing IsogenyEstimate.TranscendenceArgument.directional_derivative_interpolation
+
+end IsogenyEstimate.TranscendenceArgument

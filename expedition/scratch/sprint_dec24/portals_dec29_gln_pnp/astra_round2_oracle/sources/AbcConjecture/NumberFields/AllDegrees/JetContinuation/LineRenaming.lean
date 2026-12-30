@@ -1,0 +1,24 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.Renaming
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.WittDigits
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.HyperplaneModule
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.LineOffFixedIndex
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.SwapExists
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.VectorImage
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.FixedIndex
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.ZetaSupport
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.ModelLineMove
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.SupportedWordsOfDigits
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.FarWordMove
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.FarOrbit
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.DisjointGradings
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.RenamingLaws
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Line.ModelCancellation
+
+namespace AbcNumberFields.DegreeFree
+open Continued Continued.Line
+
+theorem lineRenaming : LineRenaming :=
+  lineRenaming_of lineAtFar swapExists moveVecFacts farName zetaOnName modelLineMove (wordsOnOfDigits wittDigits)
+    farWordMove farOrbit hypZeta modelOffKeeps renamingLaws modelCancelFar
+
+end AbcNumberFields.DegreeFree

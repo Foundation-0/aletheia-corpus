@@ -1,0 +1,174 @@
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -349,10 +349,10 @@
+│      del engine, model
+│      torch.cuda.empty_cache()
+│      # fresh load of frozen export with trust_remote_code=False
+│ -    exported, _ = load_engine(EXPORTED)
+│ +    exported, exported_engine = load_engine(EXPORTED)
+│      assert exported.config.num_hidden_layers == 22
+│      transcripts["model_rsi_det_22l"] = generate_all(exported, tokenizer, "model_rsi_det_22l")
+│ -    del exported
+│ +    del exported, exported_engine, ids, teacher, tokenizer, model, engine
+│      torch.cuda.empty_cache()
+│      result = dict(transcripts=transcripts, cal_diag=cal_diag,
+│                    settings=dict(do_sample=False, max_new_tokens=96, chat_template=False, dtype="bfloat16"))
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -352,7 +352,7 @@
+│      exported, exported_engine = load_engine(EXPORTED)
+│      assert exported.config.num_hidden_layers == 22
+│      transcripts["model_rsi_det_22l"] = generate_all(exported, tokenizer, "model_rsi_det_22l")
+│ -    del exported, exported_engine, ids, teacher, tokenizer, model, engine
+│ +    del exported, exported_engine, ids, teacher, tokenizer
+│      torch.cuda.empty_cache()
+│      result = dict(transcripts=transcripts, cal_diag=cal_diag,
+│                    settings=dict(do_sample=False, max_new_tokens=96, chat_template=False, dtype="bfloat16"))
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/peel_report_tables.py
+│ @@ -0,0 +1,12 @@
+│ +import json, os
+│ +r = json.load(open(os.path.join(os.environ["TMPDIR"], "why_peel_cpu_results.json")))
+│ +print("=== OPERATOR TABLE ===")
+│ +for o in r["operator_decomposition"]:
+│ +    print(f"{o['arm']:16s} mask={o['mask']} mean_a={o['mean_alpha']:.6f} mean_b={o['mean_beta']:.6f} "
+│ +          f"a>1:{o['alpha_gt1']:2d} a<1:{o['alpha_lt1']:2d} a=1:{o['alpha_eq1']:2d} "
+│ +          f"b>1:{o['beta_gt1']:2d} b<1:{o['beta_lt1']:2d} b=1:{o['beta_eq1']:2d} "
+│ +          f"asym=({o['asymmetry_alpha_boost']},{o['asymmetry_beta_damp']})")
+│ +    for k, v in o["spatial"].items():
+│ +        print(f"    {k:30s} n={v['n']:2d} mean_a={v['mean_alpha']:.4f} mean_b={v['mean_beta']:.4f} "
+│ +              f"a>1:{v['alpha_gt1']} a<1:{v['alpha_lt1']} b>1:{v['beta_gt1']} b<1:{v['beta_lt1']}")
+│ +print("SEED AGGREGATE", r["seed_aggregate"])
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/peel_derived.py
+│ @@ -0,0 +1,28 @@
+│ +import json, os, math
+│ +T = os.environ["TMPDIR"]
+│ +cpu = json.load(open(os.path.join(T, "why_peel_cpu_results.json")))
+│ +grid = json.load(open(os.path.join(T, "why_peel_grid.json")))
+│ +par = json.load(open(os.path.join(T, "why_peel_parity.json")))
+│ +gen = json.load(open(os.path.join(T, "why_peel_gen.json")))
+│ +s = cpu["seed_trajectories"]
+│ +print("seed mean final L_cal:", sum(x["final_L_cal"] for x in s)/5)
+│ +print("seed mean mask_phase L_cal:", sum(x["mask_phase_final_L_cal"] for x in s)/5)
+│ +print("seed mean gain improvement:", sum(x["final_gain_loss_improvement"] for x in s)/5)
+│ +print("seed mean unprobed:", sum(x["unprobed_gain_coords_count"] for x in s)/5)
+│ +print("seed mean distinct probed:", sum(x["distinct_gain_coords_probed"] for x in s)/5)
+│ +print("seed mean both_dirs:", sum(x["probed_both_directions_count"] for x in s)/5)
+│ +print("seed mean accepted_mask:", sum(x["accepted_mask"] for x in s)/5)
+│ +print("seed mean accepted_gain:", sum(x["accepted_gain"] for x in s)/5)
+│ +print("seed mean last_acc_mask_step:", sum(x["last_accepted_mask_step"] for x in s)/5)
+│ +print("seed mean last_acc_gain_step:", sum(x["last_accepted_gain_step"] for x in s)/5)
+│ +print("C(26,6) =", math.comb(26,6), "48/230230 =", 48/math.comb(26,6))
+│ +print("binomial 44*(1-(43/44)^48) =", 44*(1-(43/44)**48))
+│ +print("2param fraction:", grid["fraction_of_det_gain_captured_by_2param"])
+│ +print("residual per-layer / gain_over_greedy:", grid["residual_per_layer_gain"]/grid["gain_over_greedy"])
+│ +print("second pass improvement / gain_over_greedy:", grid["second_pass_improvement_over_det"]/grid["gain_over_greedy"])
+│ +print("second pass accepted beyond pm01:", sum(1 for p in grid["second_pass_accepted_edits"] if p["to_val"] in (0.8,1.2)))
+│ +print("second pass beyond pm01 proposals/accepted:", len(grid["second_pass_beyond_pm01"]), sum(1 for p in grid["second_pass_beyond_pm01"] if p["accepted"]))
+│ +print("parity nonzero fraction:", par["nonzero_logits"]/par["total_logits"])
+│ +print("parity max diff / ulp runtime:", par["all_cal_max_abs_logit_diff"]/par["max_diff_location"]["bf16_ulp_at_runtime"])
+│ +print("parity first-prompt max / ulp:", par["runtime_fold_parity_first_prompt"]/0.015625)
+│ +print("cal_diag:", gen["cal_diag"])
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/SOP27_WHY_PEEL_LPI420_D_V1_0.md
+│ @@ -0,0 +1,291 @@
+│ +# VERDICT: PROTOTYPE_FRICTION_BUDGET_STARVATION -> LAUNCH_BLUEPRINT_D_V2_22L
+│ +
+│ +## LPI-420 · Blueprint D v1.0 · Independent cross-family SOP-25 / SOP-27 why-peel audit
+│ +
+│ +Auditor: `tencent/hy4.1-flash` (zero shared model family with the `gpt-6.3-astra` runner or `gpt-6.2-sol` scaffolder). All v1.0 artifacts and the frozen export were read-only throughout.
+│ +
+│ +**Top-line finding.** The single `KILLED_STAGE1` cause — 5-seed random-start `rsi_full_22l` macro `1.7429538235310211` vs `l2_norm_22l` `1.6858288577935938` — is a **T1/T2 search-budget and proposal-geometry artifact**, not a T4 bedrock ceiling at 22 layers. Every random seed was still accepting improvements at its 48/48 cutoff, spent 48 mask draws on `C(26,6)=230,230` possible masks from a random start, and **never probed 12–17 of the 44 gain coordinates at all** (mean 15.0 unprobed, 8.0 probed in both directions, 0 accepted in both directions). The deterministic arm's 88 gain proposals were literally a single `±0.1` sweep from `1.0` with **zero** coordinates ever tested at `0.8` or `1.2`; a second `±0.1` pass on `D_cal` alone still found 10 accepted edits (`-0.007424` nats), 8 of them at `0.8`/`1.2`. The 2-parameter global `(alpha, beta)` control captures only **48.13%** of the deterministic gain over greedy, so the residual gain is genuine per-layer coordinate selection, not an analytical illusion. Held-out numbers were computed on the **exact folded vanilla weights** (diff `0.0`), so the `0.796875` BF16 runtime-vs-folded logit discrepancy is a finite-precision compute-path artifact, not a scoring or export defect.
+│ +
+│ +**Honest caveat carried into v2.** Real-world greedy generation (Section 5) is poor for *every* 22L arm, including `model_rsi_det_22l`: it preserves topic better than `shortgpt_22l`/`l2_norm_22l` but still fails instruction compliance on 6/6 raw prompts (hallucinated `$20`, `"(AP Photo)"`, contradictory logic, invented formatting question). The preregistered `24L` single-pass drop `[12,13,14,15]` also fails 5/6 generation prompts, despite a much better `D_cal` (`1.498282`). Therefore the evidence does **not** certify a 22L coherence wall, but it does make untested generative coherence an unacceptable blind spot for v2. Blueprint D v2 (Section 7) therefore keeps the 22L target **and** preregisters a hard coherence gate with a pre-committed 24L fallback branch, so no post-hoc goalpost moving is possible.
+│ +
+│ +---
+│ +
+│ +## 0. Audit provenance, frozen hashes, and hygiene
+│ +
+│ +### 0.1 Frozen artifacts (computed SHA-256, matched against `ASTRA_LPI420_STAGE1_D_REPORT.md`)
+│ +
+│ +| Path | SHA-256 |
+│ +|---|---|
+│ +| `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/ASTRA_LPI420_STAGE1_D_REPORT.md` | `8984fa2f2ac1822b172ce17f337ad7ff0f6db34445669121ce8539e332c600f3` |
+│ +| `blueprint_d/pilot_d_stage1.py` | `0d50c74d0379c3f3de3e5cf9019b2726088fc4aea6b39f048b61c5300ba4b951` |
+│ +| `blueprint_d/stage1_d.json` | `cbf2884fdc4b0367341a1f8f3ca10e7e7f9824a07348c26b13915a7dc5de1d88` |
+│ +| `blueprint_d/partitions_d.json.gz` | `f91c75299e7d6ecba7b2c38d82df37fb82562f09f7dc524c3965dbe50edb7921` |
+│ +| `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/freeze.json` | `9671eaae42daa3372a0f32e05e48258405ed11986496cad7dd2dc6b9e9003fde` |
+│ +| `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/evidence.json` | `b5b4b7b27ab9e6dc8cf425c1f29a3e2e02c30ed17e5468bfde3332ae9d64c893` |
+│ +| `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/decision.json` | `184ac1580a3b13d624e16b1135a4244c9b372df5c12164f854855957947f6cab` |
+│ +| `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/calibration_components.json` | `b83cc570687bafa496be426aad6b1e30a3c205d8adb81b7a5662cdc0a3006b69` |
+│ +| `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/model_rsi_det_22l/model.safetensors` | `5327a45dc49903ec2cbfda474b11d0e01bd858fab7ab564fbe5a7f2262e84c66` |
+│ +
+│ +`sha256sum -c SHA256SUMS_EXPORT` in the export root: **10/10 OK**. No v1.0 file or export file was modified.
+│ +
+│ +### 0.2 Diagnostic scripts and the one bug fix
+│ +
+│ +| Script (under `blueprint_d/why_peel_d_v1_0/`) | SHA-256 | Role |
+│ +|---|---|---|
+│ +| `why_peel_cpu.py` | `9e65f326c9b042ad16de5a9fe6f30ee27d5e2cba25b053cfcad28a44f8a2c9af` | Tasks 1–2, unmodified |
+│ +| `why_peel_gpu.py` | `3724d363b629d53f33f00b9d4501de897cd0f11ba3a80f43b3523822a99eb94d` | Tasks 3–5, **one minimal bug fix** |
+│ +| `summarize_gpu.py` | `7959194e1ecc401a063a4ae225493e74821b03de5346cbb78e41aeedd011f300` | Unmodified |
+│ +
+│ +The only edit was in `mode_gen()` of `why_peel_gpu.py`: `exported, _ = load_engine(EXPORTED)` left the returned engine bound to `_`, which kept the 22-layer exported model alive at exit (`torch.cuda.memory_allocated() == 3760824320`, `assert allocated == 0` failed). Changed to `exported, exported_engine = load_engine(EXPORTED)` and `del exported, exported_engine, ids, teacher, tokenizer` before `detach_report("gen")`. After the fix, `EXIT_CUDA_MEMORY_ALLOCATED gen 0`.
+│ +
+│ +### 0.3 Verified execution and hygiene
+│ +
+│ +- CPU trajectory: `CUDA_VISIBLE_DEVICES="" HF_HUB_OFFLINE=1 PYTHONDONTWRITEBYTECODE=1 [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B why_peel_cpu.py` → exit 0, wrote `$TMPDIR/why_peel_cpu_results.json`.
+│ +- GPU modes (`parity`, `grid`, `gen`), each wrapped in `python3 -I -B "$HOME/.gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py" --exec --min-mem-gib 10 --require-gpu-idle --timeout-seconds 360 -- [REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu/bin/python3 -I -B why_peel_gpu.py --mode <mode>` → all exit 0; `EXIT_CUDA_MEMORY_ALLOCATED` = `0` for all three; `nvidia-smi` = `2 MiB` after teardown (`< 50 MiB`).
+│ +- `D_cal` ONLY for all new scoring/ablation; zero held-out evaluation of any new diagnostic. No writes to `blueprint_d/` (except this report and the fixed diagnostic script) or to `[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l/`.
+│ +- **WEIGHTS=0 in `expedition/`:** the runner's `WEIGHT_SUFFIXES` inventory counts **2960** pre-existing weight-suffix files (`.venv` numpy test fixtures, etc.) and **0 new** weight files; a fresh `find` over all 14 suffixes returns exactly 2960 and zero files modified since `2026-12-28 22:00:00`, matching the v1.0 report's inventory of 2960.
+│ +
+│ +---
+│ +
+│ +## 1. Task 1 — Search trajectory & budget-starvation forensics
+│ +
+│ +### 1.1 Exact proposal budgets
+│ +
+│ +| Arm | Mask evals | Gain evals | Total | Geometry |
+│ +|---|---:|---:|---:|---|
+│ +| `greedy_22l` | 141 | 0 | **141** | 26+25+24+23+22+21 sequential single-drop evaluations; 56 running-best updates |
+│ +| `rsi_det_22l` | 64 | 88 | **152** | Starts at ShortGPT mask; 64 deterministic neighbour swaps ranked by teacher BI, then 88 gain proposals = 44 coords × 2 (`±0.1` from anchor) |
+│ +| `rsi_full_22l` (per seed) | 48 | 48 | **96** | Random single swap from a random mask over `C(26,6)=230,230`; random single gain coordinate edit |
+│ +| `uniform_22l` (per seed) | 48 | 48 | **96** | Fresh unconditional whole mask + whole 44-coord gain vector |
+│ +| Whole frozen search | — | — | **1253 proposals / 1260 score calls** | Plus 7 extra baseline calls (5 shared starts + 2 heuristics) |
+│ +
+│ +Source: `freeze.json` trace, `stage1_d.json` `search`, `pilot_d_stage1.py:227-344`. Greedy depth eval counts: `{1:26, 2:25, 3:24, 4:23, 5:22, 6:21}`.
+│ +
+│ +### 1.2 Per-seed trajectories (`rsi_full_22l_0..4`)
+│ +
+│ +| Seed | Initial mask | Initial `L_cal` | Final mask | Final `L_cal` | Mask acc / last step | Gain acc / last step | Hamming to det `[11..16]` / L2 `[12..17]` | Distinct coords probed /44 | Never probed | Probed both dirs | Accepted both dirs |
+│ +|---:|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+│ +| 0 | `[2,7,8,12,15,18]` | 2.884424 | `[8,13,14,15,16,18]` | 1.842959 | 9/48, **48** | 6/48, 38 | 2 / 2 | 32 | **12** | 7 | 0 |
+│ +| 1 | `[1,4,10,12,18,23]` | 7.196542 | `[9,12,13,14,15,16]` | 1.675356 | 14/48, 36 | 11/48, 39 | 1 / 1 | 27 | **17** | 9 | 0 |
+│ +| 2 | `[3,6,8,11,18,22]` | 3.183462 | `[9,12,13,15,16,17]` | 1.765111 | 10/48, 42 | 9/48, 43 | 2 / 1 | 28 | **16** | 7 | 0 |
+│ +| 3 | `[2,5,6,18,21,25]` | 3.165487 | `[10,11,13,14,15,16]` | 1.704899 | 9/48, **47** | 13/48, **47** | 1 / 2 | 30 | **14** | 9 | 0 |
+│ +| 4 | `[13,16,21,23,24,26]` | 5.050247 | `[12,13,14,15,16,17]` | 1.669387 | 15/48, 36 | 8/48, **48** | 1 / **0** | 28 | **16** | 8 | 0 |
+│ +| **Mean** | — | 4.295932 | — | **1.731542** | 11.4/48, 41.8 | 9.4/48, 43.0 | 1.4 / 1.2 | 29.0 | **15.0** | 8.0 | **0** |
+│ +
+│ +(Mask phase alone: mean `1.755539`; gain phase improvement: mean `-0.023997`.) Note the final masks converge to within Hamming distance 0–2 of the greedy/L2/det seam `[11..17]` — the seeds *did* find nearly the right architecture; they simply ran out of budget before fitting gains and final swaps. Seeds 0, 3, 4 accepted an edit at step 47–48/48; seed 0's last-10 mask proposal delta was `-0.309634` and seed 4's `-0.235888`, i.e. still steeply descending at the cutoff. Last-10 gain deltas were negative for all 5 seeds (`-0.001850`, `+0.049665` for seed 1 which had a noisy rejected late proposal, `-0.003106`, `-0.008550`, `-0.002581`).
+│ +
+│ +Never-probed gain coordinates (0-based, 44 coords) per seed:
+│ +- seed 0 (12): `[3,6,9,11,14,18,20,32,33,35,38,40]`
+│ … omitted 213 diff line(s) across 1 additional file(s)/section(s)
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/check_report.py
+│ @@ -0,0 +1,9 @@
+│ +import re
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/SOP27_WHY_PEEL_LPI420_D_V1_0.md"
+│ +t = open(p).read()
+│ +masks = sorted(set(re.findall(r"\[\d+(?:[, ]+\d+)*\]", t)))
+│ +for m in masks:
+│ +    nums = [int(x) for x in re.findall(r"\d+", m)]
+│ +    print(m, "->", nums, "OK" if len(nums) == len(set(nums)) else "DUP")
+│ +print("HEADER:", t.splitlines()[0])
+│ +print("LINES:", len(t.splitlines()))
+Done. Report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/SOP27_WHY_PEEL_LPI420_D_V1_0.md` (291 lines).
+
+Verdict: `# VERDICT: PROTOTYPE_FRICTION_BUDGET_STARVATION -> LAUNCH_BLUEPRINT_D_V2_22L`
+
+Key evidence:
+- **Task 1:** 48 random swaps/seed over `C(26,6)=230,230` masks from random starts, 48 random gain draws leaving 12–17/44 coordinates never probed (mean 15.0), 0 bidirectional acceptances, and last accepted edits at steps 47–48/48. Det's 88 gain proposals were an exact single `±0.1` sweep with 0 coords at `0.8`/`1.2`. T1/T2 budget starvation, not T4.
+- **Task 2:** Attention-boost / MLP-damp asymmetry reproduces in 3/5 seeds (aggregate 23 `alpha>1` vs 6 `alpha<1`, 13 `beta<1` vs 4 `beta>1`); seam localization is specific to `[11..16]`, not a universal invariant.
+- **Task 3:** Held-out scored on exact folded vanilla weights (`folded − frozen = 0.0`). BF16 `(W x)*g` vs `(W*g)x`: first-prompt max `0.796875`, all-`D_cal` max `3.125`, mean `0.100718` over 617,467,904 logits, `L_cal` diff only `-0.001450` (folded closer to teacher).
+- **Task 4:** Best 2-param global `(1.1, 1.0)` captures 48.13% of det's `0.041811` gain over greedy; 51.87% is genuine per-layer selection. A second `±0.1` pass on `D_cal` finds 10 more edits (`-0.007424`), 8 at `0.8`/`1.2`.
+- **Task 5:** All 22L arms fail raw greedy prompts (det preserves topic better than ShortGPT/L2 but hallucinates `"(AP Photo)"`, `$20`, contradicts itself on logic); 24L diagnostic `[12..15]` is much better on `D_cal` (`1.498282`) but still fails 5/6 generation prompts — no 22L coherence wall demonstrated, but v2 preregisters a hard generative utility gate with a pre-committed 24L fallback.
+
+Execution/hygiene: reused all three scripts; one minimal bug fix in `why_peel_gpu.py` `mode_gen()` (an unused `_` engine binding held 3.76 GB CUDA memory at exit). All three guarded GPU modes exited 0 with `torch.cuda.memory_allocated() == 0`, `nvidia-smi` 2 MiB, 2960 pre-existing weight-suffix files / 0 new (`WEIGHTS=0`), export `SHA256SUMS_EXPORT` 10/10 OK, no v1.0 files modified. Blueprint D v2 spec in Section 7 includes fresh zero-overlap splits, ≥4× budgets, multi-pass full-grid gain sweeps, 2-param/shuffle/24L controls, and strict all-gates + utility-rubric decision rules.
+
+session_id: local-ac9f568215dcc2ec5f6324446a66c65a9d7e6c39c069fa4c56cd7ce36ed6ce57

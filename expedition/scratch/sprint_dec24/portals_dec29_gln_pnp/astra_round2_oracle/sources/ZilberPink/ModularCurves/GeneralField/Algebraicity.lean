@@ -1,0 +1,13 @@
+import Mathlib
+import ZilberPink.ModularCurves.GeneralField.FinitenessAlgebraicity
+import ZilberPink.ModularCurves.GaloisOrbits.ModularRelationTransport
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace ZilberPinkModularCurves.C
+
+theorem modularRelSelfAlgebraic_holds : ZilberPinkModularCurves.C.ModularRelSelfAlgebraic :=
+  ZilberPinkModularCurves.C.modularRelSelfAlgebraic_of_transport ZilberPinkModularCurves.G.modularRelTransport_holds
+
+end ZilberPinkModularCurves.C

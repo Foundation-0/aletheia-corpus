@@ -1,0 +1,14 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.ValuationBound
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.TorsionIntegralityOfValuationBound
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.C
+
+theorem torsionCoordinatesIntegral_holds : IsogenyEstimate.C.TorsionCoordinatesIntegral := IsogenyEstimate.C.TorsionIntegralityAndRelations.torsionCoordinatesIntegral_of_abscissaValuationBound IsogenyEstimate.C.torsionAbscissaValuationBound_holds
+theorem C4y_holds : IsogenyEstimate.C.C4y := IsogenyEstimate.C.TorsionIntegralityAndRelations.c4y_of_c3val IsogenyEstimate.C.torsionAbscissaValuationBound_holds
+theorem C4diff_holds : IsogenyEstimate.C.C4diff := IsogenyEstimate.C.TorsionIntegralityAndRelations.c4diff_of_c3val IsogenyEstimate.C.torsionAbscissaValuationBound_holds
+
+end IsogenyEstimate.C

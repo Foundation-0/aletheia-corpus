@@ -1,0 +1,49 @@
+from pathlib import Path
+def part(name):return Path(name).read_text()
+def section(name,a,b):return part(name).split(a,1)[1].split(b,1)[0]
+head=part('head').replace('  b=comb(d,s)**(k//s)','').replace('  # A single fundamental of index s already has v2=1, tensor power\n  # is not used for sharpness. The orbit certificate is in the report.','  # Orbit of (k // s) times the s-th fundamental weight.').replace(' and b>0','')
+X=part('ex.py')
+X=X[X.index('def parts'):X.index('if __name__')].replace('def dot(a,b):return sum(x*y for x,y in zip(a,b))','').replace('print(len(seen),flush=True)',"check(len(seen)=={6:432,7:576,8:135}[n],'W cosets')").replace("print(len(tt),flush=True)","check(max(map(max,tt))<=78,'exponent bound')").replace("print('count',len(A),flush=True)","print('alternating expansion, cumulative orbit count',len(A),flush=True)")
+X=X.replace('def orbit(n):','''def orbit(n):
+ # Enumerate regular Weyl orbit modulo S5, S7, W(D8), respectively.
+ # The state is 4*w(rho). The root list and evaluation axes are doubled.''')
+X=X.replace('def calc(n):','''def calc(n):
+ # Weyl denominator at its first nonzero homogeneous degree.
+ # Ordered exponents select one entry per alternating orbit.
+ # Dynamic Laplace expansion reuses every shared exponent prefix.''')
+X+=part('alt.py').split('def ch(A):')[1].split('def val(')[0].join(['\ndef change7(A):','\n'])
+X+='def target('+section('alt.py','def target(','def trial(')
+X=X.replace('um(x>y','um(x>y').replace('u=Counter({t:v*5**(42-len(layers)) for t,v in layers.pop().items()})','saved=layers.pop()\n  u=Counter({t:v*5**(42-len(layers)) for t,v in saved.items()})').replace('t=tuple(sorted(t[:d]','t=tuple(sorted(t[:d]')
+X+=r'''
+def frame(n,mode):
+ # Recover simple root pairings and check the entire embedded root system
+ # against the Cartan generator. Signs and scaling are fixed by doubled vectors.
+ R=roots(n)
+ U=set(R)
+ simple=[x for x in R if not any(tuple(a-b for a,b in zip(x,y)) in U for y in R)]
+ check(len(simple)==n,'indecomposable roots')
+ A=tuple(tuple(exact(dot(x,y),4) for y in simple) for x in simple)
+ P=positive(A)
+ check(len(P)==len(R) and det(A)==9-n,'embedded type')
+ check({mv(transpose(simple),x) for x in P}==U,'embedded roots')
+ Y=axes(n)
+ if mode=='A7':Y=[tuple(2*int(j==i) for j in range(7))+(-2,) for i in range(7)]
+ if mode=='spin8':Y=[tuple(2*int(j==i)-1 for j in range(8)) for i in range(8)]
+ B=[tuple(exact(dot(x,y),4) for x in simple) for y in Y]
+ idx=exact(abs(det(B)),9-n)
+ check(idx=={'A7':2,'spin8':3}.get(mode,{6:1,7:5,8:256}[n]),'frame index')
+ # Each vector expressed in the coroot basis by Cramer's rule.
+ for b in B:
+  for i in range(n):
+   check(det(A[:i]+(b,)+A[i+1:])%(9-n)==0,'root lattice membership')
+ if mode=='spin8' or (n==7 and mode=='main'):
+  # Recover the mod-2 reflection directions used in the binary elimination.
+  for k in ([1,5] if n==8 else [3]):
+   J=range(k)
+   check(any(tuple(u%2 for u in mv(B,x))==tuple(int(i not in J) for i in range(n)) and
+             all(exact(det(B[:i]+[mv(A,x)]+B[i+1:]),9-n)%2==int(i in J) for i in range(n)) for x in P),'reflection')
+ print('frame',mode,'index',idx,'simple pairings in embedded order',B)
+ return B
+'''
+X+="\n"
+Path('pre').write_text(head+part('classical')+X)

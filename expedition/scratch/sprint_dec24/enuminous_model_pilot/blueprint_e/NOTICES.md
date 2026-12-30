@@ -1,0 +1,7 @@
+# Blueprint E third-party notices
+
+- **Qwen/Qwen2.5-1.5B-Instruct** by the Qwen team. Model and tokenizer revision `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`. The upstream Apache 2.0 license is in `LICENSE`.
+- **enuminous/RSI** by Matthew Chenoweth Wright. Revision `a306a7b14051dbb2e2cb6b2c0077c185e070bad8`. The upstream MIT license is in `RSI_LICENSE.txt`. The CPU smoke directly invokes upstream `hillclimb(Policy, Case, ...)` on synthetic cases. Blueprint E's approved adaptation applies the disclosed single-coordinate mutation and strict-incumbent algorithm to 42 weight gains with the pinned Post156 CAT/TURTLE objective and zero-veto feasibility rules.
+- **enuminous/efmw Post156 Zoo** by Matthew Chenoweth Wright / Monolithic LLC. Revision `12907c58c851b70be7a4d9c62547b9feacfb6bfe`. Blueprint E imports CAT and TURTLE from the pinned source. The upstream Zoo MIT license is in `EFMW_LICENSE.txt`.
+- **enuminous/Rotation** by Matthew Chenoweth Wright / Monolithic LLC. Revision `5028a6751e389916daef0bcc6ad3fbae7f06121c`. The upstream MIT license is in `ROTATION_LICENSE.txt`. Rotation is credited for the project motivation. Blueprint E implements the norm-preserving Frobenius projection in PyTorch.
+- The partition witness records row offsets and SHA-256 digests. Raw dataset files stay in the local Hugging Face cache. Dataset source repositories and revisions are recorded individually in `stage1_e.json`.

@@ -1,0 +1,20 @@
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.Assembly
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.CorrespondenceConstants
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.FrameReduction
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.ZeroAtoms
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.MovedLetterValue
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.HeadOfCharacters
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.ModuleOfBlocks
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.MovedStepLength
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.PreimagePoints
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.SituationsExist
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.LetterPairs
+import AbcConjecture.NumberFields.AllDegrees.Words.Correspondence.UnitFrame
+
+namespace AbcNumberFields.DegreeFree.Words.WittPointDictionary
+
+theorem dictionaryWithIntegerConstants_holds : DictionaryWithIntegerConstants :=
+  dictionaryWithIntegerConstants_of_parts numericGlue frameReduce unitFrameCoreReduction_holds situationsExistOf zeroAtoms movedValue letterPairs
+    headOfCharacters moduleOfBlocks movedLength preimageExists
+
+end AbcNumberFields.DegreeFree.Words.WittPointDictionary

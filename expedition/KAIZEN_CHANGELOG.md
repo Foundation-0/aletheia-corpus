@@ -56,3 +56,10 @@
   - `epistemic_health_check.py`: `HEALTHY (alerts=0, warns=1, K-07..K-14 PASS; K-15 WARN on 2 unpeeled older items: lpi160_false_bedrock_audit__surprise, pr_stage_w18p5_interp_site__surprise)`.
   - `crystal_formula_check.py`: both `coordinator_crystal.md` (508 formulas) and `kaizen-core.md` (179 formulas) PASS.
   - Public-safe wave completions logged: `LPI-255` (S65/S71 Coulomb-vs-Yukawa bare crossover recovery, R4 verified), `LPI-239` Tidepool v2.1/v2.2 controlled pilots + `SOP-27` peels, and metadata-only `FINDINGS_VERGE_S2_COMPASS_STATUS.md` receipt.
+
+## 2026-12-29T14:15:00Z — SOP-26 Systemic Fix (`LPI-425`/P758): `lsernau/abc-lean` Prior-Work Context-Loss Catch — Option A Prior-Work Gate + Door 7 Full Lineage Recovery
+- **Trigger:** Door 7 cross-repo convergence audit (`DOOR7_CROSS_REPO_ABC_GLN_CONVERGENCE_REPORT.md`, SHA `3a6a1c0f8196`) caught that the `lsernau/abc-lean` portal (P758) was re-registered under `LPI-425` without its Dec 18 prior-work lineage (`LPI-144`, `LPI-148–155`, `frontier_portals.md:6497`, `scratch/portal_lsernau_abc_lean/`) — a SOP-26 context-loss catch; task-101952 had revisited P758 with Scholze as the new source.
+- **Action (Option A — Applied & Verified):**
+  - Added `scripts/check_portal_prior_work.py` prior-work lineage gate (`R4 3/3`); Door 7 full lineage recovery completed and pinned verbatim into `cartography/crystals/coordinator_crystal.md` (22-line `CRYSTAL_RECOVERY_PATCH.md`; `crystal_formula_check.py` `RC=0`).
+  - Applied the Section 5 verbatim ledger corrections (`RECOVERED P758`): `frontier_portals.md` LPI-425 portal row + scope clause; `PI_IDEAS_LEDGER.md` LPI-425 T⁰-sources heading + recovered P758 line.
+- **Alternates (`SOP-26`):** **Option B** — auto-hook pre-portal registration blocking portal writes without prior-work lineage registration; **Option C** — CI/audit-check cross-reference of portal entries against `frontier_portals.md`.

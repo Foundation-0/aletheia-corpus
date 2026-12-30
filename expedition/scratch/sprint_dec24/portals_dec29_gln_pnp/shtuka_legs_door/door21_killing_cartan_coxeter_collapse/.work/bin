@@ -1,0 +1,246 @@
+def tr(A):
+ # Rank-one Taylor shift. Seven bits per strictly increasing exponent.
+ bits=tuple(1<<i for i in range(0,56,7))
+ cur={sum(i*b for i,b in zip(t,bits)):x>>56 for t,x in A.items()}
+ if any(x%(1<<56) for x in A.values()):raise ValueError
+ layers=[cur]
+ for i in range(1,93):
+  new={}
+  get=new.get
+  for a,x in cur.items():
+   e=a
+   prev=-1
+   for b in bits:
+    y=e&127
+    if y>prev+1:new[a-b]=get(a-b,0)+x*y
+    prev=y
+    e>>=7
+  cur={k:exact(v,i) for k,v in new.items() if v}
+  layers.append(cur)
+ for i in range(91,-1,-1):
+  new={a:x<<(92-i) for a,x in layers[i].items()}
+  layers[i]=None
+  get=new.get
+  for a,x in cur.items():
+   e=a
+   for b in bits:
+    y=e&127
+    e>>=7
+    if (e&127)!=y+1 :new[a+b]=get(a+b,0)-x
+  cur=new
+ return cur
+
+def binary_groups(A,n,limit):
+ # c is the ordinary coefficient. Keep exact minima of c * a!.
+ G=defaultdict(dict)
+ floor=121
+ for a,x in A.items():
+  if n==8:
+   if not x:continue
+   x=exact(x,1<<156)
+   a=tuple((a>>i)&127 for i in range(0,56,7))
+  l=val(x,2)
+  check(a[-1]<64 and sum(a)==(120 if n==8 else 63),'binary degree')
+  v=sum(a)+l-sum(i.bit_count() for i in a)
+  floor=min(floor,v)
+  if v<=limit:
+   h=tuple(sum(x>>i&1 for x in a) for i in range(7))
+   G[v,l,h][a]=x
+ print('binary orbit count, D minimum, retained',len(A),floor,sum(map(len,G.values())),flush=True)
+ return floor,G
+
+def binary_candidates(G,n,cap):
+ # Each binary column has at most n ones. c counts incoming carries,
+ # b is the remaining budget for all outgoing carries.
+ def carry(h,c,b,pre=()):
+  if not h:
+   if c<=n:yield pre+(c,)
+   return
+  for a in range(max(0,(h[0]+c-n+1)//2),min(b,(h[0]+c)//2)+1):
+   yield from carry(h[1:],a,b-a,pre+(h[0]+c-2*a,))
+ groups=sorted({(v,h[:6]) for v,l,h in G if v<=cap-min(g[0] for g in G)})
+ keep={}
+ for i,(v,h) in enumerate(groups):
+  for w,j in groups[i:]:
+   if v+w>cap:break
+   for t in carry(tuple(x+y for x,y in zip(h,j)),0,cap-v-w):
+    keep[t]=min(keep.get(t,cap+1),v+w+sum(h)+sum(j)-sum(t))
+ # Fill rows in nondecreasing order by splitting each block of equal
+ # prefixes into a zero block and a one block, most significant bit first.
+ def gen(t,b,gr):
+  if not t:
+   if sum(j-j.bit_count() for i,j in gr)<=b:yield gr
+   return
+  def rec(s,gs,pre):
+   if not gs:
+    if not s:yield from gen(t[:-1],b,pre)
+    return
+   (i,j),*rest=gs
+   for z in range(max(0,s-sum(j for i,j in rest)),min(j,s)+1):
+    yield from rec(s-z,rest,pre+(((2*i,j-z),) if j>z else ())+(((2*i+1,z),) if z else ()))
+  yield from rec(t[-1],gr,())
+ out=defaultdict(list)
+ for t,z in keep.items():
+  for gr in gen(t,cap-z,((0,n),)):
+   l=z+sum(j-j.bit_count() for i,j in gr)
+   if any(i%2 and j%2 for i,j in gr):l+=1
+   if l<=cap:out[t].append(tuple(i for i,j in gr for _ in range(j)))
+ return out
+
+def pivot_order(t):
+ d=Counter(t)
+ l=sum(x-x.bit_count() for x in d.values())+int(any(i%2 and x%2 for i,x in d.items()))
+ return -l,-max(d.values()),-multi(t),-sum(x.bit_count() for x in t)
+
+def free_coordinates(g,n):
+ """Row reduction over F2 on the minimal binary degree of a hypothetical
+ nonzero rescaled tensor. Each kept equation is a reflection identity.
+ Dropping equations is safe. Nonpivots are checked by direct convolution.
+ """
+ R={}
+ C={t:1<<i for i,t in enumerate(g)}
+ def add(z):
+  while z:
+   i=z.bit_length()-1
+   if i not in R:R[i]=z;return
+   z^=R[i]
+ def row(u,e):
+  def rec(x,b):
+   if b==0:return C.get(tuple(sorted(x+[e0-sum(x)])),0)
+   r=b&-b
+   y=rec(x,b-r)
+   for i,j in enumerate(x):
+    if j&r:
+     x[i]-=r
+     y^=rec(x,b-r)
+     x[i]+=r
+   return y
+  e0=sum(u)+e
+  return rec(list(u),mask^e)^C.get(tuple(sorted(u+(e,))),0)
+ if n==8:
+  mask=0
+  for x in g[0]:mask|=x
+  # Reflections supported on one axis. The trial row need not itself
+  # belong to the allowed support.
+  for a in g:
+   for i,e in enumerate(a):
+    u=a[:i]+a[i+1:]
+    if (mask^e).bit_count()<=2:add(row(u,e))
+    if (mask^e).bit_count()<=1:
+     b=e
+     while b:
+      r=b&-b
+      for j,x in enumerate(u):
+       if not x&r:add(row(u[:j]+(x+r,)+u[j+1:],e-r))
+      b-=r
+ k=5 if n==8 else 3
+ # Each occupied donor bit can move once to a vacant recipient.
+ # Two or more moves of the same bit cancel in pairs.
+ for a in g:
+  if len(R)==len(g):break
+  for I in combinations(range(n),k):
+   x=[a[i] for i in I]+[a[i] for i in range(n) if i not in I]
+   moves=[]
+   size=1
+   for r in (1,2,4,8,16,32,64):
+    m=[(i,j,r) for i in range(k,n) if x[i]&r for j in range(k) if not x[j]&r]
+    if m:
+     moves.append(m)
+     size*=1+len(m)
+   if size>(800 if n==8 else 600):continue
+   def nxt(b):
+    if b==len(moves):return C.get(tuple(sorted(x)),0)
+    z=nxt(b+1)
+    for i,j,r in moves[b]:
+     x[i]-=r;x[j]+=r
+     z^=nxt(b+1)
+     x[i]+=r;x[j]-=r
+    return z
+   add(nxt(0)^C[a])
+ return [g[i] for i in range(len(C)) if i not in R]
+
+def binary_entry(t,cap,G,floor):
+ """Polar coefficient, up to its odd factorial units, modulo 2**(cap+1)."""
+ mult=sum(j-j.bit_count() for j in Counter(t).values())
+ cost=sum(t)-sum(j.bit_count() for j in t)+mult
+ lim=cap-cost
+ sym=int(any(y%2 and c%2 for y,c in Counter(t).items()))
+ T=tuple(sum(x>>i&1 for x in t) for i in range(7))
+ # group in unordered pairs with minimal budget
+ gs=[g for g in G if g[0]<=cap-mult-sym-floor and g[1]<=lim-sym]
+ pairs=defaultdict(list)
+ for id1,(v,l,h) in enumerate(gs):
+  for w,k,j in gs[id1:]:
+   if l+k+sym>lim or v+w+sym+mult>cap:continue
+   c=0
+   for x,y,z in zip(h,j,T):
+    c=(x+y+c-z)//2
+    if c<0:break
+   else:
+    a=(v,l,h)
+    b=(w,k,j)
+    if len(G[a])>len(G[b]):a,b=b,a
+    pairs[a].append(b)
+ tot=0
+ num=0
+ n=Counter(t).most_common()[0][0]
+ t=tuple(sorted((x for x in t if x!=n),key=lambda x:(x.bit_count(),x)))+(n,)*t.count(n)
+ last=t.index(n)
+ srt=tuple(sorted(t))
+ masks=[1<<i for i in range(128)]
+ cost_table=[[x.bit_count()+(y-x).bit_count()-y.bit_count() for x in range(y+1)] for y in t]
+ for g1,bb in pairs.items():
+  D={sum(masks[x] for x in b):(c*(1+int(g1!=g2))) for g2 in bb for b,c in G[g2].items() if all(x<=y for x,y in zip(b,srt))}
+  if not D:continue
+  limit=cap-mult-sym-g1[0]-min(g[0] for g in bb)
+  for a,d in G[g1].items():
+   if any(y>x for y,x in zip(a,srt)):continue
+   def rec(i,uu,seen,sgn,slack,prev):
+    nonlocal tot,num
+    if i==last:
+     if uu[-1]>n:return
+     for x in uu:
+      y=n-x
+      p=masks[y]
+      if seen&p:return
+      if (seen>>y).bit_count()&1:sgn=-sgn
+      seen|=p
+     z=D.get(seen)
+     if z:
+      num+=1
+      tot+=sgn*d*z
+     return
+    for k,x in enumerate(uu):
+     if x>t[i]:break
+     if i and t[i]==t[i-1] and x<prev:continue
+     rem=slack-cost_table[i][x]
+     if rem<0:continue
+     y=t[i]-x
+     p=masks[y]
+     if seen&p:continue
+     rec(i+1,uu[:k]+uu[k+1:],seen|p,-sgn if (k+(seen>>y).bit_count())&1 else sgn,rem,x)
+   rec(0,a,0,1,limit,0)
+ return tot<<cost
+
+def binary_bound(n,A,cap,probe=False):
+ minimum=103 if n==8 else 50
+ floor,G=binary_groups(A,n,cap-minimum)
+ check(floor==minimum,'D binary minimum')
+ del A
+ D=binary_candidates(G,n,cap)
+ count=sum(map(len,D.values()))
+ print('candidate entries, digit patterns',count,len(D),flush=True)
+ free=[]
+ for shape,g in sorted(D.items(),key=lambda a:(sum(a[0]),a[0])):
+  g.sort(key=pivot_order)
+  free.extend(free_coordinates(g,n))
+ print('binary equations: rank, nonpivots',count-len(free),len(free),flush=True)
+ mod=1<<(cap+1)
+ for t in free:
+  x=binary_entry(t,cap,G,floor)
+  if probe and x%mod:
+   print("sharp binary witness",t,val(x,2),flush=True)
+   return val(x,2)
+  check(x%mod==0,('nonzero binary residue',t,val(x,2) if x else 0))
+ print('direct nonpivot checks',len(free),'all vanish modulo 2^',cap+1,flush=True)
+ return cap+1

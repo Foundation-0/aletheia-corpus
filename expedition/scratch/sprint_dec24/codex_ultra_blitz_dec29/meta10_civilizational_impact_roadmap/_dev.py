@@ -1,0 +1,12 @@
+import runpy
+d=runpy.run_path('verify_portfolio_meta_audit.py')
+a=d['Audit'](d['discover']())
+print(len(a.kinds),flush=True)
+a.inspect()
+print(a.checked,flush=True)
+a.table_checks()
+print({s:c for s,c in a.counts.items() if c['strict_N1']},flush=True)
+a.mutation_checks()
+print('rejections',sum(x[5] for x in a.mutations),flush=True)
+a.spot()
+print(a.checked)

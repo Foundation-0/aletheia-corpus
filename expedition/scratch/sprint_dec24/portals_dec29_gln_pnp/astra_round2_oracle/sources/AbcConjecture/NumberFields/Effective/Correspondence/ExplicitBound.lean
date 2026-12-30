@@ -1,0 +1,17 @@
+import AbcConjecture.NumberFields.Effective.Correspondence.Main
+import AbcConjecture.NumberFields.Effective.Correspondence.Count
+import AbcConjecture.NumberFields.Effective.Correspondence.Psi
+import AbcConjecture.NumberFields.Effective.Correspondence.Situation
+import AbcConjecture.NumberFields.Effective.Correspondence.Parameters
+import AbcConjecture.NumberFields.Effective.Correspondence.Core
+import AbcConjecture.NumberFields.Effective.Correspondence.ConstantsArithmetic
+import AbcConjecture.NumberFields.Effective.Correspondence.NumericalBounds
+import AbcConjecture.NumberFields.LiouvilleRule.WordsAndMirrors
+
+namespace AbcNumberFields.E.EffectiveCorrespondence
+
+theorem dictionary_at_dictionaryUniformBound : AbcNumberFields.E.DicAt dictionaryUniformBound :=
+  dictionaryAt_uniformBound_of_stages G.bridgeG volLipE genE countAllE countLowE layerE cntLeE totalE cokerE circleLengthImplication_holds letterTReduction_holds letterCReduction_holds situationReduction_holds explicitParameterExistence_holds
+    dicCoreE dictionaryConstantBound_holds dictionaryNatBoundOfConstant_holds dictionaryBoundMonotone_holds
+
+end AbcNumberFields.E.EffectiveCorrespondence

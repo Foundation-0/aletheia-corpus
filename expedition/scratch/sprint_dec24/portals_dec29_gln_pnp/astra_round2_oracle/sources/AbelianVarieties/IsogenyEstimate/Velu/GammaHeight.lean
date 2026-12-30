@@ -1,0 +1,14 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.ValuationBound
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.ComplexBound
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.GammaSumFormula
+import AbelianVarieties.IsogenyEstimate.Velu.HeightBounds
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.V
+
+theorem gamma_height_bound : IsogenyEstimate.V.V6b := IsogenyEstimate.V.VeluHeightBounds.gamma_height_bound_of_legendreSubgroupHeightBound IsogenyEstimate.C.torsionAbscissaValuationBound_holds IsogenyEstimate.C.legendreTorsionComplexBound_holds IsogenyEstimate.C.gamma_sum_formula
+
+end IsogenyEstimate.V

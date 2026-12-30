@@ -1,0 +1,13 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.LegendreCurve.TorsionIntegrality
+import AbelianVarieties.IsogenyEstimate.Lifting.TorsionLiftingOfIntegrality
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.L
+
+theorem torsion_lifting : IsogenyEstimate.L.L1i := IsogenyEstimate.L.torsion_lifting_of_integrality IsogenyEstimate.C.torsionCoordinatesIntegral_holds IsogenyEstimate.C.C4y_holds IsogenyEstimate.C.C4diff_holds
+theorem invariantDerivationFormulas_holds : IsogenyEstimate.L.InvariantDerivationFormulas := IsogenyEstimate.L.invariantDerivationFormulas_of_C4 IsogenyEstimate.C.C4y_holds IsogenyEstimate.C.C4diff_holds
+
+end IsogenyEstimate.L

@@ -1,0 +1,19 @@
+module
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.LevelFourOfGenerators
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.SquareConstant
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.Cocycle
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.CongruenceSubgroup.LevelTwoGenerators
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.Translation
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.LowerTranslation
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaBicone.ThetaNullFactor.Unimodular
+
+@[expose] public section
+
+namespace AbcNumberFields.ThetaHeights
+
+theorem thetaNullFactorValue_holds : ThetaNullFactorValue :=
+  thetaNullFactorValueOf_holds thetaNullFactorConstant_holds thetaNullFactorCocycle_holds
+    levelTwoGenerators_holds thetaNullFactorTranslationValue_holds
+    thetaNullFactorLowerValue_holds thetaNullFactorUnimodularValue_holds
+
+end AbcNumberFields.ThetaHeights

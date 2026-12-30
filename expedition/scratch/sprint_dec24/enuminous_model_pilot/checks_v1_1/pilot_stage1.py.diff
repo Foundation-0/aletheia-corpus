@@ -1,0 +1,41 @@
+--- pilot_stage1.py	2026-12-28 21:39:52.369439328 -0600
++++ pilot_stage1_v1_1.py	2026-12-28 22:02:44.178953218 -0600
+@@ -19,7 +19,7 @@
+ 
+ HERE = Path(__file__).resolve().parent
+ VENV = Path("[REDACTED_SECRET:unix_home_path]/.venvs/aletheia-gpu")
+-SPEC = "760cf4963d18166c650cc239f345044d231f044a8e427b2ce40c792751a8418f"
++SPEC = "8f691ae2993af75d4900bd2aad9c3866931e5e02b113b8ff28b63e54157919bf"
+ 
+ 
+ def require(ok, why):
+@@ -74,7 +74,7 @@
+ from torch import nn
+ import torch.nn.functional as F
+ 
+-CFG = checked(HERE / "stage1.json", SPEC)
++CFG = checked(HERE / "stage1_v1_1.json", SPEC)
+ M, OPT, GATE = CFG["model"], CFG["optimizer"], CFG["gate"]
+ ROOT = Path(CFG["output"])
+ SCRIPT = digest(Path(__file__).read_bytes())
+@@ -336,8 +336,9 @@
+ 
+ def run_stage(train, receipt, start):
+     require(os.environ.get("CUDA_VISIBLE_DEVICES") != "", "CUDA hidden, refusing training")
+-    require(torch.cuda.device_count() == 1 and "4060" in torch.cuda.get_device_name(0),
+-            "requires a single visible 4060")
++    require(torch.cuda.device_count() == 1 and torch.cuda.get_device_properties(0).total_memory >= 7 * 2**30
++            and torch.version.cuda is not None, "requires a single visible NVIDIA CUDA GPU with at least 7 GiB")
++    receipt["device_name"] = torch.cuda.get_device_name(0)
+     ROOT.mkdir(exist_ok=False)
+     emit(ROOT / "start.json", receipt)
+     torch.cuda.set_per_process_memory_fraction(min(.75, 6 * 2**30 / torch.cuda.get_device_properties(0).total_memory))
+@@ -345,7 +346,7 @@
+     peak = torch.cuda.max_memory_reserved() / 2**30
+     require(peak <= GATE["peak_gib"], "KILL memory")
+     emit(ROOT / "freeze.json", dict(spec=SPEC, script=SCRIPT, models=models, inputs=receipt["inputs"],
+-                                    peak_reserved_gib=peak, torch=torch.__version__))
++                                    peak_reserved_gib=peak, torch=torch.__version__, device_name=receipt["device_name"]))
+     # Each study is a separate fixed CPU replay with no other study's results as input.
+     for name in LOCKS:
+         remaining = GATE["seconds"] - (time.monotonic() - start)

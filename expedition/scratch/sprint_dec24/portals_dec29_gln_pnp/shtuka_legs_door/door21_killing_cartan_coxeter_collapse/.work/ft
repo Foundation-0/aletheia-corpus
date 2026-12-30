@@ -1,0 +1,421 @@
+"""Door 21. Exact Cartan-constituent arithmetic. See the accompanying proof.
+The oracle uses no imported root, dimension, Weyl or mixed-content tables.
+"""
+from collections import Counter, defaultdict
+from fractions import Fraction
+from functools import lru_cache
+from hashlib import sha256
+from itertools import combinations, product
+from math import factorial, gcd, lcm, prod, comb
+from os import environ
+
+def check(ok, label):
+ if not ok:raise ArithmeticError(label)
+def exact(a,b):
+ q,r=divmod(a,b)
+ check(not r,("divisibility",a,b))
+ return q
+def val(x,p):
+ check(x and p>1,("valuation domain",x,p))
+ if p==2:return (x&-x).bit_length()-1
+ s=0
+ while x%p==0:x//=p;s+=1
+ return s
+def leg(n,p):
+ s=0
+ while n:
+  n//=p;s+=n
+ return s
+def fact(t):return prod(map(factorial,t))
+def multi(t):return fact(Counter(t).values())
+def dot(a,b):return sum(x*y for x,y in zip(a,b,strict=True))
+def transpose(A):return tuple(zip(*A))
+def mv(A,x):return tuple(dot(a,x) for a in A)
+def basis(n):return tuple(tuple(int(i==j) for i in range(n)) for j in range(n))
+def primes(n):return tuple(p for p in range(2,n+1) if all(p%i for i in range(2,p) if i*i<=p))
+EX={'G2':(1,5),'F4':(1,5,7,11),'E6':(1,4,5,7,8,11),'E7':(1,5,7,9,11,13,17),'E8':(1,7,11,13,17,19,23,29)}
+def data(t,n):
+ if t=='A':e=tuple(range(1,n+1));hv=n+1;idx=n+1
+ elif t in 'BC':e=tuple(range(1,2*n,2));hv=2*n-1 if t=='B' else n+1;idx=2
+ elif t=='D':e=tuple(sorted((*range(1,2*n-2,2),n-1)));hv=2*n-2;idx=4
+ else:
+  e=EX[t+str(n)]; hv={'G':4,'F':9}.get(t,1+max(e));idx=9-n if t=='E' else 1
+ return e,hv,idx
+def cartan(t,n):
+ A=[[2*x for x in e] for e in basis(n)]
+ edges=[(i,i+1) for i in range(n-1)]
+ if t=='D':edges[-1]=(n-3,n-1)
+ if t=='E':edges=[(0,2),(1,3)]+edges[2:]
+ for i,j in edges:A[i][j]=A[j][i]=-1
+ if t=='B':A[-1][-2]=-2
+ if t=='C':A[-2][-1]=-2
+ if t=='G':A[0][1]=-3
+ if t=='F':A[2][1]=-2
+ return tuple(map(tuple,A))
+def det(A):
+ # Fraction-free elimination, including row exchanges
+ B=list(map(list,A))
+ sign=last=1
+ for i in range(len(A)-1):
+  k=next(k for k in range(i,len(A)) if B[k][i])
+  if k!=i:B[k],B[i]=B[i],B[k];sign=-sign
+  a=B[i][i]
+  for j in range(i+1,len(A)):
+   b=B[j][i]
+   for k in range(i+1,len(A)):B[j][k]=exact(a*B[j][k]-b*B[i][k],last)
+  last=a
+ return sign*B[-1][-1]
+def positive(A):
+ todo=list(basis(len(A))); found=set(todo)
+ while todo:
+  a=todo.pop()
+  for i,r in enumerate(A):
+   b=a[:i]+(a[i]-dot(r,a),)+a[i+1:]
+   if b not in found:
+    found.add(b);todo.append(b)
+    check(len(found)<=240,'root count')
+ P=sorted((a for a in found if min(a)>=0),key=lambda b:(sum(b),b))
+ check(found==set(P)|{tuple(-x for x in a) for a in P},'signs')
+ check(all(all(x<=y for x,y in zip(a,P[-1])) for a in P),'highest')
+ return P
+def weyl(A):
+ # Orbit of the final fundamental coweight in each prefix parabolic.
+ order=1
+ for k in range(1,len(A)+1):
+  todo=[(0,)*(k-1)+(1,)];seen=set(todo)
+  while todo:
+   x=todo.pop()
+   for i,v in enumerate(x):
+    if v:
+     y=tuple(x[j]-v*A[i][j] for j in range(k))
+     if y not in seen:seen.add(y);todo.append(y)
+  order*=len(seen)
+ return order
+def analyze(t,n):
+ e,hv,index=data(t,n)
+ A=cartan(t,n)
+ R=positive(A);S=positive(transpose(A))
+ h=1+sum(R[-1]);m=len(R)*2
+ check(m==n*h==2*sum(e)==2*len(S) and h==1+max(e)==1+sum(S[-1]),'degrees')
+ for P in (R,S):check(Counter(map(sum,P))==Counter(j for x in e for j in range(1,x+1)),'heights')
+ scales=[1]*n
+ if t=='B':scales[-1]=2
+ if t=='C':scales[:-1]=[2]*(n-1)
+ if t=='G':scales[0]=3
+ if t=='F':scales[2:]=[2,2]
+ check(all(A[i][j]*scales[j]==A[j][i]*scales[i] for i in range(n) for j in range(n)),'length ratios')
+ theta_dual=tuple(exact(x,b) for x,b in zip(R[-1],scales))
+ check(theta_dual in S and hv==1+sum(theta_dual),'coroot of highest root')
+ twice=tuple(map(sum,transpose(S)))
+ check(mv(transpose(A),twice)==(2,)*n and det(A)==index,'rho and index')
+ W=weyl(A)
+ check(W==prod(x+1 for x in e),'Weyl order')
+ H=prod(map(sum,R)); check(H==fact(e),'height product')
+ E=factorial(m)*2**m*H**2
+ signed=factorial(m)*prod(-dot(mv(A,x),twice)**2 for x in R)
+ check(signed==(-1)**len(R)*E and Fraction(1,signed).denominator==E,'scalar')
+ check(factorial(m)==sum((-1)**i*comb(m,i)*i**m for i in range(m+1)),'full projection')
+ print('m h hv index W',m,h,hv,index,W)
+ print('theta, coroot(theta), theta(dual)',R[-1],theta_dual,S[-1])
+ print('twice rho coroot coordinates',twice,'exponents',e)
+ print('signed E',signed)
+ print('signed E sha256',sha256(str(signed).encode('ascii')).hexdigest())
+ return A,R,e,h,E,H,twice
+
+def repeated(t,n,R,H,twice):
+ # The target class of the dual highest weight is -rho^vee.
+ if all(x%2==0 for x in twice):return 1
+ if t=='A':
+  d=n+1; k=d//2; s=2**val(k,2)
+
+  # Orbit of (k // s) times the s-th fundamental weight.
+  check(d%2==0 and val(comb(d,s),2)==1,'A central class')
+  return 2
+ if t in 'BD':
+  check((n*(n+(1 if t=='B' else -1))//2)%2==1,'odd class')
+  return 2**val(2*n,2)
+ if t=='C':return 2**n
+ check(t=='E' and n==7,'remaining central class')
+ dims=[exact(prod(sum(x)+x[i] for x in R),H) for i in (1,4,6)]
+ check(dims==[912,27664,56] and gcd(*dims)==8,'odd dimensions')
+ return 8
+
+def change_lattice(T,p,k,d):
+ """Polar substitution last = d*z - sum(previous), modulo p**k.
+ States store the sorted completed axes, unprocessed axes, residual degree.
+ """
+ mod=p**k
+ B={((),a[:i]+a[i+1:],j):x%mod for a,x in T.items() if x%mod for i,j in enumerate(a)}
+ rank=len(next(iter(T)))
+ for _ in range(rank-1):
+  V={}
+  for (done,t,z),c in B.items():
+   for i,j in enumerate(t):
+    if i and j==t[i-1]:continue
+    rest=t[:i]+t[i+1:]
+    for h in range(max(0,done[-1]-j) if done else 0,z+1):
+     if rest and j+h>rest[0]+z-h:break
+     if not rest and pow(d,z-h,mod)==0:continue
+     x=c*comb(j+h,h)*(-1)**h%mod
+     if not x:continue
+     slot=(done+(j+h,),rest,z-h)
+     V[slot]=(V.get(slot,0)+x)%mod
+  B={t:x for t,x in V.items() if x}
+ return {done+(z,):x*d**z%mod for (done,_,z),x in B.items() if x*d**z%mod}
+
+def classical_prime(t,n,p):
+ """Expand the two alternants together, grouped by their relative permutation.
+ An omitted orbit has polar valuation strictly above the current trial value.
+ """
+ e={'A':range(1,n+1),'B':range(1,2*n,2),'C':range(1,2*n,2),'D':range(0,2*n,2)}[t]
+ d={'A':n+1,'B':2,'C':1,'D':2}[t]
+ f=[leg(i,p) for i in range(4*n+1)]
+ base=2*sum(f[i] for i in e)
+ pref=2*n if t=='C' and p==2 else 0
+ coeffs=[[f[x+r]-f[x]-f[r] for r in e] for x in e]
+ for level in range(leg(n*(1+max(e))*2,p)+1):
+  order=sorted(range(n),key=lambda l:sum(c<=level for c in coeffs[l]))
+  sign=(-1)**sum(x>y for l,y in enumerate(order) for x in order[:l])
+  choices=[[(k,r+e[l],coeffs[l][k]) for k,r in enumerate(e) if coeffs[l][k]<=level] for l in order]
+  @lru_cache(None)
+  def lower(mask):
+   l=mask.bit_count()
+   if l==n:return 0
+   return min((c+lower(mask|1<<k) for k,u,c in choices[l] if not mask>>k&1),default=level+1)
+  if lower(0)>level:continue
+  total=Counter()
+  def go(l,mask,a,rem,s):
+   if l==n:
+    total[tuple(sorted(a))]+=s
+    return
+   if lower(mask)>rem:return
+   for k,u,c in choices[l]:
+    if mask>>k&1 or c>rem:continue
+    m=a.count(u)
+    cc=c+f[m+1]-f[m]
+    if cc<=rem:go(l+1,mask|1<<k,a+[u],rem-cc,-s if (mask>>k).bit_count()%2 else s)
+  go(0,0,[],level,sign)
+  T={a:exact(c*fact(a)*multi(a),p**base) for a,c in total.items() if c}
+  if not T:continue
+  if d%p==0:
+   W=change_lattice(T,p,level+1,d)
+  else:W={a:c for a,c in T.items() if c%(p**(level+1))}
+  if W:
+   a=min(W)
+   check(val(W[a],p)==level and sum(a)==2*sum(e),'first nonzero residue')
+   return base+level+pref,a,('kernel' if d%p==0 else 'axes')
+ raise ArithmeticError('finite source bound')
+
+def classical_case(t,n,h):
+ # Coordinates are differences from the last entry in A. Otherwise ordinary
+ # Euclidean coordinates. Clear the lattice index before shifting to dominance.
+ scale={'A':n+1,'B':2,'C':1,'D':2}[t]
+ e={'A':range(1,n+1),'B':range(1,2*n,2),'C':range(1,2*n,2),'D':range(0,2*n,2)}[t]
+ check(all(a+b==h for a,b in zip(e,reversed(e))),'complement permutation')
+ # Balanced diagonal entries are positive after taking absolute values.
+ balanced=factorial(n)*factorial(h)**n*scale**(n*h)*(4**n if t=='C' else 1)
+ labels=[]
+ for i in range(n):
+  y=[scale*j for j in basis(n)[i]]
+  if t=='A':check(sum(y)%(n+1)==0,'A kernel')
+  if t in 'BD':check(sum(y)%2==0,'even lattice')
+  last={'A':y[-1],'B':y[-1],'C':2*y[-1],'D':y[-2]+y[-1] if n>1 else 0}[t]
+  labels.append(tuple(a-b for a,b in zip(y,y[1:]))+(last,))
+ res={}
+ for p in primes(h):
+  v,a,frame=classical_prime(t,n,p)
+  check(v>0,'factorial lower')
+  res[p]=v
+  print('minimum',p,v,frame,a)
+ return res,[(balanced,(h,)*n,labels)]
+
+def full_small(t,R):
+ """Full expansion in fundamental coweights, det Cartan = 1."""
+ n=len(R[0]);D={(0,)*n:1}
+ for root in R*2:
+  out=Counter()
+  for i,x in enumerate(root):
+   if x:
+    for a,v in D.items():out[a[:i]+(a[i]+1,)+a[i+1:]]+=v*x
+  D=out
+ check(sum(D.values())==prod(map(sum,R))**2,'all coefficients')
+ entries={a:c*fact(a) for a,c in D.items()}
+ M=gcd(*entries.values())
+ check(M=={'G':345600,'F':1342818994461121865318400000000}[t],'Door 17 mixed')
+ print('full expansion',len(D))
+ return M,[(x,a,basis(n)) for a,x in sorted(entries.items())]
+
+def parts(s,k,lo=0,hi=120,step=1):
+ if k==1:
+  if lo<=s<=hi and (s-lo)%step==0:yield (s,)
+  return
+ for i in range(lo,min(hi,(s-step*k*(k-1)//2)//k)+1,step):
+  for p in parts(s-i,k-1,i+step,hi,step):yield (i,)+p
+
+def axes(n):
+ return ([tuple(2*int(i==j)-2*int(j==5) for j in range(8)) for i in range(5)]+[(1,1,1,1,1,-5,1,-1)] if n==6 else
+ [tuple(2*int(i==j)-1 for j in range(7))+(5,) for i in range(7)] if n==7 else
+ [tuple(4*int(i==j) for j in range(8)) for i in range(8)])
+def roots(n):
+ R=[]
+ for i,j in combinations(range(8),2):
+  for b in ((-2,2) if n==8 else (-2,)):
+   if n!=6 or (i<6)==(j<6):
+    R.append(tuple(2*int(l==i)+b*int(l==j) for l in range(8)))
+ for v in product((1,-1),repeat=8):
+  if v[0]>0 and (n==8 and prod(v)==-1 or n<8 and sum(v)==0 and (n==7 or sum(v[:6])==0)):R.append(v)
+ return R
+def orbit(n):
+ # Enumerate regular Weyl orbit modulo S5, S7, W(D8), respectively.
+ # The state is 4*w(rho). The root list and evaluation axes are doubled.
+ R=roots(n)
+ axis=axes(n)
+ d=5 if n==6 else n
+ rho=tuple(map(sum,zip(*R)))
+ print('root',n,len(R),rho,flush=True)
+ def canon(w):
+  a=tuple(map(abs,w)) if n==8 else w[:d]
+  sign=(-1)**sum(x>y for i,y in enumerate(a) for x in a[:i])
+  b=sorted(a)
+  if n==8 and prod(w)<0:b[0]=-b[0]
+  return tuple(b)+w[d:],sign
+ root,sg=canon(rho)
+ seen={root:sg}
+ stack=[root]
+ while stack:
+  v=stack.pop()
+  for s in R:
+   j=dot(v,s)
+   if j%4:raise ArithmeticError
+   b,sg=canon(tuple(x-y*(j//4) for x,y in zip(v,s)))
+   c=-seen[v]*sg
+   if b in seen:
+    if seen[b]!=c: raise ValueError(b,v,s)
+   else:
+    stack.append(b)
+    seen[b]=c
+ check(len(seen)=={6:432,7:576,8:135}[n],'W cosets')
+ cs=Counter()
+ for w,c in seen.items():
+  v=tuple(dot(e,w)//8 for e in axis)
+  if any(dot(e,w)%8 for e in axis):raise ArithmeticError
+  if n==7 and v[0]+v[-1]>0:
+   v=tuple(-x for x in reversed(v))
+  cs[v]+=c
+ return cs
+def calc(n):
+ # Weyl denominator at its first nonzero homogeneous degree.
+ # Ordered exponents select one entry per alternating orbit.
+ # Dynamic Laplace expansion reuses every shared exponent prefix.
+ cs=orbit(n)
+ print('cosets',len(cs),flush=True)
+ d=5 if n==6 else n
+ rr=range(d)
+ A={}
+ tables=[]
+ for k in range(1,d+1):
+  old=list(combinations(rr,k-1))
+  tables.append([[(old.index(cols[:i]+cols[i+1:]),j,(-1)**(k-1-i)) for i,j in enumerate(cols)] for cols in combinations(rr,k)])
+ for p in range(2 if n==8 else 1):
+  N=len(roots(n))
+  tt=[t+((N-j,) if n==6 else ()) for j in (range(N+1) if n==6 else (N,)) for t in parts(j,d,p,78,2 if n==8 else 1)]
+  dd=dict.fromkeys(tt,0)
+  check(max(map(max,tt))<=78,'exponent bound')
+  for v,c in cs.items():
+   if p and not v[0]:continue
+   powers=[[x**a for x in v] for a in range(79)]
+   cache={():[1]}
+   def wedge(t):
+    if t in cache:return cache[t]
+    w=wedge(t[:-1])
+    h=powers[t[-1]]
+    a=[sum(w[i]*h[j]*z for i,j,z in l) for l in tables[len(t)-1]]
+    cache[t]=a
+    return a
+   for t in tt: dd[t]+=c*wedge(t[:d])[0]*(powers[t[-1]][-1] if n==6 else 1)
+  for t,v in dd.items():
+   if v:
+    b=prod(factorial(x) for x in t)
+    v*=128 if n==8 else 1
+    if v%b:raise ValueError(t,v)
+    A[t]=v//b
+  print('alternating expansion, cumulative orbit count',len(A),flush=True)
+ return A
+
+def change7(A):
+ layers=[A]
+ for k in range(1,43):
+  u=Counter()
+  for t,v in layers[-1].items():
+   for i,x in enumerate(t):
+    if x and (not i or x>t[i-1]+1):
+     u[t[:i]+(x-1,)+t[i+1:]]+=x*v
+  layers.append({t:c//k for t,c in u.items() if c})
+ cur=layers.pop()
+ while layers:
+  saved=layers.pop()
+  u=Counter({t:v*5**(42-len(layers)) for t,v in saved.items()})
+  for t,v in cur.items():
+   for i,x in enumerate(t):
+    if i==6 or x+1<t[i+1]:u[t[:i]+(x+1,)+t[i+1:]]-=v
+  cur=u
+ if any(v%5**42 for v in cur.values()):raise ValueError
+ return {t:v//5**42 for t,v in cur.items() if v}
+
+def target(A,t,d):
+ t=tuple(sorted(t[:d],key=lambda x:t[:d].count(x)))+t[d:]
+ last=t.index(t[d-1])
+ def rec(i,uu,bb,sign):
+  if i==last:
+   if uu[-1]>t[i]:return 0
+   b=bb+[t[i]-x for x in uu]
+   v=A.get(tuple(sorted(b))+ex,0)
+   if v:return sign*v*(-1)**sum(x>y for i,y in enumerate(b) for x in b[:i])
+   return 0
+  s=0
+  for k,x in enumerate(uu):
+   if x>t[i]:continue
+   if i and t[i]==t[i-1] and x<t[i]-bb[-1]:continue
+   if t[i]-x in bb:continue
+   s+=rec(i+1,uu[:k]+uu[k+1:],bb+[t[i]-x],sign*(-1)**k)
+  return s
+ tot=0
+ for a,v in A.items():
+  ex=tuple(x-y for x,y in zip(t[d:],a[d:]))
+  if any(x<0 for x in ex) or any(x>y for x,y in zip(a[:d],sorted(t[:d]))):continue
+  tot+=v*rec(0,a[:d],[],1)
+ return tot*prod(map(factorial,t))*prod(map(factorial,Counter(t[:d]).values()))
+
+def frame(n,mode):
+ # Recover simple root pairings and check the entire embedded root system
+ # against the Cartan generator. Signs and scaling are fixed by doubled vectors.
+ R=roots(n)
+ U=set(R)
+ simple=[x for x in R if not any(tuple(a-b for a,b in zip(x,y)) in U for y in R)]
+ check(len(simple)==n,'indecomposable roots')
+ A=tuple(tuple(exact(dot(x,y),4) for y in simple) for x in simple)
+ P=positive(A)
+ check(len(P)==len(R) and det(A)==9-n,'embedded type')
+ check({mv(transpose(simple),x) for x in P}==U,'embedded roots')
+ Y=axes(n)
+ if mode=='A7':Y=[tuple(2*int(j==i) for j in range(7))+(-2,) for i in range(7)]
+ if mode=='spin8':Y=[tuple(2*int(j==i)-1 for j in range(8)) for i in range(8)]
+ B=[tuple(exact(dot(x,y),4) for x in simple) for y in Y]
+ idx=exact(abs(det(B)),9-n)
+ check(idx=={'A7':2,'spin8':3}.get(mode,{6:1,7:5,8:256}[n]),'frame index')
+ # Each vector expressed in the coroot basis by Cramer's rule.
+ for b in B:
+  for i in range(n):
+   check(det(A[:i]+(b,)+A[i+1:])%(9-n)==0,'root lattice membership')
+ if mode=='spin8' or (n==7 and mode=='main'):
+  # Recover the mod-2 reflection directions used in the binary elimination.
+  for k in ([1,5] if n==8 else [3]):
+   J=range(k)
+   check(any(tuple(u%2 for u in mv(B,x))==tuple(int(i not in J) for i in range(n)) and
+             all(exact(det(B[:i]+[mv(A,x)]+B[i+1:]),9-n)%2==int(i in J) for i in range(n)) for x in P),'reflection')
+ print('frame',mode,'index',idx,'simple pairings in embedded order',B)
+ return B
+
+for n in [6,7,8]:
+ frame(n,'main')
+ if n!=6:frame(n,'spin8' if n==8 else 'A7')

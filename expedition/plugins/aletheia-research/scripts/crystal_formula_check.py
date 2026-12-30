@@ -3,7 +3,8 @@ r"""2-second Hot-Cache Mind Crystal schema & verbatim formula-survival verifier 
 
 Reverses the `3.4%` compaction formula-survival collapse diagnosed in `cave-expedition` Issue #39:
   1. Verifies the 5-slot patch-in-place Mind Crystal schema (`Slot 1..Slot 5`), LF-only endings,
-     zero host-path leaks, bounded token footprint (`<= 32,768 B`), and static KV-cache-friendly
+     zero host-path leaks, bounded token footprint (`<= 32,768 B` hard; `SIZE_OVER_24KB` warning at
+     `--max-bytes 24576`, an error only with `--strict-size`), and static KV-cache-friendly
      prefix hygiene (no volatile ISO timestamps in the first 3 lines).
   2. Extracts substantive mathematical relations/formulae (`$...$`, `$$...$$`, equations/inequalities
      with `=`, `<=`, `>=`, `\le`, `\ge`, `\equiv`, `\implies`, `\succeq`, exact rationals) and
@@ -28,6 +29,7 @@ from typing import Any
 
 SCHEMA = "aletheia.crystal_formula_check.v1"
 MAX_CRYSTAL_BYTES = 32_768
+SIZE_WARN_BYTES = 24_576  # I1 health gate: warn above 24 KiB; error only with --strict-size
 REQUIRED_SLOTS = (
     "## Slot 1",
     "## Slot 2",
@@ -79,8 +81,11 @@ def check_crystal(
     min_formulas: int = 8,
     source_paths: list[Path] | None = None,
     min_survival: float = 0.0,
+    max_bytes: int = SIZE_WARN_BYTES,
+    strict_size: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
+    warnings: list[str] = []
     if not crystal_path.is_file() or crystal_path.is_symlink():
         return {
             "path": crystal_path.name,
@@ -95,6 +100,11 @@ def check_crystal(
         errors.append("CRLF line endings detected (LF-only required)")
     if n_bytes == 0 or n_bytes > MAX_CRYSTAL_BYTES:
         errors.append(f"byte size {n_bytes} outside (0, {MAX_CRYSTAL_BYTES}]")
+    over_size = n_bytes > max_bytes
+    size_status = (f"SIZE_OVER_{max_bytes // 1024}KB" if max_bytes % 1024 == 0 else f"SIZE_OVER_{max_bytes}B") if over_size else "OK"
+    if over_size:
+        msg = f"{size_status}: {n_bytes} B > {max_bytes} B size gate"
+        (errors if strict_size else warnings).append(msg)
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
@@ -151,12 +161,16 @@ def check_crystal(
     result: dict[str, Any] = {
         "path": crystal_path.name,
         "bytes": n_bytes,
+        "size_bytes": n_bytes,
+        "size_max_bytes": max_bytes,
+        "size_status": size_status,
         "approx_tokens": (n_bytes + 3) // 4,
         "sha256": sha256,
         "formula_count": len(formulas),
         "sample_formulas": formulas[:5],
         "ok": len(errors) == 0,
         "errors": errors,
+        "warnings": warnings,
     }
     if survival_info is not None:
         result["source_survival"] = survival_info
@@ -197,6 +211,17 @@ def _self_test() -> dict[str, Any]:
         r_bad = check_crystal(bad, min_formulas=4)
         if r_bad["ok"] or len(r_bad["errors"]) < 2:
             raise RuntimeError(f"self-test bad crystal did not fail closed: {r_bad}")
+
+        big = tmp / "big.md"
+        big.write_bytes(good.read_bytes() + b"- pad\n" * 300)
+        r_warn = check_crystal(big, min_formulas=6, max_bytes=1024)
+        r_strict = check_crystal(big, min_formulas=6, max_bytes=1024, strict_size=True)
+        if not r_warn["ok"] or r_warn["size_status"] != "SIZE_OVER_1KB" or not r_warn["warnings"]:
+            raise RuntimeError(f"self-test size gate warn mode failed: {r_warn}")
+        if r_strict["ok"] or not any("SIZE_OVER_1KB" in e for e in r_strict["errors"]):
+            raise RuntimeError(f"self-test size gate strict mode did not fail closed: {r_strict}")
+        if r_ok["size_status"] != "OK":
+            raise RuntimeError(f"self-test small crystal flagged oversize: {r_ok}")
     return {"schema": SCHEMA, "self_test": "PASS"}
 
 
@@ -207,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", nargs="*", default=None, help="Optional primary files to measure verbatim formula survival against.")
     ap.add_argument("--min-formulas", type=int, default=8)
     ap.add_argument("--min-survival", type=float, default=0.0)
+    ap.add_argument("--max-bytes", type=int, default=SIZE_WARN_BYTES, help="Crystal size health gate in bytes (default 24576); over-limit is a warning unless --strict-size.")
+    ap.add_argument("--strict-size", action="store_true", help="Treat --max-bytes overruns as errors (exit 1).")
     ap.add_argument("--print-compact-template", action="store_true")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--json", action="store_true")
@@ -234,7 +261,14 @@ def main(argv: list[str] | None = None) -> int:
 
     srcs = [Path(os.path.expanduser(p)) for p in ns.source] if ns.source else None
     results = [
-        check_crystal(t, min_formulas=ns.min_formulas, source_paths=srcs, min_survival=ns.min_survival)
+        check_crystal(
+            t,
+            min_formulas=ns.min_formulas,
+            source_paths=srcs,
+            min_survival=ns.min_survival,
+            max_bytes=ns.max_bytes,
+            strict_size=ns.strict_size,
+        )
         for t in targets
     ]
     all_ok = all(r["ok"] for r in results)
@@ -242,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         "schema": SCHEMA,
         "ok": all_ok,
         "crystals_checked": len(results),
+        "size_gate": {"max_bytes": ns.max_bytes, "strict": ns.strict_size, "over": sum(1 for r in results if r.get("size_status", "OK") != "OK")},
         "results": results,
     }
     if ns.json:
@@ -251,10 +286,13 @@ def main(argv: list[str] | None = None) -> int:
             status = "PASS" if r["ok"] else "FAIL"
             print(
                 f"[{status}] {r['path']}: {r.get('bytes', 0)} B (~{r.get('approx_tokens', 0)} tok), "
-                f"formulas={r['formula_count']}, sha256={str(r.get('sha256', ''))[:12]}"
+                f"formulas={r['formula_count']}, sha256={str(r.get('sha256', ''))[:12]}, "
+                f"size_status={r.get('size_status', 'n/a')}"
             )
             for err in r["errors"]:
                 print(f"  - ERROR: {err}")
+            for w in r.get("warnings", []):
+                print(f"  - WARN: {w}")
     return 0 if all_ok else 1
 
 

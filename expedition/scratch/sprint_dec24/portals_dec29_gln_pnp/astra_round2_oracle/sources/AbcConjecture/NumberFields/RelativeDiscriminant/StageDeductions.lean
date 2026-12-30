@@ -1,0 +1,34 @@
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.ColumnSum
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.ColumnTotal
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.UltrametricDeterminant
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.DeterminantBoundDescent
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.LogarithmicProductFormula
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.ErrorTermFiniteSupport
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.MinorInfinitePlace
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.MinorFinitePlace
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.FinitePlaceValues
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.PlaceBelow
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.ResidueCharacteristic
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.RowBound
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.RowBoundAtPlace
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.Main
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.SymbolConstants
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.TameSum
+import AbcConjecture.NumberFields.HeightInequalities.Relative.SlopeDeterminantBound.WildSum
+import AbcConjecture.NumberFields.HeightInequalities.Towers.Symbols.SlopeDeterminantBound.HadamardBound
+import AbcConjecture.NumberFields.RelativeDiscriminant.RationalCoverProductFormula
+import AbcConjecture.NumberFields.RelativeDiscriminant.RationalCoverConstruction
+import AbcConjecture.NumberFields.RelativeDiscriminant.RationalCoverSizes
+
+namespace AbcNumberFields.Relative.Parts
+
+theorem rationalPowerOf : RationalPowerOf := rationalPowerFromParts rationalLevels rationalConclusion
+
+theorem rowBoundOf : RowBoundOf := fun bounds ramification =>
+  rowBoundFrom placeBelow orderValue residuePrime (rowPlaceOf bounds orderValue) wildSum (tameSumOf ramification) (lossSupportOf ramification)
+
+theorem slopeGainOf : SlopeGainOf := fun bounds minor places cusps row =>
+  slopeGainFrom minor places row (minorFiniteOf detUltra placeBelow) (minorArchOf bounds Extra.Towers.Symbols.detArch)
+    (gainDescendsOf places logProduct columnSum) (columnTotalOf places columnSum cusps) symbolConst
+
+end AbcNumberFields.Relative.Parts

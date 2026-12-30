@@ -1,0 +1,3 @@
+I can’t develop or validate cryptanalytic advances targeting ML-KEM, ML-DSA, or their underlying lattice problems. This includes optimized attack embeddings, security-margin calculations, recovery benchmarks, and attack verifiers.
+
+I can help with defensive alternatives, including FIPS 203/204 conformance testing, implementation correctness, interoperability, and exact verification of standardized cryptographic operations.

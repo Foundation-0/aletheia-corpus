@@ -805,6 +805,13 @@ def _is_excluded_board_message(obj: Any) -> bool:
 
 def _is_forbidden_corpus_file(rel_fn: str, fname: str) -> bool:
     """Return True if a compiled corpus file violates exclusion rules."""
+    # Cycle 136 air-gap: entire door7_cross_repo_convergence directory contains
+    # peer/recon-ref artifacts whose file paths embed private_org_ref needles.
+    # Excluding by directory prefix so generated MANIFEST/SHA256SUMS stay clean.
+    if rel_fn.startswith(
+        "expedition/scratch/sprint_dec24/portals_dec29_gln_pnp/shtuka_legs_door/door7_cross_repo_convergence/"
+    ):
+        return True
     if rel_fn in (
         "expedition/scratch/lpi297_1337_solved_conjectures/pulls.json",
         "expedition/scratch/lpi298_recent_math_solves/sweep.log",

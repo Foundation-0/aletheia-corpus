@@ -1,0 +1,16 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.Action
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.PairToriOfLevels
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.PairUnipotentOfTori
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.PairProductOfUnipotent
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.PlaneLevelsOfRule
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.PlaneBasePoint
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.ActionOfPlanes
+
+namespace AbcNumberFields.DegreeFree.Continued
+open AbcNumberFields.DegreeFree
+
+theorem wittActionOf : WittActionOf :=
+  wittActionOf_of pairToriOfLevels pairUnipotentOfTori pairProductOfUnipotent planeLevelsOfRule planeBase
+    actionOfPlanes
+
+end AbcNumberFields.DegreeFree.Continued

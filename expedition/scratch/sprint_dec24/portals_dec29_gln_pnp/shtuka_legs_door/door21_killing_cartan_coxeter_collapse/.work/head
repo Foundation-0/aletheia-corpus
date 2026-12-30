@@ -1,0 +1,143 @@
+"""Door 21. Exact Cartan-constituent arithmetic. See the accompanying proof.
+The oracle uses no imported root, dimension, Weyl or mixed-content tables.
+"""
+from collections import Counter, defaultdict
+from fractions import Fraction
+from functools import lru_cache
+from hashlib import sha256
+from itertools import combinations, product
+from math import factorial, gcd, lcm, prod, comb
+from os import environ
+
+def check(ok, label):
+ if not ok:raise ArithmeticError(label)
+def exact(a,b):
+ q,r=divmod(a,b)
+ check(not r,("divisibility",a,b))
+ return q
+def val(x,p):
+ check(x and p>1,("valuation domain",x,p))
+ if p==2:return (x&-x).bit_length()-1
+ s=0
+ while x%p==0:x//=p;s+=1
+ return s
+def leg(n,p):
+ s=0
+ while n:
+  n//=p;s+=n
+ return s
+def fact(t):return prod(map(factorial,t))
+def multi(t):return fact(Counter(t).values())
+def dot(a,b):return sum(x*y for x,y in zip(a,b,strict=True))
+def transpose(A):return tuple(zip(*A))
+def mv(A,x):return tuple(dot(a,x) for a in A)
+def basis(n):return tuple(tuple(int(i==j) for i in range(n)) for j in range(n))
+def primes(n):return tuple(p for p in range(2,n+1) if all(p%i for i in range(2,p) if i*i<=p))
+EX={'G2':(1,5),'F4':(1,5,7,11),'E6':(1,4,5,7,8,11),'E7':(1,5,7,9,11,13,17),'E8':(1,7,11,13,17,19,23,29)}
+def data(t,n):
+ if t=='A':e=tuple(range(1,n+1));hv=n+1;idx=n+1
+ elif t in 'BC':e=tuple(range(1,2*n,2));hv=2*n-1 if t=='B' else n+1;idx=2
+ elif t=='D':e=tuple(sorted((*range(1,2*n-2,2),n-1)));hv=2*n-2;idx=4
+ else:
+  e=EX[t+str(n)]; hv={'G':4,'F':9}.get(t,1+max(e));idx=9-n if t=='E' else 1
+ return e,hv,idx
+def cartan(t,n):
+ A=[[2*x for x in e] for e in basis(n)]
+ edges=[(i,i+1) for i in range(n-1)]
+ if t=='D':edges[-1]=(n-3,n-1)
+ if t=='E':edges=[(0,2),(1,3)]+edges[2:]
+ for i,j in edges:A[i][j]=A[j][i]=-1
+ if t=='B':A[-1][-2]=-2
+ if t=='C':A[-2][-1]=-2
+ if t=='G':A[0][1]=-3
+ if t=='F':A[2][1]=-2
+ return tuple(map(tuple,A))
+def det(A):
+ # Fraction-free elimination, including row exchanges
+ B=list(map(list,A))
+ sign=last=1
+ for i in range(len(A)-1):
+  k=next(k for k in range(i,len(A)) if B[k][i])
+  if k!=i:B[k],B[i]=B[i],B[k];sign=-sign
+  a=B[i][i]
+  for j in range(i+1,len(A)):
+   b=B[j][i]
+   for k in range(i+1,len(A)):B[j][k]=exact(a*B[j][k]-b*B[i][k],last)
+  last=a
+ return sign*B[-1][-1]
+def positive(A):
+ todo=list(basis(len(A))); found=set(todo)
+ while todo:
+  a=todo.pop()
+  for i,r in enumerate(A):
+   b=a[:i]+(a[i]-dot(r,a),)+a[i+1:]
+   if b not in found:
+    found.add(b);todo.append(b)
+    check(len(found)<=240,'root count')
+ P=sorted((a for a in found if min(a)>=0),key=lambda b:(sum(b),b))
+ check(found==set(P)|{tuple(-x for x in a) for a in P},'signs')
+ check(all(all(x<=y for x,y in zip(a,P[-1])) for a in P),'highest')
+ return P
+def weyl(A):
+ # Orbit of the final fundamental coweight in each prefix parabolic.
+ order=1
+ for k in range(1,len(A)+1):
+  todo=[(0,)*(k-1)+(1,)];seen=set(todo)
+  while todo:
+   x=todo.pop()
+   for i,v in enumerate(x):
+    if v:
+     y=tuple(x[j]-v*A[i][j] for j in range(k))
+     if y not in seen:seen.add(y);todo.append(y)
+  order*=len(seen)
+ return order
+def analyze(t,n):
+ e,hv,index=data(t,n)
+ A=cartan(t,n)
+ R=positive(A);S=positive(transpose(A))
+ h=1+sum(R[-1]);m=len(R)*2
+ check(m==n*h==2*sum(e)==2*len(S) and h==1+max(e)==1+sum(S[-1]),'degrees')
+ for P in (R,S):check(Counter(map(sum,P))==Counter(j for x in e for j in range(1,x+1)),'heights')
+ scales=[1]*n
+ if t=='B':scales[-1]=2
+ if t=='C':scales[:-1]=[2]*(n-1)
+ if t=='G':scales[0]=3
+ if t=='F':scales[2:]=[2,2]
+ check(all(A[i][j]*scales[j]==A[j][i]*scales[i] for i in range(n) for j in range(n)),'length ratios')
+ theta_dual=tuple(exact(x,b) for x,b in zip(R[-1],scales))
+ check(theta_dual in S and hv==1+sum(theta_dual),'coroot of highest root')
+ twice=tuple(map(sum,transpose(S)))
+ check(mv(transpose(A),twice)==(2,)*n and det(A)==index,'rho and index')
+ W=weyl(A)
+ check(W==prod(x+1 for x in e),'Weyl order')
+ H=prod(map(sum,R)); check(H==fact(e),'height product')
+ E=factorial(m)*2**m*H**2
+ signed=factorial(m)*prod(-dot(mv(A,x),twice)**2 for x in R)
+ check(signed==(-1)**len(R)*E and Fraction(1,signed).denominator==E,'scalar')
+ check(factorial(m)==sum((-1)**i*comb(m,i)*i**m for i in range(m+1)),'full projection')
+ print('m h hv index W',m,h,hv,index,W)
+ print('theta, coroot(theta), theta(dual)',R[-1],theta_dual,S[-1])
+ print('twice rho coroot coordinates',twice,'exponents',e)
+ print('signed E',signed)
+ print('signed E sha256',sha256(str(signed).encode('ascii')).hexdigest())
+ return A,R,e,h,E,H,twice
+
+def repeated(t,n,R,H,twice):
+ # The target class of the dual highest weight is -rho^vee.
+ if all(x%2==0 for x in twice):return 1
+ if t=='A':
+  d=n+1; k=d//2; s=2**val(k,2)
+  b=comb(d,s)**(k//s)
+  # A single fundamental of index s already has v2=1, tensor power
+  # is not used for sharpness. The orbit certificate is in the report.
+  check(d%2==0 and val(comb(d,s),2)==1 and b>0,'A central class')
+  return 2
+ if t in 'BD':
+  check((n*(n+(1 if t=='B' else -1))//2)%2==1,'odd class')
+  return 2**val(2*n,2)
+ if t=='C':return 2**n
+ check(t=='E' and n==7,'remaining central class')
+ dims=[exact(prod(sum(x)+x[i] for x in R),H) for i in (1,4,6)]
+ check(dims==[912,27664,56] and gcd(*dims)==8,'odd dimensions')
+ return 8
+

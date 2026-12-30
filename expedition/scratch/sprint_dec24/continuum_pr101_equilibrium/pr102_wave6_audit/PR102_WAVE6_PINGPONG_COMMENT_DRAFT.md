@@ -1,0 +1,7 @@
+At `232730ce7c` I get positive excess energy at all six equal-mass charges. Solving for zero shear halfway through each run reproduces all 14 charges in `QUANTUM_ENERGY.md`. For one turn at $E_c=100$ I get $Q=0.494232709053$ and $24\mathcal D/\kappa^2=129436.64$. The [RN calculation](https://arxiv.org/pdf/1906.11303) puts the thermal sign change at $Q/M\simeq0.9675$ on p. 3.
+
+The $1/3$ in `CLOCK_WALL.md` is a late-turn limit. On the expanding branch let $X=-ar^2s$ and $z=rx/\sqrt{3+(rx)^2}$, where $x$ is the distance in $\phi$ to the nearer whole phase. The combined loss of $\log X$ at the two ends tends to $\int_0^1 dz/(2+z)+\int_0^1 dz/(2-z)=\log 3$. Since $-3\dot X=a(1-2Q^2/r^2)$, the ratio of successive affine lengths tends to $1/3$.
+
+At clock rest the metric and its first three derivatives match. The fourth derivative jumps. Matching the waves gives an oscillating correction of order $(\ell+1/2)^{-4}$ at fixed $k$. At $Q=0.4$, $E_c=100$, $k=\kappa/10$, $\ell=50$ I get $-1.405\times 10^{-8}$ for the predicted occupation difference and $-1.407\times 10^{-8}$ by direct propagation. How does the subtraction behave when $k$ and $\ell$ grow together?
+
+At the threshold in section 4 of `ANGULAR_WAVES.md`, $s=K=0$ gives $r=|Q|$ and $\dot r=0$. The sphere stays that size, with $a=a_n\cos((t-t_n)/|Q|)$. Could the edge entries be labelled as samples on the expanding side? For one turn at $E_c=1$ the edge value of 358 also exceeds 90.4 at equal mass, so that sample cannot be the minimum.

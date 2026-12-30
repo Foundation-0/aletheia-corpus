@@ -1,0 +1,14 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.Modulus
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.WittDigits
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Orders.MeanBound
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.LeafModulus
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.OneRowModulus
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.ModulusReduction
+
+namespace AbcNumberFields.DegreeFree
+open Continued Continued.Frames
+
+theorem modulusLawOf : ModulusLawOf :=
+  modulusLawOf_from wittDigits freshMeanBound leafModulusOf oneRowModulusFrom modulusReduceOf
+
+end AbcNumberFields.DegreeFree

@@ -101,21 +101,9 @@ $$
 - `LubellMulticolour`;;$k+2/\binom n2$ (`main_value`),$k+1/\binom n2$ (`near_value`),$(6,4)\mapsto 41/10$ (`six_value`);85 thms/1,620 lines;N0 Conj.1.5 prior-proved;N2 k-colour table
 - `M2`;;$-\mathrm{Cov}(W_t\Delta X,X_s)G_{X_s}^{-1}$;local student-covariance projection;$+5.606183/+4.169307/+4.476009/+6.031069$ pp vs v1;56/56;0 B/0 FLOPs;`PROMOTE_V2`
 ## Slot 2 Active Proofs/Counterexamples
-- Stage 1A checked 78 items and found 39 missing plus 35 missed figures. Stage 1B answers Q1–Q9 in its mathematical models. Q2's all-denominator Lean formalization and the math0 article integration remain open. Q9 gives distinct strongest-signature tables.
-- Stage 2A Vision + Text found 10 verified, 25 partial and 39 unextracted of 74. Stage 2B archived 14 groups / 20,769 checks / 0 failures per run, with live L6 pending.
-1. A3 · Initialized L6 global scales changed 1,536 W8A8 and 892 Q1.15 prefix logits. Row scales changed zero on that fixture.
-2. B1 · Unit-ball corner interpolation forces balanced gates in this family. Hard writes retain 80.66% of eight bindings in expectation with 16 uniform orthogonal labels.
-3. D1 · Exact axial recovery from the zero-padded 4:1 stencil requires degree 20 on 6×6 and 35 on 8×8.
-4. E1 · Reversing the replay pole at fixed magnitude moves optimal ridge from 5/7 to 5/3. Matched correlations give 1.
-5. E2 · Two-coordinate complex conjugation preserves real orientation yet costs 8 under a fixed complex structure versus 0 unrestricted.
-6. E3 · Five signed views give a clipped proxy of 2, pooled optimum 8/5 and first-view error 0.
-- SOP-26 reproduced 121 silent drops out of 128 inventoried claims, then reached zero in the explicit accounting fixture. Use source provenance before packaging. Receipt `47795770e2ec`.
-- Dec 25 verdicts: `math0#341` blog upgrade `52/41/0`; `quant#217` sleep paper `8/8`; Portal 808 `0/6` Millennium proved; A3+fp_loss+BoundedLLG GO, B1 peeled (`0.17σ`); E1 honest HOLD pending Stein shrinkage.
 
-- `LPI-16/17`(m0208[]H200);`LPI-16/17`
 - `L16`;;$Q_{66}^*=\frac{55300}{19149}$;$\frac{B_{g,A}}{B_{g,D}}=\frac{55823263}{22689695}=2.4603$;$E(V,c)-[(1-V)E_m+VE_f(c)]=\frac{V(1-V)M_{22}\bar Q_{22}(c)}{A_{22}}(\nu_f(c)-\nu_m)^2\ge 0$;$\frac12Q_{66}^*$;$(L^*)^2=\frac{163075}{4843}\to(\ell/r_o)^*=5.8028$;$d\alpha_x(f(x,e))=g(\alpha(x),\alpha_E(e))$;`+10.26 MPa`;`3.355×`;`72/25`
 - `L17`;;$\Pi_{u\to v}(w)=w-\frac{\langle v,w\rangle}{1+\langle u,v\rangle}(u+v)$;$\arctan\alpha$;$\det G=\frac{256}{625},hol^2=\frac{64}{185}$;$\Omega\approx|\delta A||\delta B|\sin\phi$;$-\frac25$;$\Delta^2=\frac{16}{25}$;$a_\ell=0/1$;$g_a=J^\top J+aI$;`-0.30/-0.27`;`3.93×/2.67×`;`p=.0072`
-- LPI-18..22&P550–557
 - `LPI-18/20`;;$\hat H=H+\lambda\frac{\mathrm{tr}H}{\mathrm{tr}V}V$;$\Phi_4$;$w_{it}=1+p_{it}-\bar p_i\in[\frac1{T},2-\frac1{T}]$;`LPI-18/20`;`2,764×`;`7509/400`;`625/512->9/8`;`-9/5`;`-5/16`;`L=1/625`
 - `L21`;;$h_{k+1}=(1-\gamma)h_k+\gamma\Phi(h_k,x_0)$;`13.43USD`;`-13.27 PPL`;`1.67bpw`;`19.3×`;`3.59×/12.9×`;`100%`
 - C29;;$c_2c_4-c_3^2=\frac1{16}$;$\|\Pi\Phi^T-\bar{\Phi}^T\Pi\|_1\le T\|\mathcal R\|_1$;$R_{drift}(a,\theta)=\cos^2\theta+(\frac{1+a}{a})^2\sin^2\theta$;$\kappa$;`9/2,247/210,7/3`;`161/2676×`;`2600/101`;`9/5->0/1`
@@ -162,11 +150,6 @@ $$
 - C104(L133/136P703-707);$V_G(\nu;d)=(d-\frac12)+B_G(\nu;1-d)$;$a(2^s)=3\cdot2^s$
 - C105(L137-140P708-709);$p_{ij}=M_{ij}(a_j+b_i)$
 - C106(L141-142P710-711);$\Delta=\max(0,M_{\mathrm{opt}}-M_{\mathrm{base}})$
-- C107(L144/1488PR)
-- C108(L149-1519tr/1481cit)
-- C109(L152-155)
-- C110(+L156-158)
-- C111(W21)
 - C75;;$T(g)T(h)=T(gh)+\delta(h)T(gh^{-1})$;$E_5$;$P=(\frac{25}{4},\frac{75}{8}),2P=(\frac{1681}{144},-\frac{62279}{1728})$;$E_{11,13}$;$Q=(\frac{537}{4},-\frac{26109}{8})$;$\Delta=-2^{12}3^{12}\cdot 11\cdot 13^6$;$a_p(E_d)=(\frac dp)a_p(E)$;$v_{n+k-1}\le W_n\le t^n W_0$;$4r(r-1)$;$L(M)=-3$;$(x^2+y^2)M$;$\sum_{i=0}^r s^i+(1-s)\sum_{i=0}^{r-1}(r-i)s^i=r+1$;`21/25`;`63,120/63,120`;`1,270/1,270`;`3/5`;`2/3`
 - C63(145P647-648AXv1);$9113+89=9202,Q_{iso}^2=I,\frac{64}{25},\frac{33}{25},\frac{27}{29}>\frac{23}{25},\Delta E\in[1.2686,1.2705],\frac{1681}{144}$
 - C62(141P628-646);$8865+248=9113,\det(DMD)=4^{\sum e_i}\det M,\frac{96953}{12000},\frac{19}{29},\frac{23}{29},\frac{101}{111},\frac{17}{72},J(x)x=0$
@@ -199,8 +182,6 @@ $$
 - C33;;$\frac{7+3\sqrt5}{16}>\frac{17}{20}$;$P_s=I-ss^\top$;$2-z<\frac{13}{8}$;$\times$;$\|R\|^2=\frac18$;$\tau Z_q^\top$;$Q(G)=rI+A(G)$;$49\times$;$r\ge 41$;$x^*=\frac{12}{25}$;`28561/39202`;`7654/505×`
 ## Slot 3 Typed Cross-Track Seams
 - EIM-1 queue → time-only, magnitude-only and joint channel decoding. Nonzero-beat timestamps retain rate $R_B=\log_2\lambda_B$. Magnitudes cost $\log_2((3+\sqrt5)/2)=2\log_2\varphi$. Joint dots and magnitudes cost $0$.
-- Peer A3 → local row reduction scopes quantizer state to the current token. C1/C2 → schedule proposals, preserve the target residual law and replay committed state. B1 → match repeated-label controls. D1 → exact recovery needs the proved spatial degree. E1 → calibrate against held-out replay.
-- Savant seam operators and unchanged checks: [CX-01–CX-13](../UNLOCK_FRONTIER.md#savant-dec-2225-cross-pillar-collisions). The following are verbatim bare operators from the inventory.
 - CX-01 · det(A + U C^{-1} V^T) det(C) = det(A) det(C + V^T A^{-1} U); sequence product prod_t(1+S_t) = det(Sigma_YY0)/det(Sigma_YYT)
 - CX-02 · Z_bar = (1/|G|) sum_g P_g Z P_g^T with <Z_bar,M> = <Z,M> for G-invariant M; one Z simultaneously certifies L1, L2, Linf and discrete 2-SAT via Holder; D4 isotypic decomposition 64 -> 10 invariant / 5 blocks (528 entries)
 - CX-03 · For additive keys K(u,c)=mu+k_u+k_c, Delta = K(A,a)-K(A,b)-K(B,a)+K(B,b) = 0 identically; a linear readout W^T q therefore cannot fit XOR (+1,-1,-1,+1) since W^T 0 = 0 != +4. Paired-frequency Hermitian features s_r = u_r . v_r and a_r = u_r x v_r give Delta != 0 and are invariant under common RoPE because theta_{2r}=theta_{2r+1}=omega_r.
@@ -222,21 +203,34 @@ $$
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
 - **Dec 29 `WAVE_SYNC_DEC29_00Z`:** 3-arch Triple Crown LIVE (HF `LFM3-1.7B-SphereMap-LUT4-Deconv` @ `87ea768a` + kernels#81 @ `84ef1792` + #52 `8168078641`); HF `init-lean-437-sft-v2` @ `8453673f` + math0#447 @ `529735bd`; math0#448 `QldpcHolonomy` @ `72bb3512` (313 thms, audit #1 FAIL→fix→#2 PASS); `GPU_STRIKE19` `W3_FALSIFIED`+`M2`, `GPU_STRIKE20` `M2` `PROMOTE_V2` local; `LubellMulticolour` 85 thms `(6,4)->41/10` fix->re-audit pending; `QldpcHook` IN_PROGRESS + `GPU_STRIKE21` IN_PROGRESS; WIP `22/25 <= 25`.
-- **Dec 28 `FLASH_PLAY2_SYNC`:** Play 1 HF `Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + kernels#78 @ `0870bb1c` (25/25); Play 3 weft-loom#87 @ `f3e3e3f7` (8/8) + #88; Play 2 math0#438/#439/#440/#441 LIVE + FC#12705 `8159994806`; EIM-1 661 thms; A380592 a(9)/a(10) VERIFIED; aurel SM 86 NO_RELEASE. LPI-412..416 `ALIVE`/`ACTIVE`.
-- Dec 26 math: `math0#343` `cca9239`, `continuum#97` `9c49071`, `math0#344` `cf68bfd`, `definition#19` `b41ba72`, `continuum#98` `d3ab933`. [Audit](../../verification/AUDIT_LOG.md#2026-12-26-math-and-industrial-geometry-wave-close)
-- ALIVE: `LPI-360`; `LPI-361/b/c`; `LPI-357`: `ML-5` `52042d40`, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD `e0dc2705`; `LPI-363/b` (`LoopedWSP#5/#4` `bbcb650a`, `GroupMamba#7/#5/#6` `66a2d680`, `math0#346` `19530c7d`); P812 `a06eb0ef77f7`, `1cd62f85dd5a`.
-- LPI-344/345 ALIVE; LPI-346 SOP-26 local PASS. LPI-347 [audit](../../verification/AUDIT_LOG.md#2026-12-25-lpi-347-t⁰-sealing-receipts), Savant `c3cc60eaa166`/`ddbf0f713520`.
-- LPI-348 `0/10` (Dec 26 `95998c280b5a`). LPI-349 Zenodo 25580159. LPI-350..353: math0#342 `6d22b434`, q-lp#30 `2be009c8`, weft#556 `466c648`, quant#218 `c3599e3`; math0#341 `7c81241` MERGED; E1 HOLD; 1337 `9da0601b6855`.
 
 - LPI67..339b;HWI67($\Delta^3$)
-- `aletheia-corpus#6` `19c48181` (OPEN; `#5` closed)
 - `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`; ML-3 Modal GPU-only `$4.9896/hr`)
-- `LPI-335f` `KG-335G-1..5` + `math0#326` `c511501` (39 thms, CI OK); `math0#325` OPEN
-- `LPI-336..339b`: `dory2_sm86_kernels` PASS `369.2 GB/s`; fusion->`gpt-6.3-astra`
-- Dec 26 SEALED (6/6 CI, 668 thms): math0#343/#344/#345@42d8cf9, continuum#97/#98, definition#19; ML-1 1A FALSIFIED, 1B M3 0/0, 1C PROMOTE->weft#557.
 - D39-D41 (compacted): `math0#351` `f6c35d23` ($Gal=C_2^2\times S_3\times S_4$, $[K:\mathbb Q]=48$); `math0#354` `62ff0496` ($\lim k^2\lambda_c=2$); `connected_k4` `e1de9c57` ($\lambda_c(T_4)=27/16$); v5.1 `c664c66c47d2` (`8.51x`).
 - `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
 - `LPI-347` `S-01..S-10` + Peer 2B + `LPI-349` reconcile; `LPI-357`: `ML-1..4` sealed, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD; `kernels#46` `ab46b4d0`, `weft#560` `b220be6` (13/13).
 
-- Dec 29 `WAVE_SYNC_DEC29_00Z`: (1) `GPU_STRIKE20`+`LubellMulticolour` re-audits → `#12705` correction; (2) `QldpcHook` Rank-1 SAT `|G|<=16` → Lean; (3) `GPU_STRIKE21` local-target Lloyd `(s,c,q)` unconfounded arm; (4) SOP-8 corpus commit/push. `LPI-411/413/416` `ALIVE`.
+
+### Door 7 · P758 recovered under LPI-425 · 2026-12-29
+- **Prior work** began by Dec 18. Read PI_IDEAS_LEDGER.md:1084–1166 (LPI-144,148–158), frontier_portals.md:6497 and scratch/portal_lsernau_abc_lean/ before opening another abc investigation.
+- task-101952 revisited P758. Scholze was the new source in that registration. Corrections for frontier_portals.md:7098,7100 and PI_IDEAS_LEDGER.md:5369,5371 are in Door 7 section 5.
+- **Root** `scratch/sprint_dec24/portals_dec29_gln_pnp/shtuka_legs_door/door7_cross_repo_convergence/`
+- Read DOOR7_CROSS_REPO_ABC_GLN_CONVERGENCE_REPORT.md, RECOVERY.md, EVIDENCE.md and ALL_OPEN_PRS.md. The Dec 29 snapshot has 437 core branches and 1,465 open PRs. Refresh heads before action.
+- L = lsernau/abc-lean@6b1a33c1a32933e35fb9584b09ac00f74f4eea16. G = constantterm/gln@9924a353b78b2920c20fdf585ae0e302d6206451.
+- 170 parallel paths L src/New/ ↔ G GaussianModel/AbcAndZeta/. Zero identical Lean blobs. Shared architecture established, direct Git descent unproved.
+- F = [REDACTED_SECRET:private_org_ref]@f728fe894dcc91e6f1e0231e0e358f175f5931fd. ROOT_ISOLATION.md:3–12 gives the two AdelicModel.nonempty consumers.
+- L Model/Adelic/Main:83 → Zeta/CastelnuovoSeveri:122 and WittVanishing/DigitHeight/Scales:82. G Main:27 → CastelnuovoSeveri:83 and OrdersOfMagnitude:49.
+- lsernau #1 closed unmerged. LPI-155 stops further upstream PRs there. math0 #190/#191/#196/#199 merged. #199 merge e9e3b1fa9aa70091d77058950a9a2271e1ce035a.
+- math0 #301@7aa2c2c7e9409d3692c542c247c698df58fa771f and definition #12 share PlainCount blob cd295c1ed10e2ceeae8eca8d0fa5d277d793e4c6. Count once. Quadratic E=59 only at n=0. Distinguish cutoff 12j+59.
+- checks/EffectiveBridge.lean proves K(n)=3^(2^(2^(floor(23n/2)+84))) computable and strictly below the displayed rational tower. Hall.lean discharges Door 2 at n=k+4.
+- Stock and sharp imports collide at WittVanishing.HasSmallInterpolants. Replay separately. ABC and Zilber–Pink are outside the 29 named Results.
+- 1337isnot1337/alpoge-lean-deobfuscated@689036575fdc898ee63cf78a7255d1b9e98a8534 received 36 merged ahrazzle guide PRs, including #410. indexes/mapping.tsv gives the file history. solved-conjectures is separate.
+- math0 #191 → checks/NativeCone.lean proves the signed defect identity. Keep the tripod Gram −3 and require full norm through digit projection.
+- definition #38@098bc7ec1790eceb4814c4f62213e3da1fe4c012 → checks/JetDepth.lean. Normalized integer tails encode sorted states. All 9,930 tests agree, 125 feasible, optimum 5. A common path model remains open.
+- F explorations/lean/Explorations/ResidualExamples.lean:437 and CoreBridge.lean:535–558 → checks/GramControl.lean. Equal Gram and determinant, depths (1,1) vs (0,2). Only the first closes by (−1,−1).
+- continuum #103@d47c8ab234be484842fdb9857c9ab2732bd90d70 then #104@c0f35dab73a16d5ab192cf0e0631540afb578397. PUQ=0 suffices for one-way linear isolation. One-step refinement can miss step two. #105 merged site changes.
+- cave-expedition #40 P134 is grh-lean. Preserve it separately from P758. quotient-lp-bounds #22/#26/#30 give lift, leakage and fiber tests.
+- Separate S1 generic lattice comparison, S2 signed intersection numbers and S3 embeddings or jumps. Only S1 is in the named shtuka result. ProjectedLegs.lean proves a projection only.
+- Jugendtraum.pdf SHA-256 6d7e95abfee8d1224ce0c8243555dfe02827fadfaea371e49f58841913e226a0. Footnote 6 leaves the link open. Door 6 matches odd-grade quaternionic data after choosing a grade. No inferred Cartier equivalence or collision diagonal.
+- In Door 7 run `bash verify.sh` and `python -B validate.py`. Keep cached dependency and target-version boundaries. No GitHub writes were made.

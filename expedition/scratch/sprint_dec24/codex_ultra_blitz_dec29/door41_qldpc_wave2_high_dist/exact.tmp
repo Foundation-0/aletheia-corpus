@@ -1,0 +1,23 @@
+def exact(n, own, opp, target, witness):
+    """Split supports of weight < d across two syndrome tables, streaming the larger half."""
+    pivots = basis(own)
+    cols = [sum(((row >> j) & 1) << i for i, row in enumerate(opp)) for j in range(n)]
+    small = (target - 1) // 2
+    table = {0:0}
+    tested = 1
+    for weight in range(1, target - small):
+        for group in combinations(range(n), weight):
+            sy = 0
+            for j in group:
+                sy ^= cols[j]
+            tested += 1
+            if sy in table:
+                v = sum(1 << j for j in group)
+                require(not reduce_by(v ^ table[sy], pivots), "lighter logical")
+            elif weight <= small:
+                table[sy] = sum(1 << j for j in group)
+    v = bits(witness,n)
+    require(len(witness) == target and all((v & row).bit_count()%2==0 for row in opp)
+            and reduce_by(v,pivots), "bad logical witness")
+    return {"half_supports":tested,"stored_syndromes":len(table),
+            "covered_supports":sum(comb(n,t) for t in range(1,target))}

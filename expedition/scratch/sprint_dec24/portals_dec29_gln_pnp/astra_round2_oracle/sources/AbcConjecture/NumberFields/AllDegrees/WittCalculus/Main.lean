@@ -1,0 +1,33 @@
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.Assembly
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.Substitution.GridLemma
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.MirrorAnnihilator
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.RelativeDimensionLowerBound
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.IndexLocality
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.PlaceReadingDegrees
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.PlaceFormPowers
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.RelationProducts
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.TaylorExpansionModuloGrid
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.StageInduction
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.DimensionRecursion
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.LastStageVanishing
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.TemplateOnePlace
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.ValueAtGridPoint
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.AdmissibleValues
+import AbcConjecture.NumberFields.AllDegrees.WittCalculus.PointRepresentatives
+import AbcConjecture.NumberFields.Calculus.TemplateInequalities
+import AbcConjecture.NumberFields.Calculus.ProductWeightedDegree
+import AbcConjecture.NumberFields.Calculus.TemplateFit
+import AbcConjecture.NumberFields.Calculus.TemplateWellFormed
+import AbcConjecture.NumberFields.Effective.Homogenization.TemplateWeights
+
+open scoped NNReal BigOperators
+noncomputable section
+namespace AbcNumberFields.DegreeFree.Calc
+open AbcFoundations AbcFoundations.WittJets.WittPolynomials MvPolynomial NumberField BlockC
+
+theorem calcAdicOf (hT : ThresholdLaws) : CalcAdicOf :=
+  calcAdicOf_of hT mirrorRules mirrorEnd indexLocal gridSpan (templatesWellFormed_of_countExceedsError c11) c8f
+    (algOfLeaves indexLocal c11 c9c degStage relStage placeStage copyStage) recStage endStage c11
+    E.Homog.templateWeightLeOne_holds tplOnePlace slowAtGrid valuesOfFit repsOfPoint
+
+end AbcNumberFields.DegreeFree.Calc

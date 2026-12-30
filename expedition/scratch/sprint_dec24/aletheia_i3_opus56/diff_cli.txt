@@ -1,0 +1,344 @@
+--- [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/ship_work_i3_stacked/aletheia/cli.py	2026-12-29 06:51:11.351931951 -0600
++++ [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine/aletheia/cli.py	2026-12-29 01:19:29.245601011 -0600
+@@ -6,59 +6,66 @@
+   - audit-check  Run automated R1-R4 hygiene, AST, 3-mode R4 parity, Lean 4, prereg & AUDIT_LOG checks
+                  (R5 is `mutate`; R6/R7 not automated by this command)
+   - mutate       Run generic AST refusal-site mutation testing (R5, incl. dict-verdict & accumulator checkers)
+-  - diagnose     Run quantitative Anti-Cave relapse diagnostics (CS-01..CS-12 + optional CS-33/CS-34)
++  - diagnose     Run quantitative 12-pattern Anti-Cave relapse diagnostics (CS-01..CS-12)
+   - handoff      Generate or validate portable `aletheia.compute_handoff.v1` manifests
+   - install      Deploy Aletheia rules/skills/adapters to antigravity/claude-code/codex/cursor/gemini-cli/repo
+   - ratchet      Run Aletheia Ratchet 5-gate demo or verify float-free hash-chained ratchet ledgers
+   - mde          Emit/verify Plane-1 `zone-canon-v0` Aletheia-MDE manifests, lineage DAGs & SYM-2P packets
+   - calculus     List, evaluate, or self-test the 8-glyph Aletheia Operator Calculus
+-  - safety-scan      Scan a file or directory for CYA-GAP-01..06 agent safety-surface hazards
+-  - twin-check       Machine-check the claims aletheia and cave-expedition make about each other
+-  - research-verify  Verify multi-branch research DAGs, SHA-256 citation spans, scoped RTL safety & proof-harness integrity
+-  - sop12-check      Run CS-33 SOP-12 Confirmation-Stall mechanical detector
+-  - law2b-check      Run CS-34 Law 2b Transform-Before-Close mechanical detector
+-  - cite-audit       Verify PDF embedded supplements, O(N+M) citation witnesses, Lean/CI claims & Zone-B PDF airlock
+-  - claims-lock      Pin Lean 4 statements in a lockfile, verify a tree against it, and plant faults to test the verifier
++  - twin-check   Machine-check the claims aletheia and cave-expedition make about each other
++  - claims-lock  Pin Lean 4 statements in a lockfile, verify a tree against it, and plant faults to test the verifier
+ """
+ from __future__ import annotations
+ 
+ import argparse
++import importlib
+ import json
+ from pathlib import Path
+ import sys
+-from typing import Any, Sequence
++from typing import Any, Callable, Sequence
+ 
+ from . import __version__
+-from .audit_check import run_audit_check
+-from .calculus import eval_calculus_expression, list_glyphs, run_calculus_self_test
+-from .cite_witness import MAX_CITE_FILE_BYTES, run_cite_audit, run_cite_witness_self_test
+-from .claims_lock import generate_lock, run_planted_faults, verify_lock
+-from .diagnose import diagnose_expedition
+-from .gates_v2 import run_v2_gates_self_test
+-from .handoff import create_handoff_template, validate_handoff_manifest
+ from .installer import VALID_TARGETS, install_adapter
+-from .law2b_rescue_guard import (
+-    check_law2b_pattern,
+-    detect_premature_closure,
+-    run_self_test as run_law2b_self_test,
+-)
+-from .mde import build_aletheia_mde_manifest, run_mde_demo, verify_lineage_dag_file
+-from .mutator import run_mutation_suite
+-from .ratchet import run_ratchet_demo, verify_ratchet_ledger_file
+-from .research_dag import (
+-    ResearchDagError,
+-    _read_regular_file_nofollow,
+-    _require_str as _rd_require_str,
+-    _self_test_payload as run_research_dag_self_test,
+-    canonical_json_bytes as canonical_research_dag_json_bytes,
+-    parse_strict_json_bytes as parse_strict_research_dag_json_bytes,
+-    verify_research_dag,
+-)
+ from .safety import MAX_SCAN_FILE_BYTES, parse_max_file_bytes_arg, scan_directory_safety_surface
+-from .scaffold import init_workspace
+-from .sop12_guard import check_sop12_pattern, detect_confirmation_stall, run_self_test as run_sop12_self_test
+ from .strict_io import AletheiaError
+-from .twin_check import format_twin_table, resolve_contract_path, resolve_roots, run_twin_check
++
++
++def _on_call(module: str, name: str) -> Callable[..., Any]:
++    """Import `module` when the function is first called, so a subcommand compiles only the code it runs."""
++    def call(*args: Any, **kwargs: Any) -> Any:
++        return getattr(importlib.import_module(f".{module}", __package__), name)(*args, **kwargs)
++    call.__name__ = call.__qualname__ = name
++    return call
++
++
++run_audit_check = _on_call("audit_check", "run_audit_check")
++eval_calculus_expression = _on_call("calculus", "eval_calculus_expression")
++list_glyphs = _on_call("calculus", "list_glyphs")
++run_calculus_self_test = _on_call("calculus", "run_calculus_self_test")
++generate_lock = _on_call("claims_lock", "generate_lock")
++run_planted_faults = _on_call("claims_lock", "run_planted_faults")
++verify_lock = _on_call("claims_lock", "verify_lock")
++diagnose_expedition = _on_call("diagnose", "diagnose_expedition")
++run_v2_gates_self_test = _on_call("gates_v2", "run_v2_gates_self_test")
++create_handoff_template = _on_call("handoff", "create_handoff_template")
++validate_handoff_manifest = _on_call("handoff", "validate_handoff_manifest")
++build_aletheia_mde_manifest = _on_call("mde", "build_aletheia_mde_manifest")
++run_mde_demo = _on_call("mde", "run_mde_demo")
++verify_lineage_dag_file = _on_call("mde", "verify_lineage_dag_file")
++run_mutation_suite = _on_call("mutator", "run_mutation_suite")
++run_ratchet_demo = _on_call("ratchet", "run_ratchet_demo")
++verify_ratchet_ledger_file = _on_call("ratchet", "verify_ratchet_ledger_file")
++init_workspace = _on_call("scaffold", "init_workspace")
++check_law2b_pattern = _on_call("law2b_rescue_guard", "check_law2b_pattern")
++detect_premature_closure = _on_call("law2b_rescue_guard", "detect_premature_closure")
++run_law2b_self_test = _on_call("law2b_rescue_guard", "run_self_test")
++check_sop12_pattern = _on_call("sop12_guard", "check_sop12_pattern")
++detect_confirmation_stall = _on_call("sop12_guard", "detect_confirmation_stall")
++run_sop12_self_test = _on_call("sop12_guard", "run_self_test")
++format_twin_table = _on_call("twin_check", "format_twin_table")
++resolve_contract_path = _on_call("twin_check", "resolve_contract_path")
++resolve_roots = _on_call("twin_check", "resolve_roots")
++run_twin_check = _on_call("twin_check", "run_twin_check")
+ 
+ 
+ def _max_file_bytes_type(text: str) -> int:
+@@ -107,13 +114,6 @@
+         print("  failures:")
+         for f in payload["failures"]:
+             print(f"    - {f}")
+-    if "gate_reasons" in payload and payload["gate_reasons"]:
+-        print("  gate_reasons:")
+-        for reason in payload["gate_reasons"]:
+-            print(f"    - {reason}")
+-    if "coverage_ratios" in payload and isinstance(payload["coverage_ratios"], dict):
+-        for k, v in payload["coverage_ratios"].items():
+-            print(f"  {k}: {v}")
+     if "errors" in payload and payload["errors"]:
+         print("  errors:")
+         for e in payload["errors"]:
+@@ -158,12 +158,21 @@
+     cl_ver.add_argument("--lock", type=Path, required=True, help="Lockfile to verify against")
+     cl_ver.add_argument("--leanchecker", action="store_true", help="Also replay the built project with `lake env leanchecker --fresh` and report which other kernels are installed")
+     cl_ver.add_argument("--secondary-kernel", action="store_true", help="Also have nanoda check an export of the claims (implies --leanchecker; exit 2 if it is not installed)")
+-    cl_pla = cl_sub.add_parser("planted-faults", help="Plant 4 faults in temporary copies and exit 1 unless verify catches each for its own reason")
++    cl_pla = cl_sub.add_parser("planted-faults", help="Plant faults in temporary copies and exit 1 unless verify catches each for its own reason")
+     for p_any in (cl_gen, cl_ver, cl_pla):
+         p_any.add_argument("lean_dir", type=Path, help="Directory of .lean files (only read)")
+         p_any.add_argument("--json", action="store_true", help="Emit JSON output")
+     for p_any in (cl_gen, cl_ver):
+         p_any.add_argument("--axioms", action="store_true", help="Also ask Lean (`#print axioms`) about every public declaration; needs a built Lake project")
++    i3_help = (
++        "Invariant I3: each claim with premises needs a companion `<claim>_satisfiable_witness` that proves them jointly satisfiable, "
++        "and `<claim>_satisfiable_witness_1`, `_2`, ... for premises inside its conclusion. `source` reads the text and refuses what it cannot decide; "
++        "`lean` compares elaborated types, sees through definitions of every module outside the libraries, and needs a built Lake project. "
++    )
++    cl_gen.add_argument("--satisfiable-hypotheses", choices=("source", "lean"), default=None, help=i3_help + "The lock records the mode, and --force does not lower it")
++    cl_ver.add_argument("--satisfiable-hypotheses", choices=("source", "lean"), default=None, help=i3_help + "Also refuses a lock that records no mode or a weaker one. Pass `lean` in CI: a lock has no signature, so without this flag whoever can write the lock can switch I3 off")
++    cl_pla.add_argument("--satisfiable-hypotheses", choices=("source", "lean"), default="source", help="Mode in which the faults of invariant I3 are checked; `lean` builds them with the toolchain of the project (default: source)")
++    for p_any in (cl_gen, cl_ver, cl_pla):
+         p_any.add_argument("--timeout", type=int, default=600, help="Timeout in seconds of each Lean process")
+ 
+     # 2. audit-check
+@@ -189,6 +198,8 @@
+     p_aud.add_argument("--allow-symlinks", action="store_true", help="Downgrade SYMLINK_DIR, SYMLINK_OUTSIDE_ROOT and BROKEN_SYMLINK path findings to non-fatal (default: fail closed). NON_REGULAR_FILE and UNREADABLE_FILE stay fatal")
+     p_aud.add_argument("--outside-rulings", type=Path, default=None, help="outside_observer.rulings.v1 JSON (e.g. cave-expedition verification/outside/rulings.json): a VERIFIED N2 row that it does not name and that lists no G10 gets novelty status NOT_SHOWN")
+     p_aud.add_argument("--strict-novelty", action="store_true", help="Treat N2_NOVELTY_NOT_SHOWN (VERIFIED N2 row with no G10 and no outside ruling) as an error")
++    p_aud.add_argument("--claims-lock", type=Path, default=None, metavar="LOCK", help="Also verify the .lean files under path against this lock (see `claims-lock verify`)")
++    p_aud.add_argument("--satisfiable-hypotheses", choices=("source", "lean"), default=None, help="Invariant I3 for --claims-lock: refuses a lock that records no mode of it or a weaker one, and claims without a witness")
+     p_aud.add_argument("--timeout", type=int, default=120, help="Per-mode script timeout in seconds")
+     p_aud.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+@@ -276,62 +287,26 @@
+     p_twin.add_argument("--contract", type=Path, default=None, help="Twin contract JSON (default: <aletheia-root>/spec/twin_contract.json, else the packaged one)")
+     p_twin.add_argument("--json", action="store_true", help="Emit the machine-readable report as JSON")
+ 
+-    # 13. research-verify (Research-DAG, reverse-offset citation span, scoped RTL safety & proof-harness verifier)
+-    p_rdag = sub.add_parser(
+-        "research-verify",
+-        help="Verify multi-branch research DAGs, SHA-256 citation spans, scoped RTL safety, and proof-harness integrity",
+-    )
+-    rdag_grp = p_rdag.add_mutually_exclusive_group(required=True)
+-    rdag_grp.add_argument("--self-test", action="store_true", help="Run deterministic zero-float research-DAG self-test")
+-    rdag_grp.add_argument("--check", type=Path, default=None, metavar="MANIFEST", help="Verify a research-DAG manifest JSON file fail-closed")
+-    p_rdag.add_argument("--primary-docs", type=Path, default=None, help="JSON map of doc_id -> primary text for --check")
+-    p_rdag.add_argument("--repo-root", type=Path, default=None, help="Optional repository root for O_NOFOLLOW path and pin checks")
+-    p_rdag.add_argument("--json", action="store_true", help="Emit canonical ASCII JSON output")
+-
+-    # 14. sop12-check (CS-33 SOP-12 Confirmation-Stall mechanical detector)
++    # 13. sop12-check (CS-33 SOP-12 Confirmation-Stall mechanical detector)
+     p_s12 = sub.add_parser("sop12-check", help="Run CS-33 SOP-12 Confirmation-Stall detector on reply text, board, or transcript")
+     p_s12.add_argument("--reply-text", default=None, help="Coordinator reply text to inspect")
+     p_s12.add_argument("--user-text", default=None, help="Optional preceding PI insight prompt")
+     p_s12.add_argument("--board", type=Path, default=None, help="Optional swarm board JSONL file")
+     p_s12.add_argument("--transcript", type=Path, default=None, help="Optional transcript JSONL file")
+     p_s12.add_argument("--expedition-dir", type=Path, default=None, help="Optional expedition workspace directory")
+-    s12_warn = p_s12.add_mutually_exclusive_group()
+-    s12_warn.add_argument("--fail-on-warning", dest="fail_on_warning", action="store_true", help="Exit 1 on WARNING as well as ALERT (default: enabled)")
+-    s12_warn.add_argument("--allow-warning", dest="fail_on_warning", action="store_false", help="Exit 0 on WARNING (fail only on ALERT)")
+-    p_s12.set_defaults(fail_on_warning=True)
+     p_s12.add_argument("--self-test", action="store_true", help="Run built-in CS-33 R5 adversarial self-test")
+     p_s12.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+-    # 15. law2b-check (CS-34 Law 2b Transform-Before-Close mechanical detector)
++    # 14. law2b-check (CS-34 Law 2b Transform-Before-Close mechanical detector)
+     p_l2b = sub.add_parser("law2b-check", help="Run CS-34 Law 2b Transform-Before-Close detector on verdicts, reports, or AUDIT_LOG")
+     p_l2b.add_argument("--snippet-text", default=None, help="Study verdict or report snippet to inspect")
+     p_l2b.add_argument("--report", type=Path, default=None, help="Optional study report Markdown/text file")
+     p_l2b.add_argument("--audit-log", type=Path, default=None, help="Optional verification/AUDIT_LOG.md file")
+     p_l2b.add_argument("--verdict-json", type=Path, default=None, help="Optional structured verdict JSON file")
+     p_l2b.add_argument("--expedition-dir", type=Path, default=None, help="Optional expedition workspace directory")
+-    l2b_warn = p_l2b.add_mutually_exclusive_group()
+-    l2b_warn.add_argument("--fail-on-warning", dest="fail_on_warning", action="store_true", help="Exit 1 on WARNING as well as ALERT (default: enabled)")
+-    l2b_warn.add_argument("--allow-warning", dest="fail_on_warning", action="store_false", help="Exit 0 on WARNING (fail only on ALERT)")
+-    p_l2b.set_defaults(fail_on_warning=True)
+     p_l2b.add_argument("--self-test", action="store_true", help="Run built-in CS-34 R5 adversarial self-test")
+     p_l2b.add_argument("--json", action="store_true", help="Emit JSON output")
+ 
+-    # 16. cite-audit (Deterministic PDF supplement, O(N+M) citation witness, Lean/CI & Zone-B PDF airlock)
+-    p_cite = sub.add_parser(
+-        "cite-audit",
+-        help="Verify PDF /EmbeddedFiles supplements, O(N+M) citation witnesses, Lean/CI claims, and Zone-B PDF airlock",
+-    )
+-    p_cite.add_argument("--pdf", type=Path, default=None, help="Local PDF file for supplement witness + Zone-B airlock scan")
+-    p_cite.add_argument("--tex", type=Path, default=None, help="Optional LaTeX companion file for \\embedfile supplement cross-check")
+-    p_cite.add_argument("--doc", type=Path, default=None, help="Local Markdown/TeX/text document for O(N+M) indexing + airlock scan")
+-    p_cite.add_argument("--lean", type=Path, default=None, help="Local Lean 4 source file for citation claim audit")
+-    p_cite.add_argument("--repo-meta", type=Path, default=None, help="Strict JSON file with cited repository license/commit/CI metadata")
+-    p_cite.add_argument("--manifest", type=Path, default=None, help="Strict JSON manifest with references, coordinate_claims, and/or lean/repo fields")
+-    p_cite.add_argument("--require-zero-axioms", action="store_true", help="Require literal [] axioms in Lean #print axioms checks")
+-    p_cite.add_argument("--max-file-bytes", type=_max_file_bytes_type, default=MAX_CITE_FILE_BYTES, metavar="N", help=f"Per-file byte cap (default {MAX_CITE_FILE_BYTES})")
+-    p_cite.add_argument("--self-test", action="store_true", help="Run built-in 4-pillar cite-audit R5 self-test")
+-    p_cite.add_argument("--json", action="store_true", help="Emit JSON output")
+-
+     return parser
+ 
+ 
+@@ -348,16 +323,16 @@
+ 
+         if args.command == "claims-lock":
+             if args.claims_command == "generate":
+-                res = generate_lock(args.lean_dir, args.out, axioms=args.axioms, force=args.force, timeout=args.timeout)
++                res = generate_lock(args.lean_dir, args.out, axioms=args.axioms, force=args.force, timeout=args.timeout, hypotheses=args.satisfiable_hypotheses)
+             elif args.claims_command == "verify":
+                 res = verify_lock(
+                     args.lean_dir, args.lock, axioms=args.axioms, leanchecker=args.leanchecker,
+-                    secondary=args.secondary_kernel, timeout=args.timeout,
++                    secondary=args.secondary_kernel, timeout=args.timeout, hypotheses=args.satisfiable_hypotheses,
+                 )
+             else:
+-                res = run_planted_faults(args.lean_dir)
++                res = run_planted_faults(args.lean_dir, timeout=args.timeout, hypotheses=args.satisfiable_hypotheses)
+             _emit(res, as_json)
+-            for fault in res.get("faults", []) if not as_json else []:
++            for fault in res.get("faults", []) + res.get("controls", []) if not as_json else []:
+                 print(f"  {fault['fault']}: {fault['outcome']} {fault['reported']}")
+             if "kernels" in res and not as_json:
+                 print(f"  kernels: {json.dumps(res['kernels'])}")
+@@ -378,6 +353,8 @@
+                 comparator_config=args.comparator_config,
+                 require_nanoda=not args.allow_no_nanoda,
+                 pinned_manifest=args.pinned_manifest,
++                claims_lock=args.claims_lock,
++                satisfiable_hypotheses=args.satisfiable_hypotheses,
+                 prereg_check=args.prereg_check,
+                 plan_commit=args.plan_commit,
+                 data_commit=args.data_commit,
+@@ -505,40 +482,7 @@
+                 print(format_twin_table(res))
+             return 0 if res["passed"] else 1
+ 
+-        if args.command == "research-verify":
+-            if args.self_test and (args.primary_docs is not None or args.repo_root is not None):
+-                raise AletheiaError(
+-                    "INVALID_CLI_ARGS",
+-                    "--primary-docs and --repo-root require --check MANIFEST (cannot be combined with --self-test)",
+-                )
+-            try:
+-                if args.self_test:
+-                    res = run_research_dag_self_test()
+-                else:
+-                    raw_m = _read_regular_file_nofollow(args.check)
+-                    manifest = parse_strict_research_dag_json_bytes(raw_m, args.check.name)
+-                    docs: dict[str, bytes] = {}
+-                    if args.primary_docs is not None:
+-                        raw_d = _read_regular_file_nofollow(args.primary_docs)
+-                        parsed_d = parse_strict_research_dag_json_bytes(raw_d, args.primary_docs.name)
+-                        docs = {
+-                            k: _rd_require_str(v, f"primary_docs[{k}]", non_empty=False).encode("utf-8")
+-                            for k, v in parsed_d.items()
+-                        }
+-                    res = verify_research_dag(manifest, docs, repo_root=args.repo_root)
+-            except ResearchDagError as exc:
+-                raise AletheiaError(exc.code, exc.message) from exc
+-            except (OSError, UnicodeError, ValueError) as exc:
+-                raise AletheiaError("RESEARCH_DAG_IO_ERROR", str(exc)) from exc
+-            out_payload = {k: v for k, v in res.items() if k != "deterministic_json"}
+-            if as_json:
+-                print(canonical_research_dag_json_bytes(out_payload).decode("ascii"))
+-            else:
+-                _emit(out_payload, False)
+-            return 0 if res["passed"] else 1
+-
+         if args.command == "sop12-check":
+-            fail_statuses = ("ALERT", "WARNING") if args.fail_on_warning else ("ALERT",)
+             if args.self_test:
+                 res = run_sop12_self_test()
+                 _emit(res, as_json)
+@@ -546,7 +490,7 @@
+             if args.reply_text is not None and args.board is None and args.transcript is None and args.expedition_dir is None:
+                 res = detect_confirmation_stall(args.reply_text, user_text=args.user_text)
+                 _emit(res, as_json)
+-                return 1 if res["status"] in fail_statuses else 0
++                return 1 if res["status"] == "ALERT" else 0
+             if not any(x is not None for x in (args.board, args.transcript, args.reply_text, args.expedition_dir)):
+                 raise AletheiaError("CS33_NO_INPUT", "provide --self-test, --reply-text, --board, --transcript, or --expedition-dir")
+             res = check_sop12_pattern(
+@@ -557,10 +501,9 @@
+                 user_text=args.user_text,
+             )
+             _emit(res, as_json)
+-            return 1 if res["status"] in fail_statuses else 0
++            return 1 if res["status"] == "ALERT" else 0
+ 
+         if args.command == "law2b-check":
+-            fail_statuses = ("ALERT", "WARNING") if args.fail_on_warning else ("ALERT",)
+             if args.self_test:
+                 res = run_law2b_self_test()
+                 _emit(res, as_json)
+@@ -570,7 +513,7 @@
+             ):
+                 res = detect_premature_closure(args.snippet_text)
+                 _emit(res, as_json)
+-                return 1 if res["status"] in fail_statuses else 0
++                return 1 if res["status"] == "ALERT" else 0
+             if not any(x is not None for x in (args.report, args.audit_log, args.verdict_json, args.snippet_text, args.expedition_dir)):
+                 raise AletheiaError(
+                     "CS34_NO_INPUT",
+@@ -584,25 +527,7 @@
+                 snippet_text=args.snippet_text,
+             )
+             _emit(res, as_json)
+-            return 1 if res["status"] in fail_statuses else 0
+-
+-        if args.command == "cite-audit":
+-            if args.self_test:
+-                res = run_cite_witness_self_test()
+-                _emit(res, as_json)
+-                return 0 if res["self_test_passed"] else 1
+-            res = run_cite_audit(
+-                pdf_path=args.pdf,
+-                tex_path=args.tex,
+-                doc_path=args.doc,
+-                lean_path=args.lean,
+-                repo_meta_path=args.repo_meta,
+-                manifest_path=args.manifest,
+-                require_zero_axioms=args.require_zero_axioms,
+-                max_file_bytes=args.max_file_bytes,
+-            )
+-            _emit(res, as_json)
+-            return 0 if res["passed"] else 1
++            return 1 if res["status"] == "ALERT" else 0
+ 
+         raise AletheiaError("UNKNOWN_COMMAND", f"unknown command: {args.command}")
+ 

@@ -1,0 +1,21 @@
+import AbcConjecture.NumberFields.Effective.Exact.ContactTorsion
+import AbcConjecture.NumberFields.Effective.Exact.TaylorCoefficients
+import AbcConjecture.NumberFields.Effective.Exact.CongruenceLevel
+import AbcConjecture.NumberFields.Effective.Exact.CongruentLevel
+import AbcConjecture.NumberFields.Effective.Exact.GroupInvariance
+import AbcConjecture.NumberFields.Effective.Exact.TwistBounds
+import AbcConjecture.NumberFields.Effective.Exact.TwistedDegreeSupermodular
+import AbcConjecture.NumberFields.Effective.Exact.FiltrationIntervalCut
+import AbcConjecture.NumberFields.Effective.Exact.TruncatedIndexInequalities
+import AbcConjecture.NumberFields.Effective.Exact.TruncatedIndexInvariance
+import AbcConjecture.NumberFields.Effective.Exact.BusemannRayLemma
+import AbcConjecture.NumberFields.Effective.Exact.CrossDefect
+
+namespace AbcNumberFields.E.Exact
+
+theorem laws : Out :=
+  out_of sum_contactTorsion_mul_log_le gam_le_img_taylor exactFifthStageOfSecond_holds exists_mul_lenAt_le_tot twist_smul_invariant
+    twist_lipschitz twist_box phi_add_iotaOff_le rest_window lenAt_laws_off_prime truncatedIndex_renaming_invariant busemann_boxSum_ray_lower_bound
+    crossDefect_smul_le_col
+
+end AbcNumberFields.E.Exact

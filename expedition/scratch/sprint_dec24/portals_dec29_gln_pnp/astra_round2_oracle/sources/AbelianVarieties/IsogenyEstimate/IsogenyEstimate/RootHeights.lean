@@ -1,0 +1,12 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.RootHeightsReduction
+import AbelianVarieties.IsogenyEstimate.IsogenyEstimate.Uniformisation.Part02
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.TranscendenceArgument
+
+theorem htRoots_holds : IsogenyEstimate.TranscendenceArgument.IsogenyAssembly.HtRoots := root_height_bound_reduction U4c_holds
+
+end IsogenyEstimate.TranscendenceArgument

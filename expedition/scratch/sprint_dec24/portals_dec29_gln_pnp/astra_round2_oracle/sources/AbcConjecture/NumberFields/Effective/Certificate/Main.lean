@@ -1,0 +1,15 @@
+import AbcConjecture.NumberFields.Effective.Certificate.Assembly
+import AbcConjecture.NumberFields.Effective.Certificate.Count
+import AbcConjecture.NumberFields.Effective.Certificate.AuxiliaryPolynomial
+import AbcConjecture.NumberFields.Effective.Certificate.Elimination
+import AbcConjecture.NumberFields.Plan.Final
+
+namespace AbcNumberFields.E.Cert
+
+theorem named_certificate_holds : AbcNumberFields.E.PlanDef1Certificate :=
+  certWith CertificateElimination.countOf CertificateElimination.auxOf CertificateElimination.auxiliaryElementOf_holds CertificateElimination.elimOf CertificateElimination.certOf
+
+theorem certEff_holds : EffectiveCertificate :=
+  certEff CertificateElimination.countOf CertificateElimination.auxOf CertificateElimination.auxiliaryElementOf_holds CertificateElimination.elimOf CertificateElimination.certOf
+
+end AbcNumberFields.E.Cert

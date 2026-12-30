@@ -1,0 +1,26 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.Main
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.HyperplaneModule
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.TorusLevelRenaming
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.DataExists
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.UniformVariables
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.TwoRenamings
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.PullbackIndices
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.CombShear
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.UnitRows
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.CongruentRows
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.Equivariance
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.IntegerChangeOfVariables
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.TorusInvariance
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.TorusScaling
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.CommonTorusLevels
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Rule.ShearedLetterLevel
+
+noncomputable section
+namespace AbcNumberFields.DegreeFree.Continued
+open AbcNumberFields.DegreeFree
+
+theorem systemRuleOf : SystemRuleOf :=
+  systemRuleOf_of ruleDataExists carrierSpec ruleMoveOf ruleBase ruleCongr ruleEqui nameMapExtends_holds rulePull torusKeeps
+    torusMove ruleFresh combShear ruleSecond hypZeta torusLevelMove
+
+end AbcNumberFields.DegreeFree.Continued

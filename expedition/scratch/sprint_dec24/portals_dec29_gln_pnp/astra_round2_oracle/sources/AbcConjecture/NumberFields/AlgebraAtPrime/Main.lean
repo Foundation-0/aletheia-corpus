@@ -1,0 +1,27 @@
+import AbcConjecture.NumberFields.AlgebraAtPrime.Assembly
+import AbcConjecture.NumberFields.AlgebraAtPrime.KoszulMembership
+import AbcConjecture.NumberFields.AlgebraAtPrime.SizeBounds
+import AbcConjecture.NumberFields.AlgebraAtPrime.BarredRelations
+import AbcConjecture.NumberFields.AlgebraAtPrime.VariableSubstitution
+import AbcConjecture.NumberFields.AlgebraAtPrime.FlatDivisibility
+import AbcConjecture.NumberFields.AlgebraAtPrime.Shear
+import AbcConjecture.NumberFields.AlgebraAtPrime.ShearSupport
+import AbcConjecture.NumberFields.AlgebraAtPrime.KoszulAssembly
+import AbcConjecture.NumberFields.AlgebraAtPrime.FlatDegree
+import AbcConjecture.NumberFields.AlgebraAtPrime.CofactorUniqueness
+import AbcConjecture.NumberFields.AlgebraAtPrime.FirstStage
+import AbcConjecture.NumberFields.AlgebraAtPrime.LevelZero
+import AbcConjecture.NumberFields.AlgebraAtPrime.InductionStep
+import AbcConjecture.NumberFields.AlgebraAtPrime.ProductDegrees
+import AbcConjecture.NumberFields.AlgebraAtPrime.MembershipChain
+import AbcConjecture.NumberFields.AlgebraAtPrime.MonomialProduct
+
+namespace AbcNumberFields.A
+
+theorem algStage : AbcNumberFields.UniformInequality.AlgStage :=
+  algStage_of sizeBounds barRelMem copyMapFacts flatDiv
+    (koszulMem_of barRelMem shearMapFacts shearSupport koszulMemOfShearSupport_holds flatDiv flatDegree
+      flatQuotUnique)
+    firstStage levelZero stageStep stageFormDeg stageChain stageFormLast
+
+end AbcNumberFields.A

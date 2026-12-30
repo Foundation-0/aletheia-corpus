@@ -1,0 +1,4 @@
+import AutomorphicForms.GeneralLinear.NumberFields.Statements.AllNumberFields.FromPotentialAutomorphy
+import AutomorphicForms.GeneralLinear.NumberFields.Statements.AllNumberFields.PartialFromTransfers
+
+theorem GeneralLinearForms.MainTheorems₃.all_number_fields_of_transfers : GeneralLinearForms.AdelicTransferComparison.Transfers → GeneralLinearForms.MainTheorems₃.Result := fun t => GeneralLinearForms.MainTheorems₃.result t (GeneralLinearForms.MainTheorems₃.potential t)

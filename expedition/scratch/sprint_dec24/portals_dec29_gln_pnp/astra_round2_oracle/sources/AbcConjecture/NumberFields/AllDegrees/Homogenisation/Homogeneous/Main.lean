@@ -1,0 +1,32 @@
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.Assembly
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.Field.Main
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.Main
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.CoprimeIntegerUnits
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.TeichmullerScaling
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.Dehomogenisation
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.SubstitutionAtPoint
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.TransferAtPoint
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.StagewiseTransfer
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.MembershipInequalities
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.HomogenisedMembership
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.PlaceTerms
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.StageRelation
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.RelationSubstitution
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.RelationHomogeneity
+import AbcConjecture.NumberFields.AllDegrees.Homogenisation.Homogeneous.VanishingTransfer.RelationTerms
+import AbcConjecture.NumberFields.Effective.Homogenization.HomogenizationLaws
+import AbcConjecture.NumberFields.Effective.Homogenization.SubstitutionLaws
+import AbcConjecture.NumberFields.Effective.Homogenization.InverseSeriesComponents
+import AbcConjecture.NumberFields.Effective.Homogenization.WittProductBihomogeneous
+
+noncomputable section
+namespace AbcNumberFields.DegreeFree.Homog
+
+theorem hKill : HomogenisedVanishingTransfer :=
+  hKill_of AbcNumberFields.E.Homog.homLaws AbcNumberFields.E.Homog.phiLaws AbcNumberFields.E.Homog.bLaws AbcNumberFields.E.Homog.wMulBihom relPhiW relHomogW
+    relTransferOfW placeTransferW bezoutRelationTermWitt_holds claimNumW claimOfW endScale evalHomOne endPhi endOf killOf
+
+theorem calcBalancedOf (hT : ThresholdLaws) (hR : SmallRemainder) : CalcBalancedOf :=
+  calcBalancedOf_of hT hR hPre hVal hRel mapRel hKill castUnit
+
+end AbcNumberFields.DegreeFree.Homog

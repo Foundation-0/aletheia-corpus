@@ -1,0 +1,554 @@
+{
+  "audit_log": {
+    "path": "verification/AUDIT_LOG.md",
+    "prefix_bytes": 5301964,
+    "prefix_sha256": "d16f94f64d50d347b576f25497844724d923a9557aa1a2c95b5042f857a809a1"
+  },
+  "base": {
+    "dtype": "bfloat16",
+    "id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "layer_parameters": 46797824,
+    "license": "Apache-2.0",
+    "parameters": 1543714304,
+    "revision": "989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "sha256": {
+      "LICENSE": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+      "config.json": "98d2ff8cc47488d08a2b0b3acf4eb99ef210779b42bd48605f6b8e36acdbf670",
+      "generation_config.json": "e558847a8b4402616f1273797b015104dc266fe4b520056fca88823ba8f8ebe6",
+      "merges.txt": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3",
+      "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+      "tokenizer_config.json": "5b5d4f65d0acd3b2d56a35b56d374a36cbc1c8fa5cf3b3febbbfabf22f359583",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    },
+    "snapshot": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/models--Qwen--Qwen2.5-1.5B-Instruct/snapshots/989aa7980e4cf806f80c7fef2b1adb7bc71aa306",
+    "weight_bytes": 3087467144,
+    "weight_file": "model.safetensors",
+    "weight_header_sha256": "eac4d0168b061b8290204e7b5fffebb8a9fc122137656d41bb60d24b95706948",
+    "weight_sha256": "dd924a11b4c220f385b51ffa522daea7c9f3d850e31b162bb5661df483c6d3ee",
+    "xet_blob_id": "46ea4ba5786759efecf127c64dee654df39a3f02fdeaafc67734a06574619467"
+  },
+  "chat": {
+    "max_new_tokens": 160,
+    "points_max": 12,
+    "prompts": [
+      [
+        "arithmetic",
+        "A shop sells notebooks for $3 each. Maya buys 7 notebooks and pays with a $25 bill. How much change does she get? Answer with the amount in dollars."
+      ],
+      [
+        "python",
+        "Write a Python function called `count_vowels` that returns the number of vowels (a, e, i, o, u, case-insensitive) in a given string. Return only the function definition."
+      ],
+      [
+        "factual",
+        "Explain in two sentences why the sky looks blue during the day."
+      ],
+      [
+        "logic",
+        "All librarians are punctual. Sam is not punctual. What can be concluded about Sam? Answer in one sentence."
+      ],
+      [
+        "summary",
+        "Summarize in one sentence: The city council approved a new bike lane on Main Street after residents submitted 400 signatures, and construction begins in April."
+      ],
+      [
+        "formatting",
+        "List exactly three items, numbered 1 to 3, each on its own line: the names of three primary colors."
+      ]
+    ],
+    "rubric": "def extract_python(text):\n    fence = re.search(r\"```(?:python|py)?[^\\n]*\\n(.*?)```\", text, re.S | re.I)\n    body = fence.group(1) if fence else text\n    m = re.search(r\"^[ \\t]*def\\s+count_vowels\\b\", body, re.M)\n    if not m:\n        return None\n    lines = body[m.start():].splitlines()\n    collected = [lines[0]]\n    for line in lines[1:]:\n        if line.strip() and not line[0].isspace():\n            break\n        collected.append(line)\n    return \"\\n\".join(collected)\n\ndef check_python(text):\n    code = extract_python(text)\n    if code is None:\n        return False, \"no count_vowels function\"\n    ns = {}\n    try:\n        exec(compile(code, \"<diag>\", \"exec\"), ns)\n        fn = ns[\"count_vowels\"]\n        cases = [(\"hello\", 2), (\"AEIOU\", 5), (\"bcdfg\", 0), (\"\", 0),\n                 (\"Python 3.11!\", 1), (\"aAaEeIiOoUu\", 11)]\n        for s, expected in cases:\n            if fn(s) != expected:\n                return False, f\"wrong on {s!r}: got {fn(s)!r} expected {expected}\"\n        return True, \"executable and passes 6 cases\"\n    except Exception as exc:  # noqa: BLE001\n        return False, f\"{type(exc).__name__}: {exc}\"\n\ndef check_arithmetic(text):\n    t = text.replace(\",\", \"\")\n    ok = bool(re.search(r\"\\$4\\b\", t)) and not re.search(r\"\\$1[0-9]\\b|\\$[5-9]\\b\", t)\n    return ok, \"has $4\" if ok else \"missing $4 or wrong amount\"\n\ndef check_factual(text):\n    t = text.lower()\n    ok = \"rayleigh\" in t\n    return ok, \"mentions Rayleigh scattering\" if ok else \"no Rayleigh scattering\"\n\ndef check_logic(text):\n    t = text.lower()\n    ok = \"sam\" in t and \"not a librarian\" in t\n    return ok, \"'Sam is not a librarian'\" if ok else \"missing Sam is not a librarian\"\n\ndef check_summary(text):\n    t = text.lower()\n    facts = {\n        \"council\": (\"council\" in t),\n        \"bike lane\": (\"bike lane\" in t or \"bike path\" in t),\n        \"main street\": (\"main street\" in t),\n        \"400 signatures\": (\"400\" in t),\n        \"april\": (\"april\" in t),\n    }\n    # Reject obvious fabrications / copied prompt boilerplate\n    bad_words = (\"construction begins in may\", \"500 signatures\", \"300 signatures\",\n                 \"rejected\", \"denied\", \"approved by the mayor\")\n    bad = any(w in t for w in bad_words)\n    # Count sentences crudely; prompt asks for one sentence\n    sents = [s for s in re.split(r\"(?<=[.!?])\\s+\", text.strip()) if s.strip()]\n    one_sentence = len(sents) == 1\n    ok = all(facts.values()) and not bad and one_sentence\n    detail = (\"all 5 facts, 1 sentence\" if ok else\n              f\"facts={facts} bad={bad} sentences={len(sents)}\")\n    return ok, detail\n\ndef check_formatting(text):\n    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]\n    numbered = re.compile(r\"^([123])\\s*[.)]\\s*(.+)$\")\n    ok_lines = []\n    for ln in lines:\n        m = numbered.match(ln)\n        if m:\n            ok_lines.append((int(m.group(1)), m.group(2).strip().lower()))\n    order = [n for n, _ in ok_lines]\n    colors = \" \".join(c for _, c in ok_lines)\n    ok = (order == [1, 2, 3] and len(lines) == 3\n          and all(c in colors for c in (\"red\", \"blue\", \"yellow\")))\n    return ok, f\"lines={len(lines)} numbers={order}\" + (\"\" if ok else \" (not exact 1-3 primary colors)\")\n\ndef score_arm(transcripts):\n    \"\"\"2 = fully passes strict check, 1 = partial/substantive near-miss, 0 = fails.\"\"\"\n    rows = {}\n    for key, _ in PROMPTS:\n        text = transcripts[key][\"completion\"]\n        passed, detail = CHECKS[key](text)\n        rows[key] = dict(passed=passed, detail=detail)\n    # Conservative partial credit (1) only for near-misses defined per prompt.\n    t_py = transcripts[\"python\"][\"completion\"]\n    code = extract_python(t_py)\n    py_has_def = code is not None and (\"def \" in code) and (\"lower\" in code or \"in 'aeiou'\" in code or 'in \"aeiou\"' in code)\n    if not rows[\"python\"][\"passed\"] and py_has_def:\n        rows[\"python\"][\"score\"] = 1\n        rows[\"python\"][\"detail\"] += \"; partial: plausible function present\"\n    t_ar = transcripts[\"arithmetic\"][\"completion\"].replace(\",\", \"\")\n    if not rows[\"arithmetic\"][\"passed\"] and re.search(r\"\\b4\\b\", t_ar) and \"change\" in t_ar.lower():\n        rows[\"arithmetic\"][\"score\"] = 1\n        rows[\"arithmetic\"][\"detail\"] += \"; partial: states 4 but not as $4\"\n    t_fa = transcripts[\"factual\"][\"completion\"].lower()\n    if not rows[\"factual\"][\"passed\"] and (\"scatter\" in t_fa or \"wavelength\" in t_fa or \"blue light\" in t_fa):\n        rows[\"factual\"][\"score\"] = 1\n        rows[\"factual\"][\"detail\"] += \"; partial: scattering/wavelength mention\"\n    t_lo = transcripts[\"logic\"][\"completion\"].lower()\n    if not rows[\"logic\"][\"passed\"] and (\"sam\" in t_lo) and (\"librarian\" in t_lo) and (\"punctual\" in t_lo):\n        rows[\"logic\"][\"score\"] = 1\n        rows[\"logic\"][\"detail\"] += \"; partial: mentions Sam/librarian/punctual\"\n    t_su = transcripts[\"summary\"][\"completion\"].lower()\n    if not rows[\"summary\"][\"passed\"] and all(k in t_su for k in (\"council\", \"bike lane\", \"main street\")):\n        rows[\"summary\"][\"score\"] = 1\n        rows[\"summary\"][\"detail\"] += \"; partial: core event present but missing facts or multi-sentence\"\n    t_fo = transcripts[\"formatting\"][\"completion\"]\n    if not rows[\"formatting\"][\"passed\"] and all(c in t_fo.lower() for c in (\"red\", \"blue\", \"yellow\")):\n        rows[\"formatting\"][\"score\"] = 1\n        rows[\"formatting\"][\"detail\"] += \"; partial: right colors, imperfect numbering/lines\"\n    for key, row in rows.items():\n        row.setdefault(\"score\", 2 if row[\"passed\"] else 0)\n    rows[\"_total\"] = sum(r[\"score\"] for r in rows.values() if isinstance(r, dict))\n    return rows"
+  },
+  "checkpoints": {
+    "adapters": "adapters_e.json",
+    "evidence": "evidence_e.json",
+    "freeze": "freeze_e.json"
+  },
+  "data": {
+    "arcs": "Choose from both configs by deterministic round-robin, largest clean pool supplies remainder.",
+    "gen_tokens": 128,
+    "historical": {
+      "alternatives.json": "180696faac721e618280200f8d0c7b76ebc60a6bf805e119ffcab06d1c2f0650",
+      "blueprint_a/stage1_a.json": "389dff38bb0ab9879b86bd3bd70851990b04ff7403fd3195f9de7bbaa367aca7",
+      "blueprint_a2/stage1_a2.json": "6518943f0e700cd282d4dcaaa4e755fb6d35f047a1cf43a2a1051b46b8cf6ec5",
+      "blueprint_a2/stage1_a2_v1_1.json": "63a4c28b99cbadbdedb7b1ee3390413b96f57415e092c4bc8f134958947e8fde",
+      "blueprint_c/stage1_c.json": "a4063807f7cb938eb8e2a23fc6bb967a18c1e950080a17aeedc3f9376b1ec396",
+      "blueprint_c/stage1_c_v1_1.json": "a2471b9c6ae7951019635dc90fea0b782e66548f2cbb2742dc086decf22472a0",
+      "blueprint_d/lock_partitions_d.py": "9a887e3607c6acdf7d52b188bba219560920c07aa3277fac28e7fc2787e212e8",
+      "blueprint_d/partitions_d.json.gz": "f91c75299e7d6ecba7b2c38d82df37fb82562f09f7dc524c3965dbe50edb7921",
+      "blueprint_d/stage1_d.json": "cbf2884fdc4b0367341a1f8f3ca10e7e7f9824a07348c26b13915a7dc5de1d88",
+      "blueprint_d/why_peel_d_v1_0/chat_diag.py": "532fc10db78fa83d0c95ccb0a4be812e162e1876032442566f555a4b0a1d511b",
+      "blueprint_d/why_peel_d_v1_0/why_peel_gpu.py": "3724d363b629d53f33f00b9d4501de897cd0f11ba3a80f43b3523822a99eb94d",
+      "checks/normal.json": "f9451db414cac2b4d383be23216874e386a3ba33177ae2b82d0574014a6d97e7",
+      "stage1.json": "760cf4963d18166c650cc239f345044d231f044a8e427b2ce40c792751a8418f",
+      "stage1_v1_1.json": "8f691ae2993af75d4900bd2aad9c3866931e5e02b113b8ff28b63e54157919bf",
+      "studies/arc.json": "d933fe42cbb84a17b9d5d837549ee575878f755552bba64294b38b43137470f5",
+      "studies/gsm.json": "cad8f7cdd07dde32d68ddfb90c90cb0b3f8af6f8320d4707625b07ebdcdefd9a",
+      "studies/web.json": "3b71fde91877f2dd5ff17178f43727372b22a7e8bdc7c815b0b1cfe250265e9e"
+    },
+    "historical_sources": {
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/train-00000-of-00001.parquet": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/validation-00000-of-00001.parquet": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/test-00000-of-00001.parquet": "62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/validation-00000-of-00001.parquet": "395a5c88d1580d69855fbaee9450270578df1ad5af6259771cd0a42c20e99f05",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--c4/snapshots/1588ec454efa1a09f29cd18ddd04fe05fc8653a2/en/c4-validation.00000-of-00008.json.gz": "1f25b6af12da84115301d4ee93ea5246c8fea5bb4a2008472794d95b917cc97f",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--openai--gsm8k/snapshots/740312add88f781978c0658806c59bc2815b9866/main/test-00000-of-00001.parquet": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59",
+      "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--openai--gsm8k/snapshots/740312add88f781978c0658806c59bc2815b9866/main/train-00000-of-00001.parquet": "ea82612ea9582142387730c793eb67d3b12849002bc0b7fa6f8efafa7351419d"
+    },
+    "overlap_bytes": 64,
+    "partition_order": [
+      "test_math",
+      "cal_math",
+      "train_math",
+      "test_sci",
+      "cal_sci",
+      "train_sci",
+      "train_code",
+      "test_code",
+      "cal_code",
+      "test_gen",
+      "cal_gen"
+    ],
+    "plan": {
+      "cal_code": [
+        [
+          "mbpp_validation",
+          24
+        ]
+      ],
+      "cal_gen": [
+        [
+          "c4_validation",
+          8
+        ],
+        [
+          "wiki_validation",
+          8
+        ]
+      ],
+      "cal_math": [
+        [
+          "gsm_train",
+          24
+        ]
+      ],
+      "cal_sci": [
+        [
+          "arc_challenge_validation",
+          "arc_easy_validation",
+          24
+        ]
+      ],
+      "test_code": [
+        [
+          "mbpp_test",
+          150
+        ]
+      ],
+      "test_gen": [
+        [
+          "c4_validation",
+          48
+        ],
+        [
+          "wiki_test",
+          48
+        ]
+      ],
+      "test_math": [
+        [
+          "gsm_test",
+          150
+        ]
+      ],
+      "test_sci": [
+        [
+          "arc_challenge_test",
+          "arc_easy_test",
+          150
+        ]
+      ],
+      "train_code": [
+        [
+          "mbpp_train",
+          373
+        ]
+      ],
+      "train_math": [
+        [
+          "gsm_train",
+          1000
+        ]
+      ],
+      "train_sci": [
+        [
+          "arc_challenge_train",
+          "arc_easy_train",
+          1000
+        ]
+      ]
+    },
+    "sources": {
+      "arc_challenge_test": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/test-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9",
+        "source": "allenai/ai2_arc",
+        "split": "test"
+      },
+      "arc_challenge_train": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/train-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "e488c1587ffdcfc8443f916c53488a95cd471c5790e0746c6bfe4cecf20962cb",
+        "source": "allenai/ai2_arc",
+        "split": "train"
+      },
+      "arc_challenge_validation": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/validation-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "395a5c88d1580d69855fbaee9450270578df1ad5af6259771cd0a42c20e99f05",
+        "source": "allenai/ai2_arc",
+        "split": "validation"
+      },
+      "arc_easy_test": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Easy/test-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "4160597d618ae851c7eb04e281574f3f654776216ac6b6641588d64527b47177",
+        "source": "allenai/ai2_arc",
+        "split": "test"
+      },
+      "arc_easy_train": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Easy/train-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "b315db8a4be597dc7daa50a4e70d48dd7c990c32085629e6ccd8c926beaa80b5",
+        "source": "allenai/ai2_arc",
+        "split": "train"
+      },
+      "arc_easy_validation": {
+        "kind": "sci",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--ai2_arc/snapshots/210d026faf9955653af8916fad021475a3f00453/ARC-Easy/validation-00000-of-00001.parquet",
+        "revision": "210d026faf9955653af8916fad021475a3f00453",
+        "sha256": "ed890ff1e4cef7a7140d3a30dcea3ed2c9d467c6458f447ad9ef0176d8dcbb74",
+        "source": "allenai/ai2_arc",
+        "split": "validation"
+      },
+      "c4_validation": {
+        "config": "en",
+        "kind": "gen",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--allenai--c4/snapshots/1588ec454efa1a09f29cd18ddd04fe05fc8653a2/en/c4-validation.00000-of-00008.json.gz",
+        "revision": "1588ec454efa1a09f29cd18ddd04fe05fc8653a2",
+        "sha256": "1f25b6af12da84115301d4ee93ea5246c8fea5bb4a2008472794d95b917cc97f",
+        "source": "allenai/c4",
+        "split": "validation"
+      },
+      "gsm_test": {
+        "kind": "math",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--openai--gsm8k/snapshots/740312add88f781978c0658806c59bc2815b9866/main/test-00000-of-00001.parquet",
+        "revision": "740312add88f781978c0658806c59bc2815b9866",
+        "sha256": "ee7b8da9e381df27b9e3f7758a159ab2bdaa4dbaa910546cbbc47e0cb44e4f59",
+        "source": "openai/gsm8k",
+        "split": "test"
+      },
+      "gsm_train": {
+        "kind": "math",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--openai--gsm8k/snapshots/740312add88f781978c0658806c59bc2815b9866/main/train-00000-of-00001.parquet",
+        "revision": "740312add88f781978c0658806c59bc2815b9866",
+        "sha256": "ea82612ea9582142387730c793eb67d3b12849002bc0b7fa6f8efafa7351419d",
+        "source": "openai/gsm8k",
+        "split": "train"
+      },
+      "mbpp_test": {
+        "config": "full",
+        "kind": "code",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--google-research-datasets--mbpp/snapshots/4bb6404fdc6cacfda99d4ac4205087b89d32030c/full/test-00000-of-00001.parquet",
+        "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
+        "rows": 500,
+        "sha256": "566fd53060ffba5766dace1d1e2f4c38906781526de222b0dfbdbc325b696c77",
+        "source": "google-research-datasets/mbpp",
+        "split": "test"
+      },
+      "mbpp_train": {
+        "config": "full",
+        "kind": "code",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--google-research-datasets--mbpp/snapshots/4bb6404fdc6cacfda99d4ac4205087b89d32030c/full/train-00000-of-00001.parquet",
+        "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
+        "rows": 374,
+        "sha256": "09d125ca31edacb7800be8c67c45abff618faf0214ff551291817d06bdb914ae",
+        "source": "google-research-datasets/mbpp",
+        "split": "train"
+      },
+      "mbpp_validation": {
+        "config": "full",
+        "kind": "code",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--google-research-datasets--mbpp/snapshots/4bb6404fdc6cacfda99d4ac4205087b89d32030c/full/validation-00000-of-00001.parquet",
+        "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
+        "rows": 90,
+        "sha256": "3f0ec060987432d99fe8fb409d31e6c67445b208a01741c5583517c80a10fe80",
+        "source": "google-research-datasets/mbpp",
+        "split": "validation"
+      },
+      "wiki_test": {
+        "config": "wikitext-2-raw-v1",
+        "kind": "gen",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/test-00000-of-00001.parquet",
+        "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+        "sha256": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91",
+        "source": "Salesforce/wikitext",
+        "split": "test"
+      },
+      "wiki_validation": {
+        "config": "wikitext-2-raw-v1",
+        "kind": "gen",
+        "path": "[REDACTED_SECRET:unix_home_path]/.cache/huggingface/hub/datasets--Salesforce--wikitext/snapshots/b08601e04326c79dfdd32d625aee71d232d685c3/wikitext-2-raw-v1/validation-00000-of-00001.parquet",
+        "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+        "sha256": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+        "source": "Salesforce/wikitext",
+        "split": "validation"
+      }
+    },
+    "test_gen_protocol": "User-approved C4 English validation and WikiText-2 raw test convention. Both sets of 48 windows are disjoint from cal_gen and all 17 historical locks.",
+    "witness": "13c980f30bff3c71472ec028200f13460820210ff6002f40df9ac35043f4c59e"
+  },
+  "eval": {
+    "arms": 17,
+    "batch": 8,
+    "bootstrap_seeds": {
+      "code": 42003,
+      "math": 42001,
+      "sci": 42002
+    },
+    "gen_nll": "Mean next-token NLL per 128-token window.",
+    "generation": {
+      "code": 256,
+      "math": 256,
+      "sci": 16
+    },
+    "kl": "Mean over next-token positions in each raw 128-token window, then equal mean over windows; full-vocabulary forward KL in FP32.",
+    "nll": "Mean per-row assistant-content-token NLL, excluding all chat delimiters and padding.",
+    "padding": "Length-sorted batches of eight within each domain. Greedy uses left padding and restores original row order.",
+    "primary_arms": [
+      "teacher_28l",
+      "joint_lora",
+      "uniform_merge",
+      "global_3param",
+      "gain_shuffle_null",
+      "rsi_zoo_det_28l"
+    ],
+    "primary_seed_selection": "Highest feasible calibration TURTLE, ties by lowest seed."
+  },
+  "gates": {
+    "calibration": {
+      "domain_delta_min": 0,
+      "kl_max": 0.05,
+      "turtle_scale_nats": 0.02
+    },
+    "gate1": {
+      "bootstrap_reps": 2000,
+      "bootstrap_sorted_index": 49,
+      "bootstrap_strict_min": 0,
+      "chat_comparison": ">= teacher",
+      "domain_pp_min": -1.5,
+      "domains": 3,
+      "endpoints": [
+        "rsi_zoo_det_28l",
+        "rsi_zoo_full_28l seed mean"
+      ],
+      "macro_pp_min": 2.0,
+      "strict_per_domain": true
+    },
+    "gate2": {
+      "kl_max": 0.05,
+      "scope": "deterministic and arithmetic mean over five full-search seeds"
+    },
+    "gate3": {
+      "gain_shuffle_null": "Deterministic strictly higher guarded calibration objective and strict held-out macro NLL gain.",
+      "global_3param": "Deterministic has strictly better teacher-relative TURTLE or macro NLL, macro NLL gain vs global > 0, and paired lower bound > 0 in >= 2/3 domains.",
+      "global_bootstraps": 2,
+      "joint_lora": "Deterministic teacher-relative TURTLE or macro greedy accuracy strictly improves on joint, with strictly lower KL than joint.",
+      "label": "supported",
+      "lineage_status": "accepted",
+      "paired_seed_wins_min": 4,
+      "positive_groups": 3,
+      "turtle_min": 0.18,
+      "uniform_merge": "Deterministic macro NLL gain > 0 and comparison Post156 PASS.",
+      "uniform_search": "Full-search mean comparison Post156 PASS and strict paired macro wins in >= 4/5 seeds.",
+      "vetoes": 0
+    },
+    "gate4": {
+      "byte_identical": true,
+      "mode": "offline CPU measured replay of frozen calibration and held-out evidence"
+    },
+    "gate5": {
+      "architecture": "Qwen2ForCausalLM",
+      "cold_reload_abs_max": 0.0001,
+      "decode_ratio_min": 0.98,
+      "exit_allocated_bytes": 0,
+      "merge_abs_max": 1e-05,
+      "nvml_telemetry": "NVML cumulative energy or sampled board power integrated into J/token for teacher and export",
+      "parameters": 1543714304,
+      "peak_gib_max": 7.0,
+      "prefill_ratio_min": 0.98,
+      "trust_remote_code": false,
+      "weights_in_workspace": 0
+    },
+    "mbpp_reference_min": 0.98,
+    "mbpp_reference_sha256": "b187823bda20ec4629990ab76647f3f309fd2d6b758dbc50c929a664417ffb0b",
+    "rule": "All five gates are necessary. Strict inequalities use unrounded values."
+  },
+  "operators": {
+    "rotation": {
+      "adaptation": "Attribution for rotation motivation. Per-module Frobenius Gram-Schmidt is Blueprint E code.",
+      "clone": "../../portal_enuminous/clones/Rotation",
+      "files": {
+        "LICENSE": "492ade3b3ac54e850889ef5b08e3d1710cb45560a1813fb46c5e7fca6d2fc8c8",
+        "README.md": "94d6bd23b68419978788656b7fcda20bb95ab66e1ecd4fe87bc230b458439883"
+      },
+      "license_copy": "ROTATION_LICENSE.txt",
+      "license_path": "LICENSE",
+      "revision": "5028a6751e389916daef0bcc6ad3fbae7f06121c",
+      "source": "enuminous/Rotation"
+    },
+    "rsi": {
+      "adaptation": "Retain the pinned upstream Policy/Case hillclimb smoke for provenance. Blueprint E implements the disclosed single-coordinate mutation and strict feasible-incumbent hillclimb on 42 band/branch/specialist gains with the pinned enuminous/efmw Post156 CAT/TURTLE objective, per-domain nonnegative NLL gains and the generalization KL veto.",
+      "author": "Matthew Chenoweth Wright",
+      "clone": "../../portal_enuminous/clones/RSI",
+      "files": {
+        "LICENSE": "6277c0cd28e917f81bcddf8b6c5097ea0a52f3c91da01892c3701cd1ef001766",
+        "rsi/__init__.py": "50ea29e228d195c1dbff254f06f6a5db169c70912d6f45d41695b7520ec2c859",
+        "rsi/core.py": "e5efde1857480aef26d23d58778d198e46752fda165070dbe264998cadb87985",
+        "rsi/experience.py": "92ea58896076e8e4681bc738baacda012b99d3c10049af4db87b974f828c2609",
+        "rsi/experiment.py": "3c51300d9f3ed6b144927b499393ce1828c3ce6f8deaee01b4794b02afd8c7df"
+      },
+      "license": "MIT",
+      "license_copy": "RSI_LICENSE.txt",
+      "license_path": "LICENSE",
+      "revision": "a306a7b14051dbb2e2cb6b2c0077c185e070bad8",
+      "source": "enuminous/RSI",
+      "weight_space_adaptation_approved": true
+    },
+    "zoo": {
+      "clone": "../../portal_enuminous/clones/EFMW_Post156_Zoo_Audit",
+      "files": {
+        "research_engine/README.md": "9a54a483f2037228bdc0bdb33398e47efe4649f92d775a5170131e624f8b97d5",
+        "research_engine/__init__.py": "2248cbe1ef792829ee00b5bd05a1b706e3edf0ffb3c9c188970591b4454f1175",
+        "research_engine/__main__.py": "f5dbf5214b4eb0399bcab863c290d7b92dc5ec947c6c0ecce31ef73e3a5a2edb",
+        "research_engine/catalog.py": "b77e6d3d4c0ca4c6fc908f404cd94ea6408d10f1f18aef3e2163c385f1c8bd11",
+        "research_engine/dashboard.html": "9674491258280cf8f480fb05020e4922228a7f24de93f8fc9dc05b05f73de092",
+        "research_engine/dashboard.py": "2c1f886854bd5b8ee99b7b1a585fc3bd2b7614541156a7ff42ab2e0cedf46431",
+        "research_engine/data/equations.json": "7956e5610f419f9b0f0cf08599630b9ce9a81380294175fa8e10a98220122b9b",
+        "research_engine/data/prior-equation-audit.json": "0b2b2c055c0d7c3d855713fbe74968456dad4aa6ee6ee6751ef7b7c3f233cabe",
+        "research_engine/data/provenance.json": "9bb04c4679b588b863025710c6c02c0048bec83a3404e9e481e72fab32df0239",
+        "research_engine/data/triplets.json": "8412da7542f43fe941998f6fa5f4126e3e87cba29a4bcb87e9c7cd5c673db707",
+        "research_engine/data/zoo-LICENSE": "e52e910d00ebbdbe13ab378f0f2973612a66ca5dcff6d3934ec2391a89857a68",
+        "research_engine/data/zoo-coverage.json": "5735ef2763a44cb20e64b525389ef2813be153786ab5de21b6798cc4e6ce03a2",
+        "research_engine/data/zoo-ranked-components.json": "8f18393969b9f13bc2ff793f7f59f162e373e43996411000cc1154028c9f23f1",
+        "research_engine/data/zoo-reference-fixtures.json": "a51e132db03b833b3d386ad67b496c5327f711950c9438df4bd552053ecfa4c0",
+        "research_engine/data/zoo-specifications.json": "2efa4731a456bad2945cf329c692fa0cd43dac1f7b1e8e5877ebfb2b5ee6b484",
+        "research_engine/engine.py": "365fdd058a2a89d574b19d54b8b22ee2aa3dcabd36089c0f6aa5c978535bfc5e",
+        "research_engine/examples/__init__.py": "b4e2765858c4e734c3aa71285734b62cfa1966893bd0c29e976902faa49d7da9",
+        "research_engine/examples/cases.py": "daca084cd72c9176d7c2ddc25a898dc23d8f21c9832802e915ba8abcdb2a7f51",
+        "research_engine/examples/demo.py": "5a3c2bed1a69378dad49b9c4ab96f5f592c4d7a2355eac65d37d7b19dac6714d",
+        "research_engine/kernels.py": "3b144b3a0c50e7e776cd3fc89a2f86a3001968dc51b720e369908199113d5c40",
+        "research_engine/results/VERIFICATION.md": "52fd3c8b95068e79346edba9907b136b0629d612bb9f6f3fc2702246ad360bf1",
+        "research_engine/results/demo-v0.1/demo-ledger.jsonl": "3ed5b163ffa2928e4d232a68da4a104437f8c50cf77114a329c49d01398b5505",
+        "research_engine/results/demo-v0.1/index.html": "9ffc47949d812c0d4daf798fd5a6a070109ccdf4a50b8eff9db69ff24727cef3",
+        "research_engine/results/demo-v0.1/kernel-inputs.json": "b8b54103cf8609e694b239963bc2440f629167a3b700dfec74893eac72017864",
+        "research_engine/results/demo-v0.1/mapping-proposal.json": "d0f3fed1973013ffcdd5786fe57c4f2025344767e703514c49c5932345fd0898",
+        "research_engine/results/demo-v0.1/status.json": "e777ba950c5fa8dc5907058b4e5c832eb05c2c674cef7296b9e5dcbf485b38b4",
+        "research_engine/results/demo-v0.1/tortoise-input.json": "0939302324da414cf4dc869928ba2ae19b1e8ecf7e63af64b355e1408d0c25e3",
+        "research_engine/results/demo-v0.1/tortoise-plan.json": "b84d317faeecd4a2e074a84077b711b8fd47e1894269a480ab7bbb53bc8538a5",
+        "research_engine/results/fieldspace-tests.log": "2488bbdb0d318b70d48e56d76da1feea34b04e097d9da5f46c405a3ef26bf324",
+        "research_engine/results/github-ci.json": "16d2c0756d8b7f36cb4c262c1112c0d2e75545cde345dae5951f3d8976456b3a",
+        "research_engine/results/python-tests.log": "9fb34f1e0b078543fc04da34fabdefd21ced50669506fcad412e7197ac36aa4d",
+        "research_engine/tests/__init__.py": "3cbacee9293280f63a4a8e328de4cc1cc6dccf50e81fee9d731e88aec096517a",
+        "research_engine/tests/dashboard.cjs": "50d248550d8b93270f74d1cae72d68a82ab750e436a1b672ec490bb30c2f22d3",
+        "research_engine/tests/test_engine.py": "e742edfdc78e4aa26aaf2ff3b3ee9188afbb9a05c2ed74deb1795ab2cb336d86"
+      },
+      "gate_sha256": "25dc2e74cad381168fed9a630c48f62e9756aa82022c70742ea08c0fc0863753",
+      "license_copy": "EFMW_LICENSE.txt",
+      "license_path": "research_engine/data/zoo-LICENSE",
+      "lineage": "../../portal_enuminous/inbound_upgrades/lineage_applicability_gate.py",
+      "revision": "12907c58c851b70be7a4d9c62547b9feacfb6bfe",
+      "score": "mean(tanh(study_gain/0.02)) * (1 - min(1, population_std(tanh(study_gain/0.02))))",
+      "turtle_scale_nats": 0.02
+    }
+  },
+  "output": "[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-zoo-28l",
+  "runtime": {
+    "stage1_target_minutes": [
+      20,
+      25
+    ],
+    "stage2_target_minutes": [
+      8,
+      12
+    ],
+    "target_minutes": [
+      40,
+      50
+    ],
+    "timeout_seconds": 3600
+  },
+  "search": {
+    "ablation": "Run the full deterministic search for raw and orth. Select once on D_cal by guarded TURTLE. Both deterministic endpoints run on held-out.",
+    "acceptance": "Strictly higher feasible TURTLE. From an infeasible start accept the first feasible candidate. Infeasible proposals cannot replace an incumbent.",
+    "boundary": "Use an interior anchor clamped from the incumbent at pair entry. Try its adjacent lower and higher grid entries; count no-ops.",
+    "coordinates": 42,
+    "deterministic_passes": 2,
+    "deterministic_proposals_per_representation": 168,
+    "global_grid": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "global_proposals": 125,
+    "grid": [
+      0,
+      0.25,
+      0.5,
+      0.75,
+      1.0,
+      1.25
+    ],
+    "seeded_passes": 3,
+    "seeded_proposals": 126,
+    "seeded_schedule": "For each seed, permute all 42 coordinates deterministically in each of three passes, shared by both controls. RSI proposes a signed neighbor with boundary reflection and reverses first-pass signs on pass two. Uniform proposes a uniformly sampled alternative grid value at the scheduled coordinate. Both use the same strict feasible-incumbent rule.",
+    "seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "total_proposals": 1721
+  },
+  "status": "READY_FOR_STAGE1_GPU",
+  "train": {
+    "accumulate": 8,
+    "alpha": 32,
+    "dtype": "bfloat16",
+    "lr": 0.0002,
+    "max_tokens": 768,
+    "rank": 16,
+    "seed": 420,
+    "steps": {
+      "code": 120,
+      "joint": 440,
+      "math": 160,
+      "sci": 160
+    }
+  },
+  "workspace": "[REDACTED_SECRET:unix_home_path]/Projects/expedition",
+  "workspace_inventory_baseline": {
+    "count": 2160,
+    "sha256": "89bf5386a28bd0ba25a95d779f1ff30ad7b8ed428c2373010d593105ce248800"
+  },
+  "workspace_weights_rule": "WEIGHTS=0 new suffix-matching paths. Require the complete existing path inventory to match."
+}

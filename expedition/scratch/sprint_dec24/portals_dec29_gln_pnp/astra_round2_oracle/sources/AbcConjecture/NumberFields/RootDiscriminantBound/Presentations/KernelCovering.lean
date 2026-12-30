@@ -1,0 +1,13 @@
+import AbcConjecture.NumberFields.RootDiscriminantBound.RemovalStages
+import AbcConjecture.NumberFields.RootDiscriminantBound.Presentations.KernelTransference
+import AbcConjecture.NumberFields.RootDiscriminantBound.Presentations.IntegerKernelBasis
+import AbcConjecture.NumberFields.RootDiscriminantBound.Presentations.IntegerKernelDualLift
+import AbcConjecture.NumberFields.RootDiscriminantBound.Presentations.KernelOrthogonalRows
+
+namespace AbcNumberFields.DegreeFree
+
+theorem kernelCovering_holds : KernelCovering :=
+  kernelCoveringCut_holds integerKernelBasis_holds integerKernelDualLift_holds
+    kernelOrthogonalRows_holds
+
+end AbcNumberFields.DegreeFree

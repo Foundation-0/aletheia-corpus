@@ -1,0 +1,384 @@
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/fetch_all.py
+│ @@ -0,0 +1,62 @@
+│ +#!/usr/bin/env python3
+│ +"""Lossless T0 fetch of PR metadata, commits, files, comments, checks, diffs."""
+│ +import json, os, subprocess, sys
+│ +
+│ +OUT = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/raw"
+│ +os.makedirs(OUT, exist_ok=True)
+│ +
+│ +def gh(*args, raw=False):
+│ +    cmd = ["gh", "api", *args]
+│ +    p = subprocess.run(cmd, capture_output=True, text=True)
+│ +    if p.returncode != 0:
+│ +        print(f"ERR {' '.join(cmd)}: {p.stderr.strip()[:500]}", file=sys.stderr)
+│ +        return None if not raw else ""
+│ +    return p.stdout if raw else json.loads(p.stdout)
+│ +
+│ +def paginate(path):
+│ +    out = []
+│ +    page = 1
+│ +    while True:
+│ +        d = gh(f"{path}&per_page=100&page={page}" if "?" in path else f"{path}?per_page=100&page={page}")
+│ +        if not isinstance(d, list) or not d:
+│ +            break
+│ +        out.extend(d)
+│ +        if len(d) < 100:
+│ +            break
+│ +        page += 1
+│ +    return out
+│ +
+│ +def save(name, obj):
+│ +    with open(os.path.join(OUT, name), "w") as f:
+│ +        if isinstance(obj, (dict, list)):
+│ +            json.dump(obj, f, indent=2, ensure_ascii=False)
+│ +        else:
+│ +            f.write(obj)
+│ +    print(f"saved {name}: {len(obj) if hasattr(obj,'__len__') else '?'}")
+│ +
+│ +PRs = [
+│ +    ("continuum", 101), ("continuum", 102), ("continuum", 103), ("continuum", 104),
+│ +    ("gravity", 41), ("physics0", 25),
+│ +]
+│ +
+│ +for repo, num in PRs:
+│ +    tag = f"{repo}_{num}"
+│ +    pr = gh(f"repos/Foundation-0/{repo}/pulls/{num}")
+│ +    if pr: save(f"{tag}_pr.json", pr)
+│ +    commits = paginate(f"repos/Foundation-0/{repo}/pulls/{num}/commits")
+│ +    save(f"{tag}_commits.json", commits)
+│ +    files = paginate(f"repos/Foundation-0/{repo}/pulls/{num}/files")
+│ +    save(f"{tag}_files.json", files)
+│ +    comments = paginate(f"repos/Foundation-0/{repo}/issues/{num}/comments")
+│ +    save(f"{tag}_issue_comments.json", comments)
+│ +    rev = gh(f"repos/Foundation-0/{repo}/pulls/{num}/reviews?per_page=100")
+│ +    save(f"{tag}_reviews.json", rev or [])
+│ +    revc = paginate(f"repos/Foundation-0/{repo}/pulls/{num}/comments")
+│ +    save(f"{tag}_review_comments.json", revc)
+│ +    checks = gh(f"repos/Foundation-0/{repo}/commits/{pr['head']['sha']}/check-runs?per_page=100") if pr else None
+│ +    save(f"{tag}_check_runs.json", checks)
+│ +    statuses = gh(f"repos/Foundation-0/{repo}/commits/{pr['head']['sha']}/statuses?per_page=100") if pr else None
+│ +    save(f"{tag}_statuses.json", statuses)
+│ +    diff = gh(f"repos/Foundation-0/{repo}/pulls/{num}", raw=True)
+│ +    save(f"{tag}.diff", diff)
+│ +    print(f"=== {tag} HEAD={pr['head']['sha'] if pr else '?'} files={len(files)} commits={len(commits)} issue_comments={len(comments)} reviews={len(rev or [])} review_comments={len(revc)}")
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/summarize_meta.py
+│ @@ -0,0 +1,9 @@
+│ +import json
+│ +for tag in ["continuum_102","continuum_104","continuum_103","continuum_101","gravity_41","physics0_25"]:
+│ +    pr=json.load(open(tag+"_pr.json")); files=json.load(open(tag+"_files.json")); commits=json.load(open(tag+"_commits.json"))
+│ +    print("="*80); print(tag, "HEAD", pr["head"]["sha"], "draft", pr["draft"], "base", pr["base"]["sha"], "created", pr["created_at"], "updated", pr["updated_at"])
+│ +    print("BODY:", pr["body"])
+│ +    print("COMMITS:")
+│ +    for c in commits: print(" ", c["sha"][:12], c["commit"]["author"]["date"], c["commit"]["message"].split("\n")[0])
+│ +    print("FILES:")
+│ +    for f in files: print(" ", f["status"], f["filename"], "+", f["additions"], "-", f["deletions"], "changes", f["changes"])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/show_comments.py
+│ @@ -0,0 +1,23 @@
+│ +import json, os
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/raw"
+│ +for tag in ["continuum_101","continuum_102","continuum_103","continuum_104","gravity_41","physics0_25"]:
+│ +    print("="*80); print(tag)
+│ +    cr=json.load(open(f"{OUT}/{tag}_check_runs.json"))
+│ +    runs=cr.get("check_runs",[]) if isinstance(cr,dict) else []
+│ +    print("CHECK RUNS:", len(runs))
+│ +    for r in runs:
+│ +        print("  ", r.get("name"), r.get("status"), r.get("conclusion"), r.get("html_url"))
+│ +        for o in r.get("output",{}).get("annotations",[]) or []:
+│ +            print("    annotation:", o.get("message","")[:200])
+│ +    ic=json.load(open(f"{OUT}/{tag}_issue_comments.json"))
+│ +    print("ISSUE COMMENTS:", len(ic))
+│ +    for c in ic:
+│ +        print("-"*60)
+│ +        print(c["user"]["login"], c["created_at"], c["updated_at"], "id", c["id"])
+│ +        print(c["body"])
+│ +    rc=json.load(open(f"{OUT}/{tag}_review_comments.json"))
+│ +    print("REVIEW COMMENTS:", len(rc))
+│ +    for c in rc:
+│ +        print("-"*60)
+│ +        print(c["user"]["login"], c["created_at"], c["path"], c.get("line"))
+│ +        print(c["body"])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/fetch_heads.py
+│ @@ -0,0 +1,32 @@
+│ +#!/usr/bin/env python3
+│ +"""Fetch full raw text of every file in PRs 102 and 104 at their head SHAs."""
+│ +import json, os, subprocess, sys
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation"
+│ +RAW=os.path.join(OUT,"raw")
+│ +FILES=os.path.join(OUT,"heads")
+│ +os.makedirs(FILES, exist_ok=True)
+│ +
+│ +def fetch(repo, sha, path):
+│ +    url=f"repos/Foundation-0/{repo}/contents/{path}?ref={sha}"
+│ +    p=subprocess.run(["gh","api","-H","Accept: application/vnd.github.raw",url],capture_output=True,text=True)
+│ +    if p.returncode!=0:
+│ +        print("ERR",url,p.stderr.strip()[:300],file=sys.stderr)
+│ +        return None
+│ +    return p.stdout
+│ +
+│ +for tag in ["continuum_102","continuum_104"]:
+│ +    pr=json.load(open(f"{RAW}/{tag}_pr.json"))
+│ +    fl=json.load(open(f"{RAW}/{tag}_files.json"))
+│ +    sha=pr["head"]["sha"]
+│ +    repo=pr["base"]["repo"]["name"]
+│ +    d=os.path.join(FILES,tag)
+│ +    os.makedirs(d,exist_ok=True)
+│ +    for f in fl:
+│ +        path=f["filename"]
+│ +        content=fetch(repo,sha,path)
+│ +        if content is None: continue
+│ +        dest=os.path.join(d,path)
+│ +        os.makedirs(os.path.dirname(dest),exist_ok=True)
+│ +        with open(dest,"w") as fp: fp.write(content)
+│ +        lines=content.count("\n")+(0 if content.endswith("\n") else 1)
+│ +        print(f"{tag} {path} bytes={len(content)} lines={lines} api_additions={f['additions']} status={f['status']} sha={f['sha'][:12]}")
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/snap_meta.py
+│ @@ -0,0 +1,4 @@
+│ +import json
+│ +d=json.load(open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/pr102_snapshot/pr102_meta.json"))
+│ +print("snapshot head:", d["head"]["sha"], "updated:", d["updated_at"], "commits:", len(d.get("commits",[])))
+│ +for c in d.get("commits",[]): print(" ", c["sha"][:12], c["commit"]["message"].split("\n")[0])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/snap_meta2.py
+│ @@ -0,0 +1,9 @@
+│ +import json
+│ +for p in ["[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/pr102_snapshot/pr102_meta.json",
+│ +          "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/pr102_snapshot/pr102_meta_pretty.json"]:
+│ +    d=json.load(open(p))
+│ +    print(p, list(d.keys())[:20])
+│ +    for k in ["headRefOid","number","updatedAt","createdAt","title","commits","files"]:
+│ +        if k in d:
+│ +            v=d[k]
+│ +            print(" ",k, (len(v) if isinstance(v,list) else str(v)[:300]))
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/peer_activity.py
+│ @@ -0,0 +1,19 @@
+│ +#!/usr/bin/env python3
+│ +"""Check orda-aska PRs and branches across the five repos in the last 24h."""
+│ +import subprocess, json, datetime
+│ +REPOS=["continuum","gravity","physics0","definition","math0"]
+│ +CUT=datetime.datetime(2026,12,28,8,0,0,tzinfo=datetime.timezone.utc)  # >24h before 2026-12-29T09:40Z
+│ +def gh(path):
+│ +    p=subprocess.run(["gh","api",path],capture_output=True,text=True)
+│ +    return json.loads(p.stdout) if p.returncode==0 else None
+│ +for r in REPOS:
+│ +    print("="*70); print("REPO",r)
+│ +    prs=gh(f"repos/Foundation-0/{r}/pulls?state=all&per_page=100&sort=created&direction=desc") or []
+│ +    for p in prs:
+│ +        if p["user"]["login"]=="orda-aska" and p["created_at"]>CUT.isoformat():
+│ +            print("  PR",p["number"],p["created_at"],p["updated_at"],"draft",p["draft"],"head",p["head"]["sha"][:12],p["title"])
+│ +    brs=gh(f"repos/Foundation-0/{r}/branches?per_page=100") or []
+│ +    for b in brs:
+│ +        c=b.get("commit",{}).get("commit",{}).get("committer",{}).get("date","")
+│ +        if c>CUT.isoformat():
+│ +            print("  BRANCH",b["name"],c,b["commit"]["sha"][:12], b.get("commit",{}).get("author",{}).get("login","?"))
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/path_collision.py
+│ @@ -0,0 +1,13 @@
+│ +import json
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/raw"
+│ +sets={}
+│ +for tag in ["continuum_101","continuum_102","continuum_103","continuum_104"]:
+│ +    files=json.load(open(f"{OUT}/{tag}_files.json"))
+│ +    sets[tag]={f["filename"] for f in files}
+│ +for a in sets:
+│ +    for b in sets:
+│ +        if a<b:
+│ +            inter=sets[a]&sets[b]
+│ +            print(a,b,"COLLISIONS:",len(inter), sorted(inter))
+│ +print("TOTAL distinct paths:",len(set().union(*sets.values())))
+│ +for tag,s in sets.items(): print(tag,len(s))
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/stripped_operators.txt
+│ @@ -0,0 +1,57 @@
+│ +Bare operator primitives (domain vocabulary stripped):
+│ +
+│ +1. Saturation exponent: w(H) = dpsi/dH = 1/h'(psi); sigma(H) = -d ln w/d ln H.
+│ +   T = r h'(psi) = r/w; d ln T/d ln r = 1 - 3 sigma(H).
+│ +   log wall: w = exp(-beta H), sigma = beta H.
+│ +   algebraic wall: w = (1 + (beta H)^n)^(-(1+1/n)), sigma -> n+1.
+│ +   soft wall: w = (1 + beta H)^(-sigma), sigma -> sigma.
+│ +   d ln h'/d ln H = 1 - T'/h'... T'/h' = 1 - 3 sigma.
+│ +
+│ +2. Static scalar-curvature map: H = 2M/r^3; psi = (1 - (grad r)^2)/r^2;
+│ +   f = 1 - r^2 psi = 1 - (r^2/beta)(1 - exp(-2 beta M/r^3));
+│ +   W = exp(-beta H); F = (r^2/beta)(1 - W) - 1; F_M = 2W/r;
+│ +   g = (r/beta)(2 - 2 exp(-y) - 3y exp(-y)), y = beta H.
+│ +
+│ +3. Double-null first-order system: r_v = -F/(2a), r_u = -p, M_v = L a,
+│ +   M_u = K F/(2p), (ln p)_v = -g/(2a), (ln a)_u = K W/(r p).
+│ +   M_v = (L/F_0) F e^I, I = integral (g p/F) du >= 0, a = (F/F_0) e^I.
+│ +   F_0 = 2 W_- L/(r_- (kappa - gamma)) for L = L_0 exp(-gamma v).
+│ +   d(beta H)/dv -> kappa (r_-/r_inf)^3; W ~ exp[-kappa (r_-/r_inf)^3 v].
+│ +   M_v -> (kappa r_-/(2 W_-)) (r_-^2/beta - 1); M ~ v^(1/sigma) for 0 < sigma < 1.
+│ +   R_VV = 2 L (2a)^2 w / r^2; R_VV ~ v^(P - N) for w ~ H^(-N), L ~ v^(-P).
+│ +   R_VV ~ v^(P + (2 - 3 sigma)/sigma) for soft sigma < 1.
+│ +   Regular coordinate V = integral dv/(2a); r_V = -(r^2/beta - 1) + E;
+│ +   (ln p)_V = -2r/beta + E; limiting curvature 1/beta.
+│ +
+│ +4. Eigenvalue and operator-domain identities: R^{theta phi}_{theta phi} = psi;
+│ +   static eigenvalues -f''/2, -f'/2r (twice), (1-f)/r^2;
+│ +   Schw: (2,-1,-1,2) M/r^3; repaired: beta K = 1 - e^{-y} q(y),
+│ +   q = 1 + 9y^2/2, 1 + 3y/2, 1 + 3y/2, 1; max e^{-y}(1+9y^2/2) = 2.5804 at y = 1 + sqrt(7)/3.
+│ +   Kerr background: eigenvalues 2z, -z, -z and conjugates, z = M/(r - i a cos theta)^3;
+│ +   1 - rho0^3/(r - i a cos theta)^3 has zero set r = rho0 on equator only.
+│ +   Y(p) = [[cos p, -sin p],[sin p, cos p]], det Y = 1 self-adjoint for diag(-1,1), joins I to -I.
+│ +   Tr Y - 2 - ln det Y = 2 cos p - 2 <= 0.
+│ +
+│ +5. Quadratic pole operators: m_2^2 = -2A/(beta(w_1 + 4 w_2)),
+│ +   m_0^2 = A/(beta(3 w_0 + w_1 + w_2)), A = w_0 + w_1 + w_2;
+│ +   (1,1,1) -> -6/(5 beta), 3/(5 beta); (1,0,0) -> 1/(3 beta); (5,-4,1) -> 1/(6 beta).
+│ +   Lambda(lambda) = -lambda/(1 - beta lambda) - (2/beta) ln(1 - beta lambda);
+│ +   max (2 ln 2 - 1)/beta at beta lambda = 1/2; second root beta lambda* = 0.715332,
+│ +   W = 0.2847 I; scalar mode d'' + 3H d' + m^2 d = 0, m^2 = (1 - 2 beta lambda)/beta,
+│ +   m^2 = (1 - 2 beta R)/(3 beta); scalaron potential (e^chi - 1 - chi)e^{-2chi}/(2 beta).
+│ +   Palatini: q = G/sqrt(det(G g^{-1})), sqrt(-q) q^{-1} = sqrt(-g) G^{-1};
+│ +   X(I + X)^{-1} = c I forces X = (c/(1-c)) I.
+│ +
+│ +6. Twist-mode operator: -1/4 sqrt(-g2) Z r^4 F^2 - 1/2 (l-1)(l+2) sqrt(-g2) r^2 G^{ab} A_a A_b;
+│ +   (sqrt(B/A) Z r^4 (A/r^2)')' = -2 sqrt(A/B) G^t_t;
+│ +   (P Q')' = lambda S Q, P = f/(T' r^2), S = 1/(h' r^4), lambda = (l-1)(l+2);
+│ +   G^{uu} G^{vv}/(G^{uv})^2 = 4 beta^2 a^2 L K/(p^2 r^4 (3y-1)^2);
+│ +   Q^6 > (2187/1024) beta M^4; d ln T/d ln r = 1 - sigma(3 - Q^2/(2mr - Q^2));
+│ +   R^3 > 6 beta M; g = 2; h' r^4 omega' = 4 Q alpha - 6 J; (f alpha')' = 2 alpha/r^2 + Q omega'.
+│ +
+│ +7. Finite-resolution operator identities: R mu = pi Phi (Pi_join mu - Pi mu);
+│ +   ||R mu||_1 <= sqrt(2 D(Pi_join mu || Pi mu)) <= sqrt(2 D(mu || Pi mu));
+│ +   D(mu || Pi mu) = D(mu || Pi_join mu) + D(Pi_join mu || Pi mu);
+│ +   Pi_join averages over cells B_i intersect Phi^{-1}B_j of P v Phi^{-1}P;
+│ +   H(Pi mu) - H(mu) = D(mu || Pi mu); H(Pi Phi mu) - H(mu) = D(Phi mu || Pi Phi mu).
+│ +   Pi U^{t+1} = sum_{s=0}^{t} Pi U (Q U)^s Pi U^{t-s} + Pi U (Q U)^t Q.
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/stripped_operators_sensitivity.txt
+│ @@ -0,0 +1,18 @@
+│ +Bare operator primitives (domain vocabulary stripped; second sensitivity pass with explicit named operators):
+│ +
+│ +sigma(H) = -d ln w/d ln H, w = dpsi/dH = 1/h', T = r/w, d ln T/d ln r = 1 - 3 sigma.
+│ +H = 2M/r^3, psi = (1 - (grad r)^2)/r^2, W = exp(-beta H), F = (r^2/beta)(1 - W) - 1.
+│ +F_0 = 2 W_- L/(r_-(kappa - gamma)), M_v = (L/F_0) F exp(I), I = integral (g p/F) du.
+│ +M ~ v^(1/sigma), R_VV ~ v^(P + (2 - 3 sigma)/sigma), R_VV ~ v^(P - N) for w ~ H^(-N).
+│ +V = integral dv/(2a), r_V = -(r^2/beta - 1) + E, (ln p)_V = -2r/beta + E; limiting curvature 1/beta.
+│ +R^{theta phi}_{theta phi} = psi; beta K = 1 - e^{-y} q(y); 1 - rho0^3/(r - i a cos theta)^3.
+│ +m_2^2 = -2A/(beta(w_1 + 4 w_2)), m_0^2 = A/(beta(3 w_0 + w_1 + w_2)).
+│ +Lambda(lambda) = -lambda/(1 - beta lambda) - (2/beta) ln(1 - beta lambda), beta lambda* = 0.715332.
+│ +Self-adjoint operator with indefinite Krein inertia; determinant-one rotation path from I to -I.
+│ +Dispersion relation, closed-form solution, asymptotic expansion, symbolic verification.
+│ +(P Q')' = lambda S Q; (sqrt(B/A) Z r^4 (A/r^2)')' = -2 sqrt(A/B) G^t_t.
+│ +R mu = pi Phi (Pi_join mu - Pi mu), Pi_join from P v Phi^{-1}P.
+│ +||R mu||_1 <= sqrt(2 D(Pi_join mu || Pi mu)) <= sqrt(2 D(mu || Pi mu)) by Pinsker inequality.
+│ +D(mu || Pi mu) = D(mu || Pi_join mu) + D(Pi_join mu || Pi mu) (Bregman-Pythagoras chain rule).
+│ +KL divergence D(.||.), conditional expectation projection Pi, L1 contraction, fixed point,
+│ +Mori-Zwanzig identity Pi U^{t+1} = sum Pi U (Q U)^s Pi U^{t-s} + Pi U (Q U)^t Q.
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/check_summary.py
+│ @@ -0,0 +1,7 @@
+│ +import json, collections
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/raw"
+│ +for tag in ["continuum_101","continuum_102","continuum_103","continuum_104","gravity_41","physics0_25"]:
+│ +    cr=json.load(open(f"{OUT}/{tag}_check_runs.json"))
+│ +    runs=cr.get("check_runs",[]) if isinstance(cr,dict) else []
+│ +    c=collections.Counter(f"{r.get('status')}:{r.get('conclusion')}" for r in runs)
+│ +    print(tag, "total",cr.get("total_count") if isinstance(cr,dict) else len(runs), dict(c))
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/loc_summary.py
+│ @@ -0,0 +1,5 @@
+│ +import json
+│ +OUT="[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/raw"
+│ +for tag in ["continuum_101","continuum_102","continuum_103","continuum_104","gravity_41","physics0_25"]:
+│ +    files=json.load(open(f"{OUT}/{tag}_files.json"))
+│ +    print(tag, "files",len(files), "additions",sum(f["additions"] for f in files), "deletions",sum(f["deletions"] for f in files), "changes",sum(f["changes"] for f in files))
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/PR102_PR104_EXCAVATION_REPORT.md
+│ @@ -0,0 +1,281 @@
+│ +# VERDICT: PR102_PR104_EXCAVATED
+│ +
+│ +CPU/network-only excavation (`CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`). No GPU workloads, no `lake build`, no Lean, no GitHub comments, no pushes. All raw evidence is preserved in this directory: `raw/` (GitHub API JSON, full `.diff`, commit patches), `heads/` (full raw T⁰ text of every file of `#102` and `#104`), `stripped_operators*.txt`, `sop19_interpose*.json`. No `tmp_repos/` clone was needed — 16 full file texts were fetched directly at exact HEAD SHAs via `gh api -H "Accept: application/vnd.github.raw"`, so `tmp_repos/` was never created and disk headroom is unchanged.
+│ +
+│ +Excavation timestamp: 2026-12-29T09:36Z–09:40Z (CST UTC-06). Snapshot baseline for the `#102` delta: `pr102_snapshot/pr102_meta.json` HEAD `8cb9d1d5629f5f013a378db04c78407b7c027111` (3 commits, 6 files, 2026-12-29T08:31:51Z).
+│ +
+│ +---
+│ +
+│ +## 1. Executive table
+│ +
+│ +| PR | HEAD SHA | Draft | Title / author | Files | Lines (+/-) | Commits | CI check runs at HEAD | Comments (issue / review) |
+│ +|---|---|---|---|---:|---:|---:|---|---|
+│ +| `Foundation-0/continuum#101` | `5cc964c906658bd801d3234088987227ef74d7a8` | false (open, non-draft) | Research intake: entropic Madelung equilibrium and rotating horizons — `orda-aska` | 2 | 1593 / 0 | 1 | 35: 34 success, 1 skipped (`deploy`) | 1 / 0 (`orda-aska` 07:33:43Z: auxiliary `Tr X` mismatch, local `Λ` variation, slow-rotation IFT obstruction) |
+│ +| `Foundation-0/continuum#102` (UPDATED) | `23d10fdedf290dfa219c106ba48f50eebbea3189` | **true** | Entropic Madelung follow-up: repaired wall smooths a spherical inner horizon, but fails beyond first order in spin — `orda-aska` | 13 | 2571 / 0 | **12** | **38: 37 success, 1 skipped** (`deploy`); includes new 3× `Symbolic Verification (Python 3.11/3.12/3.13)` all success | **8 / 0** (all by `orda-aska`, 08:31:51Z–09:32:14Z) |
+│ +| `Foundation-0/continuum#103` (OURS) | `59ac112127e00874a3e67aa5a82d2c02b6858431` | true | Work-in-progress Draft: entropic Madelung obstructions, finite-resolution identities and Lean blueprint — `ahrazzle` | 30 | 11377 / 0 | 3 | 35: 34 success, 1 skipped (`deploy`) | 0 / 0 |
+│ +| `Foundation-0/continuum#104` (NEW) | `91db554abb6b3e499e2761423319954106349c2e` | **true** | Work-in-progress Draft: entropic Madelung connections, a saturation exponent for the wall, and a sharper coarse-graining bound — `orda-aska` | 3 | 826 / 0 | 2 | 35: 34 success, 1 skipped (`deploy`); **no CI for its own two scripts** (PR body states "Neither is wired into CI yet") | 0 / 0 |
+│ +| `Foundation-0/gravity#41` (OURS) | `089a17d158cd360a79828fd733f6bc7d3295cdf6` | true | Log-curvature vacuum stability, auxiliary action and Kerr obstructions — `ahrazzle` | 5 | 706 / 0 | 2 | 0 check runs (no workflow on this repo/branch) | 0 / 0 |
+│ +| `Foundation-0/physics0#25` (OURS) | `fc5c684d302676770aca7c9613de56cad747232f` | true | Finite-resolution equilibrium identities and exact obstructions — `ahrazzle` | 4 | 547 / 0 | 2 | 0 check runs (no workflow on this repo/branch) | 0 / 0 |
+│ +
+│ +Sibling PR/branch activity check across `Foundation-0/{continuum,gravity,physics0,definition,math0}` in the last 24 h:
+│ +- `orda-aska` opened **only `#104`** as a new PR; `#101`, `#102` are his other PRs in this window. Branch refs: `#101` = `research/entropic-madelung-session-20261229`, `#102` = `bayan/amazing-sagan-la2z5w`, `#103` = `wip/entropic-madelung-obstructions-and-peel`, `#104` = `bayan/hopeful-maxwell-dx5lud`. No new `orda-aska` PR or branch in `gravity`, `physics0`, `definition`, or `math0` in the last 24 h. Public events show him actively reviewing `Foundation-0/silic0n` and `Moissanite-Labs/weft-loom` at 09:19–09:25Z, outside the five target repos. All four continuum PRs are `mergeable: true`, `mergeable_state: clean`.
+│ +
+│ +---
+│ +
+│ +## 2. Lossless T⁰ summary of updated `#102`
+│ +
+│ +### 2.1 Exact delta from prior snapshot (`8cb9d1d` → `23d10fd`)
+│ +
+│ +Full compare diff saved at `raw/pr102_update_delta.diff` (1770 lines, 106,604 bytes). **9 new commits** (of 12 total), **7 new files**, **4 modified files**, **0 deletions**:
+│ +
+│ +| Commit SHA | Time (Z) | Message |
+│ +|---|---|---|
+│ +| `45d6c2daa0a7` | 08:08:08 | Resolve the entropic-Madelung inner-horizon question from PR #101 |
+│ +| `812444da857b` | 08:23:22 | Add working draft of a repaired logarithmic wall |
+│ +| `8cb9d1d5629f` | 08:29:31 | Compute the inner horizon with continuous crossing fluxes *(snapshot HEAD)* |
+│ +| `6fba5f5d0590` | 08:35:14 | Prove linear mass growth and a smooth inner horizon for the repaired wall |
+│ +| `14cdaf69310f` | 08:36:01 | Credit earlier work on slower mass growth in regular black holes |
+│ +| `f50f816655bc` | 08:43:10 | Cross-check the vacuum modes of PR #103 and state the 2-form normalization |
+│ +| `214f01f31d3f` | 09:02:59 | Add rotation, steps 1 and 2: covariant action and first order in spin |
+│ +| `6973c073e2cb` | 09:06:45 | Rotation, step 3: a curvature-bounding wall breaks the non-spherical modes |
+│ +| `4c5270bc731d` | 09:07:05 | Remove bytecode committed by mistake |
+│ +| `0d70228c127c` | 09:14:20 | Rotation: a no-go for any covariant theory with second-order twist modes |
+│ +| `45cd9480f913` | 09:25:26 | Compare particles and black holes under the repaired wall |
+│ +| `23d10fdedf29` | 09:32:11 | Act on the review in PR #104 |
+│ +
+│ +**Exact final commit `23d10fd` delta** (`raw/commit_23d10fd.diff`, 138 lines) responding to `#104` review (`91db554`, read at `4c5270b`):
+│ +- `PARTICLES.md:78-82` (+5): new CHECKED charge-weighted soft-wall exponent `d ln T/d ln r = 1 − σ(3 − Q²/(2mr − Q²))` wherever `H > 0`; conclusion: charge only relaxes `σ ≤ 1/3`, and bound returns as local mass grows.
+│ +- `REPAIRED_WALL.md:81` (+2): flags that table ray starts below `r₋`, outside theorem rectangle; adds trapped-from-start ray result (ratios 0.9945, 0.9999, 0.9999).
+│ +- `THEOREM.md:129` (+2): adds Brihaye–Herdeiro–Radu `arXiv:1605.08901` citation next to Theorem 3(a).
+│ +- `THEOREM.md:181` (1 line changed): records `#104` second vacuum `βλ = 0.7153` and its instability in §7 open items.
+│ +- `inner_horizon.py:12-14,109-111,117-118,137-138,149,159-161` (+12/-3): new `inside` ray index, `trapped` flag, `own` prediction, enforced `trapped and below < 0 and abs(inner_ratio - 1) < 2e-2`.
+│ +- `verify_particles.py:66-73,171` (+9): new CHECK `soft_wall_exponent` verifying `d ln T/d ln r = 1 − σ(3 − Q²/(2Mr − Q²))` symbolically; added to `CHECKS`.
+│ +
+│ +### 2.2 Full 13-file inventory (exact line counts, HEAD `23d10fd`)
+│ +
+│ +| File | Lines | Kind | Content |
+│ +|---|---:|---|---|
+│ +| `.github/workflows/verify-entropic-madelung-equilibrium.yml` | 72 | CI | Python 3.11/3.12/3.13 matrix, `sympy==1.14.0`, `numpy==2.3.5`, `CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`; runs `verify.py \| cmp - CERT.json` in 3 modes, `vacuum_modes.py`, `verify_wall.py`, `inner_horizon.py`, `verify_rotation.py`, `verify_particles.py`; all `-I -B -W error` |
+│ +| `studies/entropic-madelung-equilibrium/CERT.json` | 91 | cert | Canonical JSON of `verify.py`, 14 check groups, `verdict: PASS`, `failed: []` |
+│ +| `THEOREM.md` | 207 | proof | Original 4×4 wall refutation (Theorems 1–4, Corollaries 1.1–1.3) |
+│ +| `REPAIRED_WALL.md` | 118 | draft | Spherical logarithmic repaired wall + 10 numbered claims + numerical comparison |
+│ +| `REPAIRED_WALL_PROOF.md` | 118 | proof | 6-step written proof of linear mass growth + `C^∞` extension + algebraic-wall corollary |
+│ +| `ROTATION.md` | 192 | proof | Covariant 4D Horndeski action, first-order spin, Theorems 3.1–3.4, negative rotation result |
+│ +| `PARTICLES.md` | 123 | proof | Charged black holes vs point particles, `g = 2` theorem, `R³ > 6βM` |
+│ +| `verify.py` | 402 | sympy | 14 symbolic checks behind `THEOREM.md` + negative controls |
+│ +| `verify_wall.py` | 227 | sympy | 11 symbolic checks of field equations, identities, angular coupling, de Sitter limit |
+│ +| `vacuum_modes.py` | 87 | sympy | 5 cases of momentum-space 6×6 Hessian, independent cross-check of `#103` §1.5 |
+│ +| `verify_rotation.py` | 566 | numpy | 15 numerical checks of full covariant field equations via truncated Taylor series + dual numbers |
+│ +| `verify_particles.py` | 188 | sympy/numpy | 9 checks: `g=2`, charge threshold, soft-wall exponent, electron numbers |
+│ +| `inner_horizon.py` | 180 | numpy | RK4 continuous crossing-flux comparison of `gr`, `hay`, `log` |
+│ +
+│ +### 2.3 Exact equations, theorems, and obstructions in updated `#102`
+│ +
+│ +**A. `THEOREM.md` (original wall refutation; algebra checked by `verify.py`, 14 checks)**
+│ +- §0 setting: `X = (αM − βRic)g⁻¹`, `M_{μν} = Re(∇_μφ∇_νφ*) + m²|φ|²g_{μν}`, `W = G̃g⁻¹ = I + X`, `S = ℓ_P⁻⁴∫√−g[−Tr ln W − 2βΛ]`, `Λ` fixed.
+│ +- §0 corrections table (lines 28–35): printed `(H−I)X` → `HX` (elinearization to `−Tr ln(I+X)`); local `Λ` variation forbidden; Bohm coefficient `1` not `½`, no remainder; mass limit `2m` not `m`; `det G̃ > 0` insufficient, spectrum of `W` must avoid `(−∞,0]`; `κ₋ = 0` needs root order ≥ 3 not 2.
+│ +- **Theorem 1** (embedding): `β(R_{μν} − ½Rg_{μν} + Λ'g_{μν}) = α(Re∇_μφ∇_νφ* − ½g_{μν}|∇φ|²)`, `□φ = 0`, `βΛ' < 1` ⇒ exact toy solution with `Λ = −(2/β)ln(1−βΛ') − Λ'/(1−βΛ')` and `W = (1−βΛ')I`; conversely `W = wI` constant gives this GR branch.
+│ +- **Corollary 1.1**: Kerr (`0<a<M`, `φ=0`, `Λ=0`) solves with `W = I`; `|κ₋| = √(M²−a²)/(2Mr₋) = M/a² − 3/(4M) − a²/(16M³) + …`, `r₋ = M − √(M²−a²)`; diverges as `a→0`, vanishes only at `a=M`; ring singularity + `g_φφ < 0` while `det W = 1`.
+│ … omitted 203 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/PR102_PR104_EXCAVATION_REPORT.md
+│ @@ -276,6 +276,6 @@
+│  - `df -h /home`:
+│  ```
+│  Filesystem        Size  Used Avail Use% Mounted on
+│ -/dev/mapper/root  952G  917G   27G  98% /home
+│ +/dev/mapper/root  952G  918G   26G  98% /home
+│  ```
+│  No GPU workloads, no `lake build`, no Lean execution, no GitHub comments, and no commits/pushes were performed.
+Done. Report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/peer_pr_excavation/PR102_PR104_EXCAVATION_REPORT.md` (281 lines, `# VERDICT: PR102_PR104_EXCAVATED`).
+
+Key findings:
+- `#102` updated to `23d10fd` (12 commits, 13 files, 2571 lines, 8 comments, 38/38 CI checks pass incl. new 3× `Symbolic Verification`); exact delta from snapshot `8cb9d1d` is 9 commits / 7 new + 4 modified files, driven by `#104` review.
+- `#104` new draft `91db554` (2 commits, 3 files, 826 lines, 25 symbolic + 3 numerical checks, 0 comments, no CI for its scripts). `orda-aska` opened no other PR/branch across the five target repos in 24 h.
+- Zero path collisions across `#101`/`#102`/`#103`/`#104` (48 distinct paths).
+- Confirmed two real bugs in our own PRs: `physics0#25 REPORT.md:9` (`D(Φμ‖Πμ)` → `D(μ‖Πμ)`) and `gravity#41 REPORT.md:15` (`Tr X` alone is not the relative entropy); plus the `#103`/`gravity#41` Kerr 2-form normalization inconsistency (`2z,−z,−z` vs `4z,−2z,−2z`) flagged three times by `orda-aska`. Also flagged `#102` Culver control overstatement (`diag(-1,-1,1,1)` has a real log) and the missing explicit Stelle/Gohar attribution in `#102` §5.
+- Independently verified `#104`'s `d ln T/d ln r = 1−σ(3−Q²/(2mr−Q²))` and `R_VV ~ v^{P+(2−3σ)/σ}`.
+- SOP-19 bare-operator interposition: 1/7 pillar hit (`pure_math_formal` / `spectral_inertia_duality`), one genuine Law-5 seam (indefinite self-adjoint / Krein-inertia log domain); sensitivity pass hits were keyword coincidences, not cross-pillar seams.
+- `tmp_repos/` never created (raw files fetched via `gh api`), `df -h /home`: 26G free (98%).
+
+session_id: local-8d649f2f3de641e988c2a988425db0ec1102a51dd7c2a5a774b6250f6479c559

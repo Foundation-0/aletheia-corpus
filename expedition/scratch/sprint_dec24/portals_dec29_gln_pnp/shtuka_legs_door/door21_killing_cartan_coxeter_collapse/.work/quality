@@ -1,0 +1,51 @@
+from pathlib import Path
+from ast import literal_eval
+from hashlib import sha256
+from math import prod, factorial
+from re import findall
+def check(test,label):
+ if not test:raise ValueError(label)
+s=next(Path('.').glob('DOOR21*md')).read_text()
+for link in findall(r'\]\(([^)]*)\)',s):
+ if link!='SHA256SUMS':check(Path(link).is_file(),link)
+f=Path('verify_stdout.txt')
+check(sha256(f.read_bytes()).hexdigest() in Path('verify_receipt.txt').read_text(),'digest')
+data=f.read_text()
+rows=0
+elim=0
+for line in s.splitlines():
+ if not line.startswith('| ') or line[:4] not in ['| '+x+str(y) for x in 'ABCDEFG' for y in range(10)]:continue
+ cols=[e.strip() for e in line.split('|')[1:-1]]
+ name=cols[0]
+ m,h,c,fcount,mcount,rem=map(int,cols[1:7])
+ a=data.split('== '+name+' ==\n')[1].split('\n==')[0]
+ def fetch(part):
+  return a.split('\n'+part+' ')[1].splitlines()[0]
+ E=abs(int(fetch('signed E')))
+ H,factor,R=map(int,fetch('H, class factor, R').split())
+ check(c==factor and E==factorial(m)*2**m*H**2 and R==factorial(m)*(c*H)**2,name)
+ header,rest=fetch('SUMMARY').split(' lower ')
+ l,u=map(literal_eval,rest.split(' upper '))
+ check(header==' '.join(cols[:3]+cols[4:7]),name)
+ vals=cols[7].split(', ')
+ for q,val in zip(l,vals,strict=True):
+  if val=='212–213':
+   check(name=='E8' and q==2 and l[q]==211 and u[q]==213,'E8 bounds')
+  else:check(l[q]==int(val)==u[q],(name,q,val))
+ if name!='E8':check(prod(p**v for p,v in l.items())==int(fetch('M')),name)
+ removed={}
+ for z in a.splitlines():
+  if z.startswith('removed primes and unsigned residues'):
+   for p,r in literal_eval(z.split('residues ')[1]):
+    check(0<r<p and p not in removed,(name,p,r))
+    removed[p]=r
+ check(sorted(removed)==[p for p in range(h+1,m+1) if all(p%j for j in range(2,p))],name)
+ rows+=1
+ elim+=rem
+print('rows, removed',rows,elim)
+check(rows==42 and elim==678,'coverage')
+aud=Path('E8_BINARY_AUDIT.txt').read_text().splitlines()
+shapes=[tuple(map(int,x.split(') ')[1].split())) for x in aud if x.startswith('pattern ')]
+entries=[x for x in aud if x.startswith(' entry ')]
+print('audit totals',len(shapes),*map(sum,zip(*shapes)),len(entries))
+check(all(x.endswith(' 0') for x in entries) and [*map(sum,zip(*shapes))]==[75303,75074,229],'audit')

@@ -1,0 +1,20 @@
+import Mathlib
+import ZilberPink.ModularCurves.Analysis.CompactCover
+import ZilberPink.ModularCurves.Analysis.StripCover
+import ZilberPink.ModularCurves.Analysis.SpanDomination
+import ZilberPink.ModularCurves.Analysis.LocalCover
+import ZilberPink.ModularCurves.Analysis.CuspDomination
+import ZilberPink.ModularCurves.Analysis.CoverGrouping
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace ZilberPinkModularCurves.A
+
+theorem discCover_holds : DiscCover := discCover_of_localCover taylorDominationCompact_holds localCover_holds Cov_mono_holds Cov_iUnion_holds
+
+theorem halfStripCover_holds : HalfStripCover := halfStripCover_of_localCover localCover_holds taylorDominationHalfStrip_holds
+
+theorem halfStripCoverStatement_holds : HalfStripCoverStatement := halfStripCover_holds
+
+end ZilberPinkModularCurves.A

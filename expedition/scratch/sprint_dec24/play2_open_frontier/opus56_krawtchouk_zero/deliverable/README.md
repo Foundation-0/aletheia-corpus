@@ -1,8 +1,16 @@
 # KrawtchoukZero
 
-This Lean package proves identities for the coefficient of `x^k` in `(1-x)^A (1+x)^B`. It proves infinite families of zeros and reduces offset seven to a finite set of cubic equations. The Python scripts replay the finite searches and the PARI/GP enumeration.
+This Lean package proves identities for the coefficient of `x^k` in `(1-x)^A (1+x)^B`. It proves infinite families of zeros and reduces offset seven to a finite set of cubic equations. The Python scripts replay the bounded searches and check two offset-seven zeros. PARI/GP can replay the full offset-seven enumeration.
 
-The open statement asks whether `coeff A B k ≠ 0` whenever `9 ≤ A ≤ k` and `2*k+9 ≤ A+B`. Lean proves the odd binomial case. The full statement remains open. [MathOverflow 515696](https://mathoverflow.net/questions/515696/if-2f-1-k-a-ab2-0-for-integers-a-b-k-must-min-a-ab-2k-le8)
+## Prior art and context
+
+John C. asks whether `coeff A B k ≠ 0` whenever `9 ≤ A ≤ k` and `2*k+9 ≤ A+B`. Lean proves the odd binomial case. The full statement remains open. [MathOverflow 515696](https://mathoverflow.net/questions/515696/if-2f-1-k-a-ab2-0-for-integers-a-b-k-must-min-a-ab-2k-le8)
+
+Laurent Habsieger and Dennis Stanton give five infinite families of integral zeros for binary Krawtchouk polynomials in *More zeros of Krawtchouk polynomials* (1993). [Author's copy](https://www-users.cse.umn.edu/~stant001/PAPERS/krhab.pdf)
+
+Ilia Krasikov and Simon Litsyn give conditions for nonexistence and upper bounds on the number of integral zeros in *On Integral Zeros of Krawtchouk Polynomials* (1996). [Journal article](https://www.sciencedirect.com/science/article/pii/S0097316596900382)
+
+The coefficient definition and conjecture match `Mathoverflow515696.coeff_ne_zero` from the Formal Conjectures pull request. [google-deepmind/formal-conjectures#12691](https://github.com/google-deepmind/formal-conjectures/pull/12691)
 
 ## Exact identities in Lean
 
@@ -84,7 +92,9 @@ For integers `Y,X`, set `H(Y,X)=Y^3-21*Y^2*X+35*Y*X^2-7*X^3`.
 
 - `offset_seven_thue` assumes `A≤k`, `S=2*k+7`, and `coeff A B k=0`. It produces `(U,V)=(A,B)` or `(B,A)`, with `U` even and `V` odd. It proves the same integer conditions with `U,V` in place of `A,B`.
 
-The finite enumeration is external. PARI/GP 2.19.1 runs `thueinit` with flag `1` and solves the cubic for each positive divisor of 23296. Negation covers the negative divisors. The external checker recovers `g`, filters for parity and order, and verifies `(2,47,21)` and `(3,14,5)` by the original sum. Lean proves the reduction to these Thue cases. [External checker](search/thue_seven.py)
+The standard-library Python check verifies the cubic identities, the factorization of 23296 and the two witnesses `(2,47,21)` and `(3,14,5)` by the original coefficient sum. [Offset-seven checker](search/thue_seven.py)
+
+Lean proves the reduction to the finite Thue cases. The external completeness replay was tested with PARI/GP 2.19.1. It runs `thueinit` with flag `1` and solves the cubic for each positive divisor of 23296. Negation covers the negative divisors. The checker recovers `g` and filters for parity and order, yielding exactly the two ordered zeros above.
 
 ## Other Lean results
 
@@ -124,7 +134,7 @@ The repaired Descartes search keeps the open interval when either endpoint is a 
 | Fixed-offset curve replay | `9≤A≤10000`, `9≤m≤20`, every `k≥A` | 0 |
 | Degree-eight curve replay | `A=8`, `9≤m≤10000000`, every `k≥8` | 0 |
 
-The last two rows use the companion curve checker and its exact residue sieve. Larger parameter values beyond these bounds remain open. [Curve checker](../work/curve_factor.py)
+The last two rows use the companion curve checker and its exact residue sieve. The results cover the stated bounds. [Curve checker](search/curve_factor.py)
 
 ## Build and replay
 
@@ -138,12 +148,17 @@ KRAWTCHOUK_AUDIT_ALLOW_CHOICE=1 lake env lean AxiomAudit.lean
 sha256sum -c --strict SHA256SUMS
 ```
 
-Run each Python command with `PYTHONDONTWRITEBYTECODE=1` and each flag set `-I -B`, `-I -O -B`, and `-I -B -W error`. The Thue replay requires the specified PARI/GP version on the path.
+Run each Python command with each flag set `-I -B`, `-I -O -B`, and `-I -B -W error`. The curve checker requires SymPy in that Python environment. The replay used SymPy 1.14.0.
 
 ```sh
 python3 -I -B search/root_search.py self-test
 python3 -I -B search/krawtchouk_oracle.py
 python3 -I -B search/root_search.py grid 9 40 9 3000
 python3 -I -B search/root_search.py grid 8 8 9 50000
+python3 -I -B search/curve_factor.py --a-max 10000 --m-max 10000000
 python3 -I -B search/thue_seven.py
 ```
+
+When `gp` is on `PATH`, the offset-seven checker also replays the full enumeration. To require that replay, run `python3 -I -B search/thue_seven.py --require-gp`. Use `--gp /path/to/gp` to select an executable outside `PATH`.
+
+With `gp` absent, the default command prints `PARI_GP_UNAVAILABLE` and exits zero after the Python checks pass. This status covers the Python checks alone. In that case `--require-gp` exits nonzero.

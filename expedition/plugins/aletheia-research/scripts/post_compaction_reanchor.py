@@ -227,8 +227,157 @@ def _latest_context_tokens(transcript_path: Path, *, tail_bytes: int = 32768) ->
     return 0
 
 
-def _build_crystal_reanchor_slice(payload: dict[str, Any], max_bytes: int = _MAX_CRYSTAL_SLICE_BYTES) -> str:
-    """Build a bounded <=3 KiB formula-preserving slice from coordinator_crystal.md + PI_IDEAS_LEDGER.md."""
+_CRYSTAL_READ_CAP_BYTES = 256 * 1024
+_LEDGER_TAIL_BYTES = 64 * 1024
+_SLOT5_MIN_BYTES = 600
+_SLOT4_MIN_BYTES = 900
+_LEDGER_MAX_ROWS = 3
+_LEDGER_ROW_MAX_BYTES = 160
+_CRYSTAL_HEADER = "[aletheia-crystal-reanchor] Verbatim equations & living PI threads (auto-restored post-compaction):"
+_LEDGER_LABEL = "PI_IDEAS_LEDGER newest LPI rows (tail):"
+_DISPLAY_FENCES = ("$$", "\\[", "\\]")
+
+
+def _warn(msg: str) -> None:
+    """Report a non-fatal hook problem on stderr (stdout stays valid JSON)."""
+    try:
+        sys.stderr.write(f"WARN[post_compaction_reanchor]: {msg}\n")
+    except (OSError, ValueError):
+        return
+
+
+def _nbytes(line: str) -> int:
+    """Byte cost of one output line including its joining newline."""
+    return len(line.encode("utf-8")) + 1
+
+
+def _utf8_clip(text: str, max_bytes: int) -> str:
+    """Clip `text` to <= max_bytes UTF-8 bytes without splitting a multibyte char."""
+    raw = text.encode("utf-8")
+    if len(raw) <= max_bytes:
+        return text
+    if max_bytes <= 3:
+        return raw[: max(0, max_bytes)].decode("utf-8", errors="ignore")
+    return raw[: max_bytes - 3].decode("utf-8", errors="ignore") + "\u2026"
+
+
+def _read_head_capped(path: Path, cap: int) -> str:
+    """Read at most `cap` bytes; drop a partial trailing line when the file was longer."""
+    with path.open("rb") as handle:
+        raw = handle.read(cap + 1)
+    if len(raw) > cap:
+        _warn(f"{path.name} exceeds {cap} B; parsing first {cap} B only")
+        raw = raw[:cap]
+        cut = raw.rfind(b"\n")
+        if cut >= 0:
+            raw = raw[: cut + 1]
+    return raw.decode("utf-8", errors="replace")
+
+
+def _read_tail(path: Path, tail_bytes: int) -> str:
+    """Read the last `tail_bytes` of `path`, dropping the leading partial line."""
+    size = path.stat().st_size
+    offset = max(0, size - tail_bytes)
+    with path.open("rb") as handle:
+        if offset:
+            handle.seek(offset)
+        raw = handle.read(tail_bytes)
+    if offset and b"\n" in raw:
+        raw = raw.split(b"\n", 1)[1]
+    return raw.decode("utf-8", errors="replace")
+
+
+def _parse_crystal_slots(text: str) -> dict[str, list[str]]:
+    """Split crystal text into `## Slot N` sections keyed by N; header line is element 0."""
+    slots: dict[str, list[str]] = {}
+    current: list[str] | None = None
+    for line in text.splitlines():
+        if line.startswith("## Slot "):
+            key = line[8:].lstrip()[:1]
+            if key in slots:
+                current = slots[key]
+            else:
+                current = [line]
+                slots[key] = current
+            continue
+        if current is None or line.startswith("> ") or not line.strip():
+            continue
+        current.append(line)
+    return slots
+
+
+def _slot_tail(lines: list[str], budget: int) -> list[str]:
+    """Header + newest (tail) body lines within `budget` bytes; clip one line if nothing else fits."""
+    if not lines or budget <= 0:
+        return []
+    header = _utf8_clip(lines[0], max(0, budget - 1))
+    used = _nbytes(header)
+    if used > budget:
+        return []
+    body: list[str] = []
+    for line in reversed(lines[1:]):
+        cost = _nbytes(line)
+        if used + cost <= budget:
+            body.append(line)
+            used += cost
+            continue
+        room = budget - used - 1
+        if room >= 48:
+            body.append(_utf8_clip(line, room))
+        break
+    body.reverse()
+    return [header, *body]
+
+
+def _slot_head(lines: list[str], budget: int) -> list[str]:
+    """Header + oldest-first whole lines within `budget`; never ends inside a display-math block."""
+    if not lines or budget <= 0:
+        return []
+    header = _utf8_clip(lines[0], max(0, budget - 1))
+    used = _nbytes(header)
+    if used > budget:
+        return []
+    out = [header]
+    block_start = -1
+    for line in lines[1:]:
+        cost = _nbytes(line)
+        if used + cost > budget:
+            break
+        out.append(line)
+        used += cost
+        stripped = line.strip()
+        if stripped in _DISPLAY_FENCES or (stripped.startswith("$$") and stripped.count("$$") == 1):
+            block_start = -1 if block_start >= 0 else len(out) - 1
+    if block_start >= 0:
+        del out[block_start:]
+    return out
+
+
+def _ledger_tail_rows(lpath: Path, max_rows: int = _LEDGER_MAX_ROWS) -> list[str]:
+    """Newest distinct `LPI-NNN` rows from the TAIL of PI_IDEAS_LEDGER.md, newest first."""
+    import re
+
+    if not lpath.is_file():
+        return []
+    if lpath.is_symlink():
+        _warn(f"{lpath.name} is a symlink; ledger rows skipped")
+        return []
+    text = _read_tail(lpath, _LEDGER_TAIL_BYTES)
+    row_re = re.compile(r"^(?:[-|*]\s+\*\*`?|#{2,4}\s+(?:\*\*)?`?)(LPI-\d+[a-z]?)")
+    rows: list[str] = []
+    seen: set[str] = set()
+    for line in reversed(text.splitlines()):
+        m = row_re.match(line.lstrip())
+        if m is None or m.group(1) in seen:
+            continue
+        seen.add(m.group(1))
+        rows.append(_utf8_clip(line.strip(), _LEDGER_ROW_MAX_BYTES))
+        if len(rows) >= max_rows:
+            break
+    return rows
+
+
+def _resolve_expedition(payload: dict[str, Any]) -> Path | None:
     candidates: list[Path] = []
     env_exp = os.environ.get("ALETHEIA_EXPEDITION_DIR", "").strip()
     if env_exp:
@@ -240,57 +389,78 @@ def _build_crystal_reanchor_slice(payload: dict[str, Any], max_bytes: int = _MAX
                 wp = Path(os.path.expanduser(w))
                 candidates.extend([wp, wp / "Projects" / "expedition"])
     candidates.append(Path.home() / "Projects" / "expedition")
-
-    exp: Path | None = None
     for cand in candidates:
         if (cand / "cartography" / "crystals" / "coordinator_crystal.md").is_file():
-            exp = cand
-            break
+            return cand
+    return None
+
+
+def _build_crystal_reanchor_slice(payload: dict[str, Any], max_bytes: int = _MAX_CRYSTAL_SLICE_BYTES) -> str:
+    """Build a <= max_bytes slice: Slot 1 head + Slot 4 tail + Slot 5 tail + newest ledger LPI rows.
+
+    The whole crystal is parsed (capped at 256 KiB). Slot 5 is guaranteed >= 600 B (or all of it),
+    Slot 4 >= 900 B (newest tail lines, header kept), ledger rows <= 3 x 160 B, Slot 1 gets the rest;
+    unused Slot 1 budget flows back to Slot 4, then Slot 5.
+    """
+    exp = _resolve_expedition(payload)
     if exp is None:
         return ""
-
     cpath = exp / "cartography" / "crystals" / "coordinator_crystal.md"
     lpath = exp / "cartography" / "PI_IDEAS_LEDGER.md"
-    try:
-        if cpath.is_symlink():
-            return ""
-        ctext = cpath.read_bytes()[:8192].decode("utf-8", errors="replace")
-    except OSError:
+    if cpath.is_symlink():
+        _warn("coordinator_crystal.md is a symlink; re-anchor slice skipped")
         return ""
+    try:
+        ctext = _read_head_capped(cpath, _CRYSTAL_READ_CAP_BYTES)
+    except OSError as exc:
+        _warn(f"crystal read failed: {type(exc).__name__}: {exc}")
+        return _utf8_clip(f"{_CRYSTAL_HEADER} ERROR[CRYSTAL_READ]: {type(exc).__name__}", max_bytes)
 
-    # Keep header + Slot 1 (Verbatim Equations) + Slot 4 (Living PI Threads) + Slot 5 (Flight Deck)
-    kept_lines: list[str] = ["[aletheia-crystal-reanchor] Verbatim equations & living PI threads (auto-restored post-compaction):"]
-    in_keep = True
-    for line in ctext.splitlines():
-        if line.startswith("> "):
-            continue
-        if line.startswith("## Slot 2") or line.startswith("## Slot 3"):
-            in_keep = False
-            continue
-        if line.startswith("## Slot 1") or line.startswith("## Slot 4") or line.startswith("## Slot 5"):
-            in_keep = True
-        if in_keep and line.strip():
-            kept_lines.append(line)
+    slots = _parse_crystal_slots(ctext)
+    try:
+        ledger_rows = _ledger_tail_rows(lpath)
+    except OSError as exc:
+        _warn(f"ledger tail read failed: {type(exc).__name__}: {exc}")
+        ledger_rows = []
 
-    if lpath.is_file() and not lpath.is_symlink():
-        try:
-            ltext = lpath.read_bytes()[:8192].decode("utf-8", errors="replace")
-            lpi_rows = [ln[:150] for ln in ltext.splitlines() if ln.startswith("| **`LPI-")][:4]
-            if lpi_rows:
-                kept_lines.append("PI_IDEAS_LEDGER active rows:")
-                kept_lines.extend(lpi_rows)
-        except OSError:
-            pass
+    budget = max_bytes - _nbytes(_CRYSTAL_HEADER)
+    if budget <= 0:
+        return ""
+    ledger_block: list[str] = []
+    if ledger_rows:
+        ledger_block = [_LEDGER_LABEL]
+        for row in ledger_rows:
+            ledger_block.append(row)
+        while ledger_block and sum(map(_nbytes, ledger_block)) > budget // 3:
+            ledger_block.pop()
+        if len(ledger_block) == 1:
+            ledger_block = []
+    budget -= sum(map(_nbytes, ledger_block))
 
-    out_lines: list[str] = []
-    used = 0
-    for ln in kept_lines:
-        cost = len(ln.encode("utf-8")) + 1
-        if used + cost > max_bytes:
-            break
-        out_lines.append(ln)
-        used += cost
-    return "\n".join(out_lines)
+    s1 = slots.get("1", [])
+    s4 = slots.get("4", [])
+    s5 = slots.get("5", [])
+    full4 = sum(map(_nbytes, s4))
+    full5 = sum(map(_nbytes, s5))
+    b5 = min(full5, _SLOT5_MIN_BYTES, max(0, budget))
+    b4 = min(full4, _SLOT4_MIN_BYTES, max(0, budget - b5))
+    out5 = _slot_tail(s5, b5)
+    out4 = _slot_tail(s4, b4)
+    used45 = sum(map(_nbytes, out4)) + sum(map(_nbytes, out5))
+    out1 = _slot_head(s1, budget - used45)
+    spare = budget - used45 - sum(map(_nbytes, out1))
+    if spare > 0 and sum(map(_nbytes, out4)) < full4:
+        out4 = _slot_tail(s4, b4 + spare)
+        spare = budget - sum(map(_nbytes, out1)) - sum(map(_nbytes, out4)) - sum(map(_nbytes, out5))
+    if spare > 0 and sum(map(_nbytes, out5)) < full5:
+        out5 = _slot_tail(s5, b5 + spare)
+
+    lines = [_CRYSTAL_HEADER, *out1, *out4, *out5, *ledger_block]
+    while lines and len("\n".join(lines).encode("utf-8")) > max_bytes:
+        lines.pop()
+    if len(lines) <= 1:
+        return ""
+    return "\n".join(lines)
 
 
 def process_event(payload: dict[str, Any]) -> dict[str, Any]:
@@ -504,6 +674,8 @@ def _self_test() -> dict[str, Any]:
             or len(r1["injectSteps"]) < 2
             or "[aletheia-crystal-reanchor]" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
             or "R_{opt}" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
+            or "## Slot 4" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
+            or "## Slot 5" not in r1["injectSteps"][1]["systemMessage"]["systemMessage"]
             or len(r1["injectSteps"][1]["systemMessage"]["systemMessage"].encode("utf-8")) > 3072
             or r2 != {}
         ):
@@ -545,7 +717,8 @@ def main() -> int:
             return 0
         result = process_event(payload)
         sys.stdout.write(json.dumps(result, separators=(",", ":")) + "\n")
-    except Exception:
+    except Exception as exc:
+        _warn(f"hook failed open: {type(exc).__name__}: {exc}")
         sys.stdout.write("{}\n")
     return 0
 

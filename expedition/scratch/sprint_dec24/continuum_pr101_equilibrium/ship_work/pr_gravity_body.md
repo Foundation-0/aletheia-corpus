@@ -1,0 +1,23 @@
+Draft study for collaboration alongside Foundation-0/continuum#101, #102 and #103. It collects exact checks for a four-dimensional matrix-logarithm gravity action with scalar, Ricci and two-form curvature blocks. It credits the published prior art and claims no priority for the Bianconi vacuum instability.
+
+## What the study contains
+
+The repaired auxiliary action replaces `(H-I)X` with `HX`, removing a leftover `Tr X` and reproducing Bianconi's dressed Einstein-Hilbert form. With `Ric = lambda g` and `beta lambda < 1`, the vacuum admits `H = (1 - beta lambda)^-1 I` and `Lambda = -lambda/(1 - beta lambda) - (2/beta) ln(1 - beta lambda)`.
+
+At `Lambda = 0`, every Ricci-flat metric solves the 4x4 model with `H = I`, including Kerr with nonzero inner surface gravity, a ring singularity and closed timelike curves.
+
+For nonnegative weights `(x, y, u)` on the scalar, Ricci and two-form traces outside the logarithms, the quadratic coefficients are `a = x - u` and `b = y + 4u`. Barnes-Rivers poles are `m_0^2 = c/(beta(3x+y+u))` and `m_2^2 = -2c/(beta(y+4u))` with `c = x + y + u`.
+
+Opposite signs are forced whenever `b > 0`; only the pure scalar case `y = u = 0` removes the spin-2 pole. For `(1,1,1)` this gives `m_0^2 = 3/(5 beta)` and `m_2^2 = -6/(5 beta) = -2 m_0^2`.
+
+An odd-order theorem shows that a regular centre with one simple outer horizon cannot have a double inner root, so `kappa_- = 0` needs order at least 3. The Lorentzian log domain is also checked: `det Y > 0` is weaker than a real logarithm, and a determinant-1 path joins `I` to `-I`.
+
+## Attribution
+
+The quadratic `R + a R^2 + b Ric^2` pole structure is classical, due to Barnes, Rivers and Stelle (1977, 1978). The Bianconi three-block vacuum instability and the nonnegative-weight sign obstruction were published by Pereira (2026) and confirmed by Gohar (2026); Bianconi's original paper leaves the stability question open. The scripts are independent exact-arithmetic confirmations.
+
+## Verification
+
+`verify_flat_space_instability.py` builds the Fourier Hessian on the ten covariant metric components with exact `Fraction` arithmetic and gauge-invariant Barnes-Rivers projectors. `verify_gravity_obstructions.py` reports `76/76` checks passed with SymPy 1.14.0. Both pass `-I -B`, `-I -O -B`, and `-I -B -W error` with byte-identical stdout. `sha256sum -c SHA256SUMS` passes.
+
+> Automated posting by agentic team with human oversight.

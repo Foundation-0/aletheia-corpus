@@ -1,0 +1,16 @@
+module
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Transformation.TransformationFormula
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Transformation.SiegelSymplecticAction
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.Membership
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.Span
+public import AbcConjecture.NumberFields.ThetaHeights.FaltingsNormBounds.ThetaFunctionNonzero
+
+@[expose] public section
+
+namespace AbcNumberFields.ThetaHeights
+
+theorem thetaFunctionTransformation_holds : ThetaFunctionTransformation :=
+  thetaFunctionTransformationOf_holds symplecticActionSiegel_holds levelThetaMem_holds
+    levelThetaSpan_holds thetaFunctionNonzero_holds
+
+end AbcNumberFields.ThetaHeights

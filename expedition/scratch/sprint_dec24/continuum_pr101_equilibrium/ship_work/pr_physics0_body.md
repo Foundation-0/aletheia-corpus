@@ -1,0 +1,21 @@
+Draft study for collaboration alongside Foundation-0/continuum#101, #102 and #103. It collects exact checks for finite-resolution entropy, coarse commutation defects, Mori-Zwanzig memory and the exact obstructions that separate equilibrium relaxation from time asymmetry, conservative transport and quantised winding.
+
+## What the study contains
+
+On a finite set with permutation `Phi`, block average `Pi` and law `mu`, entropy gain is exact: `H(Pi Phi mu) - H(mu) = D(Phi mu || Pi Phi mu) >= 0`, with equality exactly when `Phi mu = Pi Phi mu`. Nested resolutions satisfy the Bregman-Pythagoras chain rule `D(mu || Pi_2 mu) = D(mu || Pi_1 mu) + D(Pi_1 mu || Pi_2 mu)`.
+
+With block-mass map `pi`, even lift `s` and `Phi_macro = pi Phi s`, the coarse commutation defect obeys `||(pi Phi - Phi_macro pi)mu||_1 <= sqrt(2 D(mu || Pi mu))`, with a sharp constant as a limit. The discrete Mori-Zwanzig identity `Pi U^{t+1} = sum_{s=0}^t Pi U (Q U)^s Pi U^{t-s} + Pi U (Q U)^t Q` holds for any linear `U` with `Q = 1 - Pi`.
+
+A time arrow needs a special initial state or repeated forgetting, since resolved entropy is symmetric under a reversing symmetry and periodic on a finite space.
+
+Conservative oscillation needs a skew operator `L`, because a symmetric positive operator `M` makes `M grad S` have real spectrum and no periodic orbit beyond rest points; GENERIC's `L grad S = 0 = M grad E` leaves `L` undetermined by equilibrium.
+
+Integer winding is an extra condition on the phase: exact variations leave periods free, and winding `1/2` solves the radial hydrodynamic equation. The squarefree indicator `mu^2(n)` has topological entropy `(6/pi^2) ln 2` in its orbit closure while sampling a zero-entropy measure.
+
+## Attribution and verification
+
+These are classical identities and obstructions, with Law-4 status N0 for the established results and N1 for this exact-arithmetic finite-state presentation. No novelty is claimed.
+
+`verify_finite_resolution_equilibrium.py` reports `42/42` checks passed with SymPy 1.14.0 and exact `Fraction` arithmetic. It passes `-I -B`, `-I -O -B`, and `-I -B -W error` with byte-identical stdout, zero floating point and zero bare asserts. `sha256sum -c SHA256SUMS` passes.
+
+> Automated posting by agentic team with human oversight.

@@ -1,0 +1,27 @@
+import Mathlib
+import ZilberPink.Modular.ModularTorusCounting.CountingLemmas
+import ZilberPink.Modular.PointCounting.Cells
+import ZilberPink.Modular.PointCounting.ExponentialCompositions
+import ZilberPink.Modular.Tower.Closure
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace ZilberPinkModular.MixedModularTorusCount.MixedCountUnconditionalLemmas
+
+theorem relationsDegreeLeOne_holds : ZilberPinkModular.MixedModularTorusCount.RelationsDegreeLeOne := ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.relationsDegreeLeOne_holds
+
+theorem relationsVanish_holds : ZilberPinkModular.MixedModularTorusCount.RelationsVanish := ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.relationsVanish_holds
+
+theorem goodDatumExchange_holds : ZilberPinkModular.MixedModularTorusCount.GoodDatumExchange := ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.goodDatumExchange_holds
+
+theorem StartG_holds : ZilberPinkModular.MixedModularTorusCount.StartG := ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.StartG_holds
+
+theorem maximalHasSignedLargeImaginaryPart_holds : ZilberPinkModular.MixedModularTorusCount.MaximalHasSignedLargeImaginaryPart := ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.maximalHasSignedLargeImaginaryPart_holds
+
+theorem G3g_holds : ZilberPinkModular.MixedModularTorusCount.G3g :=
+  ZilberPinkModular.MixedModularTorusCount.PilaWilkieClassClosure.G3g_of_holds ZilberPinkModular.GL.G3Cells.G3cell_holds ZilberPinkModular.GL.exponential_composition_mem_class
+    ZilberPinkModular.GL.G3Cells.subspaceBasisComplement_holds ZilberPinkModular.F.F1Closure.F1a_holds ZilberPinkModular.F.F1Closure.F1b_holds
+    ZilberPinkModular.F.F1Closure.F1c_holds ZilberPinkModular.F.F1Closure.F1e_holds ZilberPinkModular.F.f1f_holds
+
+end ZilberPinkModular.MixedModularTorusCount.MixedCountUnconditionalLemmas

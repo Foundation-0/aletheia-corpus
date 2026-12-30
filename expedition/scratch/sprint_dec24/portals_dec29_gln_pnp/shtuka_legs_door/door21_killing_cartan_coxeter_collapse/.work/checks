@@ -1,0 +1,101 @@
+def orbit_lower(A,d,p,cap):
+ f=[val(factorial(i),p) for i in range(241)]
+ m=len(next(iter(A)))
+ M=defaultdict(list)
+ for t,x in A.items():
+  sh=tuple(sum(j//p**l%p for j in t[:d]) for l in range(7))
+  M[(val(x,p)+sum(f[j] for j in t),sh,t[d:])].append((t[:d],x))
+ lo=min(z[0] for z in M)
+ print('lo',lo,'groups',len(M),flush=True)
+ R=Counter()
+ tot=0
+ hits=0
+ for i,(a,h,e) in enumerate(M):
+  if a+lo>cap:continue
+  for b,g,q in list(M)[i:]:
+   if a+b>cap:continue
+   same=(a,h,e)==(b,g,q)
+   z=tuple(x+y for x,y in zip(e,q))
+   lim=cap-a-b-sum(f[i] for i in z)+sum(f[i] for i in e+q)-int(p==2 and not same)
+   if lim<0:continue
+   c=0
+   rem=lim
+   for x,y in zip(h,g):
+    c=max(0,(x+y+c-d*(p-1)+p-1)//p)
+    rem-=c
+   if rem<0:continue
+   L=M[(a,h,e)]
+   B=M[(b,g,q)]
+   tot+=len(L)*len(B)
+   for j,(u,w) in enumerate(L):
+    for t,x in B[j if same else 0:]:
+     ss=same and u==t
+     bound=lim-int(p==2 and same and not ss)
+     if bound<0:continue
+     opts=[[(k,r+y,f[r+y]-f[r]-f[y]) for k,y in enumerate(t) if f[r+y]-f[r]-f[y]<=bound] for r in u]
+     opts0=sorted(range(d),key=lambda j:len(opts[j]))
+     if not opts[opts0[0]]:continue
+     sg=(-1)**sum(x>y for i,y in enumerate(opts0) for x in opts0[:i])
+     def visit(l,mask,vals,r,s):
+      nonlocal hits
+      if l==d:
+       hits+=1
+       R[tuple(sorted(vals))+z]+=s
+       return
+      for k,y,cost in opts[opts0[l]]:
+       if mask>>k&1 or cost>r:continue
+       n=vals.count(y)
+       c=cost+f[n+1]-f[n]
+       if c<=r:visit(l+1,mask|1<<k,vals+[y],r-c,-s if (mask>>k).bit_count()&1 else s)
+     visit(0,0,[],bound,sg*w*x*(1+int(not ss)))
+ print('attempts',tot,hits,len(R),flush=True)
+ for t,c in R.items():
+  check(c*fact(t)*multi(t[:d])%(p**(cap+1))==0,('lower fails',p,t))
+ print('certified lower',p,cap+1)
+
+def exceptional(n):
+ A=calc(n)
+ d=5 if n==6 else n
+ Y=frame(n,'main')
+ L=gcd(*(x*fact(t) for t,x in A.items()))
+ lower={p:2*val(L,p) for p in primes({6:12,7:18,8:30}[n])}
+ print('D factorial content (frame)',L)
+ entries=[]
+ def add(ts,B=A,axes_used=Y):
+  for t in ts:
+   x=abs(target(B,t,d))
+   check(x and sum(t)==2*len(roots(n)),'target degree and nonzero')
+   print('polar entry',t,x,flush=True)
+   entries.append((x,t,axes_used))
+ if n==6:
+  orbit_lower(A,5,2,55)
+  orbit_lower(A,5,3,26)
+  lower.update({2:56,3:27})
+  add([(11,12,14,15,15,5),(18,8,8,8,8,22),(12,14,14,14,14,4),(12,)*6,(8,)*5+(32,),(14,)*5+(2,)])
+ if n==7:
+  B=change7(A)
+  lower[5]=2*min(val(x*fact(t),5) for t,x in B.items())
+  add([(2,19,19,19,19,24,24)],B,frame(7,'A7'))
+  add([(1,7,15,15,26,31,31),(7,7,17,17,26,26,26),(13,13,20,20,20,20,20),(0,)+(21,)*6,(33,33)+(12,)*5,(30,)+(16,)*6,(18,)*7])
+  orbit_lower(A,7,3,46)
+  lower[3]=47
+  lower[2]=binary_bound(n,A,108)
+ if n==8:
+  add([(8,24,26,26,26,26,52,52),(24,)*6+(48,48),(18,18)+(34,)*6,(12,12)+(36,)*6,(22,)*4+(38,)*4,(28,)*6+(36,36),(30,)*8])
+  orbit_lower(A,8,3,98)
+  orbit_lower(A,8,5,44)
+  lower.update({3:99,5:45})
+  spin=frame(8,'spin8')
+  D=tr(A)
+  check(len(D)==930912,'all strict partitions')
+  B={tuple((a>>i)&127 for i in range(0,56,7)):exact(x,1<<156) for a,x in D.items() if x}
+  add([(23,)+(31,)*7],B,spin)
+  del B
+  lower[2]=binary_bound(n,D,210)
+  if environ.get('DOOR21_REFINE')=='1':
+   for trial in (211,212):
+    lower[2]=binary_bound(n,D,trial,True)
+    if lower[2]==trial:
+     print('resolved minimum',trial)
+     break
+ return lower,entries

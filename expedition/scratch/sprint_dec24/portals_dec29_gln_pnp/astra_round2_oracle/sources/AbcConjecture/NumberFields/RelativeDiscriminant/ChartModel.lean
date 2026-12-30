@@ -1,0 +1,26 @@
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.SpanBasis
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.TangentQuotients
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.EquationCompatibility
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.ColumnCompatibility
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.ChartCompatibility
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.PointValues
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.EtaleSystem
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.SymbolCompatibility
+import AbcConjecture.NumberFields.RelativeDiscriminant.Model.Assembly
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.QuotientOfPolynomials
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.QuotientsInheritIdentities
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.Cramer
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.ChartNaturality
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.ChartSizes
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.ChartCount
+import AbcConjecture.NumberFields.HeightInequalities.Towers.ChartModel.SizeBounds
+
+namespace AbcNumberFields.Relative
+open Model Extra.Towers.Gate
+
+theorem chartModelOf : ChartModelOf := fun bounded =>
+  chartModelFromStages combinedEtale
+    (pointValuesOf (tangentQuotientsOf bounded cramer) quotientOfPolynomials chartNatural chartSizes legalCharts) spanBasis
+    legalCharts (fitOfModelOf bounded inheritQuotients fitEquations fitColumns fitCharts chartNatural) chartModelBounds_holds bounded
+
+end AbcNumberFields.Relative

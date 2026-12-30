@@ -1,0 +1,19 @@
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.Assembly
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.MinimalFactor
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.EtaleSpecialises
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.GenericVanishes
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.JointEtale
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.NormRelation
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.RelationOfNonvanishing
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.SlopesAtPoint
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.SpanningSpreads
+import AbcConjecture.NumberFields.HeightInequalities.Points.SheetAtPoint.ValidOfGeneric
+
+namespace AbcNumberFields.Points
+open Extra.Points.ComponentAtPointOf
+
+theorem sheetAtPointOf : ComponentAtPointOf :=
+  sheetFactorOfParts_holds genericVanishes etaleSpecialises relationOfNonvanishing (validOfGeneric genericVanishes) jointEtale
+    (slopesAtPointOf jointEtale) minimalFactorOf normRelationOf spanningSpreadsOverOf
+
+end AbcNumberFields.Points

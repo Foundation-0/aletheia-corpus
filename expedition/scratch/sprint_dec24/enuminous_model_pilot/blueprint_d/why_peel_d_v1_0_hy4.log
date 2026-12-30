@@ -1,0 +1,755 @@
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -0,0 +1,58 @@
+│ +"""CPU-only forensic trajectory & bare-operator decomposition for Blueprint D v1.0."""
+│ +import hashlib
+│ +import json
+│ +import math
+│ +from pathlib import Path
+│ +
+│ +ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d")
+│ +EXPORT = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l")
+│ +FREEZE = json.loads((EXPORT / "freeze.json").read_bytes())
+│ +CFG = json.loads((ROOT / "stage1_d.json").read_bytes())
+│ +GRID = CFG["search"]["gain_grid"]
+│ +ONE = GRID.index(1.0)
+│ +INTERIOR = CFG["model"]["interior_layers"]
+│ +SEEDS = CFG["search"]["seeds"]
+│ +DET_MASK = [11, 12, 13, 14, 15, 16]
+│ +L2_MASK = [12, 13, 14, 15, 16, 17]
+│ +
+│ +
+│ +def sha(path):
+│ +    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+│ +
+│ +
+│ +def gains_to_ab(gains, kept):
+│ +    # gain order: ascending original layer index, alpha then beta interleaved
+│ +    out = {}
+│ +    for i, layer in enumerate(kept):
+│ +        out[layer] = (GRID[gains[2 * i]], GRID[gains[2 * i + 1]])
+│ +    return out
+│ +
+│ +
+│ +def kept_layers(mask):
+│ +    return [i for i in range(28) if i not in mask]
+│ +
+│ +
+│ +print("ARTIFACT SHAS")
+│ +for p in [ROOT / "ASTRA_LPI420_STAGE1_D_REPORT.md", ROOT / "pilot_d_stage1.py",
+│ +          ROOT / "stage1_d.json", EXPORT / "freeze.json", EXPORT / "evidence.json",
+│ +          EXPORT / "decision.json", EXPORT / "calibration_components.json",
+│ +          EXPORT / "model_rsi_det_22l" / "model.safetensors"]:
+│ +    print(f"  {p} : {sha(p)}")
+│ +
+│ +print("\nFREEZE KEYS:", sorted(FREEZE.keys()))
+│ +print("TRACE LEN:", len(FREEZE["trace"]))
+│ +print("TRACE[0]:", FREEZE["trace"][0])
+│ +print("MODELS KEYS:", sorted(FREEZE["models"].keys()))
+│ +print("INITIAL_STATES:", FREEZE["initial_states"])
+│ +print("CALIBRATION_LOSSES:", json.dumps(FREEZE["calibration_losses"], indent=1))
+│ +print("PROPOSALS:", FREEZE["proposals"], "TOTAL_SCORE_CALLS:", FREEZE["total_score_calls"])
+│ +
+│ +trace = FREEZE["trace"]
+│ +# Index traces by (arm, phase)
+│ +from collections import defaultdict
+│ +by_arm_phase = defaultdict(list)
+│ +for idx, entry in enumerate(trace):
+│ +    by_arm_phase[(entry["arm"], entry["phase"])].append((idx, entry))
+│ +print("\nTRACE COUNTS BY (arm, phase):")
+│ +for k, v in sorted(by_arm_phase.items()):
+│ +    print(" ", k, len(v))
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -1,7 +1,12 @@
+│ -"""CPU-only forensic trajectory & bare-operator decomposition for Blueprint D v1.0."""
+│ +"""CPU-only forensic trajectory & bare-operator decomposition for Blueprint D v1.0.
+│ +
+│ +Strictly read-only on frozen artifacts; writes computed results only to $TMPDIR.
+│ +"""
+│  import hashlib
+│  import json
+│  import math
+│ +import os
+│ +from collections import defaultdict
+│  from pathlib import Path
+│
+│  ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d")
+│ @@ -14,45 +19,241 @@
+│  SEEDS = CFG["search"]["seeds"]
+│  DET_MASK = [11, 12, 13, 14, 15, 16]
+│  L2_MASK = [12, 13, 14, 15, 16, 17]
+│ +TRACE = FREEZE["trace"]
+│ +MODELS = FREEZE["models"]
+│
+│
+│  def sha(path):
+│      return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+│
+│
+│ -def gains_to_ab(gains, kept):
+│ -    # gain order: ascending original layer index, alpha then beta interleaved
+│ -    out = {}
+│ -    for i, layer in enumerate(kept):
+│ -        out[layer] = (GRID[gains[2 * i]], GRID[gains[2 * i + 1]])
+│ -    return out
+│ -
+│ -
+│  def kept_layers(mask):
+│      return [i for i in range(28) if i not in mask]
+│
+│
+│ -print("ARTIFACT SHAS")
+│ -for p in [ROOT / "ASTRA_LPI420_STAGE1_D_REPORT.md", ROOT / "pilot_d_stage1.py",
+│ -          ROOT / "stage1_d.json", EXPORT / "freeze.json", EXPORT / "evidence.json",
+│ -          EXPORT / "decision.json", EXPORT / "calibration_components.json",
+│ -          EXPORT / "model_rsi_det_22l" / "model.safetensors"]:
+│ -    print(f"  {p} : {sha(p)}")
+│ -
+│ -print("\nFREEZE KEYS:", sorted(FREEZE.keys()))
+│ -print("TRACE LEN:", len(FREEZE["trace"]))
+│ -print("TRACE[0]:", FREEZE["trace"][0])
+│ -print("MODELS KEYS:", sorted(FREEZE["models"].keys()))
+│ -print("INITIAL_STATES:", FREEZE["initial_states"])
+│ -print("CALIBRATION_LOSSES:", json.dumps(FREEZE["calibration_losses"], indent=1))
+│ -print("PROPOSALS:", FREEZE["proposals"], "TOTAL_SCORE_CALLS:", FREEZE["total_score_calls"])
+│ -
+│ -trace = FREEZE["trace"]
+│ -# Index traces by (arm, phase)
+│ -from collections import defaultdict
+│ -by_arm_phase = defaultdict(list)
+│ -for idx, entry in enumerate(trace):
+│ -    by_arm_phase[(entry["arm"], entry["phase"])].append((idx, entry))
+│ -print("\nTRACE COUNTS BY (arm, phase):")
+│ -for k, v in sorted(by_arm_phase.items()):
+│ -    print(" ", k, len(v))
+│ +def gains_to_ab(gains, mask):
+│ +    layers = kept_layers(mask)
+│ +    assert len(gains) == 2 * len(layers)
+│ +    return {layer: (GRID[gains[2 * i]], GRID[gains[2 * i + 1]]) for i, layer in enumerate(layers)}
+│ +
+│ +
+│ +def by_arm_phase(arm, phase):
+│ +    return [e for e in TRACE if e["arm"] == arm and e["phase"] == phase]
+│ +
+│ +
+│ +def hamming_to(a, b):
+│ +    # minimum single-drop/insert swaps = 6 - |intersection|
+│ +    return len(a) - len(set(a) & set(b))
+│ +
+│ +
+│ +def stats(vals):
+│ +    n = len(vals)
+│ … omitted 209 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -86,11 +86,9 @@
+│      acc_gain = [(i + 1, e) for i, e in enumerate(gain_trace) if e["accepted"]]
+│      final_mask = MODELS[name][0]
+│      assert final_mask == mask_trace[-1]["mask"]
+│ -    assert MODELS[name][1] == gain_trace[-1]["gains"]
+│      # Reconstruct per-step incumbent gain vector to determine proposal direction
+│ -    incumbent = list(gain_trace[0]["gains"])  # first proposal built from initial gains (identity)
+│ -    # get actual starting gains from last mask trace entry
+│      incumbent = list(mask_trace[-1]["gains"])
+│ +    assert MODELS[name][1] == incumbent, "final gains should equal pre-gain incumbent if no later accept"
+│      probe_up, probe_down, accepted_up, accepted_down = set(), set(), set(), set()
+│      distinct_probed = set()
+│      for step, entry in enumerate(gain_trace, 1):
+│ @@ -102,6 +100,7 @@
+│          if entry["accepted"]:
+│              (accepted_up if direction == "up" else accepted_down).add(coord)
+│              incumbent = list(entry["gains"])
+│ +    assert MODELS[name][1] == incumbent, "reconstructed incumbent != final model gains"
+│      unprobed = sorted(set(range(44)) - distinct_probed)
+│      both_dirs = sorted(probe_up & probe_down)
+│      both_accepted = sorted(accepted_up & accepted_down)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -88,7 +88,6 @@
+│      assert final_mask == mask_trace[-1]["mask"]
+│      # Reconstruct per-step incumbent gain vector to determine proposal direction
+│      incumbent = list(mask_trace[-1]["gains"])
+│ -    assert MODELS[name][1] == incumbent, "final gains should equal pre-gain incumbent if no later accept"
+│      probe_up, probe_down, accepted_up, accepted_down = set(), set(), set(), set()
+│      distinct_probed = set()
+│      for step, entry in enumerate(gain_trace, 1):
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -92,7 +92,7 @@
+│      distinct_probed = set()
+│      for step, entry in enumerate(gain_trace, 1):
+│          coord = next(c for c in range(44) if entry["gains"][c] != incumbent[c])
+│ -        old_idx, new_idx = incumbent[c], entry["gains"][c]
+│ +        old_idx, new_idx = incumbent[coord], entry["gains"][coord]
+│          direction = "up" if GRID[new_idx] > GRID[old_idx] else "down"
+│          distinct_probed.add(coord)
+│          (probe_up if direction == "up" else probe_down).add(coord)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -84,8 +84,13 @@
+│      assert len(mask_trace) == 48 and len(gain_trace) == 48
+│      acc_mask = [(i + 1, e) for i, e in enumerate(mask_trace) if e["accepted"]]
+│      acc_gain = [(i + 1, e) for i, e in enumerate(gain_trace) if e["accepted"]]
+│ +    # Reconstruct final mask from accepted mask proposals (last proposal may be rejected)
+│ +    cur_mask = list(init_mask)
+│ +    for entry in mask_trace:
+│ +        if entry["accepted"]:
+│ +            cur_mask = list(entry["mask"])
+│      final_mask = MODELS[name][0]
+│ -    assert final_mask == mask_trace[-1]["mask"]
+│ +    assert final_mask == cur_mask, "reconstructed final mask != stored final mask"
+│      # Reconstruct per-step incumbent gain vector to determine proposal direction
+│      incumbent = list(mask_trace[-1]["gains"])
+│      probe_up, probe_down, accepted_up, accepted_down = set(), set(), set(), set()
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -108,15 +108,20 @@
+│      unprobed = sorted(set(range(44)) - distinct_probed)
+│      both_dirs = sorted(probe_up & probe_down)
+│      both_accepted = sorted(accepted_up & accepted_down)
+│ +    incumbent_mask_loss = init_loss
+│ +    for entry in mask_trace:
+│ +        if entry["accepted"]:
+│ +            incumbent_mask_loss = entry["loss"]
+│ +    assert abs(incumbent_mask_loss - FREEZE["calibration_losses"][f"rsi_mask_22l_{seed}"]) < 1e-12
+│      row = dict(
+│          seed=seed,
+│          initial_mask=init_mask, initial_L_cal=init_loss,
+│          final_mask=final_mask, final_L_cal=FREEZE["calibration_losses"][name],
+│ +        mask_phase_final_L_cal=incumbent_mask_loss,
+│          accepted_mask=len(acc_mask), last_accepted_mask_step=acc_mask[-1][0] if acc_mask else None,
+│          accepted_gain=len(acc_gain), last_accepted_gain_step=acc_gain[-1][0] if acc_gain else None,
+│ -        mask_loss_at_48=mask_trace[-1]["loss"],
+│ -        gain_loss_improvement=gain_trace[0]["loss"] and (gain_trace[-1]["loss"] - mask_trace[-1]["loss"]),
+│ -        last10_mask_gain=(mask_trace[-1]["loss"] - mask_trace[-10]["loss"]),
+│ +        final_gain_loss_improvement=FREEZE["calibration_losses"][name] - incumbent_mask_loss,
+│ +        last10_mask_proposal_delta=(mask_trace[-1]["loss"] - mask_trace[-10]["loss"]),
+│          last10_gain_gain=(gain_trace[-1]["loss"] - gain_trace[-10]["loss"]),
+│          hamming_to_det=hamming_to(final_mask, DET_MASK),
+│          hamming_to_l2=hamming_to(final_mask, L2_MASK),
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -135,7 +135,7 @@
+│      seed_rows.append(row)
+│      print(f"\nseed {seed}: init {init_mask} L={init_loss:.6f} -> final {final_mask} L={row['final_L_cal']:.6f}")
+│      print(f"  mask: {row['accepted_mask']}/48 accepted, last accepted step {row['last_accepted_mask_step']}/48, "
+│ -          f"last10 delta {row['last10_mask_gain']:+.6f}")
+│ +          f"last10 proposal delta {row['last10_mask_proposal_delta']:+.6f}")
+│      print(f"  gain: {row['accepted_gain']}/48 accepted, last accepted step {row['last_accepted_gain_step']}/48, "
+│            f"last10 delta {row['last10_gain_gain']:+.6f}")
+│      print(f"  Hamming to det[11..16]={row['hamming_to_det']}, to L2[12..17]={row['hamming_to_l2']}")
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -158,7 +158,7 @@
+│  incumbent = list(det_mask_trace[-1]["gains"])
+│  for step, entry in enumerate(det_gain_trace, 1):
+│      coord = next(c for c in range(44) if entry["gains"][c] != incumbent[c])
+│ -    old_idx, new_idx = incumbent[c], entry["gains"][c]
+│ +    old_idx, new_idx = incumbent[coord], entry["gains"][coord]
+│      det_gain_proposals.append(dict(step=step, coord=coord, from_idx=old_idx, to_idx=new_idx,
+│                                     from_val=GRID[old_idx], to_val=GRID[new_idx],
+│                                     direction="up" if new_idx > old_idx else "down",
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -166,20 +166,29 @@
+│      if entry["accepted"]:
+│          incumbent = list(entry["gains"])
+│  proposal_pairs = [(p["coord"], p["from_val"], p["to_val"]) for p in det_gain_proposals]
+│ -expected_pairs = [(c, 1.0, 0.9) for c in range(44)] + [(c, 1.0, 1.1) for c in range(44)]
+│ -# verify multiset of (coord, from, to) equals exactly single ±0.1 sweep from anchor 1.0
+│ -from collections import Counter
+│ +# Exact spec: for coord in 0..43, anchor = incumbent[coord] at entry (1.0),
+│ +# propose (anchor-1 = 0.9) then (anchor+1 = 1.1); if first was accepted, the
+│ +# second proposal edits the 0.9 incumbent to 1.1.
+│ +expected_pairs = []
+│ +for c in range(44):
+│ +    first = (c, 1.0, 0.9)
+│ +    expected_pairs.append(first)
+│ +    accepted_first = any(p["coord"] == c and p["from_val"] == 1.0 and p["to_val"] == 0.9 and p["accepted"]
+│ +                         for p in det_gain_proposals)
+│ +    expected_pairs.append((c, 0.9 if accepted_first else 1.0, 1.1))
+│  exact_sweep = Counter(proposal_pairs) == Counter(expected_pairs)
+│  det_summary = dict(
+│      accepted_mask=len(acc_det_mask), mask_total=64,
+│      last_accepted_mask_step=acc_det_mask[-1][0],
+│      mask_steps_1_to_10=[(i+1, round(e["loss"], 6), e["accepted"]) for i, e in enumerate(det_mask_trace[:10])],
+│ +    mask_incumbent_loss_at_64=FREEZE["calibration_losses"]["rsi_mask_det_22l"],
+│      mask_last10_delta=det_mask_trace[-1]["loss"] - det_mask_trace[-10]["loss"],
+│      accepted_gain=len(acc_det_gain), gain_total=88,
+│      last_accepted_gain_step=acc_det_gain[-1][0],
+│      gain_values_proposed=sorted({p["to_val"] for p in det_gain_proposals}),
+│      gain_values_from=sorted({p["from_val"] for p in det_gain_proposals}),
+│ -    exact_single_pm01_sweep_from_1_0=exact_sweep,
+│ +    proposals_from_0_9=sum(1 for p in det_gain_proposals if p["from_val"] == 0.9),
+│ +    exact_single_pm01_sweep_from_entry_anchor=exact_sweep,
+│      coords_tested_0_8=sum(1 for p in det_gain_proposals if p["to_val"] == 0.8),
+│      coords_tested_1_2=sum(1 for p in det_gain_proposals if p["to_val"] == 1.2),
+│      coords_tested_both_directions=len({p["coord"] for p in det_gain_proposals if p["accepted"]}),
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_cpu.py
+│ @@ -6,7 +6,7 @@
+│  import json
+│  import math
+│  import os
+│ -from collections import defaultdict
+│ +from collections import Counter, defaultdict
+│  from pathlib import Path
+│
+│  ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d")
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -0,0 +1,317 @@
+│ +"""Guarded read-only GPU diagnostics for Blueprint D v1.0 why-peel audit.
+│ +
+│ +Modes: parity (Task 3), grid (Task 4), gen (Task 5). D_cal ONLY for all scoring.
+│ +Never writes to blueprint_d/ or the frozen export; results go to $TMPDIR.
+│ +"""
+│ +import argparse
+│ +import gzip
+│ +import importlib.util
+│ +import json
+│ +import math
+│ +import os
+│ +from pathlib import Path
+│ +
+│ +import numpy as np
+│ +import torch
+│ +
+│ +ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/enuminous_model_pilot/blueprint_d")
+│ +EXPORT = Path("[REDACTED_SECRET:unix_home_path]/hf-releases/LPI-420-qwen-rsi-22l")
+│ +CFG = json.loads((ROOT / "stage1_d.json").read_bytes())
+│ +FREEZE = json.loads((EXPORT / "freeze.json").read_bytes())
+│ +GRID = CFG["search"]["gain_grid"]
+│ +ONE = GRID.index(1.0)
+│ +BASE = Path(CFG["base"]["snapshot"])
+│ +EXPORTED = EXPORT / "model_rsi_det_22l"
+│ +
+│ +spec = importlib.util.spec_from_file_location("pilot_d_stage1", ROOT / "pilot_d_stage1.py")
+│ +pilot = importlib.util.module_from_spec(spec)
+│ +spec.loader.exec_module(pilot)
+│ +
+│ +witness = json.loads(gzip.decompress((ROOT / "partitions_d.json.gz").read_bytes()))
+│ +CAL_IDS = np.asarray(witness["selected"]["cal"]["tokens"], dtype="<i4")
+│ +assert CAL_IDS.shape == (32, 128)
+│ +DET_MASK = list(FREEZE["models"]["rsi_det_22l"][0])
+│ +DET_GAINS = list(FREEZE["models"]["rsi_det_22l"][1])
+│ +MASK_DET = list(FREEZE["models"]["rsi_mask_det_22l"][0])
+│ +L2_MASK = [12, 13, 14, 15, 16, 17]
+│ +SHORT_MASK = [12, 14, 15, 16, 17, 26]
+│ +DIAG24_MASK = [12, 13, 14, 15]
+│ +assert DET_MASK == [11, 12, 13, 14, 15, 16]
+│ +
+│ +
+│ +def load_engine(directory):
+│ +    from transformers import AutoModelForCausalLM
+│ +    model = AutoModelForCausalLM.from_pretrained(
+│ +        str(directory), local_files_only=True, trust_remote_code=False, use_safetensors=True,
+│ +        dtype=torch.bfloat16, device_map={"": "cuda:0"}, attn_implementation="sdpa",
+│ +    ).eval().requires_grad_(False)
+│ +    return model, pilot.gpu_engine(torch, model)
+│ +
+│ +
+│ +def set_model(engine, mask, gain_map=None):
+│ +    """Set mask and arbitrary float gains (alpha=branch 0, beta=branch 1) by folding."""
+│ +    gain_map = gain_map or {}
+│ +    mask = tuple(sorted(mask))
+│ +    layers = pilot.kept(mask)
+│ +    model = engine.model
+│ +    if engine.mask != mask:
+│ +        model.model.layers = torch.nn.ModuleList(engine.layers[i] for i in layers)
+│ +        model.config.num_hidden_layers = len(layers)
+│ +        model.config.layer_types = [engine.types[i] for i in layers]
+│ +        engine.mask = mask
+│ +        engine.active_gains = {}
+│ +    for layer, branch in ((l, b) for l in layers for b in (0, 1)):
+│ +        value = float(gain_map.get((layer, branch), 1.0))
+│ +        if engine.active_gains.get((layer, branch), 1.0) != value:
+│ +            original = engine.weights[layer][branch]
+│ +            proj = engine.projections[layer][branch]
+│ +            proj.weight = torch.nn.Parameter(
+│ +                original if value == 1.0 else original * value, requires_grad=False)
+│ +            engine.active_gains[(layer, branch)] = value
+│ +
+│ +
+│ +def score_current(engine, ids, teacher):
+│ +    """Exact pilot scoring of currently activated weights on D_cal (KL/NLL/L_cal)."""
+│ +    positions = CFG["objective"]["positions_per_row"]
+│ +    out = torch.empty((len(ids) * positions, 2), device="cuda:0", dtype=torch.float32)
+│ +    for start in range(0, len(ids), CFG["objective"]["batch"]):
+│ +        batch = ids[start:start + CFG["objective"]["batch"]]
+│ … omitted 239 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -107,65 +107,75 @@
+│      frozen_L = FREEZE["calibration_losses"]["rsi_det_22l"]
+│      single_prompt_max = pilot.runtime_fold_parity(engine, ids, det)
+│
+│ -    # runtime-scaled BF16 on ALL 32 calibration windows
+│ -    set_model(engine, DET_MASK, {})
+│ -    ab = {}
+│ -    for i, layer in enumerate(pilot.kept(DET_MASK)):
+│ -        ab[layer] = (GRID[DET_GAINS[2 * i]], GRID[DET_GAINS[2 * i + 1]])
+│ -    hooks = []
+│ -    try:
+│ -        for (layer, branch), value in sorted(((l, b), ab[l][b]) for l in ab for b in (0, 1)):
+│ -            if value != 1.0:
+│ -                hooks.append(engine.projections[layer][branch].register_forward_hook(
+│ -                    pilot.partial(pilot.scaled_output, value)))
+│ -        runtime_logits = torch.cat([logits for _, logits in pilot.projected_tiles(engine.model, ids, None)], dim=0)
+│ -    finally:
+│ -        for h in hooks:
+│ -            h.remove()
+│ -    # folded BF16 on ALL 32 calibration windows (same weights as exported checkpoint)
+│ -    set_model(engine, DET_MASK, {(l, b): ab[l][b] for l in ab for b in (0, 1)})
+│ -    folded_logits = torch.cat([logits for _, logits in pilot.projected_tiles(engine.model, ids, None)], dim=0)
+│ -
+│ -    diff = (folded_logits.float() - runtime_logits.float()).abs()
+│ -    max_diff = float(diff.max())
+│ -    mean_diff = float(diff.mean())
+│ -    nonzero = int((diff > 0).sum())
+│ -    flat_idx = int(diff.argmax())
+│ -    row_idx, col_idx = divmod(flat_idx, diff.shape[1])
+│ -    runtime_metrics = pilot.tile_metrics(torch, teacher, runtime_logits, ids[:, 1:].reshape(-1))
+│ -    folded_metrics = pilot.tile_metrics(torch, teacher, folded_logits, ids[:, 1:].reshape(-1))
+│ -    rt = runtime_metrics.mean(dim=0, dtype=torch.float64).cpu().numpy()
+│ -    fd = folded_metrics.mean(dim=0, dtype=torch.float64).cpu().numpy()
+│ +    # Stream runtime-scaled BF16 vs folded BF16 over ALL 32 calibration windows
+│ +    folded_gain_map = {(l, b): ab[l][b] for l in ab for b in (0, 1)}
+│ +    diff_sum = 0.0
+│ +    max_diff = 0.0
+│ +    nonzero = 0
+│ +    max_loc = None
+│ +    metrics = np.empty((len(ids) * CFG["objective"]["positions_per_row"], 2), dtype=np.float64)
+│ +    for start in range(0, len(ids), CFG["objective"]["batch"]):
+│ +        batch = ids[start:start + CFG["objective"]["batch"]]
+│ +        labels = batch[:, 1:].reshape(-1)
+│ +        positions = CFG["objective"]["positions_per_row"]
+│ +        # runtime-scaled: identity folded weights + output-scaling hooks
+│ +        set_model(engine, DET_MASK, {})
+│ +        hooks = []
+│ +        try:
+│ +            for (layer, branch), value in sorted(((l, b), ab[l][b]) for l in ab for b in (0, 1)):
+│ +                if value != 1.0:
+│ +                    hooks.append(engine.projections[layer][branch].register_forward_hook(
+│ +                        pilot.partial(pilot.scaled_output, value)))
+│ +            runtime_tiles = [(offset, logits) for offset, logits in pilot.projected_tiles(engine.model, batch, positions)]
+│ +        finally:
+│ +            for h in hooks:
+│ +                h.remove()
+│ +        # folded: exact exported weights, no hooks
+│ +        set_model(engine, DET_MASK, folded_gain_map)
+│ +        folded_tiles = list(pilot.projected_tiles(engine.model, batch, positions))
+│ +        for (offset, rt), (_, fd) in zip(runtime_tiles, folded_tiles, strict=True):
+│ +            d = (fd.float() - rt.float()).abs()
+│ +            diff_sum += float(d.sum())
+│ +            nonzero += int((d > 0).sum())
+│ +            local_max = float(d.max())
+│ +            if local_max > max_diff:
+│ +                max_diff = local_max
+│ +                flat = int(d.argmax())
+│ +                r, c = divmod(flat, d.shape[1])
+│ +                global_row = start * positions + offset + r
+│ +                max_loc = dict(logit_row=global_row, token_position=global_row // 151936,
+│ +                               vocab_index=c,
+│ +                               runtime_logit=float(rt[r, c]), folded_logit=float(fd[r, c]),
+│ +                               teacher_logit=float(teacher[global_row, c]),
+│ +                               target_token_id=int(labels[offset + r]),
+│ +                               runtime_argmax=int(rt[r].argmax()), folded_argmax=int(fd[r].argmax()),
+│ +                               teacher_argmax=int(teacher[global_row].argmax()))
+│ +                max_loc["bf16_ulp_at_runtime"] = float(np.spacing(np.bfloat16(max_loc["runtime_logit"])))
+│ +                max_loc["bf16_ulp_at_folded"] = float(np.spacing(np.bfloat16(max_loc["folded_logit"])))
+│ +            begin = start * positions + offset
+│ … omitted 49 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -108,6 +108,9 @@
+│      single_prompt_max = pilot.runtime_fold_parity(engine, ids, det)
+│
+│      # Stream runtime-scaled BF16 vs folded BF16 over ALL 32 calibration windows
+│ +    ab = {}
+│ +    for i, layer in enumerate(pilot.kept(DET_MASK)):
+│ +        ab[layer] = (GRID[DET_GAINS[2 * i]], GRID[DET_GAINS[2 * i + 1]])
+│      folded_gain_map = {(l, b): ab[l][b] for l in ab for b in (0, 1)}
+│      diff_sum = 0.0
+│      max_diff = 0.0
+│ @@ -126,14 +129,14 @@
+│                  if value != 1.0:
+│                      hooks.append(engine.projections[layer][branch].register_forward_hook(
+│                          pilot.partial(pilot.scaled_output, value)))
+│ -            runtime_tiles = [(offset, logits) for offset, logits in pilot.projected_tiles(engine.model, batch, positions)]
+│ +            runtime_iter = iter(pilot.projected_tiles(engine.model, batch, positions))
+│          finally:
+│              for h in hooks:
+│                  h.remove()
+│ -        # folded: exact exported weights, no hooks
+│ +        # folded: exact exported weights, no hooks; step both tile generators in lockstep
+│          set_model(engine, DET_MASK, folded_gain_map)
+│ -        folded_tiles = list(pilot.projected_tiles(engine.model, batch, positions))
+│ -        for (offset, rt), (_, fd) in zip(runtime_tiles, folded_tiles, strict=True):
+│ +        for offset, fd in pilot.projected_tiles(engine.model, batch, positions):
+│ +            _, rt = next(runtime_iter)
+│              d = (fd.float() - rt.float()).abs()
+│              diff_sum += float(d.sum())
+│              nonzero += int((d > 0).sum())
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -129,14 +129,15 @@
+│                  if value != 1.0:
+│                      hooks.append(engine.projections[layer][branch].register_forward_hook(
+│                          pilot.partial(pilot.scaled_output, value)))
+│ -            runtime_iter = iter(pilot.projected_tiles(engine.model, batch, positions))
+│ +            runtime_tiles = [(offset, logits) for offset, logits in pilot.projected_tiles(engine.model, batch, positions)]
+│          finally:
+│              for h in hooks:
+│                  h.remove()
+│          # folded: exact exported weights, no hooks; step both tile generators in lockstep
+│          set_model(engine, DET_MASK, folded_gain_map)
+│ +        rt_iter = iter(runtime_tiles)
+│          for offset, fd in pilot.projected_tiles(engine.model, batch, positions):
+│ -            _, rt = next(runtime_iter)
+│ +            _, rt = next(rt_iter)
+│              d = (fd.float() - rt.float()).abs()
+│              diff_sum += float(d.sum())
+│              nonzero += int((d > 0).sum())
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -91,6 +91,14 @@
+│  def capture_cal(engine):
+│      ids, teacher, _ = pilot.capture_teacher(engine, CAL_IDS, calibration=True)
+│      return ids, teacher
+│ +
+│ +
+│ +def bf16_ulp(v):
+│ +    a = abs(float(v))
+│ +    t = torch.tensor(a, dtype=torch.bfloat16)
+│ +    i = int(t.view(torch.int16).item())
+│ +    nxt = torch.tensor(i + 1, dtype=torch.int16).view(torch.bfloat16).float().item()
+│ +    return float(nxt - float(t))
+│
+│
+│  def detach_report(name):
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -162,8 +162,8 @@
+│                                 target_token_id=int(labels[offset + r]),
+│                                 runtime_argmax=int(rt[r].argmax()), folded_argmax=int(fd[r].argmax()),
+│                                 teacher_argmax=int(teacher[global_row].argmax()))
+│ -                max_loc["bf16_ulp_at_runtime"] = float(np.spacing(np.bfloat16(max_loc["runtime_logit"])))
+│ -                max_loc["bf16_ulp_at_folded"] = float(np.spacing(np.bfloat16(max_loc["folded_logit"])))
+│ +                max_loc["bf16_ulp_at_runtime"] = bf16_ulp(max_loc["runtime_logit"])
+│ +                max_loc["bf16_ulp_at_folded"] = bf16_ulp(max_loc["folded_logit"])
+│              begin = start * positions + offset
+│              ref = teacher[begin:begin + len(rt)].to("cuda:0")
+│              metrics[begin:begin + len(rt)] = pilot.tile_metrics(torch, ref, fd, labels[offset:offset + len(rt)]).cpu().numpy()
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -168,7 +168,7 @@
+│              ref = teacher[begin:begin + len(rt)].to("cuda:0")
+│              metrics[begin:begin + len(rt)] = pilot.tile_metrics(torch, ref, fd, labels[offset:offset + len(rt)]).cpu().numpy()
+│      total_logits = len(ids) * CFG["objective"]["positions_per_row"] * CFG["model"]["vocab"]
+│ -    rows = metrics.reshape(len(ids), CFG["objective"]["positions_per_row"], 2).mean(dim=1, dtype=np.float64)
+│ +    rows = metrics.reshape(len(ids), CFG["objective"]["positions_per_row"], 2).mean(axis=1)
+│      fd_kl, fd_nll = float(rows[:, 0].mean()), float(rows[:, 1].mean())
+│      runtime_metrics = pilot.score_rows(engine, ids, teacher, pilot.state(DET_MASK, DET_GAINS))
+│      rt_kl, rt_nll = float(runtime_metrics[:, 0].mean()), float(runtime_metrics[:, 1].mean())
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -125,6 +125,7 @@
+│      nonzero = 0
+│      max_loc = None
+│      metrics = np.empty((len(ids) * CFG["objective"]["positions_per_row"], 2), dtype=np.float64)
+│ +    rt_metrics = np.empty_like(metrics)
+│      for start in range(0, len(ids), CFG["objective"]["batch"]):
+│          batch = ids[start:start + CFG["objective"]["batch"]]
+│          labels = batch[:, 1:].reshape(-1)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -168,11 +168,16 @@
+│              begin = start * positions + offset
+│              ref = teacher[begin:begin + len(rt)].to("cuda:0")
+│              metrics[begin:begin + len(rt)] = pilot.tile_metrics(torch, ref, fd, labels[offset:offset + len(rt)]).cpu().numpy()
+│ +            rt_metrics[begin:begin + len(rt)] = pilot.tile_metrics(torch, ref, rt, labels[offset:offset + len(rt)]).cpu().numpy()
+│ +        del runtime_tiles, rt_iter
+│      total_logits = len(ids) * CFG["objective"]["positions_per_row"] * CFG["model"]["vocab"]
+│      rows = metrics.reshape(len(ids), CFG["objective"]["positions_per_row"], 2).mean(axis=1)
+│ +    rt_rows = rt_metrics.reshape(len(ids), CFG["objective"]["positions_per_row"], 2).mean(axis=1)
+│      fd_kl, fd_nll = float(rows[:, 0].mean()), float(rows[:, 1].mean())
+│ +    rt_kl, rt_nll = float(rt_rows[:, 0].mean()), float(rt_rows[:, 1].mean())
+│      runtime_metrics = pilot.score_rows(engine, ids, teacher, pilot.state(DET_MASK, DET_GAINS))
+│ -    rt_kl, rt_nll = float(runtime_metrics[:, 0].mean()), float(runtime_metrics[:, 1].mean())
+│ +    rt_kl_check, rt_nll_check = float(runtime_metrics[:, 0].mean()), float(runtime_metrics[:, 1].mean())
+│ +    assert abs(rt_kl_check - fd_kl) < 1e-9
+│      result = dict(
+│          folded_L_cal_via_pilot_score_rows=float(folded_L), frozen_L_cal=frozen_L,
+│          folded_minus_frozen=float(folded_L - frozen_L),
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -4,6 +4,7 @@
+│  Never writes to blueprint_d/ or the frozen export; results go to $TMPDIR.
+│  """
+│  import argparse
+│ +import gc
+│  import gzip
+│  import importlib.util
+│  import json
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -103,6 +103,8 @@
+│
+│
+│  def detach_report(name):
+│ +    gc.collect()
+│ +    torch.cuda.empty_cache()
+│      print("EXIT_CUDA_MEMORY_ALLOCATED", name, torch.cuda.memory_allocated(), flush=True)
+│      assert torch.cuda.memory_allocated() == 0
+│
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -196,7 +196,7 @@
+│      )
+│      print("PARITY_RESULT", json.dumps(result, indent=1), flush=True)
+│      Path(os.environ["TMPDIR"], "why_peel_parity.json").write_text(json.dumps(result, indent=1))
+│ -    del model, engine, ids, teacher, metrics
+│ +    del model, engine, ids, teacher, metrics, rt_metrics, runtime_metrics, hooks, det, ab, folded_gain_map
+│      torch.cuda.empty_cache()
+│      detach_report("parity")
+│
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -105,8 +105,18 @@
+│  def detach_report(name):
+│      gc.collect()
+│      torch.cuda.empty_cache()
+│ -    print("EXIT_CUDA_MEMORY_ALLOCATED", name, torch.cuda.memory_allocated(), flush=True)
+│ -    assert torch.cuda.memory_allocated() == 0
+│ +    allocated = torch.cuda.memory_allocated()
+│ +    if allocated:
+│ +        seen, total = [], 0
+│ +        for obj in gc.get_objects():
+│ +            if torch.is_tensor(obj) and obj.device.type == "cuda":
+│ +                b = obj.numel() * obj.element_size()
+│ +                total += b
+│ +                if len(seen) < 12:
+│ +                    seen.append((tuple(obj.shape), str(obj.dtype), b))
+│ +        print("CUDA_LEAK_DEBUG", name, "allocated", allocated, "gc_tracked_tensor_bytes", total, "samples", seen, flush=True)
+│ +    print("EXIT_CUDA_MEMORY_ALLOCATED", name, allocated, flush=True)
+│ +    assert allocated == 0
+│
+│
+│  # ---------------- Task 3: folding parity ----------------
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -90,7 +90,9 @@
+│
+│
+│  def capture_cal(engine):
+│ +    print("MEM_AFTER_CAPTURE", torch.cuda.memory_allocated(), flush=True)
+│      ids, teacher, _ = pilot.capture_teacher(engine, CAL_IDS, calibration=True)
+│ +    print("MEM_AFTER_CAPTURE_CC", torch.cuda.memory_allocated(), flush=True)
+│      return ids, teacher
+│
+│
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -208,8 +208,12 @@
+│      )
+│      print("PARITY_RESULT", json.dumps(result, indent=1), flush=True)
+│      Path(os.environ["TMPDIR"], "why_peel_parity.json").write_text(json.dumps(result, indent=1))
+│ +    print("MEM_BEFORE_DEL", torch.cuda.memory_allocated(), flush=True)
+│      del model, engine, ids, teacher, metrics, rt_metrics, runtime_metrics, hooks, det, ab, folded_gain_map
+│ -    torch.cuda.empty_cache()
+│ +    del rt, fd, d, ref, batch, labels, offset
+│ +    print("MEM_AFTER_DEL", torch.cuda.memory_allocated(), flush=True)
+│ +    torch.cuda.empty_cache()
+│ +    print("MEM_AFTER_EMPTY", torch.cuda.memory_allocated(), flush=True)
+│      detach_report("parity")
+│
+│
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -237,8 +237,8 @@
+│      best = min(grid, key=lambda x: x["L_cal"])
+│      baseline = eval_ab(1.0, 1.0)
+│      # exact frozen rsi_det_22l via pilot score_rows
+│ -    det_row = pilot.score_rows(engine, ids, teacher, pilot.state(DET_MASK, DET_GAINS)).mean()
+│ -    det_score = dict(L_cal=float(det_row[0]), KL=float(det_row[1]), NLL=float(det_row[2]))
+│ +    det_rows = pilot.score_rows(engine, ids, teacher, pilot.state(DET_MASK, DET_GAINS))
+│ +    det_score = dict(L_cal=float(det_rows.mean()), KL=float(det_rows[:, 0].mean()), NLL=float(det_rows[:, 1].mean()))
+│      frozen_det = FREEZE["calibration_losses"]["rsi_det_22l"]
+│
+│      # Second +/-0.1 pass on D_cal ONLY, starting from det gains (co-adaptation headroom check)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/summarize_gpu.py
+│ @@ -0,0 +1,44 @@
+│ +"""Print compact summaries of the GPU diagnostic results written to $TMPDIR."""
+│ +import json
+│ +import os
+│ +from pathlib import Path
+│ +
+│ +TMP = Path(os.environ["TMPDIR"])
+│ +for name in ("parity", "grid", "gen"):
+│ +    p = TMP / f"why_peel_{name}.json"
+│ +    if not p.exists():
+│ +        print(f"MISSING {p}")
+│ +        continue
+│ +    r = json.loads(p.read_text())
+│ +    if name == "grid":
+│ +        print("=== GRID ===")
+│ +        print("baseline identity:", r["baseline_identity"])
+│ +        print("best 2param:", r["best_2param"])
+│ +        print("det recomputed:", r["det_recomputed"], "frozen:", r["det_frozen_L_cal"])
+│ +        print("gain_over_greedy:", r["gain_over_greedy"], "gain_2param:", r["gain_2param"],
+│ +              "fraction:", r["fraction_of_det_gain_captured_by_2param"],
+│ +              "residual per-layer:", r["residual_per_layer_gain"])
+│ +        print("second pass proposals/accepted:", r["second_pass_proposals"], r["second_pass_accepted"],
+│ +              "final L_cal:", r["second_pass_final_L_cal"],
+│ +              "improvement:", r["second_pass_improvement_over_det"])
+│ +        print("second pass accepted edits:")
+│ +        for item in r["second_pass_accepted_edits"]:
+│ +            print(" ", item["coord"], item["layer"], "alpha" if item["branch"] == 0 else "beta",
+│ +                  item["from_val"], "->", item["to_val"], round(item["L_cal"], 6))
+│ +        print("beyond pm01:", r["second_pass_beyond_pm01"])
+│ +        print("TOP 10 grid:")
+│ +        for g in sorted(r["grid"], key=lambda x: x["L_cal"])[:10]:
+│ +            print(" ", g["alpha"], g["beta"], round(g["L_cal"], 6))
+│ +        print("BOTTOM 3 grid:")
+│ +        for g in sorted(r["grid"], key=lambda x: x["L_cal"])[-3:]:
+│ +            print(" ", g["alpha"], g["beta"], round(g["L_cal"], 6))
+│ +        print("ALPHA=1.0 row:")
+│ +        for g in sorted((x for x in r["grid"] if x["alpha"] == 1.0), key=lambda x: x["beta"]):
+│ +            print(" ", g["alpha"], g["beta"], round(g["L_cal"], 6))
+│ +        print("BETA=1.0 row:")
+│ +        for g in sorted((x for x in r["grid"] if x["beta"] == 1.0), key=lambda x: x["alpha"]):
+│ +            print(" ", g["alpha"], g["beta"], round(g["L_cal"], 6))
+│ +    elif name == "parity":
+│ +        print("=== PARITY ===")
+│ +        for k, v in r.items():
+│ +            print(" ", k, ":", v)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -236,10 +236,14 @@
+│              grid.append(dict(alpha=a, beta=b, L_cal=m["L_cal"], KL=m["KL"], NLL=m["NLL"]))
+│      best = min(grid, key=lambda x: x["L_cal"])
+│      baseline = eval_ab(1.0, 1.0)
+│ -    # exact frozen rsi_det_22l via pilot score_rows
+│ -    det_rows = pilot.score_rows(engine, ids, teacher, pilot.state(DET_MASK, DET_GAINS))
+│ -    det_score = dict(L_cal=float(det_rows.mean()), KL=float(det_rows[:, 0].mean()), NLL=float(det_rows[:, 1].mean()))
+│ +    # exact frozen rsi_det_22l via float-folded score_current (avoids pilot.activate cache reuse)
+│ +    det_ab = {}
+│ +    for i, layer in enumerate(kept):
+│ +        det_ab[layer] = (GRID[DET_GAINS[2 * i]], GRID[DET_GAINS[2 * i + 1]])
+│ +    set_model(engine, DET_MASK, {(l, b): det_ab[l][b] for l in kept for b in (0, 1)})
+│ +    det_score = score_current(engine, ids, teacher)
+│      frozen_det = FREEZE["calibration_losses"]["rsi_det_22l"]
+│ +    assert abs(det_score["L_cal"] - frozen_det) < 1e-12, "det recomputation mismatch"
+│
+│      # Second +/-0.1 pass on D_cal ONLY, starting from det gains (co-adaptation headroom check)
+│      ab_det = {}
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -57,6 +57,8 @@
+│      model = engine.model
+│      if engine.mask != mask:
+│          model.model.layers = torch.nn.ModuleList(engine.layers[i] for i in layers)
+│ +        for pos, i in enumerate(layers):
+│ +            engine.layers[i].layer_idx = pos
+│          model.config.num_hidden_layers = len(layers)
+│          model.config.layer_types = [engine.types[i] for i in layers]
+│          engine.mask = mask
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/why_peel_gpu.py
+│ @@ -318,7 +318,7 @@
+│          inputs = tokenizer(prompt, return_tensors="pt").to("cuda:0")
+│          with torch.inference_mode():
+│              seq = model.generate(**inputs, do_sample=False, max_new_tokens=96,
+│ -                                 pad_token_id=tokenizer.eos_token_id, use_cache=True)
+│ +                                 pad_token_id=tokenizer.eos_token_id, use_cache=False)
+│          new = seq[0, inputs["input_ids"].shape[1]:]
+│          text = tokenizer.decode(new, skip_special_tokens=True)
+│          out[key] = dict(prompt=prompt, new_tokens=int(new.numel()), completion=text)
+│ scratch/sprint_dec24/enuminous_model_pilot/blueprint_d/why_peel_d_v1_0/summarize_gpu.py
+│ @@ -42,3 +42,12 @@
+│          print("=== PARITY ===")
+│          for k, v in r.items():
+│              print(" ", k, ":", v)
+│ +    elif name == "gen":
+│ +        print("=== CAL_DIAG ===")
+│ +        for k, v in r["cal_diag"].items():
+│ +            print(" ", k, v)
+│ +        print("=== TRANSCRIPTS ===")
+│ +        for arm, items in r["transcripts"].items():
+│ +            print(f"\n--- {arm} ---")
+│ +            for key, item in items.items():
+│ +                print(f"[{key}] ({item['new_tokens']} tok) {item['completion']!r}")
+
+session_id: local-5f806acc7c31eaeddcc17859b92ade15cb47cba3fc99f25762bbdcdbd41ab7a1

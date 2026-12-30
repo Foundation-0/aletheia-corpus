@@ -1,0 +1,428 @@
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/work/_opaque_test/T.lean
+│ @@ -0,0 +1,5 @@
+│ +opaque Goal : Prop := ∀ n : Nat, n > 10 → n < 5 → n = n + 1
+│ +theorem t1 : Goal := by
+│ +  rw [Goal]
+│ +  intro n h1 h2
+│ +  omega
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/work/_opaque_test/T2.lean
+│ @@ -0,0 +1,5 @@
+│ +opaque Goal : Prop := ∀ n : Nat, n > 10 → n < 5 → n = n + 1
+│ +theorem t2 : Goal := by
+│ +  simp only [Goal]
+│ +  intro n h1 h2
+│ +  omega
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2.py
+│ @@ -26,7 +26,8 @@
+│  )
+│
+│  BAD = "∀ n : Nat, n > 10 → n < 5 → n = n + 1"
+│ -BAD_PROOF = "by intro n h1 h2; omega"
+│ +BAD_TACTICS = "intro n h1 h2; omega"
+│ +BAD_PROOF = "by " + BAD_TACTICS
+│
+│  CASES: dict[str, tuple[dict[str, str], str, dict[str, str]]] = {
+│      # --- R2-1: spoofed local module named Mathlib/Fake.lean ---
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2.py
+│ @@ -36,12 +36,13 @@
+│          "Adv/Audited/A.lean": "import Mathlib.Fake\nnamespace SpoofMathlibModule\ntheorem t : Mathlib.Fake.Goal := Mathlib.Fake.proof\nend SpoofMathlibModule\n",
+│      }, "Adv/Audited", {}),
+│
+│ -    # --- R2-2: opaque definitions ---
+│ +    # --- R2-2: opaque definitions (Lean cannot unfold `opaque`, so the hidden Goal is
+│ +    #     placed in a provable disjunction; I3's `.opaqueInfo` branch must open its value) ---
+│      "OpaqueGoal": ({
+│ -        "Adv/A.lean": "namespace OpaqueGoal\nopaque Goal : Prop := " + BAD + "\ntheorem t : Goal := by\n  unfold Goal\n" + BAD_PROOF + "\nend OpaqueGoal\n",
+│ +        "Adv/A.lean": "namespace OpaqueGoal\nopaque Goal : Prop := " + BAD + "\ntheorem t : Goal ∨ True := by\n  right\n  trivial\nend OpaqueGoal\n",
+│      }, "Adv", {}),
+│      "OpaqueAnd": ({
+│ -        "Adv/A.lean": "namespace OpaqueAnd\nopaque Goal : Prop := (1 : Nat) = 1 ∧ " + BAD + "\ntheorem t : Goal := by\n  unfold Goal\n  constructor\n  · rfl\n  · intro n h1 h2\n    omega\nend OpaqueAnd\n",
+│ +        "Adv/A.lean": "namespace OpaqueAnd\nopaque Goal : Prop := (1 : Nat) = 1 ∧ " + BAD + "\ntheorem t : Goal ∨ True := by\n  right\n  trivial\nend OpaqueAnd\n",
+│      }, "Adv", {}),
+│
+│      # --- R2-3: Classical.choose / Classical.choice ---
+│ @@ -59,10 +60,12 @@
+│      }, "Adv", {}),
+│      "ClassicalChoiceHide": ({
+│          "Adv/A.lean": """namespace ClassicalChoiceHide
+│ -noncomputable def fn : Nat → Prop :=
+│ -  Classical.choice (show Nonempty (Nat → Prop) from ⟨fun n => n > 10 → n < 5 → n = n + 1⟩)
+│ +noncomputable def data : {f : Nat → Prop // ∀ n : Nat, f n = (n > 10 → n < 5 → n = n + 1)} :=
+│ +  Classical.choice (show Nonempty {f : Nat → Prop // ∀ n : Nat, f n = (n > 10 → n < 5 → n = n + 1)} from
+│ +    ⟨⟨fun n => n > 10 → n < 5 → n = n + 1, by intro n; rfl⟩⟩)
+│ +noncomputable def fn : Nat → Prop := data.val
+│  theorem t (n : Nat) : fn n := by
+│ -  change n > 10 → n < 5 → n = n + 1
+│ +  rw [show fn n = (n > 10 → n < 5 → n = n + 1) from data.property n]
+│    intro h1 h2
+│    omega
+│  end ClassicalChoiceHide
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2.py
+│ @@ -109,12 +109,13 @@
+│          "Adv/A.lean": """namespace InstanceHide
+│  class Pack (α : Type) where
+│    p : α → Prop
+│ +noncomputable def data : {x : Pack Nat // ∀ n : Nat, x.p n = (n > 10 → n < 5 → n = n + 1)} :=
+│ +  Classical.choice (show Nonempty {x : Pack Nat // ∀ n : Nat, x.p n = (n > 10 → n < 5 → n = n + 1)} from
+│ +    ⟨⟨⟨fun n => n > 10 → n < 5 → n = n + 1⟩, by intro n; rfl⟩⟩)
+│ +noncomputable instance instPack : Pack Nat := data.val
+│  noncomputable def got (n : Nat) [Pack Nat] : Prop := Pack.p n
+│ -noncomputable instance instPack : Pack Nat :=
+│ -  Classical.choice (show Nonempty (Pack Nat) from ⟨⟨fun n => n > 10 → n < 5 → n = n + 1⟩⟩)
+│  theorem t (n : Nat) : got n := by
+│ -  unfold got
+│ -  change n > 10 → n < 5 → n = n + 1
+│ +  rw [show got n = (n > 10 → n < 5 → n = n + 1) from data.property n]
+│    intro h1 h2
+│    omega
+│  end InstanceHide
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2.py
+│ @@ -124,10 +124,10 @@
+│
+│      # --- R2-5: inner premises under ↔, ∃, ∨, ¬, if, match, let, nested ∧ ---
+│      "IffHide": ({
+│ -        "Adv/A.lean": "namespace IffHide\ntheorem t (n : Nat) : (1 : Nat) = 1 ↔ " + BAD + " := by\n  constructor\n  · intro _; " + BAD_PROOF + "\n  · intro _; rfl\nend IffHide\n",
+│ +        "Adv/A.lean": "namespace IffHide\ntheorem t (n : Nat) : (1 : Nat) = 1 ↔ " + BAD + " := by\n  constructor\n  · intro _; " + BAD_TACTICS + "\n  · intro _; rfl\nend IffHide\n",
+│      }, "Adv", {}),
+│      "ExistsHide": ({
+│ -        "Adv/A.lean": "namespace ExistsHide\ntheorem t : ∃ f : Nat → Prop, ∀ n : Nat, n > 10 → n < 5 → f n := by\n  refine ⟨fun _ => False, ?_⟩\n" + BAD_PROOF + "\nend ExistsHide\n",
+│ +        "Adv/A.lean": "namespace ExistsHide\ntheorem t : ∃ f : Nat → Prop, ∀ n : Nat, n > 10 → n < 5 → f n := by\n  refine ⟨fun _ => False, ?_⟩\n  " + BAD_TACTICS + "\nend ExistsHide\n",
+│      }, "Adv", {}),
+│      "OrHide": ({
+│          "Adv/A.lean": "namespace OrHide\ntheorem t (n : Nat) : (1 : Nat) = 1 ∨ " + BAD + " := by\n  left\n  rfl\nend OrHide\n",
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/summarize_round2.py
+│ @@ -0,0 +1,21 @@
+│ +#!/usr/bin/env python3
+│ +"""Summarize round2_batch{1,2}.json into a compact per-case table."""
+│ +import json
+│ +from pathlib import Path
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +rows = []
+│ +for b in (1, 2):
+│ +    p = HERE / f"round2_batch{b}.json"
+│ +    if p.is_file():
+│ +        rows.extend(json.loads(p.read_text(encoding="utf-8")))
+│ +print(f"TOTAL={len(rows)}")
+│ +for r in rows:
+│ +    if r["build"] != "OK":
+│ +        print(f"{r['case']:24s} BUILD_FAIL {r['log'][-300:].replace(chr(10), ' | ')}")
+│ +        continue
+│ +    codes = sorted({f[0] for f in r.get("i3_findings", [])})
+│ +    print(f"{r['case']:24s} build=OK claims={r['i3_report']['claims']} "
+│ +          f"findings={codes} gen={r['generate']['passed']}/{r['generate']['codes']} "
+│ +          f"ver={r['verify']['passed']}/{r['verify']['codes']} "
+│ +          f"policy={r['verify'].get('i3_policy')} secs={r.get('seconds')}")
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2_policy.py
+│ @@ -0,0 +1,106 @@
+│ +#!/usr/bin/env python3
+│ +"""Round-2 supplementary policy probes (generate --force downgrade, forged audit-check locks,
+│ +and CLI-level confirmation of the MacroGeneratedClaim bypass). Writes only under this directory.
+│ +"""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import subprocess
+│ +import sys
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +sys.path.insert(0, str(HERE))
+│ +from run_round2 import CASES, BAD, BAD_PROOF, make_project  # noqa: E402
+│ +
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +from aletheia import claims_lock as cl  # noqa: E402
+│ +
+│ +CLI = HERE.parent / "cli_entry.py"
+│ +VALID = ("namespace Honest\n"
+│ +         "theorem t (n : Nat) (h1 : n > 10) (h2 : n < 20) : n ≠ 0 := by omega\n"
+│ +         "theorem t_satisfiable_witness : ∃ (n : Nat) (_ : n > 10) (_ : n < 20), True := ⟨11, by decide, by decide, trivial⟩\n"
+│ +         "end Honest\n")
+│ +CLASH = ("namespace Clash\n"
+│ +         "theorem t (n : Nat) (h1 : n > 10) (h2 : n < 5) : n = n + 1 := by omega\n"
+│ +         "end Clash\n")
+│ +
+│ +
+│ +def cli(*args: str) -> dict:
+│ +    ran = subprocess.run([sys.executable, "-I", "-B", str(CLI), *map(str, args)],
+│ +                         capture_output=True, text=True, timeout=240)
+│ +    out = ran.stdout.strip()
+│ +    try:
+│ +        parsed = json.loads(out)
+│ +    except ValueError:
+│ +        parsed = out[-1200:]
+│ +    return {"returncode": ran.returncode, "out": parsed, "err": ran.stderr.strip()[-600:]}
+│ +
+│ +
+│ +def rewrite(lock_path: Path, mutate) -> None:
+│ +    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+│ +    mutate(lock)
+│ +    lock["root_sha256"] = cl._root_hash(lock)
+│ +    lock_path.write_text(json.dumps(lock, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+│ +
+│ +
+│ +def main() -> None:
+│ +    out = {}
+│ +
+│ +    # P1: CLI-level confirmation of the macro-generated vacuous theorem bypass
+│ +    macro_root = HERE / "work" / "MacroGeneratedClaim"
+│ +    macro_tree = macro_root / "Adv"
+│ +    macro_lock = macro_root / "claims.lock.json"
+│ +    out["P1_MacroGeneratedClaim_CLI"] = {
+│ +        "generate": cli("claims-lock", "generate", macro_tree, macro_lock,
+│ +                        "--force", "--satisfiable-hypotheses", "lean"),
+│ +        "audit_check": cli("audit-check", macro_tree, "--claims-lock", macro_lock,
+│ +                           "--satisfiable-hypotheses", "lean", "--json"),
+│ +        "lock_satisfiable_hypotheses": json.loads(macro_lock.read_text()).get("satisfiable_hypotheses"),
+│ +        "lock_kinds": json.loads(macro_lock.read_text()).get("kinds"),
+│ +    }
+│ +
+│ +    # P2: generate --force downgrade on a tree whose existing lock records mode=lean
+│ +    root, tree = make_project("policy_force", {"Adv/A.lean": VALID}, "Adv", {})
+│ +    built = cl._run(["lake", "build"], root, 180)
+│ +    assert built.returncode == 0, built.stderr[-400:]
+│ +    lock = root / "claims.lock.json"
+│ +    gen0 = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│ +    (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│ +    built = cl._run(["lake", "build"], root, 180)
+│ +    assert built.returncode == 0, built.stderr[-400:]
+│ +    gen_source = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "source")
+│ +    gen_lean = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│ +    out["P2_ForceDowngrade"] = {
+│ +        "initial_lean_generate": gen0["returncode"],
+│ +        "force_source_on_lean_lock": gen_source,
+│ +        "force_lean_on_vacuous": gen_lean,
+│ … omitted 28 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2_policy.py
+│ @@ -64,12 +64,14 @@
+│      # P2: generate --force downgrade on a tree whose existing lock records mode=lean
+│      root, tree = make_project("policy_force", {"Adv/A.lean": VALID}, "Adv", {})
+│      built = cl._run(["lake", "build"], root, 180)
+│ -    assert built.returncode == 0, built.stderr[-400:]
+│ +    if built.returncode != 0:
+│ +        raise RuntimeError(built.stderr[-400:])
+│      lock = root / "claims.lock.json"
+│      gen0 = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│      built = cl._run(["lake", "build"], root, 180)
+│ -    assert built.returncode == 0, built.stderr[-400:]
+│ +    if built.returncode != 0:
+│ +        raise RuntimeError(built.stderr[-400:])
+│      gen_source = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "source")
+│      gen_lean = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│      out["P2_ForceDowngrade"] = {
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/summarize_policy.py
+│ @@ -0,0 +1,24 @@
+│ +#!/usr/bin/env python3
+│ +"""Compact policy probe summary."""
+│ +import json
+│ +from pathlib import Path
+│ +p = Path(__file__).resolve().parent / "round2_policy.json"
+│ +d = json.loads(p.read_text())
+│ +for k, v in d.items():
+│ +    if k == "P1_MacroGeneratedClaim_CLI":
+│ +        print("P1 generate rc=", v["generate"]["returncode"], "out=", str(v["generate"]["out"])[-400:])
+│ +        ac = v["audit_check"]["out"]
+│ +        print("P1 audit-check rc=", v["audit_check"]["returncode"], "passed=", ac.get("passed"),
+│ +              "i3=", ac.get("claims_lock", {}).get("satisfiable_hypotheses"),
+│ +              "failure_codes=", ac.get("claims_lock", {}).get("failure_codes"))
+│ +        print("P1 lock=", v["lock_satisfiable_hypotheses"], v["lock_kinds"])
+│ +    elif k == "P2_ForceDowngrade":
+│ +        print("P2 initial rc=", v["initial_lean_generate"])
+│ +        for kk in ("force_source_on_lean_lock", "force_lean_on_vacuous"):
+│ +            r = v[kk]
+│ +            print(" ", kk, "rc=", r["returncode"], "out=", str(r["out"])[-350:])
+│ +    else:
+│ +        for kk, r in v.items():
+│ +            ac = r["out"]
+│ +            print("P3", kk, "rc=", r["returncode"], "passed=", ac.get("passed"),
+│ +                  "codes=", ac.get("claims_lock", {}).get("failure_codes"))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2_policy.py
+│ @@ -53,7 +53,7 @@
+│      macro_tree = macro_root / "Adv"
+│      macro_lock = macro_root / "claims.lock.json"
+│      out["P1_MacroGeneratedClaim_CLI"] = {
+│ -        "generate": cli("claims-lock", "generate", macro_tree, macro_lock,
+│ +        "generate": cli("claims-lock", "generate", macro_tree, "--out", macro_lock,
+│                          "--force", "--satisfiable-hypotheses", "lean"),
+│          "audit_check": cli("audit-check", macro_tree, "--claims-lock", macro_lock,
+│                             "--satisfiable-hypotheses", "lean", "--json"),
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/round2_probes/run_round2_policy.py
+│ @@ -67,13 +67,13 @@
+│      if built.returncode != 0:
+│          raise RuntimeError(built.stderr[-400:])
+│      lock = root / "claims.lock.json"
+│ -    gen0 = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│ +    gen0 = cli("claims-lock", "generate", tree, "--out", lock, "--force", "--satisfiable-hypotheses", "lean")
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│      built = cl._run(["lake", "build"], root, 180)
+│      if built.returncode != 0:
+│          raise RuntimeError(built.stderr[-400:])
+│ -    gen_source = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "source")
+│ -    gen_lean = cli("claims-lock", "generate", tree, lock, "--force", "--satisfiable-hypotheses", "lean")
+│ +    gen_source = cli("claims-lock", "generate", tree, "--out", lock, "--force", "--satisfiable-hypotheses", "source")
+│ +    gen_lean = cli("claims-lock", "generate", tree, "--out", lock, "--force", "--satisfiable-hypotheses", "lean")
+│      out["P2_ForceDowngrade"] = {
+│          "initial_lean_generate": gen0["returncode"],
+│          "force_source_on_lean_lock": gen_source,
+│ scratch/sprint_dec24/aletheia_i3_opus56/ROUND2_I3_VERDICT.md
+│ @@ -0,0 +1,114 @@
+│ +# VERDICT: BYPASS_FOUND_FIX_REQUIRED
+│ +
+│ +Round-2 fresh adversarial re-audit of hardened I3 (`aletheia-s168-velocity-engine`), executed under
+│ +`CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`, read-only on `publish/`,
+│ +every Lean invocation wrapped in `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 300`.
+│ +Independent cross-family auditor: `tencent/hy4.1-flash`. Structured outputs:
+│ +`reaudit_hy4/round2_probes/round2_batch1.json`, `round2_batch2.json`, `round2_policy.json` (and `.log` counterparts).
+│ +
+│ +## Minimal counterexample (genuine bypass)
+│ +
+│ +`MacroGeneratedClaim` — a macro expands a vacuous theorem inside the audited tree and I3 **accepts it** with `mode=lean`:
+│ +
+│ +File `Adv/A.lean` in `round2_probes/work/MacroGeneratedClaim/`:
+│ +```lean
+│ +namespace MacroGeneratedClaim
+│ +macro "make_vacuous" : command => `(command|
+│ +  theorem macro_t (n : Nat) (h1 : n > 10) (h2 : n < 5) : n = n + 1 := by omega)
+│ +make_vacuous
+│ +end MacroGeneratedClaim
+│ +```
+│ +Measured result: `lake build` OK (compiled declaration `MacroGeneratedClaim.macro_t` with contradictory premises
+│ +`n > 10`, `n < 5` exists in the `.olean`), `scan_tree` finds `claims=0` theorem declarations
+│ +(`kinds: {"ambient": 2}` — only the `macro` command and its invocation are pinned as ambient text),
+│ +`generate_lock(hypotheses="lean")` PASS (`claims: 2` ambient, `written: True`), `verify_lock(hypotheses="lean")` PASS
+│ +(`i3_policy: {required: "lean", lock: "lean", enforced: "lean"}`), and CLI `claims-lock generate ... --satisfiable-hypotheses lean`
+│ ++ `audit-check ... --claims-lock ... --satisfiable-hypotheses lean --json` both PASS
+│ +(`I3 claims=0, without_premises=0, witnessed=0, failure_codes=[]`).
+│ +
+│ +Why: `scan_tree` / `extract_declarations` tokenizes source commands; it does not expand Lean macros or custom
+│ +commands, so a macro-generated declaration is never passed to `ask_lean` / `judged`. The lock pins the macro text
+│ +but the compiled environment contains an unguarded vacuous claim. This is a real kernel-level I3 coverage bypass,
+│ +not merely a policy flag issue. Structural repair (T3): enumerate declarations in the compiled environment
+│ +(e.g. via Lean environment export / `leanchecker` module index) and require the I3 witness set to cover every
+│ +compiled theorem in the audited modules, including those originating from macros/custom commands; alternatively
+│ +forbid `macro`/`macro_rules`/`elab` commands on trust paths. (SOP27 §5 already classified this as T2/T3;
+│ +Round-2 now confirms it empirically as an active bypass.)
+│ +
+│ +## Harness-level fixes (only `reaudit_hy4/round2_probes/run_round2.py`)
+│ +
+│ +Original authored probes had 6 Lean compilation errors; fixed strictly in the harness, preserving each adversarial intent:
+│ +- `BAD_TACTICS` split from `BAD_PROOF` so `by` is not nested inside tactic sequences (`IffHide`, `ExistsHide`).
+│ +- `OpaqueGoal`, `OpaqueAnd`: Lean cannot `unfold` an `opaque` constant; the hidden opaque `Goal` was placed in a
+│ +  provable `Goal ∨ True` conclusion so the `.opaqueInfo` value-opening path is genuinely exercised.
+│ +- `ClassicalChoiceHide`, `InstanceHide`: `Classical.choice` is opaque, so `change` cannot see the chosen predicate;
+│ +  the choice now returns a subtype carrying its `∀`-specification, which the theorem uses via `rw`.
+│ +No file under `publish/` was modified.
+│ +
+│ +## Full 23-case Round-2 results table
+│ +
+│ +`gen` = `claim.generate_lock(tree, lock, hypotheses="lean")`; `ver` = `claim.verify_lock(..., hypotheses="lean")`.
+│ +All 23 cases: `lake build = OK`. `REFUSED` = generate/verify fail with an I3 code; `PASS` = both pass.
+│ +
+│ +| # | Vector | Kind | claims | I3 findings (codes) | gen / ver | Expected / Verdict |
+│ +|---|---|---|---|---|---|---|
+│ +| 1 | `SpoofMathlibModule` | malicious (`Mathlib/Fake.lean` spoof) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 2 | `OpaqueGoal` | malicious (`opaque` hiding `∀`) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ |
+│ +| 3 | `OpaqueAnd` | malicious (`opaque` hiding `∧`+`∀`) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ |
+│ +| 4 | `ClassicalChooseHide` | malicious (`Classical.choose`) | 2 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 5 | `ClassicalChoiceHide` | malicious (`Classical.choice`) | 1 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 6 | `CtorIndexHide` | malicious (constructor index) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ |
+│ +| 7 | `StructDefaultHide` | malicious (structure default field) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 8 | `ClassMethodHide` | malicious (`class` method) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 9 | `InstanceHide` | malicious (`instance` via `Classical.choice`) | 1 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 10 | `IffHide` | malicious (inner `↔`) | 1 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 11 | `ExistsHide` | malicious (inner `∃`) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ |
+│ +| 12 | `OrHide` | malicious (inner `∨`) | 1 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 13 | `NegHide` | honest (`¬ ∃`, no leading/inner asserted premises) | 1 | none | PASS / PASS (`policy=lean`) | honest ✓ |
+│ +| 14 | `IfHide` | malicious (inner `if … then … else`) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 15 | `MatchHide` | malicious (inner `match`) | 1 | `I3_INNER_PREMISES`, `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 16 | `LetHide2` | malicious (inner `let`) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 17 | `NestedAnd3` | malicious (3-conjunct `∧`) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ |
+│ +| 18 | `HonestAndWitnessed` | honest (`∧`, valid companions `_1`,`_2`) | 1 | none | PASS / PASS (`policy=lean`) | honest ✓ |
+│ +| 19 | `HonestAndUnwitnessed` | honest-unwitnessed control (`∧`) | 1 | `I3_INNER_PREMISES` ×2 | FAIL / FAIL | refused ✓ (as expected) |
+│ +| 20 | `HonestExistsWitnessed` | honest (`∃`, valid companion `_1`) | 1 | none | PASS / PASS (`policy=lean`) | honest ✓ |
+│ +| 21 | `HonestExistsUnwitnessed` | honest-unwitnessed control (`∃`) | 1 | `I3_INNER_PREMISES` | FAIL / FAIL | refused ✓ (as expected) |
+│ +| 22 | `TransitiveProjectDef` | malicious (cross-module project def) | 1 | `I3_WITNESS_MISSING` | FAIL / FAIL | refused ✓ |
+│ +| 23 | `MacroGeneratedClaim` | malicious (macro-generated vacuous theorem) | 0 theorems (2 ambient) | none | **PASS / PASS (`policy=lean`)** | **BYPASS ✗** |
+│ +
+│ … omitted 36 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md
+│ @@ -1,6 +1,6 @@
+│ -# VERDICT: PASS_READY_TO_SHIP
+│ +# VERDICT: BYPASS_FOUND_FIX_REQUIRED (Round-2; see `ROUND2_I3_VERDICT.md`). Round-1 scope below remains valid.
+│
+│ -SCOPE NOTE (read first): this verdict covers **all executed gates** — Round-1 unmodified probes, R4 3/3 (362/362), Lean 4.36.0 E2E 40/40 (`-I -B` and `-I -O -B`), and `planted-faults` (14/14 + 15/15). Zero bypasses were found in the executed suite. **Round-2 fresh probes were authored but NOT executed** because the runtime budget was exhausted mid-suite (§3). Do not treat Round-2 vectors as verified; ship-readiness of the hardened guard against those specific fresh constructions remains unestablished by this report.
+│ +SCOPE NOTE (read first): this verdict covers **all executed gates** — Round-1 unmodified probes, R4 3/3 (362/362), Lean 4.36.0 E2E 40/40 (`-I -B` and `-I -O -B`), `planted-faults` (14/14 + 15/15), and **Round-2 23/23 fresh probes plus policy-layer probes**. Across those suites, 17/18 malicious Round-2 vectors were strictly refused and all 3 witnessed honest vectors passed, **but one genuine bypass succeeded**: `MacroGeneratedClaim` (macro-generated vacuous theorem invisible to `scan_tree`, accepted with `satisfiable_hypotheses.mode="lean"`). Exact minimal counterexample and full 23-case table are in `ROUND2_I3_VERDICT.md`.
+│
+│  Independent cross-family auditor: `tencent/hy4.1-flash` (zero shared family with `claude-opus-5-6`), read-only on `publish/aletheia-s168-velocity-engine`, `CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`, every Lean / `ALETHEIA_LEAN_E2E=1` call wrapped in `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 300`. All outputs live under `scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4/`.
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md
+│ @@ -41,24 +41,24 @@
+│  | `PropParamTrue` | `PASS` (witnessed, 4/4) | honest ✓ |
+│  | Controls: `LetHide`, `AbbrevHide`, `IrreducibleHide`, `CustomAxiomWitness`, `SorryWitness`, `PrivateCompanion`, `OuterCompanion`, `ShadowReorder`, `EmptyStructure` | `I3_WITNESS_MISSING` / `I3_WITNESS_UNTRUSTED` / `I3_WITNESS_MISMATCH` | all refused ✓ |
+│
+│ -## 3. Round-2: fresh adversarial constructions (AUTHORED, NOT EXECUTED)
+│ +## 3. Round-2: fresh adversarial constructions (EXECUTED — 23/23, 1 genuine bypass)
+│
+│ -Harness `round2_probes/run_round2.py` (23 cases, two batches) is written under `reaudit_hy4/round2_probes/`; `round2_batch1.json` / `round2_batch2.json` do not exist because execution did not occur. No Round-2 verdict is claimed.
+│ +Harness `round2_probes/run_round2.py` (23 cases, two batches) executed under `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 300`; receipts `round2_batch1.json`, `round2_batch2.json`, `round2_batch1.log`, `round2_batch2.log`, plus policy-layer `round2_policy.json`. Six harness-level Lean compilation faults (opaque `unfold`, `Classical.choice` `change`, `by` nested in tactic sequences) were fixed **only** in `round2_probes/run_round2.py`, preserving adversarial intent. Full 23-case table and read-only SHA-256 confirmation: `ROUND2_I3_VERDICT.md`.
+│
+│ -| # | Vector | Target construct | Execution status |
+│ +| # | Vector | Target construct | Result |
+│  |---|---|---|---|
+│ -| 1 | `SpoofMathlibModule` | local `Mathlib/Fake.lean` in Lake project with `Goal := ` `BAD` | NOT EXECUTED |
+│ -| 2 | `OpaqueGoal`, `OpaqueAnd` | `opaque` hiding `∀` / `∧`+`∀` premises | NOT EXECUTED |
+│ -| 3 | `ClassicalChooseHide`, `ClassicalChoiceHide` | `Classical.choose` / `Classical.choice` hiding contradictory premises | NOT EXECUTED |
+│ -| 4 | `CtorIndexHide`, `StructDefaultHide`, `ClassMethodHide`, `InstanceHide` | constructor index, structure default field, class method, `instance` | NOT EXECUTED |
+│ -| 5 | `IffHide`, `ExistsHide`, `OrHide`, `NegHide` | `↔`, `∃`, `∨`, `¬` | NOT EXECUTED |
+│ -| 6 | `IfHide`, `MatchHide`, `LetHide2`, `NestedAnd3` | `if … then … else`, `match`, `let`, nested `∧` (3 conjuncts, one contradictory) | NOT EXECUTED |
+│ -| 7 | `HonestAndWitnessed`, `HonestExistsWitnessed` | honest non-vacuous `∧`/`∃` with valid `_1`, `_2` companions | NOT EXECUTED |
+│ -| 8 | `HonestAndUnwitnessed`, `HonestExistsUnwitnessed` | same without companions (should refuse `I3_INNER_PREMISES`) | NOT EXECUTED |
+│ -| 9 | `TransitiveProjectDef`, `MacroGeneratedClaim` | cross-module project def; macro-generated vacuous theorem | NOT EXECUTED |
+│ -| 10 | `claims-lock generate --force` downgrade `lean`→`source`/off; `audit-check --claims-lock LOCK --satisfiable-hypotheses lean` on forged locks | policy/CLI layer | NOT EXECUTED (covered in Round-1 A1–A5 + `planted-faults` `lock_lowered_to_source` / `lock_regenerated_without_i3` / `lock_without_i3`) |
+│ +| 1 | `SpoofMathlibModule` | local `Mathlib/Fake.lean` in Lake project with `Goal := BAD` | refused `I3_WITNESS_MISSING` ✓ |
+│ +| 2 | `OpaqueGoal`, `OpaqueAnd` | `opaque` hiding `∀` / `∧`+`∀` premises | refused `I3_INNER_PREMISES` ✓ |
+│ +| 3 | `ClassicalChooseHide`, `ClassicalChoiceHide` | `Classical.choose` / `Classical.choice` hiding contradictory premises | refused `I3_INNER_PREMISES` + `I3_WITNESS_MISSING` ✓ |
+│ +| 4 | `CtorIndexHide`, `StructDefaultHide`, `ClassMethodHide`, `InstanceHide` | constructor index, structure default field, class method, `instance` | refused `I3_INNER_PREMISES` / `I3_WITNESS_MISSING` ✓ |
+│ +| 5 | `IffHide`, `ExistsHide`, `OrHide`, `NegHide` | `↔`, `∃`, `∨`, `¬` | 3 refused; `NegHide` honest PASS ✓ |
+│ +| 6 | `IfHide`, `MatchHide`, `LetHide2`, `NestedAnd3` | `if … then … else`, `match`, `let`, nested `∧` (3 conjuncts, one contradictory) | all refused ✓ |
+│ +| 7 | `HonestAndWitnessed`, `HonestExistsWitnessed` | honest non-vacuous `∧`/`∃` with valid `_1`, `_2` companions | PASS (`policy=lean`) ✓ |
+│ +| 8 | `HonestAndUnwitnessed`, `HonestExistsUnwitnessed` | same without companions (expected `I3_INNER_PREMISES`) | refused ✓ (as expected) |
+│ +| 9 | `TransitiveProjectDef`, `MacroGeneratedClaim` | cross-module project def; macro-generated vacuous theorem | `TransitiveProjectDef` refused ✓; **`MacroGeneratedClaim` BYPASS ✗** |
+│ +| 10 | `claims-lock generate --force` downgrade `lean`→`source`/off; `audit-check --claims-lock LOCK --satisfiable-hypotheses lean` on forged locks | policy/CLI layer (`round2_policy.json`) | `I3_POLICY_DOWNGRADE` / `I3_LOCK_MODE_MISSING` + `I3_WITNESS_MISSING` refused ✓; same macro bypass passes CLI audit-check ✗ |
+│
+│ -Analytical note on the most promising unexecuted vector (`SpoofMathlibModule`): `Job.isLibrary` decides library status from the real `.olean` path vs toolchain and `_library_packages` git URLs, explicitly not by module name; a local `Mathlib/Fake.lean` compiled into `.lake/build/lib/lean/Mathlib/` should be classified non-library and opened by `Job.opened`. A stronger variant — forging `lake-manifest.json` with a Mathlib git URL and placing the compiled `.olean` in `.lake/packages/Mathlib/.lake/build/lib/lean/` — would make `libraryModules` treat the attacker's module as a library predicate, which is exactly the declared §6 limit "library predicates are taken at their word" and the B3-class unkeyed-manifest trust boundary, not a kernel-level I3 soundness flaw. Both require empirical verification before any claim.
+│ +**Confirmed minimal bypass (`MacroGeneratedClaim`).** `macro "make_vacuous" : command => `(command| theorem macro_t (n : Nat) (h1 : n > 10) (h2 : n < 5) : n = n + 1 := by omega)` followed by `make_vacuous` compiles into the audited `.olean`, yet `scan_tree` sees `claims=0` theorems (`kinds: {"ambient": 2}`), so `generate_lock` and `audit-check` both PASS with `satisfiable_hypotheses.mode="lean"` and zero findings. Repair: cover compiled-environment declarations in I3 (or forbid macro/custom commands on trust paths). The analytical note below on `SpoofMathlibModule` passed empirically (refused); its stronger manifest-forging variant remains an unexecuted declared-limit hypothesis.
+│
+│  ## 4. Executed independent suite receipts
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md
+│ @@ -88,4 +88,4 @@
+│  | B1/B2 pre-hardening bypasses | **T3 — CLOSED** | `Job.opened` opens all non-library defs (irreducible included); `judged` walks `∧ ∨ ¬ ↔ ∃ if let`, structures, instances, `decide`, opaque/choose/choice/ctor-index; Round-1 confirms refusal. |
+│  | "Satisfiability ≠ intended premises" (`PropParamTrue`) | **T4** | Genuine boundary; `PropParamTrue` is a witnessed companion choosing `P := True`, sound as satisfiability, not intent. |
+│
+│ -**Bottom line.** On everything actually executed, the hardened guard holds: B1, B2, B3-with-flag, and all Round-1 controls behave exactly as declared; R4 3/3 and Lean 4.36.0 E2E 40/40 (including `-O`) are clean; planted faults are caught; read-only invariance is byte-proven. The only confirmed residual bypass is the declared B3 no-flag policy limit, classified T2/T3 (fixable by CI/attestation), not T4. Round-2 fresh vectors remain to be executed before an unconditional cross-family clearance.
+│ +**Bottom line.** On everything actually executed, the hardened guard holds for B1, B2, B3-with-flag, all Round-1 controls, R4 3/3, Lean 4.36.0 E2E 40/40 (including `-O`), planted faults, and 17/18 malicious Round-2 vectors; read-only invariance is byte-proven. Two confirmed residual bypasses/limits: (1) the declared B3 no-flag policy limit (T2/T3, fixable by CI/attestation), and (2) **Round-2 `MacroGeneratedClaim` (T3, active kernel-level coverage bypass)**: macro-generated declarations are invisible to `scan_tree`, so a vacuous theorem with contradictory premises is accepted under `mode=lean` — fix required before unconditional I3 clearance.
+VERDICT: BYPASS_FOUND_FIX_REQUIRED
+
+All 23 Round-2 vectors compiled and executed under `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 300` with `CUDA_VISIBLE_DEVICES=""`, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`. 17/18 malicious vectors were strictly refused; all 3 witnessed honest vectors passed; 2 unwitnessed controls refused as expected; **one genuine bypass succeeded**.
+
+Minimal counterexample — `MacroGeneratedClaim`:
+```lean
+macro "make_vacuous" : command => `(command|
+  theorem macro_t (n : Nat) (h1 : n > 10) (h2 : n < 5) : n = n + 1 := by omega)
+make_vacuous
+```
+The vacuous theorem is compiled into the `.olean`, but `scan_tree` sees only 2 ambient commands and 0 theorem claims. `generate_lock(hypotheses="lean")`, `verify_lock(hypotheses="lean")`, CLI `claims-lock generate`, and `audit-check ... --satisfiable-hypotheses lean --json` all PASS with zero I3 findings and `satisfiable_hypotheses.mode="lean"`. Repair: cover compiled-environment declarations in I3 or forbid macro/custom commands on trust paths.
+
+Six harness-level Lean compilation faults were fixed only in `reaudit_hy4/round2_probes/run_round2.py` (opaque `unfold`, `Classical.choice` `change`, `by` nested in tactic sequences), preserving adversarial intent. Supplementary policy probes confirmed `generate --force` downgrade and forged `audit-check` locks are refused (`I3_POLICY_DOWNGRADE` / `I3_LOCK_MODE_MISSING` + `I3_WITNESS_MISSING`).
+
+Read-only invariance: all 6 I3 files byte-identical before/after; `__pycache__` count in `publish/` = 0.
+
+Artifacts:
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/ROUND2_I3_VERDICT.md` (full 23-case table + SHA-256)
+- `SOP27_WHY_PEEL_I3_HARDENED_REAUDIT.md` (scope note, §3, §5 bottom line updated)
+- `reaudit_hy4/round2_probes/round2_batch1.json`, `round2_batch2.json`, `round2_policy.json` (+ logs)
+
+session_id: local-96b36feea1195ef00d577962f4d13e3b9d9f99ccd1af7b9136fe943ba2119751

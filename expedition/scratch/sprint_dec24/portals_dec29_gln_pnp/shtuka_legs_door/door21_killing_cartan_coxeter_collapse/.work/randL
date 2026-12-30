@@ -1,0 +1,73 @@
+from itertools import combinations_with_replacement
+from collections import Counter
+from math import comb,prod,factorial
+def v(x):
+ return (x&-x).bit_length()-1
+A={():1}
+for i in range(1,8):
+ B=Counter()
+ for g,c in A.items():
+  for j in range(i,2*i+1):
+   if j in g:continue
+   B[tuple(sorted(g+(j,)))]+=(-1)**sum(x>j for x in g)*c*comb(i,j-i)
+ A={t:c for t,c in B.items() if c}
+A={t+(56-sum(t),):c for t,c in A.items()}
+def fact(t):
+ return prod(map(factorial,t))
+print(len(A))
+k=Counter(v(fact(t)*c) for t,c in A.items())
+print(k)
+print([(t,c) for t,c in A.items() if v(fact(t)*c)==min(k)][:10])
+def target(A, t, d):
+    t = tuple(sorted(t[:d], key=lambda x: t[:d].count(x))) + t[d:]
+    last = t.index(t[d - 1])
+
+    def rec(i, uu, bb, sign):
+        if i == last:
+            if uu[-1] > t[i]:
+                return 0
+            b = bb + [t[i] - x for x in uu]
+            v = A.get(tuple(sorted(b)) + ex, 0)
+            if v:
+                return (
+                    sign
+                    * v
+                    * (-1) ** sum(x > y for i, y in enumerate(b) for x in b[:i])
+                )
+            return 0
+        s = 0
+        for k, x in enumerate(uu):
+            if x > t[i]:
+                continue
+            if i and t[i] == t[i - 1] and x < t[i] - bb[-1]:
+                continue
+            if t[i] - x in bb:
+                continue
+            s += rec(i + 1, uu[:k] + uu[k + 1 :], bb + [t[i] - x], sign * (-1) ** k)
+        return s
+
+    tot = 0
+    for a, v in A.items():
+        ex = tuple(x - y for x, y in zip(t[d:], a[d:]))
+        if any(x < 0 for x in ex) or any(x > y for x, y in zip(a[:d], sorted(t[:d]))):
+            continue
+        tot += v * rec(0, a[:d], [], 1)
+    return tot * prod(map(factorial, t)) * prod(map(factorial, Counter(t[:d]).values()))
+
+
+from sys import argv
+def get(t):
+ s=0
+ for j in range(t[0]+1):
+  B=(j,)+t[1:6]+(t[0]-j,)+t[7:]
+  s+=comb(t[0],j)*(-1)**(t[0]-j)*target(A,B,7)
+ return v(s)
+j=0
+for t in combinations_with_replacement([3,5,6,7,9,11,13,14,15,19,21,22,23],7):
+ if not 5<=112-sum(t)<=45 or max(Counter(t).values())<3 or len(set(t))>4:continue
+ tt=t+(112-sum(t),)
+ if sum(i.bit_count() for i in tt)<26:continue
+ if (j:=j+1)%2!=int(argv[1]):continue
+ z=v(target(A,tt,7))
+ print(tt,z,flush=True)
+ if 0<z<89:break

@@ -1,0 +1,14 @@
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.Assembly
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.UnipotentPlaneAction
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.JointFamily
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.FrameAtPoint
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.ConeSplitting
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.MovedCone
+import AbcConjecture.NumberFields.AllDegrees.Words.BlockOperators.Construction
+
+namespace AbcNumberFields.DegreeFree.Words.WittPointBlockOperators
+
+theorem blockOperators : AbcNumberFields.DegreeFree.BlockOperators :=
+  blockOperators_of blockOperatorsOf planeActsByMkU jointOfPlanes frameAtPoint contConeSplit movedCone
+
+end AbcNumberFields.DegreeFree.Words.WittPointBlockOperators

@@ -1,0 +1,32 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.CauchyLimit
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.ElementaryWords
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.FrameCompletion
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.OrbitCongruence
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.OrbitCauchy
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.OrbitPoints
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.LinePoints
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.LineRenaming
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.SystemRule
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Transport
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.FrameLaws
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.ModulusOfContinuity
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.LeafOrders
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.OrdersAgree
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.WittAction
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.CurveLaw
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.FibreLaw
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.RuleInclusion
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Existence
+
+noncomputable section
+namespace AbcNumberFields.DegreeFree.Continued
+open AbcNumberFields.DegreeFree
+
+theorem systemContinued : SystemContinued :=
+  systemContinued_of nearLimit elementaryWords frameCompletion orbitCongrAll orbitCauchyAll orbitPointsOf linePointsOf
+    lineRenaming systemRuleOf transportOf frameLawsOf modulusLawOf leafOrders ordersAgreeOf wittActionOf curveLawOf
+    fibreLawOf ruleInclusion
+
+theorem existsContinued : ExistsContinued := existsContinuedOf systemContinued
+
+end AbcNumberFields.DegreeFree.Continued

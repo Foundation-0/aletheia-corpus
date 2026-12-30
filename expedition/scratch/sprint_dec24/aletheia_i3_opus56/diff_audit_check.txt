@@ -1,0 +1,151 @@
+--- [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/ship_work_i3_stacked/aletheia/audit_check.py	2026-12-29 06:51:11.351931951 -0600
++++ [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine/aletheia/audit_check.py	2026-12-29 01:19:29.244744721 -0600
+@@ -229,17 +229,26 @@
+         return False
+ 
+ 
++# Modules that a CLI run may import, now or in an earlier subcommand (`cli.py` loads them on first use).
++_CLI_MODULES = (
++    "audit_check", "calculus", "claims_lock", "cli", "diagnose", "gates_v2", "handoff", "hypothesis_witness", "installer", "law2b_rescue_guard",
++    "lean_r13b", "mde", "mutator", "ratchet", "safety", "scaffold", "sop12_guard", "strict_io", "twin_check",
++)
++
++
+ def _loaded_module_bytecode() -> set[Path]:
+     """
+-    Cache files of modules this very process imported that still match their source.
++    Cache files, still matching their source, of modules this process imported or the CLI imports on demand.
+     A normal (bytecode-on) run writes exactly these while importing `aletheia`, and the
+     child runs that `--scripts` starts read them, so the scan must not count them as artifacts. Any other bytecode (other modules, other
+     interpreter tags, mismatched or corrupt headers, loose `.pyc` files) is still counted.
+     """
+     own: set[Path] = set()
+-    for mod in list(sys.modules.values()):
+-        origin = getattr(getattr(mod, "__spec__", None), "origin", None)
+-        if not isinstance(origin, str) or not origin.endswith(".py"):
++    package = Path(__file__).resolve().parent
++    origins: list[Any] = [getattr(getattr(mod, "__spec__", None), "origin", None) for mod in list(sys.modules.values())]
++    origins.extend(str(package / f"{name}.py") for name in _CLI_MODULES)
++    for origin in dict.fromkeys(o for o in origins if isinstance(o, str)):
++        if not origin.endswith(".py"):
+             continue
+         # A parent run and its -O child name the same module's cache differently (`.opt-1`), so try each level.
+         for opt in ("", 1, 2):
+@@ -275,6 +284,11 @@
+ )
+ 
+ 
++_ROW_PLAIN_RE = re.compile(r"[^\\`$|]+")
++_ROW_CODE_RE = re.compile(r"[^`]+")
++_ROW_MATH_RE = re.compile(r"[^$]+")
++
++
+ def _split_audit_table_row(line: str) -> list[str]:
+     """Split a markdown table row on delimiter pipes only: escaped pipes, pipes inside
+     `$...$`/`$$...$$` math spans, and pipes inside backtick code spans stay in their cell."""
+@@ -297,8 +311,9 @@
+                     code_len = 0
+                 i = j
+             else:
+-                buf.append(ch)
+-                i += 1
++                run_end = _ROW_CODE_RE.match(line, i).end()  # type: ignore[union-attr]  # ch is not a backtick
++                buf.append(line[i:run_end])
++                i = run_end
+         elif in_math:
+             if math_block and line.startswith("$$", i):
+                 buf.append("$$")
+@@ -309,9 +324,13 @@
+                 buf.append(ch)
+                 in_math = False
+                 i += 1
+-            else:
++            elif ch == "$":
+                 buf.append(ch)
+                 i += 1
++            else:
++                run_end = _ROW_MATH_RE.match(line, i).end()  # type: ignore[union-attr]  # ch is not a dollar
++                buf.append(line[i:run_end])
++                i = run_end
+         elif ch == "\\" and i + 1 < n and line[i + 1] in "|$`\\":
+             buf.append(line[i : i + 2])
+             i += 2
+@@ -335,7 +354,9 @@
+                         break
+                     k = m
+                 else:
+-                    k += 1
++                    k = line.find("`", k)
++                    if k < 0:
++                        break
+             if closes:
+                 code_len = run
+             buf.append(line[i:j])
+@@ -357,8 +378,10 @@
+             buf = []
+             i += 1
+         else:
+-            buf.append(ch)
+-            i += 1
++            plain = _ROW_PLAIN_RE.match(line, i)  # None only for a backslash that escapes nothing
++            run_end = plain.end() if plain is not None else i + 1
++            buf.append(line[i:run_end])
++            i = run_end
+     cells.append("".join(buf))
+     if cells and cells[0].strip() == "":
+         cells = cells[1:]
+@@ -2252,6 +2275,8 @@
+     allow_symlinks: bool = False,
+     outside_rulings: Path | None = None,
+     strict_novelty: bool = False,
++    claims_lock: Path | None = None,
++    satisfiable_hypotheses: str | None = None,
+ ) -> dict[str, Any]:
+     """Run the Aletheia R1-R4 hygiene & Gate 1-9 audit check on `target_path`, plus a Gate 10 record check
+     (R5 is `aletheia mutate`; R6/R7 not automated by this command).
+@@ -2262,7 +2287,16 @@
+ 
+     `safety_max_file_bytes` overrides the `--safety-scan` per-file byte cap (default
+     `MAX_SCAN_FILE_BYTES`); it must be a strict positive int and requires `safety_scan=True`.
++
++    `claims_lock` has the tree verified against that lock as `aletheia claims-lock verify` does.
++    `satisfiable_hypotheses` (`source` or `lean`) asks for invariant I3 and for a lock that records this
++    mode or a stronger one, so it is refused without `claims_lock`.
+     """
++    require_ok(
++        satisfiable_hypotheses is None or claims_lock is not None,
++        "I3_LOCK_MODE_MISSING",
++        "satisfiable_hypotheses / --satisfiable-hypotheses requires a lock that records it (--claims-lock)",
++    )
+     if safety_max_file_bytes is not None:
+         validate_max_file_bytes(safety_max_file_bytes)
+         require_ok(
+@@ -2466,6 +2500,11 @@
+             max_file_bytes=MAX_SCAN_FILE_BYTES if safety_max_file_bytes is None else safety_max_file_bytes,
+         )
+ 
++    claims_report: dict[str, Any] | None = None
++    if claims_lock is not None:
++        from .claims_lock import verify_lock  # imports this module
++        claims_report = verify_lock(root, claims_lock, timeout=timeout, hypotheses=satisfiable_hypotheses)
++
+     fatal_findings = [f for f in path_findings if not (allow_symlinks and f["code"] in _SYMLINK_CODES)]
+     non_regular_count = sum(1 for f in path_findings if f["code"] == "NON_REGULAR_FILE")
+     unreadable_count = sum(1 for f in path_findings if f["code"] == "UNREADABLE_FILE")
+@@ -2510,6 +2549,8 @@
+         failures.append(f"git-DAG preregistration check failed ({prereg_report['reason']})")
+     if ancestor_report is not None and not ancestor_report["passed"]:
+         failures.append(f"ancestor directory permission findings ({len(ancestor_report['findings'])})")
++    if claims_report is not None and not claims_report["passed"]:
++        failures.append(f"claims lock verification failed ({', '.join(claims_report['failure_codes'])})")
+     if safety_report is not None and not safety_report["clean"]:
+         failures.append(
+             "agent safety-surface findings "
+@@ -2576,6 +2617,7 @@
+         "prereg_check": prereg_report,
+         "ancestor_permissions": ancestor_report,
+         "safety_scan": safety_report,
++        "claims_lock": claims_report,
+         "path_findings": path_findings,
+         "symlinks": symlinks,
+         "allow_symlinks": allow_symlinks,

@@ -1,0 +1,26 @@
+# DOOR 27 (LOCAL ULTRA EFFORT) — Full-Repo & Open-PR Convergence Audit: Our `abc-lean` / `math0` / `definition` / `continuum` / `cave-expedition` Tracks × `constantterm/gln` Absolute Shtukas & Scholze `Jugendtraum` (PI Requests #79 & #80)
+
+You are `gpt-6.3-astra` running locally at **ULTRA** reasoning effort with FULL access to our local workspace and GitHub (`gh` read-only — ZERO pushes, ZERO PR writes, ZERO repo clones, ZERO GPU, ZERO Lean builds in this job!).
+
+## Direct PI Mandate (Requests #79 & #80)
+1. **PI Request #79:** We ALREADY did extensive prior work on `lsernau/abc-lean` — cleaning it up into a superior form in `Foundation-0/math0`, helping `1337isnot1337` deobfuscate it, and building related structures in `[REDACTED_SECRET:private_org_ref]`, `Foundation-0/continuum`, and possibly `cave-expedition` / `bayt-al-hikma` / `quotient-lp-bounds` / `expedition` scratch & open PRs! Perform a **COMPLETE, LOSSLESS CONVERGENCE SWEEP** across ALL our local repos, expedition cartography/scratch, AND open PRs across our orgs (`Foundation-0`, `Moissanite-Labs`, `siliconcordat`, `ahrazzle`).
+2. **PI Request #80:** Answer directly, with exact `file:line` / PR / commit / equation receipts and ZERO vocabulary smuggling (Law 5 Stage A→B!):
+   - **Did the 2026-12-29 Langlands / Absolute Shtuka breakthrough (`constantterm/gln` + Scholze `Jugendtraum.pdf` + Jihao Liu `2612.0205`) build on or converge with mathematical structures/tracks WE were already developing (i.e., where were we on the right path, where did they arrive first, and what exact operators are identical vs. structurally distinct)?**
+   - **Where do WE hold an orthogonal structural advantage** (e.g., our Hall–`abc` `63/2` tariff, `ShtukaG2` `math0#452` 645 pure-`Init` theorems, Door 10A/15/24 Kempf–Ness inversion & `DerivedShtukaOf`, Door 18/25 exact octonion/Fano bilinear tensor-rank certificates `[17,21]` / `[15,20]` / `[18,24]`, our `definition`/`continuum` equilibrium & coarse-graining invariants, and our `abc-lean` deobfuscation!) that lets us **overtake and unlock the NEXT major theorems first**?!
+
+## Strict Rules
+- **ZERO GPU (`CUDA_VISIBLE_DEVICES=""`), ZERO `lake build` / `leanchecker` (do NOT consume Lean pool!), ZERO git pushes/PR edits, ZERO `git clone` (disk is tight — use existing local directories + read-only `gh api` / `gh pr list` / `gh pr view` ONLY!).**
+- **Law 5 Exact-Operator Discipline (ZERO Vocabulary Smuggling):** Every convergence claim MUST strip surface names (`Stage A`), isolate the exact mathematical object/morphism/inequality (`Stage B`), prove either an **exact isomorphism/functor/reduction** OR a **sharp minimal obstruction**, and verify every algebraic/numerical check via a standalone stdlib-only Python exact-$\mathbb{Q}$ script (`verify_door27_convergence.py`, 0 bare `assert`s, R4 3/3 byte-identical!).
+- **Inspect ALL relevant local sources + open PRs:**
+  - Local scratch & Doors 1–25: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_dec29_gln_pnp/`
+  - Local expedition cartography: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/` (`PI_IDEAS_LEDGER.md`, `UNLOCK_FRONTIER.md`, `frontier_portals.md`)
+  - Local org repos under `[REDACTED_SECRET:unix_home_path]/Projects/` and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/` (locate `math0`, `definition`, `continuum`, `cave-expedition`, `quotient-lp-bounds`, `bayt-al-hikma`, `abc-lean` references via `find`/`rg`!)
+  - Live open PRs across `Foundation-0` (`math0`, `continuum`, `definition`, `quotient-lp-bounds`, `bayt-al-hikma`, `aletheia`, etc.) and `1337isnot1337` via read-only `gh pr list` / `gh api`.
+
+## Deliverables (in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/door27_full_convergence_abc_shtuka/`)
+1. `DOOR27_FULL_CONVERGENCE_AND_ABC_SHTUKA_REPORT.md` — exhaustive convergence matrix:
+   - Exact inventory of ALL our prior `abc-lean` / deobfuscation / `math0` / `definition` / `continuum` / `cave-expedition` / open-PR artifacts (with exact paths, PR numbers, commit SHAs, theorem names).
+   - **Direct Answer to PI Request #80:** Ranked table of every track where we were independently approaching the exact same mathematical structure as `constantterm/gln` / Scholze `Jugendtraum` / Liu `2612.0205` — separating **(A) Exact Mathematical Equivalence (`Stage B` isomorphism)**, **(B) Partial/One-Way Structural Convergence (exact obstruction certified)**, and **(C) False Vocabulary Overlap (honestly killed per Law 5!)**.
+   - **The Arithmetic Tensor Complexity Bridge:** Explicit exact bridge connecting Alpöge's Gaussian-tensor lattice lower bound (`ShtukaOf` Axiom 1+5) ↔ our `abc` / Hall `63/2` tariff ↔ Door 18/25 exact bilinear tensor-rank lower bounds (`17` split octonions, `15` Fano, `18` compact octonions) — stating rigorously what transfers exactly vs. where the algebraic obstruction sits!
+   - **Top 5 Highest-EV "Overtake & Open Next Door First" Attack Plans** (concrete theorem statements, exact proof strategy, and target repos/PRs).
+2. `verify_door27_convergence.py` + `verify.sh` + `SHA256SUMS` (R4 3/3 byte-identical exact-$\mathbb{Q}$ checks of every claimed operator equivalence & counterexample, 0 bare `assert`s).

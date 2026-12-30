@@ -1,0 +1,54 @@
+from ast import literal_eval
+from collections import Counter
+from glob import glob
+from pathlib import Path
+
+shapes={}
+for i in range(3):
+ for l in open('big'+str(i)):
+  p,x=l.split(') ',1)
+  k=literal_eval(p+')')
+  size,count,terms=x.split(' ',2)
+  b=literal_eval(terms)
+  if len(b)!=int(count) or k in shapes:raise ValueError
+  shapes[k]=int(size),b
+if len(shapes)!=148:raise ValueError
+byshape=Counter()
+for l in open("out211fix"):
+ t=tuple(map(int,l.split()[1:]))
+ byshape[tuple(sum(x>>i&1 for x in t) for i in range(7))]+=1
+if byshape!={k:n for k,(n,b) in shapes.items()}:raise ValueError
+h={}
+for file in sorted(glob("check3?")+glob("res3?")+glob("more?")+['cand_res','top2.out']+glob('extra?res')):
+ for l in open(file):
+  if l.startswith('('):
+   a=literal_eval(l.split(')')[0]+')')
+   cost,lim,sym=map(int,l.split(')')[1].split())
+   if cost+lim!=211:raise ValueError(file,l)
+  if l.startswith('ans '):
+   _,num,v,r=l.split()
+   if int(v)<=211:raise ValueError(file,l)
+   if cost+int(r).bit_length()<0 or int(r)%(2**(lim+1)):raise ValueError(a,r)
+   if sym+sum(j-j.bit_count() for j in Counter(a).values())<1 or lim-sym>7:raise ValueError
+   code=(cost,lim,sym,int(num),int(r)%(2**(lim+1)))
+   if a in h and h[a]!=code:raise ValueError(a,code,h[a])
+   h[a]=code
+out=Path('../E8_BINARY_AUDIT.txt')
+with out.open('w') as f:
+ print('E8 | extended binary check | b = 211 | separate from the three baseline runs',file=f)
+ print('Pattern lines give bit-column counts, candidate count, rank and free count.',file=f)
+ print('Entry lines give t, v2(t! u(t)), remaining budget, swap flag, matched terms and residue.',file=f)
+ print('Residue is after removing t! u(t), modulo 2^(budget+1). No larger modulus is certified.',file=f)
+ print('Match counts use the filtered representative order of this supplementary run.',file=f)
+ num=total=0
+ for k in sorted(shapes,key=lambda k:(sum(k),k)):
+  size,ts=shapes[k]
+  print('pattern',k,size,size-len(ts),len(ts),file=f)
+  total+=size
+  for a in ts:
+   if k!=tuple(sum(x>>i&1 for x in a) for i in range(7)):raise ValueError(k,a)
+   print(' entry',a,*h[a],file=f)
+   num+=1
+ print('patterns',len(shapes),'candidates',total,'rank',total-num,'nonpivots',num,file=f)
+ print('PASS | all free entries vanish modulo 2^212',file=f)
+ print(total,num)

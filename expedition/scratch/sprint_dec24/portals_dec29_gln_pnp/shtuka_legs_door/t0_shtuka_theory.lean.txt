@@ -1,0 +1,1349 @@
+# ShtukaTheory verbatim slices from raw/mit_gln_challenge.lean (exact original line numbers)
+# source: raw/mit_gln_challenge.lean  total_lines=37780  shtuka_occurrences=64
+# namespace blocks: 24; standalone lines: 6
+
+===== lines 27598-27656 =====
+27598: namespace ShtukaTheory
+27599: 
+27600: open MeasureTheory
+27601: 
+27602: abbrev Qbar := AlgebraicClosure ℚ
+27603: 
+27604: abbrev GalQ := Gal(AlgebraicClosure ℚ/ℚ)
+27605: 
+27606: instance instIsAlgClosureRatQbar : IsAlgClosure ℚ Qbar := sorry
+27607: 
+27608: @[ext] structure AlgebraicPrime where
+27609:   p : ℕ
+27610:   abs : AbsoluteValue Qbar ℝ
+27611:   spec : (p = 0 ∧ ∃ σ : Qbar →+* ℂ, ∀ x, abs x = ‖σ x‖) ∨
+27612:     ∃ (_ : Fact p.Prime) (σ : Qbar →+* ℂ_[p]), ∀ x, abs x = ‖σ x‖
+27613: 
+27614: instance instMeasurableSpaceGalQ : MeasurableSpace GalQ := borel _
+27615: 
+27616: instance instBorelSpaceGalQ : BorelSpace GalQ := sorry
+27617: 
+27618: def haar : Measure GalQ := Measure.haarMeasure ⊤
+27619: 
+27620: def countPrimes : Measure ℕ := Measure.count.restrict {p | p = 0 ∨ p.Prime}
+27621: 
+27622: namespace AlgebraicPrime
+27623: 
+27624: instance instSMulGalQ : SMul GalQ AlgebraicPrime where
+27625:   smul g v := ⟨v.p, v.abs.comp (f := (g.symm : Qbar →+* Qbar)) g.symm.injective, v.spec.imp
+27626:     (fun ⟨h, σ, e⟩ => ⟨h, σ.comp g.symm, fun _ => e _⟩) fun ⟨h, σ, e⟩ => ⟨h, σ.comp g.symm, fun _ => e _⟩⟩
+27627: 
+27628: theorem exists_over (p : ℕ) : ∃ v : AlgebraicPrime, v.p = if p.Prime then p else 0 := sorry
+27629: 
+27630: def base (p : ℕ) : AlgebraicPrime := (exists_over p).choose
+27631: 
+27632: def IsFrob (v : AlgebraicPrime) (σ : GalQ) : Prop := v.p.Prime ∧ ∀ x : Qbar, IsIntegral ℤ x → v.abs (σ x - x ^ v.p) < 1
+27633: 
+27634: def IsInertia (v : AlgebraicPrime) (σ : GalQ) : Prop := v.p.Prime ∧ ∀ x : Qbar, IsIntegral ℤ x → v.abs (σ x - x) < 1
+27635: 
+27636: def frob (v : AlgebraicPrime) : GalQ := Classical.epsilon v.IsFrob
+27637: 
+27638: instance instMeasureSpace : MeasureSpace AlgebraicPrime :=
+27639:   letI : MeasurableSpace AlgebraicPrime := .map (fun x : ℕ × GalQ => x.2 • base x.1) inferInstance
+27640:   ⟨(countPrimes.prod haar).map fun x : ℕ × GalQ => x.2 • base x.1⟩
+27641: 
+27642: def LocConst {α : Sort*} (f : AlgebraicPrime → α) : Prop := ∃ H : OpenSubgroup GalQ, ∀ g ∈ H, ∀ v, f (g • v) = f v
+27643: 
+27644: structure Simple {α : Type*} [Zero α] (f : AlgebraicPrime → α) : Prop where
+27645:   loc : LocConst f
+27646:   supp : ∃ S : Finset ℕ, ∀ v, v.p ∉ S → f v = 0
+27647: 
+27648: end AlgebraicPrime
+27649: 
+27650: structure Weight where
+27651:   d : AlgebraicPrime → ℝ
+27652:   nonneg (v) : 0 ≤ d v
+27653:   simple : AlgebraicPrime.Simple d
+27654:   total : ∫ v, d v = 1
+27655: 
+27656: end ShtukaTheory
+
+===== lines 27667-27667 =====
+27667: attribute [-instance] ShtukaTheory.instIsAlgClosureRatQbar
+
+===== lines 27702-27714 =====
+27702: namespace ShtukaTheory
+27703: 
+27704: open MeasureTheory Real
+27705: 
+27706: namespace Galois
+27707: 
+27708: def logSum (S : Finset ℕ) : ℝ := ∑ p ∈ S, log p
+27709: 
+27710: def window (S : Finset ℕ) (x : ℝ) : Finset ℕ := {p ∈ Finset.Icc ⌈x⌉₊ ⌊exp (1 / 2) * x⌋₊ | p.Prime ∧ p ∉ S}
+27711: 
+27712: end Galois
+27713: 
+27714: end ShtukaTheory
+
+===== lines 27728-27812 =====
+27728: namespace ShtukaTheory
+27729: 
+27730: open Filter Topology MeasureTheory
+27731: 
+27732: structure Index where
+27733:   carrier : Type
+27734:   𝒰 : Ultrafilter carrier
+27735:   U : carrier → ℝ
+27736:   one_le (i) : 1 ≤ U i
+27737:   tendsto : Tendsto U 𝒰 atTop
+27738: 
+27739: namespace Index
+27740: 
+27741: instance instCoeSortType : CoeSort Index Type := ⟨carrier⟩
+27742: 
+27743: variable (I : Index)
+27744: 
+27745: def lim (f : I → ℝ) : ℝ := limUnder I.𝒰 f
+27746: 
+27747: def SizeLE (m : I → ℝ) (a : ℝ) : Prop := ∀ b > a, ∀ᶠ i in I.𝒰, |m i| ≤ Real.exp (b * I.U i)
+27748: 
+27749: abbrev Negligible (m : I → ℝ) : Prop := I.SizeLE m 0
+27750: 
+27751: def Moderate (m : I → ℝ) : Prop := ∃ a, I.SizeLE m a
+27752: 
+27753: structure HasSize (m : I → ℝ) (a : ℝ) : Prop where
+27754:   pos : ∀ᶠ i in I.𝒰, 0 < m i
+27755:   tendsto : Tendsto (fun i => Real.log (m i) / I.U i) I.𝒰 (𝓝 a)
+27756: 
+27757: def Poly (m : I → ℝ) : Prop := ∃ k : ℕ, ∀ᶠ i in I.𝒰, |m i| ≤ I.U i ^ k
+27758: 
+27759: def Modulus (n : I → ℕ) : Prop := ∃ C : ℝ, ∀ᶠ i in I.𝒰, (n i : ℝ) ≤ C * I.U i
+27760: 
+27761: def Sample (Ω : I → Type) : Prop := I.Moderate fun i => Nat.card (Ω i)
+27762: 
+27763: def nearly {α : Type*} [MeasurableSpace α] (μ : I → Measure α) : Filter (I → α) where
+27764:   sets := {S | ∃ A : I → Set α, Tendsto (fun i => μ i (A i)) I.𝒰 (𝓝 0) ∧
+27765:     ∀ ω : I → α, (∀ᶠ i in I.𝒰, ω i ∉ A i) → ω ∈ S}
+27766:   univ_sets := ⟨fun _ => ∅, by simp, fun _ _ => trivial⟩
+27767:   sets_of_superset := fun ⟨A, h, k⟩ le => ⟨A, h, fun ω e => le (k ω e)⟩
+27768:   inter_sets := fun ⟨A, h, k⟩ ⟨B, h', k'⟩ => ⟨fun i => A i ∪ B i,
+27769:     tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (by simpa using h.add h')
+27770:       (fun _ => bot_le) fun i => measure_union_le (μ := μ i) (A i) (B i),
+27771:     fun ω e => ⟨k ω (e.mono fun _ a b => a (.inl b)), k' ω (e.mono fun _ a b => a (.inr b))⟩⟩
+27772: 
+27773: end Index
+27774: 
+27775: class Adic (R : Type) [CommRing R] where
+27776:   L : ℕ
+27777:   one_lt : 1 < L
+27778:   squarefree : Squarefree L
+27779:   toZMod (n : ℕ) : R →+* ZMod (L ^ n)
+27780:   toZMod_eq_zero (n x) : toZMod n x = 0 ↔ (L : R) ^ n ∣ x
+27781:   complete : IsAdicComplete (Ideal.span {(L : R)}) R
+27782:   regular {m : ℤ} {x : R} : m ≠ 0 → (m : R) * x = 0 → x = 0
+27783: 
+27784: instance instAdicPadicInt (ℓ : ℕ) [h : Fact ℓ.Prime] : Adic ℤ_[ℓ] where
+27785:   L := ℓ
+27786:   one_lt := h.out.one_lt
+27787:   squarefree := h.out.squarefree
+27788:   toZMod := PadicInt.toZModPow
+27789:   toZMod_eq_zero n x := by rw [← RingHom.mem_ker, PadicInt.ker_toZModPow, Ideal.mem_span_singleton]
+27790:   complete := PadicInt.maximalIdeal_eq_span_p (p := ℓ) ▸ inferInstance
+27791:   regular hm e := (mul_eq_zero.1 e).resolve_left (Int.cast_ne_zero.2 hm)
+27792: 
+27793: variable (R : Type) [CommRing R] [Adic R] (M : Type) [AddCommGroup M] [Module R M]
+27794:   {M' : Type} [AddCommGroup M'] [Module R M']
+27795: 
+27796: def mults (n : ℕ) : Submodule R M := LinearMap.range ((Adic.L R : R) ^ n • LinearMap.id : M →ₗ[R] M)
+27797: 
+27798: abbrev Res (n : ℕ) : Type := M ⧸ mults R M n
+27799: 
+27800: def Res.down (n n' : ℕ) : Res R M n →+ Res R M n' :=
+27801:   if h : n' ≤ n then (Submodule.mapQ _ _ LinearMap.id <| by
+27802:     rintro _ ⟨y, rfl⟩
+27803:     exact ⟨(Adic.L R : R) ^ (n - n') • y, by simp [smul_smul, ← pow_add, h]⟩).toAddMonoidHom else 0
+27804: 
+27805: variable {R M} in
+27806: def Res.map (n : ℕ) (f : M →ₗ[R] M') : Res R M n →+ Res R M' n :=
+27807:   (Submodule.mapQ _ _ f <| by rintro _ ⟨y, rfl⟩; exact ⟨f y, by simp⟩).toAddMonoidHom
+27808: 
+27809: variable {R} in
+27810: def Res.val {n : ℕ} (x : Res R R n) : ℕ := (Adic.toZMod n (Quotient.out x : R)).val
+27811: 
+27812: end ShtukaTheory
+
+===== lines 27824-27937 =====
+27824: namespace ShtukaTheory
+27825: 
+27826: open FiniteCoverTheory.Flags
+27827: open MeasureTheory ProbabilityTheory
+27828: 
+27829: export FiniteCoverTheory.Flags (flagImage₂)
+27830: 
+27831: section
+27832: 
+27833: variable {Ω ι : Type}
+27834: 
+27835: def ent (q : Setoid Ω) : ℝ := (∑ᶠ x, Real.log (Nat.card Ω / Nat.card {y // q x y})) / Nat.card Ω
+27836: 
+27837: def IsChart (q : ι → Setoid Ω) : Prop := Function.Bijective fun x k => Quotient.mk (q k) x
+27838: 
+27839: def IsEquipartitionReading₂ (q : Setoid Ω) : Prop := ∀ x x', Nat.card {y // q x y} = Nat.card {y // q x' y}
+27840: 
+27841: def complete (q : Setoid Ω) : Fin 2 → Setoid Ω := ![q, Classical.epsilon fun r => IsChart ![q, r]]
+27842: 
+27843: def gauss [Fintype ι] (q : ι → Setoid Ω) : Measure (ι → ℝ) := .pi fun k => gaussianReal 0 (ent (q k)).toNNReal
+27844: 
+27845: end
+27846: 
+27847: structure Spaces where
+27848:   L : Type → Type
+27849:   [rankLat : ∀ Ω, CompleteLattice (L Ω)]
+27850:   [rankLatRk : ∀ Ω, GaussianFoundations.RankLattice (L Ω)]
+27851:   [rankLatCs : ∀ Ω, CompleteSpace (L Ω)]
+27852:   map {Ω Ω' : Type} : Ω ≃ Ω' → L Ω → L Ω'
+27853:   inl {Ω : Type} (Ω' : Type) : L Ω → L (Ω × Ω')
+27854:   chart {Ω ι : Type} : (ι → Setoid Ω) → (ι → ℝ) → GaussianFoundations.Flag (L Ω)
+27855: 
+27856: attribute [instance] Spaces.rankLat Spaces.rankLatRk Spaces.rankLatCs
+27857: 
+27858: namespace Spaces
+27859: 
+27860: variable (S : Spaces) {Ω Ω' : Type}
+27861: 
+27862: abbrev Flag (Ω : Type) := GaussianFoundations.Flag (S.L Ω)
+27863: 
+27864: def inr (Ω) (X : S.L Ω') : S.L (Ω × Ω') := S.map (.prodComm _ _) (S.inl Ω X)
+27865: 
+27866: def move (e : Ω ≃ Ω') (y : S.Flag Ω) : S.Flag Ω' := flagImage₂ (S.map e) y
+27867: 
+27868: def oplus (y : S.Flag Ω) (y' : S.Flag Ω') : S.Flag (Ω × Ω') := (flagImage₂ (S.inl Ω') y + flagImage₂ (S.inr Ω) y')
+27869: 
+27870: def read (q : Setoid Ω) : S.Flag Ω := S.chart (complete q) ![1, 0]
+27871: 
+27872: def whole (Ω : Type) (b : ℝ) : S.Flag Ω := S.chart (fun _ : Unit => ⊥) fun _ => b
+27873: 
+27874: def Exact : Prop := ∀ {Ω Ω' : Type} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] (X : S.L Ω) (Y : S.L Ω'),
+27875:   GaussianFoundations.rk (S.inl Ω' X ⊓ S.inr Ω Y) = GaussianFoundations.rk X * GaussianFoundations.rk Y
+27876: 
+27877: end Spaces
+27878: 
+27879: structure System extends Spaces where
+27880:   total_eq (Ω) : GaussianFoundations.rk (⊤ : L Ω) = 1
+27881:   exists_map {Ω Ω'} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') : ∃ g : GaussianFoundations.Flag.Map (L Ω) (L Ω'), g.IsEmb ∧ ⇑g = map e
+27882:   map_refl {Ω} [Finite Ω] [Nonempty Ω] (X : L Ω) : map (.refl Ω) X = X
+27883:   map_trans {Ω Ω' Ω''} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') (f : Ω' ≃ Ω'') (X) : map (e.trans f) X = map f (map e X)
+27884:   exists_inl (Ω Ω') [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] : ∃ g : GaussianFoundations.Flag.Map (L Ω) (L (Ω × Ω')), g.IsEmb ∧ ⇑g = inl Ω'
+27885:   map_inl {Ω Ω' Γ Γ'} [Finite Ω] [Nonempty Ω] [Finite Γ] [Nonempty Γ] (e : Ω ≃ Ω') (f : Γ ≃ Γ') (X) :
+27886:     map (e.prodCongr f) (inl Γ X) = inl Γ' (map e X)
+27887:   assoc {Ω Ω' Ω''} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] [Finite Ω''] [Nonempty Ω''] (X : L Ω) :
+27888:     map (.prodAssoc Ω Ω' Ω'') (inl Ω'' (inl Ω' X)) = inl (Ω' × Ω'') X
+27889:   unit {Ω} [Finite Ω] [Nonempty Ω] (X : L Ω) : map (.prodPUnit Ω) (inl Unit X) = X
+27890:   events {Ω ι} [Finite Ω] [Nonempty Ω] [Fintype ι] {q : ι → Setoid Ω} : IsChart q →
+27891:     ∃ ev : Set (ι → ℝ) → L Ω, (∀ A, MeasurableSet A → GaussianFoundations.rk (ev A) = (gauss q).real A) ∧
+27892:       (∀ A B, MeasurableSet A → MeasurableSet B → ev (A ∪ B) = ev A ⊔ ev B ∧ ev (A ∩ B) = ev A ⊓ ev B) ∧
+27893:       ∀ c t, (chart q c) t = ev {g | t ≤ c ⬝ᵥ g}
+27894:   chart_congr {Ω ι ι'} [Finite Ω] [Nonempty Ω] [Finite ι] [Finite ι'] {q : ι → Setoid Ω} {q' : ι' → Setoid Ω} {c c'} :
+27895:     IsChart q → IsChart q' → (∀ (t : ℝ) x y, (∀ k, t ≤ c k → q k x y) ↔ ∀ k, t ≤ c' k → q' k x y) →
+27896:     chart q c = chart q' c'
+27897:   dist_read {Ω} [Finite Ω] [Nonempty Ω] {q q' : Setoid Ω} : IsEquipartitionReading₂ q → IsEquipartitionReading₂ q' →
+27898:     dist (toSpaces.read q) (toSpaces.read q') ≤ 10000 * √(2 * ent (q ⊓ q') - ent q - ent q')
+27899:   move_chart {Ω Ω' ι} [Finite Ω] [Nonempty Ω] [Finite ι] (e : Ω ≃ Ω') {q : ι → Setoid Ω} (c) : IsChart q →
+27900:     toSpaces.move e (chart q c) = chart (fun k => (q k).comap e.symm) c
+27901:   oplus_chart {Ω Ω' ι ι'} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] [Finite ι] [Finite ι']
+27902:       {q : ι → Setoid Ω} {q' : ι' → Setoid Ω'} (c c') : IsChart q → IsChart q' →
+27903:     toSpaces.oplus (chart q c) (chart q' c') =
+27904:       chart (Sum.elim (fun k => (q k).comap Prod.fst) fun k => (q' k).comap Prod.snd) (Sum.elim c c')
+27905: 
+27906: structure System.Hom (S T : System) where
+27907:   sub {Ω : Type} : S.L Ω → T.L Ω
+27908:   exists_sub (Ω) [Finite Ω] [Nonempty Ω] : ∃ g : GaussianFoundations.Flag.Map (S.L Ω) (T.L Ω), g.IsSpec ∧ ⇑g = sub
+27909:   sub_map {Ω Ω'} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') (X) : sub (S.map e X) = T.map e (sub X)
+27910:   sub_inl {Ω Ω'} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] (X : S.L Ω) : sub (S.inl Ω' X) = T.inl Ω' (sub X)
+27911:   indep {Ω Ω'} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] (X : S.L Ω) (Y : T.L Ω') :
+27912:     GaussianFoundations.rk (T.inl Ω' (sub X) ⊓ T.inr Ω Y) = GaussianFoundations.rk X * GaussianFoundations.rk Y
+27913:   push_chart {Ω ι} [Finite Ω] [Nonempty Ω] [Finite ι] {q : ι → Setoid Ω} (c) : IsChart q →
+27914:     flagImage₂ sub (S.chart q c) = T.chart q c
+27915: 
+27916: def System.Hom.flag {S T : System} {Ω : Type} (f : S.Hom T) (y : S.Flag Ω) : T.Flag Ω := flagImage₂ f.sub y
+27917: 
+27918: def System.Hom.id {S : System} (h : S.Exact) : S.Hom S :=
+27919:   ⟨fun X => X, fun _ _ _ => ⟨.id, GaussianFoundations.Flag.Map.IsEmb.id.toIsSpec, rfl⟩, fun _ _ => rfl, fun _ => rfl, h,
+27920:     fun _ _ => FiniteCoverTheory.Flags.push_id _⟩
+27921: 
+27922: inductive Formula (α : Type*)
+27923:   | var (a : α)
+27924:   | inf (p q : Formula α)
+27925:   | sup (p q : Formula α)
+27926: 
+27927: def Formula.eval {α L : Type*} [Lattice L] (f : α → L) : Formula α → L
+27928:   | var a => f a
+27929:   | inf p q => p.eval f ⊓ q.eval f
+27930:   | sup p q => p.eval f ⊔ q.eval f
+27931: 
+27932: def grDist {L : Type*} [CompleteLattice L] [GaussianFoundations.RankLattice L] [CompleteSpace L] (n : ℕ) (A : ℕ → L) (X Y : L) : ℝ :=
+27933:   ∑ k ∈ Finset.range n, dist (X ⊓ A (k + 1) ⊔ A k) (Y ⊓ A (k + 1) ⊔ A k)
+27934: 
+27935: def gradedFlagDist {L : Type} [CompleteLattice L] [GaussianFoundations.RankLattice L] [CompleteSpace L] (n : ℕ) (A : ℕ → L) (y z : GaussianFoundations.Flag L) : ℝ := ∫ t, grDist (L := L) n A (y t) (z t)
+27936: 
+27937: end ShtukaTheory
+
+===== lines 27954-28046 =====
+27954: namespace ShtukaTheory
+27955: 
+27956: open FiniteCoverTheory.Flags
+27957: open MeasureTheory Filter Topology
+27958: open scoped ENNReal
+27959: 
+27960: structure Preworld extends System where
+27961:   ht {Ω : Type} : L Ω → ℝ≥0∞
+27962:   Place : Type 1
+27963:   [measureSpace : MeasureSpace Place]
+27964:   char : Place → ℕ
+27965:   anchor : Place → GalQ
+27966:   R : Place → ℝ → System
+27967:   red (ω : Place) (Δ : ℝ) : toSystem.Hom (R ω Δ)
+27968:   hn {Ω : Type} : (AlgebraicPrime → GaussianFoundations.Flag (L Ω)) → GaussianFoundations.Flag (L Ω)
+27969: 
+27970: attribute [instance] Preworld.measureSpace
+27971: 
+27972: namespace Preworld
+27973: 
+27974: variable (W : Preworld) {Ω : Type}
+27975: 
+27976: def pri (ω : W.Place) : AlgebraicPrime := W.anchor ω • AlgebraicPrime.base (W.char ω)
+27977: 
+27978: def frob (ω : W.Place) : GalQ := W.anchor ω * (AlgebraicPrime.base (W.char ω)).frob * (W.anchor ω)⁻¹
+27979: 
+27980: def height (y : W.Flag Ω) : ℝ≥0∞ := ∫⁻ t, W.ht (y t)
+27981: 
+27982: def meet (ω : W.Place) (Δ : ℝ) (X Y : W.L Ω) : ℝ := GaussianFoundations.rk ((W.red ω Δ).sub X ⊓ (W.red ω Δ).sub Y)
+27983: 
+27984: def above (p : ℕ) : Measure W.Place := volume.restrict {ω | W.char ω = p}
+27985: 
+27986: end Preworld
+27987: 
+27988: structure HeightedPlaceSystem extends Preworld where
+27989:   ht_bot (Ω : Type) [Finite Ω] [Nonempty Ω] : ht (⊥ : L Ω) = 0
+27990:   ht_top (Ω : Type) [Finite Ω] [Nonempty Ω] : ht (⊤ : L Ω) = 0
+27991:   ht_submod {Ω : Type} [Finite Ω] [Nonempty Ω] (X Y : L Ω) : ht (X ⊓ Y) + ht (X ⊔ Y) ≤ ht X + ht Y
+27992:   height_lowerSemicontinuous (Ω : Type) [Finite Ω] [Nonempty Ω] : LowerSemicontinuous (ht : L Ω → _)
+27993:   ht_dense (Ω : Type) [Finite Ω] [Nonempty Ω] : Dense {X : L Ω | ht X ≠ ∞}
+27994:   ht_map {Ω Ω' : Type} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') (X : L Ω) : ht (map e X) = ht X
+27995:   ht_inl {Ω : Type} (Ω' : Type) [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] (X : L Ω) : ht (inl Ω' X) = ht X
+27996:   ht_chart {Ω ι : Type} [Finite Ω] [Nonempty Ω] [Finite ι] {q : ι → Setoid Ω} (c : ι → ℝ) (t : ℝ) : IsChart q →
+27997:     ht (Ω := Ω) ((chart q c) t) = 0
+27998:   law : MeasurePreserving (fun ω => (char ω, anchor ω)) volume (countPrimes.prod haar)
+27999:   char_spec (ω : Place) : char ω = 0 ∨ (char ω).Prime
+28000:   measurable_meet {Ω : Type} [Finite Ω] [Nonempty Ω] (X Y : L Ω) :
+28001:     Measurable fun x : Place × ℝ => toPreworld.meet x.1 x.2 X Y
+28002:   antitone_meet {Ω : Type} [Finite Ω] [Nonempty Ω] (ω : Place) (X Y : L Ω) : Antitone fun Δ => toPreworld.meet ω Δ X Y
+28003:   tendsto_meet {Ω : Type} [Finite Ω] [Nonempty Ω] (ω : Place) (X Y : L Ω) {Δ : ℝ} : Δ ≤ 0 →
+28004:     Tendsto (fun Δ => toPreworld.meet ω Δ X Y) (𝓝[>] 0) (𝓝 (toPreworld.meet ω Δ X Y))
+28005:   meet_neutral {Ω : Type} [Finite Ω] [Nonempty Ω] (ω : Place) (Δ : ℝ) {X Y : L Ω} : ht X = 0 → ht Y = 0 →
+28006:     toPreworld.meet ω Δ X Y = GaussianFoundations.rk (X ⊓ Y)
+28007:   liouville {Ω : Type} [Finite Ω] [Nonempty Ω] (X Y : L Ω) {Δ : Place → ℝ} : Measurable Δ →
+28008:     ∫⁻ ω, .ofReal (Δ ω * (toPreworld.meet ω (Δ ω) X Y - GaussianFoundations.rk (X ⊓ Y))) ≤ ht X + ht Y
+28009:   exact : toSpaces.Exact
+28010:   exact_zero (ω : Place) {Δ : ℝ} : Δ ≤ 0 → (R ω Δ).Exact
+28011:   exact_limit {I : Type} (𝒰 : Ultrafilter I) (ω : I → Place) (Δ : I → ℝ) {Ω Ω' : I → Type}
+28012:       [∀ i, Finite (Ω i)] [∀ i, Nonempty (Ω i)] [∀ i, Finite (Ω' i)] [∀ i, Nonempty (Ω' i)]
+28013:       (p : Formula (∀ i, L (Ω i))) (q : Formula (∀ i, L (Ω' i))) : ∀ ε > 0, ∀ᶠ c in 𝓝[>] 0, ∀ᶠ i in 𝒰,
+28014:     let X := p.eval fun X => (red (ω i) (c * Δ i)).sub (X i)
+28015:     let Y := q.eval fun Y => (red (ω i) (c * Δ i)).sub (Y i)
+28016:     |GaussianFoundations.rk ((R (ω i) (c * Δ i)).inl (Ω' i) X ⊓ (R (ω i) (c * Δ i)).inr (Ω i) Y) - GaussianFoundations.rk X * GaussianFoundations.rk Y| ≤ ε
+28017:   harderNarasimhan_move {Ω Ω' : Type} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} : AlgebraicPrime.Simple C →
+28018:     hn (fun v => toSpaces.move e (C v)) = toSpaces.move e (hn C)
+28019:   harderNarasimhan_mono {Ω : Type} [Finite Ω] [Nonempty Ω] {C C' : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} : AlgebraicPrime.Simple C → AlgebraicPrime.Simple C' →
+28020:     (∀ v, C v ≤ C' v) → hn C ≤ hn C'
+28021:   length_harderNarasimhan {Ω : Type} [Finite Ω] [Nonempty Ω] {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} : AlgebraicPrime.Simple C → GaussianFoundations.Flag.mean (hn C) = ∫ v, GaussianFoundations.Flag.mean (C v)
+28022:   harderNarasimhan_shift {Ω : Type} [Finite Ω] [Nonempty Ω] {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} {c : AlgebraicPrime → ℝ} : AlgebraicPrime.Simple C → AlgebraicPrime.Simple c →
+28023:     hn (fun v => GaussianFoundations.Flag.shift (C v) (c v)) = GaussianFoundations.Flag.shift (hn C) (∫ v, c v)
+28024:   harderNarasimhan_oplus {Ω Ω' : Type} [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} {C' : AlgebraicPrime → GaussianFoundations.Flag (L Ω')} :
+28025:     AlgebraicPrime.Simple C → AlgebraicPrime.Simple C' → hn (fun v => toSpaces.oplus (C v) (C' v)) = toSpaces.oplus (hn C) (hn C')
+28026:   harderNarasimhan_chart {Ω ι : Type} [Finite Ω] [Nonempty Ω] [Finite ι] {q : ι → Setoid Ω} {c : AlgebraicPrime → ι → ℝ} : IsChart q →
+28027:     AlgebraicPrime.Simple c → hn (fun v => chart q (c v)) = chart q fun k => ∫ v, c v k
+28028:   le_pair_harderNarasimhan {Ω : Type} [Finite Ω] [Nonempty Ω] {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} (z : GaussianFoundations.Flag (L Ω)) : AlgebraicPrime.Simple C →
+28029:     ENNReal.ofReal ((∫ v, GaussianFoundations.Flag.pair (C v) z) - GaussianFoundations.Flag.pair (hn C) z) ≤ toPreworld.height z
+28030:   height_harderNarasimhan {Ω : Type} [Finite Ω] [Nonempty Ω] {C : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} {b : AlgebraicPrime → ℝ} : AlgebraicPrime.Simple C → AlgebraicPrime.Simple b →
+28031:     (∀ v, (C v ∈ Set.Icc (GaussianFoundations.Flag.const (-b v)) (GaussianFoundations.Flag.const (b v)))) → toPreworld.height (hn C) ≤ .ofReal (4 * (∫ v, b v) ^ 2)
+28032:   distOne_harderNarasimhan {Ω : Type} [Finite Ω] [Nonempty Ω] {C C' : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} {b : AlgebraicPrime → ℝ} : AlgebraicPrime.Simple C → AlgebraicPrime.Simple C' →
+28033:     AlgebraicPrime.Simple b → (∀ v, (C v ∈ Set.Icc (GaussianFoundations.Flag.const (-b v)) (GaussianFoundations.Flag.const (b v)))) → (∀ v, (C' v ∈ Set.Icc (GaussianFoundations.Flag.const (-b v)) (GaussianFoundations.Flag.const (b v)))) →
+28034:     dist₁ (hn C) (hn C') ≤ 100 * √((∫ v, b v) * ∫ ω,
+28035:       let v := toPreworld.pri ω; dist₁ ((red ω (2 * b v)).flag (C v)) ((red ω (2 * b v)).flag (C' v)))
+28036:   size_harderNarasimhan {Ω : Type} [Finite Ω] [Nonempty Ω] {C C' : AlgebraicPrime → GaussianFoundations.Flag (L Ω)} {b : AlgebraicPrime → ℝ} {n : ℕ} {P : ℕ → L Ω} :
+28037:     AlgebraicPrime.Simple C → AlgebraicPrime.Simple C' → AlgebraicPrime.Simple b → (∀ v, (C v ∈ Set.Icc (GaussianFoundations.Flag.const (-b v)) (GaussianFoundations.Flag.const (b v)))) → (∀ v, (C' v ∈ Set.Icc (GaussianFoundations.Flag.const (-b v)) (GaussianFoundations.Flag.const (b v)))) →
+28038:     (∀ k < n, ht (P k) = 0) → (Finset.range n).sup P = ⊤ → ∑ k ∈ .range n, GaussianFoundations.rk (P k) = 1 →
+28039:     (∀ v t (X : L Ω), X = (C' v) t → ht X = 0 ∧ ∑ k ∈ .range n, GaussianFoundations.rk (X ⊓ P k) = GaussianFoundations.rk X) →
+28040:     ‖hn C‖ ^ 2 ≤ ‖hn C'‖ ^ 2 + 1000 * (∫ v, b v) * √((∫ v, b v) * ∫ ω,
+28041:       let v := toPreworld.pri ω; let r := red ω (2 * b v)
+28042:       gradedFlagDist n (fun k => r.sub ((Finset.range k).sup P)) (r.flag (C v)) (r.flag (C' v)))
+28043:   measurable_len {Ω : Type} [Finite Ω] [Nonempty Ω] (p : Formula (L Ω)) (Δ : ℝ) :
+28044:     Measurable fun ω => GaussianFoundations.rk (p.eval (red ω Δ).sub)
+28045: 
+28046: end ShtukaTheory
+
+===== lines 28058-28194 =====
+28058: namespace ShtukaTheory
+28059: 
+28060: open FiniteCoverTheory.Flags
+28061: open MeasureTheory Filter Topology
+28062: 
+28063: @[simps] def shear {X X' : Type} [AddCommGroup X] [AddCommGroup X'] (f : X →+ X') : X × X' ≃ X × X' where
+28064:   toFun x := (x.1, x.2 + f x.1)
+28065:   invFun x := (x.1, x.2 - f x.1)
+28066:   left_inv _ := by simp
+28067:   right_inv _ := by simp
+28068: 
+28069: namespace Spaces
+28070: 
+28071: variable (S : Spaces) {X X' : Type} [AddCommGroup X] [AddCommGroup X']
+28072: 
+28073: def quot (D : AddSubgroup X) : S.Flag X := S.read (QuotientAddGroup.leftRel D)
+28074: 
+28075: open Classical in
+28076: def along (j : X →+ X') (y : S.Flag X) : S.Flag X' :=
+28077:   if h : ∃ e : X × (X' ⧸ j.range) ≃+ X', ∀ x, e (x, 0) = j x then S.move h.choose.toEquiv (flagImage₂ (S.inl _) y) else 0
+28078: 
+28079: variable (R : Type) [CommRing R] [Adic R]
+28080: 
+28081: abbrev Boxes (M : Type) [AddCommGroup M] [Module R M] := ∀ n : ℕ, ℕ → S.Flag (Res R M n)
+28082: 
+28083: def β : S.Boxes R R := fun _ t =>
+28084:   S.chart ![Setoid.ker fun x => Res.val x % Adic.L R ^ t, Setoid.ker fun x => Res.val x / Adic.L R ^ t] ![-1, 0]
+28085: 
+28086: end Spaces
+28087: 
+28088: structure Fibre (I : Index) (S : I → System) where
+28089:   base (i : I) : (S i).Exact
+28090:   R : ℝ → I → System
+28091:   red (c : ℝ) (i : I) : (S i).Hom (R c i)
+28092:   antitone (i : I) {Ω : Type} [Finite Ω] [Nonempty Ω] (X Y : (S i).L Ω) :
+28093:     AntitoneOn (fun c => GaussianFoundations.rk ((red c i).sub X ⊓ (red c i).sub Y)) (.Ioi 0)
+28094:   exact {Ω Ω' : I → Type} [∀ i, Finite (Ω i)] [∀ i, Nonempty (Ω i)] [∀ i, Finite (Ω' i)] [∀ i, Nonempty (Ω' i)]
+28095:       (p : Formula (∀ i, (S i).L (Ω i))) (q : Formula (∀ i, (S i).L (Ω' i))) : ∀ ε > 0, ∀ᶠ c in 𝓝[>] 0, ∀ᶠ i in I.𝒰,
+28096:     let X := p.eval fun X => (red c i).sub (X i)
+28097:     let Y := q.eval fun Y => (red c i).sub (Y i)
+28098:     |GaussianFoundations.rk ((R c i).inl (Ω' i) X ⊓ (R c i).inr (Ω i) Y) - GaussianFoundations.rk X * GaussianFoundations.rk Y| ≤ ε
+28099: 
+28100: def Fibre.self (I : Index) (S : I → System) (h : ∀ i, (S i).Exact) : Fibre I S where
+28101:   base := h
+28102:   R _ := S
+28103:   red _ i := .id (h i)
+28104:   antitone _ _ _ _ _ _ _ _ _ _ _ := le_rfl
+28105:   exact p q ε hε := .of_forall fun _ => .of_forall fun i => by
+28106:     intro X Y
+28107:     rw [h i X Y, sub_self, abs_zero]
+28108:     exact hε.le
+28109: 
+28110: def Index.Tame (I : Index) {L : I → Type} [∀ i, CompleteLattice (L i)] [∀ i, GaussianFoundations.RankLattice (L i)] [∀ i, CompleteSpace (L i)] (y : ∀ i, GaussianFoundations.Flag (L i)) : Prop :=
+28111:   ∀ ε > 0, ∃ b > 0, ∀ᶠ i in I.𝒰, dist (y i) (clip (y i) (-(b * √(I.U i))) (b * √(I.U i))) ≤ ε * √(I.U i)
+28112: 
+28113: namespace Fibre
+28114: 
+28115: variable {I : Index} {S : I → System} (φ : Fibre I S) {Ω X X' : I → Type}
+28116:   [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)]
+28117: 
+28118: def Same (y z : ∀ i, (S i).Flag (Ω i)) : Prop :=
+28119:   ∀ ε > 0, ∀ᶠ c in 𝓝[>] 0, ∀ᶠ i in I.𝒰, dist ((φ.red c i).flag (y i)) ((φ.red c i).flag (z i)) ≤ ε * √(I.U i)
+28120: 
+28121: def pairing (y z : ∀ i, (S i).Flag (Ω i)) : ℝ :=
+28122:   limUnder (𝓝[>] 0) fun c => I.lim fun i => GaussianFoundations.Flag.pair ((φ.red c i).flag (y i)) ((φ.red c i).flag (z i)) / I.U i
+28123: 
+28124: def Mor (Y : ∀ i, (S i).Flag (X i)) (Y' : ∀ i, (S i).Flag (X' i)) (f : ∀ i, X i →+ X' i) : Prop :=
+28125:   φ.Same (fun i => (S i).move (shear (f i)) ((S i).oplus (Y i) (Y' i))) fun i => (S i).oplus (Y i) (Y' i)
+28126: 
+28127: structure State (Y : ∀ i, (S i).Flag (X i)) : Prop where
+28128:   finite (i) : Finite (X i)
+28129:   sample : I.Sample X
+28130:   tame : I.Tame Y
+28131:   mean : Tendsto (fun i => GaussianFoundations.Flag.mean (Y i) / √(I.U i)) I.𝒰 (𝓝 0)
+28132:   self : φ.Mor Y Y fun _ => .id _
+28133:   zero : φ.Mor (fun _ => 0) Y fun _ => .id _
+28134:   whole : ∃ b > 0, φ.Mor Y (fun i => (S i).whole (X i) (-b)) fun _ => .id _
+28135:   cancel : φ.pairing Y (fun i => (S i).whole (X i) 1) + φ.pairing Y (fun i => (S i).whole (X i) (-1)) = 0
+28136: 
+28137: def rk (Y : ∀ i, (S i).Flag (X i)) (f : ∀ i, X i →+ X' i) : ℝ := -φ.pairing Y fun i => (S i).quot (f i).ker
+28138: 
+28139: structure Box (Y : ∀ i, (S i).Flag (X i)) (D : ∀ i, AddSubgroup (X i)) : Prop extends φ.State Y where
+28140:   opp : let Λ i := (S i).quot (D i); φ.pairing Y Y + 2 * φ.pairing Y Λ + φ.pairing Λ Λ = 0
+28141: 
+28142: variable {R M M' : Type} [CommRing R] [Adic R] [AddCommGroup M] [Module R M] [AddCommGroup M'] [Module R M']
+28143: 
+28144: def Bdd (Y : ∀ i, (S i).Boxes R M) (Y' : ∀ i, (S i).Boxes R M') (f : I → M →ₗ[R] M') (a : ℝ) : Prop :=
+28145:   ∀ n t t' : I → ℕ, I.Modulus n → t ≤ n → t' ≤ n →
+28146:     I.SizeLE (fun i => (Adic.L R : ℝ) ^ t i / (Adic.L R : ℝ) ^ t' i) (-a) →
+28147:     φ.Mor (fun i => Y i (n i) (t i)) (fun i => Y' i (n i) (t' i)) fun i => Res.map (n i) (f i)
+28148: 
+28149: def Vec (Y : ∀ i, (S i).Boxes R M) (x : I → M) (a : ℝ) : Prop :=
+28150:   φ.Bdd (fun i => (S i).β R) Y (fun i => .toSpanSingleton R M (x i)) a
+28151: 
+28152: structure IsLattice (Y : ∀ i, (S i).Boxes R M) : Prop where
+28153:   box (n t : I → ℕ) : I.Modulus n → t ≤ n →
+28154:     φ.Box (fun i => Y i (n i) (t i)) fun i => (Res.down R M (n i) (t i)).ker
+28155:   smul (m : I → ℤ) (a : ℝ) : I.SizeLE (fun i => m i) a → φ.Bdd Y Y (fun i => m i • .id) a
+28156:   down (n n' t : I → ℕ) : I.Modulus n → n' ≤ n → t ≤ n' →
+28157:     φ.Mor (fun i => Y i (n i) (t i)) (fun i => Y i (n' i) (t i)) fun i => Res.down R M (n i) (n' i)
+28158: 
+28159: end Fibre
+28160: 
+28161: namespace HeightedPlaceSystem
+28162: 
+28163: variable (W : HeightedPlaceSystem) (I : Index)
+28164: 
+28165: abbrev Fibre := ShtukaTheory.Fibre I fun _ => W.toSystem
+28166: 
+28167: def generic : W.Fibre I := .self I _ fun _ => W.exact
+28168: 
+28169: def fibre (ω : I → W.Place) (Δ : I → ℝ) : W.Fibre I where
+28170:   base _ := W.exact
+28171:   R c i := W.R (ω i) (c * Δ i)
+28172:   red c i := W.red (ω i) (c * Δ i)
+28173:   antitone i _ _ _ X Y c hc c' hc' le := by
+28174:     rcases le_total 0 (Δ i) with h | h
+28175:     · exact W.antitone_meet (ω i) X Y (mul_le_mul_of_nonneg_right le h)
+28176:     · exact (tendsto_nhds_unique (W.tendsto_meet (ω i) X Y (mul_nonpos_of_nonneg_of_nonpos (le_of_lt hc') h))
+28177:         (W.tendsto_meet (ω i) X Y (mul_nonpos_of_nonneg_of_nonpos (le_of_lt hc) h))).le
+28178:   exact p q := W.exact_limit I.𝒰 ω Δ p q
+28179: 
+28180: variable {I} {Ω : I → Type}
+28181: 
+28182: def HeightLE (y : ∀ i, W.Flag (Ω i)) (H : I → ℝ) : Prop :=
+28183:   ∃ z, (W.generic I).Same y z ∧ ∀ᶠ i in I.𝒰, W.height (z i) ≤ .ofReal (H i * √(I.U i))
+28184: 
+28185: def Low (y : ∀ i, W.Flag (Ω i)) (s : I → ℝ) : Prop := ∀ m, I.HasSize m 0 → W.HeightLE y fun i => s i / m i
+28186: 
+28187: variable {R M : Type} [CommRing R] [Adic R] [AddCommGroup M] [Module R M]
+28188: 
+28189: structure LowLattice (Y : I → W.Boxes R M) (s : I → ℝ) : Prop extends (W.generic I).IsLattice Y where
+28190:   low (n t : I → ℕ) : I.Modulus n → t ≤ n → W.Low (fun i => Y i (n i) (t i)) s
+28191: 
+28192: end HeightedPlaceSystem
+28193: 
+28194: end ShtukaTheory
+
+===== lines 28211-28316 =====
+28211: namespace ShtukaTheory
+28212: 
+28213: open FiniteCoverTheory.Flags
+28214: open MeasureTheory Filter Topology TensorProduct
+28215: 
+28216: section Algebra
+28217: 
+28218: variable {R O M M' : Type} [CommRing R] [Ring O] [Algebra R O] [AddCommGroup M] [Module R M]
+28219:   [AddCommGroup M'] [Module R M']
+28220: 
+28221: def contr (M : Type) [AddCommGroup M] [Module R M] (l : O →ₗ[R] R) : O ⊗[R] M →ₗ[R] M :=
+28222:   (TensorProduct.lid R M).toLinearMap ∘ₗ l.rTensor M
+28223: 
+28224: def formAt (l : O →ₗ[R] R) (z : O) : O →ₗ[R] R := l ∘ₗ .mulRight R z
+28225: 
+28226: structure IsTrace (tr : O →ₗ[R] R) : Prop where
+28227:   comm (x y) : tr (x * y) = tr (y * x)
+28228:   nondeg (x) : (∀ y, tr (x * y) = 0) → x = 0
+28229: 
+28230: variable [Adic R]
+28231: 
+28232: def Shtuka.resEquiv (n : ℕ) (e : M ≃ₗ[R] M') : Res R M n ≃ Res R M' n where
+28233:   toFun := Res.map n e.toLinearMap
+28234:   invFun := Res.map n e.symm.toLinearMap
+28235:   left_inv := by rintro ⟨x⟩; exact congrArg Submodule.Quotient.mk (e.symm_apply_apply x)
+28236:   right_inv := by rintro ⟨x⟩; exact congrArg Submodule.Quotient.mk (e.apply_symm_apply x)
+28237: 
+28238: end Algebra
+28239: 
+28240: structure GalRep (R O : Type) [CommRing R] [Adic R] [Ring O] [Algebra R O] where
+28241:   G : Subgroup GalQ
+28242:   ρ : GalQ → O
+28243:   map_one : ρ 1 = 1
+28244:   map_mul : ∀ g ∈ G, ∀ h ∈ G, ρ (g * h) = ρ g * ρ h
+28245:   cont (n : ℕ) : ∀ᶠ g in 𝓝 1, g ∈ G ∧ ρ g - 1 ∈ mults R O n
+28246:   S : Finset ℕ
+28247:   unram (v : AlgebraicPrime) (σ : GalQ) : v.p ∉ S → v.IsInertia σ → σ ∈ G ∧ ρ σ = 1
+28248:   two : 2 ∈ S
+28249:   three : 3 ∈ S
+28250: 
+28251: namespace GalRep
+28252: 
+28253: variable {R O M : Type} [CommRing R] [Adic R] [Ring O] [Algebra R O] [AddCommGroup M] [Module R M] (V : GalRep R O)
+28254: 
+28255: def conj (g : GalQ) : O →ₗ[R] O := .mulLeftRight R (V.ρ g, V.ρ g⁻¹)
+28256: 
+28257: structure IsFrame (e : ℕ) (g : Fin (Module.finrank R O) → GalQ) : Prop where
+28258:   mem (j) : g j ∈ V.G
+28259:   span : mults R O e ≤ .span R (.range fun j => V.ρ (g j))
+28260: 
+28261: def cls (e : ℕ) (g : GalQ) : Set GalQ := {σ | σ ∈ V.G ∧ V.ρ σ - V.ρ g ∈ mults R O (e + 1)}
+28262: 
+28263: def expo : ℕ := sInf {e | ∃ g, V.IsFrame e g}
+28264: 
+28265: def frame : Set GalQ := ⋃ j, V.cls V.expo (Classical.epsilon (V.IsFrame V.expo) j)
+28266: 
+28267: open Classical in
+28268: def raw (A : Set GalQ) (x : ℝ) (v : AlgebraicPrime) : ℝ := if v.p ∈ Galois.window V.S x ∧ v.frob ∈ A then Real.log v.p / v.p else 0
+28269: 
+28270: variable (W : HeightedPlaceSystem)
+28271: 
+28272: def mark (z : O) {n : ℕ} (y : W.Flag (Res R M n)) : W.Flag (Res R (O ⊗[R] M) n) :=
+28273:   W.along (Res.map n (TensorProduct.mk R O M z)) y
+28274: 
+28275: def spread (A : Set GalQ) (x s : ℝ) {n : ℕ} (y : W.Flag (Res R M n)) : W.Flag (Res R (O ⊗[R] M) n) :=
+28276:   ((s⁻¹ : ℝ) • (W.hn fun v => ((s * (V.raw A x v / ∫ u, V.raw A x u) : ℝ) • ((Module.finrank R O : ℝ) • mark W (V.ρ v.frob) y))))
+28277: 
+28278: def win (n : ℕ) : ℝ := Real.exp (Real.log n ^ 2)
+28279: 
+28280: def tensor (s : ℝ) (Y : W.Boxes R M) : W.Boxes R (O ⊗[R] M) := fun n t => V.spread W V.frame (win n) s (Y n t)
+28281: 
+28282: def shtuka (s : ℝ) : W.Boxes R O := fun n t =>
+28283:   W.move (Shtuka.resEquiv n (TensorProduct.rid R O)) (V.tensor W s (W.β R) n t)
+28284: 
+28285: end GalRep
+28286: 
+28287: namespace Shtuka
+28288: 
+28289: variable {I : Index} {R O M : Type} [CommRing R] [Adic R] [Ring O] [Algebra R O] [AddCommGroup M] [Module R M]
+28290:   (W : HeightedPlaceSystem) (V : I → GalRep R O)
+28291: 
+28292: structure Small (tr : O →ₗ[R] R) : Prop extends IsTrace tr where
+28293:   free : Module.Free R O
+28294:   finite : Module.Finite R O
+28295:   nontrivial : Nontrivial O
+28296:   degree : ∃ C : ℕ, ∀ᶠ i in I.𝒰, (V i).G.index ≤ C
+28297:   frame : ∃ e, ∀ᶠ i in I.𝒰, ∃ g, (V i).IsFrame e g
+28298:   ramified : I.Poly fun i => Galois.logSum (V i).S
+28299:   traces : ∃ C : ℕ, ∀ᶠ i in I.𝒰, ∀ v : AlgebraicPrime, v.p.Prime → C ≤ v.p → v.p ∉ (V i).S → v.frob ∈ (V i).G →
+28300:     ∃ m u : ℤ, m ≠ 0 ∧ |m| ≤ v.p ^ C ∧ |u| ≤ v.p ^ C ∧ m * tr ((V i).ρ v.frob) = u
+28301: 
+28302: abbrev Z (s : I → ℝ) : I → W.Boxes R O := fun i => (V i).shtuka W (s i)
+28303: 
+28304: structure Good (p : I → ℕ) : Prop where
+28305:   prime : ∀ᶠ i in I.𝒰, (p i).Prime
+28306:   notMem : ∀ᶠ i in I.𝒰, p i ∉ (V i).S
+28307:   moderate : I.Moderate fun i => p i
+28308: 
+28309: def DegOne (ω : I → W.Place) : Prop := ∀ᶠ i in I.𝒰, W.frob (ω i) ∈ (V i).G
+28310: 
+28311: structure GoodPlace (ω : I → W.Place) : Prop extends Good V fun i => W.char (ω i) where
+28312:   degOne : DegOne W V ω
+28313: 
+28314: end Shtuka
+28315: 
+28316: end ShtukaTheory
+
+===== lines 28326-28460 =====
+28326: namespace ShtukaTheory
+28327: 
+28328: open Filter
+28329: 
+28330: class HasDim (E : Type*) [AddCommGroup E] where
+28331:   Def : AddSubgroup E → Prop
+28332:   dim : AddSubgroup E → ℝ
+28333:   def_bot : Def ⊥
+28334:   def_sup {A B} : Def A → Def B → Def (A ⊔ B)
+28335:   def_inf {A B} : Def A → Def B → Def (A ⊓ B)
+28336:   dim_bot : dim ⊥ = 0
+28337:   modular {A B} : Def A → Def B → dim (A ⊔ B) + dim (A ⊓ B) = dim A + dim B
+28338:   dim_lt {A B} : Def A → Def B → A < B → dim A < dim B
+28339: 
+28340: export HasDim (Def dim)
+28341: 
+28342: variable {I : Index} {S : I → System}
+28343: 
+28344: structure Noises (φ : Fibre I S) where
+28345:   E (X : I → Type) [∀ i, AddCommGroup (X i)] : Type 1
+28346:   [group : ∀ (X : I → Type) [∀ i, AddCommGroup (X i)], AddCommGroup (E X)]
+28347:   [hasDim : ∀ (X : I → Type) [∀ i, AddCommGroup (X i)], HasDim (E X)]
+28348:   hom {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] : (∀ i, X i →+ X' i) → E X →+ E X'
+28349:   N {X : I → Type} [∀ i, AddCommGroup (X i)] : (∀ i, (S i).Flag (X i)) → AddSubgroup (E X)
+28350:   hom_id {X : I → Type} [∀ i, AddCommGroup (X i)] (x : E X) : hom (fun _ => .id _) x = x
+28351:   hom_hom {X X' X'' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] [∀ i, AddCommGroup (X'' i)]
+28352:     (g : ∀ i, X' i →+ X'' i) (f : ∀ i, X i →+ X' i) (x : E X) : hom g (hom f x) = hom (fun i => (g i).comp (f i)) x
+28353:   hom_add {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] (f g : ∀ i, X i →+ X' i) (x : E X) :
+28354:     hom (fun i => f i + g i) x = hom f x + hom g x
+28355:   hom_congr {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] {f g : ∀ i, X i →+ X' i} :
+28356:     (∀ᶠ i in I.𝒰, f i = g i) → hom f = hom g
+28357:   exact {X X' X'' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] [∀ i, AddCommGroup (X'' i)]
+28358:     {f : ∀ i, X i →+ X' i} {g : ∀ i, X' i →+ X'' i} :
+28359:     (∀ᶠ i in I.𝒰, ∀ y, g i y = 0 → ∃ x, f i x = y) → ∀ y, hom g y = 0 → ∃ x, hom f x = y
+28360:   def_map {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] (f : ∀ i, X i →+ X' i)
+28361:     {A : AddSubgroup (E X)} : Def A → Def (A.map (hom f))
+28362:   def_comap {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] (f : ∀ i, X i →+ X' i)
+28363:     {A : AddSubgroup (E X)} {B : AddSubgroup (E X')} : Def A → Def B → Def (A ⊓ B.comap (hom f))
+28364:   dim_map {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] (f : ∀ i, X i →+ X' i)
+28365:     {A : AddSubgroup (E X)} : Def A → dim (A.map (hom f)) + dim (A ⊓ (hom f).ker) = dim A
+28366:   def_N {X : I → Type} [∀ i, AddCommGroup (X i)] {Y : ∀ i, (S i).Flag (X i)} : φ.State Y → Def (N Y)
+28367:   dim_N {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] {Y : ∀ i, (S i).Flag (X i)}
+28368:     (f : ∀ i, X i →+ X' i) : φ.State Y → dim ((N Y).map (hom f)) = φ.rk Y f
+28369:   mor_iff {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] {Y : ∀ i, (S i).Flag (X i)}
+28370:     {Y' : ∀ i, (S i).Flag (X' i)} (f : ∀ i, X i →+ X' i) : φ.State Y → φ.State Y' →
+28371:     (φ.Mor Y Y' f ↔ ∀ x ∈ N Y, hom f x ∈ N Y')
+28372:   mem_oplus {X X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)] {Y : ∀ i, (S i).Flag (X i)}
+28373:     {Y' : ∀ i, (S i).Flag (X' i)} (x : E fun i => X i × X' i) : φ.State Y → φ.State Y' →
+28374:     (x ∈ N (fun i => (S i).oplus (Y i) (Y' i)) ↔
+28375:       hom (fun i => .fst (X i) (X' i)) x ∈ N Y ∧ hom (fun i => .snd (X i) (X' i)) x ∈ N Y')
+28376: 
+28377: class NoisesExist : Prop where
+28378:   nonempty {I : Index} {S : I → System} (φ : Fibre I S) : Nonempty (Noises φ)
+28379: 
+28380: def Index.Null (I : Index) (R : Type) [CommRing R] [Adic R] {M : Type} [AddCommGroup M] [Module R M] (x : I → M) : Prop :=
+28381:   ∀ n, I.Modulus n → ∀ᶠ i in I.𝒰, x i ∈ mults R M (n i)
+28382: 
+28383: abbrev Index.PowSize (I : Index) (R : Type) [CommRing R] [Adic R] (n : I → ℕ) (ν : ℝ) : Prop :=
+28384:   I.HasSize (fun i => (Adic.L R : ℝ) ^ n i) ν
+28385: 
+28386: abbrev Index.IntSize (I : Index) (m : I → ℤ) (a : ℝ) : Prop := I.HasSize (fun i => |(m i : ℝ)|) a
+28387: 
+28388: namespace Fibre
+28389: 
+28390: variable (φ : Fibre I S)
+28391: 
+28392: section
+28393: 
+28394: variable {R M M' : Type} [CommRing R] [Adic R] [AddCommGroup M] [Module R M] [AddCommGroup M'] [Module R M']
+28395: 
+28396: def Closed (Y : ∀ i, (S i).Boxes R M) (g : I → M →ₗ[R] M') : Prop :=
+28397:   ∃ (P : Type) (_ : AddCommGroup P) (_ : Module R P) (_ : Module.Free R P) (_ : Module.Finite R P)
+28398:     (Y' : ∀ i, (S i).Boxes R P) (f : I → M →ₗ[R] P) (a : ℝ), φ.IsLattice Y' ∧ φ.Bdd Y Y' f a ∧
+28399:     (∃ h : I → M' →ₗ[R] P, I.Null R fun i => f i - h i ∘ₗ g i) ∧
+28400:     ∃ (h : I → P →ₗ[R] M') (m : I → ℤ) (b : ℝ), I.IntSize m b ∧ I.Null R fun i => m i • g i - h i ∘ₗ f i
+28401: 
+28402: end
+28403: 
+28404: variable [NoisesExist]
+28405: 
+28406: @[irreducible] def noises : Noises φ := (NoisesExist.nonempty φ).some
+28407: 
+28408: section
+28409: 
+28410: variable (X : I → Type) {X' : I → Type} [∀ i, AddCommGroup (X i)] [∀ i, AddCommGroup (X' i)]
+28411: 
+28412: def E : Type 1 := φ.noises.E X
+28413: 
+28414: instance instAddCommGroupE : AddCommGroup (φ.E X) := φ.noises.group X
+28415: 
+28416: variable {X}
+28417: 
+28418: def hom (f : ∀ i, X i →+ X' i) : φ.E X →+ φ.E X' := φ.noises.hom f
+28419: 
+28420: def N (Y : ∀ i, (S i).Flag (X i)) : AddSubgroup (φ.E X) := φ.noises.N Y
+28421: 
+28422: end
+28423: 
+28424: variable (R M : Type) {M' : Type} [CommRing R] [Adic R] [AddCommGroup M] [Module R M] [AddCommGroup M'] [Module R M']
+28425: 
+28426: def limitGroup : AddSubgroup (∀ n : {n // I.Modulus n}, φ.E fun i => Res R M (n.1 i)) where
+28427:   carrier := {x | ∀ n n' : {n // I.Modulus n}, n'.1 ≤ n.1 → φ.hom (fun i => Res.down R M (n.1 i) (n'.1 i)) (x n) = x n'}
+28428:   zero_mem' := by simp
+28429:   add_mem' a b n n' h := by simp [a n n' h, b n n' h]
+28430:   neg_mem' a n n' h := by simp [a n n' h]
+28431: 
+28432: def Hat : Type 1 := φ.limitGroup R M
+28433: 
+28434: instance instAddCommGroupHat : AddCommGroup (φ.Hat R M) := inferInstanceAs (AddCommGroup (φ.limitGroup R M))
+28435: 
+28436: variable {R M}
+28437: 
+28438: open Classical in
+28439: def proj (n : I → ℕ) : φ.Hat R M →+ φ.E fun i => Res R M (n i) :=
+28440:   if h : I.Modulus n then .mk' (fun x => (x : φ.limitGroup R M).1 ⟨n, h⟩) fun _ _ => rfl else 0
+28441: 
+28442: def act (f : I → M →ₗ[R] M') : φ.Hat R M →+ φ.Hat R M' :=
+28443:   .mk' (fun x : φ.limitGroup R M => (⟨fun n => φ.hom (fun i => Res.map (n.1 i) (f i)) (x.1 n), fun n n' h => by
+28444:     dsimp only
+28445:     rw [← x.2 n n' h]
+28446:     refine (φ.noises.hom_hom ..).trans (.trans ?_ (φ.noises.hom_hom ..).symm)
+28447:     congr 2
+28448:     funext i
+28449:     refine AddMonoidHom.ext fun y => ?_
+28450:     obtain ⟨y, rfl⟩ := Submodule.mkQ_surjective _ y
+28451:     simp [Res.down, Res.map, h i]⟩ : φ.limitGroup R M'))
+28452:     fun _ _ => Subtype.ext (funext fun _ => map_add _ _ _)
+28453: 
+28454: def ball (Y : ∀ i, (S i).Boxes R M) (τ : ℝ) : AddSubgroup (φ.Hat R M) :=
+28455:   ⨅ (n : I → ℕ) (t : I → ℕ) (_ : I.Modulus n) (_ : t ≤ n) (_ : I.PowSize R t (max τ 0)),
+28456:     (φ.N fun i => Y i (n i) (t i)).comap (φ.proj n)
+28457: 
+28458: end Fibre
+28459: 
+28460: end ShtukaTheory
+
+===== lines 28474-28495 =====
+28474: namespace ShtukaTheory
+28475: 
+28476: open MeasureTheory
+28477: 
+28478: @[ext] structure Spot where
+28479:   p : ℕ
+28480:   g : GalQ
+28481: 
+28482: def Spot.frob (v : Spot) : GalQ := v.g * (AlgebraicPrime.base v.p).frob * v.g⁻¹
+28483: 
+28484: namespace Preworld
+28485: 
+28486: variable (W : Preworld)
+28487: 
+28488: def mover (v : Spot) (ω : W.Place) : GalQ := W.anchor ω * v.g⁻¹
+28489: 
+28490: def anchored (H : Subgroup GalQ) (v : Spot) : Measure W.Place :=
+28491:   (H.index : ENNReal) • (W.above v.p).restrict {ω | W.mover v ω ∈ H}
+28492: 
+28493: end Preworld
+28494: 
+28495: end ShtukaTheory
+
+===== lines 28505-28534 =====
+28505: namespace ShtukaTheory
+28506: 
+28507: open Filter
+28508: variable {I : Index} {S : I → System} {R M Q κ : Type} [CommRing R] [Adic R] [AddCommGroup M] [Module R M]
+28509:   [AddCommGroup Q] [Module R Q] [Fintype κ]
+28510: 
+28511: variable (I R) in
+28512: def Index.Independent (x : κ → I → M) : Prop := ∀ m : κ → I → ℤ, (∀ j, I.Moderate fun i => m j i) →
+28513:   I.Null R (fun i => ∑ j, m j i • x j i) → ∀ j, ∀ᶠ i in I.𝒰, m j i = 0
+28514: 
+28515: namespace Fibre
+28516: 
+28517: variable [NoisesExist] (φ : Fibre I S) (Z : ∀ i, (S i).Boxes R M) (g : I → M →ₗ[R] Q) (x : κ → I → M) (τ : κ → ℝ)
+28518: 
+28519: abbrev partMod (n t : I → ℕ) : AddSubgroup (φ.E fun i => Res R M (n i)) :=
+28520:   (φ.N fun i => Z i (n i) (t i)) ⊓ (φ.hom fun i => Res.map (n i) (g i)).ker
+28521: 
+28522: structure Spans (T : ℝ) : Prop where
+28523:   mem (j) : ∀ᶠ i in I.𝒰, g i (x j i) = 0
+28524:   vec (j) : φ.Vec Z (x j) (τ j)
+28525:   independent : I.Independent R x
+28526:   span {T' y} : T' ≤ T → y ∈ φ.ball Z T' → φ.act g y = 0 → ∃ c : κ → φ.Hat R R,
+28527:     (∀ j, c j ∈ φ.ball (fun i => (S i).β R) (T' - τ j)) ∧ ∑ j, φ.act (fun i => .toSpanSingleton R M (x j i)) (c j) = y
+28528:   direct {a} {c : κ → φ.Hat R R} : (∀ j, c j ∈ φ.ball (fun i => (S i).β R) a) →
+28529:     ∑ j, φ.act (fun i => .toSpanSingleton R M (x j i)) (c j) = 0 → c = 0
+28530:   stable : ∃ n, I.Modulus n ∧ ∀ y ∈ φ.ball Z T, φ.proj n (φ.act g y) = 0 → φ.act g y = 0
+28531: 
+28532: end Fibre
+28533: 
+28534: end ShtukaTheory
+
+===== lines 28550-28584 =====
+28550: namespace ShtukaTheory.Scaling
+28551: 
+28552: open FiniteCoverTheory.Flags
+28553: open MeasureTheory Real
+28554: 
+28555: structure Level where
+28556:   H : OpenNormalSubgroup GalQ
+28557:   S : Finset ℕ
+28558:   unram (v : AlgebraicPrime) (σ : GalQ) : v.p ∉ S → v.IsInertia σ → σ ∈ H
+28559: 
+28560: namespace Level
+28561: 
+28562: variable (K : Level)
+28563: 
+28564: def Good (p : ℕ) : Prop := p.Prime ∧ 5 ≤ p ∧ p ∉ K.S
+28565: 
+28566: def Sees {X α : Type*} [SMul GalQ X] (f : X → α) : Prop := ∀ g ∈ K.H, ∀ x, f (g • x) = f x
+28567: 
+28568: end Level
+28569: 
+28570: variable (W : HeightedPlaceSystem) {Ω : Type}
+28571: 
+28572: def mean (d : AlgebraicPrime → ℝ) (s : ℝ) (C : AlgebraicPrime → W.Flag Ω) : W.Flag Ω := ((s⁻¹ : ℝ) • (W.hn fun v => ((s * d v : ℝ) • C v)))
+28573: 
+28574: def horizontal (w : Weight) (C : AlgebraicPrime → W.Flag Ω) (s : ℝ) (σ : GalQ) : W.Flag Ω :=
+28575:   mean W (fun v => w.d (σ⁻¹ • v)) s fun v => C (σ⁻¹ • v)
+28576: 
+28577: def TheoremC : Prop := ∀ (Ω : Type) [Finite Ω] [Nonempty Ω] (K : Level) (w : Weight) (C : AlgebraicPrime → W.Flag Ω) (p : ℕ),
+28578:   K.Sees w.d → K.Sees C → (∀ v, W.height (C v) = 0) → K.Good p → (∀ v, w.d v ≠ 0 → K.Good v.p ∧ v.p ≠ p) →
+28579:   ∀ ω, W.char ω = p → ∀ s > 0, ∀ σ,
+28580:     (W.red ω 0).flag (horizontal W w C (p * s) ((W.frob ω)⁻¹ * σ)) = (W.red ω 0).flag (horizontal W w C s σ)
+28581: 
+28582: end Scaling
+28583: 
+28584: end ShtukaTheory
+
+===== lines 28592-28628 =====
+28592: namespace ShtukaTheory.Positive
+28593: 
+28594: open Filter
+28595: 
+28596: structure Motive where
+28597:   O : Type
+28598:   [ring : Ring O]
+28599:   [algebra : Algebra ℤ_[2] O]
+28600:   V : GalRep ℤ_[2] O
+28601:   tr : O →ₗ[ℤ_[2]] ℤ_[2]
+28602:   small (I : Index) : Shtuka.Small (fun _ : I => V) tr
+28603:   character : ∃ (n : ℕ) (ι : O →ₐ[ℤ_[2]] Matrix (Fin n) (Fin n) ℚ_[2]), ∀ x, (ι x).trace = tr x
+28604:   d : O →ₗ[ℤ_[2]] O
+28605:   d_d (x) : d (d x) = x
+28606:   d_mul (x y) : d (x * y) = d y * d x
+28607:   tr_d (x) : tr (d x) = tr x
+28608:   scalar : ∀ g ∈ V.G, ∃ c : ℤ_[2], V.ρ g * d (V.ρ g) = c • 1
+28609:   frob (v : AlgebraicPrime) : v.p.Prime → v.p ∉ V.S → v.frob ∈ V.G → V.ρ v.frob * d (V.ρ v.frob) = (v.p : O) ^ 2
+28610:   traces : ∃ C : ℝ, ∀ v : AlgebraicPrime, v.p.Prime → C ≤ v.p → v.p ∉ V.S → v.frob ∈ V.G →
+28611:     ∃ u : ℤ, tr (V.ρ v.frob) = u ∧ |(u : ℝ)| ≤ C * v.p
+28612: 
+28613: attribute [instance] Motive.ring Motive.algebra
+28614: 
+28615: structure Motive.Fixed (m : Motive) (W : HeightedPlaceSystem) {I : Index} (v : Spot) (x : I → m.O) (q : I → ℤ) : Prop where
+28616:   prime : v.p.Prime
+28617:   notMem : v.p ∉ m.V.S
+28618:   degOne : v.frob ∈ m.V.G
+28619:   commute : ∀ᶠ i in I.𝒰, Commute (m.V.ρ v.frob) (x i)
+28620:   vec : ∀ᶠ ω in I.nearly fun _ => W.anchored m.V.G v,
+28621:     (W.fibre I ω 0).Vec (Shtuka.Z W (fun _ => m.V) 1) (fun i => m.V.conj (W.mover v (ω i)) (x i)) 0
+28622:   negligible : I.Negligible fun i => q i
+28623:   norm (n : I → ℕ) : I.Modulus n → ∀ᶠ i in I.𝒰, m.tr (m.d (x i) * x i) - q i ∈ mults ℤ_[2] ℤ_[2] (n i)
+28624: 
+28625: def Motive.IsPositive (m : Motive) (W : HeightedPlaceSystem) : Prop :=
+28626:   ∀ (I : Index) (v : Spot) (x : I → m.O) (q : I → ℤ), m.Fixed W v x q → ∀ᶠ i in I.𝒰, 0 ≤ q i
+28627: 
+28628: end ShtukaTheory.Positive
+
+===== lines 28639-28691 =====
+28639: namespace ShtukaTheory.Statement
+28640: 
+28641: open Filter Weights.Statement
+28642: open Weights.Field (toQ)
+28643: variable (W : HeightedPlaceSystem) {ℓ : ℕ} [Fact ℓ.Prime] {K : Type} [Field K] [NumberField K] {V : Type} [AddCommGroup V]
+28644:   [Module ℚ_[ℓ] V] [Module ℤ_[ℓ] V] [IsScalarTower ℤ_[ℓ] ℚ_[ℓ] V] (ρ : Representation ℚ_[ℓ] (NumberFieldGaloisGroup K) V)
+28645: 
+28646: noncomputable abbrev Spanned : Subalgebra ℤ_[ℓ] (Module.End ℚ_[ℓ] V) := Algebra.adjoin ℤ_[ℓ] (.range ρ)
+28647: 
+28648: noncomputable def matrixOf (g : NumberFieldGaloisGroup K) : Spanned ρ := ⟨ρ g, Algebra.subset_adjoin ⟨g, rfl⟩⟩
+28649: 
+28650: structure GoodPrime (p : ℕ) : Prop where
+28651:   prime : p.Prime
+28652:   large : 3 < p
+28653:   field : ¬ (p : ℤ) ∣ NumberField.discr K
+28654:   rep (u : Place K) (σ : NumberFieldGaloisGroup K) : ↑p ∈ u.asIdeal → IsInertiaAt u σ → ρ σ = 1
+28655: 
+28656: structure FrobAt {I : Index} (ω : I → W.Place) (F : I → NumberFieldGaloisGroup K) : Prop where
+28657:   moderate : I.Moderate fun i => W.char (ω i)
+28658:   good : ∀ᶠ i in I.𝒰, GoodPrime ρ (W.char (ω i))
+28659:   frob : ∀ᶠ i in I.𝒰, toQ K (F i) = W.frob (ω i)
+28660: 
+28661: def AtPrimes (I : Index) (P : ℝ → (I → W.Place) → (I → NumberFieldGaloisGroup K) → Prop) : Prop :=
+28662:   ∀ (p : I → ℕ) (a : ℝ), I.SizeLE (fun i => p i) a → (∀ᶠ i in I.𝒰, GoodPrime ρ (p i)) →
+28663:     ∀ᶠ ω in I.nearly fun i => W.above (p i), ∀ F, FrobAt W ρ ω F → P a ω F
+28664: 
+28665: structure ShtukaOf (θ : ℝ) (tr : Spanned ρ →ₗ[ℤ_[ℓ]] ℤ_[ℓ]) (Z : ℝ → W.Boxes ℤ_[ℓ] (Spanned ρ)) (I : Index)
+28666:     (s : I → ℝ) : Prop where
+28667:   low : W.LowLattice (Z ∘ s) s
+28668:   scale (m : I → ℝ) (n t : I → ℕ) : I.HasSize m 0 → I.Modulus n → t ≤ n →
+28669:     (W.generic I).Same (fun i => Z (m i * s i) (n i) (t i)) fun i => Z (s i) (n i) (t i)
+28670:   value (ω F) (Δ : I → ℝ) : FrobAt W ρ ω F → (W.fibre I ω Δ).IsLattice (Z ∘ s)
+28671:   frobenius (ω F) (j : I → ℕ) : FrobAt W ρ ω F →
+28672:     let s' i := (W.char (ω i) : ℝ) ^ j i * s i
+28673:     let conj g := LinearMap.mulLeftRight ℤ_[ℓ] (matrixOf ρ g, matrixOf ρ g⁻¹)
+28674:     (W.fibre I ω s).Bdd (Z ∘ s') (Z ∘ s) (fun i => conj (F i ^ j i)) 0 ∧
+28675:     (W.fibre I ω s).Bdd (Z ∘ s) (Z ∘ s') (fun i => conj (F i ^ j i)⁻¹) 0
+28676:   short : AtPrimes W ρ I fun a ω F => (W.fibre I ω s).Vec (Z ∘ s) (fun i => matrixOf ρ (F i)) (θ * a)
+28677:   unique (Y : I → W.Boxes ℤ_[ℓ] (Spanned ρ)) : W.LowLattice Y s →
+28678:     AtPrimes W ρ I (fun a ω F => (W.fibre I ω s).Vec Y (fun i => matrixOf ρ (F i)) (θ * a)) →
+28679:     ∀ n t : I → ℕ, I.Modulus n → t ≤ n → (W.generic I).Same (fun i => Z (s i) (n i) (t i)) fun i => Y i (n i) (t i)
+28680:   algebra : AtPrimes W ρ I fun _ ω _ => let φ := W.fibre I ω s
+28681:     φ.Vec (Z ∘ s) 1 0 ∧ (∀ x y a b, φ.Vec (Z ∘ s) x a → φ.Vec (Z ∘ s) y b → φ.Vec (Z ∘ s) (x * y) (a + b)) ∧
+28682:     ∀ x a, φ.Vec (Z ∘ s) x a ↔ φ.Bdd (Z ∘ s) (fun _ => W.β ℤ_[ℓ]) (fun i => tr ∘ₗ .mulRight ℤ_[ℓ] (x i)) a
+28683: 
+28684: def RepresentationHasShtuka : Prop := ∀ (ℓ : ℕ) [Fact ℓ.Prime] (K : Type) [Field K] [NumberField K] (V : Type) [AddCommGroup V]
+28685:     [Module ℚ_[ℓ] V] [Module ℤ_[ℓ] V] [IsScalarTower ℤ_[ℓ] ℚ_[ℓ] V] [FiniteDimensional ℚ_[ℓ] V] [Nontrivial V]
+28686:     (ρ : Representation ℚ_[ℓ] (NumberFieldGaloisGroup K) V) (C θ : ℝ), IsNumberFieldGaloisRepresentation ρ → ρ.IsSemisimpleRepresentation → 0 ≤ θ →
+28687:   (∀ᶠ u : Place K in cofinite, ∀ σ, IsFrobeniusAt u σ → SmallTrace (ρ σ) (C * (ResidueFieldSize u : ℝ) ^ θ)) →
+28688:   ∃ (tr : Spanned ρ →ₗ[ℤ_[ℓ]] ℤ_[ℓ]) (Z : ℝ → W.Boxes ℤ_[ℓ] (Spanned ρ)), (∀ x, tr x = LinearMap.trace ℚ_[ℓ] V x.1) ∧
+28689:     ∀ (I : Index) (s : I → ℝ), (∀ i, 0 < s i) → ShtukaOf W ρ θ tr Z I s
+28690: 
+28691: end ShtukaTheory.Statement
+
+===== lines 28698-28712 =====
+28698: namespace ShtukaTheory
+28699: 
+28700: open Filter Shtuka
+28701: 
+28702: def LangTheoremOverIntegers [NoisesExist] (W : HeightedPlaceSystem) : Prop :=
+28703:   ∀ (I : Index) (R O Q : Type) [CommRing R] [Adic R] [Ring O] [Algebra R O] [AddCommGroup Q] [Module R Q]
+28704:     [Module.Free R Q] [Module.Finite R Q] (V : I → GalRep R O) (tr) (g : I → O →ₗ[R] Q) (ω : I → W.Place),
+28705:     Shtuka.Small V tr → GoodPlace W V ω → (∀ᶠ i in I.𝒰, Function.Surjective (g i)) →
+28706:     (∀ᶠ i in I.𝒰, ∀ z, g i z = 0 → Commute ((V i).ρ (W.frob (ω i))) z) → (W.fibre I ω 0).Closed (Z W V 1) g →
+28707:     (∀ T > 0, ∃ ν₀, ∀ n t ν, I.PowSize R n ν → ν₀ ≤ ν → t ≤ n → I.PowSize R t T →
+28708:       ∀ s : I → ℝ, (∀ i, 1 ≤ s i) → (∀ᶠ i in I.𝒰, s i ≤ W.char (ω i)) →
+28709:       (W.fibre I ω 0).partMod (Z W V s) g n t = (W.fibre I ω 0).partMod (Z W V 1) g n t) →
+28710:     ∃ (k : ℕ) (x : Fin k → I → O) (τ : Fin k → ℝ), ∀ T, (W.fibre I ω 0).Spans (Z W V 1) g x τ T
+28711: 
+28712: end ShtukaTheory
+
+===== lines 28721-28765 =====
+28721: namespace ShtukaTheory.ModelOverPrimes
+28722: 
+28723: open GaussianFoundations (Lin Sheaves Places PrimeDivisors)
+28724: open GaussianFoundations.Motives (LiesOver IsMarks RegularPlace)
+28725: open GaussianFoundations.Integers (PrimePlace placesOver)
+28726: open MeasureTheory Filter
+28727: variable {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L] (D : PrimeDivisors L Nat.Primes)
+28728: 
+28729: def allPlaces : Measure (PrimePlace L) := .sum fun r => (placesOver D r).map (Prod.mk r)
+28730: 
+28731: def unitLoads (T : Finset Nat.Primes) : Nat.Primes →₀ ℝ := Finsupp.indicator T fun _ _ => 1
+28732: 
+28733: structure Marks {β : Type*} [Zero β] (m : PrimePlace L → β) : Prop where
+28734:   marks : IsMarks D m
+28735:   supp : ∃ T : Finset Nat.Primes, ∀ ω : PrimePlace L, ω.1 ∉ T → m ω = 0
+28736: 
+28737: structure Sites where
+28738:   good : Set (PrimePlace L)
+28739:   measurableSet : MeasurableSet good
+28740:   conull : ∀ᵐ ω ∂allPlaces D, ω ∈ good
+28741:   liesOver {ω} : ω ∈ good → LiesOver D ω.1 ω.2
+28742: 
+28743: variable {D}
+28744: 
+28745: def Site (S : Sites D) : Type := {ω : PrimePlace L // ω ∈ S.good}
+28746: 
+28747: namespace Site
+28748: 
+28749: variable {S : Sites D} (ω : Site S)
+28750: 
+28751: instance instMeasurableSpace : MeasurableSpace (Site S) := inferInstanceAs (MeasurableSpace {ω : PrimePlace L // ω ∈ S.good})
+28752: 
+28753: instance instMeasureSpace : MeasureSpace (Site S) := ⟨(allPlaces D).comap Subtype.val⟩
+28754: 
+28755: def x : PrimePlace L := Subtype.val ω
+28756: 
+28757: abbrev r : Nat.Primes := ω.x.1
+28758: 
+28759: abbrev v : L.Place := ω.x.2
+28760: 
+28761: abbrev ord : ℝ := D.ord ω.r ω.v
+28762: 
+28763: end Site
+28764: 
+28765: end ShtukaTheory.ModelOverPrimes
+
+===== lines 28775-28832 =====
+28775: namespace ShtukaTheory.ModelOverPrimes
+28776: 
+28777: open GaussianFoundations (Lin Sheaves Places PrimeDivisors ddeg)
+28778: open GaussianFoundations.Motives (LiesOver HasOrder)
+28779: open GaussianFoundations.Integers (PrimePlace placesOver)
+28780: open MeasureTheory Filter
+28781: 
+28782: theorem exists_label : ∃ e : Nat.Primes → ℕ, Function.Injective e ∧ Set.range e = {p | p = 0 ∨ p.Prime} := sorry
+28783: 
+28784: def natOf : Nat.Primes → ℕ := exists_label.choose
+28785: 
+28786: theorem natOf_injective : Function.Injective natOf := sorry
+28787: 
+28788: theorem natOf_spec (r) : natOf r = 0 ∨ (natOf r).Prime := sorry
+28789: 
+28790: def oneOver (p : ℕ) : AlgebraicPrime → ℝ := {u : AlgebraicPrime | u.p = p}.indicator 1
+28791: 
+28792: structure Zones (L : Lin) [GaussianFoundations.World L] where
+28793:   div : (AlgebraicPrime → ℝ) → L.Div
+28794:   div_add {f g} : AlgebraicPrime.Simple f → AlgebraicPrime.Simple g → div (f + g) = div f + div g
+28795:   div_smul (c : ℝ) {f} : AlgebraicPrime.Simple f → div (c • f) = c • div f
+28796:   div_inf {f g} : AlgebraicPrime.Simple f → AlgebraicPrime.Simple g → div (f ⊓ g) = div f ⊓ div g
+28797:   divisorDegree_div {f} : AlgebraicPrime.Simple f → ddeg (div f) = ∫ u, f u
+28798: 
+28799: namespace Zones
+28800: 
+28801: variable {L : Lin} [GaussianFoundations.World L] (Z : Zones L) {f g : AlgebraicPrime → ℝ}
+28802: 
+28803: theorem divisorDegree_div_oneOver {p : ℕ} (h : p = 0 ∨ p.Prime) : ddeg (Z.div (oneOver p)) = 1 := sorry
+28804: 
+28805: theorem over_inf {p q : ℕ} (h : p ≠ q) : Z.div (oneOver p) ⊓ Z.div (oneOver q) = 0 := sorry
+28806: 
+28807: theorem over_nonneg (p : ℕ) : 0 ≤ Z.div (oneOver p) := sorry
+28808: 
+28809: def D : PrimeDivisors L Nat.Primes :=
+28810:   ⟨fun r => Z.div (oneOver (natOf r)), fun _ => Z.over_nonneg _, fun r => Z.divisorDegree_div_oneOver (natOf_spec r), fun h => Z.over_inf (natOf_injective.ne h)⟩
+28811: 
+28812: def primes : PrimeDivisors L Nat.Primes :=
+28813:   ⟨fun p => Z.div (oneOver p), fun _ => Z.over_nonneg _, fun p => Z.divisorDegree_div_oneOver (.inr p.2), fun h => Z.over_inf (Subtype.val_injective.ne h)⟩
+28814: 
+28815: variable [Sheaves L] [Places L]
+28816: 
+28817: def Selects (v : L.Place) (u : AlgebraicPrime) : Prop := ∃ t > 0, ∀ f, AlgebraicPrime.Simple f → 0 ≤ f → HasOrder v (Z.div f) (f u * t)
+28818: 
+28819: open Classical in
+28820: def pri (ω : PrimePlace L) : AlgebraicPrime := if h : ∃ u : AlgebraicPrime, u.p = natOf ω.1 ∧ Z.Selects ω.2 u then h.choose else AlgebraicPrime.base (natOf ω.1)
+28821: 
+28822: end Zones
+28823: 
+28824: namespace Site
+28825: 
+28826: variable {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L] {Z : Zones L} {S : Sites Z.D}
+28827: 
+28828: def pri (ω : Site S) : AlgebraicPrime := Z.pri ω.x
+28829: 
+28830: end Site
+28831: 
+28832: end ShtukaTheory.ModelOverPrimes
+
+===== lines 28846-28876 =====
+28846: namespace ShtukaTheory.ModelOverPrimes
+28847: 
+28848: open GaussianFoundations (Lin On rk)
+28849: open Filter Topology
+28850: 
+28851: abbrev Big := ∀ D : ℕ, Matrix (Fin (D ^ 2)) (Fin (D ^ 2)) Qbar
+28852: 
+28853: structure Big.SizeLe (a : Big) (f : AlgebraicPrime → ℝ) : Prop where
+28854:   simple : AlgebraicPrime.Simple f
+28855:   field : ∃ K : IntermediateField ℚ Qbar, FiniteDimensional ℚ K ∧ ∀ᶠ D in atTop, ∀ i j, a D i j ∈ K
+28856:   integral : ∃ S : Finset ℕ, ∀ᶠ D in atTop, ∀ v : AlgebraicPrime, v.p ∉ S → ∀ i j, v.abs (a D i j) ≤ 1
+28857:   le (v : AlgebraicPrime) : ∀ ε > 0, ∀ᶠ D : ℕ in atTop, ∀ i j, v.abs (a D i j) ≤ Real.exp ((D : ℝ) ^ 2 * (f v + ε))
+28858: 
+28859: def Big.Admissible (a : Big) : Prop := ∃ f, a.SizeLe f
+28860: 
+28861: structure Mx {L : Lin} [GaussianFoundations.World L] (Z : Zones L) where
+28862:   ultra : Ultrafilter ℕ
+28863:   le_atTop : ↑ultra ≤ (atTop : Filter ℕ)
+28864:   sites : Set GaussianFoundations.Site
+28865:   countable : sites.Countable
+28866:   op : Big → L.Map Unit Unit
+28867:   op_one : op 1 = 1
+28868:   op_add {a b : Big} : a.Admissible → b.Admissible → op (a + b) = op a + op b
+28869:   op_mul {a b : Big} : a.Admissible → b.Admissible → op (a * b) = op a * op b
+28870:   op_congr {a b : Big} : a.Admissible → (∀ᶠ D in atTop, a D = b D) → op a = op b
+28871:   on_op {a : Big} : a.Admissible → On sites (op a).graph
+28872:   mor {a : Big} {f} : a.SizeLe f → (op a).Mor (fun _ => 0) fun _ => Z.div f
+28873:   rk_diagonal (s : ∀ D : ℕ, Finset (Fin (D ^ 2))) : Tendsto (fun D : ℕ => ((s D).card : ℝ) / (D : ℝ) ^ 2) ultra
+28874:     (𝓝 (rk (op fun D => .diagonal fun i => if i ∈ s D then 1 else 0).range))
+28875: 
+28876: end ShtukaTheory.ModelOverPrimes
+
+===== lines 28890-28903 =====
+28890: namespace ShtukaTheory.ModelOverPrimes
+28891: 
+28892: open GaussianFoundations (Lin Sheaves Places Flow)
+28893: open GaussianFoundations.Integers (placesOver)
+28894: open MeasureTheory
+28895: 
+28896: structure Tied {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L] (Zn : Zones L) {Z : Flow} (c : GaussianFoundations.Curve L Z) (γ : Z →ₜ* GalQ) : Prop where
+28897:   isMatch : GaussianFoundations.Motives.Conductors.Matches γ c
+28898:   surjective : Function.Surjective γ
+28899:   ord_eq (p : Nat.Primes) : 5 ≤ p.val → Zn.primes.ord p =ᵐ[volume] c.ord p
+28900:   frob (p : Nat.Primes) : 5 ≤ p.val → ∀ᵐ v ∂placesOver Zn.primes p, ∀ u : AlgebraicPrime, Zn.Selects v u → ∀ z ∈ c.stab v, Z.pos z = Real.log p →
+28901:     ∃ σ, u.IsFrob σ ∧ σ⁻¹ * γ z ∈ GaussianFoundations.Motives.inertia p
+28902: 
+28903: end ShtukaTheory.ModelOverPrimes
+
+===== lines 28907-28907 =====
+28907: open GaussianFoundations ShtukaTheory.ModelOverPrimes
+
+===== lines 28944-28966 =====
+28944: namespace ShtukaTheory
+28945: 
+28946: open FiniteCoverTheory.Flags
+28947: open GaussianFoundations (Lin Sheaves Places PrimeDivisors On Bdl)
+28948: open GaussianFoundations.Flag (extendedHeight)
+28949: open GaussianFoundations.Motives (Aut Loc redAt)
+28950: open GaussianFoundations.Integers (PrimePlace placesOver)
+28951: open FiniteCoverTheory.DivisibilityMarkings.Host (IsEmb IsProd)
+28952: 
+28953: structure System.In (S : System) (L : Lin) [GaussianFoundations.World L] where
+28954:   sub {Ω} : GaussianFoundations.Flag.Map (S.L Ω) (L.Sub Unit)
+28955:   embed (Ω) : GaussianFoundations.Flag.Map.IsEmb (sub : GaussianFoundations.Flag.Map (S.L Ω) _)
+28956:   sites : Set GaussianFoundations.Site
+28957:   countable : sites.Countable
+28958:   on_sub {Ω} [Finite Ω] [Nonempty Ω] (X : S.L Ω) : On sites (sub X)
+28959:   iso {Ω Ω'} [Finite Ω] [Nonempty Ω] (e : Ω ≃ Ω') : ∃ τ : Aut L, On sites (Aut.graph τ) ∧ ∀ X, sub (S.map e X) = τ • sub X
+28960:   prod (Ω Ω') [Finite Ω] [Nonempty Ω] [Finite Ω'] [Nonempty Ω'] : ∃ φ ψ : GaussianFoundations.Flag.Map (L.Sub Unit) (L.Sub Unit), IsProd φ ψ ∧
+28961:     (∀ X : S.L Ω, sub (S.inl Ω' X) = φ (sub X)) ∧ ∀ Y : S.L Ω', sub (S.inr Ω Y) = ψ (sub Y)
+28962:   clear {Ω ι} [Finite Ω] [Nonempty Ω] [Finite ι] {q : ι → Setoid Ω} (c t) : IsChart q → extendedHeight (sub (Ω := Ω) ((S.chart q c) t)) = 0
+28963:   full (Ω) {Y : L.Sub Unit} : (∀ σ τ : Aut L, (∀ X : S.L Ω, σ • sub X = τ • sub X) → σ • Y = τ • Y) →
+28964:     (∀ (τ : Aut L) (T : Set GaussianFoundations.Site), T.Countable → (∀ X : S.L Ω, On T (τ • sub X)) → On T (τ • Y)) → ∃ X : S.L Ω, sub X = Y
+28965: 
+28966: end ShtukaTheory
+
+===== lines 28978-28996 =====
+28978: namespace ShtukaTheory.ModelOverPrimes
+28979: 
+28980: open FiniteCoverTheory.Flags
+28981: open GaussianFoundations (Lin Sheaves Places PrimeDivisors On Bdl)
+28982: open GaussianFoundations.Flag (extendedHeight)
+28983: open GaussianFoundations.Motives (Aut Loc redAt)
+28984: open GaussianFoundations.Integers (PrimePlace placesOver)
+28985: open FiniteCoverTheory.DivisibilityMarkings.Host (IsEmb IsProd)
+28986: variable {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L]
+28987: 
+28988: open Classical in
+28989: def av (D : PrimeDivisors L Nat.Primes) (m : PrimePlace L → GaussianFoundations.Flag (L.Sub Unit)) : GaussianFoundations.Flag (L.Sub Unit) :=
+28990:   if h : Marks D m then (GaussianFoundations.Motives.average D (unitLoads h.supp.choose) 1 fun ω => (m ω)) else 0
+28991: 
+28992: variable {D : PrimeDivisors L Nat.Primes} {m : PrimePlace L → GaussianFoundations.Flag (L.Sub Unit)}
+28993: 
+28994: def Zones.hn (Z : Zones L) (C : AlgebraicPrime → GaussianFoundations.Flag (L.Sub Unit)) : GaussianFoundations.Flag (L.Sub Unit) := av Z.D fun ω => C (Z.pri ω)
+28995: 
+28996: end ShtukaTheory.ModelOverPrimes
+
+===== lines 29080-29163 =====
+29080: namespace ShtukaTheory.Model
+29081: 
+29082: open FiniteCoverTheory.Flags
+29083: open AbelianMotives.Flags
+29084: 
+29085: section
+29086: 
+29087: variable {α β γ M N : Type*} [Lattice M] [Lattice N]
+29088: 
+29089: theorem eval_le {f : α → M} {x : M} (h : ∀ a, f a ≤ x) (p : Formula α) : p.eval f ≤ x := sorry
+29090: 
+29091: theorem le_eval {f : α → M} {x : M} (h : ∀ a, x ≤ f a) (p : Formula α) : x ≤ p.eval f := sorry
+29092: 
+29093: end
+29094: 
+29095: variable {L M : Type} [CompleteLattice L] [GaussianFoundations.RankLattice L] [CompleteSpace L] [CompleteLattice M] [GaussianFoundations.RankLattice M] [CompleteSpace M]
+29096: 
+29097: def Below (p q : Formula L) : Prop := ∀ (M : Type) [Lattice M] (f : L → M), Monotone f → p.eval f ≤ q.eval f
+29098: 
+29099: variable (L) in
+29100: def Free : Type := Quotient (α := Formula L) ⟨fun p q => ∀ (M : Type) [Lattice M] (f : L → M), Monotone f → p.eval f = q.eval f,
+29101:   fun _ _ _ _ _ => rfl, fun h M _ f m => (h M f m).symm, fun h k M _ f m => (h M f m).trans (k M f m)⟩
+29102: 
+29103: namespace Free
+29104: 
+29105: def mk (p : Formula L) : Free L := Quotient.mk _ p
+29106: 
+29107: def eval {M : Type} [Lattice M] (f : L → M) (m : Monotone f) : Free L → M := Quotient.lift (Formula.eval f) fun _ _ h => h M f m
+29108: 
+29109: instance instLattice : Lattice (Free L) where
+29110:   le x y := ∀ (M : Type) [Lattice M] (f : L → M) (m : Monotone f), eval f m x ≤ eval f m y
+29111:   le_refl _ _ _ _ _ := le_rfl
+29112:   le_trans _ _ _ h k M _ f m := (h M f m).trans (k M f m)
+29113:   le_antisymm := by rintro ⟨p⟩ ⟨q⟩ h k; exact Quotient.sound fun M _ f m => (h M f m).antisymm (k M f m)
+29114:   sup := Quotient.map₂ .sup fun _ _ h _ _ k M _ f m => congrArg₂ max (h M f m) (k M f m)
+29115:   inf := Quotient.map₂ .inf fun _ _ h _ _ k M _ f m => congrArg₂ min (h M f m) (k M f m)
+29116:   le_sup_left := by rintro ⟨p⟩ ⟨q⟩ M _ f m; exact le_sup_left
+29117:   le_sup_right := by rintro ⟨p⟩ ⟨q⟩ M _ f m; exact le_sup_right
+29118:   sup_le := by rintro ⟨p⟩ ⟨q⟩ ⟨r⟩ h k M _ f m; exact sup_le (h M f m) (k M f m)
+29119:   inf_le_left := by rintro ⟨p⟩ ⟨q⟩ M _ f m; exact inf_le_left
+29120:   inf_le_right := by rintro ⟨p⟩ ⟨q⟩ M _ f m; exact inf_le_right
+29121:   le_inf := by rintro ⟨p⟩ ⟨q⟩ ⟨r⟩ h k M _ f m; exact le_inf (h M f m) (k M f m)
+29122: 
+29123: instance instBoundedOrder : BoundedOrder (Free L) where
+29124:   top := mk (.var ⊤)
+29125:   bot := mk (.var ⊥)
+29126:   le_top := by rintro ⟨p⟩ M _ f m; exact eval_le (fun _ => m le_top) p
+29127:   bot_le := by rintro ⟨p⟩ M _ f m; exact le_eval (fun _ => m bot_le) p
+29128: 
+29129: end Free
+29130: 
+29131: variable (L) in
+29132: structure Shares where
+29133:   ν : Formula L → ℝ
+29134:   mono {p q} : Below p q → ν p ≤ ν q
+29135:   add (p q) : ν (.inf p q) + ν (.sup p q) = ν p + ν q
+29136:   var (X) : ν (.var X) = GaussianFoundations.rk X
+29137: 
+29138: namespace Shares
+29139: 
+29140: variable (s : Shares L)
+29141: 
+29142: def val : Val (Free L) where
+29143:   eval := Quotient.lift s.ν fun _ _ h => (s.mono fun M _ f m => (h M f m).le).antisymm (s.mono fun M _ f m => (h M f m).ge)
+29144:   mono := by rintro ⟨p⟩ ⟨q⟩ h; exact s.mono h
+29145:   add := by rintro ⟨p⟩ ⟨q⟩; exact s.add p q
+29146: 
+29147: def Lat : Type := Cover.Compl s.val
+29148: 
+29149: instance instCompleteLatticeLat : CompleteLattice s.Lat := inferInstanceAs (CompleteLattice (Cover.Compl s.val))
+29150: 
+29151: instance instRankLatticeLat : GaussianFoundations.RankLattice s.Lat := inferInstanceAs (GaussianFoundations.RankLattice (Cover.Compl s.val))
+29152: 
+29153: theorem val_sub (p : Formula L) : s.val (Free.mk p) - s.val ⊥ = s.ν p := sorry
+29154: 
+29155: def sub : GaussianFoundations.Flag.Map L s.Lat := .ofRk (fun X => Cover.Compl.of s.val (.mk (.var X)))
+29156:   (fun _ _ h => OrderHomClass.mono (Cover.Compl.of s.val) fun _ _ _ m => m h) (map_top (Cover.Compl.of s.val))
+29157:   fun X => ((Cover.Compl.len_of s.val _).trans (s.val_sub (.var X))).trans (s.var X)
+29158: 
+29159: attribute [irreducible] sub
+29160: 
+29161: end Shares
+29162: 
+29163: end ShtukaTheory.Model
+
+===== lines 29177-29226 =====
+29177: namespace ShtukaTheory
+29178: 
+29179: open FiniteCoverTheory.Flags
+29180: open AbelianMotives.Flags Filter Topology Model
+29181: open GaussianFoundations (Lin Sheaves Places PrimeDivisors On Bdl)
+29182: open GaussianFoundations.Flag (extendedHeight)
+29183: open GaussianFoundations.Motives (Aut Loc redAt)
+29184: open GaussianFoundations.Integers (PrimePlace placesOver)
+29185: open FiniteCoverTheory.DivisibilityMarkings.Host (IsEmb IsProd)
+29186: 
+29187: def Model.depths (Δ : ℝ) : Ultrafilter ℝ := if 0 < Δ then pure Δ else .of (𝓝[>] 0)
+29188: 
+29189: namespace ModelOverPrimes
+29190: 
+29191: variable {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L] {D : PrimeDivisors L Nat.Primes}
+29192: 
+29193: variable (D) in
+29194: def redTo (x : PrimePlace L) (Δ : ℝ) : GaussianFoundations.Flag.Map (L.Sub Unit) ((Loc x.2 (Δ * D.ord x.1 x.2)).Sub Unit) := .ofSpec (redAt x.2 (Δ * D.ord x.1 x.2))
+29195: 
+29196: variable (D) in
+29197: theorem grade_redTo (x : PrimePlace L) (Δ : ℝ) : GaussianFoundations.Flag.Map.IsSpec (redTo D x Δ) := sorry
+29198: 
+29199: namespace Site
+29200: 
+29201: variable {S : Sites D} (ω : Site S) {Δ : ℝ}
+29202: 
+29203: def expr (Δ : ℝ) (p : Formula (L.Sub Unit)) : (Loc ω.v (Δ * ω.ord)).Sub Unit := p.eval (redTo D ω.x Δ)
+29204: 
+29205: def share (Δ : ℝ) (p : Formula (L.Sub Unit)) : ℝ := limUnder (depths Δ) fun d => GaussianFoundations.rk (ω.expr d p)
+29206: 
+29207: theorem tendsto_share (Δ : ℝ) (p) : Tendsto (fun d => GaussianFoundations.rk (ω.expr d p)) (depths Δ) (𝓝 (ω.share Δ p)) := sorry
+29208: 
+29209: def shares (Δ : ℝ) : Shares (L.Sub Unit) where
+29210:   ν := ω.share Δ
+29211:   mono {p q} b := le_of_tendsto_of_tendsto' (ω.tendsto_share Δ p) (ω.tendsto_share Δ q) fun d =>
+29212:     FiniteCoverTheory.DivisibilityMarkings.Av.NeutralBundleDegrees.len_le_len (b _ _ (redTo D ω.x d).monotone)
+29213:   add p q := tendsto_nhds_unique ((ω.tendsto_share Δ _).add (ω.tendsto_share Δ _))
+29214:     (((ω.tendsto_share Δ p).add (ω.tendsto_share Δ q)).congr fun d => (FiniteCoverTheory.DivisibilityMarkings.Av.NeutralBundleDegrees.len_modular (ω.expr d p) (ω.expr d q)).symm)
+29215:   var X := tendsto_nhds_unique (ω.tendsto_share Δ _)
+29216:     (tendsto_const_nhds.congr fun d => (((grade_redTo D ω.x d).scales.rk_eq X).trans (one_mul _)).symm)
+29217: 
+29218: abbrev Red (Δ : ℝ) : Type := (ω.shares Δ).Lat
+29219: 
+29220: abbrev red (Δ : ℝ) : GaussianFoundations.Flag.Map (L.Sub Unit) (ω.Red Δ) := (ω.shares Δ).sub
+29221: 
+29222: end Site
+29223: 
+29224: end ModelOverPrimes
+29225: 
+29226: end ShtukaTheory
+
+===== lines 29238-29262 =====
+29238: namespace ShtukaTheory
+29239: 
+29240: open FiniteCoverTheory.Flags
+29241: open AbelianMotives.Flags MeasureTheory
+29242: open GaussianFoundations (Lin Sheaves Places PrimeDivisors On Bdl)
+29243: open GaussianFoundations.Flag (extendedHeight)
+29244: open GaussianFoundations.Motives (Aut Loc redAt)
+29245: open GaussianFoundations.Integers (PrimePlace placesOver)
+29246: open FiniteCoverTheory.DivisibilityMarkings.Host (IsEmb IsProd)
+29247: variable {L : Lin} [GaussianFoundations.World L] [Sheaves L] [Places L] {Z : ModelOverPrimes.Zones L}
+29248: 
+29249: structure HeightedPlaceSystem.In (𝒲 : HeightedPlaceSystem) (S : ModelOverPrimes.Sites Z.D) extends 𝒲.toSystem.In L where
+29250:   ht_eq {Ω} (X : 𝒲.L Ω) : 𝒲.ht X = extendedHeight (sub X)
+29251:   hn_eq {Ω} {C : AlgebraicPrime → GaussianFoundations.Flag (𝒲.L Ω)} : AlgebraicPrime.Simple C → GaussianFoundations.Flag.map (𝒲.hn C) sub = Z.hn fun v => GaussianFoundations.Flag.map (C v) sub
+29252:   place : ModelOverPrimes.Site S × GalQ → 𝒲.Place
+29253:   law : MeasurePreserving place (volume.prod haar) volume
+29254:   onto : Function.Surjective place
+29255:   site : 𝒲.Place → ModelOverPrimes.Site S
+29256:   site_place (x) : site (place x) = x.1
+29257:   law_site : MeasurePreserving site
+29258:   char_site (ω) : 𝒲.char ω = (site ω).pri.p
+29259:   prime_site (ω) : 𝒲.pri ω = (site ω).pri
+29260:   red_eq (ω Δ Ω) : ∃ e : GaussianFoundations.Flag.Map ((𝒲.R ω Δ).L Ω) ((site ω).Red Δ), GaussianFoundations.Flag.Map.IsEmb e ∧ ∀ X, e ((𝒲.red ω Δ).sub X) = (site ω).red Δ (sub X)
+29261: 
+29262: end ShtukaTheory
+
+===== lines 37220-37220 =====
+37220: open ShtukaTheory
+
+===== lines 37222-37223 =====
+37222: def Shtukas : Prop := ∃ (_ : NoisesExist) (B : Base) (S : ModelOverPrimes.Sites B.zones.D) (W : HeightedPlaceSystem), Nonempty (W.In S) ∧
+37223:   Scaling.TheoremC W ∧ Statement.RepresentationHasShtuka W ∧ LangTheoremOverIntegers W ∧ ∀ m : Positive.Motive, m.IsPositive W
+
+===== lines 37755-37755 =====
+37755: theorem shtukas_definition : AbelianMotives.Shtukas ∧ ∀ B : AbelianMotives.Base, (type_of% (GaussianFoundations.Crossings.κ_spec B.R.curve)) ∧ B.R.curve.square.thin.NeBot := sorry
+

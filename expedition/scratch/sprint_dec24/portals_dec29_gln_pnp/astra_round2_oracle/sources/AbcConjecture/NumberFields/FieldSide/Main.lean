@@ -1,0 +1,27 @@
+import AbcConjecture.NumberFields.FieldSide.Assembly
+import AbcConjecture.NumberFields.FieldSide.HouseCalculus
+import AbcConjecture.NumberFields.FieldSide.MinkowskiIdealLattice
+import AbcConjecture.NumberFields.FieldSide.FractionHeight
+import AbcConjecture.NumberFields.FieldSide.RadicalBound
+import AbcConjecture.NumberFields.FieldSide.PrimesByOrder
+import AbcConjecture.NumberFields.FieldSide.Bezout
+import AbcConjecture.NumberFields.FieldSide.HeightLaws
+import AbcConjecture.NumberFields.FieldSide.PsiRadical
+import AbcConjecture.NumberFields.FieldSide.PsiComplex
+import AbcConjecture.NumberFields.FieldSide.LetterRelations
+import AbcConjecture.NumberFields.FieldSide.PsiHeight
+import AbcConjecture.NumberFields.FieldSide.BoundedHouseOrbit
+import AbcConjecture.NumberFields.FieldSide.Representative
+import AbcConjecture.NumberFields.FieldSide.PrimeClassSplitting
+import AbcConjecture.NumberFields.FieldSide.ApproximateUnit
+import AbcConjecture.NumberFields.FieldSide.LetterElementsExist
+import AbcConjecture.NumberFields.FieldSide.LetterUpperBound
+import AbcConjecture.NumberFields.FieldSide.LetterLowerBound
+
+namespace AbcNumberFields.F
+
+theorem fieldStage : AbcNumberFields.UniformInequality.FieldStage fieldStageConst :=
+  fieldStage_of houseCalculus minkowskiUpper heightFraction radicalBound sorting bezout heightLaws psiRadical psiComplex letterRelations psiHeightOf boundedOf
+    representativeOf splitOf nearUnitOf rawOf letterUpperOf letterLowerOf
+
+end AbcNumberFields.F

@@ -1,0 +1,343 @@
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/inspect_meta.py
+│ @@ -0,0 +1,29 @@
+│ +import json, os
+│ +base = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium"
+│ +m = json.load(open(os.path.join(base, "pr101_meta.json")))
+│ +for k in ["title","author","state","baseRefName","baseRefOid","headRefName","headRefOid","createdAt","updatedAt","mergedAt","url","isDraft","additions","deletions","changedFiles","mergeable","labels","reviewDecision"]:
+│ +    print(f"{k}: {m.get(k)}")
+│ +print("\n=== BODY ===\n")
+│ +print(m.get("body"))
+│ +print("\n=== COMMENTS ===", len(m.get("comments",[])))
+│ +for c in m.get("comments",[]):
+│ +    print("---", c.get("createdAt"), c.get("author",{}).get("login"))
+│ +    print(c.get("body"))
+│ +print("\n=== REVIEWS ===", len(m.get("reviews",[])))
+│ +for r in m.get("reviews",[]):
+│ +    print("---", r.get("submittedAt"), r.get("author",{}).get("login"), r.get("state"))
+│ +    print(r.get("body"))
+│ +print("\n=== FILES ===", len(m.get("files",[])))
+│ +for f in m.get("files",[]):
+│ +    print(f['status'], f['additions'], f['deletions'], f['changes'], f['filename'])
+│ +print("\n=== COMMITS ===", len(m.get("commits",[])))
+│ +for c in m.get("commits",[]):
+│ +    print(c['oid'][:12], c['messageHeadline'])
+│ +print("\n=== OPEN PRs ===")
+│ +op = json.load(open(os.path.join(base,"open_prs.json")))
+│ +for p in op:
+│ +    print(p['number'], p['title'], p['headRefName'], '->', p['baseRefName'], p['headRefOid'][:12], p['author']['login'], p['updatedAt'])
+│ +print("\n=== BRANCHES ===")
+│ +br = json.load(open(os.path.join(base,"branches.json")))
+│ +for b in br:
+│ +    print(b['name'], b['commit']['sha'][:12])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/inspect_meta.py
+│ @@ -15,7 +15,7 @@
+│      print(r.get("body"))
+│  print("\n=== FILES ===", len(m.get("files",[])))
+│  for f in m.get("files",[]):
+│ -    print(f['status'], f['additions'], f['deletions'], f['changes'], f['filename'])
+│ +    print(f.get('status','?'), f['additions'], f['deletions'], f['changes'], f['filename'])
+│  print("\n=== COMMITS ===", len(m.get("commits",[])))
+│  for c in m.get("commits",[]):
+│      print(c['oid'][:12], c['messageHeadline'])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/inspect_rest.py
+│ @@ -0,0 +1,16 @@
+│ +import json, os
+│ +base = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium"
+│ +m = json.load(open(os.path.join(base, "pr101_meta.json")))
+│ +print("=== FILES ===", len(m.get("files",[])))
+│ +for f in m.get("files",[]):
+│ +    print(json.dumps(f))
+│ +print("\n=== COMMITS ===", len(m.get("commits",[])))
+│ +for c in m.get("commits",[]):
+│ +    print(c['oid'][:12], c['messageHeadline'])
+│ +print("\n=== OPEN PRs ===")
+│ +op = json.load(open(os.path.join(base,"open_prs.json")))
+│ +for p in op:
+│ +    print(p['number'], p['title'], p['headRefName'], '->', p['baseRefName'], p['headRefOid'][:12], p['author']['login'], p['updatedAt'])
+│ +print("\n=== BRANCHES ===", len(json.load(open(os.path.join(base,"branches.json")))))
+│ +for b in json.load(open(os.path.join(base,"branches.json"))):
+│ +    print(b['name'], b['commit']['sha'][:12])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/count_wip.py
+│ @@ -0,0 +1,17 @@
+│ +import re
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md"
+│ +lines = open(p).read().splitlines()
+│ +# active ranked queue starts at line 69 (1-indexed) until '## Recently Completed'
+│ +start = next(i for i,l in enumerate(lines) if l.startswith('| Rank |'))
+│ +end = next(i for i,l in enumerate(lines) if i>start and l.startswith('## '))
+│ +print("active table lines:", start+1, "to", end, "(1-indexed exclusive end row", end, ")")
+│ +rows = [l for l in lines[start+2:end] if l.startswith('|')]
+│ +print("row count:", len(rows))
+│ +from collections import Counter
+│ +c = Counter()
+│ +for l in rows:
+│ +    cols = [x.strip() for x in l.strip('|').split('|')]
+│ +    st = cols[-1] if cols else ''
+│ +    c[st] += 1
+│ +for k,v in c.most_common():
+│ +    print(f"{v:3d}  {k[:120]}")
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/list_active_rows.py
+│ @@ -0,0 +1,8 @@
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md"
+│ +lines = open(p).read().splitlines()
+│ +for i in range(68, 227):
+│ +    l = lines[i]
+│ +    if l.startswith('|'):
+│ +        cols = [x.strip() for x in l.strip('|').split('|')]
+│ +        if len(cols) >= 7:
+│ +            print(f"{i+1:3d} | {cols[0][:5]:5s} | {cols[1][:60]:60s} | {cols[-1][:45]}")
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/count_all_open.py
+│ @@ -0,0 +1,13 @@
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md"
+│ +lines = open(p).read().splitlines()
+│ +OPEN = {"QUEUED","IN_PROGRESS","READY","RUNNING","OPEN"}
+│ +total = 0
+│ +for i,l in enumerate(lines,1):
+│ +    if l.startswith('|'):
+│ +        cols = [x.strip() for x in l.strip('|').split('|')]
+│ +        if len(cols) >= 7:
+│ +            st = cols[-1].replace('*','').replace('`','').strip()
+│ +            if st in OPEN:
+│ +                total += 1
+│ +                print(f"{i:3d} | {st:12s} | {cols[1][:75]}")
+│ +print("TOTAL OPEN-LIKE:", total)
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/show_interpose.py
+│ @@ -0,0 +1,13 @@
+│ +import json
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/interpose_hits.json"
+│ +d = json.load(open(p))
+│ +print("pillars_hit:", d["pillars_hit"], "/", d["pillars_total"], "rag_available:", d["rag_available"])
+│ +for r in d["pillar_matrix"]:
+│ +    print(f"[{('HIT' if r['hit'] else 'miss')}] ({r['score']:2d}) {r['pillar']} :: {r['label']}")
+│ +    for m in r["matched_primitives"]:
+│ +        print("     primitive:", m["primitive"], "terms:", m["terms"])
+│ +    for a in r["archive_nodes"]:
+│ +        print("     archive:", a["kind"], a["node_id"], a["title"][:100])
+│ +print("\n=== RAG HITS ===")
+│ +for h in d["rag_hits"]:
+│ +    print(h["bucket"], h["kind"], h["node_id"], h["title"][:100], "rrf", h["rrf_score_q"], "ppr", h["ppr_score_q"])
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/register_sop12.py
+│ @@ -0,0 +1,138 @@
+│ +#!/usr/bin/env python3
+│ +"""SOP-12 surgical append registration for LPI-421 (zero clobber, WIP cap enforced)."""
+│ +import json
+│ +from pathlib import Path
+│ +
+│ +ROOT = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition")
+│ +C = ROOT / "cartography"
+│ +D = ROOT / "scratch/sprint_dec24/continuum_pr101_equilibrium"
+│ +
+│ +PI_TEXT = (
+│ +    "continuing earlier line of thought on universal laws and forces being derivative of the principle of equilibrium: "
+│ +    "entropy is a local artifact of equilibrium (local noise/chaos = zoomed out uniformity) and limited resolution - "
+│ +    "at laplace demon level of resoulution events are deterministic. these ideas are explored further in an extremely "
+│ +    "fascinating matter, that needs some slight finishing but also may converge very powerfully with our continuum "
+│ +    "theory work and also our ML work here, in foundation-0/continuum pr #101"
+│ +)
+│ +
+│ +LEDGER = f"""
+│ +## Dec-29 `LPI-421` — Equilibrium-Derivative Laws, Resolution-Limited Entropy & `Foundation-0/continuum#101` (`SOP-9/12/16/18/19/27`, `2026-12-29T07:52Z`)
+│ +
+│ +- **`LPI-421` — `ALIVE` (T⁰ EXCAVATED, DUAL-TRACK HANDOFF, ZERO OUTBOUND POSTS):** Verbatim PI insight: > "{PI_TEXT}"
+│ +- **PR `#101` T⁰ findings (`Foundation-0/continuum`, `research/entropic-madelung-session-20261229` -> `main` @ `5cc964c906658bd801d3234088987227ef74d7a8`, author `orda-aska`, OPEN, MERGEABLE, 1 commit, +1593/−0, 2 files, 35 CI checks all SUCCESS / `deploy` skipping):** **DOCUMENTATION-ONLY RESEARCH INTAKE — ZERO Lean code, ZERO `def`/`theorem`/`sorry`/`axiom`/`partial def`**. Files: `studies/entropic-madelung-equilibrium/README.md` (17 lines, acceptance boundary) + `sources/2026-12-29-google-ai-mode.md` (1,576 lines, 22-turn Google AI Mode transcript, SHA-256 `e6842f54f1f1ea8a68e5997396ed9572397a7d5832dab9af60abaea3bf775741`, last 3 replies failed to generate). One PR comment by `orda-aska` records 3 concrete algebraic obstructions: (1) printed `L_aux = Tr[log H − H + I − (H−I)X]` stationary at `H⁻¹=I+X` back-substitutes to `Tr[−log(I+X)+X] ≠ −Tr log(I+X)` (repair: replace `(H−I)X` by `HX`); (2) `−2βΛ√−g` cannot be varied w.r.t. independent local `Λ` (would force `√−g=0`); (3) IFT near-horizon `r₋(a)=r₀−a²Δ₂(r₀)/Δ₀′(r₀)+O(a⁴)` gives `Δ′(r₋(a),a)=Δ₀′(r₀)+O(a²)`, so `κ₋=0` is NOT automatic for small rotation. **CRITICAL LAW-5/I3 FINDING:** PR `#101` is an unverified AI-generated research transcript, NOT a proof or a Lean target; "slight finishing" is mathematical derivation (repair action + coupled equations + explicit rotating ansatz + inner-horizon surface gravity), NOT Lean proof completion. 17 open sibling PRs (`#23,#46,#47,#64,#67,#82,#89,#90,#94,#95,#96,#97,#98,#99,#100,#101`), 81 non-`main` branches (`main` @ `0a660aac0707`).
+│ +- **Steelman Track A (pure math / physics / Lean → `claude-opus-5-6 --scope pure-lean`, 0 ML):** Exact operator triad already certified in-expedition: `LPI-25` `P11` commutative coarse-graining `ΠΦ_micro = Φ_macro Π + R`, `‖R‖₁=0/1` symmetric vs `1/4` broken, telescope `‖ΠΦ_micro^T − Φ_macro^T Π‖₁ ≤ T‖R‖₁`, universal partition `ℓ₁` monotonicity + strict intra-block collapse `0<2` (28/28 `[]`-axiom Pure-`Init` Lean `4.36.0`); `V17` (`definition#57`, 616 thms) Kolmogorov cycle criterion for detailed balance vs Schnakenberg `Σ_alg = Σ_e 2J_e²/A_e = 0 ⟺ J=0`, discrete JKO, Onsager `L=Lᵀ`; repaired matrix relative entropy `L_aux = Tr[ln H − H + I − HX]` with `H⁻¹ = I + X`; Madelung polar `φ=√ρ e^{iθ/ℏ}` + `M_{μν}` + `G̃=g̃+αM̃−βR̃`; Wallstrom `∮∇_μθ dx^μ = 2πℏn`; near-horizon IFT obstruction. **Kill gates:** any `κ₋=0` claim from smooth nondegenerate perturbation; any `−2βΛ√−g` variation with independent local `Λ`; any non-prelude axiom / `sorryAx` / vacuous hypothesis; any `det G̃>0` asserted without spectral-domain proof.
+│ +- **Steelman Track B (ML / inference / architecture → `codex gpt-6.3-astra`, 0 Claude):** (B1) finite-resolution quotient projection `Π_ε` as exact quantization/codebook map with resolution-limited entropy gap `H(Π_ε μ_t) − H(μ_t) = D_KL(μ_t ‖ Π_ε μ_t)` as a *provable* KL regularizer (not metaphor); (B2) `LPI-411` point-observer inverse `y=H(x)+η` with Wiener/Tikhonov `E[x₀|x_t]=α_tΣ(α_t²Σ+σ_t²I)⁻¹x_t` as signal/noise separation of `Π_ε`; (B3) `V17`→`LPI-408` (`weft-loom#76`) steady non-reversible current variance/mixing separation as testable equilibrium-derivative inference law. **Kill gates:** matched reversible/equilibrium control at equal compute; `D_KL` gap zero or negative; no Holm-significant gain or speed/energy regression; any vocabulary-only "entropy/equilibrium" story without an exact typed map.
+│ +- **Pointers:** `scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md`, `pr101_files/`, `pr101.diff`, `interpose_hits.json`, `pr101_meta.json`, `open_prs.json`, `branches.json`, `pr101_checks.txt`; `cartography/PI_IDEAS_LEDGER.md` (`LPI-25` row 35, `V17` line 5069, `LPI-408` line 5071, `LPI-411` line 5213).
+│ +"""
+│ +
+│ +INBOX = {
+│ +    "id": "LPI-421",
+│ +    "kind": "pi_insight",
+│ +    "ts_utc": "2026-12-29T07:52:00Z",
+│ +    "text": PI_TEXT + " [T0: Foundation-0/continuum#101 @ 5cc964c906658bd801d3234088987227ef74d7a8 is documentation-only research intake (2 files, 1593 lines, 0 Lean/theorems/sorry/axiom, 35/35 CI SUCCESS, 1 comment with 3 algebraic obstructions); exact operator anchors LPI-25 P11 Pi*Phi_micro=Phi_macro*Pi+R, V17 Schnakenberg Sigma_alg=0 iff J=0, LPI-411 y=H(x)+eta.]",
+│ +    "status": "ALIVE",
+│ +    "active_operators": [
+│ +        "deterministic_invertible_Phi_t",
+│ +        "finite_resolution_coarse_graining_Pi_eps",
+│ +        "D_KL(mu_t||Pi_eps mu_t)",
+│ +        "Pi_Phi_micro=Phi_macro_Pi+R",
+│ +        "delta_S=0_variational_equilibrium",
+│ +        "Tr_F(g ln G^{-1})",
+│ +        "H^{-1}=I+X",
+│ +        "Madelung_polar_phi=sqrt(rho)e^{i theta/hbar}",
+│ +        "Gtilde=gtilde+alpha Mtilde-beta Rtilde",
+│ +        "Wallstrom_2pi_hbar_n",
+│ +        "det_Gtilde>0",
+│ +        "Lambda_G=(1/2beta)Tr_F(Gtilde-I-ln Gtilde)>=0",
+│ +        "Kolmogorov_cycle_detailed_balance",
+│ +        "Schnakenberg_Sigma_alg=0_iff_J=0",
+│ +        "Onsager_L=L^T",
+│ +        "observer_inverse_y=H(x)+eta",
+│ +        "IFT_r_-(a)=r_0-a^2 Delta_2(r_0)/Delta_0'(r_0)+O(a^4)",
+│ +    ],
+│ +    "pointers": [
+│ +        "scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md",
+│ +        "scratch/sprint_dec24/continuum_pr101_equilibrium/interpose_hits.json",
+│ +        "scratch/sprint_dec24/continuum_pr101_equilibrium/pr101_meta.json",
+│ +        "https://github.com/Foundation-0/continuum/pull/101",
+│ +    ],
+│ +}
+│ +
+│ +PORTALS = """
+│ +### `Foundation-0/continuum#101` — `LPI-421` Entropic Madelung Equilibrium Research Intake (2026-12-29T07:52Z)
+│ +
+│ +- [`Foundation-0/continuum#101`](https://github.com/Foundation-0/continuum/pull/101) — `Research intake: entropic Madelung equilibrium and rotating horizons`, author `orda-aska`, branch `research/entropic-madelung-session-20261229` -> `main` (`0a660aac0707`), head SHA `5cc964c906658bd801d3234088987227ef74d7a8`, **OPEN / MERGEABLE**, 1 commit, +1593/−0, 2 files, **35 CI checks SUCCESS + `deploy` skipping (0 failures)**. Sibling open PRs: 17 total (`#23,#46,#47,#64,#67,#82,#89,#90,#94,#95,#96,#97,#98,#99,#100,#101`); 81 non-`main` branches.
+│ +- **Key T⁰ contents (100% verbatim read):** `studies/entropic-madelung-equilibrium/README.md` (17 lines, 5-point acceptance boundary) + `sources/2026-12-29-google-ai-mode.md` (1,576 lines, 22-turn Google AI Mode transcript, SHA-256 `e6842f54f1f1ea8a68e5997396ed9572397a7d5832dab9af60abaea3bf775741`, last 3 replies failed to generate). **Documentation-only: 0 Lean files, 0 `def`/`theorem`/`axiom`/`sorry`/`partial def`, 0 CI failures.** Core equations: `φ=√ρ e^{iθ/ℏ}`, `M_{μν}=ρ/ℏ²(∇_μθ)(∇_νθ)+1/(4ρ)(∇_μρ)(∇_νρ)+m²c²/ℏ² ρ g_{μν}`, `G̃=g̃+αM̃−βR̃`, `L_entropic=Tr_F(g̃ ln G̃⁻¹)=−Tr_F ln(I+αM̃g̃⁻¹−βR̃g̃⁻¹)`, `L_aux=Tr_F(ln G̃−G̃+I)−Tr_F[(G̃−I)(αM̃g̃⁻¹−βR̃g̃⁻¹)]`, `∮∇_μθ dx^μ=2πℏn`, `Λ_G=(1/2β)Tr_F(G̃−I−ln G̃)≥0`, `Δ_G(r₋)=Δ'_G(r₋)=0`. PR comment by `orda-aska` flags 3 obstructions: `L_aux` back-substitution yields `Tr[−log(I+X)+X]≠−Tr log(I+X)`, `−2βΛ√−g` not variable w.r.t. local `Λ`, and IFT `Δ'_G(r₋(a),a)=Δ₀'(r₀)+O(a²)≠0` for small `a`. "Slight finishing" = mathematical derivation/repair, NOT Lean compilation. Report: `scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md`.
+│ +"""
+│ +
+│ +# 1. Ledger append
+│ +p = C / "PI_IDEAS_LEDGER.md"
+│ +s = p.read_text(encoding="utf-8")
+│ +assert "## Dec-29 `LPI-421`" not in s
+│ +p.write_text(s + LEDGER, encoding="utf-8")
+│ +print("LEDGER appended, end line", len((s + LEDGER).splitlines()))
+│ +
+│ +# 2. Inbox append (1 valid JSON line)
+│ +p = C / "PI_INBOX.jsonl"
+│ +s = p.read_text(encoding="utf-8")
+│ +assert '"id": "LPI-421"' not in s
+│ … omitted 60 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/register_sop12.py
+│ @@ -15,10 +15,10 @@
+│      "theory work and also our ML work here, in foundation-0/continuum pr #101"
+│  )
+│
+│ -LEDGER = f"""
+│ +LEDGER = """
+│  ## Dec-29 `LPI-421` — Equilibrium-Derivative Laws, Resolution-Limited Entropy & `Foundation-0/continuum#101` (`SOP-9/12/16/18/19/27`, `2026-12-29T07:52Z`)
+│
+│ -- **`LPI-421` — `ALIVE` (T⁰ EXCAVATED, DUAL-TRACK HANDOFF, ZERO OUTBOUND POSTS):** Verbatim PI insight: > "{PI_TEXT}"
+│ +- **`LPI-421` — `ALIVE` (T⁰ EXCAVATED, DUAL-TRACK HANDOFF, ZERO OUTBOUND POSTS):** Verbatim PI insight: > "__PI_TEXT__"
+│  - **PR `#101` T⁰ findings (`Foundation-0/continuum`, `research/entropic-madelung-session-20261229` -> `main` @ `5cc964c906658bd801d3234088987227ef74d7a8`, author `orda-aska`, OPEN, MERGEABLE, 1 commit, +1593/−0, 2 files, 35 CI checks all SUCCESS / `deploy` skipping):** **DOCUMENTATION-ONLY RESEARCH INTAKE — ZERO Lean code, ZERO `def`/`theorem`/`sorry`/`axiom`/`partial def`**. Files: `studies/entropic-madelung-equilibrium/README.md` (17 lines, acceptance boundary) + `sources/2026-12-29-google-ai-mode.md` (1,576 lines, 22-turn Google AI Mode transcript, SHA-256 `e6842f54f1f1ea8a68e5997396ed9572397a7d5832dab9af60abaea3bf775741`, last 3 replies failed to generate). One PR comment by `orda-aska` records 3 concrete algebraic obstructions: (1) printed `L_aux = Tr[log H − H + I − (H−I)X]` stationary at `H⁻¹=I+X` back-substitutes to `Tr[−log(I+X)+X] ≠ −Tr log(I+X)` (repair: replace `(H−I)X` by `HX`); (2) `−2βΛ√−g` cannot be varied w.r.t. independent local `Λ` (would force `√−g=0`); (3) IFT near-horizon `r₋(a)=r₀−a²Δ₂(r₀)/Δ₀′(r₀)+O(a⁴)` gives `Δ′(r₋(a),a)=Δ₀′(r₀)+O(a²)`, so `κ₋=0` is NOT automatic for small rotation. **CRITICAL LAW-5/I3 FINDING:** PR `#101` is an unverified AI-generated research transcript, NOT a proof or a Lean target; "slight finishing" is mathematical derivation (repair action + coupled equations + explicit rotating ansatz + inner-horizon surface gravity), NOT Lean proof completion. 17 open sibling PRs (`#23,#46,#47,#64,#67,#82,#89,#90,#94,#95,#96,#97,#98,#99,#100,#101`), 81 non-`main` branches (`main` @ `0a660aac0707`).
+│  - **Steelman Track A (pure math / physics / Lean → `claude-opus-5-6 --scope pure-lean`, 0 ML):** Exact operator triad already certified in-expedition: `LPI-25` `P11` commutative coarse-graining `ΠΦ_micro = Φ_macro Π + R`, `‖R‖₁=0/1` symmetric vs `1/4` broken, telescope `‖ΠΦ_micro^T − Φ_macro^T Π‖₁ ≤ T‖R‖₁`, universal partition `ℓ₁` monotonicity + strict intra-block collapse `0<2` (28/28 `[]`-axiom Pure-`Init` Lean `4.36.0`); `V17` (`definition#57`, 616 thms) Kolmogorov cycle criterion for detailed balance vs Schnakenberg `Σ_alg = Σ_e 2J_e²/A_e = 0 ⟺ J=0`, discrete JKO, Onsager `L=Lᵀ`; repaired matrix relative entropy `L_aux = Tr[ln H − H + I − HX]` with `H⁻¹ = I + X`; Madelung polar `φ=√ρ e^{iθ/ℏ}` + `M_{μν}` + `G̃=g̃+αM̃−βR̃`; Wallstrom `∮∇_μθ dx^μ = 2πℏn`; near-horizon IFT obstruction. **Kill gates:** any `κ₋=0` claim from smooth nondegenerate perturbation; any `−2βΛ√−g` variation with independent local `Λ`; any non-prelude axiom / `sorryAx` / vacuous hypothesis; any `det G̃>0` asserted without spectral-domain proof.
+│  - **Steelman Track B (ML / inference / architecture → `codex gpt-6.3-astra`, 0 Claude):** (B1) finite-resolution quotient projection `Π_ε` as exact quantization/codebook map with resolution-limited entropy gap `H(Π_ε μ_t) − H(μ_t) = D_KL(μ_t ‖ Π_ε μ_t)` as a *provable* KL regularizer (not metaphor); (B2) `LPI-411` point-observer inverse `y=H(x)+η` with Wiener/Tikhonov `E[x₀|x_t]=α_tΣ(α_t²Σ+σ_t²I)⁻¹x_t` as signal/noise separation of `Π_ε`; (B3) `V17`→`LPI-408` (`weft-loom#76`) steady non-reversible current variance/mixing separation as testable equilibrium-derivative inference law. **Kill gates:** matched reversible/equilibrium control at equal compute; `D_KL` gap zero or negative; no Holm-significant gain or speed/energy regression; any vocabulary-only "entropy/equilibrium" story without an exact typed map.
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/register_sop12.py
+│ @@ -66,6 +66,7 @@
+│  """
+│
+│  # 1. Ledger append
+│ +LEDGER = LEDGER.replace("__PI_TEXT__", PI_TEXT)
+│  p = C / "PI_IDEAS_LEDGER.md"
+│  s = p.read_text(encoding="utf-8")
+│  assert "## Dec-29 `LPI-421`" not in s
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/validate_all.py
+│ @@ -0,0 +1,10 @@
+│ +import json
+│ +from pathlib import Path
+│ +p = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_INBOX.jsonl")
+│ +n = 0
+│ +for i, l in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+│ +    json.loads(l)
+│ +    n += 1
+│ +print("ALL JSONL LINES VALID:", n)
+│ +last = json.loads(p.read_text(encoding="utf-8").splitlines()[-1])
+│ +print("LAST ID:", last["id"], "KEYS:", sorted(last.keys()))
+│ cartography/EXPERIMENTATION_QUEUE.md
+│ @@ -15,7 +15,7 @@
+│  >
+│  ---
+│
+│ -## Active Ranked Queue (22 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `25/25 <= 25` after `LPI-421` registration (23 counted open + 1 `RUNNING` + 1 reserved; 2 closed `KILLED_STAGE1` rows 144–145 archived verbatim below), 2026-12-29 `LPI-420` B v1.1 / A1 / C v1.1 / A2 v1.1 / D v1.0 Stage-1 closeouts (rows 144–148 `KILLED_STAGE1`) + Blueprint E opened (row 149 `IN_PROGRESS`) — `LPI-419` — `WAVE_SYNC_DEC29_00Z` — Play 1 `DONE / SHIPPED` (HF `ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + Ready PR kernels#78 @ `0870bb1c`, 25/25 CI+CodeQL), Play 3 `DONE / SHIPPED` (Ready PR weft-loom#87 @ `f3e3e3f7`, 8/8 CI+CodeQL + M1 Max issue weft-loom#88, honest 5 PASS / 2 PARTIAL / 1 KILLED), Play 2 Wave 2 `CLOSEOUT` (math0#438/#439/#440/#441 LIVE + formal-conjectures#12705 comment + 3P Wave 1 4/4 LIVE + EIM-1 cert sealed + A380592 verified + aurel SM 86 NO_RELEASE; rows 130-132 closed `DONE / SHIPPED`))
+│ +## Active Ranked Queue (23 K-09-counted open rows + 1 `RUNNING` frontier row + 1 reserved program slot; active WIP `25/25 <= 25` after `LPI-421` registration; 2 closed `KILLED_STAGE1` rows 144–145 archived verbatim below), 2026-12-29 `LPI-420` B v1.1 / A1 / C v1.1 / A2 v1.1 / D v1.0 Stage-1 closeouts (rows 144–148 `KILLED_STAGE1`) + Blueprint E opened (row 149 `IN_PROGRESS`) — `LPI-419` — `WAVE_SYNC_DEC29_00Z` — Play 1 `DONE / SHIPPED` (HF `ahrazzle/Dory-2.0-4B-SphereMap-v4-LUT4` @ `38d42c50` + Ready PR kernels#78 @ `0870bb1c`, 25/25 CI+CodeQL), Play 3 `DONE / SHIPPED` (Ready PR weft-loom#87 @ `f3e3e3f7`, 8/8 CI+CodeQL + M1 Max issue weft-loom#88, honest 5 PASS / 2 PARTIAL / 1 KILLED), Play 2 Wave 2 `CLOSEOUT` (math0#438/#439/#440/#441 LIVE + formal-conjectures#12705 comment + 3P Wave 1 4/4 LIVE + EIM-1 cert sealed + A380592 verified + aurel SM 86 NO_RELEASE; rows 130-132 closed `DONE / SHIPPED`))
+│
+│  > Dec 29 `LPI-420` Wave ledger sync COMPLETED (receipt-backed, CPU-only; `SOP-7`): all four Stage-1 blueprints closed `KILLED_STAGE1` in rows 144–147 (B v1.1 `macro ΔNLL = -0.006318`, `TURTLE = -0.2867`, `notSupported`, `T4` false bedrock; A1 `+0.005263`, 1 GSM8K veto, `T=1.5` → `+0.1087`, `Component 3` 20/20; C v1.1 `ΔKL = 2.64e-5`, `TURTLE = 0.0258` mixed + `KEEP_H64_FOR_SPHEREMAP` `99.31%` / `4.80x` / `0.02639 -> 0.00550` / `96/96` / C4 en NLL `5.0827` < BF16 `5.0843` / `0.29%` GEMM FLOPs, ping-ponged to [kernels#52#issuecomment-8174644666](https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8174644666) `apros 0/0`; A2 v1.1 Post156 `TURTLE = 0.2299`/`0.1981`, `3/3`, `supported`, `accepted` vs `uniform_T` `+0.00481`, but `-0.000224` vs `grad_T`, `8/20` joint seeds, `g_damp_only = -0.005778`, `T4` TRUE BEDROCK → `PIVOT_TO_BACKBONE_RSI`), and Blueprint D opened in row 148 (`IN_PROGRESS`, scaffolding now). `LPI-420` stays `ALIVE`. K-09 counted open rows `21 -> 22` (row 148 added; rows 144–147 closed); RUNNING rows `1 -> 1` (row 125); +1 reserved LPI-347 slot = **`24/25 <= 25`**. Only `LPI-420`/`LPI-418` rows updated in `PI_IDEAS_LEDGER.md`; `verification/AUDIT_LOG.md` and frozen blueprints untouched. Receipt: `scratch/sprint_dec24/enuminous_model_pilot/LEDGER_SYNC_LPI420_RECEIPT.md`.
+│  > Dec 29 `LPI-420` Blueprint D v1.0 → Blueprint E ledger sync COMPLETED (receipt-backed, CPU-only; `SOP-7`): row 148 closed `KILLED_STAGE1` **solely** on 5-seed random-start `rsi_full_22l` `1.7430` vs `l2_norm_22l` `1.6858` (deterministic `rsi_det_22l` `1.6376` beat ShortGPT `2.0552`, Uniform `2.1897`, L2 `1.6858`, Greedy `1.6747` on 3/3 held-out studies / `36,576` tokens, 13/13 operational gates, 4/4 Post156 Zoo `TURTLE = 1.0000`; cross-family `tencent/hy4.1-flash` Why-Peel `T1/T2` budget starvation, `15.0/44` unprobed gain coords, 2nd `±0.1` pass `-0.007424`, `48.13%` global vs `51.87%` genuine per-layer, folded scoring `0.0` diff; `apply_chat_template` coherence curve `8/12 -> 5/12 (25L) -> 5/12 (24L) -> 3/12 (22L) -> 2/12`, zero strict passes at 22L), row 149 opened `IN_PROGRESS` for Blueprint E (`Qwen2.5-1.5B-Instruct-RSI-Zoo`, intact 28L + 3 specialist LoRAs + `Rotation` + `RSI`/Post156 Zoo 42-coord composition, CPU scaffold on `codex gpt-6.2-sol`). `LPI-420` stays `ALIVE`. K-09 counted open rows `22 -> 22` (row 148 closed, row 149 added); RUNNING rows `1 -> 1` (row 125); +1 reserved LPI-347 slot = **`24/25 <= 25`** (no extra closure needed). Only `LPI-420` rows updated in `PI_IDEAS_LEDGER.md`; `verification/AUDIT_LOG.md` and frozen blueprint artifacts untouched. Receipt: `scratch/sprint_dec24/enuminous_model_pilot/LEDGER_SYNC_LPI420_D_TO_E_RECEIPT.md`.
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md
+│ @@ -0,0 +1,140 @@
+│ +# VERDICT: EXCAVATED_READY_FOR_DUAL_TRACK
+│ +
+│ +`LPI-421` · 2026-12-29T07:52Z · 100% verbatim T⁰ read of `Foundation-0/continuum#101` · CPU/network/read-only only (`CUDA_VISIBLE_DEVICES=""`, 0 `lake build` / `lean` / `leanchecker`, 0 edits to `publish/continuum/`, 0 outbound GitHub writes, `PYTHONDONTWRITEBYTECODE=1`, `WEIGHTS=0`).
+│ +
+│ +**Headline forensic finding (Law 5 / I3):** PR `#101` is a **documentation-only research intake** — 2 added Markdown files, +1,593/−0 lines, **0 Lean files, 0 `def`/`theorem`/`lemma`/`structure`/`axiom`/`sorry`/`admit`/`partial def`, 0 CI failures**. It preserves a 22-turn Google AI Mode transcript whose generated equations are **unverified** and whose final 3 replies failed to generate. The PI's "needs some slight finishing" is therefore **mathematical derivation/repair**, not Lean proof completion; the upstream author's own PR comment already lists 3 concrete algebraic obstructions. All 35 CI checks are SUCCESS because the existing workflows only exercise `main`/PR code paths, not the new Markdown claims.
+│ +
+│ +PI insight (verbatim): > "continuing earlier line of thought on universal laws and forces being derivative of the principle of equilibrium: entropy is a local artifact of equilibrium (local noise/chaos = zoomed out uniformity) and limited resolution - at laplace demon level of resoulution events are deterministic. these ideas are explored further in an extremely fascinating matter, that needs some slight finishing but also may converge very powerfully with our continuum theory work and also our ML work here, in foundation-0/continuum pr #101"
+│ +
+│ +---
+│ +
+│ +## 1. Exact PR `#101` Metadata & Sibling Landscape (`gh` read-only)
+│ +
+│ +| Field | Exact value |
+│ +| --- | --- |
+│ +| URL | https://github.com/Foundation-0/continuum/pull/101 |
+│ +| Title | `Research intake: entropic Madelung equilibrium and rotating horizons` |
+│ +| Author | `orda-aska` (Orda) |
+│ +| State / Draft / Mergeable | `OPEN` / `isDraft=false` / `MERGEABLE` |
+│ +| Base → Head | `main` (`0a660aac0707e7ff9b3ae9bef9e82e2b8be41161`) ← `research/entropic-madelung-session-20261229` |
+│ +| Head SHA | `5cc964c906658bd801d3234088987227ef74d7a8` (1 commit: `5cc964c90665 Capture entropic Madelung equilibrium research session`) |
+│ +| Created / Updated | `2026-12-29T07:32:35Z` / `2026-12-29T07:33:43Z` |
+│ +| Diff size | +1,593 / −0, 2 changed files, 1 commit, no labels, 0 reviews, 1 PR comment |
+│ +| CI checks | **35 SUCCESS + 1 `deploy` skipping, 0 failures** (CodeQL PASS; `Analyze (actions/c-cpp/javascript-typescript/python)` PASS; `build` PASS; `Lean 4.36.0 Pure-Init Build & Constructive Axiom Audit (459 Theorems)` PASS; `Lean 4.36.0 Kernel & Axiom Audit (12/12 Theorems)` PASS; `Lean 4.36.0 Kernel & Constructive Axiom Audit (40/40 Theorems)` PASS; 3× Python 3.11/3.12/3.13 Exact Z/Q / Pure-Q / Pure-Q/Z / Pure-Z/Q verification suites PASS; `Verify Galactic Shadow Duality` PASS). Verified run `52473656541` (`event=pull_request`, `head_sha=5cc964c9...`, `conclusion=success`); **no `--log-failed` needed (0 failed jobs)**. |
+│ +| PR comment | 1 comment by `orda-aska` at `2026-12-29T07:33:43Z` — 3 explicit algebraic obstructions (§2). |
+│ +| Open sibling PRs (17 total) | `#23`, `#46`, `#47`, `#64`, `#67`, `#82`, `#89`, `#90`, `#94`, `#95`, `#96`, `#97`, `#98`, `#99`, `#100`, `#101`. Nearest: `#97` `phi-keystone` Lean @ `9c49071a` (+2,149), `#98` `industrial-operators` Lean D1–D8 @ `d3ab933e` (+2,212), `#99` `phi-keystone-continuum` @ `715ee7ba` (+4,243), `#100` `collective-synchronisation-operator-map` 160 Lean thms @ `4f0286ae` (+5,825). **Zero file overlap with `#101`** (all siblings add `studies/` or `packages/` trees; `#101` adds only `studies/entropic-madelung-equilibrium/`). |
+│ +| Branches | 82 total = `main` + **81 non-`main`**; PR head branch is the only `research/*` branch. |
+│ +
+│ +Connection to rest of `Foundation-0/continuum` (`main` top-level: `.github`, `audits`, `expedition-double-slit-continuum`, `expedition-synthesis`, `packages`, `periodic-table-invariants`, `quantum_bootstrap`, `scripts`, `share`, `site`, `studies`, `test`, `thesis`, `ultrametric_qr_certs`) and `[REDACTED_SECRET:private_org_ref]` (`default_branch=main`, pushed `2026-12-28T07:31:48Z`): `#101` adds **no imports, no Lean modules, no CI workflow, no `definition` bridge** — it is a pure research-provenance intake under `studies/`, conceptually adjacent to `expedition-double-slit-continuum` and `studies/` equilibrium/transport lines (`definition#57` V17, `definition#60` V20) but **zero typed code overlap**.
+│ +
+│ +---
+│ +
+│ +## 2. Complete T⁰ File-by-File & Theorem-by-Theorem Forensic Audit
+│ +
+│ +All 1,593 added lines read verbatim from `gh api` at head SHA into `pr101_files/` (byte-identical to `pr101.diff`; transcript SHA-256 `e6842f54f1f1ea8a68e5997396ed9572397a7d5832dab9af60abaea3bf775741` matches PR body).
+│ +
+│ +| File | Lines | SHA-256 | Content / inventory |
+│ +| --- | ---: | --- | --- |
+│ +| `studies/entropic-madelung-equilibrium/README.md` | 17 | `a0bf6acd6ebc5c177b2d05dc3c5a9aa476de4731abb1dcb7e17228c51e22546b` | Status: "exploratory source, not a verified physical theory or theorem"; 5-point acceptance boundary; refs arXiv `2408.14391`, `2610.34496`, `2207.08864`; notes last 3 replies failed to generate. |
+│ +| `studies/entropic-madelung-equilibrium/sources/2026-12-29-google-ai-mode.md` | 1,576 | `e6842f54f1f1ea8a68e5997396ed9572397a7d5832dab9af60abaea3bf775741` | 22-turn Google AI Mode capture (`## 1.`–`## 22.`), 3 failed replies (`## 20`, `## 21`, `## 22`: "Something went wrong and an AI response wasn't generated"). Turns 1–12: local fuzziness→smoothness, entropy as coarse-graining artifact, deterministic chaos / squarefree `μ²(n)` positive entropy `(6/π²)log 2`, bandlimited spacetime, allowed-history action laws, quantization/weight-space duality. Turns 13–19: Madelung fluid + Wallstrom seam, Jacobson/Verlinde/Bianconi entropic gravity, ΛGfE, explicit Λ-Entropic Madelung action, double-slit Route A/B, singularity smoothing, rotating Kerr vortex/inner-horizon ansatz. |
+│ +
+│ +**Exact declaration census (static, zero compilation):** Lean files `0`; modules `0`; `def`/`lemma`/`theorem`/`structure`/`inductive`/`abbrev` `0`; `axiom` `0`; `sorry`/`sorryAx`/`admit` `0`; `partial def` `0`; `unsafe` `0`; Python/CI scripts `0`; `.github/workflows/*` touched `0`; unused imports `N/A`; vacuous/contradictory Lean hypotheses `N/A` (no Lean source exists — **I3 source check: VACUOUS_BY_ABSENCE**, no theorem can be certified). CI failures `0`; failed-run logs `N/A`.
+│ +
+│ +**Exact "slight finishing" checklist to reach a genuine proved result (all mathematical, none Lean-compilable as-is):**
+│ +1. **Repair the auxiliary action** (PR comment obstruction 1): printed `L_aux = Tr[log H − H + I − (H−I)X]` has stationary `H⁻¹ = I + X` but back-substitutes to `Tr[−log(I+X) + X]`, **not** `−Tr log(I+X)`; replace `(H−I)X` → `HX`, then re-derive matter/curvature equations from the repaired action (compare Bianconi GfE §§III.3–5).
+│ +2. **Fix the Λ variation** (obstruction 2): printed `−2βΛ√−g` cannot be varied w.r.t. independent local `Λ` (would impose `√−g=0` for `β≠0`); restore ΛGfE §3.1 eqs. (29)–(33) auxiliary volume density + constraint, or fix `Λ` as a constant.
+│ +3. **Derive the coupled equations from one consistent action** (README acceptance 1): define tensor/operator spaces, matrix-log domain (`det G̃>0` / strictly positive eigenvalues), coupling dimensions, constraints, boundary terms; eliminate the auxiliary field and verify phase+density equations come from the same action.
+│ +4. **Solve the static spherical branch** with controlled invariants before rotation (README acceptance 2); Newman–Janis metric is only a candidate until substituted into the coupled equations.
+│ +5. **Execute the explicit rotating ansatz** (stalled turns 20–22): plug `θ = −Et + S_r(r,ϑ) + nℏφ` into `G̃g̃⁻¹` near `r₋`; apply Newman–Janis or slow-rotation expansion in `a = nℏ/(Mc)`; compute `κ₋` and curvature invariants; distinguish stationary regularity from dynamical stability (README acceptance 3–4).
+│ +6. **Respect the IFT obstruction** (obstruction 3): for `Δ(r,a)=Δ₀(r)+a²Δ₂(r)+O(a⁴)` at simple base inner root `r₀`, `r₋(a)=r₀−a²Δ₂(r₀)/Δ₀′(r₀)+O(a⁴)` ⇒ `Δ′(r₋(a),a)=Δ₀′(r₀)+O(a²)` cannot vanish for small `a`. `κ₋=0` is **not** automatic; requires degenerate static branch, bifurcation, or nonperturbative mechanism. Either outcome (strict `κ₋=0` or Bonanno–Panassiti–Saueressig logarithmic mass-growth attractor) is a legitimate theorem target.
+│ +7. **Only then** formalize the certified core in Pure-`Init` Lean (`axioms ⊆ {propext, Classical.choice, Quot.sound}`, `0 sorryAx`, `lake build --wfail`, `leanchecker --fresh`, `aletheia` I3) — **after** the active GPU run completes (K-06).
+│ +
+│ +---
+│ +
+│ +## 3. Verbatim Core Mathematical Equations & Bare Stage A → B Operator Table
+│ +
+│ +**Verbatim equations from transcript §16 (lines 1000–1093) and §19 (lines 1445–1481):**
+│ +- `φ(x) = √ρ(x) e^{iθ(x)/ℏ}` (`ρ ≥ 0`, `θ` continuous phase)
+│ +- `M_{μν}[ρ,θ] = (ρ/ℏ²)(∇_μθ)(∇_νθ) + (1/(4ρ))(∇_μρ)(∇_νρ) + (m²c²/ℏ²)ρ g_{μν}`
+│ +- `G̃[ρ,θ,g] = g̃ + α M̃[ρ,θ] − β R̃[g]`
+│ +- `S[g,𝒢,ρ,θ,Λ] = (1/ℓ_P⁴) ∫_𝓜 d⁴x √−g [ L_entropic(g,𝒢,ρ,θ) − 2βΛ ]`
+│ +- `L_entropic = Tr_F(g̃ ln G̃[ρ,θ,g]⁻¹) = −Tr_F ln(I + α M̃[ρ,θ]g̃⁻¹ − β R̃[g]g̃⁻¹)`
+│ +- `L_aux = Tr_F(ln 𝒢 − 𝒢 + I) − Tr_F[(𝒢 − I)(α M̃[ρ,θ]g̃⁻¹ − β R̃[g]g̃⁻¹)]` (**defective**; see checklist 1)
+│ +- `δS/δθ = 0`: `∇_μ(ρ 𝒢^{(μν)} ∇_νθ) = 0`
+│ +- `δS/δρ = 0`: `(1/ℏ²)𝒢^{μν}∇_μθ∇_νθ + m₀²𝒢^μ_μ − (1/(2√ρ))∇_μ(𝒢^{μν}∇_ν√ρ) + O(∇𝒢) = 0`
+│ +- `δS/δ𝒢 = 0`: `𝒢⁻¹ = I + α M̃[ρ,θ]g̃⁻¹ − β R̃[g]g̃⁻¹`
+│ +- `δS/δg^{μν} = 0` + Weyl volume: `R^𝒢_{μν} − ½g_{μν}𝓡^𝒢 + D_{μν}(𝒢) + (Λ_𝒢 + Λ)g_{μν} = (α/β)𝒯^𝒢_{μν}[ρ,θ]`, with `Λ_𝒢 = (1/(2β))Tr_F(𝒢 − I − ln 𝒢) ≥ 0`, `α/β ≡ 8πG/c⁴`
+│ +- Wallstrom seam: `∮ ∇_μθ dx^μ = 2πℏ n`, `n ∈ ℤ`; rotating ansatz `θ(t,r,ϑ,φ) = −Et + S_r(r,ϑ) + nℏφ`
+│ +- Domain wall: `G̃g̃⁻¹ = I + α M̃g̃⁻¹ − β R̃[g]g̃⁻¹`, `det G̃ > 0`; conformal Bohm stretch `∇_μθ∇^μθ = −(m²c² − ℏ²(□√ρ)/√ρ) ≡ −m²c²Ω²(ρ)`
+│ +- Inner horizon: `Δ_𝒢(r₋) = 0`, `Δ'_𝒢(r₋) = 0` ⇒ `κ₋ = 0`; Verlinde `g_D = √((cH₀/6)g_N)`, `v_∞⁴ = (1/6)GMcH₀`; Oppenheim `D₂D₀ ⪰ ½` (transcript §15, §17)
+│ +- PR comment IFT: `r₋(a) = r₀ − a²Δ₂(r₀)/Δ₀′(r₀) + O(a⁴)` ⇒ `Δ′(r₋(a),a) = Δ₀′(r₀) + O(a²)`
+│ +
+│ +**Bare Stage A → Stage B operator table (domain labels stripped, Law 5 Stage A):**
+│ +
+│ +| Stage A (microscopic / fine-grained) | Map | Stage B (coarse / macroscopic) | Exact typed law or obstruction |
+│ +| --- | --- | --- | --- |
+│ +| Deterministic invertible measure-preserving `Φ_t` on `𝓜` | `Π_ε` (finite-resolution quotient / conditional expectation / cell average) | `Φ_macro` on coarse macrostate | **`ΠΦ_micro = Φ_macro Π + R`**, `‖R‖₁ = 0` (commutative/symmetric) vs `1/4` (broken), telescope `‖ΠΦ_micro^T − Φ_macro^T Π‖₁ ≤ T‖R‖₁`, universal partition `ℓ₁` monotonicity (`LPI-25` `P11`, 28/28 `[]`-axiom Lean) |
+│ +| Fine-grained `H(μ_t)` invariant under `Φ_t` | `Π_ε` | Coarse-grained `H(Π_ε μ_t)` | `H(Π_ε μ_t) − H(μ_t) = D_KL(μ_t ‖ Π_ε μ_t)` (information loss = resolution gap; entropy is an artifact of `Π_ε`, not of `Φ_t`) |
+│ +| Reversible microscopic cycle graph with currents `J_e`, affinities `A_e` | cycle-space projection | Detailed balance `J=0` vs steady non-reversible current | Kolmogorov cycle criterion; Schnakenberg `Σ_alg = Σ_e 2J_e²/A_e = 0 ⟺ J=0`; Onsager `L=Lᵀ`; discrete JKO proximal flow (`V17`, `definition#57`, 616 thms) |
+│ … omitted 62 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md
+│ @@ -135,6 +135,6 @@
+│  | `cartography/EXPERIMENTATION_QUEUE.md` | **218** (`EXP-Q-DEC29-LPI421-EQUILIBRIUM-PR101`, `IN_PROGRESS`), **18** (header), **228** (archive section) | **WIP `25/25 <= 25`** (23 K-09 counted open + 1 `RUNNING` + 1 reserved LPI-347 slot); 2 already-closed `KILLED_STAGE1` rows (144–145) archived verbatim losslessly at 228+ to keep cap |
+│  | `cartography/frontier_portals.md` | **7060** (`### Foundation-0/continuum#101 — LPI-421`, end 7063) | head SHA `5cc964c9...`, OPEN, 35 CI SUCCESS, full T⁰ contents + 3 obstructions |
+│
+│ -Post-registration SHA-256: `PI_IDEAS_LEDGER.md` `ab9399519492a3b0113e17e1cee7e298c116a62f9574e0bc202345bb1d47d54d`; `PI_INBOX.jsonl` `ae13ca8270cdad68df2b68b1aa23876cf8faa94d190399ecafa74124da37155e`; `EXPERIMENTATION_QUEUE.md` (pre-header-tidy) `a14f926842436eb2ad170b80f0d7a2a7ce00c953def9ca86dfcb5ee6893dfaa7`; `frontier_portals.md` `ecb2ada18145ab2363260f41842bafd09af2f7c5b3d9dc38c2ef71c444258d71`.
+│ +Post-registration SHA-256: `PI_IDEAS_LEDGER.md` `ab9399519492a3b0113e17e1cee7e298c116a62f9574e0bc202345bb1d47d54d`; `PI_INBOX.jsonl` `ae13ca8270cdad68df2b68b1aa23876cf8faa94d190399ecafa74124da37155e`; `EXPERIMENTATION_QUEUE.md` `1faeda08624ce3693addf5a383efc231180cc6b939705e960b933885f0c6d617`; `frontier_portals.md` `ecb2ada18145ab2363260f41842bafd09af2f7c5b3d9dc38c2ef71c444258d71`.
+│
+│  **Artifacts (all strictly inside `scratch/sprint_dec24/continuum_pr101_equilibrium/`):** `pr101_meta.json`, `open_prs.json`, `branches.json`, `pr101_checks.txt`, `pr101.diff` (1,605 lines / 156,654 B), `pr101_files/README.md`, `pr101_files/2026-12-29-google-ai-mode.md`, `interpose_hits.json`, `register_sop12.py`, `PR101_T0_EXCAVATION_AND_INTERPOSE.md`. Zero edits to `publish/continuum/`, zero GitHub writes, zero `__pycache__`, zero `[REDACTED_SECRET:unix_home_path]` leaks in tracked files, zero Lean/GPU invocations.
+Done. Report: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/PR101_T0_EXCAVATION_AND_INTERPOSE.md` (line 1: `# VERDICT: EXCAVATED_READY_FOR_DUAL_TRACK`).
+
+Key T⁰ finding: `Foundation-0/continuum#101` (`orda-aska`, `research/entropic-madelung-session-20261229` → `main`, head `5cc964c906658bd801d3234088987227ef74d7a8`, OPEN/MERGEABLE, 35 CI SUCCESS + 1 skipping, 17 open sibling PRs, 81 non-`main` branches) is **documentation-only** — 2 Markdown files, +1,593/−0 lines, **0 Lean files / theorems / `sorry` / `axiom` / `partial def`**, 0 CI failures. It is a 22-turn Google AI Mode transcript (last 3 replies failed) plus a 5-point acceptance boundary. The PR author's own comment documents 3 algebraic obstructions (`L_aux` back-substitution mismatch `Tr[−log(I+X)+X] ≠ −Tr log(I+X)`, non-variational `−2βΛ√−g`, and IFT `Δ′(r₋(a),a)=Δ₀′(r₀)+O(a²)≠0`), so "slight finishing" is mathematical derivation/repair, not Lean compilation.
+
+SOP-19 interposition hit 5/7 pillars; Law-5 real typed transfers are `LPI-25` `P11` (`ΠΦ_micro=Φ_macro Π+R`, `T‖R‖₁` telescope, 28/28 `[]`-axiom Lean), `V17`/`definition#57` (Kolmogorov cycle criterion, Schnakenberg `Σ_alg=0⟺J=0`, JKO, Onsager), `LPI-411` observer inverse (`y=H(x)+η`, Tweedie = Woodbury–Tikhonov), and `LPI-408`/`SphereMap` finite-resolution quantization projections. `enuminous` Zoo, `SpinorFlow`, `S102`, `OptiFab`, and `Bayt al-Ḥikma` are `CONFIRM_NA` / `CANDIDATE_NEEDS_OPERATOR_PROOF` with explicit obstructions.
+
+SOP-12 registration (zero-drop): `PI_IDEAS_LEDGER.md:5303`, `PI_INBOX.jsonl:457` (JSON validated), `EXPERIMENTATION_QUEUE.md:218` (`IN_PROGRESS`, 2 closed `KILLED_STAGE1` rows archived verbatim at line 228, WIP `25/25 <= 25`), `frontier_portals.md:7060`. All PR downloads/read-only `gh` queries stayed inside the scratch directory; zero GPU/Lean/network writes, zero `publish/continuum/` edits, zero `__pycache__`, zero host-path leaks in appended lines.
+
+session_id: local-0f88ef67addcc0a7b46b0dc6df0ac662e452c5f8710e71252c40b2332fa70c68

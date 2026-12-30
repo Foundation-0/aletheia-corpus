@@ -1,0 +1,20 @@
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.CharpolyHeight
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.CommonDenominator
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.TraceFinitePlace
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.TraceInfinitePlace
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.TraceDual
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.MonomialSpan
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.SlopesUnderFunctional
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.ScaledEquation
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.TraceBoundAtPoint
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.SpanningTraceFields
+import AbcConjecture.NumberFields.HeightInequalities.Points.WitnessTraces.Assembly
+
+namespace AbcNumberFields.Points
+open AbcNumberFields.Extra.Points.TraceWitnessOf
+
+theorem traceWitnessOf : TraceWitnessOf := fun H =>
+  traceWitnessOfParts_holds (denominatorOf H charpolyHeight) charpolyHeight monomialSpan (traceSelectOf traceDual)
+    (pointBoundOf slopeMaps scaledEquation traceFinite traceInfinite)
+
+end AbcNumberFields.Points

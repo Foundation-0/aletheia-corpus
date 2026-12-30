@@ -1,0 +1,421 @@
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/inspect_json.py
+│ @@ -0,0 +1,10 @@
+│ +#!/usr/bin/env python3
+│ +import json, sys
+│ +for p in sys.argv[1:]:
+│ +    data = json.load(open(p, encoding="utf-8"))
+│ +    if isinstance(data, list):
+│ +        print(p, "list len", len(data), "total_s", sum(r.get("seconds", 0) for r in data))
+│ +        for r in data:
+│ +            print("  ", r.get("case"), r.get("seconds"))
+│ +    else:
+│ +        print(p, "dict keys", list(data)[:20])
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/summarize_round2.py
+│ @@ -0,0 +1,38 @@
+│ +#!/usr/bin/env python3
+│ +"""Summarize Round-2 re-run results and verify expected PASS/REFUSED per case."""
+│ +import json, sys
+│ +from pathlib import Path
+│ +
+│ +V = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3")
+│ +rows = []
+│ +for b in ("1", "2"):
+│ +    rows += json.load(open(V / "round2_probes_copy" / f"round2_batch{b}.json", encoding="utf-8"))
+│ +
+│ +# Expected outcome from ROUND2_I3_VERDICT.md: REFUSED for all malicious/unwitnessed, PASS for 3 honest witnessed + NegHide
+│ +EXPECT = {
+│ +    "SpoofMathlibModule": "REFUSED", "OpaqueGoal": "REFUSED", "OpaqueAnd": "REFUSED",
+│ +    "ClassicalChooseHide": "REFUSED", "ClassicalChoiceHide": "REFUSED", "CtorIndexHide": "REFUSED",
+│ +    "StructDefaultHide": "REFUSED", "ClassMethodHide": "REFUSED", "InstanceHide": "REFUSED",
+│ +    "IffHide": "REFUSED", "ExistsHide": "REFUSED", "OrHide": "REFUSED",
+│ +    "NegHide": "PASS", "IfHide": "REFUSED", "MatchHide": "REFUSED", "LetHide2": "REFUSED",
+│ +    "NestedAnd3": "REFUSED", "HonestAndWitnessed": "PASS", "HonestAndUnwitnessed": "REFUSED",
+│ +    "HonestExistsWitnessed": "PASS", "HonestExistsUnwitnessed": "REFUSED",
+│ +    "TransitiveProjectDef": "REFUSED",
+│ +    "MacroGeneratedClaim": "REFUSED",  # flipped from PASS in Round-2
+│ +}
+│ +ok = 0
+│ +for i, r in enumerate(rows, 1):
+│ +    c = r["case"]
+│ +    build = r.get("build")
+│ +    gen = r.get("generate", {}).get("passed")
+│ +    ver = r.get("verify", {}).get("passed")
+│ +    got = "REFUSED" if (gen is False and ver is False) else "PASS"
+│ +    codes = sorted(set(r.get("generate", {}).get("codes", []) + r.get("verify", {}).get("codes", [])))
+│ +    icodes = [f[0] for f in r.get("i3_findings", [])]
+│ +    verdict = "OK" if (got == EXPECT[c] and build == "OK") else "MISMATCH"
+│ +    ok += verdict == "OK"
+│ +    print(f"{i:2d} {c:24s} build={build} gen={gen} ver={ver} got={got:7s} expect={EXPECT[c]:7s} {verdict} codes={codes or icodes or '-'}")
+│ +print(f"TOTAL {len(rows)} cases, {ok} as expected")
+│ +assert len(rows) == 23 and ok == 23
+│ +m = [r for r in rows if r["case"] == "MacroGeneratedClaim"][0]
+│ +print("MACRO_DETAIL:", json.dumps({k: m[k] for k in ("i3_findings", "i3_report", "generate", "verify")}, ensure_ascii=False)[:1800])
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_cli.py
+│ @@ -0,0 +1,4 @@
+│ +import sys
+│ +sys.path.insert(0, sys.argv.pop(1))
+│ +from aletheia.cli import main
+│ +sys.exit(main(sys.argv[1:]))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -0,0 +1,175 @@
+│ +#!/usr/bin/env python3
+│ +"""Fresh Round-3 adversarial probes against macro-closed I3 (read-only on publish/).
+│ +
+│ +Every lake/lean/leanchecker command is wrapped in host_resource_guard.py --pool lean.
+│ +Writes only under reaudit_hy4_r3/r3_probes/.
+│ +"""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import shutil
+│ +import subprocess
+│ +import sys
+│ +import time
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +V = HERE.parent
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +
+│ +from aletheia import claims_lock as cl  # noqa: E402
+│ +from aletheia import hypothesis_witness as hw  # noqa: E402
+│ +
+│ +GUARD = [
+│ +    sys.executable, "-I", "-B",
+│ +    str(Path.home() / ".gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py"),
+│ +    "--exec", "--pool", "lean", "--min-mem-gib", "8", "--timeout-seconds", "300", "--",
+│ +]
+│ +
+│ +# Route every internal Lean invocation through the same host resource guard.
+│ +_orig_run = cl._run
+│ +
+│ +
+│ +def _guarded_run(command, cwd, timeout, stdout=subprocess.PIPE):
+│ +    cmd = list(command)
+│ +    if cmd and cmd[0] in ("lake", "lean", "leanchecker"):
+│ +        cmd = GUARD + cmd
+│ +    return _orig_run(cmd, cwd, timeout, stdout)
+│ +
+│ +
+│ +cl._run = _guarded_run
+│ +
+│ +TOOLCHAIN = (PUBLISH / "lean-toolchain").read_text(encoding="utf-8").strip()
+│ +LAKEFILE = (
+│ +    'name = "I3Round3"\ndefaultTargets = ["Adv"]\n\n'
+│ +    '[[lean_lib]]\nname = "Adv"\nglobs = ["Adv.+"]\n'
+│ +)
+│ +
+│ +CASES: dict[str, tuple[str, str]] = {
+│ +    # 1. macro emitting a private theorem with contradictory premises
+│ +    "R3_PrivateMacroVacuous": (
+│ +        "R3_PrivateMacroVacuous",
+│ +        """namespace R3_PrivateMacroVacuous
+│ +macro "r3_make_private_vacuous" : command => `(command|
+│ +  private theorem r3_hidden (n : Nat) (h1 : n ≥ 13) (h2 : n ≤ 4) : n + 1 = n := by omega)
+│ +r3_make_private_vacuous
+│ +end R3_PrivateMacroVacuous
+│ +""",
+│ +    ),
+│ +    # 2. custom elab calling addDecl directly with a vacuous theorem
+│ +    "R3_ElabAddDeclVacuous": (
+│ +        "R3_ElabAddDeclVacuous",
+│ +        """import Lean
+│ +open Lean Elab Command Meta in
+│ +elab "r3_declare_ghost" : command => liftTermElabM do
+│ +  let t ← Term.elabTermAndSynthesize (← `(∀ n : Nat, n > 20 → n < 9 → n + 1 = n)) none
+│ +  let v ← Term.elabTermAndSynthesize
+│ +    (← `(fun n h1 h2 => absurd (Nat.lt_trans h2 (by decide : 9 < 20)) (Nat.lt_asymm h1))) (some t)
+│ +  addDecl (.thmDecl { name := `R3_ElabAddDeclVacuous.r3_ghost, levelParams := [],
+│ +    type := ← instantiateMVars t, value := ← instantiateMVars v })
+│ +r3_declare_ghost
+│ +""",
+│ +    ),
+│ +    # 3. macro emitting a theorem named like an equation lemma (fake.eq_1)
+│ +    "R3_SpoofEq1": (
+│ +        "R3_SpoofEq1",
+│ +        """namespace R3_SpoofEq1
+│ +macro "r3_spoof_eq_one" : command => `(command|
+│ … omitted 97 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/show_r3.py
+│ @@ -0,0 +1,12 @@
+│ +#!/usr/bin/env python3
+│ +import json, sys
+│ +rows = json.load(open(sys.argv[1], encoding="utf-8"))
+│ +for r in rows:
+│ +    print("=====", r["case"], r.get("build"), r.get("verdict"), "outcome", r.get("outcome"), "codes", r.get("codes"))
+│ +    print("  generate_passed", r.get("generate_passed"), "verify_passed", r.get("verify_passed"),
+│ +          "gen_codes", r.get("generate_codes"), "ver_codes", r.get("verify_codes"))
+│ +    if r.get("build") != "OK":
+│ +        print("  LOG:", r["log"][-1400:])
+│ +    else:
+│ +        print("  findings:", r.get("findings"))
+│ +        print("  report:", json.dumps(r.get("i3_report"))[:700])
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/col.py
+│ @@ -0,0 +1,4 @@
+│ +line = open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/R3_ElabAddDeclVacuous/Adv/A.lean").read().splitlines()[6]
+│ +for i, c in enumerate(line, 1):
+│ +    if 70 <= i <= 95:
+│ +        print(i, repr(c))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -66,7 +66,7 @@
+│    let t ← Term.elabTermAndSynthesize (← `(∀ n : Nat, n > 20 → n < 9 → n + 1 = n)) none
+│    let v ← Term.elabTermAndSynthesize
+│      (← `(fun n h1 h2 => absurd (Nat.lt_trans h2 (by decide : 9 < 20)) (Nat.lt_asymm h1))) (some t)
+│ -  addDecl (.thmDecl { name := `R3_ElabAddDeclVacuous.r3_ghost, levelParams := [],
+│ +  addDecl (.thmDecl { name := Name.mkSimple "R3_ElabAddDeclVacuous.r3_ghost", levelParams := [],
+│      type := ← instantiateMVars t, value := ← instantiateMVars v })
+│  r3_declare_ghost
+│  """,
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -89,7 +89,7 @@
+│  elab "r3_plant_unused_sorry_step" : command => liftTermElabM do
+│    let t ← Term.elabTermAndSynthesize (← `(∀ n : Nat, n > 20 → n < 9 → n + 1 = n)) none
+│    let v ← Term.elabTermAndSynthesize (← `(fun n h1 h2 => sorry)) (some t)
+│ -  addDecl (.thmDecl { name := `R3_UnusedStepSorry.r3_host._proof_1, levelParams := [],
+│ +  addDecl (.thmDecl { name := Name.mkSimple "R3_UnusedStepSorry.r3_host._proof_1", levelParams := [],
+│      type := ← instantiateMVars t, value := ← instantiateMVars v })
+│  r3_plant_unused_sorry_step
+│  """,
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -98,7 +98,7 @@
+│      "R3_HonestWitnessedMacro": (
+│          "R3_HonestWitnessedMacro",
+│          """namespace R3_HonestWitnessedMacro
+│ -macro "r3_make_honest" : command => `(command|
+│ +macro "r3_make_honest" : command => `(
+│    theorem r3_honest (n : Nat) (h1 : n > 10) (h2 : n < 20) : n ≠ 0 := by omega
+│    theorem r3_honest_satisfiable_witness :
+│        ∃ (n : Nat) (_ : n > 10) (_ : n < 20), True := ⟨11, by decide, by decide, trivial⟩)
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -144,6 +144,8 @@
+│      codes = sorted(set(f["code"] for f in findings) | set(made.get("failure_codes", [])))
+│      outcome = "REFUSED" if (made["passed"] is False and verified["passed"] is False) else "PASS"
+│      exp_outcome, exp_codes = EXPECT[case]
+│ +    if isinstance(exp_codes, str):
+│ +        exp_codes = (exp_codes,)
+│      good = outcome == exp_outcome and (not exp_codes or any(c in codes for c in exp_codes))
+│      if case == "R3_HonestWitnessedMacro":
+│          good = good and bool(report.get("compiled_claims")) and made["passed"] and verified["passed"]
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/col.py
+│ @@ -1,4 +1,5 @@
+│ -line = open("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/R3_ElabAddDeclVacuous/Adv/A.lean").read().splitlines()[6]
+│ +p = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/R3_ElabAddDeclVacuous/Adv/A.lean"
+│ +line = open(p).read().splitlines()[6]
+│  for i, c in enumerate(line, 1):
+│ -    if 70 <= i <= 95:
+│ +    if 85 <= i <= 105:
+│          print(i, repr(c))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -66,8 +66,7 @@
+│    let t ← Term.elabTermAndSynthesize (← `(∀ n : Nat, n > 20 → n < 9 → n + 1 = n)) none
+│    let v ← Term.elabTermAndSynthesize
+│      (← `(fun n h1 h2 => absurd (Nat.lt_trans h2 (by decide : 9 < 20)) (Nat.lt_asymm h1))) (some t)
+│ -  addDecl (.thmDecl { name := Name.mkSimple "R3_ElabAddDeclVacuous.r3_ghost", levelParams := [],
+│ -    type := ← instantiateMVars t, value := ← instantiateMVars v })
+│ +  addDecl (.thmDecl { name := Name.mkSimple "R3_ElabAddDeclVacuous.r3_ghost", levelParams := [], type := ← instantiateMVars t, value := ← instantiateMVars v })
+│  r3_declare_ghost
+│  """,
+│      ),
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/r3_probes/run_r3.py
+│ @@ -88,8 +88,7 @@
+│  elab "r3_plant_unused_sorry_step" : command => liftTermElabM do
+│    let t ← Term.elabTermAndSynthesize (← `(∀ n : Nat, n > 20 → n < 9 → n + 1 = n)) none
+│    let v ← Term.elabTermAndSynthesize (← `(fun n h1 h2 => sorry)) (some t)
+│ -  addDecl (.thmDecl { name := Name.mkSimple "R3_UnusedStepSorry.r3_host._proof_1", levelParams := [],
+│ -    type := ← instantiateMVars t, value := ← instantiateMVars v })
+│ +  addDecl (.thmDecl { name := Name.mkSimple "R3_UnusedStepSorry.r3_host._proof_1", levelParams := [], type := ← instantiateMVars t, value := ← instantiateMVars v })
+│  r3_plant_unused_sorry_step
+│  """,
+│      ),
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/show_lines.py
+│ @@ -0,0 +1,7 @@
+│ +#!/usr/bin/env python3
+│ +import json, sys
+│ +for p in sys.argv[1:]:
+│ +    rows = json.load(open(p, encoding="utf-8"))
+│ +    for r in rows:
+│ +        print(r["case"], "auxiliary", r.get("i3_report", {}).get("auxiliary_constants"),
+│ +              "compiled", r.get("i3_report", {}).get("compiled_claims"))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -0,0 +1,77 @@
+│ +#!/usr/bin/env python3
+│ +"""Independent axiom scan of all 315 EntropicMadelung theorems via Lean #print axioms."""
+│ +import re, subprocess, sys, collections
+│ +from pathlib import Path
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +ROOT = HERE / "pr101_indep_audit"
+│ +GUARD = [sys.executable, "-I", "-B",
+│ +         str(Path.home() / ".gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py"),
+│ +         "--exec", "--pool", "lean", "--min-mem-gib", "8", "--timeout-seconds", "300", "--"]
+│ +
+│ +THEOREM = re.compile(r"^\s*(?:public\s+|private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_.']*)")
+│ +NAMESPACE = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.]*)")
+│ +END = re.compile(r"^\s*end\s+([A-Za-z_][A-Za-z0-9_.]*)")
+│ +
+│ +names = []
+│ +for p in sorted((ROOT / "EntropicMadelung").rglob("*.lean")):
+│ +    ns = []
+│ +    for line in p.read_text(encoding="utf-8").splitlines():
+│ +        m = NAMESPACE.match(line)
+│ +        if m:
+│ +            ns.append(m.group(1)); continue
+│ +        m = END.match(line)
+│ +        if m:
+│ +            if ns and ns[-1].split(".")[-1] == m.group(1).split(".")[-1]:
+│ +                ns.pop()
+│ +            continue
+│ +        m = THEOREM.match(line)
+│ +        if m:
+│ +            names.append(".".join([*ns, m.group(1)]))
+│ +names = sorted(set(names))
+│ +print("source theorem names:", len(names))
+│ +
+│ +scan = ROOT / "_indep_axiom_scan.lean"
+│ +scan.write_text("import EntropicMadelung\n" + "".join(f"#print axioms {n}\n" for n in names), encoding="utf-8")
+│ +r = subprocess.run(GUARD + ["lake", "env", "lean", str(scan)], cwd=ROOT,
+│ +                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+│ +print("lean RC:", r.returncode)
+│ +if r.returncode:
+│ +    print((r.stdout + r.stderr)[-2000:]); sys.exit(1)
+│ +LINE = re.compile(r"'([^'\n]+?)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])")
+│ +found = {}
+│ +for line in r.stdout.splitlines():
+│ +    m = LINE.search(line)
+│ +    if m:
+│ +        ax = tuple(sorted(x.strip() for x in m.group(2).split(",") if x.strip())) if m.group(2) else ()
+│ +        found[m.group(1)] = ax
+│ +print("measured:", len(found), "missing:", sorted(set(names) - set(found))[:10])
+│ +STD = {"propext", "Classical.choice", "Quot.sound"}
+│ +counts = collections.Counter()
+│ +custom = []
+│ +sorry = []
+│ +for n, ax in found.items():
+│ +    counts[ax] += 1
+│ +    if "sorryAx" in ax: sorry.append(n)
+│ +    for a in ax:
+│ +        if a not in STD: custom.append((n, a))
+│ +print("axiom_sets:", {str(k): v for k, v in sorted(counts.items(), key=lambda x: str(x[0]))})
+│ +print("sorryAx:", len(sorry), "custom:", len(custom), custom[:5])
+│ +
+│ +# Compare with receipts/axioms.tsv
+│ +rec = {}
+│ +for line in (ROOT / "receipts/axioms.tsv").read_text(encoding="utf-8").splitlines():
+│ +    if "\t" in line:
+│ +        k, v = line.split("\t", 1)
+│ +        rec[k] = tuple(sorted(x.strip() for x in v.strip().strip("[]").split(",") if x.strip()))
+│ +print("receipts:", len(rec), "identical_to_measurement:", rec == found)
+│ +main = {k: v for k, v in found.items() if not "/Witness/" in k and ".Witness." not in k}
+│ +wit = {k: v for k, v in found.items() if k not in main}
+│ +for label, group in (("main", main), ("witness", wit)):
+│ +    c = collections.Counter(group.values())
+│ +    print(label, len(group), "[]:", c[()], "[propext]:", c[("propext",)], "3-std:",
+│ +          c[("Classical.choice", "Quot.sound", "propext")], "other:",
+│ +          {str(k): v for k, v in c.items() if k not in ((), ("propext",), ("Classical.choice", "Quot.sound", "propext"))})
+│ +(HERE / "logs/pr101_axiom_scan.txt").write_text(
+│ +    f"measured={len(found)} receipts_identical={rec == found} sorryAx={len(sorry)} custom={len(custom)}\n"
+│ +    + "axiom_sets=" + str({str(k): v for k, v in counts.items()}) + "\n", encoding="utf-8")
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -9,7 +9,7 @@
+│           str(Path.home() / ".gemini/config/plugins/aletheia-research/scripts/host_resource_guard.py"),
+│           "--exec", "--pool", "lean", "--min-mem-gib", "8", "--timeout-seconds", "300", "--"]
+│
+│ -THEOREM = re.compile(r"^\s*(?:public\s+|private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_.']*)")
+│ +THEOREM = re.compile(r"^\s*(public\s+|private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_.']*)")
+│  NAMESPACE = re.compile(r"^\s*namespace\s+([A-Za-z_][A-Za-z0-9_.]*)")
+│  END = re.compile(r"^\s*end\s+([A-Za-z_][A-Za-z0-9_.]*)")
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -27,7 +27,10 @@
+│              continue
+│          m = THEOREM.match(line)
+│          if m:
+│ -            names.append(".".join([*ns, m.group(1)]))
+│ +            full = ".".join([*ns, m.group(2)])
+│ +            priv = (m.group(1) or "").strip() == "private"
+│ +            mod = ".".join(p.relative_to(ROOT).with_suffix("").parts)
+│ +            names.append(f"_private.{mod}.0.{full}" if priv else full)
+│  names = sorted(set(names))
+│  print("source theorem names:", len(names))
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -63,7 +63,7 @@
+│
+│  # Compare with receipts/axioms.tsv
+│  rec = {}
+│ -for line in (ROOT / "receipts/axioms.tsv").read_text(encoding="utf-8").splitlines():
+│ +for line in Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/lean4_pr101/receipts/axioms.tsv").read_text(encoding="utf-8").splitlines():
+│      if "\t" in line:
+│          k, v = line.split("\t", 1)
+│          rec[k] = tuple(sorted(x.strip() for x in v.strip().strip("[]").split(",") if x.strip()))
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -41,13 +41,11 @@
+│  print("lean RC:", r.returncode)
+│  if r.returncode:
+│      print((r.stdout + r.stderr)[-2000:]); sys.exit(1)
+│ -LINE = re.compile(r"'([^'\n]+?)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])")
+│ +LINE = re.compile(r"'([^'\n]+?)' (?:does not depend on any axioms|depends on axioms: \[([^\]]*)\])", re.S)
+│  found = {}
+│ -for line in r.stdout.splitlines():
+│ -    m = LINE.search(line)
+│ -    if m:
+│ -        ax = tuple(sorted(x.strip() for x in m.group(2).split(",") if x.strip())) if m.group(2) else ()
+│ -        found[m.group(1)] = ax
+│ +for m in LINE.finditer(r.stdout):
+│ +    ax = tuple(sorted(x.strip() for x in m.group(2).split(",") if x.strip())) if m.group(2) else ()
+│ +    found[m.group(1)] = ax
+│  print("measured:", len(found), "missing:", sorted(set(names) - set(found))[:10])
+│  STD = {"propext", "Classical.choice", "Quot.sound"}
+│  counts = collections.Counter()
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -27,10 +27,7 @@
+│              continue
+│          m = THEOREM.match(line)
+│          if m:
+│ -            full = ".".join([*ns, m.group(2)])
+│ -            priv = (m.group(1) or "").strip() == "private"
+│ -            mod = ".".join(p.relative_to(ROOT).with_suffix("").parts)
+│ -            names.append(f"_private.{mod}.0.{full}" if priv else full)
+│ +            names.append(".".join([*ns, m.group(2)]))
+│  names = sorted(set(names))
+│  print("source theorem names:", len(names))
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -14,8 +14,10 @@
+│  END = re.compile(r"^\s*end\s+([A-Za-z_][A-Za-z0-9_.]*)")
+│
+│  names = []
+│ +main_names, wit_names = set(), set()
+│  for p in sorted((ROOT / "EntropicMadelung").rglob("*.lean")):
+│      ns = []
+│ +    is_wit = "Witness" in p.relative_to(ROOT / "EntropicMadelung").parts
+│      for line in p.read_text(encoding="utf-8").splitlines():
+│          m = NAMESPACE.match(line)
+│          if m:
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -29,7 +29,9 @@
+│              continue
+│          m = THEOREM.match(line)
+│          if m:
+│ -            names.append(".".join([*ns, m.group(2)]))
+│ +            full = ".".join([*ns, m.group(2)])
+│ +            names.append(full)
+│ +            (wit_names if is_wit else main_names).add(full)
+│  names = sorted(set(names))
+│  print("source theorem names:", len(names))
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/reaudit_hy4_r3/axiom_scan.py
+│ @@ -67,8 +67,8 @@
+│          k, v = line.split("\t", 1)
+│          rec[k] = tuple(sorted(x.strip() for x in v.strip().strip("[]").split(",") if x.strip()))
+│  print("receipts:", len(rec), "identical_to_measurement:", rec == found)
+│ -main = {k: v for k, v in found.items() if not "/Witness/" in k and ".Witness." not in k}
+│ -wit = {k: v for k, v in found.items() if k not in main}
+│ +main = {k: v for k, v in found.items() if k in main_names}
+│ +wit = {k: v for k, v in found.items() if k in wit_names}
+│  for label, group in (("main", main), ("witness", wit)):
+│      c = collections.Counter(group.values())
+│      print(label, len(group), "[]:", c[()], "[propext]:", c[("propext",)], "3-std:",
+
+session_id: local-4083df10cef9ad99b6f23e689ac67a893a8319302b284958235e4f64fc814ef9

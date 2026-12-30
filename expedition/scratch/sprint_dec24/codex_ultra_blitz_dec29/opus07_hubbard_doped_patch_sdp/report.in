@@ -1,0 +1,126 @@
+# Doped square-lattice Hubbard model (U = 8, n = 7/8): an exact sum-of-squares lower bound
+
+**OPUS-7 · 29 December 2026 · extends Door 80 and Strike 3**
+
+## 1. Result
+
+**e(U=8, n=7/8) ≥ @@FRAC@@ = @@DEC@@** per site, in units of t, for the infinite square lattice.
+
+| Comparison | Value | This bound minus value |
+|---|---:|---:|
+| Previous certified bound (Door 80) | −1.0724884625 | **+@@GAINOLD@@** |
+| Strike 3 at this filling | −1.14634125 | +@@GAIN3@@ |
+| Nonuniform 3×3 cluster SOS, floating point (Door 80 source table) | −0.966536 | +@@GAINC@@ |
+| Han bootstrap, K = 7, floating-point SDP | −0.867 | @@GAINH@@ |
+| 8-site twisted-torus ceiling (Door 80) | −0.84950807 | @@GAIN8@@ |
+| Mission target | −0.80 | not reached |
+| AFQMC / DMRG estimates (not bounds) | −0.766(1) / −0.759(4) | below both, as required |
+
+**The mission goal of passing −0.8495 was not met.** The bound improves the best previously *certified* value by @@GAINOLD@@
+and stops @@MISS@@ short of −0.8495. It is also weaker than Han's floating-point value.
+
+### Correction to the brief
+
+The brief treats −0.8495 as a proven baseline. It is not one. In Door 80 it is an **obstruction**: the largest value that local proofs
+on the old five- and six-site supports could ever reach. The certified Door 80 bound was −1.0724884625. A proof above −0.8495 would
+also be stronger than the best published numerical lower bound I know of at this point (Han, −0.867).
+
+The brief's explanation of the stall (odd electron number, stripe mismatch) was not tested here, and nothing below depends on it.
+
+## 2. Method
+
+Let ω be a fixed-density ground state on an L×L torus, averaged over translations, the eight point-group maps, SU(2) spin rotations
+and complex conjugation. L is larger than every support used. For all local operators:
+
+* ω(O†O) ≥ 0;
+* ω([H,X]) = 0, because ω is a mixture of energy eigenstates;
+* ω([S⁺,X]) = 0, by spin symmetry;
+* |ω(c†_A c_B)| ≤ 1.
+
+The certificate writes the energy density as
+
+h = E₁ + Σ_k D_k (L_k·O)†(L_k·O) + Σ_j x_j [G_j, X_j] + μ(n_↑ − n/2) + R,
+
+modulo symmetry, so **e(n) ≥ E₁ − Σ|R_a|**. The rounding error is therefore charged in full and never ignored. The bound holds on every large
+torus, hence in the infinite-volume limit. There is no patch embedding into an 8-site torus, so the Door 80 ceiling does not limit this method.
+
+**Operators used** (one electron removed, and their adjoints):
+
+* c_r within distance √5 of the origin;
+* c†c c strings on up to two sites, plus @@TRI@@, within distance 2;
+* all five- and seven-letter operators on each nearest-neighbour bond within distance 2;
+* a small particle–hole set on the five-site star.
+
+### What helped (floating-point optima)
+
+| Operator set | Optimum |
+|---|---:|
+| Three-letter strings on the five-site star | −0.9918 |
+| Same, with longer-range particle–hole and pair operators | −0.9623 |
+| Three-letter strings on bonds within distance 2 | −0.9362 |
+| … plus five- and seven-letter bond operators | −0.9195 |
+| Two-site three-letter strings with range 2 | −0.9026 |
+| … plus five- and seven-letter bond operators | −0.8885 |
+@@Q1ROW@@
+
+* Pair and long-range particle–hole operators together added at most 0.001 once strings of range 2 were present. Three-electron (T1) operators added
+  0.0003 on the star set, the only place they were tried.
+* Admitting all equations of motion for two-body operators, with extra free moments, changed nothing (tested on the star set, 9 digits).
+* Lengthening the one-electron operators from √5 to √18 raised the small Lean set from −0.98351 to −0.96745, but going from √5 to √10 on a richer
+  set gained only 0.004.
+* Larger sets (full three-site strings, distance √5, five-letter strings on three sites) were started and stopped: they were too slow for this session.
+  These are the natural next step.
+
+## 3. Verification
+
+@@R4@@
+
+* Every factor has strictly positive diagonal and pivots, so positivity holds by construction. The checker recomputes all fermion algebra itself and shares no code with the search.
+* The product, adjoint and commutator rules are compared with explicit operators on all 256 states of a 2×2 plaquette.
+* Mutation tests run on the small certificate only. The large one was not mutated.
+
+### Sanity against exact small clusters (floating point)
+
+| Cluster | E/N | Bound below it? |
+|---|---:|:--|
+| 8-site torus, N = 7, periodic | @@ED8@@ | yes |
+| 8-site torus, N = 7, best twist (Door 80) | −0.849508 | yes |
+@@ED16ROW@@
+
+These are plausibility checks. The supports do not embed in tori this small, so the theorem makes no claim about them. No 12- or 16-site
+diagonalization was completed: a 4×4 run was started and stopped to free memory.
+
+The same relaxation, with a medium operator set, also stays below independently known energies elsewhere (`sanity.txt`, floating point):
+
+| U | n | Relaxation | Reference |
+|---:|---:|---:|---:|
+| 0 | 7/8 | −1.69684 | −1.607770 (exact free band) |
+| 0 | 1 | −1.70964 | −1.621139 (exact free band) |
+| 4 | 7/8 | −1.17200 | −1.026 (AFQMC) |
+| 8 | 1 | −0.61911 | −0.5247 (AFQMC) |
+
+The half-filled value −0.61911 is higher than Strike 3's certified −0.64634125. It was **not** rounded or certified here.
+
+## 4. Lean
+
+`HubbardDopedLowerBound.lean` imports only `Init` and has @@NTHM@@ theorems.
+
+@@LEAN@@
+
+**What Lean does and does not prove**
+
+* Proved for any ordered commutative ring, so also for the reals: a certificate that passes the integer test bounds the energy of every feasible moment vector (`cert_sound`).
+  `Block.q` is literally L D Lᵀ with positive pivots. `torus_split` and `limit_lower` cover the per-site sum and the infinite-volume limit.
+* Kernel-evaluated on real data: the **small** certificate, giving −0.99181 (`star_relaxation_bound`, `thermodynamic_bound`). This alone beats the old −1.0724884625.
+* **Not in Lean:** the headline @@DEC@@, which rests on the Python checker, and the step from fermion operators to the coefficient table, which is also checked only in Python.
+
+## 5. Novelty
+
+No priority is claimed. The method is the known sum-of-squares/bootstrap approach (Han 2020 and the reduced-density-matrix literature). I did not
+search systematically for other certified bounds at this filling.
+
+## 6. Files
+
+@@FILES@@
+
+Sources: [Han, arXiv:2006.06002](https://arxiv.org/abs/2006.06002) (Table 2), [LeBlanc et al., arXiv:1505.02290](https://arxiv.org/abs/1505.02290) (Table V). The 3×3 value is quoted from Door 80's `hubbard_sources.md` and was not rechecked.

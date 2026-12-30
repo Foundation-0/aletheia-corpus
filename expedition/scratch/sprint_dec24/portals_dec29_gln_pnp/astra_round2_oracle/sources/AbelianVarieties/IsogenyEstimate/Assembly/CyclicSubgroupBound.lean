@@ -1,0 +1,16 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.Assembly.CyclicSubgroupBoundReduction
+import AbelianVarieties.IsogenyEstimate.Assembly.VeluMap
+import AbelianVarieties.IsogenyEstimate.GeneralLemmas.Places
+import AbelianVarieties.IsogenyEstimate.GeneralLemmas.RadicalNormSums
+import AbelianVarieties.IsogenyEstimate.GeneralLemmas.JInvariant
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.F
+
+theorem cyclicSubgroupBound_of_legendreRadicalBound : IsogenyEstimate.F.F3 :=
+  IsogenyEstimate.F.cyclicSubgroupBound_reduction_of_degree_bounds IsogenyEstimate.F.twoTorsionFieldDegreeLe_holds₂ IsogenyEstimate.G.radicalFieldExtensionLe_holds IsogenyEstimate.G.RadSum_holds IsogenyEstimate.G.jInvariantHeightBound₂_holds
+
+end IsogenyEstimate.F

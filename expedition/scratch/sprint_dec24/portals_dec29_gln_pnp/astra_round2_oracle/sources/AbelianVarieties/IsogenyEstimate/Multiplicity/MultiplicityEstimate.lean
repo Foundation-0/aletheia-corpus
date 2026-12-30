@@ -1,0 +1,15 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.Multiplicity.GenericPointDerivations
+import AbelianVarieties.IsogenyEstimate.Elimination.Derivations
+import AbelianVarieties.IsogenyEstimate.Elimination.AlgebraicRelation
+import AbelianVarieties.IsogenyEstimate.Multiplicity.VectorDenominator
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.M
+
+theorem multiplicity_estimate : IsogenyEstimate.M.M5 :=
+  IsogenyEstimate.M.GenericPointDerivations.multiplicity_estimate_of_derivationCoordMemFrac IsogenyEstimate.E.E6b_holds IsogenyEstimate.E.E6c_holds IsogenyEstimate.E.E6d_holds IsogenyEstimate.M.derivationCoordMemFrac_holds
+
+end IsogenyEstimate.M

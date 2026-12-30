@@ -1,0 +1,18 @@
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.Assembly
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.BetaSide
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.PsiSide
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.BarRelationMembership
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.OneCopyFirstStage
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.FirstStage
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.LevelZero
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.SecondStage
+import AbcConjecture.NumberFields.AllDegrees.BinaryForms.LocalAlgebra.PowerDegrees
+import AbcConjecture.NumberFields.BinaryForm.AlgebraAtPrime.ClassIsobaric
+
+namespace AbcNumberFields.DegreeFree.Form.FormLocalAlgebra
+
+theorem oneCopyAlg : OneCopyAlg :=
+  oneCopyAlg_of AbcNumberFields.BinaryForm.AlgebraAtPrime.classIsobaric betaSide psiSide barRelMem oneCopyFirst firstStage levelZeroOne
+    secondStep secondDegrees
+
+end AbcNumberFields.DegreeFree.Form.FormLocalAlgebra

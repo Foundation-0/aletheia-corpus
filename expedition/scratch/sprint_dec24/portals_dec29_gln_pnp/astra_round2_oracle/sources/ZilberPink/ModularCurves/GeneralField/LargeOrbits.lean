@@ -1,0 +1,13 @@
+import Mathlib
+import ZilberPink.ModularCurves.GeneralField.LargeOrbitsTransfer
+import ZilberPink.ModularCurves.GaloisOrbits.LargeOrbits
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace ZilberPinkModularCurves.C
+
+theorem largeOrbitOverField_holds : ZilberPinkModularCurves.C.LargeOrbitOverField :=
+  ZilberPinkModularCurves.C.largeOrbitOverField_of_largeGaloisOrbits ZilberPinkModularCurves.G.largeGaloisOrbits_holds
+
+end ZilberPinkModularCurves.C

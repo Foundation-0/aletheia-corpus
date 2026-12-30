@@ -1,0 +1,7 @@
+# Supplemental prior-art checks
+
+The late search found an exact [13×16×16 rational scheme with 1,984 products](https://github.com/Zer0codestuff/fast-matrix-multiplication/blob/6c4bb0a15098237cb03c33c539af1177f1c672de/astra-research/branches/astra-E/13x16x16_m1984_Q_E48-gauged-outer-certificate.json). This rules out priority for 1,999. [pins.json](pins.json) gives the four exact source files and their SHA-256 hashes, plus a fifth, unverified PR claim included conservatively. The pin script merges [ranks.csv](ranks.csv) before computing closure.
+
+All four additional public witnesses were checked by full integer expansion during the audit. The FMMQ1 files use a rational scalar followed by three length-prefixed sets of index and coefficient pairs per product, in row-major A, B and transposed-output order. Clearing the global LCM of scalar denominators leaves exactly mnp nonzero entries, all equal to that LCM at the required coordinates. The 720-product JSON file stores ordinary row-major integral factors and had zero residual on all 1,327,104 entries.
+
+The separate [7×11×12 claim](https://github.com/compxed/fmm-4x4x6/pull/1) is present in the PR description. The changed files and PR head lacked a corresponding witness when inspected. The evidence for this row is weaker and it is used only to test the comparison. The GitHub issue and comment scan included 380 returned rows across 17 requests, including pull requests. Coverage of all unpublished or unindexed work cannot be guaranteed.

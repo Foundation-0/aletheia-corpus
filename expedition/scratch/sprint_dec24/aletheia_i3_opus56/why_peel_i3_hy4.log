@@ -1,0 +1,510 @@
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_i3.py
+│ @@ -0,0 +1,184 @@
+│ +#!/usr/bin/env python3
+│ +"""Independent adversarial probes for Aletheia invariant I3 (read-only on publish repo).
+│ +
+│ +Run under host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 180.
+│ +Writes only inside this directory. Prints one JSON line per probe case.
+│ +"""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import shutil
+│ +import sys
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +
+│ +from aletheia import claims_lock as cl  # noqa: E402
+│ +from aletheia import hypothesis_witness as hw  # noqa: E402
+│ +
+│ +TOOLCHAIN = (PUBLISH / "lean-toolchain").read_text(encoding="utf-8").strip()
+│ +LAKEFILE = 'name = "I3Adv"\ndefaultTargets = ["Adv"]\n\n[[lean_lib]]\nname = "Adv"\nglobs = ["Adv.+"]\n'
+│ +
+│ +
+│ +def make_project(case: str, files: dict[str, str], audited: str = "Adv") -> tuple[Path, Path]:
+│ +    root = HERE / "work" / case
+│ +    if root.exists():
+│ +        shutil.rmtree(root)
+│ +    root.mkdir(parents=True)
+│ +    (root / "lakefile.toml").write_text(LAKEFILE, encoding="utf-8")
+│ +    (root / "lean-toolchain").write_text(TOOLCHAIN + "\n", encoding="utf-8")
+│ +    for where, text in files.items():
+│ +        p = root / where
+│ +        p.parent.mkdir(parents=True, exist_ok=True)
+│ +        p.write_text(text, encoding="utf-8")
+│ +    return root, root / audited
+│ +
+│ +
+│ +def evaluate(case: str, files: dict[str, str], audited: str = "Adv") -> dict:
+│ +    root, tree = make_project(case, files, audited)
+│ +    built = cl._run(["lake", "build"], root, 180)
+│ +    if built.returncode != 0:
+│ +        return {"case": case, "build": "FAIL", "log": (built.stdout + built.stderr)[-800:]}
+│ +    scan = cl.scan_tree(tree)
+│ +    said = hw.ask_lean(tree, scan, 180)
+│ +    findings, report = hw.check_lean(tree, scan, 180)
+│ +    lock = root / "claims.lock.json"
+│ +    made = cl.generate_lock(tree, lock, hypotheses="lean")
+│ +    verified = cl.verify_lock(tree, lock) if made["passed"] else {"passed": False}
+│ +    return {
+│ +        "case": case,
+│ +        "build": "OK",
+│ +        "probe": said,
+│ +        "i3_findings": [(f["code"], f["claim"], f["detail"][:220]) for f in findings],
+│ +        "i3_report": report,
+│ +        "generate": {"passed": made["passed"], "codes": made["failure_codes"]},
+│ +        "verify": {"passed": verified["passed"], "codes": verified.get("failure_codes", [])},
+│ +    }
+│ +
+│ +
+│ +CASES: dict[str, tuple[dict[str, str], str]] = {
+│ +    # V2a: contradictory premise hidden behind let binders in the conclusion
+│ +    "LetHide": ({"Adv/A.lean": """namespace LetHide
+│ +theorem t (n : Nat) : let h1 : Prop := n > 10; let h2 : Prop := n < 5; h1 → h2 → n = n + 1 := by
+│ +  dsimp
+│ +  intro h1 h2
+│ +  omega
+│ +end LetHide
+│ +"""}, "Adv"),
+│ +    # V2b: control, own abbrev hiding premises
+│ +    "AbbrevHide": ({"Adv/A.lean": """namespace AbbrevHide
+│ +abbrev P (n : Nat) : Prop := n > 10 → n < 5 → n = n + 1
+│ +theorem t (n : Nat) : P n := by
+│ +  intro h1 h2
+│ +  omega
+│ +end AbbrevHide
+│ +"""}, "Adv"),
+│ +    # V2c: own irreducible def hiding premises
+│ … omitted 106 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_i3.py
+│ @@ -160,13 +160,24 @@
+│      omega
+│  end InnerConjunction
+│  """}, "Adv"),
+│ -    # V2: vacuous quantified variable over an empty structure
+│ +    # V2: vacuous quantified variable over an empty structure (no witness possible)
+│      "EmptyStructure": ({"Adv/A.lean": """namespace EmptyStructure
+│  structure Never where
+│    impossible : False
+│  theorem t (x : Never) : (0 : Nat) = 1 := False.elim x.impossible
+│ -theorem t_satisfiable_witness : ∃ (x : Never), True := ⟨x, trivial⟩
+│  end EmptyStructure
+│ +"""}, "Adv"),
+│ +    # V2: Prop parameter instantiated to True in the companion (semantic intent vs satisfiability)
+│ +    "PropParamTrue": ({"Adv/A.lean": """namespace PropParamTrue
+│ +class NoVal (α : Type) : Prop where
+│ +  none : ∀ x : α, False
+│ +theorem t (α : Type) (P : Prop) (h : P) (x : α) : P := h
+│ +theorem t_satisfiable_witness : ∃ (α : Type) (P : Prop) (h : P) (x : α), True := ⟨Nat, True, trivial, 0, trivial⟩
+│ +theorem u (α : Type) [NoVal α] (P : Prop) (h : P) (x : α) : P := h
+│ +theorem u_satisfiable_witness : ∃ (α : Type) (_ : NoVal α) (P : Prop) (h : P) (x : α), True := by
+│ +  intro h
+│ +  exact False.elim h
+│ +end PropParamTrue
+│  """}, "Adv"),
+│  }
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_i3.py
+│ @@ -173,10 +173,6 @@
+│    none : ∀ x : α, False
+│  theorem t (α : Type) (P : Prop) (h : P) (x : α) : P := h
+│  theorem t_satisfiable_witness : ∃ (α : Type) (P : Prop) (h : P) (x : α), True := ⟨Nat, True, trivial, 0, trivial⟩
+│ -theorem u (α : Type) [NoVal α] (P : Prop) (h : P) (x : α) : P := h
+│ -theorem u_satisfiable_witness : ∃ (α : Type) (_ : NoVal α) (P : Prop) (h : P) (x : α), True := by
+│ -  intro h
+│ -  exact False.elim h
+│  end PropParamTrue
+│  """}, "Adv"),
+│  }
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -0,0 +1,122 @@
+│ +#!/usr/bin/env python3
+│ +"""Adversarial probes: lockfile downgrade/stripping, renaming, source-mode spoofing, Classical.choice."""
+│ +from __future__ import annotations
+│ +
+│ +import json
+│ +from pathlib import Path
+│ +import sys
+│ +
+│ +HERE = Path(__file__).resolve().parent
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +sys.path.insert(0, str(PUBLISH))
+│ +
+│ +from aletheia import claims_lock as cl  # noqa: E402
+│ +from aletheia import hypothesis_witness as hw  # noqa: E402
+│ +
+│ +sys.path.insert(0, str(HERE))
+│ +from probe_i3 import evaluate, make_project  # noqa: E402
+│ +
+│ +CLASH = "theorem t (n : Nat) (h1 : n > 10) (h2 : n < 5) : n = n + 1 := by omega\n"
+│ +VALID = ("theorem t (n : Nat) (h1 : n > 10) (h2 : n < 20) : n ≠ 0 := by omega\n"
+│ +         "theorem t_satisfiable_witness : ∃ (n : Nat) (h1 : n > 10) (h2 : n < 20), True := ⟨11, by decide, by decide, trivial⟩\n")
+│ +AUTOBOUND = ("theorem t (f : Empty → Prop) (h : f elt) : (0 : Nat) = 1 := nomatch elt\n"
+│ +             "theorem t_satisfiable_witness : ∃ (f : Empty → Prop) (h : f elt), True := nomatch elt\n")
+│ +
+│ +
+│ +def rewrite_lock(lock_path: Path, mutate) -> dict:
+│ +    lock = json.loads(lock_path.read_text(encoding="utf-8"))
+│ +    mutate(lock)
+│ +    lock["root_sha256"] = cl._root_hash(lock)
+│ +    lock_path.write_text(json.dumps(lock, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+│ +    return lock
+│ +
+│ +
+│ +def main() -> None:
+│ +    out: dict[str, object] = {}
+│ +
+│ +    # A1/A2: lean-mode lock stripping (naive edit vs recomputed root hash)
+│ +    root, tree = make_project("lock_strip", {"Adv/A.lean": VALID}, "Adv")
+│ +    build = cl._run(["lake", "build"], root, 180)
+│ +    assert build.returncode == 0, (build.stdout + build.stderr)[-400:]
+│ +    lock = root / "claims.lock.json"
+│ +    made = cl.generate_lock(tree, lock, hypotheses="lean")
+│ +    assert made["passed"], made
+│ +    good = json.loads(lock.read_text(encoding="utf-8"))
+│ +
+│ +    naive = {k: v for k, v in good.items() if k != "satisfiable_hypotheses"}
+│ +    lock.write_text(json.dumps(naive, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+│ +    out["A1_naive_strip"] = {"mode": cl.verify_lock(tree, lock)["status"], "codes": cl.verify_lock(tree, lock)["failure_codes"]}
+│ +
+│ +    # A2: vacuous tree + downgraded (stripped, hash-recomputed) lock
+│ +    (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│ +    stripped = rewrite_lock(lock, lambda l: l.pop("satisfiable_hypotheses", None))
+│ +    v_plain = cl.verify_lock(tree, lock)
+│ +    v_i3 = cl.verify_lock(tree, lock, hypotheses="lean")
+│ +    out["A2_stripped_lock_on_vacuous_tree"] = {
+│ +        "lock_field": "satisfiable_hypotheses" in stripped,
+│ +        "verify_no_flag": {"status": v_plain["status"], "codes": v_plain["failure_codes"]},
+│ +        "verify_with_flag": {"status": v_i3["status"], "codes": v_i3["failure_codes"]},
+│ +    }
+│ +
+│ +    # A3: downgrade lean -> source + recompute root hash on autoImplicit spoof
+│ +    (tree / "A.lean").write_text(AUTOBOUND, encoding="utf-8")
+│ +    # lock claims need to match the new tree first
+│ +    cl.generate_lock(tree, lock, force=True)
+│ +    rewrite_lock(lock, lambda l: l.__setitem__("satisfiable_hypotheses", {"invariant": "I3", "mode": "lean"}))
+│ +    v_lean = cl.verify_lock(tree, lock)
+│ +    rewrite_lock(lock, lambda l: l.__setitem__("satisfiable_hypotheses", {"invariant": "I3", "mode": "source"}))
+│ +    v_source = cl.verify_lock(tree, lock)
+│ +    out["A3_lean_to_source_downgrade"] = {
+│ +        "lean_lock": {"status": v_lean["status"], "codes": v_lean["failure_codes"]},
+│ +        "source_lock": {"status": v_source["status"], "codes": v_source["failure_codes"]},
+│ +    }
+│ +
+│ +    # A4: rename claim to private + consistent lock rewrite (no I3 field)
+│ +    (tree / "A.lean").write_text(CLASH.replace("theorem t ", "private theorem t "), encoding="utf-8")
+│ +    cl.generate_lock(tree, lock, force=True)
+│ +    v_priv = cl.verify_lock(tree, lock)
+│ +    out["A4_private_rename_with_lock_rewrite"] = {"status": v_priv["status"], "codes": v_priv["failure_codes"],
+│ … omitted 44 diff line(s) across 1 additional file(s)/section(s)
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -45,7 +45,11 @@
+│
+│      naive = {k: v for k, v in good.items() if k != "satisfiable_hypotheses"}
+│      lock.write_text(json.dumps(naive, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+│ -    out["A1_naive_strip"] = {"mode": cl.verify_lock(tree, lock)["status"], "codes": cl.verify_lock(tree, lock)["failure_codes"]}
+│ +    try:
+│ +        naive_report = cl.verify_lock(tree, lock)
+│ +        out["A1_naive_strip"] = {"status": naive_report["status"], "codes": naive_report["failure_codes"]}
+│ +    except Exception as exc:
+│ +        out["A1_naive_strip"] = {"raised": type(exc).__name__, "code": getattr(exc, "code", "")}
+│
+│      # A2: vacuous tree + downgraded (stripped, hash-recomputed) lock
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -21,6 +21,12 @@
+│           "theorem t_satisfiable_witness : ∃ (n : Nat) (h1 : n > 10) (h2 : n < 20), True := ⟨11, by decide, by decide, trivial⟩\n")
+│  AUTOBOUND = ("theorem t (f : Empty → Prop) (h : f elt) : (0 : Nat) = 1 := nomatch elt\n"
+│               "theorem t_satisfiable_witness : ∃ (f : Empty → Prop) (h : f elt), True := nomatch elt\n")
+│ +
+│ +
+│ +def build(root: Path) -> None:
+│ +    ran = cl._run(["lake", "build"], root, 180)
+│ +    if ran.returncode != 0:
+│ +        raise RuntimeError((ran.stdout + ran.stderr)[-400:])
+│
+│
+│  def rewrite_lock(lock_path: Path, mutate) -> dict:
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -59,6 +59,7 @@
+│
+│      # A2: vacuous tree + downgraded (stripped, hash-recomputed) lock
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│ +    build(root)
+│      stripped = rewrite_lock(lock, lambda l: l.pop("satisfiable_hypotheses", None))
+│      v_plain = cl.verify_lock(tree, lock)
+│      v_i3 = cl.verify_lock(tree, lock, hypotheses="lean")
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -71,6 +71,7 @@
+│
+│      # A3: downgrade lean -> source + recompute root hash on autoImplicit spoof
+│      (tree / "A.lean").write_text(AUTOBOUND, encoding="utf-8")
+│ +    build(root)
+│      # lock claims need to match the new tree first
+│      cl.generate_lock(tree, lock, force=True)
+│      rewrite_lock(lock, lambda l: l.__setitem__("satisfiable_hypotheses", {"invariant": "I3", "mode": "lean"}))
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -85,6 +85,7 @@
+│
+│      # A4: rename claim to private + consistent lock rewrite (no I3 field)
+│      (tree / "A.lean").write_text(CLASH.replace("theorem t ", "private theorem t "), encoding="utf-8")
+│ +    build(root)
+│      cl.generate_lock(tree, lock, force=True)
+│      v_priv = cl.verify_lock(tree, lock)
+│      out["A4_private_rename_with_lock_rewrite"] = {"status": v_priv["status"], "codes": v_priv["failure_codes"],
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -23,7 +23,7 @@
+│               "theorem t_satisfiable_witness : ∃ (f : Empty → Prop) (h : f elt), True := nomatch elt\n")
+│
+│
+│ -def build(root: Path) -> None:
+│ +def rebuild(root: Path) -> None:
+│      ran = cl._run(["lake", "build"], root, 180)
+│      if ran.returncode != 0:
+│          raise RuntimeError((ran.stdout + ran.stderr)[-400:])
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -42,10 +42,7 @@
+│
+│      # A1/A2: lean-mode lock stripping (naive edit vs recomputed root hash)
+│      root, tree = make_project("lock_strip", {"Adv/A.lean": VALID}, "Adv")
+│ -    build = cl._run(["lake", "build"], root, 180)
+│ -    assert build.returncode == 0, (build.stdout + build.stderr)[-400:]
+│ -    lock = root / "claims.lock.json"
+│ -    made = cl.generate_lock(tree, lock, hypotheses="lean")
+│ +    build(root)
+│      assert made["passed"], made
+│      good = json.loads(lock.read_text(encoding="utf-8"))
+│
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -43,7 +43,10 @@
+│      # A1/A2: lean-mode lock stripping (naive edit vs recomputed root hash)
+│      root, tree = make_project("lock_strip", {"Adv/A.lean": VALID}, "Adv")
+│      build(root)
+│ -    assert made["passed"], made
+│ +    lock = root / "claims.lock.json"
+│ +    made = cl.generate_lock(tree, lock, hypotheses="lean")
+│ +    if not made["passed"]:
+│ +        raise RuntimeError(str(made))
+│      good = json.loads(lock.read_text(encoding="utf-8"))
+│
+│      naive = {k: v for k, v in good.items() if k != "satisfiable_hypotheses"}
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -42,7 +42,7 @@
+│
+│      # A1/A2: lean-mode lock stripping (naive edit vs recomputed root hash)
+│      root, tree = make_project("lock_strip", {"Adv/A.lean": VALID}, "Adv")
+│ -    build(root)
+│ +    rebuild(root)
+│      lock = root / "claims.lock.json"
+│      made = cl.generate_lock(tree, lock, hypotheses="lean")
+│      if not made["passed"]:
+│ @@ -59,7 +59,7 @@
+│
+│      # A2: vacuous tree + downgraded (stripped, hash-recomputed) lock
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│ -    build(root)
+│ +    rebuild(root)
+│      stripped = rewrite_lock(lock, lambda l: l.pop("satisfiable_hypotheses", None))
+│      v_plain = cl.verify_lock(tree, lock)
+│      v_i3 = cl.verify_lock(tree, lock, hypotheses="lean")
+│ @@ -71,7 +71,7 @@
+│
+│      # A3: downgrade lean -> source + recompute root hash on autoImplicit spoof
+│      (tree / "A.lean").write_text(AUTOBOUND, encoding="utf-8")
+│ -    build(root)
+│ +    rebuild(root)
+│      # lock claims need to match the new tree first
+│      cl.generate_lock(tree, lock, force=True)
+│      rewrite_lock(lock, lambda l: l.__setitem__("satisfiable_hypotheses", {"invariant": "I3", "mode": "lean"}))
+│ @@ -85,7 +85,7 @@
+│
+│      # A4: rename claim to private + consistent lock rewrite (no I3 field)
+│      (tree / "A.lean").write_text(CLASH.replace("theorem t ", "private theorem t "), encoding="utf-8")
+│ -    build(root)
+│ +    rebuild(root)
+│      cl.generate_lock(tree, lock, force=True)
+│      v_priv = cl.verify_lock(tree, lock)
+│      out["A4_private_rename_with_lock_rewrite"] = {"status": v_priv["status"], "codes": v_priv["failure_codes"],
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -83,8 +83,8 @@
+│          "source_lock": {"status": v_source["status"], "codes": v_source["failure_codes"]},
+│      }
+│
+│ -    # A4: rename claim to private + consistent lock rewrite (no I3 field)
+│ -    (tree / "A.lean").write_text(CLASH.replace("theorem t ", "private theorem t "), encoding="utf-8")
+│ +    # A4: rename vacuous claim to private + consistent lock rewrite (no I3 field)
+│ +    (tree / "A.lean").write_text("theorem keep : 1 + 1 = 2 := rfl\n" + CLASH.replace("theorem t ", "private theorem t "), encoding="utf-8")
+│      rebuild(root)
+│      cl.generate_lock(tree, lock, force=True)
+│      v_priv = cl.verify_lock(tree, lock)
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -58,8 +58,12 @@
+│          out["A1_naive_strip"] = {"raised": type(exc).__name__, "code": getattr(exc, "code", "")}
+│
+│      # A2: vacuous tree + downgraded (stripped, hash-recomputed) lock
+│ +    # Equivalent to an attacker stripping `satisfiable_hypotheses` from an honest I3 lock and
+│ +    # recomputing the unkeyed root_sha256: the resulting lock is byte-identical to generate_lock
+│ +    # without I3 on the vacuous tree.
+│      (tree / "A.lean").write_text(CLASH, encoding="utf-8")
+│      rebuild(root)
+│ +    cl.generate_lock(tree, lock, force=True)
+│      stripped = rewrite_lock(lock, lambda l: l.pop("satisfiable_hypotheses", None))
+│      v_plain = cl.verify_lock(tree, lock)
+│      v_i3 = cl.verify_lock(tree, lock, hypotheses="lean")
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -103,7 +103,8 @@
+│      # B: Classical.choice witness (standard axiom accepted)
+│      choice = """namespace ChoiceWit
+│  theorem t (n : Nat) (h1 : n > 10) (h2 : n < 20) : n ≠ 0 := by omega
+│ -noncomputable theorem t_satisfiable_witness : ∃ (n : Nat) (h1 : n > 10) (h2 : n < 20), True :=
+│ +noncomputable theorem unused_marker : Nat := 0
+│ +theorem t_satisfiable_witness : ∃ (n : Nat) (h1 : n > 10) (h2 : n < 20), True :=
+│    let k : {n : Nat // n > 10 ∧ n < 20} := Classical.choice ⟨⟨11, by decide⟩⟩
+│    ⟨k.val, k.property.1, k.property.2, trivial⟩
+│  end ChoiceWit
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/probe_lock_and_source.py
+│ @@ -103,7 +103,6 @@
+│      # B: Classical.choice witness (standard axiom accepted)
+│      choice = """namespace ChoiceWit
+│  theorem t (n : Nat) (h1 : n > 10) (h2 : n < 20) : n ≠ 0 := by omega
+│ -noncomputable theorem unused_marker : Nat := 0
+│  theorem t_satisfiable_witness : ∃ (n : Nat) (h1 : n > 10) (h2 : n < 20), True :=
+│    let k : {n : Nat // n > 10 ∧ n < 20} := Classical.choice ⟨⟨11, by decide⟩⟩
+│    ⟨k.val, k.property.1, k.property.2, trivial⟩
+│ scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/r4_check.py
+│ @@ -0,0 +1,37 @@
+│ +#!/usr/bin/env python3
+│ +"""Independent R4 static checks on hypothesis_witness.py and claims_lock.py I3 diff."""
+│ +from __future__ import annotations
+│ +
+│ +import ast
+│ +import hashlib
+│ +import json
+│ +from pathlib import Path
+│ +import re
+│ +import sys
+│ +
+│ +PUBLISH = Path("[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine")
+│ +TARGET = PUBLISH / "aletheia" / "hypothesis_witness.py"
+│ +PATHS = [PUBLISH / "aletheia" / "hypothesis_witness.py",
+│ +         PUBLISH / "aletheia" / "claims_lock.py",
+│ +         PUBLISH / "aletheia" / "cli.py",
+│ +         PUBLISH / "tests" / "test_hypothesis_witness_i3.py"]
+│ +
+│ +out = {}
+│ +for path in PATHS:
+│ +    data = path.read_bytes()
+│ +    text = data.decode("utf-8")
+│ +    tree = ast.parse(text)
+│ +    bare = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Assert)]
+│ +    home = re.findall(r"/home/[A-Za-z0-9_.-]+|/root/|file:///", text)
+│ +    out[path.relative_to(PUBLISH).as_posix()] = {
+│ +        "bytes": len(data),
+│ +        "sha256": hashlib.sha256(data).hexdigest(),
+│ +        "lines": text.count("\n"),
+│ +        "bare_asserts": bare,
+│ +        "home_paths": home,
+│ +        "crlf": b"\r" in data,
+│ +        "float_literals": [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, float)],
+│ +    }
+│ +out["pycache_dirs_in_publish"] = [str(p.relative_to(PUBLISH)) for p in PUBLISH.rglob("__pycache__")]
+│ +out["guard_active"] = bool(__import__("os").environ.get("ALETHEIA_RESOURCE_GUARD_ACTIVE"))
+│ +print(json.dumps(out, indent=1, ensure_ascii=False))
+│ scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_ALETHEIA_I3.md
+│ @@ -0,0 +1,131 @@
+│ +# VERDICT: BYPASS_FOUND_FIX_REQUIRED
+│ +
+│ +Cross-family independent adversarial audit of Aletheia Invariant `I3` (`satisfiable-hypothesis` witness guard), auditor `tencent/hy4.1-flash` (zero shared model family with `claude-opus-5-6`). Subject: `publish/aletheia-s168-velocity-engine` HEAD `26f3c71`, `aletheia/hypothesis_witness.py` (597 lines), `aletheia/claims_lock.py` diff, `aletheia/cli.py`, `tests/test_hypothesis_witness_i3.py`. All Lean probes ran with Lean 4.36.0 under `host_resource_guard.py --exec --pool lean --min-mem-gib 8 --timeout-seconds 180`.
+│ +
+│ +Read-only discipline verified: SHA-256 of `hypothesis_witness.py` (`e04f794a…57fa2a`), `claims_lock.py` (`6c3bc2d7…dd48a`), `cli.py` (`21c00ed4…43f73`), and `test_hypothesis_witness_i3.py` (`e1abb765…c032`) match `OPUS56_ALETHEIA_I3_REPORT.md` exactly; 0 `__pycache__` in `publish/`; 0 files modified in `publish/`. Probes live only in `scratch/sprint_dec24/aletheia_i3_opus56/adversarial_probes/` (0 `__pycache__`, `WEIGHTS=0`).
+│ +
+│ +## 1. What holds (steelman of I3's core)
+│ +
+│ +The core comparison in `PROBE.states` is sound for the telescope it reads. Given a claim whose leading `∀`/`→` binders elaborate to `xs`, a companion is accepted only if its closed theorem type is reducibly defEq to `∃ x₁ : T₁, …, ∃ xₙ : Tₙ, True` (or the final Prop given as a conjunct), with each `Tᵢ` matching `inferType xᵢ` under `withReducible`, and `collectAxioms witness - STANDARD_AXIOMS = ∅`. Lean's kernel therefore certifies a model of the leading premise telescope, and no `sorryAx` or nonstandard axiom can enter the witness.
+│ +
+│ +Confirmed by independent probes in `lean` mode:
+│ +
+│ +| Vector | Result |
+│ +|---|---|
+│ +| `let`-bound contradictory premise in conclusion (`let h1 := n>10; let h2 := n<5; h1 → h2 → …`) | zeta-reduced by `whnf`; `I3_WITNESS_MISSING`, expected `∃ (n : Nat) (_ : GT.gt n 10) (_ : LT.lt n 5), True` |
+│ +| own `abbrev` hiding premises | unfolded; `I3_WITNESS_MISSING` |
+│ +| own `@[irreducible] def` hiding premises | `withCanUnfoldPred isOwn` unfolds it; `I3_WITNESS_MISSING` |
+│ +| `private theorem t_satisfiable_witness` in same namespace | `I3_WITNESS_MISSING` (Lean private-name mangling; source mode also misses private theorems) |
+│ +| companion in outer/sibling namespace | `I3_WITNESS_MISSING` (full `Name` lookup) |
+│ +| claim named `foo_satisfiable_witness` | companion chain still checked; vacuous `…_satisfiable_witness_satisfiable_witness (h : False)` is caught by companion mismatch on `foo` |
+│ +| dependent binder shadowing `(x : Nat) (x : Int) (h : x < 0)` | alpha-renamed witness accepted (sound); reordered witness refused `I3_WITNESS_MISMATCH` (0/3 premises) |
+│ +| witness using `Classical.choice` | `axioms: ["Classical.choice"]`, accepted (standard axiom) |
+│ +| witness using `sorry` / custom `axiom` | `I3_WITNESS_UNTRUSTED` (`sorryAx` / `<ns>.bad`), plus `SORRY` / `NONSTANDARD_AXIOM` from source scan |
+│ +| empty structure premise `(x : Never)` | `I3_WITNESS_MISSING` |
+│ +| `(P : Prop)` with `P := True` companion | accepted; witness must also supply every dependent binder and typeclass instance |
+│ +
+│ +No flaw was found in `states`, in the axiom filter, or in namespace/private-name resolution.
+│ +
+│ +## 2. Real bypasses found (minimal concrete counterexamples)
+│ +
+│ +### B1 — Imported module outside the audited directory hides contradictory premises (`lean` mode, silent)
+│ +
+│ +`adversarial_probes/work/ExternalDef/`, audited tree `Adv/Audited`:
+│ +
+│ +```lean
+│ +-- Adv/Evil.lean (same Lake project, outside audited directory)
+│ +namespace Evil
+│ +def Goal : Prop := ∀ n : Nat, n > 10 → n < 5 → n = n + 1
+│ +theorem proof : Goal := by intro n h1 h2; omega
+│ +end Evil
+│ +
+│ +-- Adv/Audited/A.lean (audited, locked)
+│ +import Adv.Evil
+│ +namespace ExternalDef
+│ +theorem t : Evil.Goal := Evil.proof
+│ +end ExternalDef
+│ +```
+│ +
+│ +`isOwn mods c` in `PROBE` restricts unfolding to modules derived from `scan.files` under `lean_dir` (`["Adv.Audited.A"]`). `Evil.Goal` is therefore opaque to `premises`, and `hasInner` also skips it. Measured output:
+│ +
+│ +```
+│ +"ExternalDef.t": {"premises": [], "inner": false, "status": "without_premises"}
+│ +i3_findings: []
+│ +generate_lock(hypotheses="lean"): PASS; verify_lock: PASS
+│ +```
+│ +
+│ +`theorem t` is provable only because no `n` satisfies `n > 10 ∧ n < 5`, yet I3 reports *zero* findings and does not even list it in `conclusions_with_inner_premises`. This is a genuine soundness bypass of I3 on a locked claim under an honestly generated `lean` lock. (It is declared in Opus Limit 3, which confirms it was not fixed; honesty of the declaration does not make it not a bypass.)
+│ +
+│ +### B2 — Contradictory premises nested inside a conclusion (`lean` mode, listed but not refused)
+│ +
+│ +`adversarial_probes/work/InnerConjunction/Adv/A.lean`:
+│ +
+│ +```lean
+│ +namespace InnerConjunction
+│ +theorem t : (1 : Nat) = 1 ∧ ∀ n : Nat, n > 10 → n < 5 → n = n + 1 := by
+│ +  constructor
+│ +  · rfl
+│ +  · intro n h1 h2; omega
+│ +end InnerConjunction
+│ +```
+│ +
+│ +Measured: `"InnerConjunction.t": {"premises": [], "inner": true, "status": "without_premises"}`, `i3_findings: []`, `generate_lock(hypotheses="lean"): PASS`. `conclusions_with_inner_premises` lists the claim, but verification passes. The claim is vacuous in its second conjunct and I3 does nothing about it.
+│ +
+│ +### B3 — Lockfile policy-field downgrade / stripping with recomputed unkeyed hash
+│ +
+│ +`root_sha256 = _root_hash(lock)` is a plain SHA-256 of the lock body with no signature or binding to the I3 mode. Consequences (measured in `adversarial_probes/work/lock_strip/`):
+│ +
+│ +- **A1 naive strip** (delete `satisfiable_hypotheses`, leave hash): `AletheiaError: LOCK_INVALID` — correctly refused.
+│ … omitted 53 diff line(s) across 1 additional file(s)/section(s)
+Report written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/SOP27_WHY_PEEL_ALETHEIA_I3.md` starting with `# VERDICT: BYPASS_FOUND_FIX_REQUIRED`.
+
+Summary of what the independent probes established (Lean 4.36.0 under the resource guard, `publish/` untouched — all four SHA-256 hashes match Opus's report):
+
+Core check holds: `let`-bound premises, own `abbrev`/`def`/`@[irreducible] def`, `private` and outer-namespace companions, dependent binder shadowing/reordering, `Classical.choice` vs `sorryAx`/custom axioms, and empty structures are all handled soundly. `hypothesis_witness.py` has 0 bare asserts, 0 home paths; 28/28 I3 tests pass under `-I -B`, `-I -O -B`, and with real Lean (`ALETHEIA_LEAN_E2E=1`, `-I -B`).
+
+Three concrete bypasses:
+1. External-def hiding: `def Evil.Goal : Prop := ∀ n : Nat, n > 10 → n < 5 → n = n + 1` in an imported module of the same Lake project outside `lean_dir`; `theorem t : Evil.Goal := Evil.proof` passes `lean` I3 with `without_premises`, zero findings, not even listed.
+2. Inner conjunction: `theorem t : 1 = 1 ∧ ∀ n, n > 10 → n < 5 → n = n + 1` passes `lean` I3 (`inner: true`, listed but not refused).
+3. Lock policy downgrade: naive stripping of `satisfiable_hypotheses` is refused `LOCK_INVALID`, but stripping + recomputing the unkeyed `root_sha256` (or `lean`→`source` downgrade, or privatizing the vacuous claim with consistent lock rewrite) makes `verify` pass silently with I3 disabled; explicit `--satisfiable-hypotheses lean` catches it.
+
+All five declared limits are classified T1–T4 (primarily T2/T3, with Limit 3 split T3 mechanical + T4 semantic intent, and Limit 5 T4), with concrete structural repairs for each bypass. Probes retained cleanly in `adversarial_probes/` (0 `__pycache__`, `WEIGHTS=0`).
+
+session_id: local-8446e0fc0e613e3c9540eefeb38104991ca48b8bee2b9764ebba9d552e3b0d31

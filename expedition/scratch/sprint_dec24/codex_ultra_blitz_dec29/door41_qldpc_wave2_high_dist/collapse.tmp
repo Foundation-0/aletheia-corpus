@@ -1,0 +1,69 @@
+    # XOR each protected check through time and compress each flag to one bit.
+    # This linear image preserves any undetected logical, including its action.
+    rows = doc["checks"]["X"]+doc["checks"]["Z"]
+    r = len(rows)
+    g = route["flags"]
+    size = r*(1+g)
+    def project(value):
+        syn = value & window
+        out = (value >> m) << size
+        while syn:
+            j=syn.bit_length()-1
+            out ^= projection[j]
+            syn ^= 1 << j
+        return out
+    unique = set(map(project,possible))
+    singles = [project(t) for t in masks[-doc["n"]:]]
+    data = set(singles) | {0}
+    require(data <= unique | {0}, "missing final readout errors")
+    flag_mask = ((1<<(r*g))-1)<<r
+    grouped = [set() for _ in rows]
+    for u in unique:
+        f = (u & flag_mask)>>r
+        if not f:
+            require(u in data, "undetected single hook")
+        else:
+            j = (f.bit_length()-1)//g
+            require(f>>(j*g)<<(j*g)==f,"multi-check flag")
+            grouped[j].add(u)
+    # Enumerate the local spans of flagged error signatures with exact minimum costs.
+    # Every zero-flag element is either covered by data errors at no higher cost,
+    # or retained at its actual cost for the final bounded search.
+    specials=set()
+    total_states=0
+    for row,generators in zip(rows,grouped):
+        cost={0:0}
+        for u in generators:
+            for a,w in list(cost.items()):
+                if cost.get(u^a,w+2)>w+1:
+                    cost[u^a]=w+1
+        total_states+=len(cost)
+        local={0:0}
+        for q in row:
+            for a,w in list(local.items()):
+                e=a^singles[q]
+                local[e]=min(local.get(e,w+1),w+1)
+        for u,w in cost.items():
+            if u&flag_mask or u in data or local.get(u,1000)<=w:
+                continue
+            require(w==2 and local.get(u)==3 and d<=6, "unresolved local hook")
+            specials.add(u)
+    # The code calculation rules out the data-only case. With d<=6 at most
+    # two cost-two residuals fit. Check all completions by single-qubit faults.
+    tests=0
+    synmask=(1<<r)-1
+    for count in range(1,min((d-1)//2,len(specials))+1):
+        budget=d-1-2*count
+        completions={}
+        for t in range(budget+1):
+            for block in combinations(singles,t):
+                u=0
+                for j in block:u^=j
+                completions.setdefault(u & synmask,set()).add(u>>size)
+        for group in combinations(specials,count):
+            u=0
+            for j in group:u^=j
+            tests+=1
+            require(not (completions.get(u & synmask,set())-{u>>size}), "residual hook logical")
+    audit={"local_span_states":total_states,"cost_two_triples":len(specials),
+           "exception_sets":tests,"distinct_data_signatures":len(data)-1}

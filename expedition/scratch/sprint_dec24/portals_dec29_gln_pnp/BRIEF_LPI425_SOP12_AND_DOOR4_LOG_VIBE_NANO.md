@@ -1,0 +1,26 @@
+# BRIEF: SOP-12 Registration for LPI-425 (Axiomatic Shtuka-First) + Scholze `Jugendtraum.pdf` & `lsernau/abc-lean` Portals + Door 4 Audit Receipt
+
+## Scope (Fast, Surgical Disk-Backed Docs Update — Zero Deletions, Preserve All History!)
+You are updating Aletheia's living ledger and tracking docs in `[REDACTED_SECRET:unix_home_path]/Projects/expedition/` for:
+1. **`LPI-425` (PI Directive, 2026-12-29):** *"lets reverse engineer this. instead of all this complicated maneuvering that we did to arrive at this pair of definitions, now that we know them, what if we start with them as the bedrock? as the base definition/assumption? where can we work our way to from this as a fundamental starting point?"* (`ALIVE`, active operators: `(ShtukaCondition, ShtukaOf)` Axioms 1+5⇒6, Extremal Rigidity Meta-Theorem `fixed_iff_feasible`, Dyck-like nonnegative-prefix jet walk characterization, Tannakian $G$-shtukas, Scholze `Jugendtraum.pdf` Gestalten/Cartier/Twistor-$\mathbb{P}^1$ bridge).
+2. **New T⁰ Portals (2026-12-29):**
+   - **Peter Scholze, "Shtukas over Spec(Z): Ein Jugendtraum"** (`https://people.mpim-bonn.mpg.de/scholze/Jugendtraum.pdf`, 69 pp., Last-Modified `2026-12-29T09:54:36Z`, SHA-256 `6d7e95abfee8d1224ce0c8243555dfe02827fadfaea371e49f58841913e226a0`; Footnote 6 p. 15 explicitly cites `constantterm/gln` and leaves the relation open; extracted to `scratch/sprint_dec24/portals_dec29_gln_pnp/shtuka_legs_door/scholze_jugendtraum/Jugendtraum_fulltext.txt`).
+   - **`lsernau/abc-lean`** (`https://github.com/lsernau/abc-lean`, Luke Sernau + Claude single-tree Mathlib simplification of Alpöge et al.'s Lean 4 proofs of ABC, Riemann, Faltings, Bombieri-Lang, Lang-Vojta, Zilber-Pink using only `propext`, `Classical.choice`, `Quot.sound`).
+3. **Completed Verified Milestones to Record:**
+   - **Door 1 (`ShtukaLegsToy.lean`, `verify_shtuka_legs_toy_engine.py`):** Verified pure-`Init` Lean 4.24.0 & 4.36.0 (0 `sorry`, 18 audits) + 3/3 R4 exact-$\mathbb{Q}$; proved `World.exists_packing` finite-grid obstruction ($1/n$ ranks) + two-stage mean-rigidity + cap-saturation (`56/56`).
+   - **Door 3 (`DOOR3_BARE_OPERATOR_COMPUTE_BREAKTHROUGHS.md`):** 12/12 R4 exact runs; `nearSpan` jump radius `1/b`, quantized singular-matrix error `⌈D/m⌉/D`, singular causal stochastic mixer error `1`, disjoint one-way outgoing isolation `0` drift across `2,048` steps (shared normalization breaks isolation even for identity mixer).
+   - **Door 4 (`DOOR4_EXTREMAL_RIGIDITY_REPORT.md`, `ExtremalRigidityShtuka.lean` SHA `5730b6097775`, `verify_extremal_rigidity_engine.py` SHA `641b86852454`):** Lean 4.33.1 pure-`Init` `-DwarningAsError=true` 0 `sorry` (`fixed_of_unique`, `fixed_iff_feasible`, `Family.rigidity` 0 axioms!), 3/3 R4 exact-$\mathbb{Q}$ (`b93a44580dee`), active $M_2$ unique height `25/2`, Hilbert algebra norm no-go for nontrivial idempotents, exact nonnegative-prefix walk classification of `ShtukaCondition` legs (`9,930/9,930`, balanced obstruction `(0,2),(-1,1),(-2,0)`), exact `quotient-lp` potential=unit-flow optimum `5`.
+   - **Opus T⁰ Shtuka Audit (`OPUS56_ABSOLUTE_SHTUKA_LEGS_AUDIT.md`, honest provenance: requested `claude-opus-5-6`, routed `claude-opus-5-5`):** 3 distinct shtuka layers (`S1`/`S2`/`S3` incl. `Grand.Sht.leg₁/leg₂`), F1–F9 $\mathbb{F}_1$-sidestep bedrock certificate (independence product `Exact` + `Perm(ℝ)`-sites + Łoś ultrafilters), `patch.diff`/942 simproc trust boundary cleared, Liu `2612.0205` `VOCABULARY_ONLY_NO_BRIDGE` + `G3` cleared.
+   - **Stacked Aletheia `I3` PR:** `Foundation-0/aletheia#176` (`0dfc1cc`, stacked on `#171`, R4 3/3 `67 passed / 336 subtests`, live `apros 0/0`).
+
+## Exact Files to Update (Surgical Appends / Edits Only — Read Tail First!)
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_INBOX.jsonl` — append 1 compact JSON line for `LPI-425` (matching existing schema!).
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/PI_IDEAS_LEDGER.md` — append `### LPI-425 — Axiomatic Shtuka-First Reverse Engineering & Scholze Jugendtraum Bridge (ALIVE) — 2026-12-29` (matching existing format) AND add a concise progress line under `LPI-424`.
+3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/frontier_portals.md` — append entries for Scholze `Jugendtraum.pdf` and `lsernau/abc-lean` (with exact SHA-256 & Law-4 scope tags).
+4. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/cartography/EXPERIMENTATION_QUEUE.md` — add `LPI-425` active row AND close/archive 1 completed row (e.g. `LPI-420` Stage-2 completed `DO_NOT_PROMOTE` or `I3` shipped `#176`) so open WIP stays strictly `<= 25`! Verify the open WIP count explicitly!
+5. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/verification/AUDIT_LOG.md` — append a compact SHA-256 receipt entry for `LPI-425` Preregistration + Door 1 / Door 3 / Door 4 / Opus T⁰ Audit / Scholze `Jugendtraum.pdf` / `Foundation-0/aletheia#176`!
+
+## Validation
+- Check `PI_INBOX.jsonl` parses as valid JSONL (every line valid JSON).
+- Check open WIP count in `EXPERIMENTATION_QUEUE.md` is `<= 25`.
+- Write a compact `<= 35L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_dec29_gln_pnp/shtuka_legs_door/LPI425_SOP12_AND_DOOR4_RECEIPT.md` ending with `# VERDICT: LPI425_AND_DOOR4_REGISTERED`.

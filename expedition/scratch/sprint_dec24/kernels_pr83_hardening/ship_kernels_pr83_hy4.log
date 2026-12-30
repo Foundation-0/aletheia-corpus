@@ -1,0 +1,66 @@
+│ scratch/sprint_dec24/kernels_pr83_hardening/m1_pingpong_comment.md
+│ @@ -0,0 +1,14 @@
+│ +Wave 5 ping-pong update from the RTX 3080 side.
+│ +
+│ +New LUT4 decode hardening PR: https://github.com/Moissanite-Labs/kernels/pull/83
+│ +Fused m <= 4 decode now reads the layer's 16-entry codebook instead of an embedded Gaussian table. Please check M1 Max MLX/Metal LUT4 kernels for S_16 relabeling invariance on small batches m <= 4.
+│ +
+│ +Affine and seeded random relabelings gave 3.23 and 3.11 max absolute error before the fix and 0.0 after on sm_86, with 30 CPU and 28 CUDA cases passing.
+│ +
+│ +The 3-architecture deconvolution study is complete: LFM3-1.7B v2 shipped under KL-primary gates, while Dory and Gemma-4-E4B-IT stayed KEEP_V1 across the paired 2x2 readout ablation. Local error reduction alone did not transfer when upstream cancellation was destroyed.
+│ +
+│ +Softcap Differential Shrinkage explains the Gemma-4 readout frontier. With c = 30 tanh(z/30), cutting RMSNorm gain alpha = 0.9567 < 1 sharpens saturated logits once |z| > 23.67, giving dH/dalpha = -Cov_q(c, z sech^2(alpha z/30)) > 0.
+│ +
+│ +That produces the KL-down / PPL-up trade-off, and one scalar DOF matched 2,560 diagonal DOF on ARC-C KL (0.03740475 vs 0.03739079).
+│ +
+│ +Does MLX Gemma-4 on M1 Max show the same softcap sharpening inversion under a sub-unit final-norm gain, and does its LUT4 decode hold S_16 fiber parity at m <= 4?
+│ [REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_kernels_pr83_ship_work.py
+│ @@ -0,0 +1,7 @@
+│ +import os
+│ +import shutil
+│ +
+│ +target = "[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/kernels_pr83_hardening/ship_work"
+│ +if os.path.isdir(target):
+│ +    shutil.rmtree(target)
+│ +print("SHIP_WORK_DELETED", not os.path.exists(target))
+│ cartography/UPSTREAM_PR_QUEUE.md
+│ @@ -1130,3 +1130,13 @@
+│  | 3 | `ProjectDXAI/math` PR (Paper XL wiring + relative receipt path) | https://github.com/ProjectDXAI/math/pull/1 | `629afc9f42c258b4bfad2a4133ba16bd037abc37` (branch `wire-paper-xl-and-relative-receipt` on fork `ahrazzle/projectdxai-math`); MIT code + CC BY 4.0 docs | 7 files, `git apply --check` clean on upstream `606354db`, zero host paths in added lines, 6 blinded gates PASS (`BLINDED_AUDIT_PROJECTDXAI_MATH.md`), `LPI-416` PI approval, live PR body `apros` 0/0 | **`SHIPPED`** (OPEN) |
+│
+│  Report: `scratch/sprint_dec24/portal_projectdxai_math/PROJECTDXAI_MATH_REPORT.md`. All postings require live `isPrivate=false` re-check + blinded SOP-11 PASS + apros 0/0 + 0 internal IDs/host paths + explicit PI sign-off.
+│ +
+│ +### K. `Moissanite-Labs/kernels` LUT4 Decode-Fiber Invariance PR #83 + Issue #52 Ping-Pong Update (shipped `2026-12-28`)
+│ +
+│ +Blinded non-GPU audit (`BLINDED_AUDIT_KERNELS_PR83.md`, Gates 1/2/5/6 PASS, 30/30 CPU, `apros 0/0`) and independent host-GPU blinded audit (`BLINDED_AUDIT_KERNELS_PR83_GPU.md`, `# VERDICT: PASS`, 58/58 pytest = 30 CPU + 28 CUDA on RTX 3080 Laptop GPU, `max_abs_diff == 0.0`, `nvidia-smi 2 MiB`) passed cleanly. Input SHA-256 pins verified (`patch.diff` `1c6d2be8...`, `pr_body.md` `22d3095f...`). Git author/committer `shahid arifuddin <shahid@askaconsult.com>`, zero `Co-Authored-By`, exactly 4 files changed. Receipt: `scratch/sprint_dec24/kernels_pr83_hardening/SHIP_KERNELS_PR83_RECEIPT.md`.
+│ +
+│ +| # | Target | Live URL | Head commit / comment ID | Scope / verification | Status |
+│ +| :--- | :--- | :--- | :--- | :--- | :--- |
+│ +| 1 | `Moissanite-Labs/kernels` (`lut4_decode` + decode-fiber invariance) | https://github.com/Moissanite-Labs/kernels/pull/83 | `8fbc4cd12c50cf695c621f8eb2514efd2983a41b` (branch `fix/lut4-decode-fiber-invariance`) | Fused `m <= 4` decode reads supplied 16-entry LUT4 codebook; 4 files; 27/27 live CI checks pass (`lut4-decode-cpu`, `cpu-build-and-hygiene`, CodeQL, Analyze actions/python); live PR body `apros --dupes --strict 0/0`. | `SUBMITTED` (OPEN, MERGEABLE, CI green) |
+│ +| 2 | `Moissanite-Labs/kernels#52` M1 Max ping-pong update | https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8173642008 | comment `8173642008` | 14-line update linking PR #83 (`S_16` relabeling invariance on `m <= 4` MLX/Metal LUT4), completed 3-architecture deconvolution study (`LFM3-1.7B` v2 shipped, `Dory` `KEEP_V1`, `Gemma-4-E4B-IT` `KEEP_V1`), and Softcap Differential Shrinkage (`alpha = 0.9567`, `|z| > 23.67`, `dH/dalpha > 0`, 1-DOF scalar matched 2,560-DOF diagonal on ARC-C KL); draft and live read-back `apros 0/0`. | `SUBMITTED` (LIVE) |
+│ +
+│ scratch/sprint_dec24/kernels_pr83_hardening/SHIP_KERNELS_PR83_RECEIPT.md
+│ @@ -0,0 +1,12 @@
+│ +# STATUS: SHIPPED
+│ +
+│ +- PR: https://github.com/Moissanite-Labs/kernels/pull/83 (OPEN, MERGEABLE)
+│ +- Commit: 8fbc4cd12c50cf695c621f8eb2514efd2983a41b (branch `fix/lut4-decode-fiber-invariance`)
+│ +- Author/Committer: shahid arifuddin <shahid@askaconsult.com>, zero `Co-Authored-By`
+│ +- Files (4): `.github/workflows/ci.yml`, `lut4_decode/gemma4_lut4.py`, `lut4_decode/runtime.py`, `tests/test_decode_fiber_invariance.py`
+│ +- CI: 27/27 checks pass (`lut4-decode-cpu`, `cpu-build-and-hygiene`, CodeQL, Analyze actions/python, all verify jobs)
+│ +- Blinded audits: CPU Gates 1/2/5/6 PASS, 30/30 CPU; host-GPU `# VERDICT: PASS`, 58/58 pytest (30 CPU + 28 CUDA, `max_abs_diff == 0.0`, `nvidia-smi 2 MiB`)
+│ +- Input SHA-256 verified: `patch.diff` `1c6d2be8f014e44265237a4d080827cdaf0e36dbf750757003827110d1c5bec9`, `pr_body.md` `22d3095fcc1fdbaaae4d080e0e0cf482c5635c73c6bfcb78fb767bd73f730c6e`
+│ +- `apros --dupes --strict`: supplied PR body `0/0`, live PR body `0/0`, ping-pong draft `0/0`, live comment `0/0`
+│ +- M1 Max ping-pong comment: https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8173642008 (14 lines, verified open issue #52)
+│ +- Cleanup: `ship_work/` deleted; `cartography/UPSTREAM_PR_QUEUE.md` updated (section K)
+SHIPPED.
+
+- PR: https://github.com/Moissanite-Labs/kernels/pull/83 (OPEN, MERGEABLE), commit `8fbc4cd12c50cf695c621f8eb2514efd2983a41b` on `fix/lut4-decode-fiber-invariance`, exactly 4 expected files, exact author/committer, zero `Co-Authored-By`.
+- Input SHA-256 pins matched; supplied PR body and live PR body both `apros --dupes --strict 0/0`.
+- Live CI: 27/27 checks pass, including `lut4-decode-cpu`, `cpu-build-and-hygiene`, CodeQL, and Analyze actions/python.
+- M1 Max ping-pong: verified active issue #52, posted 14-line update at https://github.com/Moissanite-Labs/kernels/issues/52#issuecomment-8173642008; draft and live fetched comment both `apros 0/0`.
+- `ship_work/` deleted, `cartography/UPSTREAM_PR_QUEUE.md` updated (section K), receipt written to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/kernels_pr83_hardening/SHIP_KERNELS_PR83_RECEIPT.md` (12 lines, `# STATUS: SHIPPED`).
+
+⚠️ File-mutation verifier: 1 file edit(s) FAILED this turn despite any wording above that may suggest otherwise. Run `git status` or `read_file` to confirm what actually landed.
+  • `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_ship_work.py` — [write_file] Refusing to overwrite `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_ship_work.py`: `[REDACTED_SECRET:unix_home_path]/.hermes/cache/scratch/cleanup_ship_work.py` exists but this task has not seen its full c…
+
+session_id: local-bd8edb341ef03dfdf2bc63472bc3ceb9084c4b5248136583c130d1be214de980

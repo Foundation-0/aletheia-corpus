@@ -1,0 +1,331 @@
+<a name="top"></a>
+
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/title-dark.svg"><img alt="LockLab — Structural recognition in Boolean satisfiability" src="docs/title-light.svg" width="100%"></picture>
+
+## From a Simple Lock to Mathematical Proof
+
+LockLab began with a deceptively simple question.
+
+**If checking a combination is easy, why can finding one be so difficult?**
+
+What started as an interactive experiment with Boolean locks grew into a research project spanning mathematical proofs, algorithm design, computational complexity and software verification.
+
+| [Benchmark coverage](#benchmark-results) | [Verified flagship answers](#flagship-answers) | [Structural certification](#solver-guide) |
+|:---:|:---:|:---:|
+| **100%** | **5,403** | **38.8×** |
+| 2,855 records across 23 families, including six supplemental decisions | Every answer returned by the two flagships checked out | 543 inputs certified before search, up from 14 |
+
+> ### ▶ [Open the interactive guide to the solvers](https://helenristov.github.io/pnp-lab/solver-guide.html)
+> Step through how Unified-SCC, Native-SCC and Frontier solve real formulas: hidden 2-SAT, hidden parity, Horn chaining, model repair, and a 22-variable formula where Frontier says UNKNOWN and both general solvers search. Every result is a recorded solver run, and every count is recomputed in your browser.
+
+[Interactive guide](https://helenristov.github.io/pnp-lab/solver-guide.html) · [Try the lock](https://boolean-lock-lab.helen-ristov.chatgpt.site/) · [Compare solvers](#solver-guide) · [Polynomial-time guarantees](#three-sat-families) · [Reproduce the results](#run) · [Research status](#research-achievements)
+
+---
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 1. The beginning — Understanding the problem
+
+Imagine a lock with 100 switches. Each switch can be on or off. The lock opens only when every rule is satisfied.
+
+Checking a proposed combination is straightforward. Finding a working combination could involve examining an enormous number of possibilities. With 100 switches, there are
+
+$$
+2^{100} \approx 1.27 \times 10^{30}
+$$
+
+possible combinations.
+
+In **Boolean satisfiability (SAT)**, the switches are variables, the rules are clauses and a working combination is a satisfying assignment. In 3-SAT, each clause contains at most three literals, such as “switch A is on, switch B is off, or switch C is on.”
+
+The difference between checking a solution and finding one motivates one of computer science’s most famous open questions, **P versus NP**.
+
+[Explore the original interactive lock](https://boolean-lock-lab.helen-ristov.chatgpt.site/) · **[Then see how the solvers open it, step by step](https://helenristov.github.io/pnp-lab/solver-guide.html)**
+
+---
+
+<a name="research"></a>
+<a name="research-notes"></a>
+<a name="research-papers"></a>
+<a name="key-findings"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 2. Discovering mathematical structure
+
+The early research asked why some seemingly difficult problems are easy to solve. It investigated hidden relationships between variables, forced assignments, independent groups of constraints and algebraic representations of Boolean formulas. Later studies examined the cost of discovering those relationships and proving that they hold.
+
+One central finding was that the requirements placed on a representation can change how much information it must retain.
+
+| What must a smaller representation preserve? | What must still be recoverable? |
+|---|---|
+| Number of solutions | The exact count of working combinations |
+| Complete solution set | Exactly which combinations work |
+| Satisfiability | Whether at least one combination works |
+
+A limit on compression under one requirement does not automatically carry over to another. This distinction runs through LockLab’s **44 research notes and 12 working papers**.
+
+[Research notes](research-notes/) · [Working papers](research-papers/) · [Evidence and open claims](research-notes/REVIEW.md)
+
+---
+
+<a name="solver-guide"></a>
+<a name="flagship-solvers"></a>
+<a name="earlier-solvers--research-and-development-history"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 3. Developing the solvers
+
+Experiments with individual mathematical techniques led to three principal research engines.
+
+| Solver | Purpose | Primary strength |
+|---|---|---|
+| **[Unified-SCC](solvers/scc/unified_scc.py)** | Study how deductions affect search | Algebraic reasoning and model repair |
+| **[Native-SCC](solvers/scc/native_scc.py)** | Solve a broad range of benchmark inputs | Optimized C++ execution and variable selection |
+| **[Frontier](solvers/frontier/)** | Recognize structure in polynomial time | Independently checkable certificates without general search |
+
+**Unified-SCC** combines mathematical inference, structural recognition and model repair. It provides a way to study how individual deductions affect the search tree.
+
+**Native-SCC** achieved the widest benchmark coverage of the three individual solvers. Its fallback engine supports up to 256 variables, compared with 128 for Unified-SCC.
+
+**Frontier** combines seven structural recognition methods. When it reaches a decision, it supplies a satisfying assignment or a refutation that a separate checker can verify.
+
+> **38.8× as many inputs certified before search.** On the same 2,855 benchmark records, Frontier certified 543, including all 14 recognized by [Paper 06’s binary certification stage](research-papers/06/) and 529 additional cases. This comparison measures coverage. The flagship totals in Section 7 also include general search.
+
+[Solver guide](solvers/scc/) · [Frontier research](solvers/frontier/) · [Per-input results](solvers/frontier/results/runs.csv) · [Earlier engines](solvers/)
+
+---
+
+<a name="three-sat-families"></a>
+<a name="mathematical-procedures"></a>
+<a name="flagship-guarantees"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 4. Establishing polynomial-time guarantees
+
+LockLab investigates which Boolean formulas can be recognized, solved and certified in polynomial time using mathematical structure. A polynomial-time guarantee bounds the work by a fixed polynomial in the input size.
+
+The first seven rows describe Frontier’s methods. The remaining rows describe broader input families that may overlap. The SAT and UNSAT columns refer to the current structural procedures.
+
+| Mathematical family | SAT | UNSAT | Current polynomial-time status |
+|---|:---:|:---:|---|
+| 2-SAT | ✅ | ✅ | Established through strongly connected components |
+| Horn / dual Horn | ✅ | ✅ | Established through unit propagation |
+| Renamable Horn | ✅ | ✅ | Established through variable complementation and 2-SAT |
+| Certified binary-equivalent 3-SAT | ✅ | ✅ | Established when the binary equivalence check succeeds |
+| Affine / XOR | ✅ | ✅ | Established through Gaussian elimination on recognized parity constraints |
+| Clause–variable matching | ✅ | — | A covering matching certifies SAT only |
+| Bounded elimination | ✅ | ✅ | Established when elimination finishes within the stated limits |
+| Sparse random 3-SAT | ◐ | ◐ | Depends on recognized structure |
+| Hidden algebraic structures | ◐ | ◐ | Depends on successful recognition |
+| Mixed parity and random triples | ❓ | ❓ | No general guarantee established |
+| Random 3-SAT near the phase transition | ❓ | ❓ | No general guarantee established. Search grew exponentially over the tested range. |
+| Dense random 3-SAT | ❓ | ❓ | No general guarantee established |
+| Pigeonhole formulas | — | ◐ | Experimental symmetry repairs helped on tested encodings. A general runtime bound for the implementation remains unestablished. |
+| Arbitrary unrestricted 3-SAT | ❓ | ❓ | Open mathematical problem |
+
+**Key**　✅ Established within scope　·　◐ Conditional or restricted　·　❓ Unestablished　·　— Unsupported or inapplicable
+
+Frontier returns **UNKNOWN** when its polynomial-time procedures cannot establish a decision. The flagship solvers may continue with general search. An assignment or refutation certifies an individual answer. The runtime guarantee comes from analysis of the procedure.
+
+**An unestablished polynomial-time guarantee does not imply that exponential time is necessary.** It means the current procedures have yet to establish a polynomial-time decision guarantee for that family.
+
+[Seven mathematical walkthroughs](https://github.com/helenristov/pnp-lab/blob/d2367085742ddabbc0f929aae4f6e3c6dde6fadb/README.md#mathematical-procedures) · [Runnable examples](solvers/frontier/worked-examples/) · [Recognition methods and limits](solvers/frontier/#the-frontier-pipeline)
+
+---
+
+<a name="how-unified-works"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 5. Investigating model repair
+
+Imagine discovering that every working combination with a particular switch off can be transformed into a working combination with that switch on. If the transformation is justified, the solver can safely discard the entire “off” branch while preserving the existence of a solution.
+
+LockLab studied when this **model repair** is valid and how much search it saves.
+
+| Experiment | Original search nodes | Reduced search nodes |
+|---|---:|---:|
+| [Certified binary reduction](research-papers/06/) | 131,071 | **0** |
+| [Mixed-sign model repair](research-papers/08/) | 131,075 | **1** |
+| [Experimental pigeonhole symmetry repair](solvers/frontier/#a-symmetry-repair) | 9,834,227 | **11** |
+
+One constructed family was especially revealing. Every variable appeared with both positive and negative signs, so there were no pure literals. Both flagship solvers produced the following results on an unsatisfiable instance with **126 variables and 861 clauses**.
+
+| Repair policy | Main search nodes |
+|---|---:|
+| Repairs disabled | 131,075 |
+| Pure variables only | 131,075 |
+| First successful repair | **3** |
+| Full repair policy | **1** |
+
+Paper 08 establishes polynomial work under the specified repair policy for this family. Under the control policy, the search tree grows exponentially. A single search node still involves computation, including probes and proof checks.
+
+The symmetry experiment used a separate test build. At ten holes, identifying symmetries consumed 5.45 of its 5.49 seconds. Node counts and elapsed time measure different costs.
+
+[Paper 08 · When model repair reduces search](research-papers/08/) · [Recorded experiments](research-papers/08/study-2/results.csv)
+
+---
+
+<a name="mathematical-claims-and-experiments"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 6. Proving that the answers are correct
+
+**How do we know the solver is correct?**
+
+LockLab investigated this question at several levels, from the reasoning behind a single deduction to the behavior of a running Python or C++ program. The verification work examined memory ownership, recursive execution, saved branch states and the ability of independent checkers to reject damaged evidence.
+
+| Working paper | Contribution |
+|---|---|
+| [Paper 06](research-papers/06/) | Model repair verification and polynomial-time binary certification |
+| [Paper 07](research-papers/07/) | Formal verification of solver reasoning and UNSAT soundness within the mathematical model |
+| [Paper 08](research-papers/08/) | Mathematical analysis of search reductions through model repair |
+| [Paper 09](research-papers/09/) | Production-code correspondence, execution safety and outstanding proof obligations |
+| [Paper 11](research-papers/11/) | Independently checkable proof certificates for a modified Native engine |
+| [Paper 12](research-papers/12/) | Claimed exponential proof-length bounds under restrictions on propagation redundancy |
+
+### How compact were the proofs?
+
+Paper 11 introduced a proof-logging build of Native. Two checkers accepted the refutations for 1,025 SATLIB and mixed UNSAT cases. The study compared added proof lines with the stored Glucose proofs.
+
+| Measurement | Result |
+|---|---:|
+| Verified UNSAT proofs | 1,025 |
+| Proofs shorter than the stored Glucose proofs | 1,008 |
+| Percentage shorter | **98.34%** |
+| LockLab total added lines | 33,775 |
+| Glucose total added lines | 67,600 |
+| Aggregate reduction in added lines | **50.04%** |
+
+Proof length is one measure of the size of a mathematical argument. Verification time, computational cost and storage must be measured separately.
+
+[Proof scripts and data](research-notes/repair-proofs/) · [Production verification audit](research-papers/09/studies/S42/LockLab-09-Study-42.pdf)
+
+---
+
+<a name="benchmark-results"></a>
+<a name="2-solver-benchmark-results"></a>
+<a name="solver-timings"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 7. Achieving 100% benchmark coverage
+
+The benchmark spans **23 families**, including SATLIB, random 3-SAT, parity equations, hidden structures, mixed constraints, banded formulas, pigeonhole problems and experimental inputs from the repository.
+
+<a name="flagship-answers"></a>
+
+### Flagship solver results
+
+| Solver | Verified SAT | Verified UNSAT | Total verified | Accuracy on answers |
+|---|---:|---:|---:|---:|
+| Native-SCC | 1,534 | 1,308 | 2,842 | 100% |
+| Unified-SCC | 1,402 | 1,159 | 2,561 | 100% |
+| **Combined answers** | **2,936** | **2,467** | **5,403** | **100%** |
+
+**Every returned flagship answer was correct on this benchmark.** The solvers agreed on all 2,561 inputs they both answered. This table counts each solver’s answer separately and excludes skipped inputs.
+
+### Complete benchmark reconciliation
+
+The next table counts each benchmark record once, crediting the first source of an answer.
+
+| Source | SAT | UNSAT | Additional records covered |
+|---|---:|---:|---:|
+| Flagship solvers | 1,534 | 1,308 | 2,842 |
+| Frontier | 3 | 4 | 7 |
+| Supplemental Glucose3 verification | 2 | 4 | 6 |
+| **Total** | **1,539** | **1,316** | **2,855** |
+
+> **2,855 of 2,855 records have checked answers.** No benchmark records remain unresolved, and no returned flagship answers were incorrect.
+
+The original comparison lacked proof evidence for 1,092 shared UNSAT records. Paper 11 covered 1,025 direct matches and one duplicate. The remaining 66 records represented **63 distinct formulas**. Three checkers accepted the new refutations, which contained 26,905 proof lines.
+
+A separate Glucose3 run resolved the final six unanswered inputs. Two assignments satisfied all 22,796 clauses in the large SAT instances. An external checker verified four pigeonhole refutations.
+
+Complete benchmark coverage establishes the recorded answers. Universal production correctness and polynomial-time solving for arbitrary 3-SAT remain separate questions.
+
+[Results by family](https://github.com/helenristov/pnp-lab/blob/d2367085742ddabbc0f929aae4f6e3c6dde6fadb/README.md#three-sat-families) · [Benchmark data](solvers/frontier/) · [Consolidated proofs](solvers/frontier/consolidated/) · [Final six certificates](solvers/frontier/completion/)
+
+---
+
+<a name="run"></a>
+<a name="reproduce-the-work"></a>
+<a name="interactive-research"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 8. Making the mathematics understandable and reproducible
+
+LockLab includes interactive experiments, mathematical walkthroughs, proof registers, source code and independent verification scripts.
+
+- **[Interactive guide to the solvers](https://helenristov.github.io/pnp-lab/solver-guide.html)**: architecture, 14 worked examples, a clause inspector and replays of both general solvers.
+- [Step through a branch](https://helenristov.github.io/pnp-lab/branch-walkthrough.html) to see how the solver preserves alternatives.
+- [Explore a learned equation](https://helenristov.github.io/pnp-lab/equation-branches.html) to see where it remains valid after a repair.
+- [Browse the proof register](https://helenristov.github.io/pnp-lab/proof-register.html) to examine the evidence behind the earlier execution studies.
+
+### Reproduce the worked examples
+
+| Verification resource | Result |
+|---|---:|
+| Worked SAT examples | 7 |
+| Worked UNSAT examples | 7 |
+| Independent truth tables | 14 |
+| Direct recognizer checks | 14 |
+| Complete pipeline checks | 14 |
+| **Successful certificate checks** | **28 / 28** |
+
+Every worked example was also checked by enumerating all possible assignments. Horn and dual Horn have separate pairs. The matching walkthrough uses Hall’s marriage theorem to explain why a failed matching cannot certify UNSAT.
+
+From a full checkout, run these commands with Python 3.12. The examples require no third-party packages.
+
+```sh
+python3 -BS solvers/frontier/worked-examples/verify.py
+python3 -BS solvers/frontier/worked-examples/truth_tables.py
+```
+
+[Worked examples](solvers/frontier/worked-examples/) · [Run the solvers](RUNNING.md) · [Interactive research hub](https://helenristov.github.io/pnp-lab/)
+
+---
+
+<a name="research-achievements"></a>
+<a name="research-achievements-at-a-glance"></a>
+<a name="open-research-questions"></a>
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 9. Where LockLab stands today
+
+| Research milestone | Status |
+|---|---|
+| Interactive Boolean satisfiability laboratory | ✅ Published |
+| 44 research notes | ✅ Published |
+| 12 working papers | ✅ Published, pending independent review |
+| Three principal research solvers | ✅ Implemented |
+| Restricted polynomial-time guarantees | ✅ Established under stated assumptions |
+| Seven structural recognition methods | ✅ Implemented |
+| 38.8× structural certification improvement | ✅ Demonstrated on the benchmark |
+| Mathematical model repair | ✅ Demonstrated |
+| Machine-checked mathematical verification | ✅ Established within verified models |
+| Independent certificate verification | ✅ Demonstrated |
+| 5,403 verified flagship answers | ✅ Completed |
+| 100% combined benchmark coverage | ✅ Achieved |
+| Universal production-code correctness | 🔬 Open |
+| Universal polynomial-time 3-SAT guarantee | 🔬 Open |
+| Resolution of P versus NP | 🔬 Open |
+
+The working papers remain subject to independent academic review. The repository documents assumptions, experimental conditions and outstanding verification obligations.
+
+[Research roadmap](ROADMAP.md) · [Supporting studies](research-supplements/) · [Evidence and open claims](research-notes/REVIEW.md)
+
+---
+
+## <img src="docs/section.svg" width="5" height="21" alt=""> 10. The significance of LockLab
+
+LockLab began with a question about opening a lock. The project now explores the relationship between mathematical structure, computational effort and provable correctness.
+
+The engineering work separates four distinct accomplishments.
+
+1. **Finding an answer.**
+2. **Proving that the answer is correct.**
+3. **Proving that the algorithm is correct.**
+4. **Proving that the implementation faithfully executes the algorithm.**
+
+A fifth question continues to motivate the research.
+
+**How much computational effort is fundamentally necessary to find that answer?**
+
+LockLab brings these questions together in a public research project with mathematical arguments, executable software, reproducible experiments and independently checkable evidence.
+
+---
+
+<a name="research-references"></a>
+
+[Research papers](research-papers/) · [Research notes](research-notes/) · [Interactive laboratory](https://boolean-lock-lab.helen-ristov.chatgpt.site/) · [Back to top](#top)
+
+[Previous detailed README with working links](https://github.com/helenristov/pnp-lab/blob/d2367085742ddabbc0f929aae4f6e3c6dde6fadb/README.md) · [Archived Markdown](archive/README-2026-12-28-before-summary.md) · [Research archive](archive/)

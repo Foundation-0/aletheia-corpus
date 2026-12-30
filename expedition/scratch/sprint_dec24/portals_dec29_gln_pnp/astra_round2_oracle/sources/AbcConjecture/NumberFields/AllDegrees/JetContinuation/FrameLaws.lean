@@ -1,0 +1,21 @@
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.LawsWithUnits
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.AdditivityHomogeneity
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.GramLaw
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.Subframes
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.Normality
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.RowOperations
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.StandardTeichmullerScaling
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.StandardTeichmullerShear
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.PrincipalUnitScaling
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.UnitLaw
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.StandardShear
+import AbcConjecture.NumberFields.AllDegrees.JetContinuation.Frames.ShearLaw
+
+namespace AbcNumberFields.DegreeFree
+open Continued.Frames
+
+theorem frameLawsOf : FrameLawsOf :=
+  frameLawsOf_of' addSmulOf gramOf subOf normalOf rowMoveOf teichUnitBaseOf teichShearBaseOf oneUnitBaseFrom unitOf
+    shearBaseOf shearOf
+
+end AbcNumberFields.DegreeFree

@@ -1,0 +1,4 @@
+LEAN_PATH=[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/macro_patch_verify/explore/zoo/.lake/build/lib/lean python3 -B ask.py zoo_ask.txt 0 Zoo.A Zoo.B &
+LEAN_PATH=[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/continuum_pr101_equilibrium/lean4_pr101/.lake/build/lib/lean python3 -B ask.py pr_ask.txt 0 EntropicMadelung.Basic EntropicMadelung.AuxiliaryAction EntropicMadelung.QuadraticInstability EntropicMadelung.Order EntropicMadelung.RotatingHorizon EntropicMadelung.FiniteResolutionEquilibrium EntropicMadelung.Witness.AuxiliaryAction EntropicMadelung.Witness.Basic EntropicMadelung.Witness.FiniteResolutionEquilibrium EntropicMadelung.Witness.Order EntropicMadelung.Witness.QuadraticInstability EntropicMadelung.Witness.RotatingHorizon &
+for k in 0 1 2; do timeout 280 python3 -B ask.py m$k.txt 1 $(cat mm_0$k) & done
+wait

@@ -1,0 +1,10 @@
+# Certificate sources
+
+The [input manifest](seeds/sources.json) binds each input to an exact URL and SHA-256 at [Andrew Perminov's FastMatrixMultiplication](https://github.com/dronperminov/FastMatrixMultiplication/tree/9ba3be6133e66af6b6525135516a3768f25a1938). Preserve its [MIT notice](seeds/LICENSE). The original source paths identify the upstream authors and encodings.
+
+- The outer 75-term ⟨3,4,8⟩ scheme comes from the serendipitous bases of [Perminov](https://arxiv.org/abs/2606.02480). The reduced ternary programs come from the addition-reduced collection in that repository.
+- The Maple tensor inputs are the collection's copies of [⟨2,4,5⟩](https://fmm.univ-lille.fr/2x4x5.html), [Smirnov's ⟨3,3,6⟩](https://doi.org/10.1134/S0965542513120129) and [⟨4,4,4⟩](https://fmm.univ-lille.fr/4x4x4.html). The latter uses the rational 48-product construction. See also [Dumas, Pernet and Sedoglavic](https://arxiv.org/abs/2506.13242).
+- The 72-product ⟨4,4,6⟩ rational file is credited to [Paprzycki / compxed](https://github.com/compxed/fmm-4x4x6/tree/bb89c263f8e9908cbdce665dfc9e29af4e238a76). His [grouping method](https://github.com/compxed/fmm-4x4x6/blob/bb89c263f8e9908cbdce665dfc9e29af4e238a76/GROUPED.md) and [comparison CSV](https://github.com/compxed/fmm-4x4x6/blob/bb89c263f8e9908cbdce665dfc9e29af4e238a76/catalogue/grouped_reference.csv) inform this work. The latter is archived under audit with its digest in [the supplementary pins](literature/pins.json).
+- The [primary comparison](audit/README.md), [supplementary comparison](literature/README.md) and [late witnesses](audit/extra/README.md) list the comparison sources and attribution details. The included Lille pages are provenance snapshots of [Alexandre Sedoglavic's catalog](https://fmm.univ-lille.fr/).
+
+The sparse products, schedules and numerical comparisons are supplied for local review. Retain attribution when reusing them. Upstream archives can include third-party material. Their individual redistribution terms should be reviewed before including original inputs or page snapshots in a public submission.

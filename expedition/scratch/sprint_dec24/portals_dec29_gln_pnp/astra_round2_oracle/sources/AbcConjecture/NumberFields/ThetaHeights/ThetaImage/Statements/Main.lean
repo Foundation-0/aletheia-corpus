@@ -1,0 +1,115 @@
+module
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Transformation.SiegelSymplecticAction
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Reduction.MinkowskiReduction
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Reduction.ImaginaryDeterminantMaximum
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Reduction.SiegelReduction
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.Membership
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.Span
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.ProductFormula
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.ProductCoefficientDominance
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.ProductsSpanReduced
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.SymplecticTransport
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.LevelTheta.ProductsSpan
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.GraphPresentationExists
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.DenseOffDiscriminant
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.HypersurfaceComplementConnected
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.LinewisePolynomial
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.MonicCoverConnected
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ZeroSets.ImmersionCoversNeighbourhood
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Transformation.TransformationFormula
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.ThetaConstantSmooth
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.FrameJacobians.NonvanishingReduced
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.FrameJacobians.SymplecticTransport
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.FrameJacobians.Nonvanishing
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Reduction.ThetaConstantBounds
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.Closedness
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.IdealPrime
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.Image
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.HalfPeriodsNoCommonZero
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.ThetaCone.TransversalProductNonvanishing
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Torus.Immersion
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Torus.ImmersionEvenLevel
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Torus.ImageClosed
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Bicone.ThetaFunctionSmooth
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.TorusJacobians.NonvanishingReduced
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.TorusJacobians.Nonvanishing
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Bicone.Closedness
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Bicone.IdealPrime
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Bicone.Image
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.FrameJacobians.Smoothness
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.IdealPrime
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.TranscendenceDegree
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.Closedness
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.Image
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.ThetaJacobianImage
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Statements.Implications
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.Torus.Implications
+public import AbcConjecture.NumberFields.ThetaHeights.ThetaImage.JacobianCone.Implications
+public import AbcConjecture.NumberFields.ThetaHeights.FaltingsNormBounds.ThetaFunctionNonzero
+
+@[expose] public section
+
+namespace AbcNumberFields.ThetaHeights
+
+theorem thetaProductsSpan : ThetaProductsSpan :=
+  thetaProductsSpan_of_stages symplecticActionSiegel_holds minkowskiReduction_holds
+    imagDetMaximum_holds siegelReductionOf_holds levelThetaMem_holds levelThetaSpan_holds
+    levelThetaProduct_holds productCoeffDominance_holds productsSpanReducedOf_holds
+    levelThetaTransport_holds thetaProductsSpanOf_holds
+
+theorem frameJacobianNonvanishing : FrameJacobianNonvanishing :=
+  frameJacobianNonvanishing_of_stages symplecticActionSiegel_holds minkowskiReduction_holds
+    imagDetMaximum_holds siegelReductionOf_holds levelThetaMem_holds levelThetaSpan_holds
+    thetaFunctionNonzero_holds thetaFunctionTransformationOf_holds thetaConstantSmooth_holds
+    frameJacobianNonvanishingReduced_holds frameJacobianTransportOf_holds
+    frameJacobianNonvanishingOf_holds
+
+theorem thetaChiNonvanishing : ThetaChiNonvanishing :=
+  thetaChiNonvanishing_of_stages halfPeriodsNoCommonZero_holds thetaChiNonvanishingOf_holds
+
+theorem thetaConeImage (hTd : ThetaConeTrdegBound) : ThetaConeImage :=
+  thetaConeImage_of_stages symplecticActionSiegel_holds minkowskiReduction_holds
+    imagDetMaximum_holds siegelReductionOf_holds levelThetaMem_holds levelThetaSpan_holds
+    thetaFunctionNonzero_holds thetaFunctionTransformationOf_holds thetaConstantSmooth_holds
+    frameJacobianNonvanishingReduced_holds frameJacobianTransportOf_holds
+    frameJacobianNonvanishingOf_holds chiDecayReduced_holds thetaConeClosedOffOf_holds
+    thetaConeIdealPrimeOf_holds hTd graphPresentationExists_holds zeroLocusClosureOffDisc_holds
+    hypersurfaceComplementConnected_holds linewisePolynomial_holds monicCoverConnectedOf_holds
+    immersionOpenIntoGraph_holds thetaConeImageOf_holds
+
+theorem thetaBiconeImage (hBTd : ThetaBiconeTrdegBound) : ThetaBiconeImage :=
+  thetaBiconeImage_of_stages symplecticActionSiegel_holds minkowskiReduction_holds
+    imagDetMaximum_holds siegelReductionOf_holds levelThetaMem_holds levelThetaSpan_holds
+    thetaFunctionNonzero_holds thetaFunctionTransformationOf_holds thetaConstantSmooth_holds
+    frameJacobianNonvanishingReduced_holds frameJacobianTransportOf_holds
+    frameJacobianNonvanishingOf_holds chiDecayReduced_holds halfPeriodsNoCommonZero_holds
+    thetaFunctionSmooth_holds zJacobianNonvanishingReduced_holds zJacobianNonvanishingOf_holds
+    thetaBiconeClosedOffOf_holds thetaBiconeIdealPrimeOf_holds hBTd
+    graphPresentationExists_holds zeroLocusClosureOffDisc_holds
+    hypersurfaceComplementConnected_holds linewisePolynomial_holds monicCoverConnectedOf_holds
+    immersionOpenIntoGraph_holds thetaBiconeImageOf_holds
+
+theorem jacobianConeImage (hSD : SiegelDimensionBound) (hJM : JacobianModularRoots) :
+    JacobianConeImage :=
+  jacobianConeImage_of_stages symplecticActionSiegel_holds minkowskiReduction_holds
+    imagDetMaximum_holds siegelReductionOf_holds levelThetaMem_holds levelThetaSpan_holds
+    thetaFunctionNonzero_holds thetaFunctionTransformationOf_holds thetaConstantSmooth_holds
+    frameJacobianNonvanishingReduced_holds frameJacobianTransportOf_holds
+    frameJacobianNonvanishingOf_holds chiDecayReduced_holds frameJacobianSmooth_holds hJM
+    jacobianConeClosedOffOf_holds jacobianConeIdealPrimeOf_holds hSD jacobianConeTrdegBoundOf_holds
+    graphPresentationExists_holds zeroLocusClosureOffDisc_holds
+    hypersurfaceComplementConnected_holds linewisePolynomial_holds monicCoverConnectedOf_holds
+    immersionOpenIntoGraph_holds jacobianConeImageOf_holds
+
+theorem thetaJacobianImage (hSD : SiegelDimensionBound) (hJM : JacobianModularRoots) :
+    ThetaJacobianImage :=
+  thetaJacobianImage_of_stages (jacobianConeImage hSD hJM) halfPeriodsNoCommonZero_holds
+    thetaChiNonvanishingOf_holds thetaJacobianImageOf_holds
+
+theorem thetaImmersion (h : ThetaMapImmersionEven) : ThetaImmersion :=
+  thetaImmersion_of_even_stages h thetaImmersionOfEven_holds
+
+theorem thetaImageClosed (h : ThetaImageCutOut) : ThetaImageClosed :=
+  thetaImageClosed_of_stages h thetaImageClosedOf_holds
+
+end AbcNumberFields.ThetaHeights

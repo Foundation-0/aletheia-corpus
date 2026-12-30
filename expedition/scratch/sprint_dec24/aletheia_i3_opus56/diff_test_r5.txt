@@ -1,0 +1,161 @@
+--- [REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/aletheia_i3_opus56/ship_work_i3_stacked/tests/test_claims_lock_r5.py	2026-12-29 06:51:11.397368727 -0600
++++ [REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/aletheia-s168-velocity-engine/tests/test_claims_lock_r5.py	2026-12-29 03:35:43.811371865 -0600
+@@ -244,7 +244,7 @@
+         self.generate()
+         for proof, code in (
+             ("by sorry", "SORRY"), ("by admit", "SORRY"), ("sorryAx _", "SORRY"),
+-            ("by native_decide", "TRUST_ESCAPE"), ("by bv_decide", "TRUST_ESCAPE"),
++            ("by native_decide", "NONSTANDARD_AXIOM"), ("by decide +native", "NONSTANDARD_AXIOM"), ("by bv_decide", "TRUST_ESCAPE"),
+         ):
+             self.assertEqual(self.verify_changed("by subst hm; rfl", proof), [code], proof)
+         self.assertEqual(self.verify_changed("end Demo.Core\n", "end Demo.Core\naxiom a : False\n"), ["NONSTANDARD_AXIOM", "UNLOCKED_DECLARATION"])
+@@ -316,11 +316,17 @@
+ 
+ 
+ class TestPlantedFaults(TreeCase):
+-    def test_four_of_four(self) -> None:
++    def test_all_faults_are_caught_and_export_mutation_skips(self) -> None:
+         kept = self.work / "kept"
+         report = cl.run_planted_faults(self.tree, export_dir=kept)
+-        self.assertEqual((report["status"], report["caught"], report["unmodified_tree"]), ("PASS", "4/4", "PASS"))
+-        self.assertEqual({r["outcome"] for r in report["faults"]}, {"FAILS_AS_EXPECTED"})
++        self.assertEqual((report["status"], report["caught"], report["unmodified_tree"]), ("PASS", "20/20", "PASS"))
++        outcomes = {r["fault"]: r["outcome"] for r in report["faults"]}
++        self.assertEqual(outcomes.pop("export_mutation"), "SKIP")
++        self.assertEqual(set(outcomes.values()), {"FAILS_AS_EXPECTED"})
++        self.assertEqual((report["skipped"], report["multi_kernel_claim"]), (["export_mutation"], "BLOCKED"))
++        native = next(r for r in report["faults"] if r["fault"] == "native_decide")
++        self.assertEqual(native["reported"], ["NONSTANDARD_AXIOM", "UNLOCKED_DECLARATION"])
++        self.assertIn("theorem aletheia_planted_native : 2^64 % 7 = 2 := by native_decide\n", (kept / "native_decide" / "A.lean").read_text(encoding="utf-8"))
+         self.assertEqual((self.tree / "A.lean").read_text(encoding="utf-8"), SOURCE)
+         planted = (kept / "tampered_conclusion" / "A.lean").read_text(encoding="utf-8")
+         self.assertIn("theorem weak_target {m : Nat} (hm : m = 2) : True := trivial\n", planted)
+@@ -336,15 +342,30 @@
+ 
+         with mock.patch.object(cl, "scan_tree", blind):
+             report = cl.run_planted_faults(self.tree)
+-        self.assertEqual((report["passed"], report["caught"]), (False, "1/4"))
+-        self.assertEqual([r["outcome"] for r in report["faults"]], ["NOT_CAUGHT", "WRONG_REASON", "FAILS_AS_EXPECTED", "WRONG_REASON"])
++        self.assertEqual((report["passed"], report["caught"]), (False, "16/20"))
++        self.assertEqual([r["outcome"] for r in report["faults"]], ["NOT_CAUGHT", "WRONG_REASON", "FAILS_AS_EXPECTED", "WRONG_REASON", "WRONG_REASON", *["FAILS_AS_EXPECTED"] * 15, "SKIP"])
+         with mock.patch.object(cl, "compare_claims", lambda lock, scan: []):
+-            self.assertEqual(cl.run_planted_faults(self.tree)["caught"], "1/4")
++            self.assertEqual(cl.run_planted_faults(self.tree)["caught"], "16/20")
++
++    def test_native_decide_needs_its_own_finding(self) -> None:
++        """Codes alone are not enough: a `native_decide` fault reported only as some other axiom is not caught."""
++        real = cl.scan_tree
++
++        def renamed(lean_dir: Path) -> cl.Scan:
++            scan = real(lean_dir)
++            for f in scan.findings:
++                f["detail"] = f["detail"].replace("LEAN4_NATIVE_DECIDE", "LEAN4_AXIOM")
++            return scan
++
++        with mock.patch.object(cl, "scan_tree", renamed):
++            report = cl.run_planted_faults(self.tree)
++        outcomes = {r["fault"]: r["outcome"] for r in report["faults"]}
++        self.assertEqual((outcomes["native_decide"], report["passed"], report["caught"]), ("WRONG_REASON", False, "19/20"))
+ 
+     def test_a_faulty_tree_or_a_changing_one_fails(self) -> None:
+         write_lf_text(self.tree / "A.lean", SOURCE.replace("exact Nat.mul_pos b.pos b.pos", "sorry"))
+         report = cl.run_planted_faults(self.tree)
+-        self.assertEqual((report["passed"], report["unmodified_tree"], report["caught"]), (False, "FAIL", "0/4"))
++        self.assertEqual((report["passed"], report["unmodified_tree"], report["caught"]), (False, "FAIL", "0/20"))
+         write_lf_text(self.tree / "A.lean", SOURCE)
+         real, seen = cl.read_lean_tree, []
+ 
+@@ -354,7 +375,7 @@
+ 
+         with mock.patch.object(cl, "read_lean_tree", changing):
+             report = cl.run_planted_faults(self.tree)
+-        self.assertEqual((report["caught"], report["source_tree_unchanged"], report["passed"]), ("4/4", False, False))
++        self.assertEqual((report["caught"], report["source_tree_unchanged"], report["passed"]), ("20/20", False, False))
+ 
+     def test_a_tree_without_theorems_is_refused(self) -> None:
+         write_lf_text(self.tree / "A.lean", "def a := 1\ntheorem t : S where\n  x := 1\n")
+@@ -369,7 +390,7 @@
+   "env printenv") echo "$FAKE/bin" ;;
+   "env lean") say axioms; exec test ! -f "$FAKE/lean_fails" ;;
+   "env leanchecker") exec test ! -f "$FAKE/kernel_fails" ;;
+-  *) echo exported; exec test ! -f "$FAKE/export_fails" ;;
++  *) say export || echo exported; exec test ! -f "$FAKE/export_fails" ;;
+ esac
+ """
+ 
+@@ -478,6 +499,66 @@
+         write_lf_text(self.fake / "export_fails", "")
+         self.assertEqual(self.verify(secondary=True)["failure_codes"], ["SECONDARY_KERNEL_REFUSED"])
+ 
++    # A stand-in nanoda that refuses an export holding `"natVal":"5"`, i.e. the planted +1 on the first literal.
++    NANODA = (
++        "#!/bin/sh\n"
++        "exp=$(sed -n 's/.*\"export_file_path\": \"\\([^\"]*\\)\".*/\\1/p' \"$1\")\n"
++        "cp \"$exp\" \"$FAKE/last_export\"\n"
++        "grep -q '\"natVal\":\"5\"' \"$exp\" && { echo 'kernel: type mismatch'; exit 4; }\n"
++        "exit 0\n"
++    )
++    EXPORT = '{"in":1,"str":{"pre":0,"str":"Nat"}}\n{"ie":7,"natVal":"0"}\n{"ie":8,"natVal":"4"}\n{"ie":9,"natVal":"2"}\n'
++
++    def mutation(self) -> dict:
++        report = cl.run_planted_faults(self.tree)
++        return {**next(r for r in report["faults"] if r["fault"] == "export_mutation"), "report": report}
++
++    def test_export_mutation_skips_without_tools(self) -> None:
++        got = self.mutation()
++        self.assertEqual((got["outcome"], got["report"]["passed"], got["report"]["caught"]), ("SKIP", True, "20/20"))
++        self.assertIn("nanoda, leanexport", got["detail"])
++        self.assertEqual(got["report"]["multi_kernel_claim"], "BLOCKED")
++        self.script("leanexport", "#!/bin/sh\n")
++        self.assertIn("nanoda", self.mutation()["detail"])
++        self.script("nanoda_bin", self.NANODA)
++        write_lf_text(self.fake / "stale", "")
++        got = self.mutation()
++        self.assertEqual(got["outcome"], "SKIP")
++        self.assertIn("STALE_BUILD", got["detail"])
++
++    def test_export_mutation_is_refused_by_the_secondary_kernel(self) -> None:
++        self.script("leanexport", "#!/bin/sh\n")
++        self.script("nanoda_bin", self.NANODA)
++        write_lf_text(self.fake / "export", self.EXPORT)
++        got = self.mutation()
++        self.assertEqual((got["outcome"], got["reported"], got["target"]), ("FAILS_AS_EXPECTED", ["SECONDARY_KERNEL_REFUSED"], "Demo.Core.weak_target"))
++        self.assertIn("line 3: natVal 4 -> 5", got["detail"])
++        self.assertEqual((got["report"]["passed"], got["report"]["caught"], got["report"]["multi_kernel_claim"]), (True, "21/21", "ALLOWED"))
++        mutated = (self.fake / "last_export").read_text(encoding="utf-8").splitlines()
++        self.assertEqual(mutated, ['{"in":1,"str":{"pre":0,"str":"Nat"}}', '{"ie":7,"natVal":"0"}', '{"ie":8,"natVal":"5"}', '{"ie":9,"natVal":"2"}'])
++        self.assertIn("Demo.A -- Demo.Core.weak_target", (self.fake / "calls").read_text(encoding="utf-8"))
++
++    def test_export_mutation_failures_never_pass(self) -> None:
++        self.script("leanexport", "#!/bin/sh\n")
++        write_lf_text(self.fake / "export", self.EXPORT)
++        for nanoda, outcome in (("#!/bin/sh\nexit 0\n", "NOT_CAUGHT"), ("#!/bin/sh\nexit 1\n", "WRONG_REASON")):
++            self.script("nanoda_bin", nanoda)
++            got = self.mutation()
++            self.assertEqual((got["outcome"], got["report"]["passed"], got["report"]["multi_kernel_claim"]), (outcome, False, "BLOCKED"), nanoda)
++        self.script("nanoda_bin", self.NANODA)
++        write_lf_text(self.fake / "export", '{"ie":7,"natVal":"0"}\n')
++        self.assertEqual(self.mutation()["outcome"], "NOT_PLANTED")
++        write_lf_text(self.fake / "export_fails", "")
++        got = self.mutation()
++        self.assertEqual((got["outcome"], got["reported"], got["report"]["passed"]), ("WRONG_REASON", ["EXPORT_FAILED"], False))
++
++    def test_bump_first_natval(self) -> None:
++        self.assertIsNone(cl._bump_first_natval(['{"natVal":0}\n', 'not json "natVal"\n', '{"x":1}\n']))
++        changed, where = cl._bump_first_natval(['{"natVal":0}\n', '{"e":{"lit":{"natVal":41}}}\n', '{"natVal":"9"}\n'])
++        self.assertEqual((changed[1], changed[2], where), ('{"e":{"lit":{"natVal":42}}}\n', '{"natVal":"9"}\n', "line 2: natVal 41 -> 42"))
++        changed, where = cl._bump_first_natval(['{"natVal":"18446744073709551616"}'])
++        self.assertEqual(changed, ['{"natVal":"18446744073709551617"}'])
++
+ 
+ class TestCli(TreeCase):
+     def test_exit_codes(self) -> None:
+@@ -488,7 +569,7 @@
+         self.assertEqual(code, 0)
+         self.assertIn("tampered_conclusion: FAILS_AS_EXPECTED", said)
+         code, said = run_cli(["claims-lock", "planted-faults", tree, "--json"])
+-        self.assertEqual((code, json.loads(said)["caught"]), (0, "4/4"))
++        self.assertEqual((code, json.loads(said)["caught"]), (0, "20/20"))
+         write_lf_text(self.tree / "A.lean", SOURCE.replace("m + m = 4", "True"))
+         code, said = run_cli(["claims-lock", "verify", tree, "--lock", lock, "--json"])
+         self.assertEqual((code, json.loads(said)["failure_codes"]), (1, ["STATEMENT_DRIFT"]))

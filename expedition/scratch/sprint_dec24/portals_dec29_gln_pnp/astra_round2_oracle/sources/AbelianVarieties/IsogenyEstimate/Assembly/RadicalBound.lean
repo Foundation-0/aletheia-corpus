@@ -1,0 +1,14 @@
+import Mathlib
+import AbelianVarieties.IsogenyEstimate.Assembly.PlaceBoundDescent
+import AbelianVarieties.IsogenyEstimate.Assembly.NormalClosureSymmetricSums
+import AbelianVarieties.IsogenyEstimate.Assembly.VeluMap
+
+set_option autoImplicit false
+set_option maxSynthPendingDepth 3
+
+namespace IsogenyEstimate.F
+
+theorem gam_place_bound : IsogenyEstimate.F.F1a := IsogenyEstimate.F.placeBound_of_torsionFieldDescent IsogenyEstimate.F.torsionFieldDescent_holds IsogenyEstimate.F.veluCommutesFieldMap_holds
+theorem legendreRadicalBound_holds : IsogenyEstimate.F.LegendreRadicalBound := IsogenyEstimate.F.legendreRadicalBound_of_torsionFieldDescent IsogenyEstimate.F.torsionFieldDescent_holds IsogenyEstimate.F.veluCommutesFieldMap_holds
+
+end IsogenyEstimate.F
