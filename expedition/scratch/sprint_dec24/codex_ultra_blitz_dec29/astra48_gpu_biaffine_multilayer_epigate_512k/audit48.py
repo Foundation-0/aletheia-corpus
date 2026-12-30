@@ -140,7 +140,7 @@ def replay_one(m,seed,trial_no,filename,sizes):
             check(buf==current.packed().hex() and ref.packed().hex()==row[6][1280:],'terminal state')
             out.append(dict(model=m,seed=seed,length=t,trial=trial_no,condition=b,clauses=len(seq),**diff,
                 answer=decode(steps[-1][1][1]),answer_diff=int(steps[-1][1][1]!=row[-1][-1][-1][1]),
-                priority_table_diff=int(buf!=row[6][1280:]),discrete_table_diff=int(buf[:1024]!=row[6][1280:2304])))
+                priority_table_diff=int(buf[1024:]!=row[6][2304:]),discrete_table_diff=int(buf[:1024]!=row[6][1280:2304])))
     check(next(it,None) is None,'extra live')
     return out
 def replay_live(m):
@@ -216,3 +216,34 @@ def mechanisms(outputs):
                             cross[t,branch,i,k].update(n=1,correct=proper and answer==tr['target'])
     return dict(CROSSED=[dict(length=t,condition=b,pointer=i,gate=k,**v) for (t,b,i,k),v in sorted(cross.items())],
                 FRAMES=[dict(model=m,length=t,frame=f,**v) for (m,t,f),v in sorted(frames.items())])
+def audit_padding():
+    d=obj('raw/padding.json');m=obj('LOCK.json')['winner'];seed=24089
+    lens,raw_ev,_=read_bank(m,seed)
+    _,seq,_=next(episodes(trial(seed,524288,2),lens,partitions(lens)))
+    _,_,_,tape,_=next(load('raw/live24089.gz'))
+    diffs=[i for i,(s,(ev,op)) in enumerate(zip(seq,tape,strict=True)) if raw_ev[s][:3]!=ev[:3]]
+    check(diffs==[d['index']],'single direct divergence')
+    i=diffs[0];s=seq[i];check(s==d['text'] and raw_ev[s]==d['grid'] and tape[i][0]==d['direct'],'stored discrepancy')
+    bank=textbank(m,seed)[len(prose_list()):]
+    def shape(arr,j):
+        batch=arr[j//96*96:j//96*96+96]
+        return max(map(lens.get,batch)),max(len(words(z)) for z in batch),j%96
+    a,b=shape(bank,bank.index(s)),shape(seq,i)
+    cells=d['observations']
+    check([(r['width'],r['spans'],r['row']) for r in cells]==[a,b]+list(itertools.product(*[sorted(set(pair)) for pair in zip(a,b)])),'padding design')
+    check(cells[0]['op']==d['grid'][:4] and cells[1]['op']==d['direct'][:4],'shape replay')
+    check(cells[0]['hidden']!=cells[1]['hidden'],'distinct hidden states')
+    rows=[]
+    for r in cells:
+        k=r['spans'];j=r['best']-1
+        args=(j//k%k,j%k,j//(k*k))
+        check(len(r['tags'])==len(words(s)) and r['batch']==96 and args==(1,2,1),'joint pointer')
+        tags=[v.index(max(v)) for v in r['tags']]
+        scores=r['tags'][args[0]]
+        expected=cells[int(r['width']==b[0])]
+        check(r['op'][:3]==expected['op'][:3] and r['hidden']==expected['hidden'],'width repeat')
+        check((tags.count(1)>=2)==bool(r['op'][0]),'tag eligibility')
+        rows.append(dict(context=r['context'],clause_index=i,clause=s,batch=r['batch'],row=r['row'],tokens=r['width'],words=k,
+                         hidden_sha256=r['hidden'],entity_margin=scores[1]-scores[0],entities=tags.count(1),src=args[0],dst=args[1],
+                         relation=args[2],joint_margin=r['top'][0]-r['top'][1],emitted=int(bool(r['op'][0]))))
+    return rows

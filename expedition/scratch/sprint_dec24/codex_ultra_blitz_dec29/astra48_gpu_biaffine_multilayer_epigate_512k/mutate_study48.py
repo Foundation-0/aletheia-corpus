@@ -54,6 +54,9 @@ def run():
     tables=dict(VALIDATION=layers,SPLITS=split_audit(),CHAIN=chain_table())
     d=compile_ladder()
     for key in ['POOLED','EFFECTS','EXTRACTOR','CUES']:tables[key]=d[key]
+    tables.update(performance())
+    tables['PADDING']=audit_padding()
+    tables.update(parity(lock['winner']))
     for k,rows in tables.items():
         orig=Path(k+'.csv').read_bytes()
         validate_csv(orig,rows,k)
@@ -63,6 +66,11 @@ def run():
             attack('field/'+k+'/'+col,validate_csv,canonical(alt),rows,k)
         for mode,bad in [('omit',rows[:-1]),('duplicate',rows+[rows[0]]),('swap',rows[::-1])]:
             attack('schema/'+k+'/'+mode,validate_csv,canonical(bad),rows,k)
+    good=[pack('Alice'),1,pack('Bob'),0,1]
+    validated(good)
+    for j,value in [(0,0),(1,0),(1,4),(1,256),(2,0x4100000000000000),(3,0x7f800000),(3,-1),(4,3)]:
+        forged=good.copy();forged[j]=value
+        attack(f'event/{j}/{value}',validated,forged)
     files=['LOCK.json','PREREGISTRATION.json','TEST_OPEN.json']
     pins=[digest(f)+'  '+f for f in files]
     manifest(pins,files)

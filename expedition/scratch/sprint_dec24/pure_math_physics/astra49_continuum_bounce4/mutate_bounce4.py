@@ -79,6 +79,40 @@ def run():
         sample=deepcopy(a)
         sample["tests"][i]=Q(0)
         attack("window/"+str(i),lambda:v["measures"](sample,Q(30)),why)
+    for j in range(10):
+        corrupt(data,calc,f"supplement/minima/{j}/1")
+    # Mutate the actual rational operators in memory. Execute only our own
+    # local source, with __main__ disabled and no filesystem changes.
+    original_code=(v["ROOT"]/"verify_bounce4.py").read_text()
+    for before,after,fn,reason in [
+        ("-tr(mul(u,u))","+tr(mul(u,u))","operator_tests","metric Hessian"),
+        ("a=scale(-2,mul(v,h","a=scale(-1,mul(v,h","operator_tests","metric Hessian"),
+        ("scale(-1,mul(x,h))","scale(-1,mul(h,x))","operator_tests","metric Hessian"),
+        ("H=inv(plus(I,x))","H=inv(x)","operator_tests","stationary"),
+        ("scale(-1,mul(H, x))","scale(1,mul(H, x))","operator_tests","repaired"),
+        ("Q((-1)**(j+1),j)","Q(1,j)","operator_tests","log derivative"),
+        ("second=k*sum(","second=(k+1)*sum(","operator_tests","power trace"),
+        ("return -tr(mul(inv(a),v","return tr(mul(inv(a),v","mixed","polarization"),
+        ("tuple(Q(2,3)-y","tuple(Q(1,3)-y","geometry","Kasner"),
+        ("drive,clock,background=Q(-2),Q(1,3)","drive,clock,background=Q(-2),Q(2,3)","geometry","twist"),
+        ("R=(-2*l2,bend*j,-bend*j)","R=(-2*l2,bend*j,bend*j)","geometry","exact Hamiltonian"),
+        ("return -J*x*(3-x*x)","return -J*x*(2-x*x)","resolution","flux"),
+        ("Q(a*sum(y),b*sum(x))","Q(a,b)","resolution","KL"),
+        ("coeff=[Q(4*m","coeff=[Q(3*m","resolution","quartic"),
+        ("den-n*(4*z-4*z**3)","den-n*(4*z+4*z**3)","added_proofs","extremal derivative"),
+        ("Q(1,101)","Q(1,100)","added_proofs","ratio gate"),
+        ("K2=45*s*s*z*z","K2=45*s*s","added_proofs","wall loss"),
+    ]:
+        need(original_code.count(before)==1,"source location "+before)
+        space={"__file__":v["__file__"],"__name__":"negative_control"}
+        exec(compile(original_code.replace(before,after),"<operator control>","exec"),space)
+        try:
+            space[fn]()
+        except space["Rejected"] as exc:
+            need(str(exc)==reason,"source reason "+str(exc))
+        else:
+            alive.append(before)
+        names.append("source/"+before+" -> "+after)
     sem=len(names)
     for txt in ['{"K":1,"K":2}','[0.1]','[NaN]','[Infinity]']:
         attack(txt,lambda:v["parse"](txt),"duplicate" if "K" in txt else "decimal literal")

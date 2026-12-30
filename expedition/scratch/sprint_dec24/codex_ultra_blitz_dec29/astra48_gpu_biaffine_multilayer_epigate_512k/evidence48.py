@@ -112,8 +112,8 @@ def workers():
                 before=part['before'],after=part['after'],parameters=f['parameters'],trainable=f['trainable']))
         stage=label.split('_')[0]
         names=['guard.sh','worker48.py','design48.py','engine48.py',stage+'48.py','ledger48.py']
-        if stage in ('test','live','serve','supplement'):names+=['core48.py','ledger48.cu']
-        if stage in ('test','live','supplement'):names+=['fixtures48.py','streams48.py']
+        if stage in ('test','live','serve','supplement','padding'):names+=['core48.py','ledger48.cu']
+        if stage in ('test','live','supplement','padding'):names+=['fixtures48.py','streams48.py']
         if stage=='supplement':names+=['live48.py']
         if stage=='live':names+=['causes48.py','pressure48.py']
         for name in names:check(r['sources'][name]==digest(name),'worker source '+name)
@@ -144,7 +144,7 @@ def performance():
             data=p['meters'][row['key']];r=len(data['intervals'])
             t,j,peak,num=integrate(p['trace'],data['intervals'])
             check(data['seconds']==t and data['joules']==j and data['samples']==num and data['tokens']==r*n and data['nvml_avg_power_w']==j/t,'meter replay')
-            if full and row['phase']!='grid':continue
+            if full and row['phase']=='bisect':continue
             bench.append(dict(mode='FULL' if full else row['mode'],tokens=n,clause_count=row.get('clauses',''),padded=row.get('padded',n),
                 runs=r,samples=num,seconds=t/r,tok_s=n*r/t,us_tok=t*1e6/(n*r),watts=j/t,tok_J=n*r/j,J_prompt=j/r,
                 allocated_MiB=row['allocated']/1048576,reserved_MiB=row['reserved']/1048576,board_MiB=peak,kv_MiB=n*kv/1048576 if full else 0))

@@ -64,6 +64,7 @@ def gate_table(t):
 def collect():
     t=dict(VALIDATION=selection()[1],CHAIN=chain_table(),SPLITS=split_audit(),TOKEN_AUDIT=token_audit(list(paths)))
     for step in [compile_ladder,grid,lambda:parity(obj('LOCK.json')['winner']),workers,performance]:t.update(step())
+    t['PADDING']=audit_padding()
     t['GATES']=gate_table(t)
     return t
 def write_tables(d):

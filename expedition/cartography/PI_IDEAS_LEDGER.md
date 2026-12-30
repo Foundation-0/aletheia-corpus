@@ -5677,3 +5677,25 @@ All entries below were re-verified against the on-disk receipt files in `scratch
 **`LPI-430` (NEW, ALIVE) — `CLAUDE-OPUS-50` orthogonal pure-math / quantum-foundations pillar (NC-SOS/NPA):** Launched 2026-12-30T17:25Z (queue row 165 `QUEUED`). Exact-rational zero-trust-surface noncommutative Sum-of-Squares certificates for Bell inequalities (`I_{3322}`, `CGLMP_3/4`, `I_{4422}`, sharp Pythagorean Tilted-CHSH `20/7` & `52/17`, `Mermin-3`, `GYNI`, `Peres-Mermin`, `KCBS`, `Elegance`, `Hardy`, `BC_3/4`) + sharp Pythagorean DIQRNG min-entropy bounds (`S in {46/17, 14/5, 82/29} => P_guess in {12/17, 3/5, 15/29}`). Dir: `scratch/sprint_dec24/pure_math_physics/opus50_noncommutative_sos_bell_npa/`.
 
 **Wave 17:25Z closures:** `Moissanite-Labs/kernels#102` @ `0a2cc32b10804bd37a740a11b05b2189da7592cd` LIVE (`studies/pretrained-graph-epigate-256k/`, 52 files, 1.11 MiB, WEIGHTS=0, 352/352 mutations, 3x R4, apros 0/0) — frozen SmolLM2-360M poisoned-256K rescue `161/576 -> 533/576` (0/4,520 decoys, 0.9700 OOD AUROC, 824.73 MiB flat vs Full-KV OOM at 112,237 tok), Qwen2.5-0.5B 0.9427 OOD AUROC / 357/576 exact octets; parent `LPI-429` remains ALIVE. `OPUS-46` COMPLETE — 16/16 exact-rational plain Flag Algebra certs (6 graph / 10 3-graph / 6 sharp incl. pi(F5)=2/9 & ind(K4-,K4-free)=16/27, 16x N0), 259/259 mutations killed, R4_pass=True, SHA256SUMS verified; zero-leak blinded snapshot `hypergraph_flags_blinded_r1` sealed, queued for `ASTRA-46-AUDIT`.
+
+---
+
+## Dec 30 18Z — SOP-15 Tracker Updates + SOP-7/8 Corpus Sync (TRACKERS_AND_CORPUS_SYNC_DEC30)
+
+**`LPI-428` (ALIVE) — spherical-codes / quotient-lp-bounds line:** `quotient-lp-bounds#52` @ `8a697025` shipped at 17Z (18 BV-3pt SDP+SOS certs, 11 N2_prov/7 N0, OPUS-41 PWF, 75/75 mut). HF `ahrazzle/spherical-codes-exact-certificates` publication remains staged/pending under this thread.
+
+**`LPI-429` (ALIVE) — SOP-25 causal inversion + orthogonal pure-math/physics frontier:**
+- `physics0#44` @ `1f7b44c9` LIVE — 3D frustrated quantum magnets LTI (astra45): 24 exact-rational certs / 40 proofs, 15,737 pivots, 3x R4, fresh-clone verified, all N0. Public HF `ahrazzle/frustrated-quantum-magnet-certificates` v3 @ `6b6dc5f0` (78 certs across 10 lattices, 148 files, 5.0 MiB). Tracker comment posted on `physics0#43` (comment `8230984648`, apros 0/0, 0 leaks).
+- `OPUS-46` / `ASTRA-46-AUDIT` PASS_WITH_FIXES — 16/16 hypergraph Flag Algebra certs (6 graph / 10 3-graph / 6 sharp), 90/90 probes rejected by patched checker, 6,584 isomorphism classes / 4,615,193 labelled instances independently enumerated; blocking fixes B1-B3 (parser fullmatch, statement binding, clean reproduction) identified; currently shipping to math0. Recorded locally only, not posted publicly as settled claims.
+- `OPUS-43` QEC higher-distance — CLOSED `DONE / SHIPPED` as `math0#509` @ `55cb41b8` (23 certs: 20 lp_farkas + 3 sdp_terwilliger, all N0, 302/302 mut, 35/35 attacks rejected, 3x R4) + public HF `ahrazzle/quantum-error-detection-certificates` v2 @ `2e2d5c75` (37 total certs: 14 v1 preserved + 23 v2). Tracker comment posted on `math0#54` (comment `8230984616`, apros 0/0, 0 leaks).
+- `continuum#106` fourth-bounce replication @ `9a87dc4e` LIVE + `#101/#102/#106` comments; `orda-aska` M1 Max x86_64 cross-verifications posted (`weft-loom#63` comment `8229515171`, `holosphere#35` comment `8229516216`).
+
+**`LPI-430` (ALIVE) — OPUS-50 NC-SOS/NPA Bell + DIQRNG pillar:** SEALED — 24/24 exact-rational NC-SOS certificates VERIFIED by trusted zero-float verifier + RECHECKED by independent zero-shared-code checker; 1,140/1,140 mutants killed (202 classes, 0 survivors); 8 sharp (A02/A03/A04/A06/A07/C01/C02/C03); 4 N1_provisional (B04-B07 CGLMP-3/4); 20 N0; 3x R4 parity; SHA256SUMS verified; RO snapshot sealed for audit. Recorded locally only, not posted publicly as settled claims. Queue row 165 closed `DONE / SEALED`.
+
+**Additional completed studies (local ledgers only):**
+- `ASTRA-53` sealed — 101 classical coding Terwilliger certs across 71 parameter sets, 53 LP gains, 20 sharp witnesses, all N0, 608/608 mutations killed, 3x R4; under blinded audit. Dir: `scratch/sprint_dec24/pure_math_physics/astra53_classical_codes_terwilliger_sdp/`.
+- `ASTRA-52` diagnosed — GPU sparse prompt gating through 512K: G3 PASS (3,212 MiB flat, +4.19% time, +4.44% energy, 5,612 tok/s at 512K); G1a/G1b/G2/G5 FAIL (SOP-25 calibration + recall diagnosis: prompt-only recovers 72/72 double negatives but also 72/72 fantasy counterfactuals; hybrid recovers 0/72). Dir: `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra52_gpu_sparse_prompt_epigate_512k/`.
+
+**Queue/WIP:** Rows 164 (OPUS-43) and 165 (OPUS-50) closed. Open WIP recount 23 -> **21** matching rows <= 25 (SOP-12 cap respected). Parent threads remain ALIVE; nothing closed prematurely.
+
+**Receipts:** `verification/AUDIT_LOG.md` section `2026-12-30 TRACKERS_AND_CORPUS_SYNC_DEC30`; wave sync receipt at `scratch/sprint_dec24/pure_math_physics/TRACKERS_AND_CORPUS_SYNC_DEC30_RECEIPT.md`.

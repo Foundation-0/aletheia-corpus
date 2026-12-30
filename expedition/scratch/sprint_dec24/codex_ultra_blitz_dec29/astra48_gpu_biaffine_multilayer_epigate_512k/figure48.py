@@ -82,13 +82,12 @@ def render(t):
         line(896,dy(v),1498,dy(v))
         txt(882,dy(v)+5,str(v),15,muted,400,'end')
     for n in [4,8,16,32,64,128,256,512]:txt(dx(n*1024),1036,f'{n}K',15,muted,500,'middle')
-    end=t['OOM'][-2];cliff=t['OOM'][-1]['tokens']
+    cliff=t['OOM'][-1]['tokens']
     line(dx(cliff),780,dx(cliff),1010,rose,1.6,'5 5')
     txt(dx(cliff)+10,804,f'{cliff:,} OOM',16,rose,700)
     for key,c,d in [('FULL',rose,'none'),('GATE',teal,'none'),('LOCAL',blue,'6 4')]:
         rows=[r for r in t['SERVING'] if r['mode']==key and r['tokens']>=4096]
         points=[(dx(r['tokens']),dy(r['allocated_MiB']/1024)) for r in rows]
-        if key=='FULL':points.append((dx(end['tokens']),dy(end['allocated_MiB']/1024)))
         for p,q in zip(points,points[1:]):line(*p,*q,c,4 if key=='GATE' else 2.5,d)
         for x,y in points:mark(x,y,c,6 if key=='GATE' else 3,white if key=='GATE' else c)
     last=next(r for r in t['SERVING'] if r['mode']=='GATE' and r['tokens']==524288)

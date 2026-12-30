@@ -1524,7 +1524,8 @@ def main_attacks(snap):
 
     def run_prog(args):
         r = subprocess.run([sys.executable, "-I", "-B"] + args, cwd=work, capture_output=True, text=True, env=env)
-        return r.returncode, r.stdout.strip()[:160], r.stderr.strip()[-200:]
+        last = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
+        return r.returncode, r.stdout.strip()[:160], last[-200:]
 
     def reseal():
         lines = []

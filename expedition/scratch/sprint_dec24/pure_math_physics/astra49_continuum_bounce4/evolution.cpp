@@ -347,7 +347,8 @@ int main(int argc,char** argv){
             if(d==stop)break;
             if(elapsed>0.065L*spacing && d<0.001L){move_points();elapsed=0;continue;}
             R dd=min(stop-d,o.step*w/pi),dt=dd*pi/w;
-            if(!(dd>0&&d+dd>d)||++steps>1000000)throw runtime_error("no progress");
+            if(!(dd>0&&d+dd>d))return 4;
+            if(++steps>1000000){cerr<<"step budget reached"<<endl;return 5;}
             auto eval=[&](Grid& k,Grid& y,R f){
                 for(int i=0;i<n;i++)for(int j=0;j<NF;j++)tmp[i][j]=state[i][j]+dt*f*k[i][j];
                 field(tmp,y,d+f*dd,false);

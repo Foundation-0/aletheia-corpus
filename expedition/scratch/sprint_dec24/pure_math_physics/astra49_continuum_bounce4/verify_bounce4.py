@@ -145,6 +145,10 @@ def jordan(t):
         need(prodjet(y,x)==(O,O,O),"termination")
         return z
     l=analytic((n,v,O),True)
+    g=sym(1,0,-1)
+    for z in (n,v):
+        need(mul(z,g)[1]==mul(z,g)[2],"dual adjoint")
+    need(l[0]==n and l[1]==plus(v,scale(Q(-1,2),plus(mul(n,v),mul(v,n))),scale(Q(1,3),mul(n,v,n))),"log derivative")
     w=plus(I,n)
     need(analytic(l,False)==(w,v,O),"exp log")
     bad=mul(inv(w),v)
@@ -164,7 +168,15 @@ def operator_tests():
     c=mul(inv(a),b,inv(a))
     need(x==mul(a,c,inv(a)) and tr(c)==tr(x) and det(c)==det(x),"congruence")
     need(b[0]>0 and det(b)>0,"positive")
-    out=dict(metric=g,matter=m,ricci=r,whitened=c,scalar=(Q(1,2),Q(1),Q(-1),Q(0)))
+    def scalar(t):
+        H=1/(1+t)
+        need(1/H==1+t,"scalar stationarity")
+        on_shell=1-H-H*t
+        printed=1-H-(H-1)*t
+        need(on_shell==0 and printed-on_shell==t,"linear mismatch")
+        return H,printed,-H,1-H
+    scalar1,scalar0=scalar(Q(1)),scalar(Q(0))
+    out=dict(metric=g,matter=m,ricci=r,whitened=c,scalar=(scalar1[0],scalar1[1],*scalar0[2:]))
     for j in range(1,5):
         h=sym(j,-1,1-j)
         e=sym(2-j,j,2)
@@ -180,7 +192,6 @@ def operator_tests():
     out["jordan"]=[jordan(Q(t)) for t in [1,-2,11]]
     # Check a polynomial by direct noncommutative convolution and derivative.
     v=sym(2,1,-1)
-    x=mul(x,I)
     z=(I,O,O)
     rows=[]
     for k in range(1,8):
@@ -333,8 +344,111 @@ def mixed():
     need(2*z==y(plus(h,k),plus(e,r))-y(h,e)-y(k,r),"polarization")
     return z
 
+def log_interval(q):
+    """Positive rational x, reduce to [1,2], bound log by 2 atanh."""
+    need(q>0,"log domain")
+    s=0
+    while q<1:
+        s-=1
+        q*=2
+    while q>=2:
+        s+=1
+        q/=2
+    def center(t):
+        z=(t-1)/(t+1)
+        return 2*sum(z**(2*j+1)/(2*j+1) for j in range(20))
+    mid=center(q)+s*center(Q(2))
+    rad=(1+abs(s))*Q(9,4*41*3**41)
+    return mid-rad,mid+rad
+
+def minima():
+    target=[(".5",".3",".06915",".1103",".7245"),(".5",".6",".02924",".6456",".7210"),
+            ("0",".3","-.00414","34.0708","10.1059"),("0",".6","-.04421","22.4629","9.0846"),
+            ("0",".9","-.26726","19.8534","7.2876"),("0",".6","-.04421","22.4629","21.190"),
+            (".9",".1",".02654","-.20559",".324"),(".5",".5",".05694",".24543","1.319"),
+            (".2",".9","-.27747","16.00917","9.822"),("0",".6","-.04421","22.4629","21.294")]
+    out=[]
+    for j,(row,ref) in enumerate(zip(load("first_minimum.json"),target,strict=True)):
+        q,a,s0,c0,k0=map(Q,ref)
+        charge,spin,c,c2,h,S,E,ser=[Q(row[x]) for x in ["Q","a","c1","c2","h","S","Ec","series"]]
+        need((charge,spin)==(q,a) and c>0,"parameters")
+        multiplier=10**(4 if j<5 else 8)
+        need((abs(E/c-multiplier)<Q("1e-13") if j<6 else E==10**9),"wall")
+        d=h/(12*c*S)
+        need(d>0 and abs(d*d+a*a+q*q-1)<Q("1e-22"),"S slope")
+        need(abs(S/s0-1)<Q(".002"),"reported slope")
+        l,u=log_interval(3*c)
+        L,U=log_interval(E/c)
+        need(0<u-l<Q("1e-16") and 0<U-L<Q("1e-16"),"log enclosure")
+        for C,I0 in zip(map(Q,row["C"]),map(Q,row["I0"]),strict=True):
+            v=-Q(1,8)+c2/(6*c*c)+2*S*(1+l)+I0/(3*d*c)
+            need(abs(C-v)<Q("1e-10") and abs(C-c0)<max(1,abs(c0))*Q(".0002"),"C constant")
+            need(abs(ser-C-S*L)<Q("1e-8"),"log fit")
+        fit=[]
+        for grid in row["grids"]:
+            k,time,area,res=map(Q,grid)
+            # Squared inversion of the definition, including the rounding in area.
+            need(time>0 and area>0 and 0<=res<Q("1e-4"),"minimum")
+            e2=c/E
+            need(abs((3*area/2-k*e2)**2/e2-1)<Q("1e-12"),"kappa measurement")
+            need(abs(k-k0)<(Q(".001") if j<6 else Q(".004")),"kappa replication")
+            fit.append(k)
+        need(len(fit)==2 and abs(fit[0]-fit[1])<Q(".001"),"grid minimum")
+        out.append([*fit,ser,ser-fit[1]])
+    return out
+
+def added_proofs():
+    # Degree <= 6 after clearing denominators. Seven nodes suffice.
+    polynomial=[]
+    for z in (Q(i,7) for i in range(7)):
+        n=z*(3+z*z)
+        den=(1+z*z)*(3-z*z)
+        num=(3+3*z*z)*den-n*(4*z-4*z**3)-(1+z*z)*(3-z*z)**2
+        need(num==16*z**4,"extremal derivative")
+        polynomial.append(num)
+    # Negative-real approach, still principal and self-adjoint in signature (1,1).
+    g=sym(1,0,-1)
+    J=(0,1,-1,0)
+    rows=[]
+    for t in map(Q,[1,3,21,256]):
+        Y=plus(scale(-t,I),J)
+        need(mul(J,J)==scale(-1,I) and mul(Y,g)[1]==mul(Y,g)[2],"rotation")
+        need(det(Y)==t*t+1 and tr(Y)-2==-2*(t+1),"unbounded")
+        rows.append((Y,tr(Y)-2,det(Y)))
+    # A transfer preserving global charge and spin can fail on local caps.
+    edges=[Q(0),Q(1,4),Q(1,2),Q(1)]
+    c=Q(4,5)
+    spin=Q(3,7)
+    def primitive(x):
+        return (-spin*(3*x-x**3)+(1-x*x)**2*(x+x**3),c*x+(1-x*x)*x)
+    cap=[]
+    for column,goal in enumerate((-2*spin,c)):
+        v=[primitive(x)[column] for x in edges]
+        def delta(f):
+            return [y-x for x,y in itertools.pairwise(f)]
+        before=delta(v)
+        v[1]+=1
+        after=delta(v)
+        need(sum(before)==sum(after)==goal and [x-y for x,y in zip(after,before)]==[1,-1,0],"local flux")
+        cap.append((before,after))
+    # L has 2% relative error at the worst extremal scale deviation.
+    e=Q(1,101)
+    need((1+e)/(1-e)-1==Q(1,50),"ratio gate")
+    # Rational clock states satisfy the exact relative error relation.
+    wall=[]
+    for k in (2,3,9,31):
+        s=Q(2*k,1+k*k)
+        z=Q(k*k-1,k*k+1)
+        E=30*s*s
+        K2=45*s*s*z*z
+        need(s*s+z*z==1 and 1-Q(2,3)*K2/E==E/30,"wall loss")
+        wall.append((E,K2,E/30))
+    return record(dict(extremal=polynomial,negative=rows,caps=cap,wall=wall,epsilon=e))
+
+
 def exact():
     obj=witnesses()
+    obj["additional"]=added_proofs()
     obj["operator"]["mixed"]=str(mixed())
     s=load("symbolic.json")
     row=obj["operator"]["path1"]
@@ -445,6 +559,9 @@ def analyse():
             obj["vs106"]=apart(b["T"],t[-1])
             need(obj["vs106"]<Q(".05"),"replication")
             if a["F"]:
+                for d in files:
+                    m=d["later"][Q(".5")]
+                    need(max(abs(m[9]-q),abs(m[10]-j))<Q(".00014") and max(m[6:9])<Q(".05"),"F diagnostics")
                 f=anchor[-1]["F"]
                 target=list(map(Q,[f["F1"],*f["F2"],f["F3"],f["F4"],f["F5"],f["F6"]]))
                 obj["Fvs106"]=max(abs(x/y-1) if y else abs(x) for x,y in zip(b["F"],target,strict=True))
@@ -484,13 +601,14 @@ def analyse():
             need(lo<=val<=hi,"new prediction "+str(row["id"]))
     return record(answer)
 
-FIXED={"sources.json":SRC,PR:LOCK,
+FIXED={"first_minimum.json":"ec46feac63f422b476d0947fcda184ff91f50c1a006e5be85a2aaee22b92c6e5",
+       "sources.json":SRC,PR:LOCK,
        "anchors.json":"6c031a7361774a96feb21e990663298e8946df5a4d5308fcbbc808e2abe65b53",
-       "experiments.json":"c83dfb34be55f826d58bcc0d4fe84df86b52dca16837686dc47b898ccd9c5d67"}
+       "experiments.json":"65efd6bcb23d637e82a352cc7a9917b1ae0ac09a5c9841c18b7a5e4602248bf4"}
 REPORT="ASTRA49_CONTINUUM_BOUNCE4_REPORT.md"
 COPY=[REPORT,"DRAFT_REPLY_PR101.md","DRAFT_REPLY_PR102.md","DRAFT_PR106.md","verification/AUDIT_LOG.md"]
 STATIC=set(FIXED)|set(COPY)|set("""
-verify_bounce4.py mutate_bounce4.py run_r4.py initial.py evolution.cpp build_fast.py
+verify_bounce4.py mutate_bounce4.py run_r4.py first_minimum.py initial.py evolution.cpp build_fast.py
 replay.py symbolic_crosscheck.py symbolic.json surface.json witnesses.json audit.json
 mutations.json R4.json
 """.split())
@@ -559,6 +677,13 @@ def supplements():
     bad=tracefile("A_224")
     need(bad["tests"][7]<Q(".05") and abs(bad["slice"][0][10])>1,"coarse drift")
     out["pilot"]=bad["tests"]
+    out["minima"]=minima()
+    for grid in ("768","1024"):
+        m=tracefile("wave_"+grid)["slice"]
+        v1,v2=(m[Q(d)] for d in ("-1e-11","-1e-15"))
+        need(abs(v1[12]-Q(".0026"))<Q(".00005") and abs(v2[12]-Q(".0052"))<Q(".00005")
+             and abs(v2[10]-Q(".5"))>1,"excluded wave")
+        out["wave_"+grid]=[v1,v2]
     out["bridge_gaps"]=[gap(Q(a),Q(b)) for a,b in [("1.27","1.77"),("4.8","5.6"),("0.89","1.03")]]
     need(min(out["bridge_gaps"])>Q(".05"),"changed method")
     need(all(abs(Q(t)/Q(".6404")-1)<Q(".02") for t in [".647",".653"]),"reported L")
@@ -579,14 +704,14 @@ def receipts():
     need(v["killed"]==len(v["names"])==len(set(v["names"]))>=80 and
          not v["survivors"] and v["integrity"]>=5 and v["semantic"]>=80 and
          v["integrity"]+v["semantic"]==v["killed"],"mutation receipt")
-    return f'PASS exact operators | 8 grid pairs | 75 CPU records | {v["killed"]} mutations killed | 0 survivors\n'
+    return f'PASS exact operators | 8 grid pairs | 77 CPU records | 10 area pairs | {v["killed"]} mutations killed | 0 survivors\n'
 
 def verify_core():
     provenance()
     compare(load("witnesses.json"),exact(),"proof")
     compare(load("audit.json"),audit(),"data")
     names=expected()
-    need(len(load("experiments.json"))==75 and
+    need(len(load("experiments.json"))==77 and
          set(p.relative_to(ROOT).as_posix() for p in (ROOT/"runs").iterdir())==names-STATIC,"run inventory")
     for name,job in load("experiments.json").items():
         if job["args"][-1] in ["6.23","6.2876","4.6482"]:

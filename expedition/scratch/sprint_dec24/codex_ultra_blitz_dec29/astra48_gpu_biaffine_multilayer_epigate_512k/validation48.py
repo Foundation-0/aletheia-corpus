@@ -57,7 +57,7 @@ def seal():
 def validate_results(t):
     check(sum(r['steps'] for r in t['PRESSURE'])==49152 and len(t['LIVE'])==20,'live stress')
     check(len(t['CUTS'])==240 and len(t['PARITY'])==3 and all(z['prefix']>0 for z in t['CUTS']),'prefix')
-    check(len(t['WORKERS'])==12 and len(t['FREEZE'])==20,'attempts')
+    check(len(t['WORKERS'])==13 and len(t['FREEZE'])==21,'attempts')
     check(len(t['PREDICTIONS'])==12*(456+912+1536),'bank sizes')
     check(len(t['PAIRS'])==4*576 and all(r['chars_max']-r['chars_min']<=2 and r['tokens_max']-r['tokens_min']<=2 for r in t['PAIRS']),'pair lengths')
     check(len(t['OVERHEAD'])==7 and t['OVERHEAD'][-1]['tokens']==524288,'device ladder')
