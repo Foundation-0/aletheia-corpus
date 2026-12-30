@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ASTRA-12 · Triangular lattice energy envelope</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f5f3ec;color:#122e32;font:16px/1.45 system-ui,sans-serif;margin:0}
+main{width:min(100% - 36px,880px);margin:4vh auto}
+header,footer,.row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;flex-wrap:wrap}
+header,footer{border-top:1px solid #91a29d;padding:14px 0;color:#3a5758;font-size:14px}
+strong{color:#125d57;letter-spacing:.1em;font-size:13px}
+h1{font:normal clamp(32px,5.5vw,54px)/1.06 Georgia,serif;letter-spacing:-.04em;margin:.45em 0 .25em}
+p{margin:8px 0 18px;color:#38565a}
+section{padding:clamp(12px,3vw,28px);background:#fffefa;border:1px solid #d7dad1;border-radius:12px}
+svg{width:100%;height:auto;display:block;margin:14px 0 2px;font:16px system-ui;fill:#395b60}
+label,.hint,small{font-size:14px;color:#486569}
+output,b,button{font-variant-numeric:tabular-nums}
+output{font:clamp(18px,3.4vw,31px) ui-monospace,monospace;color:#00675c}
+b{display:block;font-size:20px}
+.buttons{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:9px 0 17px}
+button{border:1px solid #c4d7d0;background:transparent;color:#0c5950;border-radius:6px;cursor:pointer;padding:8px 0;font:inherit}
+button:hover,button[aria-pressed=true]{background:#0f5d57;color:white}
+input{accent-color:#12675e;width:100%;cursor:pointer}
+.hint{border-top:1px solid #d7dad1;padding-top:12px;overflow-wrap:anywhere}
+footer{margin-top:26px}
+a{color:#00665c}
+@media(max-width:540px){svg{font-size:21px}header{font-size:13px}main{margin-top:16px}}
+</style>
+<main>
+<header><strong>ASTRA-12</strong><span>Triangular lattice &nbsp; / &nbsp; Spin ½ &nbsp; / &nbsp; J₁ = 1</span></header>
+<h1>Ground energy per site</h1>
+<p>The lower bound holds for every periodic L × L lattice with L ≥ 4 and in the infinite plane.</p>
+<section>
+<div class="row">
+<div><label for="g">Coupling &nbsp; g = J₂ / J₁</label><b id="value"></b></div>
+<div><small>Certified lower bound</small><br><output id="energy" for="g"></output></div>
+</div>
+<svg viewBox="0 0 790 316" role="img" aria-labelledby="graphTitle desc">
+<title id="graphTitle">Exact lower envelope</title>
+<desc id="desc">Three chords join four lower bounds, peaking at the one-eighth knot. The line represents an inequality, not the ground energy itself.</desc>
+<g id="ticks"></g>
+<path id="area" fill="#e0efe8"/>
+<polyline id="line" fill="none" stroke="#12675e" stroke-width="4" stroke-linejoin="round"/>
+<g id="nodes"></g>
+<line id="guide" stroke="#a74322" stroke-dasharray="4 4" y2="270"/>
+<circle id="marker" r="8" fill="#bd4f25" stroke="white" stroke-width="2"/>
+</svg>
+<input type="range" min="0" max="3000" step="1" value="2000" id="g" aria-label="Coupling in units of one sixteen-thousandth">
+<div class="buttons">
+<button value="0">0</button><button value="1000">1/16</button>
+<button value="2000">1/8</button><button value="3000">3/16</button>
+</div>
+<div class="hint" id="formula"></div>
+</section>
+<p>The four knots come from integer certificates. Concavity supplies every point on each chord. Select a knot or move the slider in exact steps of 1/16000.</p>
+<footer><span>Exact arithmetic for the readout · Screen coordinates rounded for display</span><a href="ASTRA12_TRIANGULAR_SPIN_LIQUID_REPORT.md">Read the proof ↗</a></footer>
+</main>
+<script>
+const B=[-574508914n,-553303382n,-535964291n,-538835095n];
+const get=id=>document.getElementById(id);
+function gcd(a,b){while(b){[a,b]=[b,a%b]}return a<0n?-a:a}
+function fraction(a,b){const d=gcd(a,b);return d===b?String(a/d):String(a/d)+'/'+String(b/d)}
+function decimal(v,n){
+  const t=(v<0n?-v:v).toString().padStart(n+1,'0');
+  return (v<0n?'−':'')+t.slice(0,-n)+'.'+t.slice(-n).replace(/0+$/,'').padEnd(1,'0');
+}
+function evaluate(k){
+  const i=k>=2000n?2:k>=1000n?1:0;
+  const t=k-1000n*BigInt(i);
+  return (1000n-t)*B[i]+t*B[i+1];
+}
+function px(t){return String(90n+660n*t/3000n)}
+function py(v){return String(270n-(v+580000000000n)*250n/50000000000n)}
+function item(parent,kind,attrs,label){
+  const el=document.createElementNS('http://www.w3.org/2000/svg',kind);
+  for(const key in attrs)el.setAttribute(key,attrs[key]);
+  if(label)el.textContent=label;
+  get(parent).appendChild(el);
+}
+const points=[];
+for(let i=0n;i<=5n;i++){
+ const v=-580000000000n+i*10000000000n,y=py(v);
+ item('ticks','line',{x1:90,y1:y,x2:750,y2:y,stroke:'#d7dad1'});
+ item('ticks','text',{x:77,y,'dy':6,'text-anchor':'end'},decimal(v,12));
+}
+for(let t=0n;t<=3000n;t+=1000n){
+ const x=px(t),y=py(evaluate(t));
+ points.push(x+','+y);
+ item('nodes','circle',{cx:x,cy:y,r:5,fill:'#12675e'});
+ item('nodes','text',{x,y:300,'text-anchor':'middle'},fraction(t,16000n));
+}
+get('line').setAttribute('points',points.join(' '));
+get('area').setAttribute('d','M90 270 L'+points.join(' L')+' L750 270 Z');
+const buttons=document.querySelectorAll('button');
+function update(){
+ const t=BigInt(get('g').value),v=evaluate(t),x=px(t),y=py(v);
+ get('value').textContent=fraction(t,16000n)+'  ·  '+decimal(t*625n,7);
+ get('energy').textContent='e₀ ≥ '+decimal(v,12);
+ get('formula').textContent='Exact fraction    '+fraction(v,1000000000000n);
+ get('marker').setAttribute('cx',x);get('marker').setAttribute('cy',y);
+ get('guide').setAttribute('x1',x);get('guide').setAttribute('x2',x);get('guide').setAttribute('y1',y);
+ get('g').setAttribute('aria-valuetext',fraction(t,16000n));
+ for(const b of buttons)b.setAttribute('aria-pressed',b.value===String(t));
+}
+get('g').oninput=update;
+for(const b of buttons)b.onclick=()=>{get('g').value=b.value;update()};
+update();
+</script>
+</html>

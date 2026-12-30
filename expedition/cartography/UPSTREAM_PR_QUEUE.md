@@ -1155,3 +1155,16 @@ All rows `HOLD / PI_SIGNOFF` unless noted; Law-4 novelty/oracle tags per row. No
 | 8 | Henry Cohn spherical-codes table | `CLOUD-U5` `quotient-lp-bounds#46` @ `ec868fc` — 21 records in `d=22,23` | `N1` strict (21/21 strictly below embedded baselines) | Requires PI sign-off + Lean formalization |
 
 Receipts: `scratch/sprint_dec24/codex_ultra_blitz_dec29/` (`MATH0_META04_PR_RECEIPT.md`, `MATH0_U14_PR_RECEIPT.md`, `MATH0_DOOR75_PR_RECEIPT.md`, `QUOTIENT_LP_U5_PR_RECEIPT.md`); Neon treatise `NEON_CONVERGENCE_WEAVE_MASTER.md` SHA-256 `399628540a56...` (`META-09` Barrett `896->48` schedule).
+
+### L. `google-deepmind/formal-conjectures#11887` — OQP Problem 6 (`6.lean`) Bridge (additive append 2026-12-30)
+
+| Field | Value |
+|---|---|
+| Target | `google-deepmind/formal-conjectures` PR `#11887` (`FormalConjectures/OpenQuantumProblems/6.lean`, merged 2026-12-30T00:48:15Z by `raidwaleed`, merge `bfbcc53b92...`) |
+| Upstream state | Both target theorems (`exists_non_monomial_nice_error_basis`, `is_every_nice_error_basis_shift_and_multiply`) remain `sorry`; tagged `@[category research solved, AMS 20 81 94]`; zero competing open PRs on problem 6 |
+| Our proof | `Foundation-0/math0#496` @ `432feb98de737ce7744cfa7e1dce9b2c63489000` — pure-`Init` Lean 4.37.1 (`lake build` 33s RC=0, `leanchecker --fresh` 78s RC=0, 10/10 SHA256SUMS) + supplementary Mathlib bridge under Lean 4.36.0 (matches upstream `lean-toolchain` pin `v4.36.0`), axioms `[propext, Classical.choice, Quot.sound]` only, statements textually identical to upstream sorries |
+| Novelty | `N0` math: Klappenecker-Roetteler 2003/2005 (arXiv:quant-ph/0301078). `N1` independent formalization: first machine-checked proof known to authors; upstream sorries unclosed |
+| Blockers | (1) Google CLA unconfirmed (CI blocks otherwise); (2) upstream CONTRIBUTING forbids inlining proofs >25-50 lines, requires `@[formal_proof]` link to hosted proof + Palomar registry entry; Palomar submission must be accepted first |
+| Status | `READY_PENDING_GOOGLE_CLA_AND_PALOMAR_ID` |
+| References | Blinded audit: `scratch/sprint_dec24/codex_ultra_blitz_dec29/opus10_open_quantum_prob6/BLINDED_UPSTREAM_PREFLIGHT_AUDIT.md`; Palomar spec: `scratch/sprint_dec24/codex_ultra_blitz_dec29/opus10_open_quantum_prob6/PALOMAR_OQP6_SPEC_SHEET.md` (apros 0/0); PR receipt: `scratch/sprint_dec24/codex_ultra_blitz_dec29/opus10_open_quantum_prob6/MATH0_OQP6_PR_RECEIPT.md` |
+| Next action | Confirm signed Google CLA, submit Palomar registry entry, await acceptance, then open upstream PR with `@[formal_proof]` link (no inline proof) + planning issue |

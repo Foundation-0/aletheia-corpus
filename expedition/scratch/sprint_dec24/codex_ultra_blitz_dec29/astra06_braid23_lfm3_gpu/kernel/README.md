@@ -1,0 +1,9 @@
+# Buffer-aware SphereMap decode
+
+Apply `runtime.py.patch` from the kernels repository root against the study in PR 82, commit `37ff46f2466346297a2ef11310fb5e529bf3920d`. The alternative `lut4.py.patch` targets the root of the v2 model release. Both expect the same starting SHA-256, `a6ad651276b996139c37b02da9d1495f51dadb7b96faa6dc277dbc362cf28f6d`. Apply only the patch for your target. The resulting file matches the included `runtime.py`. The study's separate fitting module named `lut4.py` already uses the supplied buffer.
+
+The patch removes the hardcoded PTX lookup and loads both nibbles from the supplied contiguous FP16 buffer. It leaves the warp shuffle, transform, FP16 rounding of products, accumulation order, packed bytes and checkpoint layout unchanged. Quantization still expects sorted levels. Apply any matching permutation after quantization. The runtime's LUT is a nonpersistent buffer, so a custom codebook must be installed again on each load. Do not infer a custom codebook from packed bytes.
+
+For the standalone test, place `test_relabel.py` next to the patched file named `runtime.py`. From this bundle, the CPU command is `env CUDA_VISIBLE_DEVICES='' "$HOME/.venvs/aletheia-gpu/bin/python3" -I -B kernel/test_relabel.py`. The guarded GPU command is `./guard.sh kernel/test_relabel.py --cuda`. See `check_patch.sh` for the two temporary application checks with the pinned local source files. The test compares 108 fixtures including a genuinely edited LUT. `bench_kernel.py` additionally runs the broken release as a negative control.
+
+Keep historical result hashes and freeze receipts intact. Apply the change in a new revision with its own integrity manifest. The study's historical release and freeze checksums cannot attest to the revised runtime. No checkpoint files are included here.
