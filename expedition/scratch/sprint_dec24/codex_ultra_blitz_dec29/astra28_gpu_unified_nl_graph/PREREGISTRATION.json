@@ -1,0 +1,259 @@
+{
+  "device": "one NVIDIA GeForce RTX 3080 Laptop GPU, 8 GiB",
+  "seeds": [
+    24017,
+    24043,
+    24089
+  ],
+  "banks": [
+    [
+      1,
+      2
+    ],
+    [
+      4,
+      8
+    ],
+    [
+      16,
+      32
+    ],
+    [
+      1,
+      1
+    ]
+  ],
+  "wiki_steps": 128,
+  "tokens_per_step": 8192,
+  "parquet_sha256": {
+    "train": "e83889baabc497075506f91975be5fac0d45c5290b6b20582c8cd1e853d0c9f7",
+    "validation": "204929b7ff9d6184953f867dedb860e40aa69c078fc1e54b3baaa8fb28511c4c",
+    "test": "5f1bea067869d04849c0f975a2b29c4ff47d867f484f5010ea5e861eab246d91"
+  },
+  "inherited": {
+    "kernel_scan.py": "d5c003263e612144be67d56d7ecabe118935737482f00f23743921545088694f",
+    "stimuli.py": "32209f029f5076a5367a79ce9643521ae6a91773793a8e10cde671d839a8e30e",
+    "models.py": "df16dfed833641de3b1d908df0ee3cf5fce5db17d48edd8efc2cb1d19f7940c6"
+  },
+  "expected_corpus": {
+    "corpus": {
+      "test": "430983e5a711fbc4c6576edffecacf47ff23d58f62f3923d2386d798e0a794c9",
+      "train": "2e07fe932e1b0d9384b9bb821c9ad5567cdb89b62399b8f55415b0d82c6a15a7",
+      "validation": "93abc2e0cd803097893a176fd0de13e75c77a1414c5e64af7bbcf705068938c5"
+    },
+    "sizes": {
+      "test": 1290546,
+      "train": 10938611,
+      "validation": 1146708
+    },
+    "windows": {
+      "8192/24017": {
+        "test": "6a8de35fee3eea0c4d8c33fe72c3d2c14ad22b21288e85dadaafea3b429a12f5",
+        "train": "f1f55b31460bfa3a8164c99a096f514d240175c9054fc1b927e8d9420cac4fe1",
+        "validation": "5f03ac0e2855bb8a80c7fb9f0ff21187220a592dddb2b8cfeecdf9cae299aa34"
+      },
+      "8192/24043": {
+        "test": "e22fa720dae2adfa16fc7b762193663c5be001dcca847a807c51dd691bec5bd5",
+        "train": "bdcbac80cbcb54369709c307efa5d449d347c3bbb9455c68b9dde0b8a5ce5d5e",
+        "validation": "f1f4e17998c7cb9a01756341cbc459c1d7c2f34d1e9ed1e6aea64bcd9d0205a0"
+      },
+      "8192/24089": {
+        "test": "9d1c051edb0ff855bd43a4559e18af330642f1a74bc6b396df4256fdacb59d05",
+        "train": "87a6e2a9836bc05a53e3b6d4484e2e28ddb14f73baabb546c7a75148f52cf4b9",
+        "validation": "6593753c85672fb4baff83fd55b4416fec2d691acdda71d0dd4bb6c36f816676"
+      }
+    }
+  },
+  "batches": [
+    1,
+    8,
+    16,
+    32,
+    64,
+    128
+  ],
+  "distances": [
+    [
+      4096,
+      4000
+    ],
+    [
+      8192,
+      8000
+    ]
+  ],
+  "telemetry": "Guard every worker, 12 GiB host minimum, GPU idle, 900 s timeout. Require zero allocated CUDA bytes before exit and nvidia-smi below 50 MiB after. Real GPU 0 pynvml board mW polls about every 5 ms and measured interval endpoints. Trapezoid over monotonic ns within active intervals only. No idle subtraction. Sum tokens and joules before taking pooled ratios. Keep whole-worker trace separate. Failed attempts retained, infrastructure or implementation fixes allowed without changing design or selecting completed results.",
+  "study": "ASTRA-28-GPU",
+  "params": {
+    "A": 2240256,
+    "C": 2240256,
+    "R": 2240256,
+    "C-selckpt": 2240256
+  },
+  "guard_sha256": "0fc9fe18215819c22d9bdee85d2cb41c8628240a45fdd2be99fc9a7dd712d85e",
+  "data_program_sha256": "14e14220729014de5453d28b4791baa0daeb269dee005061c737bc48a6a04807",
+  "architecture": [
+    "All tasks use untied 256 byte input embedding and affine 256 byte output. Four width-256 pre-LN residual blocks with biased 256 to 768 QKV, mixer, 256 to 256 output, second pre-LN and biased SiLU 256 to 512 to 256. Final LN. No dropout or extra task parameters. 4*(8*256^2+11*256)+2*256^2+3*256.",
+    "A uses four causal Flash SDPA heads of width 64 with base-10000 adjacent-pair RoPE in every block. C uses adjacent complex pairs, multiplier .999 sigmoid(1+k_even) exp(i*pi*tanh(k_odd)). R uses independent real channels, .999 sigmoid(1+k). Recurrence z[t]=w[t]*z[t-d]+v[t], zero past, output SiLU(q)*z[t]. Delays by channel half in banks order. One Triton scan per layer and direction. Complex products compensated via TwoSum and explicit FMA, FP fusion disabled in complex scan. Incremental FP32 ring for each bank.",
+    "BF16 autocast FP32 masters, Flash only, no TF32, fused AdamW lr .002 wd .01, default moments and epsilon, global clip 1, CE FP32, Torch CPU init reset to seed. No dropout."
+  ],
+  "wiki": "Separate fit per T and seed. Offline WikiText-2 raw v1 parquet, UTF-8 of newline join of nonblank original rows per split. As in ASTRA-21, Python Random(1000*seed+T), randrange(len(split)-T) offsets of T+1 bytes for 128*8192/T training windows, then 32 validation and 64 test windows. Mean next-byte CE nats per byte over full windows, same resident data within each pair. Include 8192 as extension.",
+  "train": "Discard 6 warm-up updates on separate fresh weights. Synchronize around all 128 Wiki updates including forward, backward, clipping, optimizer and host dispatch. Peak live allocated CUDA bytes after reset before first measured step through synchronization, including resident rows and optimizer. Record OOM per affected cell without imputation or budget reduction.",
+  "selective": "Rotate [A,C,C-selckpt] left by seed index. Reentrant RNG-free rematerialization of scan branch from pre-norm through QKV, complex recurrence and output projection only. Save normal FFN activations. Require identical loss vectors and parameter SHA256 for parity. Training-only comparison. Never evaluate these W fits for G2-G5.",
+  "joint_steps": 640,
+  "joint": "Rotate [A,C,R] left by seed index, same initialization and batches. Every update combines full byte CE on 16 x 256 random raw Wiki train, 32 x 128 mod32 (random initial, odd stride 1..15), 8 x 256 short ASCII T1 episodes padded with spaces and pad targets masked. Equal Wiki and phase weights plus 0.25 NL. Last weights only. Frozen C plus supervised auxiliary heads trained on its short episodes, no task changes to core. No held-out word identity in Wiki train. Fit all arms and ablations before scoring any test data for that seed.",
+  "phase": "All 256 initial x stride pairs, cached greedy from x0,x1 through x4096, stop after all wrong allowed. Include graph on C (empty alphabetic span set means no legal action). Strong advantage defined as >= 10 percentage points exact trajectory gain per seed over each of A,R.",
+  "nl": {
+    "vocabulary": [
+      [
+        "Arthur",
+        "Alice",
+        "Aaron",
+        "Anita",
+        "Andy",
+        "Amber",
+        "Brian",
+        "Bruce",
+        "Betty",
+        "Blake",
+        "Chris",
+        "Clara",
+        "Colin",
+        "Carol",
+        "Cathy",
+        "Dale",
+        "Diana",
+        "Eric",
+        "Emma",
+        "Ethan",
+        "Edna",
+        "Fiona",
+        "Faith",
+        "Flora",
+        "Grace",
+        "Harry",
+        "Helen",
+        "Henry",
+        "Irene",
+        "Jason",
+        "Julia",
+        "Kate",
+        "Kevin",
+        "Lily",
+        "Laura",
+        "Mary",
+        "Miles",
+        "Nancy",
+        "Neil",
+        "Nora",
+        "Oscar",
+        "Peter",
+        "Rose",
+        "Ruth",
+        "Sarah",
+        "Simon",
+        "Tara",
+        "Zane"
+      ],
+      [
+        "Aiden",
+        "Anya",
+        "Ayla",
+        "Adela",
+        "Alina",
+        "Ashlyn",
+        "Bria",
+        "Briony",
+        "Briar",
+        "Bonny",
+        "Chloe",
+        "Chaz",
+        "Cleo",
+        "Cara",
+        "Cassie",
+        "Dora",
+        "Elsa",
+        "Eileen",
+        "Elise",
+        "Elora",
+        "Enid",
+        "Fleur",
+        "Frida",
+        "Gail",
+        "Hallie",
+        "Hailey",
+        "Ines",
+        "Jada",
+        "Joanie",
+        "Kayla",
+        "Kiara",
+        "Kyla",
+        "Lola",
+        "Lexi",
+        "Mila",
+        "Maisie",
+        "Maeve",
+        "Margo",
+        "Nell",
+        "Noelle",
+        "Opal",
+        "Orla",
+        "Renee",
+        "Rina",
+        "Samir",
+        "Silas",
+        "Sadie",
+        "Talia"
+      ]
+    ],
+    "relations": [
+      "mentor",
+      "friend",
+      "partner"
+    ],
+    "writes": [
+      [
+        "{x} has {y} as a {r}.",
+        "{x} considers {y} a {r}.",
+        "The {r} of {x} is {y}."
+      ],
+      [
+        "For {x}, {y} now serves as a {r}.",
+        "The new {r} assigned to {x} is {y}.",
+        "{x} now counts {y} as a trusted {r}."
+      ]
+    ],
+    "questions": [
+      [
+        "Who is the {r} of {x}?",
+        "Can you name the {r} of {x}?"
+      ],
+      [
+        "Could you tell me who serves as the {r} of {x}?",
+        "Do you know the name of the {r} of {x}?"
+      ]
+    ],
+    "suites": [
+      "one",
+      "two",
+      "three",
+      "overwrite"
+    ],
+    "pairs_per_seed": 128,
+    "layout": "Per suite, distance and seed, 128 independent base prompts and 128 matched substitutions solely changing the decisive target (same length). 384 pairs or 768 individual decisions pooled per cell. Score both and disclose both-correct rate. 16 facts including same-subject different-relation foil, query last. d between first required fact terminator (old on overwrite) and query terminator. Distractors sampled from ASCII normalized test Wiki sentences. No answer in suffix of scoring prefix. No entity/template lookup at inference. Sentence paraphrases share relation nouns. Nested of-chains reversed to traversal order.",
+    "score": "Exact greedy byte string over reference byte length, no EOS. All models conditioned on same full prompt. Dense incremental feedback on each generated byte including after overrides. Graph success can be scored directly from the emitted span when sufficient, misses use unchanged dense rollout. Also record entire retrieved span. On every prompt uniformly shuffle occupied targets (fixed points allowed), recompute traversal. First-write-wins null on same prompts. Report stale counts, detection and correct full parse precision/recall.",
+    "causality": "At least 64 pairs per seed across distances and suites including query with appended suffix, intermediate writes and interior. Evaluate both equal length full inputs, change every byte strictly after cut. Check exact FP32 SHA and max abs for all logits through cut, both plain and patched."
+  },
+  "router": "Width 16 W_mem projection of [u;v] with u=embedding minus vocabulary mean, v=final normalized C minus causal 8-step moving average (left zero padding). MLP word salience for entity vs three relation tags vs other, on up to 7 letter spans, learned clause decision from tag counts and punctuation. Last 96 bytes at .?! or LF. Structured first and second entity pointers in text order, nested relations innermost first. Reject invalid arity. 3 independent fits (combined, u only, v only), same optimization, <=3% of core each, combined deployed alone. AdamW .003 with projection decay wd_q=.01*256/input_width. 512 updates per head on cached short T1 activations, no Wiki supervision to router. No threshold or checkpoint selection.",
+  "memory": "32 slots per sequence. Exact packed ASCII keys with relation, FIFO on insertion, overwrite existing key in place. Last completed write. Fixed 32 logit for copied byte and 0 elsewhere. Copy sequentially with dense feedback, dense logits otherwise. Evaluate on 64 test Wiki windows per seed including all graph overrides and raw C, no task switch.",
+  "decode": "All grid points. A,C,C+G-NL joint weights, rotate by seed plus batch index. Cycle actual 8192-byte NL test prompts, including every suite at B>=8. Prefill through 8191 outside timing. Graph 32 greedy cached steps from question boundary, including full online router, memory and state feedback. Eager vs warm vs measured stream equality. Reset outside span, repeat >=1 active second, synchronize endpoints. Measure allocated peak from capture through replay including live state. Record OOM as nonwin. Pooled throughput and efficiency by sums and peak ratio by mean live peak. Show seed ratios too.",
+  "gates": {
+    "G1": "Strictly lower ms/step and peak allocated and higher NVML tok/J C-selckpt vs A every seed, with parity.",
+    "G2": "Each of eight pooled cells >=85% exact, >=60 percentage points over A,C and shuffled separately, scrambled <=10%, exact causal checks on every pair.",
+    "G3": "Every seed augmented Wiki NLL strictly lower than A and <=C+0.005, phase exact trajectory advantage >=10 pp over A and R.",
+    "G4": "Every seed, C+G-NL faster, lower peak, more tok/J than A at B=8 through 128 inclusive. B=1 reported independently.",
+    "G5": "Report all three salience fits without presuming combined superiority. At both distances pooled first-write-wins overwrite accuracy <=15% and stale >=85% with intact overwrite >=85%.",
+    "G6": "Standard-library CPU audit and >=250 negative tests, zero survivors, no bare asserts, three identical isolated runs, report, SVG and complete verified checksums."
+  },
+  "audit": "Keep failed attempts. Implementation fixes permitted and logged, no selecting runs by outcome. No retry of completed measurements. SHA256SUMS excludes itself and unrelated live agent transcript. Recompute every decision from evidence and distinguish internal consistency from proof of hardware execution."
+}

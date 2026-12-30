@@ -1,0 +1,1350 @@
+                                             M OMENT O PTIMIZATION IN THE NAVASCUÉS -P IRONIO -ACÍN
+                                                                                                HIERARCHY
+
+
+
+                                             Francesco Flora1,2         Losel Matos1,4      Tim Heightman1         Tamás Kriváchy1,5         Adan Garriga2        Antonio Acín1,3
+                                              1
+                                                  ICFO - Institut de Ciencies Fotoniques, The Barcelona Institute of Science and Technology, 08860 Castelldefels (Barcelona), Spain
+                                                                                     2
+                                                                                       Eurecat, Centre Tecnològic de Catalunya, Barcelona, Spain
+
+
+
+
+arXiv:2607.14755v2 [quant-ph] 8 Oct 2026
+                                                           3
+                                                             ICREA - Institució Catalana de Recerca i Estudis Avançats, Pg. Lluís Companys 23, 08010 Barcelona, Spain
+                                                                                         4
+                                                                                           École Polytechnique, Institut Polytechnique de Paris
+                                                                              5
+                                                                                Institute for Theoretical Physics, ETH Zurich, 8093 Zurich, Switzerland
+
+
+
+                                                                                                   October 9, 2026
+
+                                                                                                    A BSTRACT
+
+
+                                                      The Navascués–Pironio–Acín (NPA) hierarchy provides a convergent sequence of semidefinite pro-
+                                                      gramming (SDP) relaxations for bounding the solution to noncommutative polynomial optimisation
+                                                      problems, ubiquitous in quantum physics. Its practical applicability is however limited by the
+                                                      computational overhead when increasing the hierarchy level, due to the combinatorial growth in
+                                                      the number of operator moments that must be included at each level. Nevertheless, it is known
+                                                      that not all the moments have the same impact on the quality of the bounds obtained through NPA
+                                                      and it is a relevant problem to understand how to select moments to get tighter bounds for a fixed
+                                                      computational effort. In this work, we first reframe the problem of choosing moments in NPA
+                                                      relaxations as one of combinatorial subset selection. Given a computational budget, we show how
+                                                      to select moments from a candidate pool to achieve the tightest possible bound. We show that this
+                                                      selection problem is governed by strong higher-order synergistic interactions among moments, which
+                                                      we quantify through a marginal synergy diagnostic adapted from the study of complex systems.
+                                                      We then develop and compare three complementary optimization methods for moment selection:
+                                                      Parallel Tempering (PT), deep policy-based reinforcement learning with a Restricted Boltzmann
+                                                      Machine (RBM) architecture, and Bayesian Optimization (BO). Using the I3322 Bell inequality
+                                                      as a benchmark, we demonstrate that all three methods substantially outperform greedy optimisa-
+                                                      tion approaches at computational costs around two orders of magnitude below brute force, with
+                                                      the RBM achieving the closest approach to optimal bounds throughout the hard transition regime.
+                                                      We illustrate the power of our framework in two paradigmatic problems. First, we study all the
+                                                      174 bipartite Bell inequalities involving four measurements of two outcomes and demonstrate how
+                                                      improved bounds can be obtained through moment selection optimisation. Second, we move to the
+                                                      certification of ground-state properties of the one-dimensional Heisenberg spin chain, demonstrating
+                                                      that physically motivated monomial bases are internally compressible and are not globally optimal
+                                                      in general. Our budget-aware search over a broader monomial pool improves the certified bound
+                                                      on long-range correlations by nearly two orders of magnitude. Together, these results establish a
+                                                      general, scalable framework for moment selection in noncommutative polynomial optimization, with
+                                                      applications in many scenarios in quantum physics and quantum information theory. We provide an
+                                                      open-source implementation of our method, applicable to general moment optimization problems, at
+                                                      https://github.com/Ciscone7/OptimalMomentsNPA.
+
+
+
+                                           Keywords NPA hierarchy · moment selection · semidefinite programming · Bell inequalities · quantum many-body
+                                           systems · Bayesian optimization · parallel tempering · restricted Boltzmann machine · synergy
+                             Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+1   Introduction
+
+
+A recurring task in quantum physics consists of the optimisation of the expectation value of a noncommutative
+polynomial over quantum states and operators [31]. Bounding the maximum quantum violation of a Bell inequality,
+for instance, or estimating the ground-state energy of a many-body Hamiltonian, can both be cast in this form. The
+Navascués–Pironio–Acín (NPA) hierarchy [28, 29] addresses such problems by constructing a sequence of semidefinite
+programming (SDP) relaxations, each parameterized by a finite set of operator moments, that provide a convergent
+sequence of bounds to the searched optimal solution. The feasible sets of these relaxations form progressively tighter
+outer approximations to the set of feasible points in the optimisation problem, and convergence to the exact quantum
+value is guaranteed in the limit. At any finite level n, denoted in this work by NPAn, the hierarchy yields a rigorous
+bound.
+The framework has become a standard tool across quantum information science, especially in the device-independent
+scenario. It represents the primary numerical method for upper-bounding Bell inequality quantum violations [7, 8, 30,
+37] and for certifying correlations in device-independent protocols. It also has been applied to certify ground-state [40]
+and steady-state [27, 33] properties of many-body quantum systems. The mathematical foundations connecting
+positivity constraints on moment matrices to the operator-algebraic structure of noncommutative polynomials are
+now well established [31], and efficient numerical implementations exist [42]. In practice, however, the hierarchy
+is constrained by a computational bottleneck that limits its reach. The number of required moments, and therefore
+the size of the matrices involved in the SDP, scales combinatorially with the hierarchy level, so that higher-level
+relaxations quickly become computationally prohibitive. The usual remedy is to work at a fixed, low level and accept
+the resulting gap to the true optimum. This raises a natural question that has thus far received little attention in the
+quantum information community: rather than including all moments up to a given level, can one identify which subset
+of moments yields the tightest relaxation within a fixed computational budget?
+In this work, we formalize this question as follows. We define an initial set of moments I, for instance the minimal set
+necessary to define the cost function in the polynomial optimisation problem, and a larger set F of candidate moments
+that can be selected. We also define the computational cost by the maximal number k of moments to be chosen from
+the set A = F \ I of size N . Each choice of k moments from A produces a different bound and the goal is to find
+the choice of these k moments that produce the tightest bound. This moment optimisation cannot rely on gradients or
+closed-form structure; it is a black-box combinatorial optimization problem, and the difficulty of navigating it is what
+drives the need for the methods developed in this work.
+To grasp an intuition about the structure of the problem, we work in detail on the I3322 Bell inequality [8, 7], defined
+in a scenario where two parties, Alice and Bob, each perform three measurements of two outcomes. It represents a
+standard benchmark with a well-understood NPA behavior, here used to derive upper bounds to the maximal quantum
+violation of the inequality. In this first studied scenario, the initial set is taken equal to the first level of the hierarchy,
+I = NPA1, and the candidate pool as the second level, NPA2, so that A = NPA2 \ NPA1 contains N = 21 candidate
+moments. The size of the full configuration space of possible moment selections is 221 , approximately two million
+subsets within reach of exhaustive enumeration. This gives ground-truth optimal solutions at every budget k, making
+I3322 an ideal setting in which to expose and characterize the structure of the moment-selection landscape before
+deploying heuristic optimizers. A brute-force exploration of all the 221 subsets reveals that not all moments contribute
+equally to the tightness of the corresponding upper bound on the maximal quantum violation of I3322 . The landscape is
+in fact highly heterogeneous: the typical value across random subsets is far from the best achievable value. The root
+cause is strong higher-order synergy among the moments — the best pair does not in general contain the best single
+moment, and the optimal subset of size k cannot be built by extending the optimal subset of size k−1. Greedy strategies,
+which evaluate moments individually, miss this collective structure entirely and fail to improve until a large fraction of
+the adding set is included. To quantify these collective effects, we adapt the synergy-first backbone decomposition
+of [39] to introduce the marginal synergy ∆(Sk ), which measures how much the relaxation bound degrades on average
+when any single moment is removed from the best known k-subset.
+The synergistic landscape, reminiscent of spin glasses [26, 2] with rugged energy landscapes and frustrated local
+minima, rules out any strategy based on individual moment assessments. What is needed is a global search capable
+of navigating high energy barriers and identifying collectively important subsets. We develop three complementary
+methods for this: Parallel Tempering (PT) [17, 10], which runs multiple replicas at different temperatures and uses
+exchange moves to cross energy barriers; a policy-based reinforcement learning approach using a Restricted Boltzmann
+Machine (RBM) [13, 11] policy; and Bayesian Optimization (BO) [34] with a random forest surrogate. Detailed
+descriptions of all three methods are collected in a dedicated section later in the article. On the I3322 benchmark, all
+methods substantially outperform the greedy baseline at costs two orders of magnitude below brute force, with RBM
+achieving the closest tracking of the optimal path throughout the hard transition regime.
+
+
+                                                               2
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+We then apply the developed optimisation framework to two settings where brute-force moment optimisation is
+infeasible. For the 174 Bell inequalities in the (4, 4, 2, 2) scenario, where Alice and Bob perform four measurements of
+two outcomes, we find that the transition from NPA1 bound to the NPA2 bound begins well below the NPA2 budget,
+and we find substantial heterogeneity in the moment budget required to reach a given accuracy, confirming that the
+coarse “NPA2 bound” label conflates qualitatively different convergence regimes. We then explore the impact of
+moment selection in a many-body context, namely to study ground-state properties of the one-dimensional Heisenberg
+spin chain. We show that the physically motivated local basis of Ref. [40] is almost optimal yet redundant for the
+ground-state energy, but not for the long-range correlator: enlarging the candidate pool and warm-starting from the
+local-basis solution improves the certified bound on long-range correlations by nearly two orders of magnitude.
+Before presenting our results, it is worth commenting on related work by Requena et al. [32], where deep reinforcement
+learning is used to select SDP constraints for bounding many-body ground-state energies. Our approach shares that
+high-level motivation but differs in several respects. First, we work directly on the NPA moment-matrix structure rather
+than generic SDP constraints. Second, we carry out an information-theoretic analysis of the landscape that informs
+the design of our methods. Third, we compare a broader set of optimization strategies across multiple computational
+budgets. Furthermore, we believe that the computational overhead of full deep RL is unnecessary for this problem, and
+that our lighter-weight methods are better suited to the specific structure of the moment-selection landscape. Indeed,
+our deep RL implementation is policy-based and does not come with the usual requirements of replay buffers or value
+networks that can significantly increase the compute necessary for effective inference.
+The article is organized as follows. Section 2 introduces the NPA hierarchy and formulates the moment-selection
+problem. Section 3 presents the I3322 benchmark, characterizes the structure of the moment landscape, and introduces
+the synergy diagnostic. Section 4 describes the three optimization methods (Parallel Tempering, Restricted Boltzmann
+Machine, and Bayesian Optimization); readers primarily interested in our main results may skip this section and proceed
+directly to Section 5. Section 5 collects all numerical results: the comparison of methods on I3322 , the application to all
+174 Bell inequalities in the (4, 4, 2, 2) scenario, and the extension to many-body ground-state certification. Section 6
+summarizes the findings and discusses directions for future work.
+
+
+2     Preliminaries
+
+2.1   Moment representation for noncommuting polynomials
+
+Many problems in quantum information theory can be written as the optimisation of the expectation value of a
+polynomial over noncommuting operators. Concretely, we consider
+
+                          Pexact =         inf             Tr[ρ p(O1 , . . . , Om )]
+                                     H, O1 ,...,Om , ρ
+
+                                         subject to        ρ⪰0
+                                                           Tr[ρ] = 1                                                     (1)
+                                                           Tr[ρ qi (O1 , . . . , Om )] ≥ 0 i = 1, . . . , I
+                                                           rj (O1 , . . . , Om ) ⪰ 0 j = 1, . . . , J,
+where O1 , . . . , Om ∈ B(H) are bounded operators acting on a Hilbert space H of arbitrary dimension, ρ is a quantum
+state on H, p is a fixed Hermitian polynomial encoding the objective, and {qi } and {rj } are polynomials encoding
+problem-specific algebraic relations that the operators must satisfy [31]. In its general formulation, the state and
+operators act on an arbitrary Hilbert space, but we can also consider variants of the problem where the operators are
+fixed and the optimisation is only over the state. In these applications (e.g. ground-state certification), the infimum
+reduces to inf ρ Tr[ρ p] with the Oi removed from the optimisation.
+We now introduce the free ∗-algebra of noncommuting words in the generators O1 , . . . , Om , which provides a systematic
+language for indexing these expectation values as moments and for translating each condition defined by {qi } and {rj }
+into an explicit linear constraint on them.
+Let ⟨O⟩ denote the free ∗-algebra generated by the formal symbols
+                                                         O = {O1 , . . . , Om }.
+Its elements are finite complex linear combinations of words of the form
+
+                              w = X1 X2 · · · Xk ,            Xj ∈ {O1 , . . . , Om , O1† , . . . , Om
+                                                                                                     †
+                                                                                                       },
+
+
+                                                                   3
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+together with the empty word 1, which represents the identity. Note that we adopt the physics notation † to denote the
+∗-operation. Its action on words is such that
+                                              (Oi1 Oi2 · · · Oik )† = Oi†k · · · Oi†1 ,
+and extends anti-linearly. No algebraic relations (such as commutation, projector, or normalization identities) are
+imposed at this stage; ⟨O⟩ consists of all noncommuting words in the generators and their adjoints.
+Any noncommuting polynomial p may be expanded as
+                                                                           X
+                                                p(O1 , . . . , Om ) =               cw w,                             (2)
+                                                                               w
+
+so the objective in (1) becomes                                   X
+                                                     Tr[ρ p] =            cw m w ,                                    (3)
+                                                                      w
+where we define the true moments
+                                             mw := Tr[ρ w],       w ∈ ⟨O⟩.                                            (4)
+These are the natural variables that appear in the exact formulation of the optimization problem.
+To encode the quantum constraints on ρ in terms of moments, Navascués, Pironio and Acín [28, 29] introduced the
+(infinite) moment matrix
+                                     Γu,v := Tr[ρ u† v] = mu† v , u, v ∈ ⟨O⟩.                                (5)
+Their key result is that the quantum conditions
+                                                    ρ ⪰ 0,            Tr[ρ] = 1,
+are equivalent to the following constraints on Γ:
+                                                     Γ ⪰ 0,           Γ1,1 = 1.                                       (6)
+The trace-one condition arises because the identity operator corresponds to the empty word, yielding
+                                                      Γ1,1 = Tr[ρ I] = 1.
+For many relevant problems in quantum physics, and in particular for those considered in this work, the operator
+constraints have the form of equalities, such as projector conditions, completeness, or commutation relations. In this
+case the operators satisfy
+                                                             X
+                                                      r :=        αi wi = 0,
+                                                              i
+so that for all words u, v one has
+                                                                          X
+                                     Tr[ρ u† r v] = 0         =⇒                   αi Γu, wi v = 0,
+                                                                           i
+
+so every operator identity becomes a linear equality among moment-matrix entries. For instance, if two operators
+commute, [Oi , Oj ] = Oi Oj − Oj Oi = 0, this imposes the linear constraint Γu, Oi Oj v = Γu, Oj Oi v for all words u, v.
+                                                                             P (i)
+Similarly, scalar inequality constraints of the form Tr[ρ qi ] ≥ 0, with qi = w cw w, translate by linearity of the trace
+into a linear inequality on the moments:
+                                                            X
+                                                Tr[ρ qi ] =     c(i)
+                                                                 w mw ≥ 0.
+                                                                  w
+
+For the interested reader, a detailed analysis of the relaxation of Eq. (1) can be found in [31].
+Using the moments and the moment matrix, the optimization problem (1) can be rewritten exactly as
+                                  X
+                   Pexact = inf        cw mw
+                                {mw }
+                                          w
+                           subject to   Γ⪰0                                                                           (7)
+                                        Γ1,1 = 1
+                                        Γ satisfies the linear constraints induced by {qi }and{rj }.
+This formulation is fully equivalent to (1), provided that Γ contains the moments associated with all words in ⟨O⟩.
+
+
+                                                                  4
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+2.2   Semidefinite relaxations: the NPA hierarchy
+
+The exact moment formulation (7) involves the (possibly) infinite moment matrix Γ indexed by all words in ⟨O⟩ and is
+therefore computationally intractable. In two subsequent works [29, 31], the NPA introduced a systematic sequence of
+semidefinite relaxations, now known as the NPA hierarchy. Each level restricts the moment matrix Γ to the moments
+associated with words of length at most n (the truncation order), yielding a finite-dimensional SDP. These truncated
+constraints form an increasing sequence of necessary conditions, each strictly stronger than the previous one, and the
+associated bounds converge to the exact quantum value as n → ∞. In the literature, the standard levels are denoted
+NPA1, NPA2, NPA3, etc., where, for example, NPA2 includes all words of length ≤ 2 and therefore strictly contains
+NPA1. At any finite level, the feasible set of truncated moment matrices constitutes an outer approximation of the set of
+quantum-realizable moment sequences. That is, every physical moment matrix satisfies the truncated constraints, but the
+converse need not hold. Hence each relaxation optimizes over a superset of the true quantum set, providing a certified
+lower bound for the minimization problem (1). As the truncation order increases, these outer approximations become
+tighter and the bounds improve monotonically. However, this comes at the price of a rapidly increasing computational
+cost, since the size of the moment matrix grows combinatorially with n.
+For an integer n ≥ 1, let
+                                              Wn := { w ∈ ⟨O⟩ : |w| ≤ n }
+denote the set of all words in the generators and their adjoints of length at most n. The corresponding truncated moment
+matrix is defined by
+                                                           †
+                                           Γ(n)
+                                             u,v := Tr[ρ u v],        u, v ∈ Wn .                                    (8)
+This matrix contains all moments mu† v with u† v of length at most 2n, and is finite-dimensional for every fixed n.
+The truncated moment matrix must satisfy the following necessary conditions:
+
+      • Positivity:
+                                                             Γ(n) ⪰ 0.
+      • Normalization: since the identity belongs to Wn , we impose
+                                                                 (n)
+                                                             Γ1,1 = 1.
+                                                                        P
+      • Truncated algebraic constraints: for every operator identity r = i αi wi = 0, we impose
+                                     X
+                                          αi Γ(n)
+                                               u, wi v = 0    whenever u, wi v ∈ Wn .
+                                          i
+                                                                                   P (i)
+      • Truncated scalar inequalities: for every constraint Tr[ρ qi ] ≥ 0 with qi = w cw w, we impose
+                                 (n)
+                       X
+                           c(i)
+                            w Γ1,w ≥ 0         whenever all words in the support of qi belong to Wn .
+                            w
+
+These constraints are necessary for Γ(n) to arise from a quantum state, but in general they are not sufficient; thus the
+feasible region constitutes an outer approximation of the quantum set.
+Restricting the polynomial p to the moments represented in Γ(n) , the level-n relaxation of problem (1) takes the form
+                                  X
+                    P(n) = min        cw m w
+                            Γ(n)
+                                    w
+
+                      subject to   Γ(n) ⪰ 0,                                                                          (9)
+                                    (n)
+                                   Γ1,1 = 1,
+                                   Γ(n) satisfies all truncated constraints induced by {qi } and {rj }.
+This is a semidefinite program of size |Wn | × |Wn |, typically referred to as NPAn. Since the feasible region of (9)
+strictly contains the set of quantum-realizable moment matrices, we have
+                                               P(1) ≤ P(2) ≤ · · · ≤ Pexact ,
+so each relaxation provides a certified lower bound on the true optimum. In Bell scenarios, for historical reasons the
+optimisation is posed as a maximisation problem, as one is interested in the maximal quantum violation of a given Bell
+inequality. Optimizing under these constraints yields numerical upper bounds on maximal quantum violations [37, 28].
+
+
+                                                             5
+                             Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+Similarly, in quantum many-body physics, quantities such as ground-state and steady-state observables can be cast
+in terms of noncommutative polynomial optimisation. This approach allows for the derivation of rigorous bounds to
+observables.
+The dimension of Γ(n) increases rapidly with n, since |Wn | grows combinatorially with the number of generators and
+with the truncation order. Thus higher levels offer tighter approximations at the expense of significantly increased com-
+putational cost, and practical applications typically rely on relatively small values of n. It is crucial to recognize that the
+primary computational bottleneck arises from the rapid growth of the number of operators—hereafter called moments—
+included at higher hierarchy levels. The number of moments scales combinatorially (approximately exponentially)
+with the hierarchy order, quickly rendering higher levels computationally prohibitive. Thus, careful management of
+computational resources and problem-specific optimizations are essential for efficient practical applications [29, 40].
+Moreover, within a given level of the hierarchy, not all moments contribute equally to the quality of the bound. It is
+therefore important to develop efficient tools that, within a finite computational budget, can identify the most meaningful
+moments in order to obtain the tightest possible bound given the available resources.
+Although the NPA hierarchy arises from quantum expectation values, the framework developed above applies to arbitrary
+noncommutative polynomial optimization problems. Evaluating a polynomial p on a state is equivalent to applying a
+positive, normalized linear functional ϕ on the ∗-algebra generated by the variables. By the Gelfand–Naimark–Segal
+(GNS) construction, every such functional admits a Hilbert-space representation of the form ϕ(w) = ⟨Ωϕ , πϕ (w) Ωϕ ⟩
+for a suitable representation πϕ and vector Ωϕ [5]. Thus any noncommutative polynomial optimization task can be
+written in the moment-matrix form used here, with the quantum mechanical formulation appearing simply as one
+concrete realization of this general setting. The commutative analogue of this approach is the Lasserre hierarchy [21].
+The moment selection methods developed in this work extend naturally also to this commutative case.
+
+3   Statement of the problem
+We model the task as a constrained optimization over subsets of moments used to construct the moment matrix. Let I
+denote an initial set of moments and F a final set, such that
+                                                           I ⊆ F.                                                         (10)
+The optimization is performed over the adding set, defined as the set difference
+                                                        A := F \ I,                                                       (11)
+with N := |A| denoting its size. Intuitively, A represents the collection of candidate moments that may be added,
+subject to computational limitations in solving the associated semidefinite program. While in many instances the sets I
+and F correspond to successive levels of the NPA hierarchy, this correspondence is not required in general. Formally,
+each choice C ⊆ A is a finite list of moments,
+                                                 C = {m1 , m2 , . . . , m|C| },                                           (12)
+where each mi represents a product of operators in the SDP problem under study. From any such set C, one can
+construct the associated moment matrix M (C), which defines the corresponding relaxation.
+With these definitions in mind, we identify a relaxation with a binary vector x,
+                                                    x ∈ SN := {0, 1}N ,                                                   (13)
+where the vector x specifies which moments, among those available in A, are included in a particular relaxation on top
+of the minimal set I. This representation allows us to be agnostic to the underlying physics and naturally encode any
+symmetries of the problem. In this notation,
+                                                    0 ≡ I,         1 ≡ F,                                                 (14)
+where 0, 1 ∈ SN denote the all-zero and all-one vectors, respectively. The space SN can be partitioned into layers of
+fixed Hamming weight,
+                                                          GN
+                                                               k
+                                                  SN =       SN  ,
+                                                               k=0
+       k                                                                                      k
+where SN is the set of binary vectors of length N with exactly k ones. We denote elements of SN by xk , with
+
+                                                         ∥xk ∥1 = k.                                                      (15)
+
+
+                                                               6
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+Given a relaxation choice x, we solve the associated SDP and obtain a real number. Writing γ for the parameters that
+specify the physical problem (for instance, the coefficients of a Bell inequality), we have
+                                                x ∈ SN 7→ fγ (x) ∈ R,                                                (16)
+where we interpret fγ as the cost function of the problem. With these definitions, our problem of optimal moment
+selection becomes a combinatorial optimization problem. Indeed, we seek a vector x̂k such that
+                                               x̂k = arg min fγ (xk ),                                               (17)
+                                                               k
+                                                          xk ∈SN
+
+where the optimal solution depends on the problem of interest (e.g., a Bell inequality or a many-body Hamiltonian)
+encoded in γ, the adding set A, and the number of moments, k, we are allowed to select, which depends on the available
+computational resources. Modifying the initial and final sets while preserving the size of their set difference N alters
+the optimization landscape. The goal is to identify the k moments in A that produce the tightest bound.
+The optimization problem considered here—minimizing a function fγ (x) over binary vectors x ∈ {0, 1}N with fixed
+                    PN
+Hamming weight i=1 xi = k, where each evaluation of fγ (x) requires solving a semidefinite program—shares
+key structural similarities with the problem of finding the ground state of a spin glass. Both involve searching for
+a global minimum over a highly combinatorial configuration space, often riddled with frustration and local minima.
+In the spin glass case, the energy landscape is determined by a Hamiltonian, typically quadratic in spin variables
+si ∈ {−1, +1} and defined explicitly via couplings and external fields [26]. By contrast, in our setting the objective
+function is not given analytically but is computed indirectly through the solution of an SDP, which introduces significant
+computational overhead. Nevertheless, the fixed Hamming weight constraint imposes a global restriction absent in
+standard spin-glass models, effectively reducing the feasible set to a lower-dimensional manifold [23, 2]. Our aim is to
+render this optimization computationally feasible by developing strategies that select the most relevant moments for the
+problem at hand, using three complementary optimization methods described in Section 4. The practical difficulty of
+the moment-selection problem originates in the inability of fγ to decompose into independent coordinate contributions.
+The effect of adding a moment to the relaxation depends on which other moments are already included. Hence, the
+best pair of moments need not contain the best single moment, and the optimal triple is not obtained by extending the
+optimal pair. As it will become clearer below, the high-order structure of the solution landscape implies that greedy
+strategies perform poorly.
+With the optimization problem stated, we now start by a concrete and illustrative benchmark that admits exhaustive
+verification for adding sets A of arbitrary size.
+
+3.1   Benchmark scenario: the I3322 Bell inequality
+
+We apply the optimization framework to the I3322 Bell inequality in the (3, 3, 2, 2) scenario — three measurement
+settings and two outcomes per party — one of the simplest Bell inequalities exhibiting nontrivial NPA behavior and a
+standard benchmark in the field [8, 7]. In the correlator representation of [8], the inequality reads
+ I3322 = ⟨A0 B0 ⟩+⟨A0 B1 ⟩+⟨A1 B0 ⟩+⟨A1 B1 ⟩−⟨A0 B2 ⟩+⟨A1 B2 ⟩−⟨A2 B0 ⟩+⟨A2 B1 ⟩−⟨A1 ⟩−⟨B0 ⟩−2⟨B1 ⟩, (18)
+where Ai (Bi ) denotes the measurement operator of Alice (Bob) for input i in the Bell test. The classical bound is 0, and
+the best currently known quantum value is approximately 0.250 875 38, obtained at NPA4 or higher [30]. Numerical
+evidence suggests that its true quantum maximum may require infinite-dimensional quantum systems [30], making it
+a challenging and physically interesting benchmark. In contrast, the NPA1 relaxation gives 0.375 000 01, and NPA2
+gives 0.251 021 73. The adding set A = NPA2 \ NPA1 contains N = 21 moments, so the full configuration space
+{0, 1}21 comprises approximately two million subsets — small enough for exhaustive enumeration, giving ground-truth
+solutions against which all methods are benchmarked.
+
+3.2   Global landscape of the moment-selection problem
+
+The exhaustive enumeration afforded by the I3322 benchmark lets us map the full landscape before designing any
+optimization algorithm. Figure 1 maps the complete distribution of I3322 relaxation values across all 221 moment
+subsets, stratified by Hamming weight k. The distribution reveals three distinct regimes. For k ≤ 5, the distribution
+is tightly concentrated near the NPA1 bound of 0.375 000 01; no small subset produces a meaningful improvement,
+and the landscape is nearly flat in this region. This rules out greedy strategies at the outset, since they would find no
+useful gradient to follow and would either terminate prematurely or wander without purpose. In the transition range
+5 < k ≤ 19, the distributions broaden sharply, developing heavy lower tails that extend all the way to the NPA2
+optimum. The spread between the median and the best achievable value reaches its maximum in this regime. This is
+where the combinatorial structure of the problem is most pronounced: subsets of the same size can achieve bounds
+
+
+                                                            7
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+that differ by nearly the full gap between NPA1 and NPA2. The landscape is highly heterogeneous in this regime: the
+typical value across random subsets is not representative of the best achievable value, and the landscape exhibits the
+hallmark features of combinatorial frustration. For k > 19, the distributions concentrate again near the NPA2 value, as
+most large subsets already approximate the complete relaxation. The improvement in the relaxation bound is therefore
+not distributed uniformly across k: the vast majority of the gain is concentrated in the transition regime, where the
+choice of subset is critical.
+
+
+
+
+Figure 1: Complete distribution of I3322 relaxation values across all 221 moment subsets, stratified by Hamming
+weight k. The structural transition in the range 5 < k ≤ 19 — where distributions are widest and the optimal value
+improves most rapidly — identifies the combinatorially active regime of the landscape. The wide spread of bound
+values at each k, with subsets of the same size spanning nearly the full range from the NPA1 to the NPA2 bound, is
+a direct signature of strong higher-order     interactions among moments. (a) Distribution of relaxation values at each
+Hamming weight k over all 21
+                                 
+                               k    subsets. Each   box spans the interquartile range (Q1–Q3), with the median marked by
+the interior line and whiskers extending to the most extreme values within 1.5 × IQR. The blue curve is the brute-force
+optimal (minimum over all subsets of size k), which reaches the NPA2 bound already at k = 8. (b) Greedy path versus
+brute-force optimal for k = 0, . . . , 6. The greedy path remains confined to an almost flat plateau near the NPA1 bound,
+reflecting the negligible marginal contribution of each moment when assessed in isolation. The optimal value, by
+contrast, drops sharply from k = 4 onward, revealing that the best subsets cannot be obtained by sequential extension
+and providing direct empirical evidence of strong higher-order interactions among moments.
+
+
+3.3   Synergy as a convergence diagnostic
+
+The wide variance in the transition regime is not accidental: it reflects a fundamental non-modularity of the landscape,
+where the contribution of any single moment depends on which others are already included. To quantify this high-order
+structure, we adapt the synergy-first backbone decomposition of [39]. Given the best subset Sk found at budget k, the
+marginal synergy is
+                                                     k
+                                                 1X
+                                      ∆(Sk ) :=        fγ (Sk \ {mi }) − fγ (Sk ),                                  (19)
+                                                 k i=1
+which measures how much the subsets obtained by removing a single moment from Sk are worse on average than Sk
+itself. Because fγ is being minimized and adding moments tightens the bound, fγ (Sk ) ≤ fγ (Sk \ {mi }) for all i, so
+∆(Sk ) ≥ 0 always. A large ∆(Sk ) indicates that the moments in Sk operate collectively; their joint contribution to
+tightening the relaxation substantially exceeds the average contribution of any individual member, so that removing any
+single moment causes a disproportionate degradation of the bound. A value near zero, by contrast, means that each
+moment contributes approximately independently. All evaluations in (19) involve subsets of size k − 1, so the synergy
+is computable from the data already gathered at step k − 1, at no additional SDP cost when running an exhaustive
+search. Figure 2a illustrates this interplay concretely. The central feature of the figure is what occurs around k ≈ 9–10:
+the cost curve (blue) flattens as the relaxation reaches the NPA2 bound, while the synergy ∆(Sk ) (red) simultaneously
+peaks and then begins to decay, jointly marking this as the genuine transition to a modular regime where saturation has
+been reached. In contrast, the earlier plateau of the cost curve around k ≈ 4–6 is not accompanied by a decay in the
+synergy, which remains elevated, correctly signaling that collective effects still dominate and that further optimization
+remains worthwhile. The synergy diagnostic is precisely what distinguishes these two cases.
+
+
+                                                            8
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+A complementary and practically more accessible version of the same diagnostic is obtained by replacing the exhaustive
+optimal subset with a random sample of k-element subsets drawn uniformly from A. The mean synergy ∆(k) over
+such a sample inherits the same qualitative bell shape as the exact curve: it rises through the synergy-dominated regime,
+peaks near the saturation step, and decays once the landscape becomes modular. Crucially, the peak of ∆(k) provides a
+cheap upper bound on the value of k at which the optimizer should be expected to saturate, and can therefore serve as a
+budget guide before any dedicated optimization run is launched. Figure 2b shows that this peak is already locatable
+with moderate sample budgets: the bell shape is well resolved by nsamples = 50 and the peak position stabilises around
+k ≈ 15–16 from n = 200 onward, with the five curves in close agreement at all k except the very noisiest (n = 10)
+run. The consistency across sample sizes also provides a practical convergence check: once the peak location stops
+shifting as nsamples is increased, the estimate can be trusted. Notably, the synergy diagnostic is computed entirely from
+subsets of size k − 1 and therefore requires no additional SDP evaluations beyond those already performed during an
+exhaustive search, making it a computationally cost-free supplement to the standard convergence monitor.
+
+
+
+
+Figure 2: Synergy as a diagnostic for subset saturation. Left: Best violation f (Sk ) (blue, left axis) and marginal
+synergy ∆(Sk ) (red, right axis) as a function of k, with Sk taken as the globally optimal k-subset of the I3322
+NPA1→NPA2 adding set. The cost curve flattens abruptly at k = 8 as the NPA2 bound is reached (green dotted
+line), and the synergy attains its maximum ∆(S8⋆ ) ≈ 0.084 at exactly the same step — every element of the saturating
+8-subset is essential, no single removal preserves saturation. Past k = 8 additional elements are redundant and the
+synergy decays smoothly toward zero. Right: Convergence of the statistical synergy estimate in nsamples . Mean
+random-subset synergy ∆(k) for five sample budgets, nsamples ∈ {10, 50, 100, 200, 500}, run with a shared seed so
+that smaller scans are strict subsamples of larger ones. The n = 10 curve is too noisy to locate the peak reliably; the
+bell shape resolves cleanly by n = 50 and is essentially converged by n = 200. The peak position — usable as a cheap
+upper bound on the saturation step — stabilises around k ≈ 14–15 once the sample budget is sufficient.
+
+
+
+4     Optimization methods
+In the previous section, a brute-force approach to optimally select moments for the I3322 Bell inequality is possible
+because the space of possible choices is manageable. This is however not possible when considering other, more
+complex, noncommutative polynomial optimisations. To navigate the landscape of possibilities we consider three
+different optimisation methods, which search for good moment selections with no guarantee of optimality. The details
+of these three methods are described in this section. Readers primarily interested in their performance may skip what
+follows and proceed directly to Section 5, where they are applied to other Bell inequalities and ground-state problems.
+
+4.1   Optimization method 1: Monte Carlo approaches
+                                                                                          k
+Monte-Carlo approaches to moment selection will select candidate moments xt ∈ SN            via rejection sampling. Let
+us begin with Simulated Annealing (SA) [20]. SA explores the landscape via the Metropolis–Hastings criterion [25].
+Starting from xt ∈ SNk
+                       , a candidate x′ is generated by a random Hamming-weight-preserving bit flip and accepted with
+probability
+                                                                 fγ (x′ ) − fγ (xt )
+                                                                                   
+                                             ′
+                                 A(xt → x ) = min 1, exp −                              ,                          (20)
+                                                                          T
+with temperature decaying as T (t) = T0 · αt . While SA provides a natural starting point by exploring local neighbor-
+hoods of the configuration space, its performance may degrade in the presence of rugged energy landscapes with high
+barriers separating competing minima. To further enhance global exploration and enable parallelization, we employ
+
+
+                                                           9
+                             Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+Parallel Tempering (PT), also known as Replica Exchange Monte Carlo [17, 10]. Parallel Tempering generalizes the
+simulated annealing paradigm by evolving multiple replicas of the system in parallel at different temperatures and
+allowing configuration exchanges between them. In PT, we consider a collection of R replicas, each associated with a
+fixed temperature T1 < T2 < · · · < TR . Each replica independently performs a local stochastic optimization—here
+implemented as a short simulated annealing run at constant temperature—sampling from the Boltzmann distribution
+                                                                    
+                                                              fγ (x)
+                                            πTr (x) ∝ exp −            ,                                        (21)
+                                                               Tr
+where fγ (x) is the cost function defined in Eq. (17). Low-temperature replicas focus on exploitation near low-cost
+configurations, while high-temperature replicas explore the landscape more broadly and can cross large energy barriers.
+At regular intervals, exchange moves between pairs of replicas at neighboring temperatures are proposed. Given two
+replicas at temperatures Ti and Tj , currently in configurations xi and xj with costs fγ (xi ) and fγ (xj ), the swap is
+accepted with probability
+                                                                                      
+                                                         1      1
+                                Aswap = min 1, exp          −        (fγ (xj ) − fγ (xi )) ,                              (22)
+                                                         Ti    Tj
+                                                                           Q
+which ensures detailed balance with respect to the joint distribution r πTr (xr ) [17]. We emphasize that replica
+exchanges are performed using the current configurations of each chain, rather than their historically best states, in order
+to preserve detailed balance and the Markovian structure of the dynamics [22]. The best configuration encountered
+across all replicas is tracked separately for optimization purposes only. In our implementation, each replica executes a
+fixed number of simulated annealing steps at constant temperature before exchange attempts are made. This structure
+allows the computationally expensive evaluations of fγ (x)—which require solving a semidefinite program—to be
+naturally parallelized across replicas. Parallel Tempering is particularly well suited to the present setting, as it combines
+                                                                                                                       k
+efficient barrier crossing with parallel execution, while preserving the fixed Hamming-weight constraint x ∈ SN          in all
+local updates.
+
+Algorithm 1 Parallel Tempering for moment subset optimization
+Require: Cost function fγ (x), R replicas, geometric temperature ladder T1 > · · · > TR , steps per epoch L, number
+    of epochs E
+                           (0)     k R
+ 1: Initialize replicas {xr ∈ SN       }r=1 uniformly
+                    (0)
+ 2: Evaluate fγ (xr ) for all r
+                               (0)
+ 3: xbest ← arg minr fγ (xr )
+ 4: for e = 1 to E do
+ 5:     for all replicas r = 1, . . . , R in parallel do
+ 6:          Run L Metropolis steps at fixed Tr
+ 7:          Update xr and track xbest
+ 8:     end for
+ 9:     for all pairs (r, r + 1) with r ≡ e (mod 2) do
+10:          Propose swap; accept with probability Aswap (Eq. (22))
+11:     end for
+12: end for
+13: return xbest , fγ (xbest )
+
+
+
+4.2   Optimization method 2: Restricted Boltzmann Machine
+                                                            k
+At a high level, our goal is to choose a binary vector x ∈ SN := {x ∈ {0, 1}N s.t. ||x||1 = k} which specifies a subset
+of moments to include in a relaxation. Each choice induces a concrete SDP instance whose solution yields a scalar
+objective value (i.e the violation),
+                                                      L(x) = fγ (x).                                               (23)
+From an optimization perspective, fγ is a black-box; its output is obtained by running an SDP solver, and there is no
+tractable path to differentiating L(x) with respect to the internal parameters of a sampling model that generated x.
+Moreover, the space of possible actions is combinatorial, and thus the sampling step is itself discrete. These factors
+naturally suggest an online reinforcement-learning (RL) viewpoint for solving this problem [41, 35]. We are interacting
+                                                   k
+with an environment that, given some action x ∈ SN   , returns a scalar feedback L(x). We can solve for optimal actions
+by optimizing a parametric policy πθ (x) that concentrates probability on low-loss subsets. We note here that this
+
+
+                                                             10
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+formulation is an online RL problem that runs per-instance rather than offline. Each new optimization instance defines
+                                                                       k
+an independent problem with a different black-box landscape over SN      , and hence in general requires learning a new
+policy from scratch. There is no fixed dataset of optimal actions, and data is generated on-the-fly by querying the SDP
+solver during training. Hence, let us consider the following policy optimization objective,
+                                                 J(θ) := Ex∼πθ [L(x)] ,                                               (24)
+                 ∗
+where we seek θ = argminθ J(θ).
+A natural RL algorithm to employ in this setting is REINFORCE [35]. This is for several reasons. First, L is a black-box
+and x is discrete, which is compatible with REINFORCE. Because the interaction is effectively a one-step contextual
+bandit, there is no temporal credit assignment to exploit. That is, there is no aggregation of the environment signal
+or a time-horizon for it. Hence, value-based bootstrapping and actor-critic methods offer little leverage here, and
+mainly act as learned baselines. They could be useful in principle, but they contain unnecessary complexity given our
+                                                                            k
+one-step-horizon setting. Let πθ (x) be a parametric distribution over x ∈ SN , with variational parameters θ ∈ Rn . The
+policy gradient theorem allows us to perform gradient based updates to our policy via the objective function,
+                                        ∇θ J(θ) = Ex∼πθ [L(x)∇θ log πθ (x)] .                                         (25)
+This enables updates because crucially, we never have to differentiate through the environment, only the sampler itself
+(i.e. the policy). Intuitively, the factor ∇θ log πθ (x) points in the direction that would increase the probability of the
+sampled action x, and the scalar L(x) weights the importance of this direction by the quality of the yielded SDP
+solution. Hence, in gradient descent on J, samples with lower-than-typical cost are reinforced (i.e. their log-probability
+increases), while high-cost samples are suppressed. To reduce variance, we may subtract any baseline, b ∈ R that is
+independent of the current sampled action without changing the expectation,
+                                     ∇θ J(θ) = Ex∼πθ [(L(x) − b)∇θ log πθ (x)] .                                      (26)
+Among RL practitioners, a common choice is the exponential moving average (EMA) of observed losses
+                                                b ← βb + (1 − β)L(x),                                                 (27)
+where β ∈ (0, 1]. Employing EMA averages means L(x) − b acts as an advantage-like signal. Samples better than the
+EMA average increase their probability, and worse-than-typical samples are suppressed.
+To implement REINFORCE with standard autodiff, we can define our loss function as
+                                            L̃θ (x) = −(L(x) − b) log πθ (x),                                         (28)
+since ∇θ L̃θ is the stochastic descent direction for J(θ). Let us now specify the form of the policy πθ . We use a
+                                                                                                         k
+Restricted Boltzmann Machine (RBM), which serves as a parametric distribution over binary vectors x ∈ SN   . In standard
+RBM sampling, one draws a hidden vector h from the posterior p(x|h), then samples a new visible vector x from the
+conditional distribution p(x|h), typically using sigmoid activation followed by Bernoulli sampling [13, 15, 14, 11, 12].
+However, in this scheme we are presented with a further constraint. Namely, we aim to sample only those vectors
+that have fixed Hamming weight, i.e. ∥x∥1 = k. This is because this binary vector corresponds to a choice of which
+moments to include, so its Hamming weight is constrained by the amount of moments to be included. To enforce
+this constraint, we use the Gumbel trick [38, 36, 24], which is detailed below. Let the hidden vector h ∈ {0, 1}∗ be
+sampled from h ∼ p(h | x) = σ(W x + bh ),, where W is the RBM weight matrix, bh is the hidden bias vector, and
+σ(z) = 1+e1−z is the element-wise sigmoid function. We may then compute the visible-layer logits in the usual way,
+yi = (W ⊤ h)i + bvi ,, with corresponding activation probabilities,
+                                                                    1
+                                           pi := σ(yi ) =      −((W   ⊤ h) +bv ) .
+                                                          1+e             i  i
+
+                                 k
+To sample a binary vector x ∈ SN   with fixed Hamming weight k, we introduce Gumbel noise [16, 3] gi ∼ Gumbel(0, 1)
+and define perturbed scores,
+                                                    si := log pi + gi .                                          (29)
+                                      k     k
+We then define the sampled vector x ∈ SN by selecting the indices of the highest k values of the perturbed scores (i.e.
+top-k ) and setting those positions to 1,
+                                                    
+                                                      1 if i ∈ Top-k(s, k),
+                                              xki =
+                                                      0 otherwise.
+The top-k operation produces valid discrete actions xk ∈ SN
+                                                          k
+                                                            . Each such sample xk defines a moment relaxation, for
+which we solve the corresponding SDP and obtain a scalar loss,
+                                                    L(xk ) := fγ (xk ).
+
+
+                                                            11
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+We emphasize here that in our implementation, the policy πθ is defined operationally as the distribution over xk ∈ SNk
+
+obtained by running M alternating RBM updates (sampling h ∼ pθ (h | x), then forming pθ (x | h)) with a top-k
+projection at the visible layer. This is distinct from the typical setting in which the RBM’s energy is employed as a
+stationary distribution over binary vectors. Since this map is non-differentiable and L is a black-box, we can optimize
+θ via REINFORCE rather than differentiating pathwise via the reparameterization trick. The RBM’s variational
+parameters, θ = {W, bv , bh }, instead get updates via the policy gradient theorem detailed above. We note here that
+REINFORCE requires log πθ , which we can estimate with a proxy derived from the RBM’s visible conditionals.
+Treating pi = σ(yi ) as Bernoulli probabilities, we may write
+
+                                             N
+                                             X  k
+                                                xi log pi + (1 − xki ) log(1 − pi ) .
+                                                                                   
+                                  log πθ ≈                                                                         (30)
+                                             i=1
+
+
+This is the conditional Bernoulli log-likelihood under p(x|h), and is not the exact probability of a top-k sample. While
+the sampling procedure directly enforces the top-k constraint, this likelihood proxy provides a score function direction
+that increases the logits of indices frequently present in low-loss subsets and decreases the rest. Empirically, we
+observed that this is sufficient to bias exploration towards useful moment sets under a fixed evaluation budget. We now
+proceed to detail the initialization, architecture and hyperparameters to train our model. The weight matrix in the RBM
+was initialized with a random Normal Wij ∼ N (0, 0.01) whilst the biases on each node were initialized to 0. To ensure
+an architecture which scales well with the adding set, the number of hidden nodes in the RBM is set to int(|SN |/2),
+meaning the total number of nodes in the architecture is N + N/2 which is O(N ). The number of training steps of the
+RBM was set to 500, with 10 MCMC steps per train-step. For the optimizer, we opt for ADAM with a learning rate of
+0.01. Finally, we hold a local variable current_vec which is the optimal k-hot vector encountered during training,
+with its corresponding current_cost holding the optimal violation corresponding to current_vec. The reason for
+this is that unlike typical use-cases for an RBM, there is no deployment phase. We are simply using it as a parametric
+distribution. As such there is no convergence per-se, rather we hold the number of training steps to match the run-time
+of the other two methods detailed above. A summary of this method is provided in pseudocode below.
+
+
+Algorithm 2 REINFORCE with RBM policy
+Require: Initial subset xk ∈ SN   k
+                                    , black-box loss L(x) = fγ (x) (via SDP solve), RBM parameters θ = {W, bv , bh },
+    number of policy updates T , Gibbs/MCMC steps per update M , Hamming weight k, learning rate η, baseline
+    decay β ∈ (0, 1], (optional) cooling schedule {τt }Tt=1
+ 1: Initialize Wij ∼ N (0, 0.01), bv ← 0, bh ← 0
+ 2: Initialize baseline b ← 0
+ 3: Evaluate ℓ ← L(xk ); set xbest ← xk , ℓbest ← ℓ
+ 4: for t = 1, . . . , T do
+ 5:     x ← xk                                                                            ▷ start from current subset
+ 6:     for m = 1, . . . , M do                                 
+ 7:          Sample hidden units: h ∼ Bernoulli σ(W x + bh )
+ 8:          Compute visible logits: y ← W ⊤ h + bv ; probabilities p ← σ(y)
+ 9:          Sample Gumbel noise: gi ∼ Gumbel(0, 1) for i = 1, . . . , N
+10:          Compute scores: si ← (log pi + gi )/τt                                        ▷ set τt ≡ 1 if no cooling
+                           k
+11:          Project to SN   : x ← Top-k(s, k)
+12:     end for
+13:     Set xk ← x                                                                              ▷ new action / subset
+14:     Evaluate black-box loss: ℓ ← L(xk )                                                              ▷ solve SDP
+15:     Update baseline (EMA): b ← βb + (1 − β)ℓ
+16:     Compute proxy log-likelihood, log πθ (xk ), via Eq. (30).
+17:     Compute REINFORCE loss L̃θ via Eq. (28).
+18:     Update parameters: θ ← Adam(θ, ∇θ L̃θ , η)
+19:     if ℓ < ℓbest then
+20:          xbest ← xk , ℓbest ← ℓ
+21:     end if
+22: end for
+23: return xbest , ℓbest
+
+
+
+                                                          12
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+4.3   Optimization method 3: Bayesian Optimization
+
+As a third method to solve Eq. 17, we explore Bayesian Optimization (BO) [34]. BO is designed for objective functions
+that are expensive to evaluate, possibly noisy, and non-differentiable: precisely the setting we can face for some
+instances, where each evaluation of fγ may require solving a very large semidefinite program. The method maintains
+a probabilistic surrogate model of fγ that is cheap to query, and uses an acquisition function to determine which
+configuration to evaluate next, thereby reducing the total number of expensive SDP calls needed to locate a near-optimal
+solution.
+We adopt a random forest as the surrogate model [6], following the spirit of sequential model-based optimization [19].
+Random forests are well suited to this setting: they are robust to randomly sampled training data, handle discrete
+inputs naturally, and provide both a mean prediction µ(x) and an uncertainty estimate σ(x) via the variance across the
+ensemble of regression trees. For the acquisition function we use the Upper Confidence Bound (UCB) criterion, which
+selects the next configuration by balancing exploitation of predicted low-cost regions against exploration of poorly
+sampled areas:
+                               x∗ = arg min UCB(x),         UCB(x) := µ(x) − βσ(x),                               (31)
+                                      x∈{xc }
+
+where β > 0 controls the exploration–exploitation trade-off.
+                                                                                                                    k
+The algorithm proceeds as follows. An initial set of ninit configurations is drawn uniformly at random from SN        and
+evaluated exactly via SDP, providing the training data for a first fit of the random forest. In the main loop, at each of
+                                                                                   k
+niter iterations a pool of nc candidate configurations is sampled uniformly from SN  ; the surrogate provides a prediction
+{µ(x), σ(x)} for each candidate without any SDP evaluation, and the candidate minimizing the UCB criterion is
+selected for exact evaluation. The training set is extended with this new observation and the surrogate is refitted before
+the next iteration. After all iterations, the configuration with the lowest observed fγ value among the ninit + niter
+evaluations is returned as the final solution.
+The method requires specifying, beyond the shared parameters of the optimization problem, three additional hyper-
+parameters: ninit , the size of the initial random training set; niter , the number of BO iterations; and nc , the number of
+candidate configurations drawn at each acquisition step. The trade-off parameter β is held fixed throughout but could in
+principle be annealed for improved performance. A pseudocode summary is given in Algorithm 3.
+
+Algorithm 3 Bayesian Optimization with Random Forest surrogate
+Require: fγ , N , k, ninit , niter , nc , β
+                                                k
+ 1: Sample ninit configurations uniformly from SN , evaluate fγ , form D
+ 2: Fit RF on D
+ 3: for t = 1 to niter do
+                                          k
+ 4:     Sample candidate set C ⊂ SN
+          ∗
+ 5:     x ← arg minx∈C [µRF (x) − β σRF (x)]
+ 6:     Evaluate fγ (x∗ ), add to D, refit RF
+ 7: end for
+ 8: return configuration in D with minimum fγ
+
+
+
+5     Results
+5.1   Optimization methods’ results and discussion
+
+As a first comparison, we come back to the I3322 Bell inequality under first and second NPA levels, where we have a
+complete understanding of the moment selection problem. All results in this section were obtained with the following
+fixed hyperparameter configuration.
+
+       • PT used R = 5 chains on a geometric temperature ladder T ∈ [0.1, 2.0], for E = 20 epochs of L = 50
+         Metropolis steps each, giving 5 000 SDP evaluations per run.
+       • The RBM was trained for 500 gradient steps using ADAM (η = 0.01, decay = 0.98), with nmcmc = 10
+         internal MCMC steps per gradient update and an annealing schedule Tstart = 1.0, α = 0.99, giving 501 SDP
+         evaluations per run (including one initial evaluation).
+       • BO used ninit = 50 random initialization points, niter = 200 iterations, β = 0.7, nc = 100 candidates per
+         iteration, and a random forest of 100 trees, giving 250 SDP evaluations per run.
+
+
+                                                            13
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+All methods were run for 30 independent experiments at each value of k ∈ {0, 1, . . . , 21}. Two reference curves
+appear throughout: the solid black line is the ground-truth optimal path from exhaustive enumeration over all 221
+subsets, and the dashed black line is the greedy path. For reference, the brute-force cost at the hardest point k = 10 is
+ 21
+   
+ 10  =  352 716 SDP evaluations. PT, RBM, and BO therefore operate at factors of approximately 70, 704, and 1 411
+below brute force, respectively, confirming that all three methods remain well within a tractable computational regime.
+Figure 3 shows the performance of each method with uncertainty bands. PT tracks the optimal curve closely from
+
+
+
+
+Figure 3: Individual method performance on the I3322 moment-selection problem. Each panel shows the mean
+I3322 violation (colored curve with markers) as a function of k, averaged over 30 independent runs, with the shaded
+band indicating one standard deviation. The solid black curve is the ground-truth optimal path; the dashed black curve is
+the greedy baseline. (a) PT (R = 5, T ∈ [0.1, 2.0], 5 000 SDP evaluations) tracks the optimal curve closely from k ≈ 3,
+with a moderate variance band that narrows as k passes the transition region. (b) RBM (500 gradient steps, ADAM
+η = 0.01, 501 SDP evaluations) achieves close tracking of the optimal path, reaching the NPA2 convergence value at
+k ≈ 9–10 with moderate variance, demonstrating that gradient-based learning of the sampling distribution captures
+the collective structure of the landscape. (c) BO (250 SDP evaluations total) exhibits a systematic gap relative to the
+optimal path in the transition regime, with a wider uncertainty band, reflecting the difficulty of surrogate modeling
+under strong higher-order interactions. All three methods substantially outperform the greedy baseline, which begins to
+improve only at k ≈ 8 and does not reach the NPA2 bound until k ≈ 12.
+
+k ≈ 3, with a moderate variance band that narrows beyond the transition region. The replica-exchange mechanism
+navigates the high-barrier structure of the synergy-dominated regime effectively, enabling consistent descent toward the
+NPA2 optimum well before the greedy path begins to improve. The RBM achieves the closest tracking of the optimal
+path, reaching the convergence value at k ≈ 9–10 with moderate variance. With 501 SDP calls, its gradient-based
+adaptation of the sampling distribution allows it to learn and exploit the collective landscape structure in a way that
+memoryless Metropolis and the random forest surrogate sampling cannot. All methods converge to the NPA2 value for
+sufficiently large k.
+Figures 4 and 5 compare the three methods in terms of both solution quality and computational cost. The left panel
+(Fig. 4a) shows that all methods track the optimal curve closely throughout the transition region, with the RBM
+achieving a substantially closer approach to optimal in the hard mid-range regime (quantified in Fig. 5), while BO
+converges at higher k but at a substantially lower per-evaluation cost. All three methods clearly outperform the greedy
+baseline, confirming that individual-moment assessments are not adequate to navigate the non-modular landscape.
+The linear-scale figures above compress differences once the methods approach the optimal path, making precise
+quantitative comparisons difficult. Figure 5 shows the gap f (xk ) − f ∗ (k) in both logarithmic and linear scales, giving
+complementary views of the same data.
+Figure 4b shows the normalized runtime of each method as a function of k, expressed relative to the greedy algorithm
+and plotted on a logarithmic scale. The brute-force curve peaks at 21
+                                                                    10 = 352 716 normalized evaluations at k = 10 —
+several orders of magnitude above all three methods across the full range. BO maintains the lowest runtime throughout,
+remaining within one to two orders of magnitude of the greedy baseline. This reflects its fundamental design principle;
+with 250 SDP evaluations, the surrogate amortizes the cost of expensive function calls, and the dominant overhead is
+model fitting and candidate sampling rather than SDP evaluation. The RBM occupies an intermediate position, with
+a runtime that grows gradually with k as the internal MCMC steps become more expensive in the denser, higher-k
+landscape. PT incurs the highest overhead due to its five-chain structure, which multiplies the per-step evaluation cost
+by the number of replicas. The steep rise in PT and RBM runtimes at large k reflects a feature of the problem geometry
+rather than a limitation of the methods: as k approaches N , the moment matrix becomes denser and each SDP solve is
+more expensive, while the optimization itself becomes trivially easy. Across the entire problem range, all three methods
+remain orders of magnitude below the brute-force cost, confirming the practical viability of the proposed framework.
+
+
+                                                           14
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+
+
+Figure 4: Solution quality and computational cost of the three optimization methods on the I3322 moment-
+selection problem. (a) Mean I3322 violation achieved by PT (orange), RBM (green), and BO (purple) as a function
+of k, averaged over 30 independent runs. The solid black curve is the ground-truth optimal path from exhaustive
+enumeration; the dashed black curve is the greedy baseline. PT tracks the optimum closely from k ≈ 3; the RBM
+achieves a substantially closer approach to optimal throughout the hard transition regime despite ten times fewer SDP
+evaluations (see Fig. 5). BO converges later but requires a factor of 20 fewer SDP evaluations than PT. (b) Runtime of
+each
+    method normalized by the greedy cost, on a logarithmic scale. The solid black curve shows the brute-force cost
+ 21
+  k under the same normalization, peaking at 352 716 at k = 10. BO remains the least expensive method throughout,
+within one to two orders of magnitude of the greedy baseline; the RBM incurs moderate overhead; PT is the most
+expensive due to its five-chain structure, yet stays orders of magnitude below brute force. Comparing the two panels,
+the RBM offers the best trade-off between accuracy and cost, while BO is preferable when SDP evaluations dominate
+the budget.
+
+
+
+
+Figure 5: Distance to the ground-truth optimal path. For each method and budget k ∈ {1, . . . , 20}, we plot
+f (xkr ) − f ∗ (k) across Nrep = 30 independent runs, where f ∗ (k) ≡ minxk ∈SNk f (xk ) is the exhaustive-enumeration
+optimum at budget k. Solid lines show the mean across runs; shaded bands show ±1 standard deviation. (a) Gap in
+log10 scale. Mean and standard deviation are computed on the log-transformed    gaps, giving a spread that is symmetric
+and meaningful in log space. In the hard regime (k ≈ 7–13), where 21
+                                                                        
+                                                                      k   peaks at 352 716, the RBM (green) reaches a
+mean log-gap of −9.6 at k = 11 — five orders of magnitude below PT (orange, −4.2) — at one-tenth the SDP cost;
+RBM and BO (purple) converge to the numerical precision floor by k ≈ 17, PT by k = 20. (b) Same gap on a linear
+scale. The dominant feature is a sharp peak near k ≈ 8 where all methods are farthest from optimal, followed by rapid
+convergence to the precision floor by k ≈ 10. The RBM peak is roughly half that of PT and BO; beyond k = 10 all
+three methods are indistinguishable from optimal on this scale.
+
+
+
+                                                          15
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+The collective behavior of moments determines how informative they are in tightening SDP bounds. The synergy
+diagnostic ∆(Sk ) tracks this distinction reliably and, because it is computed from data already available at step k−1,
+adds no extra SDP cost. The choice among methods depends on the application. For problems where certification must
+be tight — as in device-independent quantum key distribution [1] or claims of quantum advantage — RBM is the better
+option: it reaches near-optimal bounds at costs that are orders of magnitude below exhaustive enumeration. When the
+goal is instead a fast survey of many scenarios, BO offers a useful trade-off: lower accuracy in the transition regime,
+but a factor of twenty fewer SDP evaluations than PT overall. PT is the natural choice when a physically motivated
+ansatz for a good moment subset is available: one chain can be initialized from the ansatz while the others explore the
+landscape from random configurations. This is precisely the strategy used in the warm-start optimization discussed in
+Sec. 5.3.
+
+5.2   Bell inequality use-case: testing (4,4,2,2) inequalities
+
+The I3322 benchmark served its purpose precisely because exhaustive enumeration makes the ground truth available at
+every k, allowing a rigorous assessment of each method against the exact optimum. The deeper question, however,
+is whether the rigid level structure of the NPA hierarchy — in which one moves from NPA1 to NPA2 to NPA3 as
+discrete, analytically defined steps — is actually the most natural unit of computational effort, or whether the physically
+relevant quantity is instead the number of moments k required to reach a given accuracy within a fixed level window.
+Framing the problem as a transition from k = 0 to k = N within the NPA1 → NPA2 window suggests that different
+Bell inequalities, even within the same scenario, may converge at very different points along this transition. For some
+inequalities, a small fraction of the NPA2 moments may already suffice. For others however, most of the adding set
+may be necessary. If this heterogeneity is systematic, it implies that the coarse “NPA2 bound” conflates qualitatively
+different regimes of the relaxation landscape, and that a moment-selective approach carries operational meaning beyond
+the I3322 case.
+To test the generality of the transitional behavior between NPA levels, we apply the optimization framework developed
+in this work to the Bell inequalities in the (4, 4, 2, 2) scenario, collected and analysed in Ref. [9], whose NPA2 bound
+serves as our convergence reference. The adding set A = NPA2 \ NPA1 contains N = 40 moments, placing exhaustive
+enumeration entirely out of reach ( 40  20 ≈ 1.4 × 10
+                                                          11
+                                                             evaluations at the hardest k). Of the 174 inequalities in the
+scenario, we first discard those for which |fγ  NPA1
+                                                      − fγ | < 10−4 , i.e. inequalities already effectively converged at
+                                                           NPA2
+
+NPA1 and for which the adding set carries no discriminating information. This leaves 171 non-trivial inequalities that
+form the basis of our analysis. For each of the 171 inequalities we run the RBM optimizer, which performed best on the
+I3322 benchmark — across the full range k ∈ {0, . . . , 40}. We then characterize convergence using two relative-error
+thresholds, ε = 5% and ε = 1%, declaring convergence at the smallest k ∗ satisfying
+                                                |fγ (Sk∗ ) − fγNPA2 |
+                                                                      ≤ ε.                                            (32)
+                                                 |fγNPA2 − fγNPA1 |
+
+In Figure 6 we show the normalised relaxation value as a function of Hamming weight (a), as well as the convergence
+histograms at ϵ = 1% and 5% (b). We find that all inequalities begin the transition from the NPA1 value to the NPA2
+value between k = 9 and k = 33, most of them starting at k ≈ 10 − 24, well in the middle of the k range. Around
+k ≈ 28 − 35 most inequalities reach half of the gap in relative error. Finally, all inequalities reach within 5% of their
+respective NPA2 values before k=40. To reach a 1% relative error, for 127 inequalities it sufficed to use k < 40, while
+for the remaining 44 running the full NPA2 relaxation was necessary.
+A clear transitional behavior occurs between the levels NPA1 and NPA2 for all inequalities. From a practical point of
+view, our results confirm that if one does not have access to resources to run NPA level M , running heuristics such as the
+ones developed here are clearly beneficial rather than stopping at level M − 1. The width of the transitional behaviors
+portrays key differences among different Bell-inequalities and highlights the relevance of tailored moment-selection.
+The specific shape of the transition is related to the choice of the adding set, NPA2 \ NPA1. An interesting future
+direction could be to examine how a larger adding set, like NPA3 \ NPA1, could bring these transitions to even lower
+k values, at a higher computational cost during exploration due to the larger state space. Our results indicate that in
+general it may be worth reconsidering the standard hierarchy, and to prefer a moment-selective approach. We provide a
+generic, algorithmic tool for this.
+
+5.3   Application to many-body ground-state certification
+
+The combinatorial moment-selection framework introduced in Sec. 2 is formulated entirely in terms of the abstract
+objects I, F, A, and the SDP objective. It makes no assumption about the physical interpretation of the moments, the
+structure of the polynomial optimization, or the observable of interest. This generality makes the framework applicable
+
+
+                                                           16
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+
+
+Figure 6: Convergence analysis of 171 Bell inequalities in the (4, 4, 2, 2) scenario within the NPA1–NPA2 window
+(N = 40 moments). Inequalities with |fγNPA1 − fγNPA2 | < 10−4 (already converged at NPA1) are excluded from the
+analysis. (a) Normalised relaxation value as a function of Hamming weight k for each of the 171 inequalities, obtained
+by running the RBM optimizer across the full range k ∈ {0, . . . , 40}. (b) Distribution of convergence points k ∗ under
+two relative-error thresholds: 5% (orange) and 1% (blue). All inequalities reach within 5% of the NPA2 value before
+the full adding set, while 1% is reached by 127 of the 171 inequalities with k strictly less than 40.
+
+
+to any noncommutative polynomial optimisation problem, being the maximisation of Bell inequality violations one of
+the many possible instances.
+One natural application of the NPA relaxation approach consists of the certification of ground-state properties of
+quantum many-body systems [40], where the same hierarchy provides certified bounds on observable expectation
+values. We apply the framework to the one-dimensional spin- 12 Heisenberg chain with periodic boundary conditions,
+                                                          N
+                                                          X
+                                                    H=          Si · Si+1 ,                                             (33)
+                                                          i=1
+
+with SN +1 ≡ S1 . The exact ground-state energy per site e0 (N ) = E0 (N )/N is known from the Bethe ansatz [4, 18],
+providing an absolute benchmark against which the quality of any relaxation can be measured precisely. A key
+contribution of Ref. [40] is the local basis Blocal , a physically motivated sparse monomial set built from geometrically
+local Pauli strings — single-site operators σia , two-site correlators σia σi+j
+                                                                            b
+                                                                                , and contiguous three- and four-body strings
+— with separations up to r = ⌈N/2⌉. Locality naturally suits the energy, which depends only on nearest-neighbour
+two-site correlators, and the local basis tracks the exact energy to within 10−4 –10−2 across a wide range of system
+sizes. From our perspective, Blocal represents a hand-crafted instance of the moment-selection problem: a fixed choice
+of F designed by physical reasoning rather than by combinatorial optimization. This prompts two questions. First, is
+Blocal internally compressible, that is, can a fixed fraction of its monomials reproduce most of its certification power
+uniformly in system size? Second, is it globally optimal at its size, or can a broader candidate pool produce tighter
+certificates at the same computational budget?
+
+5.3.1   Fractional compression within the local basis
+To probe internal compressibility, we set I = NPA1 and F = Blocal , so that the adding set A = Blocal \ NPA1
+contains all local-basis monomials not already present at NPA level 1. For each system size N and each target fraction
+p ∈ {0.3, 0.5, 0.7}, we set k(N, p) = ⌊p |A(N )|⌋ and run PT over subsets S ⊆ A(N ) of size k, using a warm-start
+sweep that carries the best solution found at Hamming weight k − 1 forward as the cold-replica initialisation at weight k.
+Figure 7 presents the resulting discrepancy to the full local-basis relaxation as a function of N , for both the ground-state
+                                                                             PN
+energy (panel (a)) and the half-chain spin–spin correlator CN/2 = N −1 i=1 ⟨Si · Si+N/2 ⟩ (panel (b)), alongside the
+gap of the full NPA2 truncation for comparison.
+For the energy (panel (a)), the first observation is that for small system sizes N ≤ 8 the optimised subsets at fractions
+p = 0.5 and p = 0.7 reproduce the full local-basis relaxation to machine precision. At these sizes the adding set
+A(N ) is small enough that a majority fraction of it already spans the full pool, and PT trivially identifies the optimal
+
+
+                                                             17
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+choice. The physically interesting regime begins at N ≳ 9, where the adding set grows large enough that the fraction p
+becomes a genuine constraint. From this point onward, the error curves for each fixed p stabilise to an approximately
+N -independent plateau, separately on the even and odd subsequences. The parity splitting is a physical consequence
+of frustration: for odd N , the antiferromagnetic ordering induced by the PBC cannot close consistently around the
+ring, producing a geometrically frustrated ground state whose global character is not captured by local SDP constraints.
+Above this systematic splitting, the central finding is clear: a fixed fraction of the local-basis monomials suffices to
+approximate the full local-basis relaxation uniformly in system size. Quantitatively, p = 0.7 achieves energy errors in
+the range 10−4 –10−5 , and even p = 0.3 consistently falls below the full NPA2 gap for N ≳ 9 despite using a much
+smaller monomial budget. This directly extends to the many-body setting the core result of Sec. 3.3: budget-aware
+selection outperforms naive level-based truncation.
+The picture changes qualitatively for the half-chain correlator (panel (b)). Here the discrepancy curves do not stabilise;
+they display oscillations whose amplitude does not decrease with N , and even p = 0.7 shows excess gaps of order
+10−3 –10−4 above the full local-basis relaxation at large system sizes — values that remain significantly above machine
+precision and do not plateau. CN/2 probes spin–spin correlations at the maximum separation on the ring, yet the
+local basis is built exclusively from Pauli strings supported on short contiguous intervals. When the local pool is
+subsampled, the operator products most relevant to constraining this nonlocal observable are precisely those removed
+first. Compressing the local-basis relaxation is therefore intrinsically harder for nonlocal observables, and the stable
+N -independent plateau that characterises the energy case does not emerge, motivating the use of a fundamentally
+broader candidate pool.
+
+
+
+
+Figure 7: Fractional compression of the local-basis relaxation for the 1D Heisenberg chain. For each system size N
+and fraction p ∈ {0.3, 0.5, 0.7}, PT selects a subset of size k = ⌊p |A(N )|⌋ from the adding set A = Blocal \ NPA1 via
+a warm-start sweep. The dashed line shows the gap of the full NPA2 truncation for comparison. (a) Energy discrepancy
+|Efull (N ) − Epartial (N, p)| relative to the full local-basis relaxation. For N ≤ 8 the fractions p ≥ 0.5 reproduce the
+full relaxation to machine precision; for N ≳ 9 the curves stabilise to approximately N -independent plateaus on the
+even and odd subsequences separately, with p = 0.7 achieving errors in the 10−4 –10−5 range and p = 0.3 consistently
+below the full NPA2 gap. The even–odd splitting reflects frustration induced by periodic boundary conditions for odd
+                                                   (p)
+N . (b) Excess observable gap δC (N, p) = ∆C (N ) − ∆full       C (N ) on the half-chain correlator CN/2 . Unlike the energy,
+the curves show persistent oscillations that do not stabilise with N : even p = 0.7 leaves a residual excess of order
+10−3 –10−4 at large system sizes, demonstrating that local-basis compression is intrinsically harder for long-range
+observables.
+
+
+
+5.3.2   Optimality beyond the local basis
+We next ask whether Blocal , the moment selection of [40], is globally optimal at its size, or whether monomials outside the
+local construction — higher-degree or geometrically non-contiguous Pauli strings — can produce tighter certificates at
+the same budget. To answer this, we enlarge the candidate pool to F = NPA4 while keeping I = NPA1, and compare,
+at matched Hamming weight k, three optimisation strategies: (i) PT restricted to the local pool Alocal = Blocal \ NPA1;
+(ii) PT over the full enlarged pool ANPA4 = NPA4 \ NPA1 with a standard k-to-k warm-start; and (iii) the same
+enlarged-pool PT additionally seeded, at each k, with the best solution found by the local-pool search at the same
+budget — hereafter the warm-started NPA4 run. The third strategy embeds the physical prior encoded by Blocal as
+
+
+                                                            18
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+a structured initialisation for the enlarged search, rather than treating the two pools independently. Figure 8 reports
+the energy lower bound as a function of k for N = 9: panel (a) shows the full budget range, while panel (b) zooms
+on the large-k regime k ≥ 600 where the three strategies separate. Figure 9 shows the corresponding results for the
+half-chain correlator CN/2 at N = 10: the left panel displays the certified upper and lower bounds on ⟨CN/2 ⟩gs , and the
+right panel reports the observable gap ∆C = UB (CN/2 ) − LB (CN/2 ) on a logarithmic scale. For the observable, the
+SDP is formulated with an energy-window constraint that restricts the feasible set to states consistent with the energy
+relaxation, so that the tightness of the observable certificate directly reflects the monomial structure of the relaxation.
+The energy results (Fig. 8) reveal a clear ordering across the full budget range (panel (a)): the independent NPA4 search
+lags behind the local-pool optimisation, with large run-to-run variance that persists up to k ≈ 1000. The local pool
+(blue) saturates at the full local-basis bound (dotted line, Efull = −3.823742) and does not improve further. The zoomed
+view (panel (b)) resolves the large-k regime: the warm-started NPA4 run (green) crosses the full local-basis bound
+around k ≈ 800 and continues to improve, reaching ELB ≈ −3.805 at the maximum tested budget k = 1285, compared
+to the exact energy E0 = −3.797300 (solid line). This demonstrates that nonlocal NPA4 monomials can tighten the
+energy certificate beyond what any subset of Blocal can achieve, provided the enlarged-pool search is initialised from the
+local-basis solution.
+Figure 9 shows a qualitatively stronger effect for the half-chain correlator. The local-pool optimisation (blue) tightens
+∆C rapidly and saturates at the full local-basis gap of 7.13 × 10−5 (dotted line in the right panel). The independent
+NPA4 search (orange) remains far above this level throughout most of the budget range — with ∆C ≳ 10−2 up to
+k ≈ 1200 — and only begins to approach the local-basis level near the maximum tested budget k ≈ 1300, reflecting
+the difficulty of navigating the much larger landscape ANPA4 without a structured initialisation. The warm-started
+NPA4 run (green), by contrast, crosses the full local-basis gap around k ≈ 1000 and continues to decrease, reaching
+∆C ≈ 10−6 at k ≈ 1300 — an improvement of nearly two orders of magnitude over the full local-basis relaxation.
+This dramatic gain reflects the structural mismatch between the local basis and the observable: certifying CN/2 requires
+constraints arising from genuinely long-range operator products that Blocal cannot provide by construction, and once
+these monomials are accessible in the enlarged pool, the warm-started optimizer identifies and exploits them effectively.
+
+
+
+
+Figure 8: Energy optimality test beyond the local basis (N = 9, 1D Heisenberg chain). At matched monomial budget
+k, three PT strategies are compared: optimisation restricted to the local pool Alocal = Blocal \ NPA1 (blue); optimisation
+over the enlarged pool ANPA4 = NPA4 \ NPA1 with standard warm-start (orange); and the same enlarged-pool search
+additionally seeded at each k from the best local-pool solution (green, warm-started NPA4). The solid line marks
+the exact ground-state energy E0 = −3.797300; the dotted line marks the full local-basis bound Efull = −3.823742.
+Error bars indicate run-to-run variability over independent PT initialisations. (a) Full budget range. The local-pool and
+warm-started NPA4 curves rise steeply and converge near the local-basis bound, while the independent NPA4 search
+lags behind with larger variance. (b) Zoom on the regime k ≥ 600. The warm-started NPA4 run (green) crosses the
+full local-basis bound around k ≈ 800 and reaches ELB ≈ −3.805 at k = 1285, demonstrating that nonlocal NPA4
+monomials can tighten the energy certificate beyond what any local-basis subset can achieve. The independent NPA4
+search (orange) exhibits large variance and remains below the local-basis bound across most of the budget range.
+
+
+The moment-selection framework introduced in this work applies naturally and productively to the many-body certifica-
+tion setting. The local basis of Ref. [40] is a highly effective hand-crafted heuristic for local observables, but it is not
+globally optimal, and for observables probing long-range correlations the certified bound can be improved by nearly
+two orders of magnitude using a budget-aware search over a broader candidate pool. The warm-start strategy — using
+the local-basis solution as a structured initialisation for the enlarged-pool search — is essential for navigating the much
+
+
+                                                            19
+                            Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+
+
+Figure 9: Observable optimality test beyond the local basis (N = 10, half-chain correlator CN/2 ). The same three
+PT strategies as in Fig. 8 are compared, now optimising the certified width of the interval on ⟨CN/2 ⟩gs . Left: certified
+upper and lower bounds on CN/2 as a function of k. The exact value CN/2 is shown as a dotted line. The shaded regions
+illustrate the width of the certified interval for each strategy. The local-basis bounds (blue) are not visible in this panel
+because they are overlaid by the warm-started NPA4 bounds (green): the two strategies produce nearly indistinguishable
+intervals up to the point where the enlarged-pool search begins to improve beyond the local-basis ceiling, consistent
+with the warm-start initialisation. The separation between the two becomes clearly visible in the right panel on the
+logarithmic scale. Right: observable gap ∆C = UB − LB on a logarithmic scale. The local-pool search (blue) saturates
+at the full local-basis gap of 7.13 × 10−5 (dotted line). The warm-started NPA4 run (green) crosses this level around
+k ≈ 1000 and reaches ∆C ≈ 10−6 at k ≈ 1300, a reduction of nearly two orders of magnitude, demonstrating that
+tight certification of long-range correlations requires genuinely nonlocal monomials unavailable within Blocal . The
+independent NPA4 search (orange) barely reaches the local-basis gap within the tested budget.
+
+
+larger combinatorial landscape efficiently, and provides a principled and practical recipe for extending high-quality
+ground-state certification to system sizes and observables where rigid NPA level truncations are provably suboptimal.
+
+
+6   Conclusion
+
+We have studied the problem of selecting which moments to include in NPA relaxations for noncommutative polynomial
+optimisation when computational resources are limited. The results span different domains of increasing complexity
+and together establish both the structural richness of the moment-selection landscape and the practical effectiveness of
+the optimization framework developed here.
+Working on the I3322 benchmark, where exhaustive enumeration over all 221 subsets provides ground truth at every
+budget k, we find that the improvement in the relaxation bound is not distributed uniformly across subset sizes, but is
+concentrated in a sharp transition window 5 < k ≤ 19. Within this window, subsets of identical size can yield bounds
+spanning nearly the full range from the NPA1 value to the NPA2 optimum. The landscape is highly heterogeneous in
+this regime: the typical value across random subsets is far from the best achievable value. The root cause is strong
+higher-order synergy among moments — the optimal subset of size k cannot be built by extending the optimal subset of
+size k−1 — which causes greedy strategies to fail entirely in the transition regime.
+The marginal synergy ∆(Sk ) provides a useful convergence diagnostic at no additional computational cost. In the
+transition regime, the standard marginal cost improvement is nearly zero even though large gains remain accessible at
+higher k; the synergy, which measures how much the bound degrades when any single moment is removed from the
+current best subset, stays elevated throughout and decays only once the landscape becomes approximately modular. In
+practice, monitoring ∆(Sk ) alongside the cost curve guards reliably against premature stopping.
+Beyond brute-force approaches, three optimization strategies were introduced — Parallel Tempering, a gradient-trained
+Restricted Boltzmann Machine, and Bayesian Optimization with a random-forest surrogate — and tested. They all
+outperform the greedy baseline by a wide margin, at costs around two orders of magnitude below brute force. PT is
+competitive at low budget; the RBM dominates in the hard transition regime, approaching the optimum up to five orders
+of magnitude more closely than PT despite a tenfold smaller evaluation budget; and both converge at high budget. BO
+trades accuracy in the transition regime for a ∼20-fold reduction in SDP evaluations relative to PT, making it preferable
+when evaluations are the dominant cost. The method that performs best — RBM — is precisely the one whose design
+facilitates collective exploration, consistent with the synergistic character of the landscape.
+
+
+                                                             20
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+Applying the framework to all 174 Bell inequalities in the (4, 4, 2, 2) scenario, where the adding set grows to N = 40
+moments and exhaustive search is infeasible, we find substantial heterogeneity in the moment budget k ∗ required to
+reach a given fraction of the NPA1–NPA2 window: some inequalities converge with only a small fraction of the NPA2
+adding set, while others require nearly the full pool. This confirms that the coarse label “NPA2 bound” conflates
+qualitatively different convergence regimes, and that a moment-selective approach carries genuine operational meaning
+across an entire Bell scenario.
+Extending the framework to the one-dimensional Heisenberg spin chain, where NPA relaxations provide certified
+bounds on energies and observable expectation values, yields two results. First, the physically motivated local basis
+of Ref. [40] is internally compressible for the ground-state energy: a fixed fraction p of its monomials reproduces the
+full local-basis relaxation to an approximately N -independent accuracy, with even p = 0.3 outperforming the full
+NPA2 truncation at most system sizes. For the half-chain correlator CN/2 , by contrast, the compression property breaks
+down, as the error does not plateau with N — reflecting the fundamental mismatch between a locally constructed basis
+and a nonlocal observable. Second, the local basis is not globally optimal at its size: enlarging the candidate pool to
+NPA4 and warm-starting from the local-basis solution improves the certified observable gap on CN/2 by nearly two
+orders of magnitude, demonstrating that genuinely nonlocal monomials are essential for tight certification of long-range
+correlations.
+Looking ahead, the most pressing open question is theoretical: which properties of a noncommutative polynomial
+optimization — the degree of the polynomial, the locality of the algebraic relations, the geometry of the feasible set —
+determine whether a synergy-dominated regime exists and how sharp the transition is. Knowing this would let one
+anticipate landscape difficulty before any SDP is solved. On the algorithmic side, the natural next step is to turn ∆(Sk )
+from a passive diagnostic into an active guide: rather than adding all moments at the next NPA level uniformly, one
+could grow the hierarchy selectively in the directions the synergy identifies as most structurally important, making NPA
+relaxations themselves budget-aware. We expect synergy-dominated landscapes to be the rule rather than the exception
+whenever the objective encodes the collective behaviour of many interacting degrees of freedom — a situation that
+arises across steady-state certification [27], dimension witnesses, and many-body problems beyond the Heisenberg
+chain — precisely the settings where higher NPA levels are most needed and expensive.
+
+Code availability
+The code implementing the moment optimization and reproducing all numerical results is available at https://
+github.com/Ciscone7/OptimalMomentsNPA.
+
+Acknowledgments
+F.F is fellow of Eurecat’s “Vicente López” Ph.D. grant program. The authors acknowledge financial support from
+the Government of Spain (Severo Ochoa CEX2019-000910-S and FUNQIP), Fundació Cellex, Fundació Mir-Puig,
+Generalitat de Catalunya (CERCA program). T.K. additionally acknowledges funding from the Swiss National Science
+Foundation (projects 214458 and 235415)
+
+References
+ [1] Antonio Acín, Nicolas Brunner, Nicolas Gisin, Serge Massar, Stefano Pironio, and Valerio Scarani. Device-
+     independent security of quantum cryptography against collective attacks. Phys. Rev. Lett., 98:230501, Jun
+     2007.
+ [2] Francisco Barahona. On the computational complexity of Ising spin glass models. Journal of Physics A:
+     Mathematical and General, 15(10):3241–3253, 1982.
+ [3] Eric Bertin. Global fluctuations and Gumbel statistics. Physical Review Letters, 95:170601, 2005.
+ [4] H. Bethe. Zur Theorie der Metalle. I. Eigenwerte und Eigenfunktionen der linearen Atomkette. Zeitschrift für
+     Physik, 71:205–226, 1931.
+ [5] Ola Bratteli and Derek W. Robinson. Operator Algebras and Quantum Statistical Mechanics 1. Springer, Berlin,
+     Heidelberg, 2nd edition, 1987.
+ [6] Leo Breiman. Random forests. Machine Learning, 45(1):5–32, 2001.
+ [7] Nicolas Brunner, Daniel Cavalcanti, Stefano Pironio, Valerio Scarani, and Stephanie Wehner. Bell nonlocality.
+     Reviews of Modern Physics, 86(2):419–478, 2014.
+
+
+                                                           21
+                           Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+ [8] Daniel Collins and Nicolas Gisin. A relevant two-qubit Bell inequality inequivalent to the CHSH inequality.
+     Journal of Physics A: Mathematical and General, 37(5):1775–1787, 2004.
+ [9] E. Zambrini Cruzeiro and N. Gisin. Complete list of tight bell inequalities for two parties with four binary settings.
+     Phys. Rev. A, 99:022104, Feb 2019.
+[10] David J. Earl and Michael W. Deem. Parallel tempering: theory, applications, and new perspectives. Physical
+     Chemistry Chemical Physics, 7(23):3910–3916, 2005.
+[11] Ian Goodfellow, Yoshua Bengio, and Aaron Courville. Deep Learning. MIT Press, Cambridge, MA, 2016.
+[12] Timothy Heightman and Marcin Płodzién. Deep learning in classical and quantum physics. arXiv preprint
+     arXiv:2508.10666, 2025.
+[13] Geoffrey E. Hinton. Training products of experts by minimizing contrastive divergence. Neural Computation,
+     14(8):1771–1800, 2002.
+[14] Geoffrey E. Hinton. A practical guide to training restricted Boltzmann machines. In Grégoire Montavon,
+     Genevieve B. Orr, and Klaus-Robert Müller, editors, Neural Networks: Tricks of the Trade, pages 599–619.
+     Springer, 2012.
+[15] Geoffrey E. Hinton, Simon Osindero, and Yee-Whye Teh. A fast learning algorithm for deep belief nets. Neural
+     Computation, 18(7):1527–1554, 2006.
+[16] Iris A. M. Huijben, Wouter Kool, Max B. Paulus, and Ruud J. G. Van Sloun. A review of the Gumbel-max trick
+     and its extensions for discrete stochasticity in machine learning. IEEE Transactions on Pattern Analysis and
+     Machine Intelligence, 45(2):1353–1371, 2022.
+[17] Koji Hukushima and Koji Nemoto. Exchange Monte Carlo method and application to spin glass simulations.
+     Journal of the Physical Society of Japan, 65(6):1604–1608, 1996.
+[18] L. Hulthén. Über das Austauschproblem eines Kristalles. Arkiv för Matematik, Astronomi och Fysik, 26A(11):1–
+     106, 1938.
+[19] Frank Hutter, Holger H. Hoos, and Kevin Leyton-Brown. Sequential model-based optimization for general
+     algorithm configuration. In Learning and Intelligent Optimization, volume 6683 of Lecture Notes in Computer
+     Science, pages 507–523. Springer, 2011.
+[20] Scott Kirkpatrick, C. Daniel Gelatt, and Mario P. Vecchi. Optimization by simulated annealing. Science,
+     220(4598):671–680, 1983.
+[21] Jean B. Lasserre. Global optimization with polynomials and the problem of moments. SIAM Journal on
+     Optimization, 11(3):796–817, 2001.
+[22] David A. Levin and Yuval Peres. Markov Chains and Mixing Times. American Mathematical Society, Providence,
+     RI, 2nd edition, 2017.
+[23] Andrew Lucas. Ising formulations of many NP problems. Frontiers in Physics, 2:5, 2014.
+[24] Chris J. Maddison, Andriy Mnih, and Yee Whye Teh. The concrete distribution: A continuous relaxation of
+     discrete random variables. In International Conference on Learning Representations (ICLR), 2017.
+[25] Nicholas Metropolis, Arianna W. Rosenbluth, Marshall N. Rosenbluth, Augusta H. Teller, and Edward Teller.
+     Equation of state calculations by fast computing machines. The Journal of Chemical Physics, 21(6):1087–1092,
+     1953.
+[26] Marc Mézard, Giorgio Parisi, and Miguel Angel Virasoro. Spin Glass Theory and Beyond. World Scientific,
+     Singapore, 1987.
+[27] Luke Mortimer, Donato Farina, Grazia Di Bello, David Jansen, Andreas Leitherer, Pere Mujal, and Antonio Acín.
+     Certifying steady-state properties of open quantum systems. Phys. Rev. Res., 7:033237, Sep 2025.
+[28] Miguel Navascués, Stefano Pironio, and Antonio Acín. Bounding the set of quantum correlations. Physical
+     Review Letters, 98:010401, 2007.
+[29] Miguel Navascués, Stefano Pironio, and Antonio Acín. A convergent hierarchy of semidefinite programs
+     characterizing the set of quantum correlations. New Journal of Physics, 10:073013, 2008.
+[30] Károly F. Pál and Tamás Vértesi. Maximal violation of a bipartite three-setting, two-outcome Bell inequality
+     using infinite-dimensional quantum systems. Physical Review A, 82(2):022116, 2010.
+[31] Stefano Pironio, Miguel Navascués, and Antonio Acín. Convergent relaxations of polynomial optimization
+     problems with noncommuting variables. SIAM Journal on Optimization, 20(5):2157–2180, 2010.
+
+
+                                                           22
+                          Moment Optimization in the Navascués-Pironio-Acín hierarchy
+
+
+[32] Borja Requena, Gorka Muñoz Gil, Maciej Lewenstein, Vedran Dunjko, and Jordi Tura. Certificates of quantum
+     many-body properties assisted by machine learning. Physical Review Research, 5(1):013097, 2023.
+[33] Gustave Robichon and Tilloy Antoine. Bootstrapping the stationary state of bosonic open quantum systems. arXiv
+     preprint arXiv:2410.07384, 2024.
+[34] Bobak Shahriari, Kevin Swersky, Ziyu Wang, Ryan P. Adams, and Nando De Freitas. Taking the human out of the
+     loop: a review of Bayesian optimization. Proceedings of the IEEE, 104(1):148–175, 2016.
+[35] Richard S. Sutton and Andrew G. Barto. Reinforcement Learning: An Introduction. MIT Press, Cambridge, MA,
+     2nd edition, 2018.
+[36] Michalis K. Titsias and Christopher Yau. The Hamming ball sampler. Journal of the American Statistical
+     Association, 112(520):1598–1611, 2017. arXiv preprint arXiv:1504.08133 (2015).
+[37] Boris S. Tsirelson. Quantum analogues of the Bell inequalities. The case of two spatially separated domains.
+     Journal of Soviet Mathematics, 36(4):557–570, 1987.
+[38] George Tucker, Andriy Mnih, Chris J. Maddison, John Lawson, and Jascha Sohl-Dickstein. REBAR: low-variance,
+     unbiased gradient estimates for discrete latent variable models. Advances in Neural Information Processing
+     Systems, 30, 2017.
+[39] Thomas F. Varley. A scalable synergy-first backbone decomposition of higher-order structures in complex systems.
+     npj Complexity, 1(9), 2024.
+[40] Jie Wang, Jacopo Surace, Irénée Frérot, Benoît Legat, Marc-Olivier Renou, Victor Magron, and Antonio Acín.
+     Certifying ground-state properties of many-body systems. Physical Review X, 14(3):031006, 2024.
+[41] Ronald J Williams. Simple statistical gradient-following algorithms for connectionist reinforcement learning.
+     Machine learning, 8(3):229–256, 1992.
+[42] Peter Wittek. Algorithm 950: Ncpol2sdpa—sparse semidefinite programming relaxations for polynomial opti-
+     mization problems of noncommuting variables. ACM Transactions on Mathematical Software, 41(3):21, 2015.
+
+
+
+
+                                                         23
+

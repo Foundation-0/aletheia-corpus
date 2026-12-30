@@ -1,0 +1,198 @@
+--- a/verify_heisenberg_lti.py
++++ b/verify_heisenberg_lti.py
+@@ -12,7 +12,7 @@
+      coefficients of H (couplings J for bonds, 0 for all else, identity included);
+   2. SU(2) invariance (W is a combination of site permutations; [W,S^-]=0 is
+      also evaluated on explicit basis states);
+-  3. W - e >= 0 on the S^z=0 (|C| even) or S^z=1/2 (|C| odd) space, which implies
++  3. W - e >= 0 on the S^z=0 (|C| even) or S^z=-1/2 (|C| odd) space, which implies
+      W - e >= 0 everywhere; done block by block for an exact symmetry splitting.
+ 
+ Usage: verify_heisenberg_lti.py [--jobs=N] [--torus-check] [certificate.json ...]
+@@ -160,6 +160,7 @@
+ 
+ SMALL = 24     # blocks up to this size use Fraction LDL^T
+ SLOT = 64      # bits per packed matrix entry
++SIGNED_LIMIT = 1 << (SLOT - 1)
+ 
+ 
+ _BIAS = {}
+@@ -186,6 +187,7 @@
+     m = memoryview(buf).cast("q")
+     for i, x in enumerate(row):
+         if x:
++            require(-SIGNED_LIMIT < x < SIGNED_LIMIT, "signed slot bound")
+             m[i] = x
+     b = _bias(len(row))
+     return (int.from_bytes(buf, "little") ^ b) - b
+@@ -211,13 +213,17 @@
+     n = len(rows)
+     limit = 1 << 62
+     require(0 < diag_max < limit, "entry bound")
++    require(0 <= shift < (1 << 61), "diagonal shift bound")
+     packed, cols = [], [[] for _ in range(n)]
++    norm2 = [0]*n
+     half = []
+     for j in range(n):
+         ln = n - j
+         mask = (1 << (SLOT*ln)) - 1
+         b = _bias(ln)
+         s = 0
++        # Every partial dot product has magnitude < 2^62 by Cauchy-Schwarz.
++        # Each scaled entry and the shift have magnitude < 2^61.
+         for c, p in zip(cols[j], packed):
+             s += c*p
+         # the diagonal entry of row j occupies the top slot, number ln-1
+@@ -232,15 +238,14 @@
+         q = [(x+h)//u for x in v]
+         q[-1] = u
+         half.append((u+1) >> 1)
+-        for c, y in zip(reversed(cols), q):     # q[0] belongs to column n-1
+-            c.append(y)
++        for k, y in enumerate(q):               # q[0] belongs to column n-1
++            i = n-1-k
++            norm2[i] += y*y
++            require(norm2[i] < limit, "slot bound")
++            cols[i].append(y)
+         packed.append(pack(q))
+         if j & 63 == 63:
+             packed = [((p + b) & mask) - b for p in packed]
+-    # A-posteriori proof that no 64-bit slot ever overflowed: by Cauchy-Schwarz every
+-    # partial sum of U_ki U_kj is bounded by max_i sum_k U_ki^2.
+-    for c in cols:
+-        require(sum(x*x for x in c) < limit, "slot bound")
+     before = 0
+     for j in range(n):          # row j of R: entries (i,j), i<j, and (j,i), i>j
+         if shift < before + (n-1-j)*half[j]:
+@@ -335,6 +340,7 @@
+ def check_group(lat, sites, group):
+     n = len(sites)
+     ident = tuple(range(n))
++    require(all(is_int(i) for p in group for i in p), "permutation indices")
+     require(group and group[0] == ident, "group must start with the identity")
+     els = set(group)
+     require(len(els) == len(group), "group repeats")
+@@ -492,6 +498,10 @@
+ 
+ def positivity(n, group, plan, table, ident_coeff, denom, e_cell, stats):
+     """Exact check of sum_k c_k pi_k + c_I - denom*e_cell >= 0 on the middle S^z space."""
++    # Each expanded coefficient enters one bucket once per representative.
++    # This bounds every partial signed sum, even in discarded columns.
++    require(sum(abs(v) for v in table.values()) < SIGNED_LIMIT,
++            "signed projection slot bound")
+     up, full = n // 2, (1 << n) - 1
+     states = [s for s in range(1 << n) if bin(s).count("1") == up]
+     # integer matrix  q*(sum c pi + c_I) - p, where denom*e_cell = p/q
+@@ -576,11 +586,14 @@
+                 stop = ia-1 if ia else None
+                 f = oa*q*eq[a]
+                 row = [f*lst[b]*t for b, t in zip(keep[:stop:-1], eqk[:stop:-1])]
++                # Apply q, the identity and the energy shift in unbounded integers.
+                 row[-1] += oa*shift_const*eq[a]*eq[a]
+                 if row[-1] < 0:
+                     raise Reject("negative diagonal entry")
+                 dmax[si] = max(dmax[si], row[-1])
+                 amax[si] = max(amax[si], max(row), -min(row))
++                if len(keep) > SMALL:
++                    require(amax[si] < (1 << 61), "shifted entry bound")
+                 rows.append(row if len(keep) <= SMALL else pack(row))
+         for si, (sign, keep, index, rows, eqk) in enumerate(sectors):
+             m = len(keep)
+@@ -606,6 +619,9 @@
+ 
+ 
+ def verify_lower(cert, lattices):
++    require(isinstance(cert, dict) and set(cert) == {
++        "kind", "lattice", "couplings", "sites", "group", "denominator",
++        "identity", "terms", "e_lb"} and cert["kind"] == "lower", "lower fields")
+     lat = lattices.setdefault(cert["lattice"], None) or Lattice(cert["lattice"])
+     lattices[cert["lattice"]] = lat
+     sites = [tuple(s) for s in cert["sites"]]
+@@ -615,8 +631,11 @@
+             "not lattice sites")
+     denom, ident = cert["denominator"], cert["identity"]
+     require(is_int(denom) and denom > 0 and is_int(ident), "bad denominator")
+-    target = {k: parse_fraction(v) for k, v in cert["couplings"].items()}
+-    require(set(target) <= set(lat.bonds) and target.get("J1") == 1, "couplings")
++    couplings = cert["couplings"]
++    require(isinstance(couplings, dict) and set(couplings) == set(lat.bonds),
++            "lower couplings")
++    target = {k: parse_fraction(v) for k, v in couplings.items()}
++    require(target["J1"] == 1, "J1")
+     group = [tuple(p) for p in cert["group"]]
+     check_group(lat, sites, group)
+     reps = load_terms(cert["terms"], n)
+@@ -718,9 +737,15 @@
+ 
+     The state has S^z=0 and definite spin-flip parity, so <S_i>=0 on every site
+     and all bonds between tiles have zero expectation."""
++    require(isinstance(cert, dict) and set(cert) == {
++        "kind", "lattice", "couplings", "tile", "amplitudes", "e_ub"}
++        and cert["kind"] == "upper", "upper fields")
+     require(cert["lattice"] == "square", "upper bounds are for the square lattice")
++    couplings = cert["couplings"]
++    require(isinstance(couplings, dict) and set(couplings) == {"J1", "J2"},
++            "upper couplings")
+     lx, ly = cert["tile"]
+-    require(is_int(lx) and is_int(ly) and 1 <= lx*ly <= 16, "tile")
++    require(is_int(lx) and is_int(ly) and lx > 0 and ly > 0 and lx*ly <= 16, "tile")
+     n = lx*ly
+     j2 = parse_fraction(cert["couplings"]["J2"])
+     require(parse_fraction(cert["couplings"]["J1"]) == 1, "J1")
+@@ -773,13 +798,24 @@
+     return (cert["lattice"], c.get("J2", Fraction(0)))
+ 
+ 
++def unique_fields(pairs):
++    fields = dict(pairs)
++    require(len(fields) == len(pairs), "repeated JSON key")
++    return fields
++
++
++def read_certificate(raw):
++    return json.loads(raw, parse_float=_no_float, parse_constant=_no_float,
++                      object_pairs_hook=unique_fields)
++
++
+ def process(name, folder):
+     """Verify one file.  Returns (ok, kind, key, [num, den], text)."""
+     with open(os.path.join(folder, name), "rb") as fh:
+         raw = fh.read()
+     head = "%s sha256=%s" % (name, hashlib.sha256(raw).hexdigest()[:16])
+     try:
+-        cert = json.loads(raw, parse_float=_no_float, parse_constant=_no_float)
++        cert = read_certificate(raw)
+         if cert["kind"] == "lower":
+             e, info = verify_lower(cert, {})
+             text = "PASS %s\n     e0/site >= %d/%d  (= %s...)\n     %s" % (
+@@ -839,17 +875,21 @@
+     folder = os.path.join(base, "certificates")
+     jobs = min(8, os.cpu_count() or 1)
+     if "--torus-check" in argv:
++        _self_test_packing()
+         bad = 0
+         for name in sorted(f for f in os.listdir(folder) if f.endswith(".json")):
+-            with open(os.path.join(folder, name), "rb") as fh:
+-                cert = json.loads(fh.read(), parse_float=_no_float, parse_constant=_no_float)
+-            if cert["kind"] == "lower":
+-                try:
+-                    print("torus check %s: L=%d, %d sites: ok" % ((name,) + torus_check(cert)))
+-                except Reject as exc:
+-                    bad += 1
+-                    print("torus check %s: FAIL %s" % (name, exc))
+-                sys.stdout.flush()
++            try:
++                with open(os.path.join(folder, name), "rb") as fh:
++                    cert = read_certificate(fh.read())
++                if cert["kind"] == "upper":
++                    verify_upper(cert)
++                    continue
++                verify_lower(cert, {})
++                print("torus check %s: L=%d, %d sites: ok" % ((name,) + torus_check(cert)))
++            except (Reject, KeyError, TypeError, ValueError, OverflowError, IndexError) as exc:
++                bad += 1
++                print("torus check %s: FAIL %s" % (name, exc))
++            sys.stdout.flush()
+         return 1 if bad else 0
+     names = []
+     for a in argv:

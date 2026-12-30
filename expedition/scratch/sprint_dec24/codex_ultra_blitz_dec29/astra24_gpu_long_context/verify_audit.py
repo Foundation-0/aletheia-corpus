@@ -7,7 +7,6 @@ import io
 import json
 import math
 from pathlib import Path
-import re
 import sys
 
 import numpy as np
@@ -17,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import stimuli
 
 PLAN_PIN = '02bf9bafddb985951817c54a9e5a24d8629b726337ac8c8486ef86fb38042ddf'
-RECEIPT_PIN = 'PENDING'
+RECEIPT_PIN = '0b2ed577696e5aa3bf2bb757cde8059e0e784c6cb67c9928127f8b20ce75a283'
 LENGTHS = (1024, 2048, 4096, 8192)
 PRIMARY = LENGTHS[:3]
 SEEDS = (24017, 24043, 24089)
@@ -25,6 +24,8 @@ BANKS = [(1, 2), (4, 8), (16, 32), (1, 1)]
 ARMS = 'ACRH'
 NAMES = ('NUM',) + tuple(f'W{t}' for t in LENGTHS) + tuple(f'J{s}' for s in SEEDS)
 TABLES = ('TRAIN_SCALING', 'DECODE_SCALING', 'WIKITEXT_NLL', 'EXTRAPOLATION', 'NEEDLE_RECALL')
+
+
 class Invalid(RuntimeError):
     pass
 
@@ -225,6 +226,7 @@ def check_meter(trace, times, key, obs):
 
 def load_runs(names=NAMES):
     runs, meters, compiled, summary, lifetimes = {}, {}, {}, [], []
+    env = read('ENVIRONMENT.json')
     for name in names:
         successes = 0
         for log in sorted((HERE/'raw').glob(name+'.*.log')):
@@ -240,6 +242,9 @@ def load_runs(names=NAMES):
             lifetimes.append((meta['started'], post))
             check('RTX 3080' in meta['device'] and meta['sm'] == [8, 6] and
                   7.5*2**30 < meta['device_bytes'] <= 8.1*2**30, 'hardware')
+            check(meta['nvml_binding'] == env['nvml_module_sha256'] and
+                  meta['triton'] == env['packages']['triton'] and
+                  meta['torch'].split('+')[0] == env['packages']['torch'], 'software')
             for f, code in meta['source'].items():
                 data = raw(f)
                 if meta['state'] == 'failed' and f == 'stimuli.py':
@@ -286,6 +291,8 @@ def load_runs(names=NAMES):
             meters.update(active)
         check(successes == 1, 'missing or repeated run ' + name)
     lifetimes.sort()
+    check(env['preregistration_sha256'] == PLAN_PIN and
+          env['registration_ns'] <= env['checksum_ns'] < lifetimes[0][0], 'preregistration order')
     check(all(b < c for (_, b), (c, _) in zip(lifetimes, lifetimes[1:])), 'overlapping workers')
     return runs, meters, compiled, summary
 

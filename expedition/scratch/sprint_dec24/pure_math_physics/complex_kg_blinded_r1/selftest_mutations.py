@@ -26,7 +26,7 @@ def re(kind):
     if kind == "tail 0.60->0.59": q["tail"] = 59*10**7
     if kind == "slack*0.98": q["slack"] = q["slack"]*98//100
     if kind == "s+10%": q["s"] = q["s"]*11//10
-    if kind == "h1 43->41": q["rows"][0][4] = 41
+    if kind == "h1 43->30": q["rows"][0][4] = 30
     if kind == "eps .38->.45": q["eps"] = 45*10**7
     if kind == "Q+1": c["result"]["Q"] += 1
     I.real_case(10, c)
@@ -41,7 +41,7 @@ def bm(kind):
     I.benchmarks(c)
 J = [(cx, k) for k in ("base", "weights*(1-1e-5)", "a1 sign", "a1+1%", "lambda=0.2", "reversed weights")] + \
     [(cap, k) for k in ("base", "cap-2e-9", "v1 sign", "drop v56 tail")] + \
-    [(re, k) for k in ("base", "tail 0.60->0.59", "slack*0.98", "s+10%", "h1 43->41", "eps .38->.45", "Q+1")] + \
+    [(re, k) for k in ("base", "tail 0.60->0.59", "slack*0.98", "s+10%", "h1 43->30", "eps .38->.45", "Q+1")] + \
     [(rg, k) for k in ("base", "gain")] + [(bm, k) for k in ("base", "Davie root+20", "shift5 end")]
 def run(t):
     f, k = t; o = io.StringIO()

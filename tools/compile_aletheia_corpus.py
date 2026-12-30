@@ -541,6 +541,9 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     "task-80128.log",
     "task-80211.log",
     "task-80308.log",
+    # Cycle 137: fetched third-party arxiv HTML whose reference list links to the
+    # excluded recon org (air-gap; .html is outside the text-scrub extension set).
+    "ground-state-energy-spin-half-triangular-heisenberg-antiferromagnet.html",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,

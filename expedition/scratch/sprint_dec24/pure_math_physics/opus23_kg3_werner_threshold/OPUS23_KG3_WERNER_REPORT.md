@@ -16,7 +16,7 @@ The proof is computer-assisted: the lemmas below plus one run of `verify_kg3_wer
 
 **Two departures from the brief.**
 
-1. **The verifier takes about 332 s with 4 processes, not under 60 s.** The loss from the polynomial filter is about 2.0/m^2, so this mixture needs N of about 2700 or more to beat the record at all. At N = 3401 the certificate needs 951,160,000 node products. I did not find a certificate that beats the record and checks in under 60 s.
+1. **The verifier takes about 319-450 s with 4 processes, not under 60 s.** The loss from the polynomial filter is about 2.0/m^2, so this mixture needs N of about 2700 or more to beat the record at all. At N = 3401 the certificate needs 951,160,000 node products. I did not find a certificate that beats the record and checks in under 60 s.
 2. **The certificate inequality is slightly weaker than the one in the brief.** I prove v_c >= r_m c_1 / (1 + kappa sum|c_n|) with kappa = 1.7823, not v_c >= r_m c_1 - sum|c_n|. The weaker form needs only Krivine's bound, proved below. The difference here is under 1e-7.
 
 The target 0.6919860 named in the brief was not reached. The lower bound K_G(3) > 1.44508879 was not worked on.
@@ -168,7 +168,7 @@ VERIFIED
 
 ## Checks
 
-* **Three runs** (`-I -B`, `-I -O -B`, `-I -B -W error`): three-way parity is NOT established in this version of the report. 1 of 3 runs ended with exit 0 and VERIFIED. `run 1 [-I -B] exit 0 seconds 332`: stdout SHA-256 `5bcd2d15d480311fa112dbfa141c944f7090376aa092547a9930897965ad5b46`, stderr 0 bytes. 2 run(s) had not finished when it was written.
+* **Three runs** (`-I -B`, `-I -O -B`, `-I -B -W error`): all three exited 0 with byte-identical stdout and empty stderr. Stdout SHA-256 `5bcd2d15d480311fa112dbfa141c944f7090376aa092547a9930897965ad5b46`. Times 332, 319, 450 s on 4 worker processes (the mutation audit ran alongside the first). .
 * **Mutations:** 148 of 148 mutants killed, 0 survivors (weights 17/17, structure 3/3, root 11/11, degree 9/9, radii 6/6, cells 20/20, claim 10/10, enclosures 26/26, constants 7/7, purity 8/8, curve validity 11/11, curve coefficients 20/20).
   Curve-coefficient mutants were judged on degrees n <= 21 only (old pair contribution replaced by the new one at every 8th node), not by a full rerun for each mutant. The other mutants go through the verifier's own functions.
 * **Division check:** the audit replaces every `/` in the verifier by a checked division. division sites 36 executed 32 calls 84779 all Fraction. The 4 sites not executed are all in `main()`: one `Path` join and three uses of `1 / claim` or `RECORD_K - 1 / claim`, where `claim` is a `Fraction`. The curve routine was run on one curve, the other routines on the full certificate data.

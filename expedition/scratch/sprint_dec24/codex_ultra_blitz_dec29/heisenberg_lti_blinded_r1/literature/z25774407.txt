@@ -1,0 +1,1928 @@
+                THE QUANTUM SIGN PROBLEM STAYS EXPONENTIAL
+                     IN FOUR COLD FRUSTRATED MAGNETS,
+                       HOWEVER YOU ROTATE EACH SPIN
+
+                                                     DAVE GOEL
+
+                         December 21, 2026, 20:36 UTC1 · mathpreprints.org/GGJCF.BYJZP
+
+
+
+           Abstract. World-line quantum Monte Carlo simulations of frustrated magnets suffer from the sign
+           problem: in the usual bases some configuration weights are negative, and the average sign decays
+           exponentially with the number of spins. Although a suitable rotation of each single spin removes the
+           signs completely in some models, it was open whether such rotations can stop the exponential decay
+           on large frustrated lattices. We prove that they cannot, at low temperature and without a magnetic
+           field, for the nearest-neighbor spin-1/2 Heisenberg antiferromagnet on large periodic triangular,
+           kagome and pyrochlore lattices, and also on the square lattice with a next-nearest-neighbor coupling
+           between 0.27 and 1.81 times the nearest-neighbor one. On the triangular lattice at zero temperature,
+           the free-energy cost per spin that drives this decay is at least 0.1158 times the exchange coupling,
+           and similar bounds hold for some anisotropic couplings and with some added Dzyaloshinskii–Moriya
+           terms. By contrast, rotations of larger clusters of spins, or of the orbitals in the Hubbard model,
+           can remove the signs in some cases.2
+
+                                                 1. Introduction
+   Above one dimension, quantum Monte Carlo is the most efficient unbiased method for quantum
+magnets [1, 2], provided that all configuration weights are nonnegative. On frustrated lattices this
+condition fails in the usual bases. One can still sample according to the absolute values of the
+weights and correct for the signs afterwards, but the average sign decays exponentially with both
+the number of spins and the inverse temperature, and the statistical errors grow accordingly [3, 4].
+Simulations of interacting fermions run into the same difficulty [3, 5], and the sign problem remains
+“a central unresolved challenge in quantum many-body simulations” [6].
+   Whether negative weights appear depends on the basis in which the Hamiltonian is written. The
+square lattice, for example, splits into two sublattices such that the nearest neighbors of each site all
+lie in the other one. If every spin of one sublattice is rotated by π about the z axis, all off-diagonal
+matrix elements of the nearest-neighbor Heisenberg antiferromagnet become nonpositive, and no
+negative weights occur [7, 8]. No such splitting exists for the triangular lattice, or for the square
+lattice with next-nearest-neighbor couplings. Every Hamiltonian is of course free of signs in its own
+eigenbasis, but for a large lattice that basis is out of reach. The practical question is how much
+a simple change of basis can gain [9]. The simplest choice is to rotate each spin separately, while
+numerical searches for better bases have mostly rotated pairs or triples of spins [9, 10, 11]. Here
+we prove a limit to what rotations of single spins can achieve. For the Heisenberg antiferromagnet
+without a magnetic field on the triangular, kagome and pyrochlore lattices, and on the square lattice
+   2020 Mathematics Subject Classification. Primary 82B10, 82B20; Secondary 82M31, 15A42.
+   Key words and phrases. quantum Monte Carlo sign problem, frustrated quantum magnets, single-site unitary
+rotations, stoquastic Hamiltonians, Anderson cluster bounds, Hubbard model.
+   1
+     Public chronology (UTC; mathpreprints.org/GGJCF.BYJZP and timestamp proofs):
+• 2026-12-30, 01:45 UTC — v3: doi:10.5281/zenodo.25774407 · GitHub v3
+• 2026-12-23, 12:20 UTC — v2: doi:10.5281/zenodo.25563872 · GitHub v2
+• 2026-12-21, 20:38 UTC — v1: doi:10.5281/zenodo.25504226 (latest 25504225) · GitHub v1
+
+   2
+       Lean 4 source: https://github.com/david44hello/paper_qmc_sign_problem_lower_bounds/tree/main/lean
+ 2                                                                          DAVE GOEL
+
+
+                                 Triangular                     Pyrochlore                            Kagome                  Square, J2 = 0.65 J1
+
+
+
+
+                         (a) Previously known
+                  0.3
+
+least sign cost   0.2
+                                                                         open for all four:
+                                                             can the cost go to zero on large lattices?
+
+per spin (in J)
+                  0.1
+                                                     (cost above zero: the average sign is exponentially small)
+                  0.0
+
+                         (b) This paper
+                  0.3                      at T = 0:                      at T = 0:                         at T = 0:                    at T = 0:
+                                     cost ≥ 0.1158 J                cost ≥ 0.1849 J                   cost ≥ 0.0271 J              cost ≥ 0.2627 J1
+
+least sign cost   0.2
+                                        not excluded                   not excluded                      not excluded                  not excluded
+
+
+per spin (in J)   0.1                    ruled out
+                                                                                                      ruled out
+                                                                                                      (T < 0.039 J)
+                                                         ruled out                                                        ruled out
+                  0.0
+                        0.0    0.1     0.2   0.3       0.0    0.1     0.2    0.3      0.0       0.1     0.2    0.3      0.0     0.1   0.2   0.3
+                              temperature T /J               temperature T /J               temperature T /J                   temperature T /J1
+
+                        Figure 1. The least free-energy cost of the signs per spin, over all rotations of
+                        single spins, for the spin- 12 Heisenberg antiferromagnet without a magnetic field on
+                        four frustrated lattices. A positive cost means that the average sign is exponentially
+                        small in the number N of spins: it equals e−N ·cost/T . (a) One can decide whether
+                        such rotations remove the signs completely [12]. To our knowledge, no positive lower
+                        bound for the cost was known that holds for all lattice sizes. (b) We prove the bound
+                        c − T ln 2 with the constants c of the Main Theorem. It holds for every choice of
+                        rotations and for every periodic lattice with at least three unit cells in each direction.
+                        For the kagome lattice it is positive only for T < 0.039 J. Here J couples nearest
+                        neighbors. On the square lattice, J1 couples nearest and J2 next-nearest neighbors,
+                        and J1 is the unit.
+
+ with two competing couplings of similar strength, the average sign at low temperature remains
+ exponentially small in the number of spins, no matter how each single spin is rotated (Figure 1).
+
+ The cost of the signs. To see where the signs come from, we write the partition function at
+ inverse temperature β as
+                                                                  β m                      
+                                                     Z(H) = Tr e−βH = lim Tr I −
+                                                                    H .
+                                                    m→∞           m
+ In a given basis, the trace is a sum over closed paths of m basis states, the world lines of the
+ simulation [2, 13], and the weight of a path is a product of matrix entries. Each off-diagonal entry of
+ H enters with a minus sign. If all these entries are real and nonpositive, every weight is nonnegative,
+ and H is called stoquastic. If not, a simulation samples the moduli of the weights. This means
+                                                        THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                              3
+
+
+                                      (a) Previously known
+                               0.5
+
+
+
+
+ least sign cost per spin/J1
+                                         no cost at J2 = 0:
+                               0.4       all weights are
+                                         nonnegative
+                               0.3
+                                                                            open: can the cost go to zero on large lattices?
+                               0.2
+
+                               0.1
+
+                               0.0
+
+                                      (b) This paper
+                               0.5
+
+
+
+
+ least sign cost per spin/J1
+                                         no cost at J2 = 0:                                          lowest cost found,
+                               0.4       all weights are                                             4 × 4 lattice (unrotated basis)
+                                         nonnegative
+                               0.3                                                                                           not excluded
+
+                               0.2
+                                                                                                                    proved floor
+                               0.1
+                                                                   ruled out for every single-site rotation
+                               0.0
+                                  0.00           0.25           0.50          0.75            1.00           1.25          1.50         1.75   2.00
+                                                              frustration J2 /J1 on the square lattice, zero temperature
+
+                                     Figure 2. The square lattice with couplings J1 between nearest and J2 between
+                                     next-nearest neighbors, at zero temperature. The six green points are the certified
+                                     floors of Table 1. The lines between them, and down to zero near 0.264 and 1.815,
+                                     are floors as well (Remark 2). They are positive for 0.27 ≤ J2 /J1 ≤ 1.81. For other
+                                     ratios J2 /J1 > 0 we prove no floor. The floor holds for every periodic lattice with
+                                     sides at least 3, hence also for the 4×4 lattice on which the blue costs were computed
+                                     (Section 4).
+
+
+that it simulates another Hamiltonian, in which every off-diagonal entry is replaced by minus its
+modulus.
+   Let H act on N spins, and let U be the unitary that changes the basis. We write H (U ) = U † HU
+                  (U )
+and denote by Habs the Hamiltonian that results from H (U ) by this replacement. The average sign
+is the ratio of the two partition functions,
+                                                         Z(H)             −βN ∆f (β,U )                                            (U ) 
+                                         ⟨sign⟩β,U =          (U ) 
+                                                                     =e                   ,     ∆f (β, U ) := fβ (H) − fβ Habs ≥ 0,              (1)
+                                                        Z Habs
+
+where fβ (H) = −(βN )−1 ln Z(H) is the free energy per spin. We call ∆f (β, U ) the cost of the signs
+per spin in the basis U . If it stays above a positive constant while N grows, the average sign is
+exponentially small in N .
+   For a given Heisenberg model, one can decide efficiently whether rotations of single spins make it
+stoquastic, that is, whether they cure the sign problem completely [12]. If they do not, this alone
+says little about how severe the remaining sign problem is, because the cost per spin could still tend
+to zero on large lattices. We therefore ask: Can rotations of single spins bring the cost per spin to
+zero on large frustrated lattices? At low temperature, the answer is no.
+4                                              DAVE GOEL
+
+
+Main Theorem. Let H be the spin- 12 Heisenberg antiferromagnet with N spins and without a
+magnetic field, on a periodic lattice with at least three unit cells in each direction. The lattice is
+triangular, pyrochlore or kagome with the coupling J > 0 between nearest neighbors, or square with
+the couplings J1 , J2 > 0 between nearest and next-nearest neighbors. For every β > 0,
+                                     N
+                ⟨sign⟩β,U ≤ 2 e−βc          for all U = u1 ⊗ · · · ⊗ uN with ui ∈ SU(2),               (2)
+where
+            c = 0.1158 J (triangular),           c = 0.1849 J (pyrochlore),
+            c = 0.0271 J (kagome),               c = 0.2627 J1 (square, J2 = 0.65 J1 ).
+On the square lattice, (2) holds for every ratio 0.27 ≤ J2 /J1 ≤ 1.81, with a constant c > 0 that
+depends only on J1 and J2 .
+   The bound (2) follows from Theorem 2 with the constants of Table 1 (see also Appendix A),
+and the range on the square lattice comes from Remark 2. Its right side decays exponentially with
+the number of spins as soon as βc > ln 2, which means βJ > 5.99 on the triangular lattice and
+βJ > 25.58 on the kagome lattice. For 100 spins on the triangular lattice at temperature T = J/10,
+for instance, the average sign is at most 10−20 in every such basis, and a simulation would need
+roughly 1040 independent samples or more to resolve it.
+   Equivalently, (2) says that ∆f (β, U ) ≥ c − (ln 2)/β for all rotations, so that the cost at zero
+temperature is at least c per spin. We call such a constant c a floor for the cost. Figure 2 shows the
+floor on the square lattice as a function of J2 /J1 ; for positive ratios outside the range of the theorem,
+the question stays open. Table 1 lists twenty floors, including several for anisotropic exchange and
+for Dzyaloshinskii–Moriya (DM) couplings, all from the general bound of Theorems 1 and 2.
+   Two limitations should be kept in mind. First, ∆f is the cost of the signs in one kind of simulation,
+in which the partition function is expanded in a fixed basis and each off-diagonal matrix element is
+replaced by minus its modulus. Therefore (2) says nothing about algorithms that sum over groups
+of world lines or over auxiliary fields. Second, the theorem covers rotations of single spins only, and
+for some models bases of dimers or larger clusters are known to remove the signs. We return to
+both points in Section 5.
+Earlier work. Complexity. Troyer and Wiese [4] proved that a generic solution of the sign problem
+would solve NP-hard problems. A second line of work asks when local changes of basis make a
+Hamiltonian stoquastic. While this is a hard decision problem in general [6, 14, 15], there are
+efficient algorithms for the Heisenberg-type models that concern us [12] and for two-local qubit
+Hamiltonians without one-local terms [14]. Related work studies the complexity of stoquastic
+Hamiltonians themselves [16] and gives a criterion for nonnegative weights in a fixed basis [17].
+Results of this kind decide whether the signs can be removed, but they do not measure the cost
+that remains if they cannot.
+   Topological obstructions. Hastings [18] showed, under a technical assumption, that commuting
+Hamiltonians in the phase of the double semion model have a sign problem that no local quantum
+circuit removes. Stoquastic Hamiltonians are ruled out in broad classes of chiral topological phases
+as well [19, 20], and there are symmetry-protected obstructions in some non-chiral phases [21]. All
+of these arguments rely on a phase of the right kind, which is not established for the magnets
+considered here, and they give no number for the cost.
+   Better bases in practice. Hangleiter et al. [9] measured the severity of the sign problem by a norm
+of the positive off-diagonal entries. They proved that deciding how far real rotations of single spins
+can reduce this norm is NP-complete in general, and they minimized it numerically for frustrated
+ladders, with the spins grouped into pairs. Bases on pairs and triples of spins have since been
+optimized for the Shastry–Sutherland, kagome and other frustrated Heisenberg models [10, 11],
+and orbital bases for Hubbard models [22] in a method close to configuration-interaction Monte
+Carlo [23, 24].
+                        THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                  5
+
+
+   In special geometries, the eigenbases of dimers and trimers help without any search. They remove
+or reduce the sign problem of the Shastry–Sutherland model [25, 26], of frustrated ladders and
+bilayers [27, 28], and of coupled trimers [29]. A sufficiently strong magnetic field helps too: on the
+triangular and kagome lattices, the average sign then returns to one as the temperature goes to
+zero [30]. For the average fermion sign in a fixed representation there are bounds [31], and its drop
+has been observed near quantum critical points [32]. To our knowledge, however, no bound was
+available that limits all single-site rotations at once on large lattices.
+Idea of the proof. We explain the argument for the Heisenberg antiferromagnet H = J ij Si · Sj
+                                                                                                P
+
+with J > 0, on a lattice where every site has z neighbors. For a fixed single-site rotation U , the
+                              (U )                                 (U )
+comparison Hamiltonian Habs has the off-diagonal entries −|Hab |, and the cost at zero temperature
+                                  (U )
+is the difference e0 (H) − e0 (Habs ) of the two ground-state energies per site. To bound this difference
+from below for all U at once, we look for a part of H (U ) that no rotation can make small.
+   The matrix elements that flip two spins provide such a part. Since an entry of H (U ) that flips
+exactly the spins i and j comes from the bond ij alone, no other bond can cancel it. Each bond
+h has two moduli of this kind, and although a rotation can move weight from one to the other,
+Theorem 1 shows that their sum is fixed:
+                                       (U )    (U )   J
+                                    h00,11 + h01,10 =        for every U.
+                                                      2
+The reason is geometric: the sum is J2 times the largest singular value of the upper left 2 × 2 block
+of a rotation matrix, which is always 1 because two planes through the origin share a line. For a
+general coupling matrix Je the sum may change with U , but it never drops below half the smallest
+singular value of Je .
+                     (U )
+   We now test Habs on the uniform vector 2−N/2 a |a⟩, which Levy and Clark [22] used in the
+                                                       P
+
+same way to choose a basis numerically. The contribution 2−N Tr H of the diagonal vanishes, and
+the entries that flip a single spin are nonpositive and can be dropped. This leaves the two-spin flips,
+which contribute −J/4 for each of the z/2 bonds per site, so
+                                         (U )       zJ
+                                   e0 Habs ≤ −               for every U.
+                                                      8
+    It remains to show that the true energy e0 (H) lies above this ceiling, and this is where frustration
+enters. On a bipartite lattice it does not, because the rotation of one sublattice by π gives
+   (U )
+Habs = H (U ) and hence e0 (H) ≤ −zJ/8. On a frustrated lattice we        write HP as a sum of translated
+copies of a finite cluster and use Anderson’s inequality [33] λmin ( α Hα ) ≥ α λmin (Hα ). A single
+                                                                        P
+
+triangle or tetrahedron only gives back the value −zJ/8, but larger clusters, in which several of
+these units share sites, can do better. On the triangular lattice, a star of seven sites (Section 3)
+yields e0 (H) ≥ −0.6342 J, compared with the ceiling −0.75 J, and the cost is therefore at least
+0.1158 J per site for every single-site rotation on every periodic triangular lattice with sides at
+least 3. Figure 3 shows the two energies for all four lattices, with J2 = 0.5 J1 on the square one.
+                                                                                                    (U )
+    At inverse temperature β, the elementary bounds fβ (H) ≥ e0 (H) − (ln 2)/β and fβ (Habs ) ≤
+        (U )
+e0 (Habs ) leave at least c − (ln 2)/β of a floor c at zero temperature, which is positive for β > (ln 2)/c.
+    Theorems 3 and 4 carry the first step over to cluster unitaries and to orbital rotations of fermions.
+The second step has no such analogue, because off-diagonal weight alone does not exclude a basis
+without signs, and the Hubbard model on four sites indeed has one (Theorem 4(iv)). Section 5
+explains what remains true there.
+
+                                                  2. Setup
+   Let H = H † act on a finite-dimensional Hilbert space H ∼ = CD with a fixed orthonormal basis
+{|a⟩}D                                       (U ) := U † HU and define the comparison Hamiltonian
+     a=1 . For a unitary U ∈ U(D) we write H
+6                                                      DAVE GOEL
+
+
+
+
+                                   without signs:                   true ground state:                 true ground state:
+                                   at or below this line            at or above this line              numerical value
+
+              Triangular                      0.1158
+
+
+              Pyrochlore                               0.1849
+
+
+                 Kagome                                                                       0.0271
+
+    Square, J2 = 0.5 J1                                    0.1937
+
+                                 −0.75      −0.70           −0.65       −0.60         −0.55        −0.50         −0.45
+                                   energy per spin at T = 0 (in units of J, or J1 for the square lattice)
+
+
+            Figure 3. Why the cost cannot vanish. For every single-site rotation, the ground-
+            state energy of the comparison Hamiltonian lies at or below the blue line at − 14 σ̄
+            (Theorem 2(i)). For Heisenberg bonds, σ̄ is the sum of all couplings divided by the
+            number of sites. The ground-state energy of the magnet itself lies at or above the
+            dark green line (Table 1). The gap between the two lines is a floor for the cost. The
+            square lattice is shown at J2 = 0.5 J1 , where a numerical energy is available. The
+            dots are numerical ground-state energies from the literature [34, 35, 36, 37].
+
+    (U )
+Habs of Section 1 by
+                                                            ( (U )
+                                            (U )            Haa ,          a = b,
+                                           Habs ab :=           (U )                                                          (3)
+                                                             −|Hab |,       a ̸= b.
+                                  (U )
+Since H (U ) is Hermitian, Habs is real symmetric, and it is stoquastic by construction. For a lattice
+of N sites and inverse temperature β = T −1 > 0, let
+                           fβ (H) := −(βN )−1 ln Tr(e−βH ),              e0 (H) := N −1 λmin (H)
+                                                                                                                            (U )
+be the free energy and the ground-state energy per site. The cost is ∆f (β, U ) := fβ (H) − fβ (Habs ),
+                                                            (U )
+and at zero temperature ∆f (∞, U ) := e0 (H) − e0 (Habs ). For a compact subgroup G ⊆ U(D) we
+          G
+write ∆fmin  (β) := inf U ∈G ∆f (β, U ) for the least cost, and simply ∆fmin if G = SU(2)N is the group
+                                                             (U )
+of single-site rotations. A ceiling for the energy of Habs that holds for all U gives a floor for the
+least cost. The following lemma provides such ceilings.
+Lemma 1 (Comparison and trial states). For every Hermitian matrix H on CD , every unitary
+U ∈ U(D), and every β ∈ (0, ∞):
+                                                                   (U )
+  (i) For every vector ψ ∈ CD , setting |ψ|a := |ψa | gives ⟨|ψ|, Habs |ψ|⟩ ≤ ⟨ψ, H (U ) ψ⟩, whence
+                (U )                                                                              (U )
+         e0 (Habs ) ≤ e0 (H) and ∆f (∞, U ) ≥ 0. Likewise, Tr(e−βH ) ≤ Tr(e−βHabs ) and ∆f (β, U ) ≥ 0.
+    (ii) For any unit vector Φ ∈ RD≥0 and any subset S ⊆ {(a, b) : a ̸= b} of ordered off-diagonal pairs,
+                                                    (U )
+           summing the off-diagonal moduli |Hab | yields
+                                                D
+                                   (U )     1 X               1 X               (U )
+                               e0 Habs ≤           Φ2a Haa
+                                                        (U )
+                                                             −           Φa Φb |Hab |.                                        (4)
+                                             N a=1             N (a,b)∈S
+                       THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                        7
+
+
+ (iii) For every density matrix ρ ⪰ 0 with Tr ρ = 1 (using the continuous convention 0 ln 0 := 0 on
+       ker ρ),
+                                 (U )   1        (U )   1
+                            fβ Habs ≤      Tr ρ Habs +       Tr(ρ ln ρ).                         (5)
+                                        N                βN
+                         (U )                              (U )                (U )
+Proof. For (i), since Haa ∈ R and Re(ψ̄a Hab ψb ) ≥ −|ψa | |Hab | |ψb | for all a ̸= b, summing
+                             (U )
+over all pairs yields ⟨|ψ|, Habs |ψ|⟩ ≤ ⟨ψ, H (U ) ψ⟩ while ∥|ψ|∥2 = ∥ψ∥2 . For finite β > 0, choosing
+             (U )                      (U )
+c ≥ maxa Haa makes A := cI − Habs entrywise nonnegative with |(cI − H (U ) )ab | ≤ Aab for all
+                                                        β                            β
+a, b. Consequently, for every integer m ≥ 1, |(I + m      (cI − H (U ) ))ab | ≤ (I + m A)ab entrywise, so
+                                                                                     β
+entrywise triangle inequality on the m-fold matrix product yields | Tr((I + m (cI − H (U ) ))m )| ≤
+                                                                                (U )
+        β
+Tr((I + m A)m ). Taking m → ∞ gives eβc Tr(e−βH ) ≤ eβc Tr(e−βHabs ), and multiplying by e−βc > 0
+                                (U )
+yields Tr(e−βH ) ≤ Tr(e−βHabs ). Statement (ii) drops nonpositive off-diagonal terms outside S from
+the Rayleigh quotient of Φ, and (iii) is the Gibbs variational principle: it states that the relative
+                                                   (U )
+entropy of ρ with respect to the Gibbs state of Habs is nonnegative.                               □
+
+                                        3. Rotations of single spins
+   We now carry out the argument for general couplings between pairs of spins. Consider a spin-1/2
+Hamiltonian with arbitrary bilinear couplings and arbitrary site-dependent Zeeman fields on a finite
+simple graph G = (V, E) with |V | = N , so that each pair e = {i, j} of coupled sites has one coupling
+matrix Je :
+                                                                                      3
+                                                                                1
+                                                                                          (Je )µν σiµ σjν ,
+                       X                X                                             X
+               H=                he +         B i · Si ,      he := STi Je Sj =                               (6)
+                    e=(i,j)∈E           i∈V
+                                                                               4 µ,ν=1
+
+where each Je ∈ R3×3 is an arbitrary real matrix with singular values s1 (Je ) ≥ s2 (Je ) ≥ s3 (Je ) =:
+σmin (Je ) ≥ 0, and Bi ∈ R3 . Under any single-site unitary U = N                N
+                                                                   i=1 ui ∈ SU(2) , each ui induces an
+                                                                N
+                                   † µ
+adjoint rotation Oi ∈ SO(3) via ui σi ui = α (Oi )µασiα , transforming   Je to Me := OiT Je Oj ∈ R3×3 .
+                                            P
+                                                                
+                                                        Mxx Mxy
+Denote its top-left 2 × 2 submatrix by (Me )2×2 := Myx Myy .
+   An entry of H (U ) that flips exactly two spins comes from a single bond. The first theorem
+computes these entries and shows how far a rotation can reduce them: the coupling of a bond is a
+3 × 3 matrix, a rotation only selects which 2 × 2 block of it these entries see, and the largest singular
+value of such a block is never below the smallest singular value of the whole matrix.
+Theorem 1 (Two-spin flips under single-site rotations). For every edge e = (i, j) ∈ E of a simple
+graph G = (V, E) and every U = N         k=1 uk ∈ SU(2) :
+                                                         N
+                                       N
+                             ′
+   (i) Distinct edges e ̸= e occupy disjoint matrix    entries at Hamming distance 2 in the computational
+       basis {|0⟩, |1⟩}⊗N , and the Zeeman field i Bi · Si contributes zero to all entries at Hamming
+                                                     P
+
+       distance 2.
+  (ii) On the two-spin basis {|00⟩, |01⟩, |10⟩, |11⟩} of e, let σ1 ≥ σ2 ≥ 0 be the singular values of
+       (Me )2×2 . Then
+                                                                1
+                               |(h(U )      2     (U )      2               2
+                                  e )00,11 | + |(he )01,10 | = ∥(Me )2×2 ∥F ,
+                                                                8
+                                                                1
+                               |(h(U )      2     (U )      2                 
+                                  e )01,10 | − |(he )00,11 | =    det (Me )2×2 ,                      (7)
+                                                                4
+       and consequently
+                                                        1                 1
+                        |(h(U  )             (U )                     
+                           e )00,11 | + |(he )01,10 | = σ1 (Me )2×2 ≥ σmin (Je ).                     (8)
+                                                        2                 2
+       For each individual bond, equality is attained by a suitable rotation of its two spins.
+8                                                 DAVE GOEL
+
+
+    (iii) For special couplings this means:
+          • Heisenberg (Je = Je I3 ): σ1 ((Me )2×2 ) = |Je |, so the sum in (8) equals |Je |/2 for every U .
+          • XXZ and XYZ: σmin (Je ) = min(|J⊥ |, |Jz |) and min(|Jx |, |Jy |, |Jz |), respectively.
+          • Dzyaloshinskii–Moriya
+                   p                (Je = Je I3 + [De ]× with [De ]× v := De × v): The singular values of
+            Je are Je2 + |De |2 , twice, and |Je |, so σmin (Je ) = |Je | for every vector De .
+          • Rank-deficient couplings (rank Je ≤ 2, for example XY and Kitaev bonds): σmin (Je ) = 0,
+            and for each individual bond a suitable rotation of its two spins makes both two-spin-flip
+            entries vanish.
+Proof. In the computational basis of two spins, σ x |0⟩ = |1⟩, σ y |0⟩ = i|1⟩, and σ z |0⟩ = |0⟩, giving
+immediately
+             1                                                     1
+(h(U )
+                                                    (h(U )
+                                                                                                      
+  e )00,11 =   (Mxx − Myy ) − i(Mxy + Myx ) ,          e )01,10 =      (Mxx + Myy ) + i(Mxy − Myx ) .
+             4                                                      4
+                                                  (U )                     (U )               2     2       2
+Direct expansion yields (7). Writing a = |(he )00,11 | and b = |(he )01,10    q |, we have a + b = (σ1 +
+σ22 )/8 and |b2 −a2 | = σ1 σ2 /4, so (a+b)2 = a2 +b2 +2ab = 18 (σ12 +σ22 )+ 18 (σ12 + σ22 )2 − 4σ12 σ22 = 14 σ12 ,
+giving a + b = 12 σ1 ((Me )2×2 ) since σ1 ≥ σ2 ≥ 0. Because Me = OiT Je Oj has the same singular
+values s1 ≥ s2 ≥ s3 = σmin (Je ) as Je , two applications of Thompson’s singular-value interlacing
+theorem [38] yield σ1 ((Me )2×2 ) ≥ s3 (Me ) = σmin (Je ). The last inequality can also be seen directly:
+the two-dimensional subspace {v ∈ R3 : v3 = 0} intersects ker(row 3 of Me ) in a unit vector
+v = (v1 , v2 , 0)T for which ∥Me v∥2 = ∥(Me )2×2 (v1 , v2 )T ∥2 ≥ σmin (Je ), proving (8).
+    For the equality case, choose a singular-value decomposition Je = UJ diag(s1 , s2 , ±s3 )VJT with
+UJ , VJ ∈ SO(3). Let the third column of Oi ∈ SO(3) be the first column of UJ , and let the third
+column of Oj ∈ SO(3) be the second column of VJ . The first two columns of Oi then span the same
+plane as the second and third columns of UJ , and the first two columns of Oj span the same plane
+as the first and third columns of VJ . Hence (Me )2×2 has the singular values s3 and 0, and equality
+holds in (8).                                                                                                 □
+Remark 1 (DM couplings and couplings of lower rank). The DM coupling in Theorem 1(iii) is
+Je Si · Sj + De · (Sj × Si ). Complex conjugation in the computational basis maps (De,x , De,y , De,z , Biy )
+to (−De,x , De,y , −De,z , −Biy ). If the remaining terms of H are real in this basis, the reversal of a
+uniform vector De = Dẑ is therefore complex conjugation, and it preserves the spectrum and the
+optimized costs. The cancellations on rank-deficient bonds concern one bond at a time. They need
+not be compatible across all bonds of a lattice, and they do not by themselves remove the one-spin
+flips.
+  The second theorem turns this into floors for the cost. Its main step is part (i), which parts (ii)
+and (iii) carry over to positive temperature and to large lattices.
+Theorem 2 (Floors for finite systems and in the thermodynamic     limit). Let H be of the form (6)
+on a simple graph G = (V, E) with |V | = N , and let σ̄(H) := N1 e∈E σmin (Je ).
+                                                                P
+
+  (i) For every U ∈ SU(2)N ,
+                     1                                                           1
+                                                                                      
+             (U ) 
+        e0 Habs ≤ − σ̄(H),       and hence       ∆fmin (∞) ≥ max 0, e0 (H) + σ̄(H) .           (9)
+                     4                                                           4
+    (ii) For every U ∈ SU(2)N and every β > 0, with h2 (q) = −q ln q − (1 − q) ln(1 − q),
+                                                  "                               #
+                                                   p2    1   1+p
+                                                                       
+                                  (U ) 
+                              fβ Habs ≤     inf − σ̄(H) − h2                           ,                     (10)
+                                           p∈[0,1] 4     β    2
+         and ∆fmin (β) ≥ max 0, e0 (H) + 41 σ̄(H) − β −1 ln 2 . For every sequence of such systems,
+                                                                  
+
+                                                         ln 2
+                                                           
+                 lim inf ∆fmin (β; N ) ≥ max 0, c −           ,       c := lim inf ∆fmin (∞; N ),            (11)
+                 N →∞                                     β                N →∞
+                       THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                    9
+
+
+       which is strictly positive for β > (ln 2)/c whenever c > 0.
+ (iii) Consider a family of such systemsPof sizes N ≥ N0 with the same bond sumPσ̄(H) = σ̄∞ .
+       Suppose that each H is a sum H = α Hα of Hermitian cluster terms with N −1 α E0 (Hα ) ≥
+       eAnd . Then e0 (H) ≥ eAnd , and
+                                                                           1
+                 lim inf ∆fmin (∞; N ) ≥ inf ∆fmin (∞; N ) ≥ cAnd := eAnd + σ̄∞ .                   (12)
+                  N →∞                  N ≥N0                              4
+      For every β > 0,
+                                                                     ln 2
+                                                                        
+                            lim inf ∆fmin (β; N ) ≥ max 0, cAnd −         ,                         (13)
+                             N →∞                                     β
+      which is strictly positive for β > (ln 2)/cAnd whenever cAnd > 0. Both lower limits remain
+      valid if the two hypotheses hold up to errors that vanish as N → ∞.
+  In Table 1 the family consists of all periodic lattices without a nonzero period whose coordinates
+are all at most 2 in absolute value, for example of all tori with sides at least 3. Vanishing errors
+occur for instance as boundary corrections O(|∂Λ|/|Λ|) along van Hove sequences.
+
+Proof. For (i), we evaluate Lemma 1(ii) on the uniform positive vector |Φ+ ⟩ = |+⟩⊗N , for
+which ⟨Φ+ | diag(H (U ) )|Φ+ ⟩ = 2−N Tr(H) = 0, over the disjoint support S2 = e∈E S2 (e) at
+                                                                                         F
+
+Hamming distance 2. Each edge e = (i, j) contributes 2N −2 four-state blocks to S2 (e); inside
+each block, the ordered pairs (00, 11), (11, 00), (01, 10), (10, 01) each carry Φa Φb = 2−N , yielding
+   N −2      (U )            (U )
+− 2 2N ·2 |(he )00,11 | + |(he )01,10 | ≤ − 14 σmin (Je ) by Theorem 1. Summing over disjoint S2 (e) and
+                                       
+
+dividing by N gives (9). For (ii), we evaluate Lemma 1(iii) on the positive product density matrix
+                                                                      1+p
+ρ+ (p) = N        1        x
+            i=1 2 (I + p σi ) with p ∈ [0, 1], whose entropy is N h2 ( 2 ). The matrix ρ+ (p) has entry-
+          N
+
+wise nonnegative matrix elements (ρ+ (p))ab = 2−N pdH (a,b) ≥ 0 (where dH is Hamming distance),
+                                       (U )
+while every off-diagonal entry of Habs is nonpositive (and Hamming-distance ≥ 3 entries vanish for
+                                                                                          (U )
+two-local H). Dropping the nonpositive Hamming-distance-1 terms from Tr(ρ+ (p)Habs ) can only
+increase the trace, leaving diagonal trace 2−N Tr(H) = 0 and unnormalized Hamming-distance-2
+                       2
+contribution ≤ − N4p σ̄(H); dividing by N and substituting into (5) gives (10) (with the p = 0, 1
+                                                                                        (U )        (U )
+endpoints holding by continuity). We also have fβ (H) ≥ e0 (H) − β −1 ln 2 and fβ (Habs ) ≤ e0 (Habs ),
+so ∆f (β, U ) ≥ ∆f (∞, U ) − β −1 ln 2 for every U . We take the infimum over U and use (9) for the
+finite system, and we take the lower limit N → ∞ for (11).
+   Statement (iii) follows from Anderson’s inequality [33], λmin ( α Hα ) ≥ α λmin (Hα ), together
+                                                                   P         P
+
+with (i) and (ii).                                                                                  □
+
+Which clusters to use. Part (iii) of Theorem 2 needs a good lower bound for the ground-state
+energy of the magnet. The smallest frustrated units are not enough. A triangle on the triangular
+or kagome lattice, a tetrahedron on the pyrochlore lattice, and a plaquette of four sites on the
+square lattice at J2 = J1 /2 all give exactly − 41 σ̄∞ , that is −0.75 J on the triangular and pyrochlore
+lattices, −0.50 J on the kagome lattice and −0.75 J1 on the square lattice. The resulting floor is
+zero. A positive floor appears once several units share sites or bonds and the bonds of the cluster
+get suitable weights. The weighted units then cannot all reach their least energy together. On the
+kagome lattice the weights are essential: with equal weights, six singlets, one in each triangle of the
+Star of David, bring the floor back to zero. Four clusters suffice for our purpose (Figure 4): the
+star of seven sites on the triangular lattice, two tetrahedra with a common site on the pyrochlore
+lattice, the Star of David with twelve sites on the kagome lattice, and the 3 × 3 block on the square
+lattice. Table 1 lists the floors that they give. The clusters, their weights and the certificates for
+their energies are described in Appendix A.
+10                                               DAVE GOEL
+
+
+         triangular               pyrochlore                   kagome             square, J2 = 0.65 J1
+
+
+
+
+     at the center: 0.38        at the common                hexagon: 0.40           at the center:
+      on the rim: 0.12             site: 0.37                 outer: 0.30           J1 0.34, J2 0.35
+                                  others: 0.13                                           others:
+                                                                                    J1 0.08, J2 0.15
+
+        Figure 4. The four clusters behind Table 1, with the weights of their bonds for the
+        Heisenberg models. On the square lattice, solid lines are the bonds J1 and dashed
+        lines the bonds J2 . Copies of a cluster cover the lattice so that the weights on each
+        bond add up to 1 (Appendix A).
+
+Remark 2 (Between and beyond the rows of Table 1). Let the couplings depend linearly on a
+parameter g, and let σ̄ be a concave function of g. The ground-state energy per site e0 is concave in
+g too, being a minimum of linear functions. So the floor F (g) = e0 + 14 σ̄ of Theorem 2(i) is concave
+in g on each finite lattice, and between two values of g it lies above the straight line that joins lower
+bounds for F at these values. For antiferromagnetic couplings along the axes σmin = min(Jx , Jy , Jz )
+is concave, and for the DM couplings σmin = J does not depend on D. Hence the floors of Table 1
+are positive on whole intervals: for 0.8 ≤ ∆ ≤ 1.2 on the triangular lattice, for 0.8 ≤ ∆ ≤ 1.5 on
+the pyrochlore lattice, for 0 ≤ D/J ≤ 0.4 on both with the bond directions of Appendix A, and for
+0.40 ≤ J2 /J1 ≤ 1.00 on the square lattice.
+   On the square lattice a cruder bound extends the interval. A site and its four nearest neighbors
+form a star with least energy − 23 J1 , and each nearest-neighbor bond lies in exactly two stars. So
+these bonds alone have energy at least −0.75 J1 per site. At J2 = 0 this gives F ≥ −0.25 J1 , and
+the line from there to the value at J2 /J1 = 0.40 is positive for J2 /J1 ≥ 0.27. The same bound holds
+for the diagonal bonds. For J2 ≥ J1 we add the energy of the excess J2 − J1 on the diagonal bonds
+and obtain
+                                    F ≥ 0.2038 J1 − 0.25 (J2 − J1 ),
+which is positive for J2 /J1 ≤ 1.81. The sign problem therefore survives every single-site rotation for
+all 0.27 ≤ J2 /J1 ≤ 1.81.
+
+                           4. The floors and the best rotations found
+   The floors of Table 1 are rigorous but not sharp. To see how much is lost, we minimized the cost
+over single-site rotations numerically on periodic clusters with 12 to 18 spins (Appendix D). The
+best value found is a numerical upper bound for the least cost, which we compare with the numerical
+lower bound that Theorem 2(i) gives when we insert the ground-state energy of the cluster itself.
+For the Heisenberg model, the lower bound reaches between 46% and 54% of the upper one on the
+triangular clusters, 52% on the pyrochlore cluster with 16 spins, 24% on the kagome cluster with 18
+spins, and up to 63% on the square lattice with 16 spins, whose upper bounds are the blue points in
+Figure 2.
+   Two steps of the proof are responsible for the loss. The uniform trial vector ignores the single
+spin flips, and the finite cluster gives only a lower bound for the true energy. On the triangular
+                        THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                      11
+
+       Table 1. Floors c for the cost per spin at zero temperature, without a magnetic
+       field. They hold for every single-site rotation and every periodic lattice with at least
+       three unit cells in each direction. The energy eAnd is a certified lower bound for the
+       ground-state energy per spin, by Anderson’s inequality for the cluster in the third
+       column, rounded down, and c = eAnd + 14 σ̄∞ . The last column shows the value of
+       e0 + 14 σ̄∞ for the numerical ground-state energy e0 from the literature. The unit is
+       J (for XXZ couplings J⊥ ), or J1 on the square lattice. The DM rows have De = Dẑ
+       on every bond, with the bond directions of Appendix A. On the triangular lattice
+       these directions are not threefold symmetric, and for the symmetric pattern the star
+       gives no positive floor at D = 0.2 and 0.4.
+
+      Lattice      Model                  Cluster        eAnd     − 14 σ̄∞   Floor c   With numerical e0
+      Triangular   Heisenberg            7-site star    −0.6342   −0.7500    0.1158    0.198 (−0.5517 [34])
+      Triangular   XXZ (∆ = 0.8)         7-site star    −0.5927   −0.6000    0.0073            —
+      Triangular   XXZ (∆ = 1.2)         7-site star    −0.6773   −0.7500    0.0727            —
+      Triangular   XYZ (1, 0.9, 0.8)     7-site star    −0.5713   −0.6000    0.0287            —
+      Triangular   DM (D = 0.2)          7-site star    −0.6754   −0.7500    0.0746            —
+      Triangular   DM (D = 0.4)          7-site star    −0.7408   −0.7500    0.0092            —
+      Pyrochlore   Heisenberg          two tetrahedra   −0.5651   −0.7500    0.1849    0.260 (−0.490 [35])
+      Pyrochlore   XXZ (∆ = 0.8)       two tetrahedra   −0.5279   −0.6000    0.0721            —
+      Pyrochlore   XXZ (∆ = 1.2)       two tetrahedra   −0.6033   −0.7500    0.1467            —
+      Pyrochlore   XXZ (∆ = 1.5)       two tetrahedra   −0.6682   −0.7500    0.0818            —
+      Pyrochlore   XYZ (1, 0.9, 0.8)   two tetrahedra   −0.5090   −0.6000    0.0910            —
+      Pyrochlore   DM (D = 0.2)        two tetrahedra   −0.6014   −0.7500    0.1486            —
+      Pyrochlore   DM (D = 0.4)        two tetrahedra   −0.6606   −0.7500    0.0894            —
+      Kagome       Heisenberg          Star of David    −0.4729   −0.5000    0.0271    0.061 (−0.4386 [37])
+      Square       J2 /J1 = 0.40        3 × 3 block     −0.5714   −0.7000    0.1286            —
+      Square       J2 /J1 = 0.50        3 × 3 block     −0.5563   −0.7500    0.1937    0.253 (−0.4968 [36])
+      Square       J2 /J1 = 0.60        3 × 3 block     −0.5453   −0.8000    0.2547            —
+      Square       J2 /J1 = 0.65        3 × 3 block     −0.5623   −0.8250    0.2627            —
+      Square       J2 /J1 = 0.70        3 × 3 block     −0.5922   −0.8500    0.2578            —
+      Square       J2 /J1 = 1.00        3 × 3 block     −0.7962   −1.0000    0.2038            —
+
+
+                                                                      √
+lattice, for example, the seven-site star yields c = 0.1158 J, or 12 ( 5 − 2) J ≈ 0.1180 J with the
+best weights (Appendix A), while the numerical ground-state energy in place of the cluster bound
+would yield about 0.198 J (last column of Table 1). Larger clusters improve the constants. On
+the pyrochlore lattice, the energy bound of Kránitz and Penc [39] on 18 sites raises the floor from
+0.1849 J to 0.2001 J.
+   On all of these periodic Heisenberg clusters, the search found no rotation with a lower cost than
+the ordinary S z basis, whereas rotations do help for XXZ couplings with ∆ < 1 and for XYZ
+couplings. We return to this observation in Section 6.
+
+                                   5. Beyond single-site rotations
+   We now turn to more general changes of basis. Since a Hamiltonian without off-diagonal entries
+has no signs, the first question is how much off-diagonal weight must remain. Here the first step
+of our argument still works, both for clusters of spins and for the orbitals of fermions: between
+clusters a certain amount of weight always survives, and in the Hubbard model it can vanish only if
+the orbitals are localized on single sites. The second step does not carry over, because off-diagonal
+weight need not produce signs. The theorems of this section therefore bound weights, and they give
+no floor for the cost.
+12                                                 DAVE GOEL
+
+
+Clusters of spins. Divide the lattice into clusters of a fixed size and apply an arbitrary unitary
+to each of them. For two clusters A and B with state spaces of dimension dA and dB , coupled by
+                                                                      (2)
+Heisenberg bonds of strength Jab between a ∈ A and b ∈ B, let HAB be the part of the rotated
+coupling that changes the states of both clusters. Theorem 3 in Appendix B gives an exact formula
+for its Frobenius norm. If no two of the bonds share a site, it implies
+                                             1    (2) 2   1 X 2
+                                                 HAB F ≥       J
+                                           dA dB         16 a,b ab
+
+for all unitaries on the clusters, however large they are. Bonds with a common site behave differently,
+and their floors do not simply add up. For two such bonds of strength J ′ between two dimers, we
+give a basis with the weight 12   1
+                                    (J ′ )2 , which is less than the 18 (J ′ )2 of the formula above, and we
+prove that the weight is never below 16       1
+                                                (J ′ )2 .
+   Even so, a basis without signs may exist. A well-known example is the Shastry–Sutherland
+model [25], in which every coupling between two dimers acts through the total spin of one of them.
+In the basis of singlets and triplets on the dimers, the cost at zero temperature is exactly zero as long
+as the product of singlets is the ground state of both H and its comparison Hamiltonian [26, 27].
+On our cluster with 16 spins this happens at all sampled couplings up to J ′ /Jd = 0.5, while the cost
+is positive from J ′ /Jd = 0.6 on. We found no such escape on the triangular and kagome clusters,
+where the optimization over all two-site unitaries did not improve on the best single-site rotation.
+On the square lattice with 16 spins and J2 = 0.5 J1 , by contrast, a dimer basis lowers the cost by
+37%, from 0.3832 J1 to 0.2424 J1 .
+
+Orbitals in the Hubbard model. In the Hubbard model on M sites, one can rotate the orbitals
+of the two spin species by unitaries u↑ , u↓ ∈ U(M ). This turns the interaction into a tensor Vpq;rs
+                                                                                            1 P           4
+whose off-diagonal weight is controlled by the inverse participation ratios IPR(u) = M          i,p |uip | .
+                                                              1
+The ratio equals 1 if each orbital sits on a single site, and M if each is spread evenly over the lattice.
+Theorem 4 in Appendix C gives exact identities, and in particular
+                          X                                                      
+                                      |Vpq;rs |2 ≥ U 2 M 1 − min IPR(u↑ ), IPR(u↓ ) .
+                       (p,r)̸=(q,s)
+
+The more the orbitals spread out, the less diagonal the interaction becomes. Again this alone
+does not force signs. On the cycle with four sites, Levy and Clark [22] found an orbital basis with
+IPR = 12 that has no sign problem at half filling, and by Theorem 4(iv) the same basis has none for
+any U > 0 and any filling.
+
+Other representations. The cost ∆f belongs to an expansion in a basis, whereas auxiliary-field
+methods [40] sum over other objects. On half-filled bipartite lattices their weights can be made
+nonnegative by symmetry [41, 42, 43, 44], although a basis expansion may have a positive cost there.
+For one auxiliary field, the cost can be computed exactly. If one decouples the repulsive Hubbard
+interaction in the charge channel [45] and drops the phases, one obtains the attractive model with
+−U in place of U at the same chemical potential [46]. The cost is therefore the difference between
+the two free energies, and it vanishes at half filling on bipartite lattices (Theorem 5).
+   Cluster algorithms are not bound by our result either [47]. On the kagome and the frustrated
+square lattice, the nested cluster algorithm of Nyfeler et al. [48] eliminates the sign problem at
+moderate temperatures, although it does not reach very low ones. For Hamiltonians with a vanishing
+geometric phase [17], on the other hand, there is nothing to bypass: a diagonal unitary makes them
+stoquastic [17, 49], so that their cost is zero in our sense too.
+   In several models the average sign drops near quantum critical points [32], and the least cost may
+signal a phase transition as well. As a small step in this direction, Theorem 6 in Appendix C shows
+that on a finite lattice the least cost depends continuously on the couplings, and that a kink of
+                       THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                              13
+
+
+the ground-state energy at a level crossing leads to a kink of the least cost, unless a kink of the
+comparison energy cancels it.
+
+                                               6. Discussion
+    Since the sign problem depends on the basis, one may hope for a better one [9]. Our result limits
+this hope for rotations of single spins. On large periodic triangular, kagome and pyrochlore lattices,
+and on the square lattice with 0.27 ≤ J2 /J1 ≤ 1.81, every such basis has a cost per spin above a
+fixed positive constant at low temperature, and a better choice can reduce the exponent only down
+to this constant. In practice, a longer search among rotations of single spins will not make these
+lattices tractable at large sizes and at temperatures below those of Figure 1. Progress has to come
+from elsewhere, for example from bases of several spins, from auxiliary fields, or from methods that
+group configurations.
+    The proof uses little: one entrywise bound for each bond, a uniform trial vector, and a lower
+bound for the ground-state energy. It applies whenever frustration keeps the true energy above
+− 41 σ̄, and it stops where the smallest singular value of the couplings vanishes, as for XY and Kitaev
+bonds. For strongly anisotropic couplings the bound becomes weak, and a trial vector adapted to
+the anisotropy should do better. A strong magnetic field lowers the true energy and thereby ends
+the argument as well. This is as it must be, since the sign problem of the triangular and kagome
+lattices disappears at low temperature in a sufficiently strong field [30].
+
+The best rotation of single spins. For Heisenberg couplings, the cost of a rotation depends
+only on the quantization axes of the spins, and U = I means that all axes are parallel. For these
+couplings, no other choice of axes had a lower cost in any of our computations on periodic lattices
+(Section 4 and Appendix D.5). For parallel axes, the comparison Hamiltonian is
+                                               Jij Siz Sjz − Six Sjx − Siy Sjy .
+                                      X                                       
+                               K=
+                                     (i,j)∈E
+
+Conjecture 1 (Parallel axes are best). Let H be the Heisenberg antiferromagnet with J > 0 on the
+triangular, kagome or pyrochlore lattice, or the J1 –J2 model on the square lattice with J1 , J2 > 0,
+without a magnetic field. Then on every sufficiently large periodic lattice, the least cost at zero
+temperature over all single-site rotations is attained at U = I, and it equals e0 (H) − e0 (K).
+   The Hamiltonian K has no sign problem, so quantum Monte Carlo can compute e0 (K) on large
+lattices, and if the conjecture holds, the least cost is exactly the difference of two ground-state
+energies. A heuristic argument supports it. If neighboring axes differ by a small angle θ, the diagonal
+entries and the two-spin flips change by O(θ2 ), while new single spin flips of order θ appear, which
+can only lower the energy of the comparison Hamiltonian and so raise the cost. On the triangular,
+kagome and pyrochlore lattices, K describes hard-core bosons at half filling with a repulsion of
+twice the hopping, and simulations of large lattices found it ordered in the xy plane [50, 51, 52]. In
+such a state the single spin flips act at first order in θ and win at small angles. On a very small
+system with a unique ground state, however, this state has a definite S z , the effect is only of second
+order, and the two contributions compete.
+   Two examples show that the assumptions matter. On a single tetrahedron, parallel axes cost
+0.2500 J per site, whereas two pairs of parallel axes at an angle of 45◦ cost only 0.2388 J, so the
+statement fails for very small systems. It also fails for anisotropic couplings: for the XXZ model
+with ∆ = 0.75 on 12 sites of the triangular lattice, we found a rotated basis with the cost 0.3431 J⊥ ,
+while the unrotated one has 0.3890 J⊥ .
+
+Open questions. Our result concerns one kind of basis and one kind of expansion, and the following
+questions lie just beyond it.
+14                                               DAVE GOEL
+
+
+Open Question 1 (Rotations of clusters). Is there a positive floor for the cost on the triangular
+lattice if arbitrary unitaries on pairs of neighboring sites are allowed, or on clusters of any fixed
+size?
+  A proof needs a trial state that sees more than the off-diagonal weight. Even for a single bond,
+the best constant in the weight bound of Theorem 3(iv) is not known (Remark 4).
+Open Question 2 (Doped Hubbard model). Fix the coupling U > 0 and the densities N↑ /M and
+N↓ /M , both positive and away from half filling. On which two-dimensional lattices with side lengths
+at least 3 does the least cost at zero temperature over all orbital rotations stay above a positive
+constant as M → ∞?
+  The four-site cycle shows that small symmetric lattices can escape, and if one spin species is
+absent, the particles are free and there is no cost at all. For larger doped lattices, the question is
+whether the weight in Theorem 4 turns into a floor for the free energy.
+Open Question 3 (Auxiliary fields). Away from half filling, what is the least sign cost of auxiliary-
+field quantum Monte Carlo over all continuous Gaussian Hubbard–Stratonovich decouplings of the
+Hubbard interaction?
+  Theorem 5 answers this for one field, the charge channel. A lower bound for all decouplings would
+be the analogue of (2) for determinant methods.
+
+                        Appendix A. The clusters and their energies
+  This appendix gives the clusters and weights behind the energies eAnd of Table 1, and explains
+how the energies are certified.
+
+Clusters and weights. We write the Hamiltonian of the lattice as a sum of copies of one of the
+clusters in Figure 4. In a cluster each bond carries a weight. The copies are placed so that the
+weights of the copies of each lattice bond add up to 1. Any weights with this property give a valid
+lower bound eAnd . Ours come from a grid search and need not be optimal.
+   Star of seven sites (triangular lattice). There is one star around each site. In the coordinates of
+the lattice it consists of the center (0, 0) and its six neighbors ±(1, 0), ±(0, 1) and ±(1, −1). The six
+bonds at the center have the weight ws , and the six bonds on the rim have the weight wr . Each
+bond of the lattice lies at the center of two stars and on the rim of two others, so 2ws + 2wr = 1.
+For the DM rows of Table 1 each bond is directed from i to j along one of the steps (1, 0), (0, 1),
+(1, −1), in the same way in every copy. Its coupling is
+                                                                         J −D 0
+                                                                                   
+
+                 STi Je Sj = J Si · Sj + D (Siy Sjx − Six Sjy ),   Je = D J  0 ,
+                                                                         0  0 J
+that is, De = Dẑ in the notation of Theorem 1.
+   Two tetrahedra with a common site (pyrochlore lattice). There is one such cluster for each site,
+which is the common site. Each of the two tetrahedra contains one site of each of the four sublattices.
+The six bonds at the common site have the weight ws , and the other six have the weight wr . Each
+bond of the lattice lies at the common site in two clusters and away from it in two others, so again
+2ws + 2wr = 1. The energy eAnd is the average over the four sublattices of the common site. For
+the DM rows we number the sublattices from 0 to 3 and direct each bond from the lower to the
+higher number, with the same Je as above.
+   Star of David (kagome lattice). There is one star for each hexagon, that is one for every three
+sites. It has the six sites of the hexagon and the six tips of the triangles around it. The six bonds
+of the hexagon have the weight win , and the twelve bonds from the tips to the hexagon have the
+                           THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                      15
+
+
+weight wout . Each bond of the lattice belongs to the hexagon of one star and to the outer bonds of
+two others, so win + 2wout = 1.
+   Block of 3 × 3 sites (square lattice). There is one block for each site. Of its nearest-neighbor
+bonds, the four at the central site have the weight w1c , and the eight on the boundary have the
+weight w1b . Of its diagonal bonds, the four at the central site have the weight w2c , and the four that
+join the midpoints of adjacent sides have the weight w2b . Counting the copies gives 2w1c + 4w1b = 1
+and 2w2c + 2w2b = 1.
+  The weights behind Table 1 are the following.
+        Cluster                                 Rows of Table 1                       Weights
+        Star of seven sites, (ws , wr )         Heisenberg, XXZ, XYZ, DM (D = 0.2)    (0.38, 0.12)
+                                                DM (D = 0.4)                          (0.37, 0.13)
+        Two tetrahedra, (ws , wr )              Heisenberg, XXZ (∆ = 0.8, 1.2), XYZ   (0.37, 0.13)
+                                                XXZ (∆ = 1.5), DM (D = 0.2)           (0.36, 0.14)
+                                                DM (D = 0.4)                          (0.35, 0.15)
+        Star of David, (win , wout )            Heisenberg                            (0.40, 0.30)
+        3 × 3 block, (w1c , w1b , w2c , w2b )   J2 /J1 = 0.40                         (0.40, 0.05, 0.25, 0.25)
+                                                J2 /J1 = 0.50                         (0.34, 0.08, 0.25, 0.25)
+                                                J2 /J1 = 0.60, 0.65, 0.70             (0.34, 0.08, 0.35, 0.15)
+                                                J2 /J1 = 1.00                         (0.28, 0.11, 0.45, 0.05)
+
+    For some rows, other weights give slightly better bounds. For the Heisenberg model on the star
+of seven sites, the best weights can be found by hand. The center couples only to the total spin of
+the rim.
+      √ For a ring of six spins with unit coupling, the least energies with total spin 1 and 2 are
+− 21 ( 5 + 2) and − 12 . The lowest levels of the star with these two values are therefore
+                                 √
+                                  5+2                        3        1 
+                         − ws +           wr J      and      −     ws + wr J.
+                                    2                            2       2
+                   1                       1
+                                             √
+With ws + wr = 2 they cross at wr = 2 ( 5 − 2), where the levels with total spin 0 and 3 of the
+rim lie higher. One of the two rises with wr and the √   other one falls, so these weights are the best
+                      3                                1
+ones, and eAnd = − 4 J + wr J. This gives the floor 2 ( 5 − 2) J ≈ 0.1180 J. For the two tetrahedra,
+(0.375, 0.125) gives the value −0.5625 J that Kránitz and Penc found analytically [39, Eqs. (15)–(16)].
+The bounds for the kagome and the square lattice can be improved in the same way.
+
+Patterns of DM bonds on the triangular lattice. The floors of Table 1 for DM couplings
+belong to the bond directions {(1, 0), (0, 1), (1, −1)} of the star above. The computations on the 3 × 4
+and 4 × 4 lattices in Appendix D (Table 2, Figure 5(a)) use the directions {(1, 0), (0, 1), (−1, −1)}
+instead. Under y 7→ −y these become {(1, 0), (0, −1), (−1, 1)} with the opposite sign −De . The two
+patterns have a different chirality around the triangles and different ground-state energies. The
+second one is threefold symmetric. Apart from the boundary conditions, a rotation about the z
+axis by an angle linear in the position turns the first pattern into the second one with a third of
+the DM angle. For D = 0.4 J the result is a symmetric DM coupling of about 0.14 J, with the
+exchange 1.07 J in the plane and J along the z axis. The value σmin (Je ) = J of each bond is the
+same, but the floors of Table 1 do not carry over. With the same weights and the second pattern,
+the seven-site star gives eAnd ≈ −0.7525 J at D = 0.2 J and −0.8914 J at D = 0.4 J, and hence no
+positive floor. Other weights do not change this.
+
+Certificates. The energies eAnd of Table 1 are certified in exact integer arithmetic. For the 3 × 3
+block we work in the sector S z = 12 , and for the Star of David in the sector S z = 0. This is enough,
+because every multiplet of the total spin has a state in the sector. We shift each cluster Hamiltonian
+by the claimed energy and scale it to a matrix Aint with integer entries (Gaussian integers for the
+16                                               DAVE GOEL
+
+
+DM rows). Then we found a congruence M = CAint C † such that M is strictly diagonally dominant
+with positive diagonal. This proves Aint ≻ 0 without any rounding error. Independent certificates
+for the same energies are available at the address in footnote 2. Each one is a triangular matrix L
+with integer entries such that a multiple of the shifted matrix minus LLT is diagonally dominant. A
+direct diagonalization confirms the energies to eight digits. The printed values are rounded down.
+For the Heisenberg model on the pyrochlore lattice we keep an additional margin of 10−4 . The
+exact value there is −0.565, by the addition of spins, and at this value the shifted matrix would be
+singular.
+   The numerical energies in the last column of Table 1 are those of [34] (triangular, extrapolated in
+the variance), [35] (pyrochlore), [37] (kagome, compare −0.43752 in [53]) and [36] (square, compare
+also [54]). On the pyrochlore lattice, stronger energy bounds are known. Kránitz and Penc [39]
+proved −0.5625 J with the cluster of seven sites and −0.549832 J with 18 sites. By Theorem 2 they
+give the floors 0.1875 J and 0.2001 J.
+
+                                Appendix B. Rotations of clusters
+      this appendix we divide the lattice into clusters of fixed sizes rm ≥ 1 and apply a unitary
+   In N
+U = m Um with Um ∈ U(2rm ). A global phase of Um cancels, so U(2rm ) and SU(2rm ) give the
+same Hamiltonians. The theorem computes how much weight remains in the entries that change
+the states of two clusters at once. It is the analogue of Theorem 1, and it gives no floor for the cost.
+   Let A and B be two disjoint clusters of arbitrary fixed sizes rA , rB ≥P1 (dA = 2rA , dB = 2rB )
+coupled by an inter-cluster isotropic Heisenberg Hamiltonian HAB = a∈A,b∈B Jab Sa · Sb . Let
+PA (M ) = dα=1   |α⟩⟨α|M |α⟩⟨α| be the map that keeps only the diagonal of an operator on A, and
+           P A
+
+similarly PB on B. We define
+                                  (2)                                   (U ) 
+                                HAB := (idA − PA ) ⊗ (idB − PB ) HAB ,                                (14)
+whose nonzero entries satisfy both α ̸= α′ and β ̸= β ′ . For different pairs (A, B) of clusters, these
+entries stand at different places of the matrix.
+    For each site a ∈ A and basis state |α⟩ (1 ≤ α ≤ dA ), define the reduced local Bloch vector
+raµ (α) := ⟨α|UA† σaµ UA |α⟩ ∈ R3 (satisfying ∥ra (α)∥2 ≤ 1, with strict inequality whenever UA |α⟩
+entangles site a with A \ {a}), and define the 3rA × 3rA positive semidefinite cluster Bloch–Gram
+matrix G(A) with 3 × 3 site-pair blocks
+                            d
+                            A
+           (A)          1 X
+                              rµ (α) raν′ (α),     0 ⪯ G(A) ⪯ I3rA ,            Tr G(A)
+                                                                                       
+          Ga,a′ µν :=                                                               a,a ≤ 1 ∀a ∈ A,   (15)
+                        dA α=1 a
+
+where G(A) ⪯ I3rA holds because PA is a contraction in the Hilbert–Schmidt norm and the operators
+UA† σaµ UA are mutually orthogonal. The blocks Ga,a are symmetric. For a ̸= a′ the blocks Ga,a′ are
+                                                (A)                                        (A)
+
+                                        (A)      (A)
+in general not symmetric, and (Ga,a′ )T = Ga′ ,a .
+   We shall use three bases of a two-site cluster. With the singlet |s⟩ and the triplets |t+ ⟩ =
+|00⟩, |t0 ⟩ = |01⟩+|10⟩√
+                         2
+                            , |t− ⟩ = |11⟩, let UST be the magnetic singlet–triplet basis with columns
+|s⟩, |t+ ⟩, |t0 ⟩, |t− ⟩, and let
+                           h                                  i
+                 UDFT = |s⟩, √13 |t+ ⟩ + ω k |t0 ⟩ + ω 2k |t− ⟩             ,     ω = e2πi/3 .
+                                                                  k=0,1,2
+
+The third one is the Bell basis {|s⟩, |Φ+ ⟩, |Φ− ⟩, |Ψ+ ⟩}.
+Theorem 3 (Norm floors for cluster rotations). For arbitrary disjoint clusters A, B of fixed sizes
+rA , rB ≥ 1 and arbitrary cluster unitaries UA ∈ U(dA ), UB ∈ U(dB ):
+                         THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                 17
+
+                                   (2)
+  (i) The Frobenius norm of HAB is given by
+              1    (2) 2  1 X X                           h
+                                                                      (A)            (B) T
+                                                                                             i
+                  HAB F =                    Jab Ja′ b′ Tr δaa′ I3 − Ga,a′ δbb′ I3 − Gb,b′     .        (16)
+            dA dB         16 a,a′ ∈A b,b′ ∈B
+
+ (ii) If every vertex in A and B has inter-cluster degree ≤ 1 (for example, for a single bond or a
+      two-bond ladder), then
+              1      (2) 2    1     X
+                                          2                     (B)   1     X
+                   HAB F ≥              Jab  3 − Tr G(A)
+                                                      a,a − Tr Gb,b ≥
+                                                                                    2
+                                                                                   Jab ,      (17)
+            dA dB            16 (a,b)∈E                               16 (a,b)∈E
+                                             AB                                           AB
+
+                               3 P 2      (A)    (B)
+      and the left side equals 16 Jab if Ga,a = Gb,b = 0 at both ends of every bond.
+ (iii) For two dimers A = {1, 2} and B = {3, 4} let HSS = J ′ (S1 + S2 ) · S3 and H3-bond =
+       J(S1 · S3 + S2 · S3 + S2 · S4 ) with J ′ , J ̸= 0. For all UA , UB ∈ U(4),
+                              1      (2) 2     1              1    (2)   2   1
+                                   HSS F ≥ (J ′ )2 ,             H3-bond F ≥ J 2 .                  (18)
+                             16                16            16             16
+                            1 P 2
+       The larger floor 16        Jab of part (ii) fails here: for UA = UDFT and UB = I4 the two weights
+           1
+       are 12 (J ′ )2 < 16
+                        2
+                           (J ′ )2 and 16 J 2 < 16
+                                                 3 2
+                                                   J .
+ (iv) For a single inter-cluster bond hab = Jab Sa · Sb between clusters of arbitrary sizes rA , rB ≥ 1,
+        1     (2)           1       (2)
+            hab ℓ1 ≥               h
+     dA dB               dA dB ab 1
+                                                                                                    (19)
+                                                                                              
+                                                                (B)                    (B)
+                      ≥ |J | max 1 Tr (I − G(A) )(I − G ) , 1 (I − G(A) )(I − G )
+                                            
+                         ab        8     3        a,a         3   b,b   4   3   a,a   3    b,b     op
+
+                    ≥ 18 |Jab |.
+                                                        (2)
+      The normalized trace norm (dA dB )−1 ∥hab ∥1 equals 14 |Jab | for every controlled-SU(2) basis
+                                                                         3                  (A)    (B)
+                k uk ⊗|k⟩⟨k|A′ , UB =   ℓ vℓ ⊗|ℓ⟩⟨ℓ|B ′ ), and it equals 8 |Jab | whenever Ga,a = Gb,b
+              P                          P
+      (UA =                                                                                             = 0.
+                                                                                                    √
+                                                                                           (2)        5
+      For two dimers with UA = UDFT and UB = I4 , the nonzero eigenvalues of hab are ± 6 |Jab |
+                             √
+      (four times each) and ± 62 |Jab | (twice each), so that
+                                               √      √
+                               1 (2)         2 5+ 2
+                                  h        =            |Jab | ≈ 0.24526 |Jab |,
+                              16 ab 1             24
+      which is strictly below 41 |Jab | for Jab ̸= 0.
+  (v) Every two-qubit pure state |ψ⟩ ∈ C4 with intra-dimer energy d = ⟨ψ|S1 · S2 |ψ⟩ and reduced
+      one-qubit Bloch norm r = ∥⟨ψ|σ 1 |ψ⟩∥2 obeys
+                                                   1 1p
+                                            d≥− −         1 − r2 .                                       (20)
+                                                   4 2
+      Suppose that H consists of the intra-dimer bonds Jd Sm,1 · Sm,2 and of couplings J ′ (Sm,1 +
+      Sm,2 ) · Sb , of any strengths J ′ ∈ R, between the totalNspin of a dimer m and a site b of
+      another dimer. Then the dimer singlet product |S⟩ = m |s⟩m is an exact eigenstate of H,
+                     †                                       ST := (U †
+      and |S̃⟩ := UST,tot |S⟩ is an exact eigenstate of Habs          ST,tot HUST,tot )abs , both with energy
+        3
+      − 8 Jd per site. Consequently ∆f (∞, UST ) = 0 whenever |S⟩ minimizes H and |S̃⟩ minimizes
+        ST , whereas ∆f (∞, U ) > 0 whenever |S⟩ minimizes H and e (H ST ) < − 3 J .
+      Habs                       ST                                              0 abs        8 d
+
+Proof. Part (i). Let σ̃aµ := UA† σaµ UA = Daµ + Oaµ , where Daµ is the diagonal part and Oaµ the
+off-diagonal part, and similarly on B. The two parts are orthogonal in the Hilbert–Schmidt inner
+product. Therefore
+                1                 1                   1                          (A) 
+                  Tr Oaµ Oaν′ =      Tr σ̃aµ σ̃aν′ −    Tr Daµ Daν′ = δaa′ I3 − Ga,a′ µν .
+                                                                 
+               dA                dA                  dA
+18                                                       DAVE GOEL
+
+                  (2)                              µ
+By definition, HAB = 14                       µ
+                                   a,b,µ Jab Oa ⊗ Ob . This matrix is Hermitian, and the trace of its square is
+                              P
+
+             1    (2) 2  1 X X                         X              (A)               (B) 
+                 HAB F =                    Jab Ja′ b′     δaa′ I3 − Ga,a′ µν δbb′ I3 − Gb,b′ µν .
+           dA dB         16 a,a′ ∈A b,b′ ∈B            µ,ν
+
+The sum over µ and ν is the trace of the first matrix times the transpose of the second. This is (16).
+  Part (ii). The trace in (16) is
+                                                 (A)                    (B)          (A)    (B) T 
+                          3 δaa′ δbb′ − δbb′ Tr Ga,a′ − δaa′ Tr Gb,b′ + Tr Ga,a′ Gb,b′                  .
+
+For all couplings, the last terms add up to a sum of squares,
+            X       X                     (A)     (B) T          1 XX                          2
+                             Jab Ja′ b′ Tr Ga,a′ Gb,b′        =                 Jab ra (α) · rb (β) ≥ 0.
+           a,a′ ∈A b,b′ ∈B
+                                                                  dA dB α,β a,b
+
+Now let every site lie on at most one bond. If Jab Ja′ b′ ̸= 0, then a = a′ holds exactly when b = b′ .
+The first three terms therefore contribute only if the two bonds are the same. This gives the first
+                                                                                    (A)    (B)
+inequality in (17), and the second one follows from the trace bound in (15). If Ga,a = Gb,b = 0 at
+both ends of every bond, then the vectors ra (α) and rb (β) vanish there, the squares vanish as well,
+and only the first term is left.
+   Part (iii). Let G1+2 := a,a′ ∈{1,2} Ga,a′ and G3+4 := b,b′ ∈{3,4} Gb,b′ . With vα := ⟨α|UA† (σ 1 +
+                     (A)    P           (A)        (B)      P            (B)
+
+                             (A)
+σ 2 )UA |α⟩ we have Tr G1+2 = 14 4α=1 ∥vα ∥22 . We first show that this trace is at most 3. The operator
+                                        P
+
+σ 1 + σ 2 vanishes on the singlet and maps the triplet space to itself, and there n · (σ 1 + σ 2 ) has
+norm 2 for every unit vector n. Hence P∥vα ∥2 ≤ 2(1 − qα ) with qα := |⟨s|UA |α⟩|2 ∈ [0, 1]. The vectors
+UA |α⟩ form an orthonormal basis, so α qα = 1 and
+                                     4              4                4
+                              (A)   X
+                                             2
+                                                   X
+                                                               2
+                                                                    X
+                        4 Tr G1+2 =     ∥vα ∥2 ≤ 4    (1 − qα ) ≤ 4    (1 − qα ) = 12.
+                                    α=1            α=1              α=1
+
+                          (B)
+In the same way Tr G3+4 ≤ 3. We now insert the bonds of the two Hamiltonians into the expansion
+of part (ii) and drop the squares. This gives
+
+              1      (2) 2   (J ′ )2          (A)         (B)
+                                                                 (J ′ )2               (J ′ )2
+                  HSS F ≥              6 − Tr G1+2 − 2 Tr G3,3 ≥          (6 − 3 − 2) =         ,
+              16              16                                    16                   16
+            1    (2)     2   J2             (A)       (A)       (B)          (B)
+                                                                                  
+               H3-bond F ≥         9 − Tr G1+2 − Tr G2,2 − Tr G3,3 − Tr G3+4
+           16                16
+                             J2                          J2
+                           ≥     (9 − 3 − 1 − 1 − 3) =      ,
+                             16                          16
+                                                    (A)
+which is (18). For UA = UDFT we have G1+2 = diag( 43 , 43 , 0), with the trace 83 > 2, and (16) gives
+the two weights in the statement.
+                                                                                             (A)
+  Part (iv). For Jab = 0 all terms are zero, so let Jab ̸= 0. We write X := I3 − Ga,a and
+            (B)
+Y := I3 − Gb,b . Both matrices are symmetric. The first inequality in (19) holds for every matrix
+Z = k,l Zkl Ekl , because the matrix units have trace norm one and so ∥Z∥1 ≤ k,l |Zkl | = ∥Z∥ℓ1 .
+     P                                                                             P
+                                                  (2)                         (2)
+For the second inequality we use that ∥hab ∥1 ≥ | Tr(W † hab )| for every matrix W with ∥W ∥op ≤ 1.
+We choose W in two ways.
+  The first choice is the exchange of the two spins in the rotated basis,
+                                                                                             2 (U ) 1
+                  WSWAP = (UA ⊗ UB )† 2 Sa · Sb + 12 I (UA ⊗ UB ) =
+                                                                    
+                                                                                               h + I.
+                                                                                            Jab ab  2
+                         THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                  19
+
+                                        (2)                                                (U )
+Its eigenvalues are ±1. The matrix hab has zero diagonal and consists of entries of hab , so with (16)
+                        1       †     (2)    2      1    (2) 2  |Jab |
+                            Tr WSWAP hab =               hab F =        Tr[XY ].
+                      dA dB                 |Jab | dA dB           8
+The second choice is W (M ) = µ,ν Mµν σ̃aµ ⊗ σ̃bν with a real 3 × 3 matrix M . We decompose
+                                    P
+
+M = R diag(t1 , t2 , t3 )R′T with R, R′ ∈ SO(3), where the    numbers |ti | are the singular values of M .
+Rotations of the spins a and b then turn W (M ) into i ti σai σbi . This operator is diagonal in the
+                                                           P
+
+Bell basis of the two spins, and its norm is |t1 | + |t2 | + |t3 |. Hence ∥W (M )∥op = ∥M ∥1 . Since the
+matrices σ̃aµ and σ̃bν are Hermitian,
+                                 1               (2)  Jab
+                                     Tr W (M )† hab =      Tr M T XY ,
+                                                                    
+                               dA dB                    4
+and the maximum of the modulus over all M with ∥M ∥1 ≤ 1 is 14 |Jab | ∥XY ∥op . This proves the
+second inequality. The third one follows from part (ii), which for a single bond says that Tr[XY ] ≥ 1.
+                                                                                           (2)
+   It remains to compute the values of the trace norm. In a controlled-SU(2) basis, hab is block-
+diagonal in (k, ℓ), and each of the dA dB /4 blocks consists of the two-spin flips of one Heisenberg
+bond under a single-site rotation. By Theorem 1(iii) the two moduli in such a block add up to
+1
+2 |Jab |. Each of them occurs twice, so the block has the trace norm |Jab |, and the normalized value
+                (A)      (B)                                                                (2)     (U )
+is 14 |Jab |. If Ga,a = Gb,b = 0, then the diagonal parts Daµ and Dbµ vanish and hab = hab . Its
+eigenvalues are those of Jab Sa · Sb , namely 14 Jab for the triplets and − 43 Jab for the singlet. The
+normalized trace norm is then 14 3 · 41 + 34 |Jab | = 38 |Jab |. For UA = UDFT and UB = I4 , the matrix
+                                            
+ (2)
+hab is block-diagonal with respect to the two states of the spin of B that does not belong to the
+bond. Direct diagonalization√of the√ two 8 × 8 blocks gives the eigenvalues in the statement, and the
+                             2 5+ 2
+sum of their moduli is 16 · 24 |Jab |.
+   Part (v). Let |ψ⟩ = c0 |a0 ⟩|b0 ⟩ + c1 |a1 ⟩|b1 ⟩ be the Schmidt decomposition,
+                                                                         √         with c0 , c1 ≥ 0 and
+ 2    2                    2     2                                            2
+c0 + c1 = 1. Then r = |c0 − c1 |, and the concurrence is 2c0 c1 = 1 − r . By the bound on the
+maximal singlet fraction of two-qubit states [55], which holds for the overlap with every maximally
+entangled state,
+                                           1                 1    p      
+                              |⟨s|ψ⟩|2 ≤ (c0 + c1 )2 =          1 + 1 − r2 .
+                                           2                 2
+           1          2
+Since d = 4 − |⟨s|ψ⟩| , this is (20).
+   For the dimer product, (Sm,1 + Sm,2 )|s⟩m = 0, so every coupling between dimers annihilates
+|S⟩, and |S⟩ is an eigenstate of H with the energy − 34 Jd per dimer. In the rotated basis |S̃⟩ is a
+                               †
+basis vector. Its column of UST,tot  HUST,tot has no off-diagonal entries, and therefore neither has its
+              ST
+column of Habs . So |S̃⟩ is an eigenstate of Habs   ST with the same energy. The two statements about
+
+the cost follow from ∆f (∞, UST ) = e0 (H) − e0 (Habs    ST ).                                        □
+Remark 3 (Weights and energies of dimer bases). By (20), a single basis state whose intra-dimer
+energy approaches the singlet value − 34 has r → 0. The Frobenius weight (16) depends instead on
+averages over all basis states, and the two do not always move together. Take a bond of strength
+                                                                                                      3 2
+Jab between two dimers. For the Bell basis on both dimers Ga,a = Gb,b = 0, and the weight is 16          Jab .
+                                                                                1
+The basis UST contains two product states and has Ga,a = diag(0, 0, 2 ). Used on both dimers,
+                      9 2
+it gives the weight 64  Jab . With UB = I4 , the change from UA = I4 to UDFT lowers the minimal
+intra-dimer diagonal energy from − 14 to − 43 , and yet it reduces the weight from 18 Jab   2 to 1 J 2 .
+                                                                                                 12 ab
+   If the ground state of H also leaves the singlet product, the cost can still vanish. An example is a
+pair of dimers Jd (S1 · S2 + S3 · S4 ) + J ′ (S1 + S2 ) · (S3 + S4 ) with J ′ > Jd . For orthogonal dimers
+see also [26, 27, 28, 30].
+20                                                         DAVE GOEL
+
+                                                                                                             (2)
+Remark 4 (Trace norms). We do not know the √    infimum
+                                                     √
+                                                          c∗ of (dA dB )−1 ∥hab ∥1 /|Jab | over all cluster
+unitaries. By part (iv) it lies between 18 and 2 5+
+                                                  24
+                                                       2
+                                                         ≈ 0.24526, slightly below the value 14 of the
+controlled-SU(2) bases. For the three bonds of H3-bond with |J| = 1, the value 34 of three separate
+bonds is not a floor either. The weight 16 in part (iii) and the Cauchy–Schwarz inequality give
+1     (2)         p
+16 ∥H3-bond ∥ 1 ≤  1/6 for UA = UDFT and UB = I4 . In the ℓ1 norm, UA = UST with UB = I4 gives
+1     (2)           √     3                                   13
+16 ∥H3-bond ∥ℓ1 = 1/ 2 < 4 , whereas UST on both dimers gives 16 .
+
+            Appendix C. The Hubbard model, and dependence on a parameter
+     Consider the Hubbard Hamiltonian on M sites
+                                     M                                     M
+                                                     tij c†iσ cjσ + U
+                                     X      X                              X
+                               H=                                                ni↑ ni↓ ,           U ∈ R,                      (21)
+                                     i,j=1 σ∈{↑,↓}                         i=1
+                                                                         PM
+and rotate the orbitals of each spin species, ciσ =                          p=1 (uσ )ip c̃pσ with (u↑ , u↓ ) ∈ U(M ) × U(M ).
+The interaction becomes the tensor
+                                                         M
+                                                               (u↑ )∗ip (u↑ )iq (u↓ )∗ir (u↓ )is ,
+                                                         X
+                                       Vpq;rs := U                                                                               (22)
+                                                         i=1
+and the mean inverse participation ratio of the orbitals is
+                                                              M
+                                                          1 X               h 1 i
+                                         IPR(u) :=                |uip |4 ∈    ,1 .
+                                                          M i,p=1            M
+
+It equals 1 if and only if u belongs to the monomial subgroup SM ⋉ U(1)M of site permutations and
+                              1
+local phases, and it equals M    for plane waves. At fixed (N↑ , N↓ ), ∆f (β, u↑ , u↓ ) denotes the cost of
+Section 2 for the block of H in this sector, in the occupation basis of the c̃pσ , with N = M .
+Theorem 4 (Interaction weight and participation ratio under orbital rotations). For every M ≥ 1,
+every U ∈ R, and every (u↑ , u↓ ) ∈ U(M ) × U(M ):
+   (i) The entries that change the orbitals of both species satisfy
+                      XX                                                                             M
+                                                                                                     X
+                                 |Vpq;rs |2 = U 2 M 1 − IPR(u↑ ) − IPR(u↓ ) +                                |Vpp;rr |2 .
+                                                                                             
+                                                                                                                                 (23)
+                     p̸=q r̸=s                                                                       p,r=1
+
+  (ii) All off-diagonal entries together satisfy
+                                                 M                                
+              X                                  X                                                                          
+                          |Vpq;rs |2 = U 2 M −           |Vpp;rr |2 ≥ U 2 M 1 − min IPR(u↑ ), IPR(u↓ ) .                         (24)
+           (p,r)̸=(q,s)                          p,r=1
+
+       For U ̸= 0 the left side vanishes if and only if both u↑ and u↓ lie in the monomial subgroup
+       SM ⋉ U(1)M .
+ (iii) On a one-dimensional open chain (path graph) with nearest-neighbor Hermitian hopping tij ,
+       a diagonal site-phase gauge u ∈ U(1)M renders H stoquastic in the localized site occupation
+                                     U(M )2
+       basis (IPR = 1). Hence ∆fmin (β) = 0 in all particle-number sectors (N↑ , N↓ ) and for all
+       U.
+ (iv) Fix a finite lattice, a particle-number sector and β with ∆f (β, IM , IM ) > 0. There is a δ > 0,
+       depending on these data, such that ∆f (β, u↑ , u↓ ) > 0 whenever 1−min(IPR(u↑ ), IPR(u↓ )) < δ,
+       while the off-diagonal weight (24) is at least δU 2 M whenever 1 − min(IPR(u↑ ), IPR(u↓ )) ≥ δ.
+       The weight (23) is at least δU 2 M whenever IPR(u↑ ) + IPR(u↓ ) ≤ 1 − δ. A positive weight
+       does not imply a positive cost: on the cycle with four sites, hopping −t ≤ 0 and U > 0, there
+                                 THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                                    21
+
+
+      are orbitals with IPR(u↑ ) = IPR(u↓ ) = 12 and off-diagonal weight 2U 2 for which ∆f = 0 in
+      every particle-number sector.
+Proof. For (i), let Pi := u†↑ Eii u↑ and Qi := u†↓ Eii u↓ . Unitarity gives Tr(Pi Pj ) = Tr(Qi Qj ) = δij ,
+so p,q,r,s |Vpq;rs |2 = U 2 i,j Tr(Pi Pj ) Tr(Qi Qj ) = U 2 M . Fixing p = q and summing over r, s uses
+    P                          P
+
+      (Qi )rs (Qj )∗rs = δij , giving p,r,s |Vpp;rs |2 = U 2 i,p |(u↑ )ip |4 = U 2 M IPR(u↑ ); symmetrically
+P                                      P                    P
+Pr,s              2     2
+   p,q,r |Vpq;rr | = U M IPR(u↓ ). Setting A = {p = q} and B = {r = s}, the indicator identity
+                                                                                          1
+1(A∪B)c = 1 − 1A − 1B + 1A∩B yields (23). By Cauchy–Schwarz on p |uip |2 = 1, M              ≤ p |uip |4 ≤ 1,
+                                                                             P                  P
+                        1
+giving IPR(u) ∈ [ M       , 1] with equality at 1 iff u ∈ SM ⋉ U(1)M . For (ii), since Pip = |(u↑ )ip |2
+and Qir = |(u↓ )ir | satisfy i Pip = p Pip = 1, Cauchy–Schwarz yields p,r ( i Pip Qir )2 ≤
+                        2           P         P                                         P      P
+                           2             2
+                                    i,r Qir = M IPR(u↓ ), and symmetrically ≤ M IPR(u↑ ); multiplying
+P       P          P              P
+   p,r ( i Pip )( i Pip Qir ) = P
+by U and subtracting from p,q,r,s |Vpq;rs |2 = U 2 M proves (24). Statement (iii) follows from the
+        2
+
+Jordan–Wigner ordering along the path. The first part of (iv) follows from (23), (24), the invariance
+of ∆f under (SM ⋉ U(1)M )2 , and continuity on the compact group U(M ) × U(M ).
+   For the last√ claim of (iv), let 0, 1, 2, √3 be the sites in cyclic order. We form the orbitals A± =
+(|0⟩ ± |2⟩)/ 2 and B± = (|1⟩ ± |3⟩)/ 2 on the pairs of opposite sites, put them into the order
+(A− , A+ , B+ , B− ), and change the signs of the antisymmetric orbitals of the ↓ species, A−↓ 7→ −A−↓
+and B−↓ 7→ −B−↓ . Up to permutations and phases, this is the basis of Ref. [22], SM Eq. (10), and
+it has IPR = 12 . Hopping acts only between the adjacent orbitals A+ and B+ . Its coefficient is
+−2t ≤ 0, and it produces no Jordan–Wigner sign. The interaction acts only within the adjacent
+pairs (A− , A+ ) and (B+ , B− ), again without such signs, and its off-diagonal pair-hopping entries
+are −U/2 ≤ 0. So H is stoquastic in this basis in every particle-number sector. Here Vpp;rr = U/2 if
+p and r belong to the same pair of sites, and Vpp;rr = 0 otherwise. By (24), the off-diagonal weight
+is 4U 2 − 2U 2 = 2U 2 .                                                                                   □
+Remark 5 (Chains, trees and larger lattices). Part (iii) of Theorem 4 is standard via the Jordan–
+Wigner transformation. Branching trees behave differently: a four-vertex star already permits
+six-hop two-fermion exchange cycles with nontrivial fermion-exchange sign in the site basis. The δ
+of part (iv) is not explicit. Whether the trade-off can be turned into a floor for the free energy that
+is uniform in M , in a fixed filling sector, is Open Question 2.
+   The next theorem computes the sign cost of one auxiliary field exactly. Consider the repulsive
+(U ≥ 0) Hubbard Hamiltonian in the grand-canonical ensemble, centered at half filling, on M ≥ 1
+sites with real symmetric, spin-independent hopping matrix T = T T = (tij ) ∈ RM ×M ,
+                             M                                 M                                M
+                                            tij c†iσ cjσ + U
+                             X       X                         X                                    X
+         K(µ, U ) :=                                                 ni↑ − 21        ni↓ − 12 − µ         (ni↑ + ni↓ − 1) .        (25)
+                            i,j=1 σ∈{↑,↓}                      i=1                                  i=1
+
+Let K0 be its part without the interaction, and let V±U = ±U i (ni↑ − 12 )(ni↓ − 12 ). For L ≥ 1
+                                                                                           P
+
+Trotter slices of length ∆τ = β/L we write ZL (µ, ±U ) := Tr (e−∆τ K0 e−∆τ V±U )L . The charge field
+                                                                                
+                                                                                 √
+consists of independent real Gaussian variables ϕi,ℓ ∼ N (0, 1) with coupling α = ∆τ U . Its weight
+is
+                    P                                                                               L
+              −iα         ϕi,ℓ
+                                                                                                          e−∆τ T e∆τ µI+iα diag(ϕ·,ℓ ) .
+                                                                                                  Y
+wL [ϕ] := e         i,ℓ          det I +B↑ [ϕ] det I +B↓ [ϕ] ,             B↑ [ϕ] = B↓ [ϕ] =
+                                                                                                    ℓ=1
+      charge-HS                         βM (U/4−µ)
+                                                   R charge-HS            charge-HS
+With Zabs,L     (µ, +U ) := e          Dϕ |wL [ϕ]|, Zabs       := limL→∞ Zabs,L     and fGC :=
+      −1
+−(βM ) ln Z, the sign cost of the charge field is
+                                   charge                               charge-HS
+                                 ∆fHS     := fGC (µ, +U ) + (βM )−1 ln Zabs       (µ, +U ).
+Theorem 5 (Sign cost of the charge field). Let U ≥ 0, µ ∈ R, β > 0, and let T be real symmetric.
+22                                                      DAVE GOEL
+
+
+     (i) For every L ≥ 1,
+                                                Z
+                                   βM (U/4−µ)                         charge-HS
+              ZL (µ, +U ) = e                       Dϕ wL [ϕ],       Zabs,L     (µ, +U ) = ZL (µ, −U ).      (26)
+                                      charge-HS
+  (ii) In the limit L → ∞ this gives Zabs       (µ, +U ) = Z(µ, −U ) at the same µ, and
+                              charge
+                            ∆fHS     (β, µ, U ) = fGC (µ, +U ) − fGC (µ, −U ) ≥ 0.                           (27)
+                                                                     charge
+ (iii) On bipartite lattices with purely inter-sublattice hopping, ∆fHS     (β, 0, U ) = 0.
+Proof. We have U (ni↑ − 21 )(ni↓ − 12 ) = U2 (ni↑ + ni↓ − 1)2 − U4 . Decoupling the square on each slice
+by the Gaussian field gives the first identity in (i). Since T , µ and α are real, complex conjugation
+of B↑ [ϕ] only changes ϕ to −ϕ, and the scalar phase has modulus one. Therefore
+                                    |wL [ϕ]| = det I + B↑ [ϕ] det I + B↑ [ϕ]∗ .
+                                                                                  
+                                                                                                             (28)
+This is the weight of a field that couples to ni↑ −ni↓ . Because U2 (ni↑ −ni↓ )2 − U4 = −U (ni↑ − 21 )(ni↓ − 21 ),
+with the same factor eβM (U/4−µ) , the Gaussian integral over ϕ gives ZL (µ, −U ). This     R      proves
+                                                                                                        R (i).
+The Trotter limit on both sides gives (ii), and the cost is nonnegative because | wL | ≤ |wL |.
+For (iii), the particle–hole transformation of one spin direction gives Z(0, +U ) = Z(0, −U ).                 □
+Remark 6 (The discrete field). The identities in Theorem 5(i) hold in the same way for the discrete
+binary Hirsch field si,ℓ ∈ {±1} with cos λ = e−∆τ U/2 [45]. They refine the repulsive-to-attractive
+phase-quenching mechanism of Ref. [46], Eqs. (94)–(95). In our computations the cost is strictly
+positive for µ ̸= 0 and on the non-bipartite 2 × 3 lattice (Appendix D).
+Remark 7 (Other representations). Theorems 1 to 4 are about the entrywise cost ∆f (β, U ) under
+changes of the basis. Other algorithms are not bound by them. (a) On half-filled bipartite lattices,
+consider the real auxiliary field that couples to the spin. Particle–hole symmetry and Majorana
+time-reversal symmetries [41, 42, 43, 44] give det(I + B↑ [ϕ]) det(I + B↓ [ϕ]) ≥ 0, so there is no sign
+problem, even where bases of localized orbitals have a positive cost. (b) Meron-cluster algorithms [47]
+and nested cluster algorithms [48] group configurations and cancel signs within the groups. The case
+of Hamiltonians with vanishing geometric phase [17] is different. By Proposition 1 of Karakashian
+and Hen [49], they are related to stoquastic Hamiltonians by a diagonal unitary, so ∆f = 0 already
+holds for them.
+  The last theorem concerns a Hamiltonian that depends on a parameter, such as J2 /J1 or the
+coupling J ′ /Jd of dimers.
+Theorem 6 (Dependence on a parameter). Let H(g) = H0 + gH1 be a one-parameter family of Her-
+                                                                                                 (U )
+mitian matrices on CD , let G ⊆ U(D) be a compact subgroup, and let emax  0  (g) := supU ∈G e0 (Habs (g)).
+                                                                                         −1
+  (i) The energy e0 (H(g)) is concave and Lipschitz continuous in g with constant N ∥H1 ∥op , and
+      emax
+        0   (g) is Lipschitz continuous with constant N −1 ∥H1 ∥F .
+ (ii) Suppose that e0 (H(g)) has a first-order level crossing at g = gc , that is a downward jump
+      ∆e′0 (gc ) < 0 of its derivative, and that emax
+                                                    0  (g) has one-sided derivatives at gc whose jump
+      is larger than ∆e′0 (gc ), for example because it is differentiable there. Then the derivative of
+          G
+      ∆fmin  (g) = e0 (H(g)) − emax
+                                  0   (g) is discontinuous at gc .
+Proof. The least eigenvalue is a minimum of functions that are linear in g, which gives the concavity,
+and it changes by at most the operator norm of a perturbation. Since |a| − |b| ≤ |a − b| holds for
+                            (U )          (U )
+each entry, we have ∥Habs (g) − Habs (g ′ )∥F ≤ ∥H1 ∥F |g − g ′ | for all U , and the supremum over U
+keeps the Lipschitz constant. This proves (i). For (ii), we subtract the two jumps.                 □
+Remark 8 (The two norms, and kinks that cancel). Part (i) of Theorem 6 is a statement about finite
+lattices. For N spins and a sum H1 of local terms, ∥H1 ∥op = O(N ), but the Frobenius norm is
+                       THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                23
+                 √
+only bounded by D ∥H1 ∥op = O(N 2N/2 ). The operator norm cannot take its place in the second
+constant, because the map A 7→ Aabs is not a contraction in this norm. The matrix
+                                                             
+                                                   0 1 i
+                                             A =  1 0 1
+                                                  −i 1 0
+            √
+has ∥A∥op = 3 and ∥Aabs ∥op = 2. In part (ii) the condition on emax
+                                                                  0   is needed. For the diagonal
+family H(g) = gσ z , both energies have the same kink, and ∆fmin (g) = 0 for all g.
+
+                             Appendix D. Numerical computations
+  This appendix documents the computations behind Section 4 and behind the examples of Section 5.
+No theorem depends on them.
+
+D.1. Method. We minimized the cost over rotations with the gradient method Adam in double
+precision. The unitaries were parameterized by matrix exponentials, or by an axis and an angle
+for each spin. Ground-state energies come from the Lanczos method. For small matrices we used
+full diagonalization instead, namely for all computations at positive temperature, for the Hubbard
+Hamiltonians, and for their comparison Hamiltonians up to dimension 500. The minimization is
+not convex. The best value found is therefore only a numerical upper bound for the least cost. We
+         (1)                                (2)                                       orb
+write ∆f
+      d     for single-site rotations, ∆f
+                                       d    for unitaries on pairs of sites, and ∆f
+                                                                                 d  for rotations of
+orbitals. The energies carry the error of the eigenvalue solver. In the Lanczos runs with 18 spins
+the residuals are at most 1.8 × 10−4 . Certified bounds are only those of Table 1.
+
+D.2. Rotations of single spins. We studied 38 periodic clusters with 12, 16 and 18 spins at zero
+temperature. For each of them, Theorem 2(i) gives the numerical lower bound
+                                     (1)
+                                           := max 0, ẽ0 (H) + 14 σ̄(H) ,
+                                                                       
+                                  LB
+                                  d
+
+where ẽ0 (H) is the numerical ground-state energy of the cluster. Table 2 and Figure 5 compare the
+two bounds. Their ratio lies between 11.5% and 62.8% in the rows of the table with a positive lower
+bound.
+   Anisotropic and DM couplings. On the triangular lattice with 12 spins, the XY model (∆ = 0)
+has σmin (Je ) = 0, and the lower bound is zero. Here rotations help: they reduce the cost from
+0.4289 J⊥ in the S z basis to 0.3122 J⊥ . For ∆ ∈ {0.75, 1.0, 1.25, 1.5} the lower bound is positive,
+and at ∆ = 1 it is 0.1724 J against a best cost of 0.3735 J. The DM models on the triangular and
+pyrochlore lattices have a uniform vector D = Dẑ on directed bonds. They do not follow the pattern
+of DM vectors that Moriya’s rules give for a specific crystal. On the kagome lattice with 18 spins
+and D = 0.20 J, we chose the arrows 0 → 1 → 2 → 0 on the up triangles and 1 → 0 → 2 → 1 on
+the down triangles. This pattern of alternating chirality differs from that of herbertsmithite, where
+the arrows run in the same sense around all triangles [56, 57]. For the latter, e0 (H) ≈ −0.5012 J at
+D/J = 0.20, which is below −0.50 J, and our lower bound is zero.
+   Square lattice. On the 4×4 lattice, the best cost at J2 = 0 is zero, as it should be. In the frustrated
+regime J2 /J1 ≈ 0.45 to 0.65, which is much studied for its possible spin-liquid phase [54, 58], both
+bounds rise steeply, to 0.2741 J1 and 0.4403 J1 at J2 /J1 = 0.60. The lower bound is largest at
+J2 /J1 = 0.65. The best cost has its maximum 0.4568 J1 at J2 /J1 = 0.75, and falls to 0.4307 J1 at
+J2 /J1 = 1.
+   Positive temperature. For the triangular, kagome and square (J2 = 0.5 J1 ) lattices with 12 spins,
+we computed the cost at ten temperatures each, with βJ between 0.5 and 10, in the basis selected
+at zero temperature. The infimum over p in (10) was taken over a grid of 8000 points. Each point
+                                      (U )
+gives a valid upper bound for fβ (Habs ), so the bound remains valid on the grid. The floors are
+24                                                                          DAVE GOEL
+
+
+                         (a) triangular lattice, 12 spins                                                   (b) J1 –J2 square lattice, 16 spins
+                  0.5                                                                                 0.5
+                                    S z basis
+                                                                                                              best rotation found
+                  0.4                                      best rotation found                        0.4     (= S z basis)
+
+
+
+cost per spin/J⊥
+                                                                                   cost per spin/J1
+                                                                                                                                                    floor, 16 spins
+                  0.3                                                                                 0.3
+                                                         cost with chiral
+                                                         term D = 0.3
+                  0.2                                                                                 0.2
+
+                                                                floor                                                                     floor, all large lattices
+                  0.1                                                                                 0.1
+                              its floor
+                  0.0                                                                                 0.0
+                        0.0         0.5            1.0           1.5         2.0                            0.0         0.2        0.4        0.6       0.8        1.0
+                                      anisotropy ∆ = Jz /J⊥                                                                    frustration J2 /J1
+
+
+                         (c) positive temperature, 12 spins                                                 (d) Heisenberg models, 12 to 18 spins
+                  0.5                                                                                 0.5
+
+                                                                                                                   16                          16             16
+                  0.4                                                                                 0.4     12
+                                                                                                                        18
+                                          square, J2 = 0.5 J1                                                                 best rotation
+
+
+
+cost per spin/J                                                                    cost per spin/J
+                                                                                                                              found
+                  0.3                                                                                 0.3
+                                                         triangular                                                           12     18
+                  0.2                                           solid: cost                           0.2
+                                                                dashed: floor
+                                                                                                                                          floor for
+                  0.1                                                                                 0.1                                 this size
+                                                           kagome                                                                                       floor for all
+                                                                                                                                                      large lattices
+                  0.0                                                                                 0.0
+                        0.0        0.5             1.0           1.5         2.0                             triangular       kagome      pyrochlore      square,
+                                                                                                                                                        J2 = 0.5 J1
+                                   temperature T /J (or T /J1 )
+
+
+                         Figure 5. Rotations of single spins: cost and floor. The costs are the best that a
+                         numerical search over rotations found, so they are numerical upper       bounds for the
+                         least cost. The floors for one lattice size are max 0, e0 (H) + 14 σ̄(H) from Theorem 2,
+                         evaluated with the numerical ground-state energy. (a) The XXZ model on the
+                         triangular lattice with 12 spins. For ∆ ≥ 1 the search found nothing better than
+                         the S z basis. At ∆ = 0 the floor is zero, because σmin (Je ) = 0. The stars belong
+                         to the Heisenberg model with a chiral Dzyaloshinskii–Moriya term D = 0.3 J (cost
+                         0.2738 J, floor 0.0366 J). (b) The J1 –J2 model on the 4 × 4 lattice. At each of the
+                         ten couplings, the search found no rotation better than the S z basis. The solid green
+                         line joins the six certified floors of Table 1. The cost vanishes at J2 = 0, where
+                         the lattice is bipartite. (c) Heisenberg models at positive temperature, in the S z
+                         basis, which was also the best one found at T = 0. The floors combine (10) with the
+                         numerical free energy of the cluster, so they are not certified. (d) Heisenberg models
+                         of different sizes. The numbers are the numbers of spins. For each of them the best
+                         basis found was again the S z basis. The green bars are the floors of Table 1, which
+                         hold for all large lattices.
+
+
+positive from βJ = 1.5 on for the triangular lattice (0.0181 J) and the square lattice (0.0828 J1 ),
+and from βJ = 6 on for the kagome lattice (0.0228 J, and 0.0391 J at βJ = 10).
+                           THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                                                   25
+
+       Table 2. Rotations of single spins on periodic clusters at zero temperature: the
+                                (1)                                                        (1)
+        best cost found, ∆f d , and the numerical lower bound LB  d    of Theorem 2(i) with
+        the numerical ground-state energy ẽ0 (H). All values are rounded to four digits,
+        and none of them is certified. The DM rows of the triangular lattice use the steps
+        {(1, 0), (0, 1), (−1, −1)} and −De , unlike Table 1 (see Appendix A).
+
+                                                                                         (1)               (1)
+              Lattice                    Model                  N     ẽ0 (H)/J     ∆f
+                                                                                    c          /J    LB
+                                                                                                     c           /J   Ratio
+              Triangular           Heisenberg                   12    −0.5776        0.3735           0.1724          46.2%
+              Triangular          DM (D = 0.15)                 12    −0.6293        0.3309           0.1207          36.5%
+              Triangular           Heisenberg                   16    −0.5347        0.3986           0.2153          54.0%
+              Triangular          XXZ (∆ = 1.5)                 16    −0.6268        0.3712           0.1232          33.2%
+              Triangular          DM (D = 0.30)                 16    −0.5918        0.3772           0.1582          41.9%
+              Triangular           Heisenberg                   18    −0.5811        0.3522           0.1689          48.0%
+              Kagome                Heisenberg                  18    −0.4471        0.2236           0.0529          23.6%
+              Kagome        DM, alternating (D = 0.20)          18    −0.4763        0.2054           0.0237          11.5%
+              Pyrochlore           Heisenberg                   16    −0.5506        0.3831           0.1994          52.1%
+              Pyrochlore          XXZ (∆ = 1.5)                 16    −0.6454        0.3537           0.1046          29.6%
+              Square                  J2 /J1 = 0.00             16    −0.7018        0.0000           0.0000            —
+              Square                  J2 /J1 = 0.50             16    −0.5286        0.3832           0.2214          57.8%
+              Square                  J2 /J1 = 0.65             16    −0.5394        0.4547           0.2856          62.8%
+              Square                  J2 /J1 = 1.00             16    −0.7685        0.4307           0.2315          53.8%
+              Square                      XY                    16    −0.5625        0.0000           0.0000           —
+              Honeycomb                  Kitaev                 12    −0.2042        0.0617           0.0000           —
+
+       Table 3. Costs at zero temperature for the best single-site rotation, for the singlet–
+       triplet basis of the dimers, and for the best basis on pairs of sites. The single-site
+       column includes the S z basis, and the last basis is the best among all candidates.
+       The values are numerical upper bounds for the least costs, rounded to four digits.
+       The unit is Jd for the Shastry–Sutherland model and J1 for the square lattice.
+
+                                                                      (1)                           (2)                     (2)         (1)
+    Lattice                                       e0 (H)/J      ∆f
+                                                                c           /J   ∆fST /J       ∆f
+                                                                                               c          /J     Ratio ∆f
+                                                                                                                       c          /∆f
+                                                                                                                                   c
+    Shastry–Sutherland N = 16 (J ′ = 0.50)            −0.3750       0.1222       0.0000          0.0000                   0
+    Shastry–Sutherland N = 16 (J ′ = 0.675)           −0.3805       0.2180       0.1030          0.1030                0.4725
+    Shastry–Sutherland N = 16 (J ′ = 1.00)            −0.6015       0.2029       0.1286          0.1286                0.6340
+    Square N = 16 (J2 = 0.50)                         −0.5286       0.3832       0.2424          0.2424                0.6325
+    Kagome N = 12                                     −0.4537       0.2292       0.2353          0.2292                1.0000
+    Triangular N = 12                                 −0.5776       0.3735       0.5301          0.3735                1.0000
+    Triangular N = 16                                 −0.5347       0.3986       0.5498          0.3986                1.0000
+
+
+  Test cases. The XY model on the 4 × 4 square lattice has the best cost zero. The Kitaev model
+on the honeycomb lattice with 12 spins has σmin (Je ) = 0, and its best cost is 0.0617 J.
+D.3. Unitaries on pairs of sites. Here the sites are grouped into dimers, and each dimer has
+its own unitary in U(4). Since SU(2)N ⊂ U(4)N/2 , we always count the best single-site rotation,
+including the S z basis, among the candidates. Table 3 and Figure 6 show the results.
+   Shastry–Sutherland model. We used the 4 × 4 lattice with eight dimers. The best cost of a
+single-site rotation rises through the dimer phase, from 0.0121 at J ′ /Jd = 0.2 to 0.0719 at 0.4 and
+0.1222 at 0.5. Its largest value 0.2180 lies near the transition between the dimer and the plaquette
+phase at J ′ /Jd ≈ 0.675 [59]. In the singlet–triplet basis UST of the dimers, the cost is zero within
+the precision of the solver at the couplings J ′ /Jd = 0, 0.2, 0.4, 0.5. For J ′ /Jd ≥ 0.60 the comparison
+ 26                                                                          DAVE GOEL
+
+
+                          (a) Shastry–Sutherland lattice, 16 spins                                            (b) one-site and two-site bases
+                   0.25                  phase transition                                                      two-site one-site
+                                                                                              as in (a), at                0.1222
+                                                                                               J 0 = 0.5 Jd      0
+                   0.20
+                                                                                     square, J2 = 0.5 J1
+
+
+
+
+cost per spin/Jd
+                                                                                                                                                   0.3832
+                            best single-site                                                    16 spins                          0.2424
+                   0.15     rotation found                   dimer basis
+                                                                                       kagome, 12 spins                                0.2292
+                   0.10
+                                                               single-site
+                            no cost up                               floor           triangular, 12 spins                                          0.3735
+                            to 0.5
+                   0.05
+                                                                                     triangular, 16 spins                                           0.3986
+                   0.00
+                          0.0      0.2         0.4   0.6       0.8       1.0                                    0.0      0.1     0.2    0.3       0.4   0.5
+                                           0
+                                coupling J /Jd between the dimers                                                     cost per spin/J (or Jd , J1 )
+
+                                                          (c) weight between two clusters
+                                                                                                                           proved floor (vertical bar)
+                          one bond, clusters of 2 spins                          0.0775
+                                                                                                                    random bases, smallest value seen
+                                                                                                                          explicit basis of Theorem 3
+                          one bond, clusters of 3 spins                                             0.1290
+
+                          one bond, clusters of 4 spins                                                        0.1572
+
+             two bonds without a common spin                                                            0.1667
+                                                                                                    P
+                    two bonds with a common spin                              1/12                      J 2 /16 = 1/8 is not a floor
+
+                    three bonds with common spins                                                             1/6          3/16 is not a floor
+
+                                                     0.00            0.05              0.10             0.15              0.20             0.25
+                                                                       (2)
+                                                            weight kHAB k2F /(dA dB ) of the terms that change both clusters, for J = 1
+
+
+                          Figure 6. Bases of two spins and more. (a) The Shastry–Sutherland model on 16
+                          spins, in the S z basis or the best rotation found, and in the singlet–triplet basis of the
+                          dimers. At the sampled couplings J ′ /Jd = 0, 0.2, 0.4 and 0.5 the cost in the dimer
+                          basis is zero to the precision of the computation. From J ′ /Jd = 0.6 on it is positive
+                          again, before the transition near 0.675 [59]. The floor (dashed) holds for rotations of
+                          single spins only. (b) Best costs found with one-site bases (circles) and with two-site
+                          bases (diamonds). On the kagome and triangular lattices the search over two-site
+                          bases found no improvement. (c) The squared weight of the terms that change both
+                          of two clusters, for J = 1. Blue: the smallest value among 1000 random bases for
+                          each cluster size. Orange: the basis of the singlet and the Z3 Fourier transform
+                          of the triplets on one cluster, and the S z basis onPthe other. Green: the floors of
+                                                                               1     2 (cross) is no longer a floor.
+                          Theorem 3. If two bonds share a spin, the sum 16          Jab
+                          For the three bonds, 1000 random bases gave no value below 0.2563.
+
+
+
+energy falls below − 38 Jd , before the physical transition and in agreement with [26]. The cost then
+returns, with values 0.0544, 0.0902 and 0.1030 up to J ′ /Jd = 0.675, and 0.1286 at J ′ /Jd = 1.
+   Frustrated lattices. On the triangular lattice with 12 and 16 spins and on the kagome lattice with
+12 spins, the search over U(4)N/2 did not improve on the S z basis. Separate runs that started close
+                       THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                               27
+
+       Table 4. Hubbard model at zero temperature: costs per site in units of t in the site
+       basis, in the eigenbasis of the hopping matrix, and in the best basis found, whose
+       participation ratio is given in the last column. On the 2 × 2 lattice there is a basis
+       with cost zero for every U > 0 (Theorem 4(iv)).
+
+                                                                                      orb
+                   Lattice         (N↑ , N↓ )           U/t    ∆fsite   ∆fkin    ∆f
+                                                                                 c          IPR
+                   2 × 2 (M = 4)   (2, 1) doped         4.0    0.1780   0.2285   0.0106     0.500
+                   2 × 2 (M = 4)   (2, 1) doped         8.0    0.1436   0.8210   0.0343     0.500
+                   2 × 2 (M = 4)   (2, 1) doped         16.0   0.1108   2.0932   0.1108     1.000
+                   2 × 3 (M = 6)   (3, 2) doped         4.0    0.3433   0.5663   0.2572     0.333
+                   2 × 3 (M = 6)   (3, 2) doped         8.0    0.2323   1.8201   0.2323     1.000
+                   2 × 3 (M = 6)   (3, 2) doped         16.0   0.1358   4.2875   0.1358     1.000
+                   2 × 4 (M = 8)   (4, 4) half-filled   4.0    0.2445   1.2802   0.2445     1.000
+                   2 × 4 (M = 8)   (4, 4) half-filled   16.0   0.0158   7.2646   0.0158     1.000
+                   2 × 4 (M = 8)   (4, 3) doped         8.0    0.2253   3.3170   0.2253     1.000
+                   2 × 4 (M = 8)   (4, 3) doped         16.0   0.1418   7.2758   0.1418     1.000
+                   2 × 4 (M = 8)   (3, 3) doped         8.0    0.2417   3.1938   0.2417     1.000
+                   2 × 4 (M = 8)   (3, 3) doped         16.0   0.1655   7.1617   0.1655     1.000
+
+
+to this basis ended less than 0.0003 J above its cost. The basis UST is much worse on the triangular
+lattice, but on the square lattice with 16 spins and J2 = 0.5 J1 it lowers the cost by about 37%.
+   Off-diagonal weight. We drew 3000 random pairs of unitaries for a single bond between clusters
+                                                      (2)
+of 2, 3 and 4 sites. The least normalized weights ∥hab ∥2F /(dA dB Jab
+                                                                    2 ) were 0.0775, 0.1290 and 0.1572.
+                             1                                                         3
+They lie above the floor 16 = 0.0625 of Theorem 3(ii) and approach the value 16          of maximally
+entangled bases as the clusters grow. For two and three bonds that share sites, the basis UDFT gives
+          1
+exactly 12  and 16 , as stated in Theorem 3(iii). In 1000 random trials for the three bonds, the least
+weight was 0.2563.
+D.4. Orbitals in the Hubbard model. We studied 50 points at zero temperature on periodic
+lattices with 2 × 2, 2 × 3 and 2 × 4 sites. The hopping is −t on each edge, counted once also where
+the periodic lattice would double it, and the largest Hilbert space has dimension 4900. Table 4 and
+Figure 7 show the costs in the site basis, in the eigenbasis of the hopping matrix, and in the best
+basis found. The cost in the eigenbasis of the hopping matrix depends on the choice of basis in its
+degenerate eigenspaces. For (N↑ , N↓ ) = (2, 1) and U = 8t on the 2 × 2 lattice, three different choices
+give the costs 0.5659, 0.6712 and 0.8210. The last one is used in Table 4.
+   At U = 0 the eigenbasis of the hopping matrix has no cost. Its participation ratios lie between
+0.222 and 0.362. At intermediate coupling, U/t = 2 to 6, the search finds orbitals between the two
+limits that beat both of them. On the 2 × 3 lattice with (N↑ , N↓ ) = (3, 2) and U = 4t, for example,
+the site basis costs 0.3433, the eigenbasis of the hopping matrix 0.5663, and the best basis found,
+with IPR = 0.333, costs 0.2572. At strong coupling, no run improved on the site basis. This holds
+for U/t ≥ 4 on the 2 × 4 lattice, for U/t ≥ 8 on the 2 × 3 lattice and at U/t = 16 on the 2 × 2 lattice.
+The cost of the eigenbasis of the hopping matrix grows linearly in U up to 7.28.
+   These searches can miss the best basis. On the 2 × 2 lattice, the orbitals from the proof of
+Theorem 4(iv) have no cost for any U > 0, and the search missed them at all sampled U > 0.
+   For the charge field of Theorem 5 we computed the cost at β = 4. On the bipartite 2 × 2 lattice
+the cost vanishes at µ = 0 to eight digits, for U/t ∈ {2, 4, 8, 12, 16}, and rises to 2.740 at µ = 3. The
+2 × 3 lattice contains cycles of length three and is not bipartite. There the cost is positive already
+at µ = 0, with values from 0.0077 to 0.0339, and rises to 2.651 at µ = 3.
+D.5. Search over the axes of the spins. To test Conjecture 1, we searched over the axes of the
+spins with a separate program. From none of 496 random starting points did it find a lower cost
+28                                                                                      DAVE GOEL
+
+
+                                          (a) zero temperature
+                                     5
+                                                   2 × 3 doped, eigenbasis of the hopping
+                                     2
+                                     1         2 × 3 doped,
+                                               site basis
+
+
+
+cost per site/t
+                                    0.5
+
+                                    0.2                                                                                                           2 × 4 doped, best found
+                                                                                                                                                  2 × 3 doped, best found
+                                    0.1
+
+                             0.05
+                                                                                                                                                  2 × 4 half filled, best found
+                                     0
+                                           0                     4                  8                                   12                   16
+                                                                                              repulsion U/t
+
+                                          (b) how localized the best basis is                                           (c) auxiliary field, 2 × 2 sites
+                                                                                                                    3
+                                    1.0                                                                                                                                 µ = 3t
+
+
+
+
+      IPR of the best basis found
+                                    0.8
+
+
+
+
+                                                                                                  cost per site/t
+                                                                                                                    2
+                                                                                                                                                                        µ = 2t
+                                    0.6
+
+                                    0.4                                                                             1
+                                                                              2 × 2, (2, 1)                                                                             µ = 1t
+                                                                              2 × 3, (3, 2)
+                                    0.2
+                                                                              2 × 3, (2, 2)                                       2 × 3, µ = 0 (crosses)
+                                                                              2 × 4, (3, 3)                                                                             µ=0
+                                                                                                                    0
+                                    0.0
+                                           0           4             8        12         16                                   4          8              12         16
+                                                              repulsion U/t                                                              repulsion U/t
+
+
+                                          Figure 7. The Hubbard model. (a) Cost at zero temperature on periodic 2 × 3
+                                          and 2 × 4 lattices. Doped means (N↑ , N↓ ) = (3, 2) on 2 × 3 and (3, 3) on 2 × 4. The
+                                          vertical axis is linear up to 0.1 and logarithmic above. (b) The inverse participation
+                                          ratio of the best basis found, for the fillings (N↑ , N↓ ). The value 1 is the site basis.
+                                          The search is only local and can miss the best basis (see the text). (c) The cost
+                                             charge
+                                          ∆fHS      = fGC (µ, +U ) − fGC (µ, −U ) of Theorem 5 at βt = 4. The crosses belong
+                                          to the 2 × 3 lattice at µ = 0.
+
+than that of parallel axes. The search covered the triangular lattice with 9, 12 and 16 sites, the
+kagome lattice with 12 and the pyrochlore lattice with 16 sites, and the square lattice with 9, 12
+and 16 sites at several values of J2 /J1 . With 16 sites, all 24 patterns of tilted axes that we tried
+raised the cost, for each of six angles. Among the 141 connected graphs with three to six sites, we
+found four on which parallel axes are not the best. The tetrahedron is one of them.
+
+                                                                                   Acknowledgments
+   This work was done overwhelmingly by AI models, under author’s supervision and steer, variously
+using Anthropic’s Claude, OpenAI’s ChatGPT and Google’s Gemini. The author assumes full
+responsibility for the correctness of this manuscript.
+                          THE SIGN PROBLEM UNDER ROTATIONS OF SINGLE SPINS                                        29
+
+
+                                                  References
+ [1] Lucile Savary and Leon Balents. Quantum spin liquids: a review. Rep. Prog. Phys., 80:016502, 2017.
+ [2] Anders W. Sandvik. Computational studies of quantum spin systems. AIP Conf. Proc., 1297:135–338, 2010.
+ [3] E. Y. Loh, J. E. Gubernatis, R. T. Scalettar, S. R. White, D. J. Scalapino, and R. L. Sugar. Sign problem in the
+     numerical simulation of many-electron systems. Phys. Rev. B, 41:9301–9307, 1990.
+ [4] Matthias Troyer and Uwe-Jens Wiese. Computational complexity and fundamental limitations to fermionic
+     quantum Monte Carlo simulations. Phys. Rev. Lett., 94:170201, 2005.
+ [5] W. M. C. Foulkes, L. Mitas, R. J. Needs, and G. Rajagopal. Quantum Monte Carlo simulations of solids. Rev.
+     Mod. Phys., 73:33–83, 2001.
+ [6] Milad Marvian, Daniel A. Lidar, and Itay Hen. On the computational complexity of curing non-stoquastic
+     Hamiltonians. Nat. Commun., 10:1571, 2019.
+ [7] W. Marshall. Antiferromagnetism. Proc. R. Soc. Lond. A, 232:48–68, 1955.
+ [8] Patrik Henelius and Anders W. Sandvik. Sign problem in Monte Carlo simulations of frustrated quantum spin
+     systems. Phys. Rev. B, 62:1102–1113, 2000.
+ [9] Dominik Hangleiter, Ingo Roth, Daniel Nagaj, and Jens Eisert. Easing the Monte Carlo sign problem. Sci. Adv.,
+     6:eabb8341, 2020.
+[10] Keisuke Murota and Synge Todo. Local basis transformation to mitigate negative sign problems, 2025.
+     arXiv:2501.18069.
+[11] Julius S. Herz, Robin Schäfer, Matías G. Gonzalez, and David J. Luitz. Sign-optimized quantum Monte Carlo,
+     2026. arXiv:2607.24679.
+[12] Joel Klassen and Barbara M. Terhal. Two-local qubit Hamiltonians: when are they stoquastic? Quantum, 3:139,
+     2019.
+[13] N. V. Prokof’ev, B. V. Svistunov, and I. S. Tupitsyn. Exact, complete, and universal continuous-time worldline
+     Monte Carlo approach to the statistics of discrete quantum systems. J. Exp. Theor. Phys., 87:310–321, 1998.
+[14] Joel Klassen, Milad Marvian, Stephen Piddock, Marios Ioannou, Itay Hen, and Barbara M. Terhal. Hardness and
+     ease of curing the sign problem for two-local qubit Hamiltonians. SIAM J. Comput., 49:1332–1362, 2020.
+[15] Marios Ioannou, Stephen Piddock, Milad Marvian, Joel Klassen, and Barbara M. Terhal. Termwise versus globally
+     stoquastic local Hamiltonians: questions of complexity and sign-curing, 2020. arXiv:2007.11964.
+[16] Sergey Bravyi, David P. DiVincenzo, Roberto Oliveira, and Barbara M. Terhal. The complexity of stoquastic
+     local Hamiltonian problems. Quantum Inf. Comput., 8:361–385, 2008.
+[17] Itay Hen. Determining quantum Monte Carlo simulability with geometric phases. Phys. Rev. Research, 3:023080,
+     2021.
+[18] Matthew B. Hastings. How quantum are non-negative wavefunctions? J. Math. Phys., 57:015210, 2016.
+[19] Zohar Ringel and Dmitry L. Kovrizhin. Quantized gravitational responses, the sign problem, and quantum
+     complexity. Sci. Adv., 3:e1701758, 2017.
+[20] Omri Golan, Adam Smith, and Zohar Ringel. Intrinsic sign problem in fermionic and bosonic chiral topological
+     matter. Phys. Rev. Research, 2:043032, 2020.
+[21] Tyler D. Ellison, Kohtaro Kato, Zi-Wen Liu, and Timothy H. Hsieh. Symmetry-protected sign problem and magic
+     in quantum phases of matter. Quantum, 5:612, 2021.
+[22] Ryan Levy and Bryan K. Clark. Mitigating the sign problem through basis rotations. Phys. Rev. Lett., 126:216401,
+     2021.
+[23] George H. Booth, Alex J. W. Thom, and Ali Alavi. Fermion Monte Carlo without fixed nodes: A game of life,
+     death, and annihilation in Slater determinant space. J. Chem. Phys., 131:054106, 2009.
+[24] James J. Shepherd, Gustavo E. Scuseria, and James S. Spencer. Sign problem in full configuration interaction
+     quantum Monte Carlo: Linear and sublinear representation regimes for the exact wave function. Phys. Rev. B,
+     90:155130, 2014.
+[25] B. Sriram Shastry and Bill Sutherland. Exact ground state of a quantum mechanical antiferromagnet. Physica
+     B+C, 108:1069–1070, 1981.
+[26] Stefan Wessel, I. Niesen, J. Stapmanns, B. Normand, F. Mila, P. Corboz, and A. Honecker. Thermodynamic
+     properties of the Shastry-Sutherland model from quantum Monte Carlo simulations. Phys. Rev. B, 98:174432,
+     2018.
+[27] Fabien Alet, Kedar Damle, and Sumiran Pujari. Sign-problem-free Monte Carlo simulation of certain frustrated
+     quantum magnets. Phys. Rev. Lett., 117:197203, 2016.
+[28] Andreas Honecker, Stefan Wessel, R. Kerkdyk, Thomas Pruschke, Frédéric Mila, and Bruce Normand. Thermo-
+     dynamic properties of highly frustrated quantum spin ladders: Influence of many-particle bound states. Phys.
+     Rev. B, 93:054408, 2016.
+[29] Lukas Weber, Nils Caci, and Stefan Wessel. Cluster quantum Monte Carlo study of two-dimensional weakly
+     coupled frustrated trimer antiferromagnets. Phys. Rev. B, 106:035141, 2022.
+30                                                  DAVE GOEL
+
+
+[30] Jonathan D’Emidio, Stefan Wessel, and Frédéric Mila. Reduction of the sign problem near T = 0 in quantum
+     Monte Carlo simulations. Phys. Rev. B, 102:064420, 2020.
+[31] Xu Zhang, Gaopei Pan, Xiao Yan Xu, and Zi Yang Meng. Fermion sign bounds theory in quantum Monte Carlo
+     simulation. Phys. Rev. B, 106:035121, 2022.
+[32] Rubem Mondaini, S. Tarat, and Richard T. Scalettar. Quantum critical points and the sign problem. Science,
+     375:418–424, 2022.
+[33] P. W. Anderson. Limits on the energy of the antiferromagnetic ground state. Phys. Rev., 83:1260, 1951.
+[34] Luciano Loris Viteritti, Riccardo Rende, Subir Sachdev, and Giuseppe Carleo. Approaching the thermodynamic
+     limit with neural-network quantum states, 2026. arXiv:2602.02665.
+[35] Imre Hagymási, Robin Schäfer, Roderich Moessner, and David J. Luitz. Possible inversion symmetry breaking in
+     the S = 1/2 pyrochlore Heisenberg magnet. Phys. Rev. Lett., 126:117204, 2021.
+[36] Shou-Shu Gong, Wei Zhu, D. N. Sheng, Olexei I. Motrunich, and Matthew P. A. Fisher. Plaquette ordered phase
+     and quantum phase diagram in the spin-1/2 J1 –J2 square Heisenberg model. Phys. Rev. Lett., 113:027201, 2014.
+[37] Stefan Depenbrock, Ian P. McCulloch, and Ulrich Schollwöck. Nature of the spin-liquid ground state of the
+     S = 1/2 Heisenberg model on the kagome lattice. Phys. Rev. Lett., 109:067201, 2012.
+[38] Robert C. Thompson. Principal submatrices IX: Interlacing inequalities for singular values of submatrices. Linear
+     Algebra Appl., 5:1–12, 1972.
+[39] Péter Kránitz and Karlo Penc. Rigorous Anderson-type lower bounds on the ground-state energy of the pyrochlore
+     Heisenberg antiferromagnet, 2026. arXiv:2601.07800.
+[40] R. Blankenbecler, D. J. Scalapino, and R. L. Sugar. Monte Carlo calculations of coupled boson-fermion systems.
+     I. Phys. Rev. D, 24:2278–2286, 1981.
+[41] Congjun Wu and Shou-Cheng Zhang. Sufficient condition for absence of the sign problem in the fermionic
+     quantum Monte Carlo algorithm. Phys. Rev. B, 71:155115, 2005.
+[42] Zi-Xiang Li, Yi-Fan Jiang, and Hong Yao. Majorana-time-reversal symmetries: A fundamental principle for
+     sign-problem-free quantum Monte Carlo simulations. Phys. Rev. Lett., 117:267002, 2016.
+[43] Z. C. Wei, Congjun Wu, Yi Li, Shiwei Zhang, and T. Xiang. Majorana positivity and the fermion sign problem of
+     quantum Monte Carlo simulations. Phys. Rev. Lett., 116:250601, 2016.
+[44] Zi-Xiang Li and Hong Yao. Sign-problem-free fermionic quantum Monte Carlo: Developments and applications.
+     Annu. Rev. Condens. Matter Phys., 10:337–356, 2019.
+[45] J. E. Hirsch. Discrete Hubbard-Stratonovich transformation for fermion lattice models. Phys. Rev. B, 28:4059–4061,
+     1983.
+[46] Amy N. Nicholson. Lattice methods and effective field theory. In An Advanced Course in Computational Nuclear
+     Physics, volume 936 of Lect. Notes Phys., pages 155–236. Springer, 2017.
+[47] Shailesh Chandrasekharan and Uwe-Jens Wiese. Meron-cluster solution of fermion sign problems. Phys. Rev.
+     Lett., 83:3116–3119, 1999.
+[48] Matthias Nyfeler, F.-J. Jiang, F. Kämpfer, and U.-J. Wiese. Nested cluster algorithm for frustrated quantum
+     antiferromagnets. Phys. Rev. Lett., 100:247206, 2008.
+[49] Armen Karakashian and Itay Hen. Dismantling the stoquastic dichotomy, 2026. arXiv:2607.18596.
+[50] S. Wessel and M. Troyer. Supersolid hard-core bosons on the triangular lattice. Phys. Rev. Lett., 95:127205, 2005.
+[51] S. V. Isakov, S. Wessel, R. G. Melko, K. Sengupta, and Yong Baek Kim. Hard-core bosons on the kagome lattice:
+     valence-bond solids and their quantum melting. Phys. Rev. Lett., 97:147202, 2006.
+[52] Argha Banerjee, Sergei V. Isakov, Kedar Damle, and Yong Baek Kim. Unusual liquid state of hard-core bosons
+     on the pyrochlore lattice. Phys. Rev. Lett., 100:047208, 2008.
+[53] H. J. Liao, Z. Y. Xie, J. Chen, Z. Y. Liu, H. D. Xie, R. Z. Huang, B. Normand, and T. Xiang. Gapless spin-liquid
+     ground state in the S = 1/2 kagome antiferromagnet. Phys. Rev. Lett., 118:137202, 2017.
+[54] Yusuke Nomura and Masatoshi Imada. Dirac-type nodal spin liquid revealed by refined quantum many-body
+     solver using neural-network wave function, correlation ratio, and level spectroscopy. Phys. Rev. X, 11:031034,
+     2021.
+[55] Frank Verstraete and Henri Verschelde. Fidelity of mixed states of two qubits. Phys. Rev. A, 66:022307, 2002.
+[56] O. Cépas, C. M. Fong, P. W. Leung, and C. Lhuillier. Quantum phase transition induced by Dzyaloshinskii-Moriya
+     interactions in the kagome antiferromagnet. Phys. Rev. B, 78:140405, 2008.
+[57] Karim Essafi, Owen Benton, and L. D. C. Jaubert. Generic nearest-neighbor kagome model: XYZ and
+     Dzyaloshinskii-Moriya couplings with comparison to the pyrochlore-lattice case. Phys. Rev. B, 96:205126, 2017.
+[58] Ao Chen and Markus Heyl. Empowering deep neural quantum states through efficient optimization. Nat. Phys.,
+     20:1476–1481, 2024.
+[59] Philippe Corboz and Frédéric Mila. Tensor network study of the Shastry-Sutherland model in zero magnetic field.
+     Phys. Rev. B, 87:115144, 2013.
+

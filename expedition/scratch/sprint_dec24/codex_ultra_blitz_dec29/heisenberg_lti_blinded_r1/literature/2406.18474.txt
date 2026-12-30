@@ -1,0 +1,1265 @@
+                                            Near-Term Quantum Spin Simulation of the Spin- 12 Square
+                                            J1 − J2 Heisenberg Model
+                                            Dylan Sheils and Trevor David Rhone
+
+                                            Department of Physics, Applied Physics and Astronomy, Rensselear Polytechnic Institute, Troy, NY 12180
+
+
+                                               Simulating complex spin systems, known                      basis. Our study demonstrates the ca-
+                                            for high frustration and entanglement,                         pability of near-term quantum devices to
+                                            presents significant challenges due to their                   predict phase-relevant observables for the
+                                            intricate energy landscapes. This study                        J1 − J2 Heisenberg model, transitioning fo-
+                                            focuses on the J1 − J2 Heisenberg model,                       cus from theoretical to experimental, and
+
+
+
+
+arXiv:2406.18474v2 [quant-ph] 30 Jun 2024
+                                            renowned for its rich phase behavior on                        suggesting general improvements to VQE-
+                                            the square lattice, to investigate strongly                    based methods.
+                                            correlated spin systems. We conducted                             Spin system simulation presents a unique com-
+                                            the first experimental quantum comput-                         putational challenge for classical methods. [1, 2,
+                                            ing study of this model using the 127-                         3, 4, 5, 6, 7] Applying theoretically exact meth-
+                                            qubit IBM Rensselear Eagle processor                           ods tends to fail due to high computational cost,
+                                            and the Variational Quantum Eigensolver                        while classical approximate and classical varia-
+                                            (VQE) algorithm. By employing classi-                          tional methods tend to perform inconsistently.
+                                            cal warm-starting (+40% ground state en-                       [1, 2, 3, 4, 5] Approximate methods face several
+                                            ergy approximation) and a newly devel-                         fundamental issues, which may prevent their ac-
+                                            oped ansatz (+9.31% improvement com-                           curate simulation of spin systems: 1) the meth-
+                                            pared to prior best), we improved ground                       ods can fail to capture the entanglement struc-
+                                            state approximation accuracy on the 16-                        ture describing the dynamics of these systems due
+                                            site variant, achieving usable results with                    to the system’s large dimensionality [6] and 2)
+                                            approximately 103 iterations, significantly                    the methods may project to an non-optimal low-
+                                            fewer than the 104 − 105 steps proposed by                     energy subspace thereby simulating an misrepre-
+                                            previous theoretical studies. We utilized                      sentative excited state, due to the exponentially
+                                            existing error mitigation strategies and                       decreasing spectral gap and high degeneracy [7,
+                                            introduced a novel Classically-Reinforced                      1]. To address these challenges, the current work
+                                            VQE error mitigation scheme, achieving                         aims to explore various quantum computing ap-
+                                            93% ground state accuracy, compared to                         proaches to accurately simulate the square J1 −J2
+                                            83.7% with the Quantum Moments algo-                           system, achieving phase predictions under ex-
+                                            rithm and 60% with standard error miti-                        perimentally feasible circuit depths and iteration
+                                            gation. These strategies reduced the av-                       numbers. By shifting the focus from theoretical
+                                            erage error of observable prediction from                      performance predictions of future fault-tolerant
+                                            ≈ 20% to 5%, enhancing phase predic-                           systems to the practical performance of near-term
+                                            tion from qualitative to quantitative align-                   systems, and by identifying the most promising
+                                            ment. Additionally, we explored an ex-                         simulation methods, we hope to guide future re-
+                                            perimental implementation of the Quan-                         search towards realizing quantum advantage.
+                                            tum Lanczos (QLanczos) algorithm us-
+                                            ing Variational-Fast Forwarding (VFF) on                          We will explore the Variational Quantum
+                                            a 4-qubit site, achieving ≈ 97% ground                         Eigensolver (VQE) and the Quantum Lanczos
+                                            state approximation. Theoretical simula-                       (QLanczos) algorithm. We will also present
+                                            tions indicated that Krylov-based meth-                        a novel Classically-Reinforced ZNE correction
+                                            ods outperform VQE, with the Lanczos                           scheme. For QLanczos, the circuit depth is a
+                                            basis converging faster than the real-time                     function of the k Lanczos vectors which, for
+                                                                                                           large k especially, becomes challenging for current
+
+                                                                                                       1
+quantum computers. To combat this, we employ                              The current work expands on prior investiga-
+Variational Fast-Forwarding (VFF) to approxi-                          tions of spin systems simulation using quantum
+mate the necessary circuit, removing the k Lanc-                       computing. For instance, Lotshaw et. al.’s inves-
+zos vector performance penalty. [8] The physical                       tigation focused on the simulation of frustrated
+system being examined in this study is the square                      Ising Hamiltonians using the quantum approx-
+J1 − J2 Heisenberg model, Eq. 1.                                       imate optimization algorithm (QAOA), specifi-
+                                                                       cally to explore frustration in Shastry-Sutherland
+            X                            X                             and triangular lattices [21]. Chowdhury et. al.
+ H = J1               Si · Sj + J2                   Si · Sj (1)       explored the isotropic Heisenberg model by lever-
+          i,j∈N (i)                  i,j∈N (N (i))                     aging trotterization for a time evolution study
+                                                                       on a superconducting quantum computer. [22]
+   Note, Si and Sj represent the total spin opera-                     Our study chooses to explore the square J1 − J2
+tor applied to site i and j, respectively. The N (i)                   Heisenberg model, with periodic boundary con-
+represents the neighbors of site i and N (N (i))                       dition.
+represents the next nearest neighbors of site i.
+The system being modeled is a spin system with                            Chowdhury et. al. described the practical as-
+nearest neighbor and next-nearest neighbor in-                         pect of simulation through the discussion of error
+teractions weighted by the J1 and J2 magnetic                          mitigation strategies like Zero-Noise Extrapola-
+coupling terms, respectively. For all systems con-                     tion (ZNE) and dynamic decoupling, highlight-
+sidered, periodic boundary conditions were em-                         ing the importance of error mitigation in ob-
+ployed to help simulate the behaviors of a bulk                        taining accurate simulations on NISQ devices.
+material through approximating the infinite grid                       [22] Uvarov et. al, specifically explored VQE for
+with a finite-sized approximation. The aim is to                       frustrated quantum systems using the Hubbard
+determine the phase transitions for these spin sys-                    model with nearest and next-nearest interactions
+tems.                                                                  using a quantum simulator of Rydberg atoms.
+   The Heisenberg model is particularly valuable                       [23] The work noted several key considerations
+for studying various physical phenomena, such as                       for the successful implementation of VQE: (i) the
+the spin properties in layered materials [9]. It also                  meta-optimization of ansatz layers and applica-
+enables the exploration of exotic phases like quan-                    tion number, (ii) the optimization difficulty in-
+tum spin liquids (QSLs), which can be studied                          trinsic to barren plateaus, and (iii) the develop-
+with the J1 −J2 Heisenberg model. This model fa-                       ment of accurate correlation function metrics for
+cilitates the investigation of long-range quantum                      phase identification.
+entanglement in periodic quantum spin systems,                            Huerga lead a study similar to the current in-
+which might be relevant for areas such as high-                        vestigation using the square J1 − J2 Heisenberg
+Tc cuprate superconductors, where QSL phases                           model. [2] Huerga simulated the valence bond
+may be linked to superconductivity through low-                        solid phase with a cluster-Gutzwiller ansatz based
+energy meta-stable states [10, 11, 12, 13, 14]. Ad-                    on Hierarchical Mean-Field Theory (HMFT). [2]
+ditionally, QSLs may host topological excitations                      The study recovered the phase diagram via in-
+essential for topological quantum computing [15].                      vestigation of plaquette and magnetization cor-
+   Simulating the J1 − J2 model is challenging.                        relation functions using the VQE method. [2]
+Various conclusions have been drawn about the                          Feulner and Hartmann, in a similar vein, pro-
+phases between the Néel phase and the collinear                        posed another ansatz for the system examining
+phase. These include the columnar valence-bond                         its size scaling and ability to reproduce X corre-
+solid phase [16, 17], the plaquette valence bond                       lation values. [9] Note, Feulner and Hartmann
+solid state [18], and both the gapless and gapped                      tackled a different problem for a system without
+quantum spin liquid (QSL) states [19]. In the                          periodic boundary conditions. Their optimiza-
+latest work by Liu, Gong, et. al., it was argued                       tion plateaued to an approximate ground state
+that for fixed J1 , a Néel antiferromagnetic (AFM)                     after ∼ 150, 000 VQE optimization steps. Inspi-
+phase exists for J2 ≤ 0.45, a gapless QSL phase                        ration for our ansatz and comparison with these
+for 0.45 ≤ J2 ≤ 0.56, a valence bond solid (VBS)                       prior theoretical studies is used to validate our
+phase for 0.56 ≤ J2 ≤ 0.61, and a collinear AFM                        study and to expand the discussion. [2, 9] Our
+phase for J2 ≥ 0.61 [20].                                              ansatz is a variant of TwoLocal, a parameter-
+
+                                                                   2
+ized circuit with alternating rotation and entan-          (see Eq. 4), and a low Néel order according to
+glement layers, in this case with CX entangling            the analysis performed by Liu et. al. [20].
+gates, RZ rotation gates, in a linear entanglement           The Néel AFM phase is described by the Néel
+structure which we found to improve performance            AFM order, Eq. 2 [20]:
+over prior ansatz by 9.31%. We differentiate our-
+selves from prior works by 1) switching our ex-                         1 X
+                                                             ⟨M0 ⟩ =           (−1)ix +iy (−1)jx +jy (Si · Sj ) (2)
+plorations from theoretical performance to exper-                      N 4 i,j
+imental performance and 2) extending the simula-
+tion goal from capturing expected performance of              In this case, M0 represents the expectation of
+specific phases within regions of the J2 /J1 bound-        total magnetization, N denotes the number of
+ary to 0 ≤ J1 /J1 ≤ 1.                                     sites, Si and Sj represent the total spin opera-
+   Additionally, our experimental implementation           tors, i and j stand for two sites of the lattice, ix
+of QLanczos for the spin system expands on prior           denotes the x index of i, and iy denotes the y
+theoretical work by Kirby, Motta, and Mezza-               index of i.
+capo [26] by combining it with Variational Fast-
+Forwarding (VFF) [8]. The method allows us to              1.1.1   Dimer Order
+implement the theoretical method experimentally
+on a 4-spin site instance. A computation study                The Valence Bonding state is characterized by
+of the Quantum Computed Moments algorithm,                 its characteristic dimers, which are detected via
+a theoretical modification to the estimation pro-          the Horizontal Dimer correlation function, Eq. 3
+duced by VQE based on Hamiltonian moments,                 [20]. Dx2 represents the horizontal dimer expec-
+is also performed for a 9-spin site instance, fol-         tation squared and ex denotes a unit vector of x,
+lowing the algorithm proposed by Vallury et. al,           taken to be the horizontal direction:
+in Appendix A. [27, 28]
+                                                             D     E         1        X
+                                                                 Dx2 =                      (−1)ix +jx
+1 Methods                                                                N (N − 1) i,j∈N (i)
+
+  In this section, the specific choice of observ-                                   (Si · Si+ex ) · (Sj · Sj+ex ) (3)
+ables used to probe the J1 − J2 system is de-
+scribed. The section describes the theory behind           1.1.2   Local/Global Z Correlation Values
+the algorithms employed, including warm-started
+VQE and the QLanczos approach. Finally, the                  In a similar choice to Liu et. al.’s study,
+section goes into the practical aspects of the ex-         the spin correlation dynamic is probed using Z-
+periments: zero-noise extrapolation, dynamical             component correlation functions [30]:
+decoupling, zero-noise classical correction, block
+encoding representation of H, variational fast-                                         1    X
+forwarding, and run-time settings.                                  ⟨Scorr,local ⟩ =               (Zi · Zj )    (4)
+                                                                                       4N i,j∈N (i)
+
+1.1 Correlation Values
+   The presence of desirable phases can be de-                                     1     X         (Zi · Zj )
+                                                           ⟨Scorr,global ⟩ =
+tected by examining correlation expectation val-                               N (N − 1) i,j |ix − jx | + |iy − jy |
+ues. [20] Key but insufficient properties indicat-                                                               (5)
+ing a quantum spin liquid phase include a high
+degeneracy, relatively strong global interaction,             Scorr,local represents the sum of Z Pauli corre-
+low classical magnetic ordering, and non-trivial           lation value between neighboring spin site Zi and
+global correlation-characteristics consistent with         Zj averaged relative to the number of sites con-
+a QSL state. [29] For our purposes, a spike in the         sidered. Likewise, Scorr,global represents the aver-
+expectation value of the dimer correlation func-           aged Z Pauli correlation value between a site and
+tion, a greater global spin correlation Scorr,global       all other sites Zi and Zj averaged relative to the
+(see Eq. 5) than local spin correlation, Scorr,local       number of sites considered.
+
+                                                       3
+1.1.3   Energy Evaluation                                    by a spin-1/2 state. The quantum computer’s
+                                                             state is then parameterized implicitly through the
+   The energy of the resulting states is also ex-
+                                                             choice of ansatz by its associated parameters. By
+plored by leveraging Eq. 1. Near J2 /J1 = 0.5,
+                                                             optimizing the analogous spin state to a state
+the domain with frustration, one would gener-
+                                                             with similar energy expectation to the system of
+ally expect an increase in energy. The energy
+                                                             interest, one produces a state that simulates the
+observable provides a means to assess the quality
+                                                             ground state for the system of interest.
+of optimization as an absolute and relative met-
+ric. As an exact metric, we compare our results
+                                                             1.2.3   QLanczos
+with exact diagonalization, the ground truth. We
+use the energy as a metric to study how the sys-                QLanczos is a simulation method based on the
+tem’s ground state energy varies as we tune the              Lanczos method in classical computing and is, in
+J2 /J1 ratio, in addition to algorithmic details.            general, a type of quantum subspace diagonaliza-
+We can then inspect relative performance of each             tion method [26]. Instead of diagonalizing the
+approach.                                                    Hamiltonian directly, one queries both its action
+                                                             on a subspace, called the support space, to gen-
+1.2 Simulation Methods                                       erate a Hamiltonian H and inner product of the
+                                                             basis vectors to generate a similarity matrix, S.
+1.2.1   Warm-Starting                                        One then solves the following generalized eigen-
+   For the problem of interest, with Q spins, the            value problem:
+classical intractability arises due to the infeasibil-
+ity of simulating all 2Q possible configurations.                               H |c⟩ = λS |c⟩                (6)
+Given independent spins, the optimization prob-
+lem would reduce from a 2Q × 2Q linear operator                 The generated |c⟩ describes the coefficients de-
+minimization problem to a 2Q × 2Q linear opera-              termining a linear combination in the support
+tor minimization problem. The independence al-               space which, ideally, approximates the desired so-
+lows the simplification by reducing the set of con-          lution. To ensure convergence, one requires an
+figurations to require only tracking the 2D state            initial state with Ω(1/poly(n)) overlap with the
+of Q spins. In this case, the simulated annealing            ground state. [36, 37, 38, 39, 40] The choice of ba-
+algorithm provided by Scipy is used to implement             sis can vary from real-time evolution to the Lanc-
+such an optimization routine and the averaged (4             zos basis. However, the Lanczos basis is particu-
+different runs) parameter values is used to cre-             larly promising for the system of interest accord-
+ate initial qubit positions via a U (θk , ϕk ) gate.         ing to prior literature. [26] The insight provided
+This serves as a warm-start mechanism. More                  by the prior work is the creation of an efficient and
+generally, the work extends a long line of warm-             exact method that uses quantum signal process-
+starting approaches to quantum computing tasks               ing (QSP) to encode the Chebyshev polynomials
+in the NISQ-era. [31, 32, 33, 34, 35] For more               following the standard LCU method. [26] The en-
+technical details, see the Appendix section A.               coding spans the same subspace as the Lanczos
+                                                             basis provides, and has desirable characteristics
+                                                             like a O(n) query cost to determine H and S un-
+1.2.2   VQE
+                                                             like the naive implementation of O(n2 ). [26]
+   VQE is an algorithm for ground state simula-                 The method introduced by Kirby, Motta, and
+tion on near-term devices consisting of four main            Mezzacapo defines the H and S matrix in terms of
+components: conversion of the problem Hamilto-               Tk (H) |ψ0 ⟩ for |ψ0 ⟩ where Tk represents the kth
+nian to a spin Hamiltonian, parameterized ansatz             Chebyshev polynomials. To see details on how
+state preparation, Hamiltonian expectation cal-              one computes the matrix elements from expec-
+culation, and classical optimization of the param-           tation values derived from quantum circuits, see
+eterized circuit’s Hamiltonian expectation value.            Appendix section C. Note, we deivate from Kirby,
+To create a bijection, one assigns the sites de-             Motta, and Mezzacapo by defining a block encod-
+scribed by the problem directly to qubits on the             ing construction of U is handled through through
+quantum computer. In this case, the spins can be             the use of FABLE, a fast approximate quantum
+trivially bijected since each site can be described          circuit construction library for block encoding.
+
+                                                         4
+[26, 45] Naively, a perfect fidelity reconstruction         the extrapolated function itself may have an in-
+of the originally proposed technique results in a           correct zero-intercept, d, an unknown scaling be-
+circuit depth of ∼ 1500 for the Rensselear system.          tween noise-level and true time, c, and a constant,
+But, with a modest fidelity reduction of 0.01%,             systemic error in estimating first derivatives, b,
+we can reduce the depth greatly to ∼ 1000.                  and second derivatives, a. Thus, it is assumed in-
+                                                            stead one is observing a quadratic transformation
+                                                            of the original data, Eq. 7. With this assumption,
+1.3 Experimental Settings
+                                                            one may ask if such a transformation is invertible
+1.3.1   Experimental Device                                 in hopes of generating the true correction. De-
+                                                            sirable properties of inverting the transformation
+   The quantum computer used to experimentally              are (i) the gradients match as closely as possible
+perform the optimization was the IBM Rensse-                and (ii) the function closely matches given refer-
+lear, a 127-qubit IBM Eagle V3 processor. Exact             ences values. Once these parameters are found,
+diagonalization was performed with NumPy’s di-              fZNE , our ZNE corrected inputs, can be given and
+agonalization functionality to compute the theo-            fTrue , a more reliable estimate for the observable,
+retical "Classical" results via Qiskit’s Scipy eigen-       will be generated. The Scipy optimization library
+solver.                                                     with Nedler-Mead is used with the objective of
+                                                            finding a transformation with the above proper-
+1.3.2   Zero Noise Extrapolation (ZNE)                      ties.
+
+  To implement algorithms like VQE, one re-
+quires accurate expectation values to be produced                           fZNE (x) 2     fZNE (x)
+                                                               fTrue = a(           ) + b(          )+d     (7)
+by the quantum computer. Zero noise extrap-                                    c              c
+olation (ZNE) is a technique used to mitigate                  The primary objective is to minimize the
+gate errors on near-term quantum computers to               squared difference of the first derivatives and
+achieve better quality estimates of expectation             second derivatives of the transformed observable
+values. It works by changing a quantum pro-                 with the numerical first and second derivative es-
+gram to run at different noise levels, by extend-           timates of the original data. Violation to ensure
+ing circuit depth through methods like circuit un-          point matching is allowed by a term in the objec-
+rolling, to generate different estimates for expec-         tive function being weighted by a penalty factor
+tation values of a given observable. It then es-            β = 1001
+                                                                     . However, to find the inversion, as de-
+timates the true observable by extrapolating the            scribed previously, reference values must exist.
+changes to the observable with the given finite,
+non-zero noise levels to that of the noiseless case.
+                                                            1.3.5   Variational Fast-Forwarding
+
+1.3.3   Dynamic Decoupling                                     A significant issue with the naive implemen-
+                                                            tation of the necessary operators for QLanczos
+  Dynamical decoupling (DD) is a hardware                   is the necessity to perform the block encoding
+technique in quantum computing that uses time-              containing H. Another issue is the efficient im-
+dependent control modulation to suppress deco-              plementation of the reflection operator, requir-
+herence and protect qubits from the environment.            ing reflection along the weighted superposition of
+[41, 42, 43, 44] DD uses a periodic sequences of            the involved Pauli terms composing H, weighted
+control pulses that average the unwanted system-            by the coefficient associated with the term. This
+environment coupling to zero. [41, 42, 43, 44]              process has to be done k times in order to extract
+                                                            the kth basis vector, since one needs to produce
+1.3.4   Classically-Reinforced ZNE                          Hk . This is particularly an issue as the block
+                                                            encoding itself takes about ∼ 1000 gate oper-
+  ZNE assumes noise is uncorrelated with the                ations. An approximate operation is desirable.
+Hamiltonian and, thus, its impact is mainly a               [46, 8] A great reduction in depth can occur if
+function of time. However, to do this, one re-              one can find an A such that A = UD(−    →γ )U† . In
+quires a function fit to capture the observable             this case, one is implicitly finding, by a varia-
+change relative to exposure to the error. But,              tional approach, a SVD decomposition. Note, −    →
+                                                                                                             γ
+
+                                                        5
+representing the vector of the diagonal weights.                                                Warm-Starting Loss Energy
+                                                                                                 Naive VQE Loss Energy
+The utility comes about when applying the op-
+erator A k times where the SVD nature can be
+used to derive the following: Ak = UD(k −  →
+
+
+                                                               Energy (K)
+                                            γ )U† .                          50
+Thus, the decomposition allows a fixed depth cir-
+cuit construction to represent the operator Ak for                           20
+any positive, non-zero application number k. For
+                                                                            −10
+our study, we follow the implementation of Filip,
+Ramo, and Fitzpatrick [8]. See Appendix section                             −30
+B for technical details on the method’s implemen-                           −50
+tation.                                                                           0   50      100     150                   200
+                                                                                           Evaluation
+1.3.6   Settings                                            Figure 1: Naive vs Warm-Starting Energy expectation
+                                                            versus VQE iteration for J2 /J1 = 0.56, performed with
+   To run the experiments, zero-noise extrapola-
+                                                            the EfficientSU2 ansatz (1 repetition) and using NFT
+tion with factors [1, 1.25, 1.5, 1.75, 2.0] was used,       optimizer.
+with 5000 shots, XX dynamic decoupling, level 2
+transpilation, and readout circuit twisting. The
+results are averaged expectation over 3 different           of VQE were performed, with one using warm-
+sets of correlation measurements.                           starting and one without it. Both trials used a
+                                                            one layer EfficientSU2 ansatz at the J2 /J1 = 0.56
+                                                            point, the point of expected maximal frustration
+2 Results                                                   on a noiseless simulator. The variance of the
+                                                            warm-starting approach is 19.87 while the stan-
+   The results demonstrate that, despite the in-
+                                                            dard deviation is 4.45 compared with zero vari-
+herent noise present in current NISQ-era hard-
+                                                            ance and standard deviation for the random ini-
+ware, it is possible to capture the significant
+                                                            tialization. As one can see in Figure 1, warm-
+trends of the J1 − J2 Heisenberg model using
+                                                            starting optimization poses a significant benefit
+VQE, particularly in the identification of phase
+                                                            over random parameter settings. The results are
+transitions, if one employs modern mitigation
+                                                            intriguing because it shows that warm-starting
+techniques, a novel computation not done in prior
+                                                            can prove beneficial even when the assumption
+works. We see that complementing VQE with
+                                                            being used for the initialization is far from ac-
+classical correlation values when available to cor-
+                                                            curate. When examining the parameter results
+rect estimates yields significantly better quanti-
+                                                            of warm-starting, it becomes clear that the AFM
+tative agreement.
+                                                            nature is being captured as the parameters tend
+   The theoretical performance of QLanczos
+                                                            to either be near 0, π, and 2π. Such an as-
+proves to be promising for extracting observables
+                                                            sumption is confirmed when trialing an Ising
+while its experimental implementation proves to
+                                                            model approximation and seeing similar perfor-
+face limitations mainly through the efficient near-
+                                                            mance gains. The warm-starting technique was
+term construction of the necessary operators for
+                                                            employed for all data collected.
+the QLanczos method. Although, improvements
+to the efficiency of variational fast-forwarding or
+hardware improvements are likely to significantly           2.2 VQE Method
+lessen these obstacles.
+                                                              We show the comparison of the following
+                                                            ansatz: TwoLocal, RealAmplitudes, HFMA, and
+2.1 Warm-Starting
+                                                            Feulner in Figure 2. One can see that the
+   We consider applying warm-starting, a method             TwoLocal ansatz, defined with RX and CX gates,
+typically reserved to quantum computation of                maintains a low variance when compared with
+classical optimization problems, to the problem             RealAmplitudes and EfficientSU2 while yielding
+of generating a good initial state to initialize the        a better energy value than any other ansatz
+VQE optimization. [31, 32, 33, 34, 35] To ex-               choice tested. Why does TwoLocal produces a
+plore the effects of warm-starting, two trial runs          higher quality result when compared to other
+
+                                                        6
+                      −30                                                                                     1
+                                                                                                                                                                     Classical Local Z
+                                                      −32
+
+
+
+
+                                                                              Correlation Function
+                                         −33                                                                                                                        Classical Global Z
+                                                    −34        −34
+                                                                                                                                                                  Neel/Gapless Boundary
+                                            −36                  −36
+                                                                   −37                                                                                                 Gapless/VBS
+                      −40                         −38
+                                                                                                                                                                      VBS/collinear
+
+
+
+
+         Energy (K)
+                                                                                                              0
+                                                              −46
+                                      −47                 −47
+                      −50                                   −48
+
+                              −52
+                                −53
+                            −55
+                      −60                                                                            −1
+                                        Ground Truth
+                      −70                                                                                          0          0.2            0.4      0.6                0.8              1
+                                                                                                                                                J2 /J1
+                                                                                                              1
+   TwoLocal            Real           Eff. SU2          HMFA        Feulner                                                       Experimental VQE Local
+
+
+
+
+                                                                              Correlation Function
+                                                                                                                                 Experimental VQE Global
+                                                                                                                             Theoretical VQE Local Correlation
+                                                                                                                             Theoretical VQE Global Correlation
+Figure 2: Comparison of VQE Simulation Methods (2-                                                                                 Neel/Gapless Boundary
+                                                                                                                                        Gapless/VBS
+Local, Real, EfficientSU2, HMFA, and Feulner) over 3
+                                                                                                              0                         VBS/collinear
+runs at J2 /J1 = 0.56 with number of NFT iterations
+capped at 500 on a noiseless simulator.
+
+
+more standard choices like RealAmplitudes or Ef-                                                     −1
+ficientSU2? The prior study of the system per-
+formed by Huerga provides some insight wherein                                                                     0          0.2            0.4      0.6                0.8              1
+Hierarchical Mean-Field Theory (HMFA) pre-                                                                                                      J2 /J1
+dicted an ansatz containing ZZ, XY, and Z rota-
+tions with a Néel starting state. [2] Thus, it may                            Figure 3: Comparison of Exact Diagonalization with
+not be surprising that the TwoLocal RX and CZ                                 VQE Experiment across different J2 /J1 choices. Top
+ansatz performed well, as it mirrors the HMFA                                 Panel: Theoretical results from diagonalization. Bot-
+model.                                                                        tom Panel: Experimental and noiseless VQE simulation.
+   The difference in convergence to an approx-                                Dashed horizontal lines indicate 0 and −1, zero correla-
+                                                                              tion and full anti-correlation, respectively. Dashed verti-
+imate ground truth energy between a designed
+                                                                              cal lines denote Néel/Gapless (babyblue), Gapless/VBS
+ansatz like HFMA and a generic ansatz like Re-                                (red), and VBS/collinear (black) phase boundaries.
+alAmplitudes or EfficientSU2 illustrates the po-
+tential benefits of using a theory-inspired ansatz
+for spin system simulation.                                                                                        0.8
+                                                                                                                                     Theoretical Dimer
+                                                                                                                                  Experimental VQE Dimer
+   As a comparative baseline with theoretical pre-                                                                                 Theoretical VQE Dimer
+                                                                                                                                    Theoretical Maximum
+dictions, one would expect the local and global
+                                                                                                                   0.6             Neel/Gapless Boundary
+
+
+
+
+                                                                                                     Dimer Order
+                                                                                                                                        Gapless/VBS
+correlation to intersect somewhere near the QSL                                                                                        VBS/collinear
+phase at J2 /J1 ≈ 0.56. This is due to the expec-
+tation that the global correlation should be lower                                                                 0.4
+relative to local correlation for J2 /J1 < 0.56 and
+greater for J2 /J1 > 0.56. In Figure 3, we ob-
+serve such a behavior. One would also expect a                                                                     0.2
+maximum in the dimer order around the expected
+phase boundary of J2 /J1 = 0.56, as seen in Figure                                                                       0       0.2          0.4    0.6             0.8          1
+4. Additionally, as we deviate from Néel order-                                                                                                 J2 /J1
+ing, we would anticipate a decrease in the Néel
+order parameter. The result in Figure 5 agrees                                Figure 4: Comparison of Theoretical and Experimental
+with these theoretical expectations.                                          Dimer Orders across different J2 /J1 choices. Dashed
+                                                                              vertical lines denote Néel/Gapless (babyblue), Gap-
+   When compared with VQE, exact diagonaliza-
+                                                                              less/VBS (red), and VBS/collinear (black) phase bound-
+tion has a more gradual and continuous transfor-                              aries.
+mation for the Néel order, the correlation func-
+
+                                                                          7
+                      1.5                                                          approximation, according to the energy distribu-
+                                                  Theoretical VQE Néel
+                                                 Experimental VQE Néel             tion in Figure 6. Nevertheless, the expectation
+                                                    Theoretical Néel
+                                                 Neel/Gapless Boundary             values of other observables do not significantly
+                                                      Gapless/VBS
+                                                                                   deviate from theoretical expectations. This in-
+
+
+         Néel Order
+                       1                             VBS/collinear
+
+                                                                                   dicates the VQE method’s approximation of the
+                                                                                   ground state may represent the physics better
+                      0.5                                                          than suggested purely by the energy expectation
+                                                                                   value.
+                                                                                      In the results for the correlation values, dimer
+                       0                                                           order, and Néel order, in Figures 3, 4, and 5, re-
+                            0     0.2    0.4    0.6        0.8           1         spectively, it is shown that the dimer order has
+                                           J2 /J1                                  the highest alignment with exact diagonalization
+                                                                                   and with VQE theory. This is followed by the
+Figure 5: Comparison of Theoretical and Experimental                               correlation values and finally the Néel order. Be-
+Néel Order vs. different J2 /J1 choices. Dashed verti-
+                                                                                   fore using dynamic decoupling and ZNE, the opti-
+cal lines denote Néel/Gapless (babyblue), Gapless/VBS
+(red), and VBS/collinear (black) phase boundaries.
+                                                                                   mization results and observed expectation values
+                                                                                   experienced high variance throughout the J2 /J1
+                                                                                   region, with several values tending towards zero,
+                 0                                                                 indicative of noise effects. The observation show-
+Energy
+               −50                  −52       −50     −51                          cases the dramatic improvement error mitigation
+                            −60                 −67
+                                                  −67         −66
+                                      −71
+                                        −71
+         −100                 −79
+                                −79                     −79
+                                                          −80
+                                                                −98
+                                                                  −99
+                                                                                   can have. The greatest alignment between esti-
+                                                                                   mated and true ground state, occurs at the point
+                                0.2     0.4    0.56        0.8           1.0
+                                                                                   of frustration, see Figure 6. This indicates that
+                                              J2 /J1                               noise does not necessarily relegate one to per-
+                                                                                   forming only well on phases well described by eas-
+                                        VQE   QLanczos       Exact
+                                                                                   ily simulated AFM configurations.
+Figure 6: Energy values for VQE Simulation (as de-                                   The current limitation rests on the VQE
+scribed in methods), QLanczos (15 Lanczos Vectors),                                method itself and not the device’s noise. In gen-
+and Exact Diagonalization (through Qiskit’s NumPy                                  eral, the VQE method has to play a balancing
+Eigensolver) for varying J2 /J1 choice.
+                                                                                   act between mitigating the intrinsic difficulties of
+                                                                                   quantum optimization and maintaining the repre-
+tions, and the Dimer order. Perhaps, the rougher                                   sentational power of the ansatz. These quantum
+transitions are due to the variational nature of                                   optimization difficulties include barren plateaus
+optimization VQE relies upon. When compared                                        and trapping swamp minima.
+with averaged simulation performance, the IBM                                         The Feulner and Hartmann ansatz on the pe-
+Rensselear system performs roughly on par with                                     riodic boundaries with 3 repetitions of the RX-
+noiseless VQE simulation. The overall trend is                                     CZ circular TwoLocal ansatz, was compared with
+captured by VQE simulation indicating the meth-                                    our TwoLocal ansatz. Both approaches were lim-
+ods of error mitigation employed were success-                                     ited to 500 optimization steps. With J2 /J1 set
+ful. Note, in Figure 3, averaging of the VQE runs                                  to 0.5, our TwoLocal ansatz yielded a 71.67%
+smears out the transition behavior near J2 /J1 =                                   approximation percentage relative to the true
+0.56, illustrating the impact of VQE optimization                                  ground state found by exact diagonalization. The
+error.                                                                             Feulner and Hartmann ansatz yielded a 60.00%
+   The frustrated phases of the square lattice near                                approximation percentage. The best perfor-
+J2 /J1 = 0.5 tend to have higher energies than the                                 mance was defined by trialing different repeti-
+other phases of the system. We will investigate                                    tions amounts, 1 to 5, and different optimizers,
+if the expected trend is observed in VQE simu-                                     including Nakanishi-Fujii-Todo (NFT) used in
+lation. For the square lattice examined, we see                                    this study and Constrained Optimization By Lin-
+that this trend is indeed observed, see Figure 6.                                  ear Approximation optimizer (COBYLA) used in
+Rather interestingly, the collinear order seems to                                 Feulner and Hartmann’s study. Similar perfor-
+be the most inaccurate in terms of ground state                                    mance differences between the two ansatzes are
+
+                                                                               8
+found for open boundary variant of the Hamil-                                        0.5
+                                                                                                 Classical Local Z
+tonian, tested by Feulner and Hartmann, at the                                                  Classical Global Z
+                                                                                               Adjusted VQE Local
+
+
+
+
+                                                             Correlation Function
+same number of optimization steps.                                                             Adjusted VQE Global
+
+
+   Additionally, as a sanity check, the ground                                         0
+state is solved, yielding the same expected theo-
+retical ground state estimates of −30.02 K, illus-
+trating consistency between this work and prior
+work for the employed Hamiltonian. [9] The                                          −0.5
+performance matches the results of Feulner and
+Hartmann, within < 25% after 3 × 102 optimiza-
+tion steps. Compared to HFMA, the best prior
+                                                                                     −1
+state of the art, throughout the J2 /J1 spectrum,                                          0   0.2          0.4    0.6   0.8   1
+we yield a 9.31% advantage in ground state ap-                                                                J2 /J1
+proximation.
+   This indicates consistency and raises an impor-          Figure 7: Adjusted, using the classical ZNE estimate cor-
+tant point. While the ansatz tested may even-               rection mentioned in Methods, Local and Global Z Cor-
+                                                            relation Order for different J2 /J1 combinations. Ground
+tually converge to better solutions, practically,
+                                                            Truth is determined through exact diagonalization.
+less theoretical ideal ansatz choices may be more
+feasible in the NISQ-era when optimization steps
+prove expensive. [9] Regardless, even without fur-          taining qualitative agreement. We demonstrate
+ther efforts, it seems the trends are indeed cap-           with this novel method that post-processing with
+tured with the VQE simulation results indicating            classical expectation values may be able to en-
+the utility of the VQE algorithm for trend iden-            hance the simulation veracity of near-term de-
+tification for the first time.                              vices.
+   To combat error from hardware, not captured
+by ZNE error mitigation, experimental data from             2.3 QLanczos
+VQE is corrected using data from classical opti-
+mization. The need for correction becomes ap-
+                                                                                                   k      Fidelity
+parent when observing the correlation function
+in Figure 3 going below −1 for JJ21 < 0.4. The                                                     1       0.647
+observation is unphysical. In this case, expecta-                                                  2       0.969
+tion values at J2 /J1 = 0 and J2 /J1 = 1 can be                                                    3       0.489
+easily computed. The reason being is that the                                                      4       0.743
+classical state preparation of both the Néel and                                                   5       0.507
+collinear states are known to overlap significantly                                                6       0.925
+with the true states. [20] Exploiting this indepen-
+                                                            Table 1: Fidelity versus H k using Lanczos vectors using
+dence, the observables can be directly evaluated            Variational Fast Forwarding (VFF) in Basis Reconstruc-
+on the resulting state using classical optimization.        tion, Eq. 13 cost value: 0.336, after 558 iteration of
+The Néel order at J2 /J1 = 0 is thus estimated to           the NFT optimizer.
+be 0.351, which is similar to the exact value of
+0.369. Likewise, the Néel order at J2 /J1 = 1 can              As Figure 6 shows, there exists theoretical
+be estimated to be 0 comparing again nicely to              promise in using the Lanczos basis in its ability
+the found value of 0.004. Doing the same for the            to capture the energy observable. The finding is
+correlation values, assuming the endpoints can be           consistent with Kirby, Motta, and Mezzacapo’s
+efficiently estimated classically, allows the follow-       work, which showed a similar quick convergence
+ing corrections in Figures 7, 8, and 9.                     of their method for the J1 − J2 system. [26] The
+   Overall, in the case where our experiments are           capture of the energy observable is significant in
+corrected by classically-reinforced ZNE, Figure 7,          its own respect, but a different pragmatic ques-
+8, and 9, one can see a dramatic improvement in             tion of the ability for the method to capture other
+the ability to capture the quantitative properties          physical observables of interest naturally follows.
+of the given correlation functions, while still re-         To examine this, we compare the Real Evolution
+
+                                                        9
+             0.4                                                                   0.5
+                                            Ground Truth                                     Theoretical Dimer
+                                            Adjusted Néel                                     Adjusted Dimer
+
+
+
+             0.3
+                                                                                   0.4
+
+
+Néel Order                                                           Dimer Order
+             0.2
+
+                                                                                   0.3
+             0.1
+
+
+              0                                                                    0.2
+                   0   0.2   0.4      0.6   0.8             1                            0    0.2            0.4      0.6   0.8   1
+                                J2 /J1                                                                          J2 /J1
+
+Figure 8: Adjusted, using the classical ZNE estimate                 Figure 9: Adjusted, using the classical ZNE estimate
+correction mentioned in Methods, Néel Order for differ-              correction mentioned in Methods, Dimer Order for dif-
+ent J2 /J1 combinations. Ground Truth is determined                  ferent J2 /J1 combination. Ground Truth is determined
+through exact diagonalization.                                       through exact diagonalization.
+
+
+Krylov basis expectations, the Lanczos Krylov                           To make the implementation more practical on
+basis expectations, and the theoretical expecta-                     IBM’s system, the variational fast-forwarding ap-
+tions, see Figures 10, 10, 11, and 12. Overall,                      proach (VFF) described above is utilized produc-
+it seems the Real Time Evolution, although per-                      ing the results in Table 1. Note, fidelity in Ta-
+forming similarly in predicting energy, within 5%,                   ble 1 references the average fidelity of the Krylov
+performs poorly in capturing other observables.                      vectors defined at the end of Variational Fast For-
+This is apparent when increasing the number of                       warding, section 1.3.6. We find that even k tends
+Krylov vectors. Additionally, the alignment in                       to yield better approximations even when per-
+Figure 10 (bottom) seems to be the most diver-                       forming different optimization runs. The better
+gent, particular near frustration, indicating that                   performance at even k seems to indicate that even
+possibly local observables converge quicker than                     repetitions are simply easier to model for the pro-
+global observables near frustration points.                          posed RU operator. Note, the parity observation
+   To explore simulating with the Quantum Lanc-                      only applies to the Variational Fast-Forwarding
+zos algorithm, the question of implementation on                     result.
+IBM’s system needs to be addressed. Direct im-                          An important point made in the work by Filip,
+plementation of the U, R, and G operator con-                        Ramo, and Fitzpatrick, which becomes notable
+struction proposed by Kirby, Motta, and Mezza-                       when examining the fidelities. [8] The inaccu-
+capo on hardware requires a depth of approxi-                        racies made in replicating Hk do not necessar-
+mately 1483 with around 375 two-qubit gates for                      ily translate to poor ability to approximate the
+k = 1 for a Hamiltonian H with only XX, XZ,                          ground state unlike the case of VQE. [8] The rea-
+ZX, ZZ terms. This makes it beyond the realm                         son is that one is still likely to maintain a portion
+of feasibility on the IBM Rensselaer device for our                  of the action of Hk allowing the construction of
+system of interest.                                                  an approximate Lanczos basis, which may still be
+   However, a significant portion of this depth                      able to serve as a support subspace. [8]
+and two-qubit requirement is unavoidable in fol-                        Direct noiseless quantum simulation of the
+lowing the paper’s proposed scaling behavior of                      method gives −22.47 K, comparing favorably
+≈ O(kn2 ) for increased system size is observed.                     with the ground truth of −24.00 K within three
+The choice was also made to minimize the num-                        Lanczos vectors. With Linear Extrapolation,
+ber of qubits involved in the Variational Fast For-                  10000 shots, and a Qiskit transpiler optimization
+warding (VFF) optimization at the cost of in-                        level of 3, the circuit depth of the compiled circuit
+creased classical computation time.                                  with the VFF approach was less than 700. The
+
+                                                                10
+                               0.5                                                                      0.5
+                                         Local Z Real Evolution 15 Dim                                               Dimer Lancoz 15 Dim
+
+
+
+
+Local Z Correlation Value
+                                             Local Lanczo 15 Dim                                                  Dimer Real Evolution 15 Dim
+                                                Theoretical Local                                                      Theoretical Dimer
+
+
+
+
+                                                                                          Dimer Order
+                                0                                                                       0.4
+
+
+
+                             −0.5                                                                       0.3
+
+
+
+                               −1                                                                       0.2
+                                     0   0.2      0.4    0.6             0.8   1                              0   0.2      0.4    0.6           0.8   1
+                                                    J2 /J1                                                                   J2 /J1
+                               0.5
+                                                                                        Figure 12: Dimer Order for different J2 /J1 combinations
+
+
+
+
+Global Z Correlation Value
+                                             Global Lanczo 15 Dim
+                                         Global Z Real Evolution 15 Dim                 for the Lanczos basis versus the real time evolution basis.
+                                               Theoretical Global
+
+                                0
+                                                              approximate solution after 3 vectors was found to
+                                                              be −21.80 K, suggesting the method remains ad-
+                                                              vantageous in spite of the less than ideal fidelity
+     −0.5                                                     created by VFF. As a comparison, a 60% fidelity
+                                                              direct implementation of similar depth using ap-
+                                                              proximate quantum compilation yielded −4.26 K,
+                                                              suggesting that error due to the circuit depth per-
+       −1                                                     sists as a problem for naive method implementa-
+           0       0.2      0.4      0.6       0.8      1
+                              J2 /J1                          tion. To mitigate the loss of positive definiteness
+                                                              through error or numerical precision issues, S is
+                                                                               ′
+Figure 10: Local Z Value (Top) and Global Z Value (Bot- replaced with S = S ± ϵI for some small ϵ, theo-
+tom) for different J2 /J1 combinations for the real evolution retically 10−3 . Experimentally the derived S re-
+basis and Lanczos basis.                                      quired an ϵ of 1.1. This works by shifting the
+                                                              eigenvalues by exactly ϵ to offset the positive def-
+                                                              initeness loss.
+                                                                 With QLanczos, converging more rapidly than
+       0.5                                                    real-time  evolution, see Figures 10, 10, 11, and 12,
+                                Neel Lanczo 15 Dim            an interesting question arises: how does one best
+                             Neel Real Evolution 15 Dim
+                                                              optimize between theoretical convergence perfor-
+       0.4                        Theoretical Neel
+                                                              mance to desirable resulting observables? [36, 37,
+                                                              38, 39, 40] The issue is striking because Real Time
+
+
+                  Neel Order
+       0.3
+                                                              Evolution provided similar energy expectations
+                                                              yet produced dramatically different performance
+       0.2                                                    in generalizing to other expectation values. Prac-
+                                                              tically speaking, real-time evolution has greater
+       0.1                                                    appeal, as it does not require block encoding and
+                                                              is an area of research more widely investigated.
+         0                                                    Its poor ability to capture other physical observ-
+           0      0.2      0.4      0.6        0.8      1
+                                                              ables besides energy also raises the question: is
+                              J2 /J1                          the energy observable too naive of a metric to
+                                                              gauge the near-term practicality of such Krylov
+Figure 11: Neel Order for different J2 /J1 combinations
+                                                              basis choices?
+for the Lanczos basis versus the real time evolution basis.
+                                                                 It seems natural to consider both the gener-
+                                                              ality of the algorithm for other systems and the
+
+                                                                                   11
+scaling of its performance for larger system sizes.          fects the VQE outcomes, its mitigation through
+The requirement for ϵ-addition to maintain posi-             techniques like zero-noise extrapolation and dy-
+tive definiteness of S raises the question on how to         namic decoupling is effective. Our experiments
+best stabilize the Quantum Lanczos approach in               suggest that further refinements in error mitiga-
+the face of real-world error if one wishes to use the        tion could enable even more accurate simulations
+approach in the NISQ framework. And, although                on quantum hardware.
+QLanczos is the most theoretically promising out                Comparisons between exact diagonalization
+of the tested methods, a general implementation              and our VQE results reveal that while VQE
+faces too much upfront cost and the experimen-               may not replicate exact results, it faithfully re-
+tal approach used here to mitigate the issue is              produces the physically significant trends and
+limited in scale to small systems. But, the re-              qualitative results, such as the phase transitions.
+cent work of Kriby, Motta, and and Mezzacpo                  These findings underscore the potential of VQE
+gives hope to the idea that such limitations may             to serve as a practical tool for studying com-
+be mitigated with better implementation making               plex quantum phenomena. Also, when compar-
+the issue more of a practical than theoretical lim-          ing with the results for the Quantum Computed
+itation of the method. Like in the case of VQE,              Moments VQE correction scheme, it becomes
+it is also conceivable that system-specific features         clear that the introduced correction schema is a
+may be exploitable to further reduce hardware re-            more resource-efficient way of integrating exist-
+quirements.                                                  ing physical knowledge to improving the outputs
+                                                             produced by VQE (see Appendix section B).
+                                                                The QLanczos method was found to be the
+3 Conclusion and Outlook
+                                                             most theoretically and experimentally promising,
+   In this study, we have tackled the problem of             although issues with its implementation’s scaling
+simulating frustrated spin systems on near-term              present barriers to near-term practicality. The
+quantum devices. By employing a modified ver-                need for VFF to query the target function di-
+sion of VQE with a classical warm-start approach,            rectly also implicitly limits the scale to current
+we aimed to address the challenges posed by high             simulation procedure. Although, it would be in-
+entanglement and diminishing spectral gaps char-             teresting if the optimization objective for VFF
+acteristic of these spin systems intrinsic to classi-        could be optimized more cheaply, i.e. optimize
+cal methods.                                                 for convergence on a certain Clifford circuit fam-
+   Our results demonstrate for the first time that,          ily. Regardless of the practical challenges, the
+despite the inherent noise present in current                strong alignment with physically-relevant observ-
+NISQ-era hardware, it is possible to capture the             ables, quick theoretical convergence assurances,
+significant trends of the J1 −J2 Heisenberg model,           and desirable theoretical scaling strengthens the
+particularly in the identification of phase transi-          credence of the method.
+tions. The success of the warm-starting optimiza-               In the future, due to the success of the VFF
+tion, as evidenced by the consistency of energy              method, it may be of interest to move to less di-
+evaluations and correlation functions, reinforces            rect variational methods like variational quantum
+the viability of this approach. It also suggests             imaginary time evolution (Var-QITE) and vari-
+that even approximate classical assumptions can              ational quantum phase estimation (Var-QPE).
+provide a substantial advantage in guiding quan-             These methods may be better able to approx-
+tum optimization routines towards more accurate              imate the physical system by solving a related
+solutions. Additionally, our original technique              but not identical, and possibly more tractable,
+for ZNE correction, called Classically-Reinforced            quantum-classical optimization problem to ef-
+ZNE, has shown the benefit of utilizing known or             ficiently project into a classically-solvable sub-
+easily generated expectation values for phases to            space. [29, 47]
+greatly improve quantum simulations. This cre-                  In conclusion, our work demonstrates the prac-
+ates avenues for making present day NISQ devices             ticality of employing NISQ quantum algorithms
+viable for materials simulation by combining their           for simulating complex quantum systems on cur-
+strengths to offset their weaknesses.                        rent quantum hardware. In particular, it provides
+   We demonstrate that while noise adversely af-             a basis for the study of exotic spin systems. It is
+
+                                                        12
+hoped that the refinements proposed here, sug-              [3]   R. Harris et al. “Phase transitions in a pro-
+gestions on future works, along with better hard-                 grammable quantum spin glass simulator”.
+ware, will pave the way for increasingly accurate                 In: Science 361 (2018), pp. 162–165. doi:
+simulations for trend analysis on NISQ devices.                   10.1126/science.aat2025. url: https : / /
+                                                                  doi.org/10.1126/science.aat2025.
+4 Acknowledgements                                          [4]   L. Isaev, G. Ortiz, and J. Dukelsky. “Hi-
+                                                                  erarchical mean-field approach to the J1-
+  This material is based upon work supported                      J2 Heisenberg model on a square lattice”.
+by the NSF CAREER award under grant num-                          In: Phys. Rev. B 79 (2009), p. 024409. doi:
+ber 2044842. The authors thank Haimeng Zhang,                     10.1103/PhysRevB.79.024409. url: https
+Darren Kwee, and Meltem Tolunay for their assis-                  : / / doi . org / 10 . 1103 / PhysRevB . 79 .
+tance in utilizing the IBM Rensselear device, de-                 024409.
+veloping the algorithmic approach, and discussing           [5]   Marcelo Arlego and Wolfram Brenig. “Pla-
+research trajectory.                                              quette order in the J1-J2-J3 model: Se-
+                                                                  ries expansion analysis”. In: Phys. Rev. B
+5 Data Availability                                               78 (2008), p. 224415. doi: 10.1103/Phys-
+                                                                  RevB.78.224415. url: https://doi.org/
+  Template code for the experimental and                          10.1103/PhysRevB.78.224415.
+theoretical data collection is available at:                [6]   Michael Foss-Feig et al. “Holographic quan-
+https://github.com/dylansheils/Spin-1-2-J1-J2-                    tum algorithms for simulating correlated
+Quantum-Simulation. Raw data was generated                        spin systems”. In: Phys. Rev. Res. 3 (3
+by IBM cloud using "IBM Rensselear". Derived                      July 2021), p. 033002. doi: 10.1103/Phys-
+data from IBM cloud supporting the findings of                    RevResearch.3.033002. url: https://lin
+this study are available from the corresponding                   k.aps.org/doi/10.1103/PhysRevResear
+author D.S. upon reasonable request.                              ch.3.033002.
+                                                            [7]   Anders W. Sandvik. “Computational Stud-
+  References                                                      ies of Quantum Spin Systems”. In:
+                                                                  AIP Conference Proceedings 1297.1 (Nov.
+ [1]   T. Nakamura. “A strategy for solv-                         2010), pp. 135–338. issn: 0094-243X. doi:
+       ing difficulties in spin-glass simulations”.               10.1063/1.3518900. eprint: https://pubs.
+       In: Physical Review E 99.023301 (2019).                    aip.org/aip/acp/article- pdf/1297/
+       arXiv:1809.02739 [cond-mat.dis-nn]. doi:                   1/135/11407753/135\_1\_online.pdf.
+       10.1103/PhysRevE.99.023301. url: https                     url: https : / / doi . org / 10 . 1063 / 1 .
+       : / / doi . org / 10 . 1103 / PhysRevE . 99 .              3518900.
+       023301.
+                                                            [8]   Maria-Andreea Filip, David Muñoz Ramo,
+ [2]   D. Huerga. “Variational Quantum Simula-                    and Nathan Fitzpatrick. “Variational
+       tion of Valence-Bond Solids”. In: Quantum                  Phase Estimation with Variational Fast
+       6 (2022). Stewart Blusson Quantum Matter                   Forwarding”. In: Quantum 8 (2024).
+       Institute, University of British Columbia,                 arXiv:2211.16097v3 [quant-ph], p. 1278.
+       Vancouver V6T 1Z4, BC, Canada and De-                      doi: 10.22331/q-2024-03-13-1278. url:
+       partment of Physical Chemistry, Univer-                    https://doi.org/10.22331/q-2024-03-
+       sity of the Basque Country UPV/EHU,                        13-1278.
+       Apartado 644, 48080 Bilbao, Spain, p. 874.
+       doi: 10.22331/q-2022-12-13-874. url: htt             [9]   Verena Feulner and Michael J. Hartmann.
+       ps://doi.org/10.22331/q-2022-12-13-                        “Quantum Eigensolver Ansatz for the J1-
+       874.                                                       J2-model”. In: Phys. Rev. B 106 (2022).
+                                                                  arXiv:2205.11198 [quant-ph], p. 144426.
+                                                                  doi: 10.1103/PhysRevB.106.144426. url:
+                                                                  https: // doi. org/ 10. 1103/PhysRevB .
+                                                                  106.144426.
+
+
+                                                       13
+[10]   P. W. Anderson. “The resonating valence                    10.1103/PhysRevB.41.9323. url: https :
+       bond state in La2CuO4 and superconduc-                     //doi.org/10.1103/PhysRevB.41.9323.
+       tivity”. In: Science 235 (1987), pp. 1196–          [18]   Matthieu Mambrini et al. “Plaquette
+       1198. doi: 10.1126/science.235.4793.1196.                  valence-bond crystal in the frustrated
+       url: https : / / doi . org / 10 . 1126 /                   Heisenberg quantum antiferromagnet on
+       science.235.4793.1196.                                     the square lattice”. In: Phys. Rev. B
+[11]   X. G. Wen, Frank Wilczek, and A. Zee.                      74 (2006), p. 144422. doi: 10.1103/Phys-
+       “Chiral spin states and superconductivity”.                RevB.74.144422. url: https://doi.org/
+       In: Phys. Rev. B 39 (1989), pp. 11413–                     10.1103/PhysRevB.74.144422.
+       11423. doi: 10.1103/PhysRevB.39.11413.              [19]   Hong-Chen Jiang, Hong Yao, and Leon Ba-
+       url: https : / / doi . org / 10 . 1103 /                   lents. “Spin liquid ground state of the spin-
+       PhysRevB.39.11413.                                         1/2 square J1-J2 Heisenberg model”. In:
+[12]   N. Read and Subir Sachdev. “Large-N                        Phys. Rev. B 86 (2012), p. 024424. doi:
+       expansion for frustrated quantum anti-                     10.1103/PhysRevB.86.024424. url: https
+       ferromagnets”. In: Phys. Rev. Lett. 66                     : / / doi . org / 10 . 1103 / PhysRevB . 86 .
+       (1991), pp. 1773–1776. doi: 10.1103/Phys-                  024424.
+       RevLett.66.1773. url: https://doi.org/              [20]   Wen-Yuan Liu et al. “Gapless quantum
+       10.1103/PhysRevLett.66.1773.                               spin liquid and global phase diagram
+[13]   Patrick A. Lee, Naoto Nagaosa, and                         of the spin-1/2 J1-J2 square antiferro-
+       Xiao-Gang Wen. “Doping a Mott insu-                        magnetic Heisenberg model”. In: arXiv
+       lator: Physics of high-temperature super-                  preprint arXiv:2009.01821 (2020). doi:
+       conductivity”. In: Rev. Mod. Phys. 78                      10.48550/arXiv.2009.01821. url: https :
+       (2006), pp. 17–85. doi: 10.1103/RevMod-                    / / doi . org / 10 . 48550 / arXiv . 2009 .
+       Phys.78.1. url: https : / / doi . org / 10 .               01821.
+       1103/RevModPhys.78.17.                              [21]   Phillip C. Lotshaw et al. “Simulations of
+[14]   Didier Poilblanc et al. “Resonating-                       frustrated Ising Hamiltonians using quan-
+       valence-bond     superconductors      with                 tum approximate optimization”. In: Philo-
+       fermionic projected entangled pair states”.                sophical Transactions of the Royal So-
+       In: Phys. Rev. B 89 (2014), p. 241106.                     ciety A 381 (2023), p. 20210414. doi:
+       doi: 10.1103/PhysRevB.89.241106. url:                      10.1098/rsta.2021.0414. url: https : / /
+       https:// doi. org/ 10. 1103/PhysRevB .                     doi.org/10.1098/rsta.2021.0414.
+       89.241106.                                          [22]   A. Chowdhury et al. “Enhancing quantum
+[15]   C. Broholm and et al. “Quantum spin liq-                   utility: simulating large-scale quan-
+       uids”. In: Science 367 (2020), eaay0668.                   tum spin chains on superconduct-
+       doi: 10.1126/science.aay0668. url: https:                  ing quantum computers”. In: arXiv
+       / / www . science . org / doi / 10 . 1126 /                preprint arXiv:2312.12427 (2023). doi:
+       science.aay0668.                                           10.48550/arXiv.2312.12427. url: https :
+[16]   Elbio Dagotto and Adriana Moreo. “Phase                    / / doi . org / 10 . 48550 / arXiv . 2312 .
+       diagram of the frustrated spin-1/2 Heisen-                 12427.
+       berg antiferromagnet in 2 dimensions”. In:          [23]   Alexey Uvarov, Jacob D. Biamonte,
+       Phys. Rev. Lett. 63 (1989), pp. 2148–2151.                 and Dmitry Yudin. “Variational quan-
+       doi: 10.1103/PhysRevLett.63.2148. url: h                   tum eigensolver for frustrated quantum
+       ttps://doi.org/10.1103/PhysRevLett.                        systems”. In: Physical Review B 102.7
+       63.2148.                                                   (2020), p. 075104. doi: 10.1103/Phys-
+[17]   Subir Sachdev and R. N. Bhatt. “Bond-                      RevB.102.075104. url: https : / / link .
+       operator representation of quantum spins:                  aps. org/ doi/ 10. 1103/ PhysRevB.102 .
+       Mean-field theory of frustrated quantum                    075104.
+       Heisenberg antiferromagnets”. In: Phys.
+       Rev. B 41 (1990), pp. 9323–9329. doi:
+
+
+                                                      14
+[24]   S. Korenblit et al. “Quantum simulation            [31]   Stuart M. Harwood et al. “Improving
+       of spin models on an arbitrary lattice                    the Variational Quantum Eigensolver Us-
+       with trapped ions”. In: New Journal of                    ing Variational Adiabatic Quantum Com-
+       Physics 14 (Sept. 2012), p. 095024. doi:                  puting”. In: ACM Transactions on Quan-
+       10.1088/1367-2630/14/9/095024. url: htt                   tum Computing 3.1 (Jan. 2022). doi:
+       ps://doi.org/10.1088/1367-2630/14/                        10.1145/3479197. url: https://doi.org/
+       9/095024.                                                 10.1145/3479197.
+[25]   X. Ma et al. “Towards photonic quan-               [32]   Felix Truger et al. Warm-Starting
+       tum simulation of ground states of frus-                  the VQE with Approximate Com-
+       trated Heisenberg spin systems”. In: Sci-                 plex Amplitude Encoding. 2024. doi:
+       entific Reports 4 (2014), p. 3583. doi:                   10.48550/arXiv.2402.1737. arXiv: 2402 .
+       10.1038/srep03583. url: https : / / doi .                 17378 [quant-ph]. url: https : / / doi .
+       org/10.1038/srep03583.                                    org/10.48550/arXiv.2402.17378.
+[26]   William Kirby, Mario Motta, and Anto-              [33]   Daniel Beaulieu and Anh Pham. Max-
+       nio Mezzacapo. “Exact and efficient Lanc-                 cut Clustering Utilizing Warm-Start
+       zos method on a quantum computer”.                        QAOA and IBM Runtime.           2021.
+       In: Quantum 7 (2023). arXiv:2208.00567v4                  doi: 10.48550/arXiv.2108.134. arXiv:
+       [quant-ph], p. 1018. doi: 10.22331/q-2023-                2108 . 13464 [quant-ph]. url: https :
+       05-23-1018. url: https://doi.org/10.                      //doi.org/10.48550/arXiv.2108.1346.
+       22331/q-2023-05-23-1018.                           [34]   Felix Truger et al. “Warm-Starting and
+[27]   Harish J. Vallury et al. “Quantum com-                    Quantum Computing: A Systematic Map-
+       puted moments correction to variational                   ping Study”. In: ACM Comput. Surv.
+       estimates”. In: Quantum 4 (Dec. 2020),                    56.9 (Apr. 2024). issn: 0360-0300. doi:
+       p. 373. doi: 10.22331/q-2020-12-15-373.                   10.1145/3652510. url: https://doi.org/
+       eprint: arXiv:2009.13140v2. url: https:                   10.1145/3652510.
+       //doi.org/10.22331/q- 2020- 12- 15-                [35]   Hui-Min Li et al. “Ising Hamilto-
+       373.                                                      nians    for   Constrained    Combinato-
+[28]   Harish J. Vallury and Lloyd C. L. Hol-                    rial Optimization Problems and the
+       lenberg. “Arbitrary Ground State Observ-                  Metropolis-Hastings        Warm-Starting
+       ables from Quantum Computed Moments”.                     Algorithm”. In: Advanced Quantum Tech-
+       In: 2023 IEEE International Conference                    nologies 6.9 (2023), p. 2300101. doi:
+       on Quantum Computing and Engineering                      https://doi.org/10.1002/qute.202300101.
+       (QCE). Vol. 01. 2023, pp. 295–299. doi:                   eprint: https://onlinelibrary.wiley.
+       10.1109/QCE57702.2023.00040.                              com/doi/pdf/10.1002/qute.202300101.
+                                                                 url: https : / / onlinelibrary . wiley .
+[29]   Y. Zhou, K. Kanoda, and T.-K. Ng. “An
+                                                                 com/doi/abs/10.1002/qute.202300101.
+       introductory review of the physics of quan-
+       tum spin liquid (QSL) states”. In: Re-             [36]   Kübra Yeter-Aydeniz et al. “Bench-
+       views of Modern Physics 89.025003 (2017).                 marking Quantum Chemistry Computa-
+       arXiv:1607.03228 [cond-mat.str-el]. doi:                  tions with Variational, Imaginary Time
+       10.1103/RevModPhys.89.025003. url: htt                    Evolution, and Krylov Space Solver
+       ps://doi.org/10.1103/RevModPhys.89.                       Algorithms”. In: Advanced Quantum
+       025003.                                                   Technologies 4.7 (2021), p. 2100012. doi:
+                                                                 https://doi.org/10.1002/qute.202100012.
+[30]   S.H. Liu. “Correlation Functions for a
+                                                                 eprint: https://onlinelibrary.wiley.
+       Heisenberg Ferromagnet”. In: Phys. Rev.
+                                                                 com/doi/pdf/10.1002/qute.202100012.
+       139.5A (Aug. 1965), A1522–A1530. doi:
+                                                                 url: https : / / onlinelibrary . wiley .
+       10.1103/PhysRev.139.A1522. url: https:
+                                                                 com/doi/abs/10.1002/qute.202100012.
+       / / doi . org / 10 . 1103 / PhysRev . 139 .
+       A1522.                                             [37]   Nikolay V Tkachenko et al. “Quantum
+                                                                 Davidson algorithm for excited states”.
+                                                                 In: Quantum Science and Technology 9.3
+
+                                                     15
+       (Apr. 2024), p. 035012. doi: 10.1088/2058-                   aps.org/doi/10.1103/PhysRevApplied.
+       9565/ad3a97. url: https://dx.doi.org/                        16.054047.
+       10.1088/2058-9565/ad3a97.                             [45]   D. Camps and R. Van Beeumen. “FA-
+[38]   Vidushi Jain and Yogesh Nagor. “Krylov                       BLE: Fast Approximate Quantum Circuits
+       Subspace Method Using Quantum Com-                           for Block-Encodings”. In: 2022 IEEE In-
+       puting”. In: Emerging Technologies in Data                   ternational Conference on Quantum Com-
+       Mining and Information Security. Ed. by                      puting and Engineering (QCE). Broom-
+       Aboul Ella Hassanien et al. Singapore:                       field, CO, USA, 2022, pp. 104–113. doi:
+       Springer Singapore, 2021, pp. 271–279.                       10.1109/QCE53715.2022.00029. url: http
+       isbn: 978-981-15-9927-9. doi: 10.1007/978-                   s://doi.org/10.1109/QCE53715.2022.
+       981-15-9927-9_27.                                            00029.
+[39]   Kazuhiro Seki and Seiji Yunoki. “Quan-                [46]   Cristian L. Cortes, A. Eugene DePrince,
+       tum Power Method by a Superposition                          and Stephen K. Gray. “Fast-forwarding
+       of Time-Evolved States”. In: PRX Quan-                       quantum simulation with real-time quan-
+       tum 2 (1 Feb. 2021), p. 010333. doi:                         tum Krylov subspace algorithms”. In:
+       10.1103/PRXQuantum.2.010333. url: htt                        Phys. Rev. A 106 (4 Oct. 2022), p. 042409.
+       ps : / / link . aps . org / doi / 10 . 1103 /                doi: 10.1103/PhysRevA.106.042409. url:
+       PRXQuantum.2.010333.                                         https://link.aps.org/doi/10.1103/
+[40]   Pratik Nandy et al. “Quantum Dy-                             PhysRevA.106.042409.
+       namics in Krylov Space: Methods                       [47]   D.A. Fedorov et al. “VQE method: a short
+       and Applications”. In: (May 2024).                           survey and recent developments”. In: Mater
+       doi: 10.48550/arXiv.2405.09628. arXiv:                       Theory 6 (2022), p. 2. doi: 10.1186/s41313-
+       2405.09628 [quant-ph]. url: https://                         021-00032-6. url: https://doi.org/10.
+       doi.org/10.48550/arXiv.2405.09628.                           1186/s41313-021-00032-6.
+[41]   Wen Yang, Zhen-Yu Wang, and Ren-                      [48]   Shantanav Chakraborty. “Implement-
+       Bao Liu. “Preserving qubit coherence by                      ing any Linear Combination of Uni-
+       dynamical decoupling”. In: Frontiers of                      taries on Intermediate-term Quantum
+       Physics in China 6.1 (Mar. 2011), pp. 2–                     Computers”. In: (Feb. 2023). doi:
+       14. issn: 2095-0470. doi: 10.1007/s11467-                    10.48550/arXiv.2302.13555.     arXiv:
+       010-0113-8. url: https://doi.org/10.                         2302.13555 [quant-ph]. url: https://
+       1007/s11467-010-0113-8.                                      doi.org/10.48550/arXiv.2302.13555.
+[42]   J. Medford et al. “Scaling of Dynamical De-
+       coupling for Spin Qubits”. In: Phys. Rev.             A Warm-Starting Technical Details
+       Lett. 108 (8 Feb. 2012), p. 086802. doi:
+       10.1103/PhysRevLett.108.086802. url: ht                  The independent subspaces would be described
+       tps : / / link . aps . org / doi / 10 . 1103 /        by a Kronecker sum of 2D subspaces as opposed
+       PhysRevLett.108.086802.                               to a Kronecker product of 2D subspaces. Thus,
+[43]   D J Szwer et al. “Keeping a single qubit              an approximation would be assuming, for any po-
+       alive by experimental dynamic decou-                  sition k, Sk is a 2D complex valued vector repre-
+       pling”. In: Journal of Physics B: Atomic,             senting the independent qubit state. With the
+       Molecular and Optical Physics 44.2 (Dec.              dimensionality reduction, classical optimization
+       2010), p. 025501. doi: 10.1088/0953-                  gains feasibility. The question of how to perform
+       4075/44/2/025501. url: https://dx.doi.                optimization over Sk for each site k natural arises.
+       org/10.1088/0953-4075/44/2/025501.
+                                                                Recognizing each qubit as being associated
+[44]   Jiawei Qiu et al. “Suppressing Coherent
+                                                             with a position on a Bloch sphere allows the fol-
+       Two-Qubit Errors via Dynamical Decou-
+                                                             lowing parameterization of each spin on each site:
+       pling”. In: Phys. Rev. Appl. 16 (5 Nov.
+                                                             |ψ⟩k (θk , ϕk ) = cos θk |0⟩ + sin θk eiϕk |1⟩. This re-
+       2021), p. 054047. doi: 10.1103/PhysRe-
+                                                             duces the problem to minimizing the sum of each
+       vApplied.16.054047. url: https://link.
+                                                             sites energy with the constraints 0 ≤ ϕk ≤ π and
+
+                                                        16
+0 ≤ θk ≤ 2π for all sites k. As each qubit has a                   In this case, |ψk/2 ⟩ = (RU )⌊k/2⌋ (|G⟩a |ψ⟩0 )
+                                                                                                             N
+
+ϕk and θk parameter, the problem reduces to a                   and ⟨O⟩k/2 = ⟨ψk/2 | O |ψk/2 ⟩ for observable O.
+                                                                R = (2 |G⟩a ⟨G|a − Ia ) Is where Ia represents
+                                                                                          N
+continuous, bounded 2Q variable quadratic pro-
+gram.                                                           the identity operator operating on the ancillary
+                                                                system and Is represents the identity operation
+                                                                on the qubits representing the system and the
+B Variational Fast-Forwarding Techni-                                        P −1 √
+                                                                state |G⟩ = Ti=0      αi |i⟩a . i denotes the binary
+cal Details                                                     encoding of the index of Pauli term i. The matrix
+                                                                elements are determined as follows:
+  Taking from the variational form suggested by
+Filip, Ramo, and Fitzpatrick [8]:
+                                                                         1              D          E
+                                                                    Sij = (⟨Ti+j (H)⟩0 + T|i−j| (H) )            (11)
+                                                                         2                          0
+               → −
+               −   →              → −
+                                  −   →
+        Ak = W( θ , ϕ )D(k −
+                           →
+                           γ )W† ( θ , ϕ )           (8)
+                                                                         1                 D           E
+                                                                 Hij =      ⟨Ti+j+1 (H)⟩0 + T|i+j−1| (H)
+   Originally, the formulation of this variational                       4D                               0
+                                                                                      E    D           E 
+ansatz assumed one was decomposing the real                             + T|i−j+1| (H) + T|i−j−1| (H)       (12)
+time evolution operator associated with time-step                                       0                    0
+
+n, eiHn∆t , with uniform time samplings of size
+                                                                C.1.1    Creation of Block Encoding for H
+∆t. [8] In this case, W, describes pairwise inter-
+actions of ϕ and θ defining rotations similar to                   A problem arises when implementing the
+U (θk , ϕk ), with a diagonal component D, Z rota-              QLanczos method naively on hardware—the pos-
+tions and ZZ pairwise coupling interactions, de-                sible non-unitary nature of H. [45] The general
+composition. For our purposes, the circuit prepa-               formulation of the encoding is the following:
+ration for |ψ0 ⟩ is absorbed into this construction.
+To optimize this circuit, we follow the introduced                                      "      #
+                                                                                      H ∗
+cost function cited by Filip, Ramo, and Fitz-                                      U=                            (13)
+                                                                                      ∗ ∗
+patrick [8]:
+                                                                   The encoding represents the fact that the non-
+   → →
+   −          1       n                                         unitary operator H can be transformed into a
+ f( θ , −           | ⟨ψ0 | (Ak )† Tk (H) |ψ0 ⟩ |2
+                      X
+        γ)=1−                                                   higher dimensional unitary transformation, U,
+              n k=1
+                                                                with a ancillary qubits. However, the applica-
+                                                     (9)        tion of H only succeeds when the ancillary mea-
+                                                                surement yields the state |0⟩a . Note, ∗ denotes
+  In this situation, | ⟨ψ0 | (Ak )† Tk (H) |ψ0 ⟩ |2 rep-        required entries, specific to the choice of H, to
+resents the fidelity between the desired output                 ensure norm-preservation of U. Transformations
+vector and ansatz output vector. We compute                     with such embedding schemes unifies many dif-
+the expectation value by using a Hadamard test                  ferent quantum computing algorithms within the
+for the real and imaginary components separately                framework of quantum singular value transforma-
+then combining the results afterwards.                          tion (QSVT) and form the basis for quantum sig-
+                                                                nal processing (QSP). [45] A condition for the
+                                                                construction of a valid U is that: ||A||2 ≤ 1.
+C Quantum Lanczos Technical Details
+                                                                To ensure this is met, Kirby, Motta, and Mez-
+                                                                                                     P −1
+C.1 Conceptual Overview                                         zacapo impose the constraint that Ti=0     |αi | =
+                                                                PT −1                            βi
+                                                                   i=0 αi = 1 through α i =  P T −1  where  βi are
+                                                                                                     |βi |
+  The desired matrix element computations                                                      i=0
+                                                                the inital coefficients associated with the Pauli
+needed for the Quantum Lanczos algorithm de-                                                   P −1
+                                                                string deconstruction of H = Ti=0   βi Pi . [26]
+scribed earlier is the following [26]:
+
+                                                               C.2 Creation of G
+                         ⟨R⟩         , k is even
+  ⟨ψ0 | Tk (H) |ψ0 ⟩ =        k/2
+                                                    (10)          The definition of mapping |0⟩ to |G⟩ is used to
+                         ⟨U⟩         , k is odd
+                                k/2                             define a single column of G, while the rest of the
+
+                                                           17
+columns are defined using the Householder trans-
+formation. QR factorization is used to ensure the                   −10
+unitary property is preserved for the choice of G
+
+                                                           Energy
+in the construction.                                                −20                   −19   −18    −18
+                                                                          −22                           −21
+                                                                                  −23               −24   −24
+                                                                                                            −24
+                                                                                              −26
+                                                                                                −27   −26
+                                                                    −30     −29   −28
+                                                                                    −29 −28
+                                                                                          −28
+D Quantum Computed Moments                                                    −30
+
+
+
+D.1 Algorithmic Explanation                                         −40
+                                                                            0.2     0.4     0.5 0.56     0.8   1.0
+   To test other correction schemes to VQE, the                                               J2 /J1
+method of quantum computed moments was at-                                  VQE     Quantum Moments      Ground Truth
+tempted. Proposed by Vallury, Jones, Hill, et.
+al, the Quantum Computed Moments algorithm                 Figure 13: Energy distribution for varying J2 /J1 for a 3x3
+                                                           lattice using TwoLocal (RX, CZ, 3 repetitions), compar-
+exploits the infimum theorem found in Lanczos
+                                                           ing VQE, Quantum Moments Enhanced VQE, and Ground
+cumulant expansion analysis to generate better             Truth simulation.
+estimates of energy and of observables. [27] It
+produces such estimates using a finite  number of
+                                      D E
+Hamiltonian moment expectations, Hk , which                Hamiltonian moments, using those moments to
+are used to generate a finite Lanczos cumulant ex-         compute Lanczos cumulant expansion terms, and
+pansion. The following gives the cumulants from            then use a finite order truncation of such terms
+the Hamiltonian moment expectations:                       to generate a better estimate to the ground state,
+                                                           using the VQE algorithm as a trial ansatz gener-
+                                                           ator. [27] The method is referred to as Quantum
+                n−2
+                          !
+          n
+                X     n−1     D       E                    Computed Moments. [27] Additionally, exploit-
+  cn = ⟨H ⟩ −             cp+1 Hn−1−p   (14)               ing the redefinition of H to H + λO for a desirable
+                p=0
+                       p
+                                                           observable O and then taking an finite difference
+  From these cumulants, one can estimate the               estimate with respect to λ allows one to generate
+ground state energy using:                                 an estimate with respect to arbitrary observables
+                                                           as well. [28]
+                                                              To explore the performance of the algorithm
+               c22     q
+                                                           within a computational study, the energy distri-
+  E0 ≈ c1 − 2         ( 3c23 − 2c2 c4 − c3 )   (15)
+           c3 − c2 c4                                      bution figure of Figure 6 was regenerated for the
+                                                           3x3 lattice, Figure 13. It is seen in Figure 13
+   To measure other observables, say O, one per-
+                                                           that significant improvements in ground state es-
+form the following trick:
+                                                           timation occur with a order 4 Lanczos cumulant
+                                                           expansion. The improvement is quite dramatic,
+                                                           reducing the maximum error throughout the do-
+                  Hλ = H + λO                  (16)
+                                                           main of J2 /J1 , from 26.66% to 3.5%. Vallery,
+  By taking a finite difference estimation with            Jones, and et. al. suggested, to reduce the
+λ = ϵ using the observable Hλ , one can approxi-           naively exponential growth of Pauli terms with
+mate the target observable, O, with the corrected          Hk ’s enumeration a conversion of the Hamilto-
+ground state estimation, according to the work             nian into a Tensor Product Basis form which one
+done by Vallury and Hollenberg. [28]                       finds commuting measurement groups and forms
+                                                           circuit estimates from within each clique. [27]
+                                                           Although promising and theoretically efficient,
+D.2 Performance Analysis
+                                                           employing the schema using the clique cover of
+  Although creation of a Lanczos subspace is               commuting Tensor Product Basis representation
+an enticing proposal, the block encoding scheme            terms for the J2 /J1 basis in the case of N ≥ 16
+proves to be somewhat restrictive to the method.           requires running the estimates of around O(1000)
+However, the sidestepping of the variational opti-         circuits with an average of O(100) Pauli terms.
+mization problem seems to be of interest. To im-              To mitigate these challenges, our approach at-
+prove the variational approach, one can exploit            tempts a modified form of importance estima-
+
+                                                      18
+                                                                     ning the above approach generated an estimate
+
+
+
+
+ Average Error %
+                   60.0                                              of −23.11 K experimentally and −27.74 K theo-
+                                                                     retically greatly reducing the error in both the-
+                   40.0
+                                                                     ory and in practice for ground state estimation.
+                   20.0                                              For reference, ground truth energy was −28.65 K
+                                                                     found through diagonalization.
+                    0.0                                                 To gauge the effective change in the energy ex-
+                          0.0 20.0 40.0 60.0 80.0 100.0              pectation, the average integral dot product be-
+                          Average %
+                                  Error     Original Estimate
+                                     Pauli Terms                     tween the adjusted and ground truth expecta-
+                                                                     tion values was taken. For global Z and local
+Figure 14: Average Error of Ground State Prediction vs.              Z, the averaged functional 1-norm inner products
+% Pauli Terms                                                        were 0.363 and 0.293, respectively. And, for the
+                                                                     Néel and Dimer order, averaged inner products
+                                                                     of 0.051 and 0.090 were found, respectively. Av-
+tion inspired by Chakraborty’s single-ancillary
+                                                                     eraging gives 0.199 with a variance of 0.023 for
+observable estimation schema. [48] In this case,
+                                                                     these observables. A rough estimate then would
+the observable is expressed as a Pauli terms with
+                                                                     be 19.9%±2.3% error in ground state approxima-
+sampling occurring based on their associated co-
+                                                                     tion. The majority of error comes from Figure 7.
+efficient in the linear combination relative to the
+                                                                     When acknowledging the poor performance near
+1-norm of all coefficients. In much the same
+                                                                     0 ≤ JJ21 ≤ 0.6 likely resulted from the unphysical
+way, our modified form of Quantum Moments
+                                                                     result in Figure 3 near the domain, defining an
+uses only the first few dominate cliques and sam-
+                                                                     modified error without this outlier, gives an esti-
+ples for a fixed number of Pauli strings based on
+                                                                     mate of 7% ± 1%. Comparing with the percent
+importance sampling thereby improving the effi-
+                                                                     error from Figure 13, one finds 3% ± 1%.
+ciency of Vallury’s proposal. [27]
+   To gauge the dependency of the percentage of
+                                                                     D.3 Quantum Moments versus Classically-
+Pauli terms versus the percent error in ground
+                                                                     Reinforced VQE
+state estimation, plotted in Figure 14, it becomes
+clear that around 50% is sufficient in the cur-                         Overall, the Quantum Moments algorithm has
+rent situation to significantly improve the ground                   a greater affinity in improving the energy esti-
+state estimation. However, it seems that under-                      mates from VQE in theory when compared with
+sampling less than 5% of the Pauli terms actu-                       Classically-Reinforced VQE, but it comes at a
+ally worsens the estimate. Naively, the growth                       significant runtime cost which makes it imprac-
+per moment is: 108, 2755, 18127, 32896 for                           tical for larger Hamiltonians in the near-term at
+k = 1, 2, 3, 4. This requires, in IBM’s system,                      large system sizes. Beyond the runtime cost,
+103, 368, 638, 720 circuit estimates, respectively.                  in practice, the error in estimating these Hamil-
+However, an advantage of the current approach is                     tonian moments scales with the Pauli terms.
+that, due to the constraints that 3c23 − 2c2 c4 ≥ 0                  This leads to a decay in realizable advantage
+and E0 (c1 , c2 , c3 , c4 ) ≤ E0 (c1 ), one can actu-                from 3.2% theoretically to 16.2% experimentally.
+ally discard experimental values that violate such                   Although the theoretical performance is better
+constraints and identify cases of under-sampling.                    than expected from Classically-Reinforced VQE,
+Performing binary search on the error rate allows                    Classically-Reinforced VQE realizes the advan-
+one to efficiently trade-off computation time with                   tage with an error of 7% ± 1%.
+estimation improvement, with only a logarithmic
+runtime overhead.
+   When running a TwoLocal optimization with 3
+repetitions using CX and RZ gates for 600 opti-
+mization steps with the COBYLA optimizer for a
+J2 /J1 = 0.5 9-site instance, it was found that, be-
+fore the Quantum Moments algorithm was used
+the energy estimate was −19.10 K when exper-
+imentally ran but −21.04 K theoretically. Run-
+
+                                                                19
+

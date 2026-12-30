@@ -1,0 +1,52 @@
+--- a/verify_heisenberg_lti.py
++++ b/verify_heisenberg_lti.py
+@@ -491,6 +491,11 @@
+ 
+ 
+ def positivity(n, group, plan, table, ident_coeff, denom, e_cell, stats):
+     """Exact check of sum_k c_k pi_k + c_I - denom*e_cell >= 0 on the middle S^z space."""
++    # Each expanded term enters one bucket. This bounds every signed
++    # sum before unpacking, even for buckets dropped by the character.
++    require(sum(abs(v) for v in table.values()) < (1 << (SLOT - 1)),
++            "projected coefficient outside safe packing budget")
++    # With bit 1 = up this uses m=-1/2 for odd n, equivalent by spin flip.
+     up, full = n // 2, (1 << n) - 1
+     states = [s for s in range(1 << n) if bin(s).count("1") == up]
+@@ -608,2 +613,5 @@
+ def verify_lower(cert, lattices):
++    require(set(cert) == {"kind", "lattice", "couplings", "sites", "group",
++                          "denominator", "identity", "terms", "e_lb"},
++            "lower fields")
+     lat = lattices.setdefault(cert["lattice"], None) or Lattice(cert["lattice"])
+@@ -619,2 +627,3 @@
+     group = [tuple(p) for p in cert["group"]]
++    require(all(is_int(i) for p in group for i in p), "permutation indices")
+     check_group(lat, sites, group)
+@@ -721,3 +730,7 @@
++    require(set(cert) == {"kind", "lattice", "couplings", "tile", "amplitudes", "e_ub"},
++            "upper fields")
++    require(set(cert["couplings"]) == {"J1", "J2"}, "upper couplings")
+     require(cert["lattice"] == "square", "upper bounds are for the square lattice")
+     lx, ly = cert["tile"]
+-    require(is_int(lx) and is_int(ly) and 1 <= lx*ly <= 16, "tile")
++    require(is_int(lx) and is_int(ly) and lx > 0 and ly > 0 and lx*ly <= 16,
++            "tile")
+@@ -776,6 +789,13 @@
++def unique_fields(pairs):
++    result = dict(pairs)
++    require(len(result) == len(pairs), "repeated JSON key")
++    return result
++
++
+ def process(name, folder):
+     with open(os.path.join(folder, name), "rb") as fh:
+         raw = fh.read()
+     head = "%s sha256=%s" % (name, hashlib.sha256(raw).hexdigest()[:16])
+     try:
+-        cert = json.loads(raw, parse_float=_no_float, parse_constant=_no_float)
++        cert = json.loads(raw, parse_float=_no_float, parse_constant=_no_float,
++                          object_pairs_hook=unique_fields)
+@@ -846,1 +866,2 @@
+-                cert = json.loads(fh.read(), parse_float=_no_float, parse_constant=_no_float)
++                cert = json.loads(fh.read(), parse_float=_no_float, parse_constant=_no_float,
++                                  object_pairs_hook=unique_fields)

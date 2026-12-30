@@ -202,14 +202,16 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
-- **Dec 29 `WAVE_SYNC_DEC29_00Z`:** 3-arch Triple Crown LIVE (HF `LFM3-1.7B-SphereMap-LUT4-Deconv` @ `87ea768a` + kernels#81 @ `84ef1792` + #52 `8168078641`); HF `init-lean-437-sft-v2` @ `8453673f` + math0#447 @ `529735bd`; math0#448 `QldpcHolonomy` @ `72bb3512` (313 thms, audit #1 FAIL→fix→#2 PASS); `GPU_STRIKE19` `W3_FALSIFIED`+`M2`, `GPU_STRIKE20` `M2` `PROMOTE_V2` local; `LubellMulticolour` 85 thms `(6,4)->41/10` fix->re-audit pending; `QldpcHook` IN_PROGRESS + `GPU_STRIKE21` IN_PROGRESS; WIP `22/25 <= 25`.
+- **Dec 30 `WAVE_SYNC_DEC30_13Z`:** math0#505 SAW `5de49de2` `N1`; math0#506 KG3 `902a96c6` `N2` WR; physics0#40 Heisenberg `3601dc8` `N2` (242/242 mut); kernels#95 `a4918a3f`; HF `grothendieck-exact-certificates` `e7f27087`; ASTRA-30 5/6, ASTRA-31 3/6 (GRU falsified 77.07%), ASTRA-32 4/6 (5-word 94.62% promoted); OPUS-27 perm `N0`; ASTRA-33 active. LPI-424..427 ALIVE. WIP `22/25`.
+- **Dec 29 `WAVE_SYNC_DEC29_00Z`:** Triple Crown LIVE (HF LFM3 Deconv `87ea768a` + kernels#81 `84ef1792`; init-lean-437-sft-v2 `8453673f` + math0#447 `529735bd`; math0#448 `72bb3512`); GPU_STRIKE19 `W3_FALSIFIED`+`M2`, STRIKE20 `M2` `PROMOTE_V2`; LubellMulticolour 85 thms; QldpcHook + GPU_STRIKE21 IN_PROGRESS; WIP `22/25`.
 
 - LPI67..339b;HWI67($\Delta^3$)
 - `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`; ML-3 Modal GPU-only `$4.9896/hr`)
 - D39-D41 (compacted): `math0#351` `f6c35d23` ($Gal=C_2^2\times S_3\times S_4$, $[K:\mathbb Q]=48$); `math0#354` `62ff0496` ($\lim k^2\lambda_c=2$); `connected_k4` `e1de9c57` ($\lambda_c(T_4)=27/16$); v5.1 `c664c66c47d2` (`8.51x`).
 - `LPI-364` SHIPPED `Foundation-0/math0#347` `de34e49bf45e` (64 pure-`Init`). `LPI-365` P813 PARTIAL_CONVERGENCE, `[D_scale, D_gate]=0`, $c^*(Z)=\frac{1}{Z+\lambda(1-Z)}$.
 ## Slot 5 Next-Wake Queue
-- `LPI-347` `S-01..S-10` + Peer 2B + `LPI-349` reconcile; `LPI-357`: `ML-1..4` sealed, `ML-5b` NO-GO `5e594708`, `ML-6` HOLD; `kernels#46` `ab46b4d0`, `weft#560` `b220be6` (13/13).
+- **Dec 30 13Z:** ASTRA-33 QSL LTI + OPUS-27 binary/Johnson/ternary (worker-owned dirs); ASTRA-30/31/32 G2/G4 follow-ups; queue rows 160/161 open; MarsMV4 11 PRs; Q2.2 gap.
+- `LPI-347`/`LPI-349` reconcile; `LPI-357` ML-5b NO-GO `5e594708`, ML-6 HOLD; kernels#46 `ab46b4d0`, weft#560 `b220be6`.
 
 
 ### Door 7 · P758 recovered under LPI-425 · 2026-12-29

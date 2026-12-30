@@ -1,0 +1,577 @@
+                                                         Solving condensed-matter ground-state problems by semidefinite relaxations
+                                                                                                         Thomas Barthel and Robert Hübener
+                                                               Dahlem Center for Complex Quantum Systems, Freie Universität Berlin, 14195 Berlin, Germany and
+                                                                     Institute for Physics and Astronomy, University of Potsdam, 14476 Potsdam, Germany
+                                                                                                    (Dated: February 12, 2012)
+                                                                    We present a new generic approach to the condensed-matter ground-state problem which is com-
+                                                                  plementary to variational techniques and works directly in the thermodynamic limit. Relaxing the
+                                                                  ground-state problem, we obtain semidefinite programs (SDP). These can be solved efficiently, yield-
+                                                                  ing strict lower bounds to the ground-state energy and approximations to the few-particle Green’s
+                                                                  functions. As the method is applicable for all particle statistics, it represents in particular a novel
+
+
+
+
+arXiv:1106.4966v2 [cond-mat.str-el] 7 Aug 2012
+                                                                  route for the study of strongly correlated fermionic and frustrated spin systems in D > 1 spatial
+                                                                  dimensions. It is demonstrated for the XXZ model and the Hubbard model of spinless fermions.
+                                                                  The results are compared against exact solutions, quantum Monte Carlo, and Anderson bounds,
+                                                                  showing the competitiveness of the SDP method.
+
+
+                                                                       I.    INTRODUCTION                                   is a function of the (few-particle) Green’s functions, i.e.,
+                                                                                                                            E = E(G). The exact ground-state energy is obtained by
+                                                    Prominent simulation techniques for condensed-matter                    minimization among all representable Green’s functions
+                                                 systems are sampling algorithms like quantum Monte                         G, i.e., those for which a density operator ρ̂ exists, such
+                                                 Carlo (QMC) [1–4] and variational algorithms like the                      that Eq. (1) is obeyed. However, to determine whether
+                                                 density-matrix renormalization group (DMRG) [5, 6],                        a given Green’s function G is representable turns out
+                                                 other tensor-network-state (TNS) approaches [7–10], or                     to be a computationally hard problem, the famous N -
+                                                 variational Monte Carlo [11–14]. For a number of in-                       representability problem [26–29], which is QMA-complete
+                                                 teresting classes of systems, like frustrated or fermionic                 [30]. Nevertheless, an efficient minimization of E is pos-
+                                                 systems in D > 1 spatial dimensions, the powerful QMC                      sible if we relax the constraints on the Green’s function,
+                                                 technique is inefficient due to the sign problem [15–17].                  then, yielding not the exact ground-state energy but a
+                                                 Such systems are then often studied with variational                       lower bound, and not the exact ground-state Green’s
+                                                 techniques by minimizing the energy within a certain                       function but an approximation. Note that minimizing
+                                                 class of states as, e.g., TNS of a certain structure. The                  E(G) without any constraints is doomed to fail, as the
+                                                 energy expectation value of the obtained state is neces-                   energy is linear in G. Manageable constraints on G can
+                                                 sarily an upper bound to the exact ground-state energy.                    be constructed by imposing the positivity of the expec-
+                                                    In this article, a complementary approach is pre-                       tation values of certain positive-definite observables, an
+                                                 sented. By relaxations of the ground-state problem we                      example being the particle density operator â†i âi . Such
+                                                 obtain semidefinite programs (SDP) [18, 19], which can                     an approach for fermionic G(1) and G(2) has been suc-
+                                                 be solved efficiently on classical computers. This yields                  cessfully applied to finite systems in quantum chemistry;
+                                                 lower bounds to the ground-state energy and correspond-                    see, e.g., Ref. [31] and references therein.
+                                                 ing approximations to few-particle Green’s functions.                         Here, we present a systematic method for the construc-
+                                                 The obtained Green’s functions allow, e.g., for the study                  tion and solution of relaxed ground-state problems for
+                                                 of phase diagrams. As the presented SDP method works                       condensed-matter systems. As in the approach known
+                                                 irrespective of the particle statistics, it provides in par-               from quantum chemistry, our constraints enforce positive
+                                                 ticular a novel route for the study of strongly correlated                 expectation values for operators of the form Ĉ † Ĉ with re-
+                                                 fermionic and frustrated spin systems for D > 1. The                       spect to the Green’s functions G. More generally than be-
+                                                 method can also be used to judge the quality of varia-                     fore, we (a) choose the constraint operators Ĉ to be arbi-
+                                                 tional algorithms in situations where exact or QMC re-                     trary polynomials of degree ≤ K ∈ N in the ladder oper-
+                                                 sults are not available for comparison. This is especially                 ators, which (b) act on suitably chosen subsets of the lat-
+                                                 important for variational Monte Carlo methods [13, 14]                     tice. This makes it possible to address large systems and
+                                                 and the recently developed variational TNS techniques                      to control the precision and the computation cost. We
+                                                 for fermions in D > 1 [20–24].                                             (c) exploit the translation invariance of the condensed-
+                                                    The idea is to specify the system by its equal-time k-                  matter systems to (d) work effectively with an infinite
+                                                 point Green’s functions G (k) . For systems of fermions,                   number of degrees of freedom and describe the systems
+                                                 bosons, or hard-core bosons (being equivalent to spins-                    directly in the thermodynamic limit. The method yields
+                                                 1/2) in a normalized state ρ̂, they are defined as the                     coupled constraints for G(1) , . . . , G(2K) such that the en-
+                                                 correlation functions                                                      ergy optimization problem attains the form of an SDP.
+                                                      (k)                                                                   On basis of the bipolar theorem [32], we further elucidate
+                                                    Gi,j := Tr(ρ̂ âi1 . . . âim â†jn . . . â†j1 ),   k = m + n,   (1)
+                                                                                                                            the mathematical background of the method and further
+                                                 for ladder operators âi and some single-particle basis                    possible reductions to the number of constraints.
+                                                 states |ii; [25]. The energy expectation value E = Tr ρ̂Ĥ                    An alternative method for calculating lower bounds to
+                                                                                                                                       2
+
+the ground-state energy is due to Anderson. Anderson                    where S denotes the set of all density operators and R
+bounds [33, 34] are obtained by splitting the Hamiltonian               denotes the set of all representable Green’s functions,
+Ĥ into a sum of subsystem Hamiltonians Ĥm that are
+accessible by exact diagonalization. The Anderson bound                   R : = {G | ∃ ρ̂ ∈ S : Gσ̂ = Tr ρ̂σ̂ ∀σ̂∈A }
+for the ground-state energy E 0 is then given by the sum                       = {G | G[Id] = 1, Gσ̂† = Gσ̂∗ , G[B̂] ≥ 0 ∀B̂0 }.    (7)
+                               0
+of the ground-state energies Em   of the Ĥm ,
+                                                                        This equality follows from the fact that the only con-
+                                               0
+           Ĥ = m Ĥm ⇒ E 0 ≥ m Em
+                P                      P
+                                                 .    (2)               straints on a valid density operator ρ̂ are Tr ρ̂ = 1, ρ̂ = ρ̂† ,
+                                                                        and its positivity ρ̂  0, which is equivalent to requiring
+The computation cost for this bound scales exponentially
+                                                                        Tr ρ̂B̂ ≥ 0 for all positive-semidefinite operators B̂  0.
+in the sizes of the spatial supports of the operators Ĥm ;
+                                                                           Variational methods proceed from Eq. (6) by choosing
+see Appx. C. A generalization of this approach to finite
+                                                                        some accessible subset of S. Each variational state from
+temperatures is presented in Ref. [35].
+                                                                        such a subset yields an upper bound to the ground-state
+   In contrast, the computation cost for the SDP method
+                                                                        energy E 0 . In contrast, for the SDP method, described in
+scales only polynomially in the support of the constraint
+                                                                        the following, one chooses an accessible superset F of the
+operators. In the prominent systems that we studied
+                                                                        set R of representable Green’s functions, i.e., relaxes the
+with moderate computer resources, the SDP method out-
+                                                                        constraints. Minimizing the energy in such a superset
+performs the Anderson bound substantially. The SDP
+                                                                        yields a lower bound to E 0 . A decisive feature of the
+method has the additional advantage of giving access to
+                                                                        SDP method is that the minimum energies for the chosen
+the Green’s functions, which can be used to study phase
+                                                                        supersets F can be found certifiably; see Appx. A.
+diagrams, etc.. Furthermore, it is possible to choose dif-
+ferent spatial supports of the constraint operators Ĉ de-
+pending on their degree in the ladder operators. The                                       III.    SDP METHOD
+optimal choice for those spatial supports depends on the
+position in the phase diagram.
+                                                                            Solving the ground-state problem (6) in general is
+                                                                        known to be a computationally hard problem; it is QMA-
+           II.   GROUND-STATE PROBLEM                                   complete [36]. Similarly, determining whether given
+                                                                        Green’s functions are representable, i.e., elements of R
+                                                                        in Eq. (7), is also a QMA-complete problem [30].
+    The following description applies to lattice systems
+                                                                            A straightforward way to relax the – apparently too
+of fermions, bosons, and hard-core bosons – each cor-
+                                                                        demanding – constraints represented by R is to require
+responding to a certain algebra for the ladder opera-
+                                                                        the Green’s functional G[B̂] to be non-negative, not for
+tors {âi , â†i } [25]. Spins-1/2 can be treated by mapping
+                                                                        all B̂  0 but only for operators B̂ of the form B̂ =
+them to hard-core bosons via the identification âi = Ŝi− ,            Ĉ † Ĉ with constraint operators Ĉ from some suitable set
+â†i = Ŝi+ , and Ŝiz = â†i âi − 21 . The generalization to higher   C. Minimizing the energy G[Ĥ] with respect to Green’s
+spins is straightforward. For each subset Ω of the single-              functions G from the set
+particle modes {|ii}, let AkΩ denote the operator basis
+of normal-ordered monomials of degree k in the ladder                     FC := {G | G[Id] = 1, Gσ̂† = G∗σ̂ , G[Ĉ † Ĉ] ≥ 0 ∀Ĉ∈C },
+operators for subsystem Ω.                                                                                                          (8)
+                                                                        yields a lower bound to the ground-state energy (6).
+ AkΩ := {âi1 . . . âim â†im+1 . . . â†ik | 0 ≤ m ≤ k, iℓ ∈ Ω} (3)
+                                                                                                              X
+                                                                                   E 0 ≥ min G[Ĥ] ≡ min           Gσ̂ Hσ̂ ,        (9)
+Each density operator ρ̂ corresponds to a representable                                   G∈FC            G∈FC
+                                                                                                                  σ̂
+Green’s function G, with its k-point component given by
+                  (k)                                                   as R ⊂ FC . Imposing more and more constraints by
+                 Gσ̂ := Tr ρ̂σ̂       for σ̂ ∈ AkΩ .             (4)    enlarging the operator set C, the bound approaches E 0 ,
+For the moment, let us choose Ω to be the full system.                  and the optimal G approaches the ground-state Green’s
+Every linear operator B̂ on                                             function. Determining the optimum in Eq. (9) is a
+                          S the Hilbert space
+                                           P can be ex-                 semidefinitePprogramming problem for the variables Gσ̂ ,
+panded in the basis A := k Ak as B̂ = σ̂∈A Bσ̂ σ̂. Its
+expectation value with respect to a state ρ̂ is then                    as G[Ĥ] ≡ σ̂ Gσ̂ Hσ̂ is linear in G, and the constraints
+                        X                                               G[Ĉ † Ĉ] ≥ 0 ∀ Ĉ ∈ C can be written in the form
+              Tr ρ̂B̂ =     Gσ̂ Bσ̂ =: G[B̂],        (5)                                        X
+                               σ̂∈A                                                                Gσ̂ Mσ̂  0,              (10)
+                                                                                                  σ̂
+where G is the Green’s function of ρ̂. In this sense,
+Green’s functions are linear functionals on the operators.              where the Hermitian matrices Mσ̂ are completely deter-
+  For a Hamiltonian Ĥ, the ground-state problem reads                  mined by the underlying algebra of the ladder opera-
+                                                                        tors âi and the choice for the constraint operator set
+                 E 0 = min Tr ρ̂Ĥ = min G[Ĥ],                  (6)    C. Eqs. (9) and (10) correspond to a standard form
+                        ρ̂∈S             G∈R
+                                                                                                                                                                                   3
+
+for an SDP [18, 19]; see also Appx. A. Eq. (10) results                                0.000
+from expanding
+          P                the constraint operators in the basis A,                    -0.002
+Ĉ  =        σ̂ C σ̂ σ̂.   This    yields the constraints in the form
+              ∗          ′ † ′′
+P
+   σ̂′ σ̂′′ Cσ̂′ G[(σ̂ ) σ̂ ]Cσ̂′′ ≥ 0 ∀C . Expanding the oper-
+                                                                                       -0.004                                                          SDP Lk=96, 20, 10, 6
+                                                                                                     -1         0          1         2
+
+                                                                          (E-E )/N
+                                                                                                                                                       SDP Lk=96, 24, 10, 4
+ators (σ̂ ′ )† σ̂ ′′ in the operator basis A (by bringing them           0
+                                                                                       -0.006                                             -0.3         SDP Lk=96, 24, 10, 0
+                                                                                                                                                        SDP Lk=96, 24, 0, 0
+into normal-ordered form) and using G[σ̂] ≡ Gσ̂ yields                                                                                    -0.4
+the matrices [Mσ̂ ]σ̂′ ,σ̂′′ and the constraints                                       -0.008
+                                                                                                                                          -0.5   E/N
+                                                                                                                Bethe
+   X                                          X                                        -0.010                   Anderson 25               -0.6
+            Gσ̂ Cσ̂∗′ [Mσ̂ ]σ̂′ ,σ̂′′ Cσ̂′′ =   Gσ̂ C † Mσ̂ C ≥ 0 ∀C
+ σ̂σ̂′ σ̂′′                           σ̂                                                 0.15                                    x    x
+                                                                                                                               <Sx Sx+2>
+                                                                                         0.10
+
+
+                                                                         correlators
+from which Eq. (10) follows.                                                             0.05               z     z
+                                                                                                          <Sx Sx+2>
+                                                                                         0.00
+                                                                                        -0.05                                    z    z
+                                                                                        -0.10               x     x
+                                                                                                                               <Sx Sx+1>
+                                                                                                          <Sx Sx+1>
+                                                                                        -0.15
+          IV.   THERMODYNAMIC LIMIT AND
+                CONSTRAINT OPERATORS                                                            -1         -0.5        0             0.5          1        1.5     2     2.5      3
+                                                                                                                                            Jz
+
+   Let us now turn to the specific case of condensed-
+matter systems in the thermodynamic limit.  P      Let the              Figure 1: Lower bounds E to the ground-state energy and
+Hamiltonian be translation-invariant Ĥ = r Tr (ĥ) with                approximations to correlators for the XXZ chain (13). The
+finite-range interaction terms ĥ and the lattice transla-              Anderson bound (2) was calculated with clusters of 25 sites.
+tion operator Tr . We denote the spatial support of the κ-              The subsystems Ωk for the SDP method (12) are chosen to
+                                                                        be clusters of contiguous sites with sizes L1 , L2 , L3 , and L4
+point terms in ĥ by Λκ . For a particle-number-conserving
+                                                                        for constraint operators of polynomial degree 1, 2, 3, and 4,
+D-dimensional model with 2-body nearest-neighbor in-
+                                                                        respectively, as specified in the legend (K = 4). The Bethe
+teractions, this means for example |Λ2 | = |Λ4 | = D + 1,               ansatz yields the exact ground-state energy E 0 and short-
+and Λκ = ∅ ∀κ6=2,4 . Due to the translation invariance of               range correlators [37, 38].
+Ĥ, we can restrict ourselves to translation-invariant den-
+sity matrices and Green’s functions. A constraint opera-
+tor set can be constructed by choosing, for each operator               Gσ̂ can be chosen to be identical (e.g., Gâx â†y ≡ Gâ â†
+                                                                                                                                                                               0 y−x
+degree k, a subsystem Ωk of the full lattice such that                  ∀xy ) and it is sufficient to use in the SDP only one
+                                                                        representative for each of the corresponding equivalence
+       Ωk ′ ⊂ Ωk   ∀k′ >k    and Λκ ⊂ Ω⌈κ/2⌉          ∀κ .     (11)
+                                                                        classes. Further, several Green’s function elements can
+Every such choice of subsystems and the corresponding                   be zero (e.g., Gâx ây = 0 for particle-number-conserving
+                                                                                                                        P
+set of constraint operators                                             models). A corresponding block structure in σ̂ Gσ̂ Mσ̂
+                                      [                                 can be exploited to further reduce the computation cost.
+          CΩ := span AΩ with AΩ :=       AkΩk    (12)
+                                                  k
+                                                                                           VI.        EXEMPLARY APPLICATIONS
+defines with Eq. (8) a set FCΩ ⊃ R of Green’s functions.
+The number of Green’s function elements Gσ̂ occurring                      We demonstrate the capabilities of our SDP approach
+as degrees of freedom in the SDP is then given by the                   with three example systems. The first two are chosen
+size |AΩ | of the operator basis. It depends on the parti-              such that one can compare against high-precision data
+cle statistics: For a given subsystem Ω of a bosonic sys-               from other methods. The third model is used to demon-
+tem, |AkΩ | grows exponentially in the operator degree k.               strate that the SDP method is applicable to models that
+For fermions, hard-core bosons, and spins-1/2, |AkΩ | ini-              can not be treated satisfactorily by other means.
+tially grows exponentially but drops to zero for k > 2|Ω|.
+We always choose some K so that Ωk = ∅ ∀k>K . En-
+larging the subsystems Ωk , systematically improves the                                                               A.        XXZ chain
+solution of Eq. (9) and increases the computation cost
+polynomially. For given model and computer resources,                          Let us first address the spin-1/2 XXZ model
+the optimal choice for the subsystems Ωk depends on the
+position in the phase diagram.                                                                   (Ŝix Ŝjx + Ŝiy Ŝjy + Jz Ŝiz Ŝjz )
+                                                                                              X
+                                                                                         Ĥ =                                                                                   (13)
+                                                                                                            hi,ji
+
+                     V.     SYMMETRIES                                  in one spatial dimension (1D). For Jz < −1, the model
+                                                                        is in a gapped ferromagnetic phase with a fully polarized
+  Hamiltonian symmetries, like translation or rotation                  ground state. In the region −1 ≤ Jz ≤ 1 there is the gap-
+invariance, imply that several Green’s function elements                less “XY” phase. For Jz > 1, the system is in the gapped
+                                                                                                                                                                                                        4
+
+                                                                                                     ·                                                                                                   ·
+                                               -0.4                            SDP Lk=16, 5, 3, 2                          0.05                                                   SDP Lk=16, 5, 3, 2
+                    0.08                                                       SDP Lk=16, 5, 0, 0                                                     -0.4
+                                               -0.6                            SDP Lk=32, 4, 0, 0                                                            E/N                  SDP Lk=16, 5, 0, 0
+                                                                               SDP Lk=16, 4, 0, 0                          0.04                       -0.6                        SDP Lk=32, 4, 0, 0
+                                                      E/N
+                    0.06
+
+
+  (E-EAnderson)/N
+                                               -0.8                                                                                                                               SDP Lk=16, 4, 0, 0
+
+
+
+                                                                                                         (E-EAnderson)/N
+                    0.04                                                                                                                              -0.8
+                                                                                                                           0.03
+                                               -1                                                                                   -1      0    1
+                    0.02     -1    0      1                                                                                0.02
+
+                    0.00                                                                                                   0.01
+                                                                                    QMC 16x16                                                                                      Anderson 5x5
+                                                                                   Anderson 5x5                                                                                                 0
+                    -0.02                                                                                                                                                free fermions, exact E
+                                                                                                                           0.00
+                     0.2                                                                                                                                            exact diag. for 4x4 with PBC
+                                                            x        x
+                                                          <Sx,y Sx+2,y>                                                                                             exact diag. for 6x6 with PBC
+
+
+   correlators
+                     0.1                                                                                                   -0.01
+                                    z     z
+                                  <Sx,y Sx+2,y>                                                                                      -1              -0.5          0             0.5         1         1.5
+                     0.0                                                                                                                                                 V
+                                    z    z
+                     -0.1         <Sx,y Sx+1,y>
+                                                            x        x
+                     -0.2                                 <Sx,y Sx+1,y>                                  Figure 3: Lower energy bounds for the 2D t–V Hubbard
+                                                                                                         model of spinless fermions on a square lattice (14), compared
+                            -1          -0.5          0                  0.5          1        1.5   2
+                                                                Jz                                       to exact energies for 4 × 4 and 6 × 6 lattices with periodic
+                                                                                                         boundary conditions (PBC) as well as the thermodynamic
+                                                                                                         limit at V = 0.
+Figure 2: Lower energy bounds and correlators for the 2D
+XXZ model, complemented by QMC data calculated for a
+square lattice of 16 × 16 sites with periodic boundary condi-                                                          C.          2D t–V Hubbard model of spinless fermions
+tions, and inverse temperature β = 96. The QMC energies for
+Jz = 0, 1 coincide with earlier results () from Refs. [40, 41].                                           Finally, Fig. 3 shows results of the SDP method for the
+The QMC error bars would be smaller than the line width,
+                                                                                                         2D t–V Hubbard model of spinless fermions
+and another simulation with a 32 × 32 lattice produced visu-
+ally indistinguishable results. As SDP constraint subsystems                                                                        1X †                   X       1       1
+Ωk [Eq. (12)] we chose Lk × Lk squares with K = 4 and                                                         Ĥ = −                  (âi âj + h.c.) + V   (n̂i − )(n̂j − ) (14)
+L1 , L2 , L3 , L4 as specified in the legend.                                                                                       2                              2       2
+                                                                                                                                         hi,ji                           hi,ji
+
+                                                                                                         on a square lattice. In this case, except for V = 0, no ex-
+antiferromagnetic Néel phase. The phase transition at                                                   act results are available. QMC is in this case hampered
+Jz = −1 is of second order and the one at Jz = 1 is of                                                   by the sign problem [15–17]. It is hence inefficient and
+Berezinsky-Kosterlitz-Thouless type [39]. Using compa-                                                   only applicable for small system sizes. The exact diago-
+rable (moderate) computer resources, the energy bound                                                    nalization results for small lattices show strong finite-size
+obtained from the SDP method (9) improves substan-                                                       effects. The SDP method, however, is applicable just
+tially on the Anderson bound (2); see Fig. 1. For Jz = 0,                                                as well as for the other models, outperforms the Ander-
+where the model corresponds to a system of free fermions,                                                son bound, and reproduces the exact result for V = 0.
+the SDP bounds reproduce the exact ground-state energy                                                   Hence, we have a completely new and promising route
+to high precision. Employing higher-order Green’s func-                                                  to easily and controlledly study frustrated magnets and
+tions tends to improve bounds at larger Jz . The obtained                                                fermionic systems in D ≥ 2, which theorists laboriously
+short-range correlators coincide very well with the exact                                                try to address since decades whilst being confronted with
+Bethe ansatz results [37, 38].                                                                           big methodological hurdles.
+
+
+                                                                                                                                            VII.      BIPOLAR THEOREM
+                                        B.     2D XXZ model
+                                                                                                            Often, one is only interested in the single- and two-
+                                                                                                         particle Green’s functions. However, in the presented
+    Let us now consider the spin-1/2 XXZ model (13) on a
+                                                                                                         SDP approach, we also introduce higher Green’s func-
+square lattice. With the identification âi = Ŝi− , â†i = Ŝi+ ,                                       tions to improve the approximation. On the basis of the
+Ŝiz = â†i âi − 12 , it maps to a model of interacting hard-                                           bipolar theorem, one can understand that such higher
+core bosons obeying the algebra âi â†j − (−1)δij â†i âj =                                            Green’s functions represent slack variables. The set of
+δij . As displayed in Fig. 2, the SDP method yields much                                                 representable (k ≤ P )-point Green’s functions
+better lower bounds to the ground-state energy than the
+                                                                                                                                                                   (k)
+Anderson bound. As there is no exact solution available,                                                                     R̃P := {G | ∃ ρ̂ ∈ S : Gσ̂ = Tr ρ̂σ̂ ∀k≤P, σ̂∈Ak }
+we also simulated the model with QMC based on the
+stochastic series expansion with directed loops [3]. It is                                               is convex, as G is linear in ρ̂ and S is convex. Giving up
+again established that the SDP method gives access to                                                    on the (inessential) normalization of the Green’s func-
+the correlation functions.                                                                               tions, the set RP := {αG | G ∈ R̃P , α ∈ R+ } becomes a
+                                                                                                                                    5
+
+convex cone. For a given scalar product, h·, ·i, the bipolar               Appendix A: Semidefinite programming
+theorem [32] states that (R∗P )∗ = RP , where
+                                                                     For the determination of lower energy bounds we use
+             R∗P := {B̂ | hB, Gi ≥ 0 ∀G∈RP }               (15)
+                                                                  semidefinite programming (SDP) [18, 19]. The SDP algo-
+is the polar cone of RP . With the choice hB, Gi :=               rithm iteratively approaches the solution of two different
+P P          (k)                         ∗                        but related numerical problems, one corresponding to the
+   k  σ̂∈Ak Gσ̂ Bσ̂ ≡ G[B̂], the polar RP is the convex
+cone of all positive-semidefinite operators from BP :=            lower energy bound we are looking for. Under certain cir-
+     SP
+span k=0 Ak . Due to the bipolar theorem, RP is hence             cumstances, the limiting point is a guaranteed optimum
+characterized by R∗P as                                           of both optimization problems and provides us with a
+                                                                  certified lower bound for the energy.
+  RP = {G | Gσ̂† = Gσ̂∗ ∀σ̂ , G[B̂] ≥ 0 ∀B̂∈BP , B̂0 }.   (16)      Let Q and Mσ with σ = 1, . . . , m be symmetric real
+                                                                  matrices and H ∈ Rm . The first, and so called primal
+So, to obtain (or approximate) the (k ≤ P )-point Green’s         problem, is to find
+functions, one needs to consider only (k ≤ P )-point op-
+erators B̂  0. In this sense, higher Green’s functions are                   p∗ := max Tr QT X                                 (A1)
+                                                                                      X0
+slack variables, which are only employed in order to bring
+the ground-state problem into the form of an SDP; see                                such that Tr MσT X = Hσ            ∀ σ.    (A2)
+Eqs. (9) and (10). We showed how constraints G[B̂] ≥ 0
+can be enforced in the SDP, for the case that B̂ = Ĉ † Ĉ        The second, and so called dual problem, is to find
+with constraint operators Ĉ that are polynomials of de-                                     m
+                                                                                             X
+gree ≤ P/2. However, there are also subspaces of opera-                        d∗ := minm           g H                         (A3)
+tors Ĉ of polynomial degree > P/2 such that G[Ĉ † Ĉ] can
+                                                                                      g∈   R σ=1 σ σ
+be evaluated with the (k ≤ P )-point Green’s functions.                                             m
+                                                                                                    X
+They can hence be taken into account without introduc-                                such that           gσ Mσ − Q  0.        (A4)
+ing higher Green’s functions. A particularly simple space                                           σ=1
+of such operators forPa particle-number-conserving sys-           The dual problem is our energy minimization problem
+tem is given by Ĉ = i ci âi1 . . . âim +h.c.: For every odd    if we let gσ = Gσ̂ be the Green’s function, Mσ = Mσ̂
+m, G[Ĉ † Ĉ] can be evaluated without requiring G(2m) .          the constraint matrices occurring in the positivity con-
+                                                                  dition Eq. (10), and H the Hamiltonian in its vectorized
+                                                                  representation. Let also Q = −MId , without coefficient,
+                 VIII.    CONCLUSION                              because GId ≡ 1 is fixed, as it corresponds to the norm
+                                                                  of the state we are searching for.
+   We have presented a method for calculating lower                  We always have that p∗ ≤ d∗ , because the cone
+bounds to the ground-state energy of condensed-matter             of positive-semidefinite matrices is self-dual, implying
+systems and approximations to the ground-state Green’s            X, Y  0 ⇒ Tr X T Y ≥ 0 and, hence,
+functions. Based on certain relaxations of the ground-
+                                                                             m                            m
+state problem one obtains efficiently solvable SDPs. The                     X                 T         X
+method can also be used for systems with particles of             0 ≤ Tr           gσ Mσ − Q        X=          gσ Tr MσT X − Tr QT X
+                                                                             σ=1                          σ=1
+mixed statistics, higher spins, etc., by employing the cor-            m
+responding operator algebras. Our generic considerations               X
+                                                                   =         gσ Hσ − Tr QT X.                                   (A5)
+on the SDP method carry over to quantum chemistry
+                                                                       σ=1
+problems. An advantage in condensed-matter applica-
+tions is that translation invariance and locality can be          The strong duality theorem statesP      that if the dual prob-
+                                                                                                            m
+exploited to systematically balance the precision and the         lem is strictly feasible, i.e., ∃g :      σ=1 gσ Mσ − Q ≻ 0
+computation cost. Still, the idea of restricting the set of       and d > −∞, then p = d and, in particular, p∗ and
+                                                                         ∗                  ∗     ∗
+
+constraint operators to a physically motivated subset is          d∗ attain their supremum and infimum, respectively. In
+also applicable to quantum chemistry problems.                    fact, the relaxed ground-state problems that we describe
+                                                                  in this article are strictly feasible, as one can always con-
+                                                                  struct a mixed quantum state (corresponding to a partic-
+                    Acknowledgments                               ular vector g) that yields positive expectation values for
+                                                                  all positive-semidefinite constraint operators under con-
+   We thank J. Eisert for calling our attention to the cal-       sideration. Hence, there is no gap between the limiting
+culation of energy bounds using SDP, P. Corboz, J. Eis-           points of the SDP and the solution is the actual infimum
+ert, H. G. Evertz, D. A. Mazziotti, A. Sandvik, and M.            of the energy minimization problem.
+Troyer for helpful discussions, A. M. Läuchli for kindly            During the optimization procedure, the program
+providing exact diagonalization data for Fig. 3, and par-         searches for data underlying an improved result for d∗
+ticipants of the DPG meeting, March 2011, for useful              or p∗ within, or at the boundary of, convex cones.
+comments.                                                         One cone is the set {X|X  0} the other is {Z|Z =
+                                                                                                                                                       6
+Pm
+   σ=1 gσ Mσ  Q}.    Different from, e.g., the simplex al-               and G[Ĉ † Ĉ] ≥ 0 ∀C is hence equivalent to
+gorithm known from linear programming, which iterates
+along the boundary of the set of solutions, we make use of                                         G[âi â†j ]∆i,j = G(2)  0,                    (B3a)
+interior-point solvers, which show a superior performance
+in the context of SDP. These solvers consider modifica-
+                                                                                            G[â†i âj ]∆i,j = ηG(2)⊤ − η            1  0.        (B3b)
+tions of the original optimization problem and advance                       Now we consider two-point constraint operators, i.e.,
+along a path within the convex cone. Given certain as-                    Ĉ from the set C = span A0 ∪ A1Ω1 ∪ A2Ω2 with some
+sumptions, using interior point methods, the SDP can be                   appropriate choice for the subsystems Ωk . The evaluation
+solved to any desired numerical precision within polyno-                  of Ĉ † Ĉ with respect to the Green’s function reads with
+mial time.                                                                Ĉ = Cø,ø +Ci,ø âi +Cø,i â†i +Cij,ø âi âj +Ci,j âi â†j +Cø,ij â†j â†i
+
+                                                                                        G[Ĉ † Ĉ] = |Cø,ø |2 + Cø,i
+                                                                                                                 ∗
+                                                                                                                     G[âi â†i′ ]Cø,i′
+    Appendix B: Explicit examples for constraints
+                                                                                                         ∗
+                                                                                                      + Ci,ø G[â†i âi′ ]Ci′ ,ø
+  Let us now exemplify the construction of the constraint                                                ∗
+                                                                                                      + Cø,ij G[âi âj â†j ′ â†i′ ]Cø,i′ j ′
+matrices Mσ̂ , occurring in Eq. (10), for translation-
+invariant particle-number-conserving fermionic (η = −1)
+                                                                                                         ∗
+                                                                                                      + Cij,ø G[â†j â†i âi′ âj ′ ]Ci′ j ′ ,ø
+or bosonic (η = +1) systems.                                                                             ∗
+                                                                                                      + Ci,j G[âj â†i âi′ â†j ′ ]Ci′ ,j ′
+
+                       âi â†j − ηâ†j âi = δij .               (B1)
+                                                                                                          ∗
+                                                                                                      + (Cø,ø G[âi′ â†j ′ ]Ci′ ,j ′ + c.c.)
+
+In this section, the Einstein summation convention is                     and G[Ĉ † Ĉ] ≥ 0 ∀C is hence equivalent to
+adopted and the standard matrix basis ∆i,j with
+                                                                                                  G[âi â†i′ ]∆i,i′ = G(2)  0,                   (B4a)
+                       [∆i,j ]   i′ ,j ′   := δ δ
+                                              ii′   jj ′          (B2)                      G[â†i′ âi ]∆i,i′ = ηG(2) − η  0,      1             (B4b)
+
+as well as the standard vector basis ∆i with [∆i ]i′ := δii′                                G[âi âj â†j ′ â†i′ ]∆ij,i′ j ′ = G(4)  0,         (B4c)
+are used. Let us denote the 2-point Green’s function ele-                         G[â†j ′ â†i′ âi âj ]∆ij,i′ j ′
+             (2)
+ments by Gi,i′ := G[âi â†i′ ], and the 4-point Green’s func-                            (4)                (2)          (2)
+                  (4)                                                                   = Gij,i′ j ′ − δjj ′ Gi,i′ − δii′ Gj,j ′
+tion elements by Gij,i′ j ′ := G[âi âj â†j ′ â†i′ ]. The constraint                                                                            (B4d)
+                                                                                                           (2)               (2)
+matrices are constructed according to the general pro-                                    − ηδi′ j Gi,j ′ − ηδij ′ Gj,i′
+cedure described in Sec. III. For brevity, we restrict the                                                               
+                                                                                          + δii′ δjj ′ + ηδi′ j δij ′ ∆ij,i′ j ′  0,
+presentation here to Green’s functions G(k) with k ≤ 4,                          "                                                    #
+but have also employed higher Green’s functions in the                                    1             G[âi′ â†j ′ ]∆⊤i′ j ′
+                                                                                                                                         0.       (B4e)
+simulations. Please note that in the quantum chemistry                             G[âj â†i ]∆ij G[âj â†i âi′ â†j ′ ]∆ij,i′ j ′
+literature, G(2) is known as the “single-particle reduced
+density matrix”, often denoted by ρ, and G(4) is known as                 These matrix expressions are linear in G(2) and G(4) .
+the “two-particle reduced density matrix”, often denoted
+by Γ. For the following reasons we think that it is in
+this case preferable to adhere to the condensed-matter-                                    Appendix C: Anderson bounds
+theory convention of calling the quantities G(k) (equal-
+time) Green’s functions which is a synonym for correla-                      Anderson bounds [33, 34] are determined by split-
+tion functions of ladder operators [25, 42]: (a) The G(k) ,
+                                                                          ting the Hamiltonian Ĥ into M terms Ĥm for which
+as matrices, are not normalized to 1 and naturally occur
+                                                                          the ground-state energies are accessible, for example, by
+in their unnormalized form in the SDP. (b) A normal-
+                                                                          choosing the terms Ĥm such that their supports are small
+ization is neither useful nor easily possible, unless one
+                                                                          enough to allow for an exact diagonalization of each term.
+considers the full Green’s function of a finite particle-
+number-conserving system. (c) For some models, one                                                  PM
+                                                                                               Ĥ = m=1 Ĥm                     (C1)
+also needs to consider G(k) for odd k which can not be
+interpreted as a kind of density matrix.                                  The computation cost for determining the ground-state
+   Now, let us first consider only one-point constraint op-               energies of the operators Ĥm scales exponentially in the
+erators, i.e., Ĉ from the set C = span A0 ∪ A1Ω1 with                    size of their spatial supports. One can exploit the sparse-
+AkΩ as in Eq. (3), i.e., Ĉ = Cø,ø + Ci,ø âi + Cø,i â†i . The           ness of the Hamiltonians and access, with state of the art
+evaluation of the corresponding positive-semidefinite ob-                 computer resources, subsystem sizes of up to about 25
+servables Ĉ † Ĉ with respect to the Green’s function reads              spins-1/2. Larger subsystems are difficult to address, as
+                                                                          the Ĥm are not translation-invariant.  With diagonal rep-
+ G[Ĉ † Ĉ] = |Cø,ø |2 + Cø,i
+                          ∗
+                              G[âi â†j ]Cø,j + Ci,ø
+                                                  ∗
+                                                      G[â†i âj ]Cj,ø                                  n
+                                                                                                P
+                                                                          resentations Ĥm = m,n Em       |m, nihm, n| and the lowest
+                                                                                                                            7
+
+energy eigenstates |m, 0i, one has                              studied. To this purpose X̂ is chosen to be a restriction
+                                                                of the full Hamiltonian to a single atom. X0 is chosen as
+                           0                 0
+                                                   1
+                  P
+          Ĥm        m,n Em |m, nihm, n| = Em ·        (C2)    a lower bound to the spectrum of X̂, determined by solu-
+                                                                tion of a separate SDP. Corresponding additional linear
+                                    0
+                                          1,
+                             P
+                   ⇒ Ĥ         m Em ·                 (C3)
+                                                                constraints could also be useful for further improving the
+     P    0                                                     results of the SDP method for condensed-matter prob-
+i.e., m Em  is a lower bound to the ground-state energy
+                                                                lems, as developed in this work. In Ref. [47], Pironio,
+of the Hamiltonian Ĥ.                                          Navascués, and Acı́n describe convergent relaxations of
+                                                                polynomial optimization problems with non-commuting
+                                                                variables. The method generalizes Lasserre’s algorithm
+              Appendix D: Related work
+                                                                for commuting variables [48], is applicable to models in
+                                                                second quantization, and works in a representation free
+   In Refs. [43–45], the SDP method employing the full          way. To this purpose, the commutation relations of the
+single-particle and two-particle Green’s functions, as de-      ladder operators are implemented as a set of constraints
+veloped in the context of quantum chemistry, has been           to the SDP. It is not obvious how to address, within this
+applied to the 1D Hubbard model with up to 14 sites.            approach, the thermodynamic limit or how to implement
+Verstichel et al. [46] as well as Shenvi and Izmaylov           translation invariance.
+[45] improve upon the original SDP approach, using the
+full single-particle and two-particle Green’s functions, by        Note added: Shortly after the online publication of this
+adding further linear inequalities. Those inequalities are      work, T. Baumgratz and M. B. Plenio have presented
+of the form G[X̂] ≥ X0 for specific operators X̂ which          arXiv:1106.5275v1 in which they calculate lower energy
+are supported in certain subsystems. In Ref. [45], the          bounds to many-particle systems on finite lattices. It
+size of the subsystems is chosen such that X̂ can be di-        is based on an SDP approach employing the full single-
+agonalized exactly and X0 is the corresponding lowest           particle and two-particle Green’s functions and a modi-
+eigenvalue. In Ref. [46] the dissociation of molecules is       fied algorithm for the solution of semidefinite programs.
+
+
+
+
+ [1] M. Suzuki, S. Miyashita, and A. Kuroda, Prog. Theor.       [20] C. V. Kraus, N. Schuch, F. Verstraete, and J. I. Cirac,
+     Phys. 58, 1377 (1977).                                          Phys. Rev. A 81, 052338 (2010).
+ [2] N. V. Prokof’ev, B. V. Svistunov, and I. S. Tupitsyn,      [21] P. Corboz, G. Evenbly, F. Verstraete, and G. Vidal, Phys.
+     JETP Lett. 64, 911 (1996).                                      Rev. A 81, 010303(R) (2010).
+ [3] O. F. Syljuåsen and A. W. Sandvik, Phys. Rev. E 66,       [22] C. Pineda, T. Barthel, and J. Eisert, Phys. Rev. A 81,
+     046701 (2002).                                                  050303(R) (2010).
+ [4] F. Alet, S. Wessel, and M. Troyer, Phys. Rev. E 71,        [23] T. Barthel, C. Pineda, and J. Eisert, Phys. Rev. A 80,
+     036706 (2005).                                                  042333 (2009).
+ [5] S. R. White, Phys. Rev. Lett. 69, 2863 (1992).             [24] P. Corboz and G. Vidal, Phys. Rev. B 80, 165129 (2009).
+ [6] U. Schollwöck, Rev. Mod. Phys. 77, 259 (2005).            [25] J. W. Negele and H. Orland, Quantum Many-Particle
+ [7] H. Niggemann, A. Klümper, and J. Zittartz, Z. Phys. B          Systems (Perseus Books, Reading, 1988).
+     104, 103 (1997).                                           [26] R. H. Tredgold, Phys. Rev. 105, 1421 (1957).
+ [8] T. Nishino, K. Okunishi, Y. Hieida, N. Maeshima, and       [27] C. A. Coulson, Rev. Mod. Phys. 32, 170 (1960).
+     Y. Akutsu, Nucl. Phys. B 575, 504 (2000).                  [28] A. J. Coleman, Rev. Mod. Phys. 35, 668 (1963).
+ [9] F. Verstraete and J. I. Cirac, arXiv:cond-mat/0407066      [29] M. Deza and M. Laurent, J. Comput. Appl. Math. 55,
+     (2004).                                                         217 (1994).
+[10] G. Vidal, Phys. Rev. Lett. 99, 220405 (2007).              [30] Y.-K. Liu, M. Christandl, and F. Verstraete, Phys. Rev.
+[11] W. L. McMillan, Phys. Rev. 138, A442 (1965).                    Lett. 98, 110503 (2007).
+[12] D. Ceperley, G. V. Chester, and M. H. Kalos, Phys. Rev.    [31] D. A. Mazziotti, Acc. Chem. Res. 39, 207 (2006).
+     B 16, 3081 (1977).                                         [32] R. T. Rockafellar, Convex Analysis, Princeton Mathe-
+[13] F. Mezzacapo, N. Schuch, M. Boninsegni, and J. I. Cirac,        matical Series (Princeton University Press, Princeton,
+     New J. Phys. 11, 083026 (2009).                                 1970).
+[14] H. J. Changlani, J. M. Kinder, C. J. Umrigar, and G. K.-   [33] P. W. Anderson, Phys. Rev. 83, 1260 (1951).
+     L. Chan, Phys. Rev. B 80, 245116 (2009).                   [34] T. Wittmann and J. Stolze, Phys. Rev. B 48, 3479
+[15] J. E. Hirsch, R. L. Sugar, D. J. Scalapino, and R.              (1993).
+     Blankenbecler, Phys. Rev. B 26, 5033 (1982).               [35] D. Poulin and M. B. Hastings, Phys. Rev. Lett. 106,
+[16] M. Takasu, S. Miyashita, and M. Suzuki, Prog. Theor.            080403 (2011).
+     Phys. 75, 1254 (1986).                                     [36] J. Kempe, A. Kitaev, and O. Regev, SIAM J. Comput.
+[17] M. Troyer and U.-J. Wiese, Phys. Rev. Lett. 94, 170201          35, 1070 (2006).
+     (2005).                                                    [37] J. D. Cloizeaux and M. Gaudin, J. Math. Phys. 7, 1384
+[18] L. Vandenberghe and S. Boyd, SIAM Rev. 38, 49 (1996).           (1966).
+[19] F. Alizadeh, SIAM J. Optim. 5, 13 (1995).                  [38] G. Kato, M. Shiroishi, M. Takahashi, and K. Sakai, J.
+                                                                                                                         8
+
+     Phys. A: Math. Gen. 36, L337 (2003).                      [44] M. Nakata, B. J. Braams, K. Fujisawa, M. Fukuda, J. K.
+[39] Quantum magnetism, Lecture notes in physics, edited by         Percus, M. Yamashita, and Z. Zhao, J. Chem. Phys. 128,
+     U. Schollwöck, J. Richter, D. J. J. Farnell, and R. F.        164113 (2008).
+     Bishop (Springer, Berlin, 2004).                          [45] N. Shenvi and A. F. Izmaylov, Phys. Rev. Lett. 105,
+[40] A. W. Sandvik, Phys. Rev. B 56, 11678 (1997).                  213003 (2010).
+[41] A. W. Sandvik and C. J. Hamer, Phys. Rev. B 60, 6588      [46] B. Verstichel, H. van Aggelen, D. V. Neck, P. W. Ayers,
+     (1999).                                                        and P. Bultinck, J. Chem. Phys. 132, 114113 (2010).
+[42] A. L. Fetter and J. D. Walecka, Quantum theory of many-   [47] S. Pironio, M. Navascués, and A. Acı́n, SIAM J. Optim.
+     particle systems (McGraw-Hill, San Francisco, 1971).           20, 2157 (2010).
+[43] J. R. Hammond and D. A. Mazziotti, Phys. Rev. A 73,       [48] J. B. Lasserre, SIAM J. Opt. 11, 796 (2001).
+     062505 (2006).
+
