@@ -135,3 +135,116 @@ def extraction():
                 for key in ['grid_all','grid_first4' if tr['t']<=262144 else 'grid_512']:
                     assess(key,ev[s][:4],(a,[r],b))
     return dict(EXTRACTOR=[dict(seed=s,kind=k,**v,distinct_prose_fp=len(unique) if not s and k=='prose' else '') for (s,k),v in sorted(ct.items())],SPARSE=sparse)
+def off_target():
+    """Distinguish destruction of live facts from creation of a spurious new key."""
+    def entries(buf):
+        ks=struct.unpack_from('<32Q',buf);vs=struct.unpack_from('<32Q',buf,256)
+        mask=2**56-1
+        return {(decode(k&mask),(k>>56)-1):decode(v&mask) for k,v in zip(ks,vs) if k}
+    ct=defaultdict(Counter)
+    for seed in SEEDS:
+        for t,i,b,pin,n,prior,post,h,a in load(root('instruct',seed)+'.trials.gz'):
+            if b not in ('retract','update'):continue
+            tr=trial(seed,t,i);x,r,y=tr['facts'][tr['hops']-1]
+            before,after=[entries(bytes.fromhex(u[1280:])) for u in (prior,post)]
+            target=(x,r)
+            before.pop(target,None);after.pop(target,None)
+            ct[t,b].update(n=1,watched=len(before),inserted=len(set(after)-set(before)),deleted=len(set(before)-set(after)),
+                changed=sum(before[k]!=after[k] for k in before.keys()&after.keys()))
+    return [dict(length=t,condition=b,**d) for (t,b),d in sorted(ct.items())]
+
+def polarity(t):
+    # Same frame indices and contrast as the 52 post-lock diagnostic.
+    by={(r['model'],r['arm'],r['frame']):r for r in t['CUES'] if r['bank']=='ood'}
+    out=[]
+    for m in MODELS:
+        for a in ARMS:
+            def count(j,k):
+                z=by[m,a,j]
+                check(z['n']==72,'polarity group size')
+                return z[k]
+            aucs=[]
+            for s in SEEDS:
+                scores=[]
+                d=obj(root(m,s)+'.ood.json')
+                w=obj('LOCK.json')['choices'][m+str(s)][a]['w']
+                for j in [14,19]:
+                    for i in range(j*24,(j+1)*24):
+                        _,l,u=d['stage'][i]
+                        z=evidence(a,d['prompts'][i],l,w)
+                        scores.append(z[0]-max(z[1:]))
+                aucs.append(ranking([0]*24+[1]*24,scores)[0])
+            out.append(dict(model=m,arm=a,double_A=count(14,'A'),single_A=count(19,'A'),scope_auc=mean(aucs),
+                fantasy_A=count(30,'A'),ended_R=count(35,'R'),formerly_R=count(32,'R'),longer_R=count(34,'R'),used_R=count(33,'R')))
+    return out
+def paired(t):
+    # Within-trial comparison. No arbitrary reassignment of test trials.
+    old=Path('../astra52_gpu_sparse_prompt_epigate_512k')
+    f=old/'E2E_OUTPUTS.csv'
+    check(digest(f)+'  '+f.name in (old/'SHA256SUMS').read_text().splitlines(),'paired records')
+    index={(int(r['seed']),int(r['length']),int(r['trial']),r['condition']):r for r in readcsv(f) if r['method']=='GATE'}
+    ct=defaultdict(Counter)
+    for r in t['E2E_OUTPUTS']:
+        if r['method']!='GATE':continue
+        n=r['length'];b=r['condition']
+        prev=index.pop((r['seed'],n,r['trial'],b))
+        check(prev['pin']==r['pin'] and prev['target']==r['target'],'same trial bytes')
+        x,y=int(prev['correct']),r['correct']
+        ct[n,b].update(n=1,both=x*y,gained=(1-x)*y,lost=x*(1-y),neither=(1-x)*(1-y))
+    check(not index,'all matched')
+    return [dict(length=n,condition=b,**v) for (n,b),v in sorted(ct.items())]
+def raw_proposals():
+    from audit54 import random_order
+    stats=defaultdict(Counter);threshold=obj('LOCK.json')['threshold']
+    def evaluate(key,cand,x,r,y):
+        a,rs,b,*_=event(cand[:4]+[1])
+        emitted=bool(operand(cand,threshold)[2])
+        stats[key].update(n=1,best_exact=(a,rs,b)==(x,[r],y),best_reversed=(b,rs,a)==(x,[r],y),
+                          emitted=emitted,above_threshold=bits(cand[4])>=threshold,suppressed_exact=not emitted and (a,rs,b)==(x,[r],y))
+    for seed in SEEDS:
+        d=obj(root('instruct',seed)+'.ood.json')
+        for i,(kind,cue,j,group,x,r,y,s) in enumerate(samples(seed,'ood')):
+            evaluate(('main-' if i<912 else 'matched-')+kind,d['stage'][i][0],x,r,y)
+        stage={s:row[0] for s,row in zip(textbank('instruct',seed),load(root('instruct',seed)+'.stage.gz'),strict=True)}
+        for tr in cases(seed):
+            for j,s in zip([0]+random_order(tr),tr['base'],strict=True):evaluate('clean',stage[s],*tr['facts'][j])
+    return [dict(group=k,**v) for k,v in sorted(stats.items())]
+def routing_effect():
+    """Descriptive argmax comparison on the same logged scores. No refit or new ledger runs."""
+    ct=defaultdict(Counter)
+    for seed in SEEDS:
+        _,ev,_=read_bank('instruct',seed)
+        bank=textbank('instruct',seed)
+        scores={bank[i]:z for i,pr,z in load(root('instruct',seed)+'.scores.gz')}
+        for tr in cases(seed):
+            for b,items in tr['branches'].items():
+                for s in items:
+                    for length in (tr['t'],0):
+                        d=ct[length,b]
+                        d.update(total=1,proposed=int(s in scores))
+                        if s not in scores:continue
+                        v=scores[s];a=max(range(3),key=v.__getitem__);g=ev[s][-1]
+                        d.update(raw_A=int(a==0),cal_A=int(g==0),new_A=int(g==0 and a!=0),lost_A=int(g!=0 and a==0),
+                            raw_R=int(a==2),cal_R=int(g==2),lost_R=int(a==2 and g!=2),new_R=int(a!=2 and g==2))
+    return [dict(length=n,condition=b,**v) for (n,b),v in sorted(ct.items())]
+def veto_audit():
+    """Re-evaluate the pre-veto ternary decision at the veto arm's own calibration."""
+    result=[];lock=obj('LOCK.json')
+    for m in MODELS:
+        for part in ['val','ood','matched']:
+            changed=Counter()
+            for seed in SEEDS:
+                w=lock['choices'][m+str(seed)][VETO]['w']
+                d=obj(root(m,seed)+('.val.json' if part=='val' else '.ood.json'))
+                gold=Y*48 if part=='val' else [LABEL[KINDS.index(k)] for k,*_ in samples(seed,'ood')]
+                indices=range(384) if part=='val' else range(912) if part=='ood' else range(912,len(gold))
+                for i in indices:
+                    _,linear,mlp=d['stage'][i]
+                    final,z=dispatch(VETO,d['prompts'][i],linear,mlp,w)
+                    before=decision(THREEWAY,z,None,w)
+                    if final==before:continue
+                    check(final==1 and before!=1 and 0<=z[before]-z[1]<=w['weak'],'abstention')
+                    changed.update(vetoes=1,true_N=gold[i]==1,true_A=gold[i]==0,true_R=gold[i]==2,correct_lost=before==gold[i],
+                                   double_lost=part=='ood' and i//24==14 and before==0)
+            result.append(dict(model=m,bank=part,**{k:changed[k] for k in ['vetoes','true_N','true_A','true_R','correct_lost','double_lost']}))
+    return result

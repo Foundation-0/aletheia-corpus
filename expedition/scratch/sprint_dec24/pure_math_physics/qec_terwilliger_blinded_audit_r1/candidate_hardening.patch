@@ -1,0 +1,169 @@
+--- a/verify_qec_terwilliger.py
++++ b/verify_qec_terwilliger.py
+@@ -1,9 +1,14 @@
+ """Exact checker. Trust boundary and formulas are given in the report."""
+ 
++import sys
++
++if __name__ == "__main__" and not sys.flags.isolated:
++    print("REJECT run in isolated mode: python3 -I verify_qec_terwilliger.py")
++    sys.exit(1)
++
+ import hashlib
+ import json
+ import math
+-import sys
+ from collections import defaultdict
+ from fractions import Fraction as Q
+ from functools import lru_cache
+@@ -19,9 +24,14 @@
+         raise ValueError(why)
+ 
+ 
++def integers(values, why):
++    require(all(type(v) is int for v in values), why)
++
++
+ def fracfree(A):
+     n = len(A)
+-    require(all(len(row) == n for row in A), "PSD shape")
++    require(all(type(row) is list and len(row) == n for row in A), "PSD shape")
++    integers([v for row in A for v in row], "PSD entries")
+     require(all(A[i][j] == A[j][i] for i in range(n) for j in range(i)), "asymmetric")
+     while A:
+         x, *u = A[0]
+@@ -188,6 +198,8 @@
+     require(set(z) == {"linear", "psd", "margin"}, "SDP fields")
+     require(set(z["psd"]) == set(blocks), "block inventory")
+     res = {o: 0 for o in active}
++    integers(z["linear"].values(), "SDP multipliers")
++    integers(z["margin"], "SDP margin")
+     for name, y in z["linear"].items():
+         require(name in eq or (name in pos and y >= 0), "illegal row multiplier")
+         for o, c in (eq[name] if name in eq else pos[name]).items():
+@@ -228,6 +240,7 @@
+     eq, pos = model
+     rows = eq | pos
+     z = [0] * len(next(iter(rows.values())))
++    integers(y.values(), "LP multipliers")
+     for label, mult in y.items():
+         require(label in rows and mult and (label in eq or mult > 0), "LP sign or row")
+         for i, c in enumerate(rows[label]):
+@@ -237,6 +250,8 @@
+ 
+ def feasible(model, x):
+     eq, pos = model
++    require(type(x) is list, "primal shape")
++    integers(x, "primal entries")
+     require(
+         len(x) == len(next(iter(eq.values()))) and min(x) >= 0 and x[0] > 0,
+         "primal shape",
+@@ -334,6 +349,7 @@
+             rows, factors = m
+     den = z["denominator"]
+     inv = z["inverse"]
++    integers([den] + [v for r in inv for v in r] + list(z["limits"].values()), "box integers")
+     N = n + 1
+     require(
+         den > 0 and len(inv) == len(rows) == N and all(len(r) == N for r in inv),
+@@ -565,6 +581,7 @@
+         elif kind in ("ame2", "ame3", "ame4"):
+             require(set(z) == {"minus", "scaled"}, "swap schema")
+             t = z["minus"]
++            integers([t, z["scaled"]], "swap integers")
+             require(0 <= t <= n, "swap sector")
+             num = sum(
+                 (-1) ** i
+--- a/independent_recheck.py
++++ b/independent_recheck.py
+@@ -1,6 +1,11 @@
+ """Standalone second calculation. Uses reverse Fourier counting and scalar recurrences."""
+ 
+ import sys
++
++if __name__ == "__main__" and not sys.flags.isolated:
++    print("REJECT isolated interpreter required: python3 -I independent_recheck.py")
++    sys.exit(1)
++
+ import json
+ from itertools import product
+ from collections import Counter
+@@ -19,6 +24,37 @@
+         raise ValueError(reason)
+ 
+ 
++def whole(items, reason):
++    need(all(type(v) is int for v in items), reason)
++
++
++def claim_text(c):
++    # Rebuild identifier and statement from the parameters alone.
++    n, M, d, scope, kind, mode = (c[f] for f in ("n", "K", "d", "scope", "kind", "mode"))
++    whole([n, M, d], "parameter type")
++    need(1 <= n <= 25 and 3 <= d <= n and 1 <= M <= 1 << n, "parameter range")
++    add = scope != "general_quantum"
++    k = M.bit_length() - 1
++    need(not add or M == 1 << k, "additive dimension")
++    code = ("[[%d,%d,%d]]" % (n, k, d)) if add else ("((%d,%d,%d))" % (n, M, d))
++    if kind in ("ame2", "ame3", "ame4"):
++        text = "exclude AME(%d,%s)" % (n, kind[3:])
++    elif kind == "witness":
++        text = "%s exists at exact distance %d" % (code, d)
++    elif kind == "point":
++        need(M > 1, "point dimension")
++        text = "%s satisfies the two-point relaxation only" % code
++    elif M == 1:
++        need(not add, "rank-one additive exclusion")
++        text = "no pure state on %d qubits uniform through %d sites" % (n, d - 1)
++    elif add:
++        text = "exclude %s %s at distance at least %d" % (mode, code, d)
++    else:
++        text = "for %d qubits at distance at least %d, dimension <= %d" % (n, d, M - 1)
++    tag = {"general_quantum": "q", "pure_stabilizer": "p", "stabilizer": "s"}[scope]
++    return "%s%02d_%d_%d_%s_%s" % (tag, n, M, d, kind, mode), text
++
++
+ def encode(a):
+     return (json.dumps(a, separators=(",", ":"), sort_keys=True) + "\n").encode("ascii")
+ 
+@@ -202,6 +238,8 @@
+     need(data.keys() == {"linear", "psd", "margin"}, "SDP keys")
+     linear = data["linear"]
+     matrices = data["psd"]
++    whole(linear.values(), "SDP multiplier type")
++    whole(data["margin"], "SDP margin type")
+     rows, free = constraints(n, M, d, mode)
+     val = poly(n, 0)
+     use = [not (0 < j < d and (M == 1 or mode == "pure")) for j in range(n + 1)]
+@@ -404,6 +442,7 @@
+     )
+     caps = b["limits"]
+     need(caps.keys() == b["bounds"].keys(), "bound coverage")
++    whole(caps.values(), "cap type")
+     forms, eq = constraints(n, 2**k, d, "all")
+     M = 2 ** (n - k)
+     matrix = [[1] + [0] * n] + [forms["D" + str(i)] for i in range(d)]
+@@ -428,6 +467,7 @@
+         )
+     mult = b["denominator"]
+     inv = b["inverse"]
++    whole([mult] + list(caps.values()), "integer box type")
+     need(mult > 0 and len(matrix) == len(inv) == n + 1, "rank")
+     columns = list(zip(*matrix))
+     for i, r in enumerate(inv):
+@@ -504,6 +544,7 @@
+             "metadata change",
+         )
+         need(c["novelty"] == "N0", "unexpected priority")
++        need(claim_text(c) == (c["id"], c["statement"]), "statement or identifier")
+         n, M, k, d, D = c["n"], c["K"], c["k"], c["d"], c["D"]
+         scope, mode, kind = c["scope"], c["mode"], c["kind"]
+         add = scope != "general_quantum"
+@@ -535,6 +576,7 @@
+                 "AME fields",
+             )
+             t = proof["minus"]
++            whole([t, proof["scaled"]], "swap type")
+             need(0 <= t <= n, "swap count")
+             value = dot(
+                 poly(n, t, 2), [D ** abs(n // 2 - min(j, n - j)) for j in range(n + 1)]

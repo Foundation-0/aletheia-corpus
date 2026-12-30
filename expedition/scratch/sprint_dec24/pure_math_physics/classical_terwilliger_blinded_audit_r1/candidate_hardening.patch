@@ -1,0 +1,166 @@
+diff -ruN a/CLASSICAL_TERWILLIGER_REPORT.md b/CLASSICAL_TERWILLIGER_REPORT.md
+--- a/CLASSICAL_TERWILLIGER_REPORT.md
++++ b/CLASSICAL_TERWILLIGER_REPORT.md
+@@ -23,7 +23,7 @@
+ 
+ ## How to reproduce the audit
+ 
+-Run these commands in the release directory. The verifiers, mutation tests and parity driver use only the Python standard library. The standalone checks require no solver or network access.
++Run these commands in the release directory. The verifiers, mutation tests and parity driver use only the Python standard library. The standalone checks require no solver or network access. On read-only media, give either verifier one argument: a writable report path, or `-` to skip the report file.
+ 
+ ```sh
+ export CUDA_VISIBLE_DEVICES="" PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
+diff -ruN a/independent_recheck.py b/independent_recheck.py
+--- a/independent_recheck.py
++++ b/independent_recheck.py
+@@ -1,4 +1,7 @@
+-"""Standalone audit via signed transversals and direct type enumeration."""
++"""Standalone audit via signed transversals and direct type enumeration.
++
++An optional single argument redirects the report: a writable path, or "-" to
++skip writing it (for read-only release media)."""
+ 
+ import json
+ import os
+@@ -36,13 +39,16 @@
+ 
+ def decode(data):
+     require(len(data) <= 8000000)
+-    value = json.loads(
+-        data.decode("ascii"),
+-        parse_float=stop,
+-        parse_constant=stop,
+-        parse_int=lambda x: stop(x) if len(x) > 1000 or x == "-0" else int(x),
+-        object_pairs_hook=unique,
+-    )
++    try:
++        value = json.loads(
++            data.decode("ascii"),
++            parse_float=stop,
++            parse_constant=stop,
++            parse_int=lambda x: stop(x) if len(x) > 1000 or x == "-0" else int(x),
++            object_pairs_hook=unique,
++        )
++    except RecursionError:
++        raise ValueError("nesting depth") from None
+     stack = [value]
+     while stack:
+         node = stack.pop()
+@@ -621,14 +627,16 @@
+         )
+         doc = read(os.path.join(root, name), record["sha256"])
+         proofs.append(verify(doc, record["statement"]))
+-    with open(os.path.join(HERE, "independent_recheck_report.json"), "w", encoding="ascii") as f:
+-        json.dump(
+-            {"verified": len(proofs), "manifest": LOCK, "certificates": proofs},
+-            f,
+-            indent=2,
+-            sort_keys=True,
+-        )
+-        f.write("\n")
++    target = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "independent_recheck_report.json")
++    if target != "-":
++        with open(target, "w", encoding="ascii") as f:
++            json.dump(
++                {"verified": len(proofs), "manifest": LOCK, "certificates": proofs},
++                f,
++                indent=2,
++                sort_keys=True,
++            )
++            f.write("\n")
+     print(
+         "Independently checked",
+         len(proofs),
+diff -ruN a/SHA256SUMS b/SHA256SUMS
+--- a/SHA256SUMS
++++ b/SHA256SUMS
+@@ -1,8 +1,8 @@
+ 82a19395d8c376813a5be2b6aeb2c09c1720ae0898489142cbe674209248c8ce  generate_classical_terwilliger.py
+-358a4366264b9dc18d3280924cdc8898d2caac76074ba4bba5c28b4e1cccf0cb  independent_recheck.py
++a870e14dd11e48a29cfae95540b78c1954d9bcc664e14048a7a7b649caca5032  independent_recheck.py
+ e3c163f4c9963e8b624c1b68caa74b6117e664e18dd0846e91593d62e2ada405  mutate_classical_terwilliger.py
+ ad9881a6e59945f2d14ce3912b19c6aebf4ace67abdb446b0a10523b8d1753ed  run_r4.py
+-ea526edfcc23e2586c9587c2db4229866683484fe606df0ae208f96e116baa46  verify_classical_terwilliger.py
++4c88d90cd5413f7110273d66f8d937d9c03893078baeb8b3f5a66f286c5ceafd  verify_classical_terwilliger.py
+ 682eb335d709a9038773bac8b83b59040bdffe43238417b3d49e797a3383be07  PRIOR_ART_CLASSICAL_CODES.md
+ 17835e0b13a4f4f9414e56e74a69f68f6295d3440db86e803b85b23f5a0aaa74  R4.json
+ 165820b1d68b406f4a1239eda3c88e41276114da73ae778a6c8449be5c666cb2  independent_recheck_report.json
+@@ -110,4 +110,4 @@
+ e2b3c230d3df99fb0f1b5e2b85b970c6d429608d8ad364e8b4cc31bc080e2928  certificates/J-24-6-8-cut.json
+ 5e890148e5af42b9ed48251db7a33cb436f23d863cf65383c1fc7ec1b42406ca  certificates/J-24-6-8.json
+ 534f3ca459c45b05d55b6d622de5f681c1bfc2450d2369f54c46594a8dcc2f1b  certificates/J-24-8-8.json
+-0369fd30aed35cc607de0eca590142a41d602d06b34cdde93a02299c8689d227  CLASSICAL_TERWILLIGER_REPORT.md
++f53791bd3bae195a840787d35e04c7bb4bdfc13a3ef2f5c9a111fc8ea16c7cc2  CLASSICAL_TERWILLIGER_REPORT.md
+diff -ruN a/verify_classical_terwilliger.py b/verify_classical_terwilliger.py
+--- a/verify_classical_terwilliger.py
++++ b/verify_classical_terwilliger.py
+@@ -1,4 +1,7 @@
+-"""Exact certificate checker. Run with python3 -I -B from any directory."""
++"""Exact certificate checker. Run with python3 -I -B from any directory.
++
++An optional single argument redirects the report: a writable path, or "-" to
++skip writing it (for read-only release media)."""
+ 
+ import hashlib
+ import json
+@@ -58,29 +61,32 @@
+ 
+ def parse(raw):
+     check(type(raw) is bytes and len(raw) <= 8_000_000, "file size")
+-    obj = json.loads(
+-        raw.decode("utf-8"),
+-        object_pairs_hook=mapping,
+-        parse_int=lambda s: int(s) if s != "-0" and len(s) <= 1000 else bad(s),
+-        parse_constant=bad,
+-        parse_float=bad,
+-    )
++    try:
++        obj = json.loads(
++            raw.decode("utf-8"),
++            object_pairs_hook=mapping,
++            parse_int=lambda s: int(s) if s != "-0" and len(s) <= 1000 else bad(s),
++            parse_constant=bad,
++            parse_float=bad,
++        )
++    except RecursionError:
++        raise ValueError("nesting depth") from None
+ 
+-    # This format uses printable ASCII only, including keys.
+-    def visit(a):
++    # This format uses printable ASCII only, including keys. Iterative walk:
++    # no Python recursion limit on adversarially deep documents.
++    stack = [obj]
++    while stack:
++        a = stack.pop()
+         if type(a) is dict:
+             for k, v in a.items():
+-                visit(k)
+-                visit(v)
++                stack.append(k)
++                stack.append(v)
+         elif type(a) is list:
+-            for v in a:
+-                visit(v)
++            stack.extend(a)
+         elif type(a) is str:
+             check(a.isascii() and a.isprintable(), "forbidden character")
+         else:
+             integer(a)
+-
+-    visit(obj)
+     return obj
+ 
+ 
+@@ -666,9 +672,9 @@
+         raw = load_bytes(folder / (row["statement"]["id"] + ".json"))
+         results.append(bind(raw, row))
+     report = dict(verified=len(results), manifest=PIN, certificates=results)
+-    (ROOT / "verification_report.json").write_text(
+-        json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="ascii"
+-    )
++    target = sys.argv[1] if len(sys.argv) > 1 else str(ROOT / "verification_report.json")
++    if target != "-":
++        Path(target).write_text(json.dumps(report, sort_keys=True, indent=2) + "\n", encoding="ascii")
+     print(
+         "Verified",
+         len(results),

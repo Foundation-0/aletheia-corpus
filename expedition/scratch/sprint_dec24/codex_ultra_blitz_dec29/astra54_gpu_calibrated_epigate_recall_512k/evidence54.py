@@ -54,6 +54,13 @@ def worker_table(labels=LABELS):
             check(run['sources'][f]==pr['inputs'][f],'guard code')
         if label.startswith('shadow'):
             check(post[0]<pr['registered_ns'],'diagnostic phase')
+            for name,h in run['sources'].items():
+                source=Path(name).read_bytes()
+                if label=='shadow_id' and name=='quarantine54.py':
+                    source=Path('diagnostic_filter.py').read_bytes()
+                if label=='shadow_id' and name=='shadow54.py':
+                    source=source.replace(b"'SHADOW_STRICT.json' if stage=='strict' else ",b'')
+                check(sha(source)==h,'diagnostic source '+name)
         else:
             for f,h in pr['inputs'].items():
                 if '/' not in f and f.endswith(('.py','.cu','.sh')) and f!='compile.sh':check(run['sources'][f]==h,'study source '+f)
@@ -68,10 +75,17 @@ def worker_table(labels=LABELS):
                     if f.endswith('.py'):check(run['sources'][f]==h,'locked eval source')
         log=Path(tag+'.log').read_text()
         check('"cleanup_ok": true' in log and 'closing_sha256 '+fr['after'] in log and label+' ok cleanup_bytes 0' in log,'log')
+        # Serving resets the allocator high-water mark before each timed arm.
+        # The raw worker value only covers the final reset interval.
+        peak=run['peak_bytes']
+        if label in SERVE:
+            measurements=obj(tag+'.serving.json')
+            check(peak>=measurements[-1]['allocated'],'final interval peak')
+            peak=max([peak]+[r['allocated'] for r in measurements])
         previous=post[0]
         rows.append(dict(worker=label,device=run['device'],torch=run['torch'],model=fr['model'],before=fr['before'],after=fr['after'],
             start=run['start'],end=run['end'],elapsed=(run['end']-run['start'])/1e9,exit=post[1],post_ns=post[0],pre_MiB=pre,post_MiB=post[2],
-            guard=run['guard'],available_KiB=mem,offline=run['offline'],peak_bytes=run['peak_bytes'],cleanup_bytes=run['cleanup_bytes'],cleanup_ok=run['cleanup_ok']))
+            guard=run['guard'],available_KiB=mem,offline=run['offline'],peak_bytes=peak,cleanup_bytes=run['cleanup_bytes'],cleanup_ok=run['cleanup_ok']))
     return rows
 def serving():
     rows=[];gaps=[];idx=0
@@ -85,7 +99,7 @@ def serving():
             pair=['LOCAL','WINNER-512K']
             check([left['mode'],right['mode']]==(pair[::-1] if idx%2 else pair),'counterbalancing')
             check(ms[left['key']]['intervals'][0][1][0]<ms[right['key']]['intervals'][0][0][0],'time order')
-            check(left['token_sha']==right['token_sha'] and len(left['token_sha'])==64,'paired IDs')
+            check(left['token_sha']==token_hash(seq)==right['token_sha'] and len(left['token_sha'])==64,'paired IDs')
             padded=0
             for j in range(0,len(seq),8192):
                 sub=seq[j:j+8192]
@@ -112,3 +126,99 @@ def serving():
         gaps.append(dict(pair=pair if pair!=8 else 'pooled',tokens=sub[0]['tokens'],wall_pct=delta('seconds'),energy_pct=delta('joules'),
             tok_s=total('tokens','WINNER-512K')/total('seconds','WINNER-512K'),tok_J=total('tokens','WINNER-512K')/total('joules','WINNER-512K')))
     return dict(SERVING=rows,OVERHEAD=gaps)
+@lru_cache(None)
+def cached_weights(m):
+    h=hashlib.sha256();n=0
+    with (cache(m)/'model.safetensors').open('rb') as f:
+        header=json.loads(f.read(int.from_bytes(f.read(8),'little')))
+        start=f.tell()
+        for name,v in sorted(header.items()):
+            if name=='__metadata__':continue
+            check(name.startswith('model.') and v['dtype']=='BF16','frozen dtype')
+            a,b=v['data_offsets']
+            count=math.prod(v['shape'])
+            check(b-a==count*2,'offset')
+            n+=count;h.update(name[6:].encode()+b'\0');f.seek(start+a)
+            for j in range(a,b,2**20):h.update(f.read(min(2**20,b-j)))
+    return h.hexdigest(),n
+class BPE:
+    """ASCII-only standard library replay of the two cached tokenizers on our fixtures."""
+    def __init__(self,m):
+        self.m=m
+        t=obj(cache(m)/'tokenizer.json')['model']
+        self.pairs={tuple(s.split()):i for i,s in enumerate(t['merges'])};self.v=t['vocab']
+        self.regex=re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[a-zA-Z]+| ?[^\sa-zA-Z\d]+|\s+(?!\S)|\s+" if m=='smol' else r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\na-zA-Z0-9]?[a-zA-Z]+|\d| ?[^\sa-zA-Z0-9]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+")
+    @lru_cache(None)
+    def encode_piece(self,s):
+        a=list(s.replace(' ','Ġ').replace('\n','Ċ'))
+        while len(a)>1:
+            rank,i=min((self.pairs.get(p,10**9),i) for i,p in enumerate(zip(a,a[1:])))
+            if rank==10**9:break
+            a[i:i+2]=[a[i]+a[i+1]]
+        return tuple(self.v[w] for w in a)
+    @lru_cache(None)
+    def ids(self,s):
+        check(s.isascii(),'ASCII fixtures')
+        if self.m=='smol':
+            pieces=[piece for seg in re.split(r'(\d)',s) for piece in ([seg] if seg.isdigit() else self.regex.findall(seg))]
+        else:pieces=self.regex.findall(s)
+        check(''.join(pieces)==s,'pretokenizer')
+        return tuple(i for w in pieces for i in self.encode_piece(w))
+    def encode(self,ss):
+        from types import SimpleNamespace
+        return [SimpleNamespace(ids=self.ids(s)) for s in ss]
+def cache(m):
+    info=obj('MODELS.json')['models'][m]
+    return Path.home()/'.cache/huggingface/hub'/('models--'+info['repository'])/'snapshots'/info['revision']
+def cpu_model_check(models=MODELS):
+    rows=[]
+    for m in models:
+        info=obj('MODELS.json')['models'][m]
+        check(cache(m).name==info['revision'],'revision')
+        for f in ['tokenizer.json','config.json']:
+            check(digest(cache(m)/f)==info['files'][f],'snapshot '+f)
+        h,n=cached_weights(m)
+        check(h==info['fingerprint'] and n==1543714304,'CPU model fingerprint')
+        special={a['content']:a['id'] for a in obj(cache(m)/'tokenizer.json')['added_tokens'] if a['special']}
+        check(special['<|im_start|>']==151644 and special['<|im_end|>']==151645,'structural tokens')
+        rows.append(dict(model=m,parameters=n,sha256=h,snapshot=info['revision']))
+    return rows
+@lru_cache(None)
+def tokenizer():return BPE('instruct')
+def token_hash(ss):
+    h=hashlib.sha256()
+    for s in ss:
+        u=tokenizer().ids(s);h.update(struct.pack('<'+'q'*len(u),*u))
+    return h.hexdigest()
+def length_audit(seeds=SEEDS):
+    rows=[]
+    for seed in seeds:
+        lengths,ev,bank=read_bank('instruct',seed)
+        corpus=textbank('instruct',seed)
+        held=[r[-1] for r in samples(seed,'ood')]
+        for name,ss in [('grid',corpus),('ood',held)]:
+            truth=[len(tokenizer().ids(s)) for s in ss]
+            if name=='grid':check([lengths[s] for s in ss]==truth,'grid tokenizer')
+            else:
+                for m in MODELS:check(obj(root(m,seed)+'.ood.json')['lens']==truth,'tokenizer')
+            rows.append(dict(seed=seed,bank=name,clauses=len(ss),tokens=sum(truth),maximum=max(truth),sha256=token_hash(ss)))
+    return rows
+def byte_tokens():
+    """Supplement the GPU fork audit by reconstructing every complete path on CPU."""
+    tok=tokenizer();results=[]
+    for i,seed in enumerate(SEEDS):
+        lens,_,_=read_bank('instruct',seed);by=partitions(lens)
+        for n in (LENGTHS if i==0 else LENGTHS[-1:]):
+            for b,seq,_ in episodes(trial(seed,n,i or 3),lens,by):
+                source=b''.join(b' '+s.encode('ascii') for s in seq)
+                h=hashlib.sha256()
+                total=0
+                for (_,s),target in zip(boundaries(source),seq,strict=True):
+                    check(s==target,'byte boundary')
+                    # Skip the clause cache. Only atomic BPE piece expansions are shared.
+                    ids=BPE.ids.__wrapped__(tok,s)
+                    check(len(ids)==lens[target],'retokenization')
+                    h.update(struct.pack('<'+'q'*len(ids),*ids));total+=len(ids)
+                check(total==n and h.hexdigest()==token_hash(seq),'complete token sequence')
+                results.append(dict(seed=seed,length=n,condition=b,clauses=len(seq),bytes=len(source),raw_sha=sha(source),token_sha=h.hexdigest()))
+    return results

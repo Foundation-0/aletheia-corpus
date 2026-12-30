@@ -173,19 +173,21 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
+- **Dec 30 `20:30Z` CORPUS_AND_ORDA_SYNC:** math0#511 `18f708ea` (Hagihara 3.7 `N1_prov`) + math0#512 `6a6d9bae` (Conj 3.3 II-2 `N1_prov`); physics0#45 `2c140ec8` (24/24 NC-SOS `N0`) + HF `7beadf69`; qlp#53 `a998ebff` (101/101 Terwilliger `N0`, 4,828 blocks) + HF `97677ef9`; orda-aska continuum#102 `ae7f9904c` bridge + fourth-bounce x86_64-verified (L `0.64045227` exact-Decimal, worst F-dev 0.153%), apros 0/0 reply posted. In-flight: ASTRA-56-QEC, OPUS-54, HR3519, ASTRA-54/55-GPU. WIP `20/25`. LPI-428/429/430 ALIVE.
 - **Dec 30 `18Z` TRACKERS_AND_CORPUS_SYNC:** physics0#43 comment `8230984648` (physics0#44 `1f7b44c9` 3D magnets LTI 24 certs/40 proofs + HF magnets v3 `6b6dc5f0` 78 certs/10 lattices); math0#54 comment `8230984616` (HF QEC v2 `2e2d5c75` 37 certs linked math0#509 `55cb41b8`); continuum#106 bounce-4 `9a87dc4e`; weft-loom#63/holosphere#35 x86_64 cross-verify. Local-only: ASTRA-46-AUDIT PWF (16/16 flag certs, 90/90 probes); ASTRA-53 sealed (101 Terwilliger certs, 608/608 mut); OPUS-50 sealed (24/24 NC-SOS, 1,140/1,140 mut); ASTRA-52 diagnosed (G3 3,212 MiB @512K). Rows 164/165 closed. WIP `21/25`. LPI-428/429/430 ALIVE.
 - **Dec 30 `17:25Z`:** kernels#102 `0a2cc32b` (pretrained epigate 256K LIVE: SmolLM2-360M 161/576->533/576, 0.9700 OOD AUROC, 352/352 mut); OPUS-46 COMPLETE (16/16 flag certs, 259/259 mut, R4_pass=True, blinded r1 0-leak seal); LPI-430 NEW ALIVE (OPUS-50 NC-SOS/NPA Bell+DIQRNG). WIP `23/25`.
 - **Dec 30 `17Z`:** qlp-bounds#52 `8a697025` (18 BV-3pt SDP+SOS, 11 N2_prov/7 N0, OPUS-41 PWF, 75/75 mut); kernels#100 `f341bcbc` (SPANCONF-32 640 B/seq parity @256K, 178/178 mut); kernels#101 `15f4d744` (EPIGATE-32 SOP-25 falsified: poisoned 25.95-27.95% vs clean 93.92-95.57%, 613/613 mut). LPI-428 ALIVE + LPI-429 NEW ALIVE (O(1) 3-way epigate co-proc). WIP `22/25`.
-- **Dec 30 `16Z` (compacted):** physics0#41 `f57be0a7`; physics0#42 `336f43c9`; math0#508 `e9d46a85`; kernels#98 `66af47de`; kernels#99 `0e28ec3f`; HF 3 datasets. LPI-426/427/428 ALIVE. WIP `25/25`.
-- **Dec 30 `13Z` (compacted):** math0#505 `5de49de2` N1; math0#506 `902a96c6` N2 WR; physics0#40 `3601dc8`; kernels#95 `a4918a3f`; HF `e7f27087`; ASTRA-30/31/32; OPUS-27 N0. WIP `22/25`.
-- **Dec 29 `00Z` (compacted):** Triple Crown LIVE (`87ea768a`/`84ef1792`; `8453673f`/`529735bd`; `72bb3512`); STRIKE19/20; LubellMulticolour 85 thms. WIP `22/25`.
+- **Dec 30 `16Z`:** physics0#41 `f57be0a7`; physics0#42 `336f43c9`; math0#508 `e9d46a85`; kernels#98 `66af47de`; kernels#99 `0e28ec3f`. WIP `25/25`.
+- **Dec 30 `13Z`:** math0#505 `5de49de2`; math0#506 `902a96c6`; physics0#40 `3601dc8`; kernels#95 `a4918a3f`; HF `e7f27087`. WIP `22/25`.
+- **Dec 29 `00Z`:** Triple Crown LIVE (`87ea768a`/`84ef1792`; `8453673f`/`529735bd`; `72bb3512`). WIP `22/25`.
 
 - LPI67..339b;HWI67($\Delta^3$)
 - `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`)
 - D39-D41 (compacted): `math0#351` `f6c35d23`; `math0#354` `62ff0496`; `connected_k4` `e1de9c57`; v5.1 `c664c66c47d2`.
 - `LPI-364` SHIPPED math0#347 `de34e49bf45e`. `LPI-365` P813 PARTIAL_CONVERGENCE.
 ## Slot 5 Next-Wake Queue
-- **Dec 30 18Z:** OPUS-43 QEC shipped as math0#509 `55cb41b8` + HF QEC v2 `2e2d5c75`; OPUS-50 SEALED (24/24 NC-SOS, 1,140/1,140 mut, RO snapshot sealed for audit); ASTRA-46-AUDIT PWF shipping to math0; ASTRA-53 sealed (101 certs, under blinded audit); ASTRA-52 diagnosed (G3 PASS, G1a/b/G2/G5 FAIL). physics0#44 + HF magnets v3 LIVE; tracker comments posted on physics0#43 + math0#54. HF spherical-codes cert publish pending (LPI-428). WIP `21/25`.
+- **Dec 30 20:30Z:** math0#511/#512, physics0#45 + HF `7beadf69`, qlp#53 + HF `97677ef9` LIVE; orda-aska continuum#102 `ae7f9904c` verified x86_64 + replied (apros 0/0). Next: ASTRA-56-QEC blinded audit, OPUS-54 Hagihara 3.3 continuation, HR3519 all-ranks strike, ASTRA-55-GPU (roster/registry fix). WIP `20/25`.
+- **Dec 30 18Z:** OPUS-43 -> math0#509 `55cb41b8` + HF QEC v2 `2e2d5c75`; OPUS-50 SEALED; ASTRA-46-AUDIT PWF; ASTRA-53 sealed; ASTRA-52 diagnosed. physics0#44 + HF magnets v3 LIVE; tracker comments on physics0#43 + math0#54. WIP `21/25`.
 - `LPI-347`/`LPI-349` reconcile; `LPI-357` ML-5b NO-GO, ML-6 HOLD; kernels#46 `ab46b4d0`, weft#560 `b220be6`.
 
 

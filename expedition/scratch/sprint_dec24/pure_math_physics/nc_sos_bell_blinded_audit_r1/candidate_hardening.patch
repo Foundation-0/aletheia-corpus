@@ -1,0 +1,367 @@
+--- a/verify_nc_sos_bell.py
++++ b/verify_nc_sos_bell.py
+@@ -16,7 +16,8 @@
+      the objective written in the certificate must coincide with the built-in one term by term;
+   3. the classical (local / noncontextual) bound is recomputed by exhaustive enumeration of all
+      deterministic assignments;
+-  4. the identity   U*1 - B + sum_i mu_i (C_i - c_i*1)  ==  sum_{a,b} Q_ab red(m_a^dagger m_b)
++  4. the identity U*1 - B + sum_i [mu_i (C_i - c_i*1) + f_i C_i + C_i f_i^dagger]
++     == sum_{a,b} Q_ab red(m_a^dagger m_b) (nonzero f_i only for zero-mean projections)
+      is checked EXACTLY, coefficient by coefficient, after reduction to normal form in the quotient
+      *-algebra (involutions X^2=1 or projectors P^2=P, orthogonality PQ=0, commutation of letters
+      declared compatible).  Every rewriting step used by red() is an identity valid in every
+@@ -984,6 +985,49 @@
+     return "L <= %s <= U <= %s + %s" % (ref["label"], ref["label"], rstr(tol))
+ 
+ 
++def expected_reference(cid):
++    """Bind the claimed reference, including its label and tolerance."""
++    problem = REGISTRY[cid][0]
++    exact_labels = {"tilted_CHSH": "sqrt(8+2*alpha^2)", "Mermin3": "4", "GYNI3": "1/4",
++                    "PeresMermin": "6", "DI_guess_CHSH": "1/2+sqrt(2-s^2/4)/2"}
++    if problem in exact_labels:
++        return dict(kind="rational", value=STATEMENTS[cid][0], label=exact_labels[problem], tolerance="0")
++    key = cid[:3]
++    tol = "1/10000000000"
++    if key == "A12":
++        return dict(kind="nested_sqrt", label="8*cos(pi/8)", p="32", q="16", r="2", tolerance=tol)
++    if key in ("B04", "B05"):
++        return dict(kind="sqrt", label="1+sqrt(11/3)", a="1", c="1", r="11/3", tolerance="1/10000000")
++    roots = {"A01": ("2*sqrt(2)", "0", "2", "2"), "A05": ("4*sqrt(2)", "0", "4", "2"),
++             "A08": ("sqrt(5)", "0", "1", "5"), "A09": ("4*sqrt(3)", "0", "4", "3"),
++             "A10": ("(5*sqrt(5)-11)/2", "-11/2", "5/2", "5"), "A11": ("3*sqrt(3)", "0", "3", "3")}
++    if key in roots:
++        label, a, c, r = roots[key]
++        return dict(kind="sqrt", label=label, a=a, c=c, r=r, tolerance=tol)
++    return None
++
++
++def check_level(prob, level, words, ideals):
++    """Verify the actual generating set. Permuting it and Q together is harmless."""
++    alg = prob["alg"]
++    if level in ("1+ABC_terms", "1+contexts"):
++        wanted = {(), *prob["objective"]}
++    elif level in ("1", "2", "3"):
++        wanted = {alg.reduce(w) for n in range(int(level) + 1)
++                  for w in product(range(len(alg.names)), repeat=n)}
++        wanted.discard(None)
++    else:
++        need(level in ("1+AB", "1+AB+AC+BC", "1+AB+AC+BC+ABC", "1+AB+E"), "unknown level")
++        # At most one letter from each party. The Eve basis includes AE, BE, ABE.
++        groups = {}
++        for i, name in enumerate(alg.names):
++            groups.setdefault(name[0], [()]).append((i,))
++        limit = 2 if level == "1+AB+AC+BC" else 3
++        wanted = {sum(t, ()) for t in product(*groups.values()) if sum(map(len, t)) <= limit}
++    need(words == wanted, "basis differs from declared NPA level")
++    need(all(w in wanted for f in ideals for w in f), "ideal multiplier outside basis")
++
++
+ def verify_certificate(raw, expected_id=None):
+     obj = strict_load(raw)
+     a_dict(obj, TOP_KEYS)
+@@ -998,7 +1042,9 @@
+     need(prob_obj["params"] == params, "problem params mismatch")
+     need(obj["family"] == family, "family mismatch")
+     need(obj["npa_level"] == level, "NPA level label mismatch")
+-    need(obj["novelty"] in NOVELTY_TAGS, "invalid novelty tag")
++    need(obj["novelty"] in NOVELTY_TAGS and
++         (obj["novelty"] == "N0" or (pname == "CGLMP" and obj["novelty"] == "N1_provisional")),
++         "invalid novelty tag")
+     a_str(obj["notes"])
+     prob = build_problem(pname, params)
+     alg = prob["alg"]
+@@ -1046,6 +1092,7 @@
+         need(w not in seen, "duplicate basis word")
+         seen.add(w)
+         basis_nf.append(w)
++    check_level(prob, level, seen, ideals)
+     m = len(basis_nf)
+ 
+     # Gram matrix (upper triangle, nonzero entries, strictly sorted)
+@@ -1193,6 +1240,7 @@
+     # statement binding: the proven (U, L) pair is pinned per id in this file
+     need(cid in STATEMENTS, "no pinned statement for %s" % cid)
+     need((rstr(U), rstr(L)) == STATEMENTS[cid], "certified bounds differ from the pinned statement for %s" % cid)
++    need(obj["reference"] == expected_reference(cid), "reference differs from registered problem")
+     out = dict(expect_claims)
+     out.update({"id": cid, "problem": pname, "family": family, "npa_level": level, "novelty": obj["novelty"],
+                 "dim": d, "file_sha256": hashlib.sha256(raw).hexdigest(), "status": "VERIFIED"})
+@@ -1340,6 +1388,11 @@
+              "malformed manifest sha256 for %s" % cid)
+         need(e["file"] in files, "manifest file %s not present" % e["file"])
+         need(hashlib.sha256(files[e["file"]]).hexdigest() == e["sha256"], "manifest sha256 mismatch for %s" % cid)
++    # Authenticate this release even if both the files and their hashes were edited.
++    # Refresh only after reviewing a newly sealed inventory.
++    need(hashlib.sha256(manifest_raw).hexdigest() ==
++         "33277025734ec0ebaf162149d70657f0a622202c7dda4fa27cc739cadab92fc6",
++         "manifest differs from sealed release")
+     return "OK"
+ 
+ 
+@@ -1382,10 +1435,19 @@
+     audit = self_audit()
+     files = {}
+     if not audit:
+-        for p in sorted(CERT_DIR.glob("*.json")):
+-            files[p.name] = p.read_bytes()
+-        mpath = HERE.joinpath("MANIFEST.json")
+-        report = run_all(files, mpath.read_bytes() if mpath.is_file() else None)
++        try:
++            need(not CERT_DIR.is_symlink() and CERT_DIR.is_dir(), "invalid certificate directory")
++            for p in sorted(CERT_DIR.iterdir()):
++                need(not p.is_symlink() and p.is_file(), "invalid certificate file")
++                if p.name in {cid + ".json" for cid in REGISTRY}:
++                    files[p.name] = p.read_bytes()
++                else:
++                    files[p.name] = b""
++            mpath = HERE.joinpath("MANIFEST.json")
++            need(not mpath.is_symlink(), "invalid manifest link")
++            report = run_all(files, mpath.read_bytes() if mpath.is_file() else None)
++        except (OSError, CertError) as exc:
++            report = {"ALL_PASS": False, "input_error": str(exc)}
+     else:
+         report = {"ALL_PASS": False}
+     report["self_audit"] = {"violations": audit, "rules": "no float/complex literals, no '/', no '**', no assert, "
+--- a/independent_recheck.py
++++ b/independent_recheck.py
+@@ -99,9 +99,14 @@
+             stack.extend(x.values())
+         elif isinstance(x, list):
+             stack.extend(x)
++    chk(canonical(obj) == raw, "not canonical JSON")
+     return obj
+ 
+ 
++def canonical(obj):
++    return (json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
++
++
+ def q(s):
+     chk(type(s) is str, "rational not a string")
+     chk(well_formed_rational(s), "malformed rational " + repr(s))
+@@ -401,8 +406,14 @@
+ # ------------------------------------------------------------------------------------------------ algebra checks
+ def poly_of(S, js):
+     r = P(S)
+-    for w, c in js:
+-        r.add(tuple(w), q(c))
++    chk(type(js) is list, "polynomial list")
++    for item in js:
++        chk(type(item) is list and len(item) == 2, "polynomial term")
++        w, c = item
++        chk(type(w) is list and all(n in S.kinds for n in w), "unknown letter")
++        t = q(c)
++        chk(t and S.nf(w) == tuple(w) and tuple(w) not in r.d, "noncanonical term")
++        r.add(tuple(w), t)
+     return r
+ 
+ 
+@@ -413,6 +424,8 @@
+ def psd_reverse(Q):
+     """Fraction LDL^T, pivots taken from the LAST index down.  Returns (ok, rank)."""
+     n = len(Q)
++    if any(len(row) != n for row in Q) or any(Q[i][j] != Q[j][i] for i in range(n) for j in range(i)):
++        return False, 0
+     A = [list(r) for r in Q]
+     rank = 0
+     for k in range(n - 1, -1, -1):
+@@ -432,8 +445,6 @@
+                 for j in range(i + 1):
+                     if col[j] != 0:
+                         Ai[j] -= f * col[j]
+-                for j in range(i + 1):
+-                    A[j][i] = Ai[j] if j == i else A[j][i]
+         # keep symmetric lower triangle authoritative
+         for i in range(k):
+             for j in range(i):
+@@ -443,7 +454,10 @@
+ 
+ # complex Gaussian-rational matrices: list of lists of (re, im)
+ def cmat(js, d):
+-    chk(len(js["re"]) == d and len(js["im"]) == d, "matrix size")
++    chk(type(js) is dict and set(js) == {"re", "im"}, "matrix keys")
++    for rows in js.values():
++        chk(type(rows) is list and len(rows) == d
++            and all(type(row) is list and len(row) == d for row in rows), "matrix size")
+     return [[(q(js["re"][i][j]), q(js["im"][i][j])) for j in range(d)] for i in range(d)]
+ 
+ 
+@@ -492,6 +506,8 @@
+ def herm_psd_reverse(X):
+     """complex Hermitian LDL^*, reversed order."""
+     d = len(X)
++    if any(len(row) != d for row in X) or not herm(X):
++        return False
+     A = [list(r) for r in X]
+     for k in range(d - 1, -1, -1):
+         p, pi = A[k][k]
+@@ -558,6 +574,36 @@
+     return s
+ 
+ 
++# SHA-256 of canonical [id, problem, family, level, U, L, reference] per audited statement.
++# These commitments are independent of the editable manifest and of the other checker.
++STATEMENT_HASH = {
++    "A01_CHSH": "cb091c6131e655e3b0a82f06b60cf86f03b9725f93a21be346d150f93eb5a40f",
++    "A02_tilted_CHSH_alpha_2_7": "d2270e976559f893d6159fbfa8e86c0c7edf3e4eebd9f2c3c64a2affb630d917",
++    "A03_tilted_CHSH_alpha_14_17": "6a4cc5f1cabf071493d555052a989eb6a66f1fcbde577d538e42cf58bd068ae0",
++    "A04_Mermin3": "290e2d412afc466d52eb078ca9f8e26eeacae89fb6275694aa69a434f3a17810",
++    "A05_Svetlichny3": "3b9516837bc367ec5a50a4ac737ce6976e06dfc6293cc48b25244585eb3ce2ad",
++    "A06_GYNI_3party": "ab12f27548b6fb8004252210be1ee3813d0911a4032108c367c1b14190abc4d0",
++    "A07_Peres_Mermin": "7207a9bc94efea02cdac5c9ddb0301aa2063b8b138e0a971bea8ece85e2655b6",
++    "A08_KCBS_pentagon": "33030b197e84c33e767926693111e3259e221a0a04fe419667bf30af07491b6e",
++    "A09_Elegance_Gisin": "7fe7b3f40f4851f9c4364bc6f35b24fd432fe41553f7c4d515e7d583bdb66c1c",
++    "A10_Hardy_paradox": "8e747ac59ad7c1e7e6341c7c29bf42606984199aad9d54682561f2c989cf0105",
++    "A11_BC3_chained": "4a1eba79ac06cbcfaa086c83cb63d56be6184a9041582068593d8a0d93bba05c",
++    "A12_BC4_chained": "32f0bb3678f2de10619a161739e941b18728c219c0ba8b0e48324db6c9f6c710",
++    "B01_I3322_L1AB": "e8534e5cc1c99633cca71108607edda16ac37590907417d9435b59b0f63a1725",
++    "B02_I3322_L2": "db21192bd112be6c121852fef90a552f8658b0120b51894c6540ae79aeeb57db",
++    "B03_I3322_L3": "eae7c30af26a48865a05ee968f52891049bb77c28cbc01dec4d70658cc072305",
++    "B04_CGLMP3_L1AB": "e68885db0dc991f8f5461bc80fac1a5cf4eefc3ad459daad69d2dabe34662b3d",
++    "B05_CGLMP3_L2": "99134d282b3a35af39e873b29f5706e7f069e03fdaa775e1612f1a4c8e28ea98",
++    "B06_CGLMP4_L1AB": "be2a92e6f90912668283bc5fb4aef5b6372678096d8ce1e57cb0e995bb575616",
++    "B07_CGLMP4_L2": "ef2d4311a988b26efaeb0f38eb171af6ff84cd983f12e9c969da7eba12d8cacc",
++    "B08_I4422_L1AB": "00bd943f8e9cf0ab1c156e6d429cdad57545398589794dc6940252253e5562a6",
++    "B09_I4422_L2": "6c2ff3098dd7d12317a8d7b808cde640f9b4940f1064323fd89098f586ebf04c",
++    "C01_DI_randomness_CHSH_s46_17": "d1fb0ed77b09b26e69ffc3bf711c7677c714a6be2bc2d62e92d18461c2fb53be",
++    "C02_DI_randomness_CHSH_s14_5": "03722a70047d7dd37be8a1b04de02b354b00c90fd9a4923bbb0d8419c0f19c0c",
++    "C03_DI_randomness_CHSH_s82_29": "8f12fc7686fecdf393a31c2751abb104ffb7e88cfcee031cc4b6dc5f95d20c21",
++}
++
++
+ def recheck(path, pinned):
+     with open(path, "rb") as fh:
+         raw = fh.read()
+@@ -565,12 +611,21 @@
+     chk(obj["id"] + ".json" == os.path.basename(path), "id does not match file name")
+     chk(obj["id"] in pinned, "id not pinned in MANIFEST.json")
+     chk(hashlib.sha256(raw).hexdigest() == pinned[obj["id"]][0], "sha256 differs from MANIFEST.json")
++    chk(set(obj) == set(("schema id problem family npa_level upper_bound objective constraints "
++                         "multipliers ideal_multipliers basis gram realization claims reference novelty notes").split())
++        and obj["schema"] == "nc-sos-bell-cert/v1" and type(obj["notes"]) is str, "certificate schema")
++    statement = [obj[k] for k in ("id", "problem", "family", "npa_level", "upper_bound")]
++    statement.extend([obj["claims"]["lower_bound"], obj["reference"]])
++    chk(hashlib.sha256(canonical(statement)).hexdigest() == STATEMENT_HASH[obj["id"]], "statement mismatch")
+     name = obj["problem"]["name"]
++    chk(obj["novelty"] == "N0" or (name == "CGLMP" and obj["novelty"] == "N1_provisional"), "novelty")
+     params = obj["problem"]["params"]
+     S, B, cons = DEFS[name](params)
+     chk(same(poly_of(S, obj["objective"]), B), "objective differs from independent definition")
+-    chk(len(obj["constraints"]) == len(cons), "constraint count")
++    for k in ("constraints", "multipliers", "ideal_multipliers"):
++        chk(type(obj[k]) is list and len(obj[k]) == len(cons), k + " count")
+     for cj, (cn, cp, cv) in zip(obj["constraints"], cons):
++        chk(set(cj) == {"name", "poly", "value"} and cj["name"] == cn, "constraint name")
+         chk(same(poly_of(S, cj["poly"]), cp) and q(cj["value"]) == cv, "constraint differs")
+     U = q(obj["upper_bound"])
+     mus = [q(x) for x in obj["multipliers"]]
+@@ -582,14 +637,31 @@
+         if f.d:
+             chk(cv == 0 and same(cp * cp, cp) and same(cp.dag(), cp), "ideal constraint not a projector")
+             lhs = lhs + f * cp + cp * f.dag()
++    chk(type(obj["basis"]) is list and all(type(w) is list and all(x in S.kinds for x in w)
++                                          and S.nf(w) == tuple(w) for w in obj["basis"]), "invalid word")
+     basis = [tuple(w) for w in obj["basis"]]
++    level = obj["npa_level"]
++    if name in ("Mermin3", "PeresMermin"):
++        required = set(B.d) | {()}
++    else:
++        depth = int(level) if level.isdigit() else (3 if name in ("GYNI3", "DI_guess_CHSH") else 2)
++        required = {w for k in range(depth + 1) for w in product(sorted(S.kinds), repeat=k)
++                    if (level.isdigit() or len({x[0] for x in w}) == k) and S.nf(w) == w}
++    chk(set(basis) == required, "NPA basis mismatch")
++    chk(all(tuple(w) in required for f in obj["ideal_multipliers"] for w, _ in f), "ideal basis")
++    chk(set(obj["gram"]) == {"entries", "size"} and type(obj["gram"]["entries"]) is list, "Gram fields")
+     m = len(basis)
+     chk(len(set(S.nf(w) for w in basis)) == m and all(S.nf(w) is not None for w in basis), "basis degenerate")
+     chk(nat(obj["gram"]["size"]) == m, "gram size")
+     Q = [[Fraction(0)] * m for _ in range(m)]
+     seen = set()
+-    for i, j, v in obj["gram"]["entries"]:
++    previous = (-1, -1)
++    for entry in obj["gram"]["entries"]:
++        chk(type(entry) is list and len(entry) == 3, "Gram entry")
++        i, j, v = entry
+         chk(nat(i) <= nat(j) < m and (i, j) not in seen, "gram index")
++        chk((i, j) > previous and q(v) != 0, "Gram order or zero")
++        previous = (i, j)
+         seen.add((i, j))
+         Q[i][j] = Q[j][i] = q(v)
+     for i in range(m):
+@@ -603,7 +675,7 @@
+     # realization
+     rz = obj["realization"]
+     d = nat(rz["dim"])
+-    chk(d >= 1, "dim")
++    chk(set(rz) == {"dim", "rho", "operators"} and 1 <= d <= 64, "realization fields or dim")
+     ops = {n: cmat(rz["operators"][n], d) for n in S.kinds}
+     chk(set(rz["operators"]) == set(S.kinds), "operator names")
+     I = eye(d)
+@@ -646,6 +718,21 @@
+     chk(L <= U, "L > U")
+     cb = classical(name, S, B, cons, params)
+     cl = obj["claims"]
++    fields = ("upper_bound lower_bound gap sharp classical_bound constraint_values basis_size gram_rank "
++              "gram_nonzeros reference_check reduced_digest upper_bound_decimal lower_bound_decimal gap_decimal")
++    chk(set(cl) == set(fields.split()), "claim keys")
++    for field, number in (("upper_bound", U), ("lower_bound", L), ("gap", U - L)):
++        units, digits = divmod((number.numerator * 1000000000000000) // number.denominator, 1000000000000000)
++        chk(cl[field + "_decimal"] == "%d.%015d" % (units, digits), "decimal mismatch")
++    ref = obj["reference"]
++    text = None if ref is None else "L <= {label} <= U <= {label} + {tolerance}".format(**ref)
++    chk(cl["reference_check"] == text, "reference text")
++    ideals = [sorted(f, key=lambda t: (len(t[0]), t[0])) for f in obj["ideal_multipliers"]]
++    record = dict(id=obj["id"], U=str(U), basis=obj["basis"], gram=obj["gram"]["entries"],
++                  mu=obj["multipliers"], ideal=ideals)
++    chk(cl["reduced_digest"] == hashlib.sha256(canonical(record)).hexdigest(), "digest mismatch")
++    chk(nat(cl["gram_nonzeros"]) == len(seen) and q(cl["gap"]) == U - L, "count or gap")
++    chk(cl["constraint_values"] == [str(v) for _, _, v in cons], "constraint values")
+     chk(q(cl["upper_bound"]) == U and q(cl["lower_bound"]) == L and q(cl["classical_bound"]) == cb, "claims mismatch")
+     chk(nat(cl["gram_rank"]) == rank and nat(cl["basis_size"]) == m and type(cl["sharp"]) is bool
+         and cl["sharp"] == (U == L), "structural claims mismatch")
+@@ -698,22 +785,39 @@
+     out["selftest_ldl_ok"] = selftest()
+     pinned = {}
+     try:
+-        with open(os.path.join(ROOT, "MANIFEST.json"), "rb") as fh:
+-            man = strict_json(fh.read())
++        manifest = os.path.join(ROOT, "MANIFEST.json")
++        chk(not os.path.islink(manifest) and os.path.isfile(manifest), "manifest file")
++        with open(manifest, "rb") as fh:
++            raw = fh.read()
++        man = strict_json(raw)
+         chk(set(man) == {"schema", "certificates"} and man["schema"] == "nc-sos-bell-manifest/v1", "manifest header")
++        chk(type(man["certificates"]) is list and [e["id"] for e in man["certificates"]] == list(INVENTORY),
++            "manifest order or inventory")
+         for e in man["certificates"]:
++            chk(set(e) == set("file id family npa_level sha256 upper_bound lower_bound".split())
++                and e["family"] == e["id"][0], "manifest entry fields")
+             chk(e["file"] == e["id"] + ".json" and e["id"] not in pinned, "manifest entry")
+             pinned[e["id"]] = (e["sha256"], str(q(e["upper_bound"])), str(q(e["lower_bound"])))
+         chk(tuple(sorted(pinned)) == tuple(sorted(INVENTORY)), "manifest inventory differs from INVENTORY")
++        chk(hashlib.sha256(raw).hexdigest() ==
++            "33277025734ec0ebaf162149d70657f0a622202c7dda4fa27cc739cadab92fc6", "unsealed manifest")
+         out["manifest"] = "OK"
+     except Exception as e:          # noqa: BLE001  (fail closed)
+         out["manifest"] = "REJECTED: %s: %s" % (type(e).__name__, e)
+-    present = sorted(fn for fn in os.listdir(CDIR) if fn.endswith(".json"))
++    try:
++        chk(not os.path.islink(CDIR), "certificate directory link")
++        present = sorted(os.listdir(CDIR))
++    except (Bad, OSError) as exc:
++        out["failures"].append({"reason": str(exc)})
++        present = []
+     out["inventory_missing"] = sorted(c + ".json" for c in INVENTORY if c + ".json" not in present)
+-    out["inventory_unexpected"] = [fn for fn in present if fn[:-5] not in INVENTORY]
++    out["inventory_unexpected"] = [fn for fn in present if fn not in {c + ".json" for c in INVENTORY}]
+     for fn in present:
+         try:
+-            out["results"].append(recheck(os.path.join(CDIR, fn), pinned))
++            path = os.path.join(CDIR, fn)
++            chk(fn not in out["inventory_unexpected"] and not os.path.islink(path)
++                and os.path.isfile(path), "invalid file")
++            out["results"].append(recheck(path, pinned))
+         except Exception as e:          # noqa: BLE001  (fail closed on anything)
+             out["failures"].append({"file": fn, "reason": "%s: %s" % (type(e).__name__, e)})
+     out["n_rechecked"] = len(out["results"])

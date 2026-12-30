@@ -91,8 +91,10 @@ For E1 additionally check, for ALL n >= n_start = 1:
 - Lambda·a_n - b_n >= 0 with Lambda = 1;
 - a_n - K/n² >= 0 with K = 1.
 
-The listed `cert_*` coefficient lists are the cleared numerators in the variable m = n - 1. They
-must have nonnegative coefficients and must equal the true cleared numerators.
+The listed `cert_*` coefficient lists are the cleared numerators in the variable m = n - 1, taken
+after reducing the rational function to lowest terms. Each is stored as a canonical primitive integer
+polynomial (content 1, positive leading coefficient). They must have nonnegative coefficients and
+must equal the true reduced cleared numerators.
 - For E2: a_n < 0 for all n >= 1.
 - For E3: A(x) = 9P+27Q+2 = -1/(x+1)² < 0, yet a_n < 0 for all n >= 1.
 

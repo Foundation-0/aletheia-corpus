@@ -5699,3 +5699,25 @@ All entries below were re-verified against the on-disk receipt files in `scratch
 **Queue/WIP:** Rows 164 (OPUS-43) and 165 (OPUS-50) closed. Open WIP recount 23 -> **21** matching rows <= 25 (SOP-12 cap respected). Parent threads remain ALIVE; nothing closed prematurely.
 
 **Receipts:** `verification/AUDIT_LOG.md` section `2026-12-30 TRACKERS_AND_CORPUS_SYNC_DEC30`; wave sync receipt at `scratch/sprint_dec24/pure_math_physics/TRACKERS_AND_CORPUS_SYNC_DEC30_RECEIPT.md`.
+
+---
+
+## Dec 30 Late Wave (post-19:09Z) — SOP-7/8 Corpus Sync + orda-aska Ping-Pong (CORPUS_AND_ORDA_SYNC_DEC30)
+
+**Shipped live this wave (all receipt-backed):**
+- `Foundation-0/math0#511` @ `18f708ea` — Hagihara Example 3.7 sign-change proof study (`N1_provisional`, blinded-audit PASS_WITH_FIXES release with B1/B2 applied) + public tracker comment `1337isnot1337/solved-conjectures#3904` `8231579370`.
+- `Foundation-0/math0#512` @ `6a6d9bae` — Hagihara Conjecture 3.3 Case (II-2) necessity proof study (`N1_provisional`, ASTRA-52-CONJ33-AUDIT PASS_WITH_FIXES, B1-B4/N1-N3 applied) + tracker comment `math0#54` `8233167672`.
+- `Foundation-0/physics0#45` @ `2c140ec8` — 24/24 exact-rational NC-SOS Bell/NPA certificates, all `N0` (post-audit B04-B07 downgraded `N1_provisional` -> `N0` per Ioannou-Rosset `arXiv:2112.10803` sections VII-VIII; ASTRA-50-AUDIT PASS_WITH_FIXES; 1,140/1,140 mutations, 78/78 adversarial probes rejected, 3x R4) + public HF `ahrazzle/nc-sos-bell-npa-certificates` @ `7beadf69` + tracker comment `physics0#43` `8232283698`.
+- `Foundation-0/quotient-lp-bounds#53` @ `a998ebff` — 101/101 Classical Terwilliger SDP certificates, all `N0`, 4,828 PSD blocks (CLAUDE-OPUS-53-AUDIT PASS_WITH_FIXES) + public HF `ahrazzle/classical-codes-terwilliger-certificates` @ `97677ef9` (118 files, Apache-2.0) + tracker comment `quotient-lp-bounds#13` `8233077583`.
+
+**`orda-aska` ping-pong (continuum#102):** new commit `ae7f9904c` (19:53:02Z) + comment `8232819721` (19:53:34Z) — bridge across phase 2 finished; fourth bounce of A1/C03/D03 confirmed against our #106 targets; blind test B1-B3 all held; (0.9,0.1,30) counts, (0.9,0.1,100) does not count (largest light 3.0e-9 vs 6.6e-10 between runs). Independent x86_64 verification performed on our side (verify_fourth_bounce.py + verify_bridge.py + exact-Decimal recomputation of the L law constant 0.64045227); substantive apros 0/0 zero-leak reply posted. No other `orda-aska` activity since 19:09Z in continuum#101/#104/#106, math0, weft-loom, kernels, holosphere, interp.
+
+**Active in-flight wave:**
+- `ASTRA-56-QEC` — 350/350 quaternary Hamming/Terwilliger QEC certificates `N0`, 1,166 PSD blocks; blinded audit in progress.
+- `OPUS-54` — complete Hagihara Conjecture 3.3 ((II-1)+(II-2)+(II-3) via Dominant-Pair Lemma); continuation running.
+- `HR3519` — `k=2,3` proved; `k=4` 156-orbit infeasible `n=11..22`; `k=5,n=12` gap-of-2 counterexample `125>120`; all-ranks strike active.
+- `ASTRA-54/55-GPU` — 512K context, 3,189.65 MiB flat VRAM, 7,416 tok/s, +2.43% overhead on `OOD-37`, 5,746/5,760 pointer extractions on `OOD-55`; Stage-1 "roster"/"registry" transfer failure isolated (ASTRA-54-GPU verdict PARTIAL/FRAGILE: G0/G1a/G2a FAIL, G1b/G2b/G3/G4/G5 PASS; SOP-25 root cause isolated -> ASTRA-55-GPU).
+
+**Queue/WIP:** no open queue rows corresponded to this wave's shipments (tracked in worker-owned dirs; row 165/OPUS-50 already closed at 18Z); header sync entry + log row 160 appended. Open WIP recount **20** matching rows <= 25 (SOP-12 cap respected). Parent threads LPI-428/429/430 remain ALIVE.
+
+**Receipts:** `verification/AUDIT_LOG.md` section `2026-12-30 Late Wave CORPUS_AND_ORDA_SYNC_DEC30`; receipt at `scratch/sprint_dec24/pure_math_physics/CORPUS_AND_ORDA_SYNC_DEC30_RECEIPT.md`.
