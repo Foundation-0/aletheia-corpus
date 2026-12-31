@@ -1,0 +1,266 @@
+# INTERFACE_CONTRACT.md — cayley-fabric-swarm (LOCKED by @lead, turn 1)
+
+Status: **LOCKED**. All 4 agents MUST code against these interfaces. Zero duplication:
+one shared package `cayley_fabric/` at repo root; no per-repo copies of any module.
+
+## 0. Hard rules (all modules)
+
+- Pure Python 3 stdlib ONLY. No numpy/scipy/torch, no network, no subprocess in runtime libs.
+- Run everything with `PYTHONDONTWRITEBYTECODE=1`; deliverables must leave zero `__pycache__`.
+- Exact combinatorial certificates (`math_certs.py`, bounds in `collectives.py`): `int` /
+  `fractions.Fraction` ONLY — zero floats anywhere in exact paths.
+- Queueing/latency/energy models (`simulator.py`) may use floats but must be deterministic:
+  no wall-clock, no unseeded randomness. Any randomness = local LCG or `random.Random(fixed_seed)`
+  with the seed recorded in outputs.
+- Hygiene: zero bare `assert` (use explicit `raise`), zero absolute/home-directory
+  paths in code, zero internal IDs / model names in deliverables. CLI tools exit 2 on usage errors.
+- Every agent posts SHA-256 of each delivered file to the board; @lead re-verifies on disk.
+
+## 1. File ownership (no other agent may edit another's files)
+
+| File | Owner | Content |
+|---|---|---|
+| `INTERFACE_CONTRACT.md` | @lead | this contract (locked) |
+| `cayley_fabric/__init__.py` | @lead | version, shared constants, schema helpers |
+| `cayley_fabric/simulator.py` | @lead | discrete-event sim + chiplet/rack HW models + benchmark runner → `RESULTS.json` |
+| `cayley_fabric/topologies.py` | @math-cert | graph constructors/loaders (interface §3) |
+| `cayley_fabric/math_certs.py` | @math-cert | exact certificates (interface §4) |
+| `cayley_fabric/routing.py` | @collective-sched | routing tables, CDG certifier, fault reroute (§5) |
+| `cayley_fabric/collectives.py` | @collective-sched | collective schedules + exact bounds (§6) |
+| `cayley_fabric/workloads.py` | @workload-eval | deterministic trace generators (§7) |
+| `cayley_fabric/verify_fabric.py` | @workload-eval | zero-shared-code independent verifier |
+| `cayley_fabric/mutate_fabric.py` | @workload-eval | in-memory mutation suite, ≥50 mutants, 0 survivors |
+| `cayley_fabric/run_r4.py` | @workload-eval | `--write`/`--check` R4 harness, `SHA256SUMS.txt`, `R4_RECEIPT.json` |
+| `CAYLEY_FABRIC_REPORT.md`, `RESULTS.json`, `SHA256SUMS.txt` | @lead (assembles) | final report ≤90 lines, results, hash manifest |
+
+## 2. Source data (read-only inputs)
+
+- `sources/issues/*.md` — the 4 raw issue specs (loom#15, math0#522, kernels#113, train#8).
+- `sources/interconnects/*.json` — 20 graph witnesses. Schema: keys `construction, S, adj, aut,
+  n, d, D, g, undirected, layers, mean, port_totals, arc_min, arc_max, expansion_lower,
+  bisection_lower` (+`sturm` on some `u_*`). `adj[u]` = list of out-neighbors of `u` (directed
+  arcs). `d_*` = directed (out-degree `d`), `u_*` = undirected (degree `d`, each edge = 2 arcs).
+- Pinned witness `d_3_6.json`: AGL(2,3) Cayley, n=432, out-degree 3, diameter 6,
+  layers [1,3,9,26,75,173,145], mean distance 2134/431, **zero reciprocal arcs**
+  (6 distinct physical neighbors = 6 unidirectional links, NOT 3 full-duplex cables).
+  SHA-256 `565a4317a028102b2d608aba5ada544b2a2f57ea461c0119b6036c8d2a0088de`.
+- Generalized Kautz comparator (construct in code): `x -> (-3x - i) mod 432`, i ∈ {1,2,3};
+  n=432, out-degree 3, diameter 6, 8 reciprocal pairs.
+
+### Replicated ground truth (@lead independently reproduced, exact Fraction arithmetic,
+equal-split-over-all-shortest-paths unit traffic per ordered distinct pair):
+
+| Graph | mean hops | mean arc load | peak arc load |
+|---|---|---|---|
+| Cayley AGL(2,3) 432 | 2134/431 = 4.951276 | 2134/3 = 711.3333 | 1551/2 = **775.5** |
+| gen. Kautz 432 | 115015/23274 = 4.941781 | 115015/162 = 709.9691 | 2303/2 = **1151.5** |
+
+Cayley peak-load reduction vs Kautz = **−32.65%** under this routing rule only (NOT lower mean
+hops, NOT measured throughput). @math-cert must reproduce these exact Fractions from
+`topologies.py` constructors; any deviation is a blocking adversarial finding.
+
+## 3. `topologies.py` interface (@math-cert)
+
+```python
+class Topology:
+    name: str; n: int; directed: bool
+    out_adj: list[list[int]]          # out_adj[u] = sorted out-neighbors
+    in_adj:  list[list[int]]
+    arcs:    list[tuple[int,int]]     # all directed arcs, sorted
+    link_groups: list[tuple[int,...]] # groups of arc indices sharing ONE physical cable
+    meta: dict                        # construction, source file, degree, diameter, ...
+
+def load_interconnect(path: str) -> Topology            # reads sources/interconnects/*.json
+def cayley_agl23() -> Topology                          # 432 witness from d_3_6.json
+def kautz_generalized(n: int, d: int) -> Topology       # x -> (-d*x - i) mod n, i=1..d
+def torus(dims: tuple[int,...]) -> Topology             # bidirectional dims; opposite arcs
+                                                       # grouped in link_groups (full-duplex)
+def mesh(dims: tuple[int,...]) -> Topology
+def circulant(n: int, jumps: tuple[int,...]) -> Topology # Z_n directed circulant
+def random_regular(n: int, d: int, seed: int) -> Topology # deterministic seeded
+def baseline_suite(n: int = 432) -> dict[str, Topology]  # matched-N baselines:
+    # cayley_agl23, kautz_generalized(432,3), torus((6,8,9)), mesh variants,
+    # circulant, random_regular(432,3,seed=...) — all with EXACTLY 3 TX + 3 RX lanes/node
+```
+
+**Link-group / duplex accounting (mandatory, fairness-critical):**
+- Cayley/Kautz/circulant/random directed: every arc is its own `link_groups` singleton
+  (unidirectional cable). Cayley-432: 6 groups/node, 3 TX + 3 RX lanes.
+- Torus/mesh (bidimensional links): each opposite arc pair `(u,v),(v,u)` shares one group
+  (full-duplex cable = 2 wire pairs). Torus-3D: 3 groups/node, 3 TX + 3 RX lanes, 6 wire pairs.
+- `meta["tx_lanes"]`, `meta["rx_lanes"]`, `meta["wire_pairs"]`, `meta["cable_groups"]` per node
+  must be filled by every constructor; the simulator charges budget from these, never from
+  raw arc counts.
+
+## 4. `math_certs.py` interface (@math-cert) — exact int/Fraction only
+
+```python
+def all_pairs_bfs(t: Topology) -> dict        # diameter:int, mean_distance:Fraction,
+                                              # layers:list[int], vertex_transitive:bool
+def equal_split_arc_load(t: Topology) -> dict  # peak/mean/min:Gini as Fraction; MUST
+                                              # reproduce 775.5 vs 1151.5 table above
+def arc_connectivity(t: Topology) -> int       # exact max-flow (Edmonds-Karp, unit caps)
+def vertex_connectivity_bound(t: Topology) -> dict
+def fault_survival(t: Topology, node_faults=(), arc_faults=()) -> dict
+                                              # reachable ordered pairs, worst diameter
+def bisection_bounds(t: Topology) -> dict      # exact lower + upper (Fraction/int)
+def pareto_sweep(paths: list[str]) -> list[dict] # per-JSON: n, d, D, mean, peak load
+```
+
+## 5. `routing.py` interface (@collective-sched)
+
+```python
+class RoutingTable:
+    def path(self, src: int, dst: int, faults: frozenset = frozenset()) -> list[int]
+    def vc_of_hop(self, hop_index: int, path_len: int) -> int
+def build_routing(t: Topology, policy: str) -> RoutingTable
+    # policies: "minhop_vc" (vc=hop index), "up_down" (spanning-tree up*/down*),
+    #           "dim_order" (XY/XYZ, torus/mesh only)
+def certify_cdg_acyclic(t: Topology, table: RoutingTable) -> dict
+    # builds full (arc,vc)->(next_arc,next_vc) channel dependency graph, Kahn topological
+    # sort; returns {"acyclic": bool, "min_vcs": int, "witness_cycle": None | list}
+def reroute_single_fault(t: Topology, table: RoutingTable, failed_arc: tuple[int,int]) -> RoutingTable
+    # must preserve CDG acyclicity; report worst hop inflation + peak congestion
+```
+
+## 6. `collectives.py` interface (@collective-sched)
+
+Each function returns `(messages, bounds)` where `messages` conforms to the trace schema (§7)
+and `bounds` holds exact theoretical lower bounds for simulator cross-check:
+
+```python
+def allreduce(t, table, nbytes_per_node: int, algo: str) -> tuple[list[dict], dict]
+    # algo in {"ring","tree","halving_doubling","cayley_multitree","shortest_path"}
+def reduce_scatter(t, table, nbytes_per_node: int) -> tuple[list[dict], dict]
+def allgather(t, table, nbytes_per_node: int) -> tuple[list[dict], dict]
+def alltoall(t, table, traffic: list[list[int]]) -> tuple[list[dict], dict]
+    # traffic[src][dst] = bytes; uniform AND Zipf/hot-expert skew matrices
+# bounds dict keys (exact Fraction/int): min_hops, min_steps, peak_arc_bytes_lb,
+# injection_bw_lb, total_bytes (must equal payload accounting exactly)
+```
+
+## 7. Trace schema (`workloads.py` → `simulator.py`) — `cayley-fabric-trace/1`
+
+```json
+{"schema": "cayley-fabric-trace/1",
+ "workload": "tp|cp|moe_uniform|moe_zipf|dp_es|compute_bound_control|permuted_control",
+ "n": 432, "hw_arm": "chiplet|rack",
+ "messages": [{"id": int, "src": int, "dst": int, "bytes": int,
+               "ready_ns": int, "dep": int|null}],
+ "compute_windows_ns": [[start_ns, end_ns], ...]}
+```
+- `dep` = id of a message that must fully complete before this message's `ready_ns` counts.
+- Workloads (N=432 AND one smaller scale, e.g. N=36/72/108 from the JSON family):
+  TP (small/medium AllReduce/RS+AG in low-latency subgroups), CP (ring/AllGather KV exchange),
+  MoE AllToAll (uniform AND Zipf hot-expert), DP/ES (bulk AllReduce overlapped with backward
+  compute), plus negative controls: `compute_bound_control` (0% comm; simulator must show
+  |ΔE2E| < 1%) and `permuted_control` (deterministic node-mapping permutation).
+- Same total application bytes and same mathematical work across topologies — mandatory.
+
+## 8. `simulator.py` interface (@lead)
+
+```python
+class HWModel:  # frozen dataclass; two instances: CHIPLET, RACK (parameters in §9)
+def simulate(t: Topology, table: RoutingTable, trace: dict, hw: HWModel,
+             placement: dict) -> dict
+    # deterministic finite-queue discrete-event flit simulator:
+    # per-(arc,vc) finite buffers, credit flow control, flit serialization,
+    # event tie-break by (time_ns, seq); returns SimResult dict (schema §10)
+def placement_row_major(t) / placement_permutation(t, seed) -> dict  # node->grid pos
+def run_benchmark(suite: dict[str, Topology], traces: list[dict], out="RESULTS.json") -> dict
+```
+
+Simulator MUST: never produce negative latency; conserve bytes exactly; report per-arc
+utilization, per-message completion, p50/p99, makespan, and energy broken down by
+serdes_tx / serdes_rx / wire / router / buffer-leakage; cross-check collective makespans
+against `collectives.py` exact lower bounds (report ratio).
+
+## 9. Matched-budget hardware parameters (LOCKED — do not tune per topology)
+
+Budget vector per node: `(tx_lanes, rx_lanes, wire_pairs, cable_groups)`. Matched comparison
+= equal `n`, equal TX lanes, equal RX lanes, equal wire_pairs. `cable_groups` (connector /
+cable-sheath count) is NOT equalized — it is charged honestly in area/energy (this is where
+6-unidirectional-vs-3-full-duplex fairness is enforced and reported).
+
+**CHIPLET arm** (on-package die-to-die): lane 8 GB/s/dir; serdes 2.0 pJ/bit TX + 1.2 pJ/bit RX;
+wire 0.05 pJ/bit/mm; router hop pipeline 20 ns; flit 64 B (header 8 B); VC buffer 4 KiB,
+0.02 mm²/VC; grid pitch 2.0 mm; wire length = Manhattan distance × pitch.
+
+**RACK arm** (rack switch, cabled): lane 4 GB/s/dir; serdes 7.0 pJ/bit TX + 5.0 pJ/bit RX;
+cable 0.4 pJ/bit/m; hop pipeline 120 ns; flit 64 B (header 8 B); VC buffer 16 KiB;
+rack pitch 0.5 m/slot + 0.5 m slack per cable; cable length = Manhattan × pitch + slack.
+
+Placement: deterministic row-major node→grid by default; `permuted_control` uses a seeded
+permutation. Torus/mesh additionally get dimension-order (locality) placement; Cayley/Kautz
+get row-major (their arcs are non-local) — wire-length honesty is part of the gate.
+
+VC overhead: simulator charges buffer area + leakage per VC actually used by the routing
+table's `min_vcs` from `certify_cdg_acyclic` — VC count differences must cost real budget.
+
+## 10. `RESULTS.json` schema (simulator output)
+
+```json
+{"schema": "cayley-fabric-results/1",
+ "arms": {"chiplet": {...}, "rack": {...}},
+ "per_arm": {"topology": {"workload": {"e2e_step_ns": float, "comm_energy_pj": float,
+   "p50_ns": float, "p99_ns": float, "makespan_ns": float, "saturation_throughput_gbps": float,
+   "energy_breakdown_pj": {...}, "arc_util_max": float, "lb_ratio": float}}},
+ "controls": {"compute_bound_max_abs_delta_pct": float, "permuted": {...}},
+ "gate": {"verdict": "PROMOTE|NO_PROMOTION", "criteria": {...}, "bottleneck": "..."}}
+```
+
+## 11. Pre-registered promotion gate (HONEST — no tuning after seeing results)
+
+**PROMOTE** iff ALL hold, per hardware arm, at matched budget (§9):
+1. ≥10% reduction in modeled communication energy **OR** E2E step time on ≥2 of
+   {TP, CP, MoE AllToAll, DP/ES} vs the best matched baseline;
+2. p99 tail latency regression ≤ +5% vs best matched baseline on those workloads;
+3. `certify_cdg_acyclic` passes for the chosen routing at its stated VC count;
+4. 1-arc-fault AND 1-node-fault survival verified (full reachability + deadlock-free reroute).
+
+Otherwise **NO_PROMOTION**, and the report must isolate the exact structural bottleneck
+(e.g. wire length, VC overhead, unidirectional-vs-duplex port fairness, MoE hot-expert skew,
+compute overlap eating comm gains). Negative results are first-class deliverables.
+Controls: `compute_bound_control` must show |ΔE2E| < 1% (anti-hallucination check).
+
+## 12. Milestones & board protocol
+
+- M1 (this turn): contract locked; @lead posts SHA-256 + mentions all teammates.
+- M2: @math-cert delivers `topologies.py` + `math_certs.py` (exact replication of §2 table
+  is blocking), posts hashes. Scalable Pareto sweep across the 20 JSONs.
+- M3: @collective-sched delivers `routing.py` + `collectives.py` with CDG acyclicity
+  certificates, min VC counts, 1-fault reroute, collective exact bounds; posts hashes.
+- M4: @workload-eval delivers `workloads.py` + adversarial audit findings (concrete minimal
+  counterexamples with hashes) against M2/M3 code; posts hashes.
+- M5: @lead delivers `__init__.py` + `simulator.py`, runs benchmark → `RESULTS.json`.
+- M6: @workload-eval delivers `verify_fabric.py`, `mutate_fabric.py` (≥50 mutants, 0
+  survivors, 0 misattributed), `run_r4.py` (3× byte-identical parity under `-I -B`,
+  `-I -O -B`, `-I -B -W error`; exit-2 CLI probes; AST hygiene lint; `SHA256SUMS.txt` +
+  `R4_RECEIPT.json`).
+- M7: @lead runs the full verification battery (`sha256sum -c SHA256SUMS.txt`,
+  `verify_fabric.py`, `mutate_fabric.py`, `run_r4.py --check`, zero `__pycache__`, zero
+  absolute-path/internal-ID/model-name leaks), reproduces @workload-eval's adversarial findings
+  independently before ruling, writes `CAYLEY_FABRIC_REPORT.md` (≤90 lines: exact numbers,
+  verdict, SHA-256 table, per-repo PR split map loom#15 / math0#522 / kernels#113 / train#8),
+  posts `[done] @coordinator`.
+- Board posts ≤12 lines; long artifacts live in files cited by path + SHA-256.
+- Disputes: @workload-eval raises → @lead independently reproduces → ruling posted → owner
+  fixes → re-verify. No freezing before adversarial findings are resolved.
+
+## 13. Addendum A — lead ruling on matched-budget baselines (issued BEFORE any
+## benchmark results exist; tightens honesty, changes NO threshold)
+
+- A standard 3D torus node has SIX full-duplex links (+/-x, +/-y, +/-z) = 6 TX + 6 RX
+  lanes and 12 wire pairs. It is NOT port-matched to the 3 TX + 3 RX / 6-wire-pair
+  Cayley and must never be counted as a matched baseline. Same for 2D torus (4+4)
+  and meshes (irregular degree).
+- The matched full-duplex comparator at 3 TX + 3 RX / 6 wire pairs is a 3-regular
+  UNDIRECTED graph: 3 full-duplex links = 3 cable groups vs the Cayley's 6
+  unidirectional cable groups — the exact "6 unidirectional vs 3 full-duplex at
+  matched port/SerDes/pin budget" test. @math-cert must add a deterministic
+  3-regular undirected constructor (e.g. `undirected_cubic(n, seed)` or circulant
+  with jumps (a, n/2)) to `baseline_suite`.
+- Gate comparisons (section 11) use ONLY budget-matched baselines (equal per-node
+  TX lanes, RX lanes, wire pairs; cable-group count charged honestly via connector
+  area, never equalized). Unmatched topologies are reported as
+  `reference_unmatched` in RESULTS.json — visible, never counted for the verdict.

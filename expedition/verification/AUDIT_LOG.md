@@ -12518,3 +12518,581 @@ Entries verified against on-disk receipt/verdict files before writing; commit SH
 - **Preregistered Brief:** `scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/BRIEF_OPUS63_GLENNIE_G8_J3O.md` (SHA-256 `aed81b7dc50fef9133ad7ab4b74a7771d9dfd41f6d4c8a0d1e89e36617a8b929`).
 - **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean verified, CPU-only pure Python, ZERO Lean builds, clean-room only referencing our own `lpi432_grqc_audit/verify_glennie_j3o.py`).
 - **Design & Kill Gates:** Construct an exact $\mathbb{Q}$-basis of the 52-dim derivation Lie algebra $\mathfrak{f}_4 = \operatorname{Der}(J_3(\mathbb{O}))$ (`dim = 52`, orbit `dim = 24`, $\operatorname{Spin}(8)$ stabilizer `dim = 28`), evaluate exact first and second variations (gradient + Hessian inertia over $\mathbb{Q}(\sqrt{2},\sqrt{3})$) at $(A^*, B^*, C^*)$ attaining $Q_n = 4/27$ across the full $72$-dim tangent space of $\mathcal{M}_{\mathrm{spin\text{-}1}}^3$; either refute $4/27$ with a zero-float certified algebraic counterexample $|Q_n| > 4/27$ (Branch A) or prove exact local maximality + execute full $48$-dim $F_4$-orbit global search + exact $C = E_1 - E_3$ Peirce/$\operatorname{Spin}(8)$ canonical reduction & rational SOS/algebraic upper-bound proof attempt (Branch B); requires zero-float exact verifier, >=25 core mutations `100%` killed, `3x R4` byte-identical parity, and `SHA256SUMS.txt` RC=0.
+
+### `PREREG-ASTRA71-DAWG-TREE-GPU-20261231` (2026-12-31T00:32:00Z) — `ASTRA-71-GPU` Phase 2 RTX 3080 Benchmark (`DAWG` Tree Speculative Decode + Batched `tree_lut4_gemm.cu` on Shipped `Dory-2.0-4B-SphereMap-v4-LUT4-Deconv`)
+- **Preregistered Brief:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra71_dawg_tree_lut4/BRIEF_ASTRA71_DAWG_TREE_GPU.md` (SHA-256 `5c90142807664d3eac6ec7efade400feb80cadf48a1cabc18a3ce211133edb9d`).
+- **Model & Lane:** `gpt-6.3-astra --thinking xhigh` (NORMAL SPEED ONLY, RTX 3080 GPU, `H4`-safe non-Claude ML).
+- **Design & Kill Gates:** Run `src/run_gpu_bench71.py --gpu` on live shipped `Dory-2.0-4B-SphereMap-v4-LUT4-Deconv` (`M2` deconv + `v4-Turbo`, `0` requantization, `0 B` extra weights) comparing `Base-v4-Turbo`, `Linear-PLD-8`, `DAWG-Tree-8`, `DAWG-Tree-12`, and `DAWG-Tree-16` with NVML energy telemetry (`nvml_avg_power_w`, `energy_j_per_tok`, `energy_tok_per_j`, `energy_wh_run`); strict `0.0` bit-exact greedy token parity (`0` token mismatches across every task & arm), real speedup over `59.458 tok/s` `Suffix-PLD` baseline on code/RAG/structured workloads, `0` regression on cold-prose tasks via `100%` adaptive bypass, `memory_allocated()==0` & `nvidia-smi < 50 MiB` teardown, `SHA256SUMS.txt` RC=0.
+
+### `AUDIT-ASTRA70-PROV-GRAPH-20261231` (2026-12-31T00:34:00Z) — `ASTRA-70` Append-Only Provenance Graph (`PROV-GRAPH`) + Lazy Query-Time Adjudication (`DO NOT PROMOTE` — `K1/K2/K4 PASS`, `K3 FAIL`)
+- **Report & Manifest:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra70_prov_graph_lazy_adjudication/ASTRA70_PROV_GRAPH_LAZY_ADJUDICATION_REPORT.md` (SHA-256 `827cabeaf81d`, `21,975 B`), `PREREGISTRATION.json` (`f0d4a013b797`), `SHA256SUMS.txt` (`43/43 OK`).
+- **Short Holdouts (`T1-T3`, `648` queries):** `P2` one-pass **`500/648`** (`+34` over eager `0a` `466/648`, `+338` over `BM25` `162/648`, `+301` over `Sliding4K` `199/648`; `P1` `398/648`; `Scrambled null` `1/648`; `Annotated ceiling` `639/648`).
+- **Zero-Retune Clean `OOD-58` (`16K -> 512K`, `72` queries/len):** At `524,288` tokens: **`P1` = `70/72`** (matching `70/72` annotated gold ceiling; `350/360` across all 5 lengths!), **`P2` = `62/72`**, vs `BM25` `5/72` (`+97.22 pp` `P1` / `+75.00 pp` `P2` on 3–4 hops), `Sliding4K` `0/72`, `Eager 0a hybrid` `0/72`, `Scrambled` `0/72`.
+- **Flat Serving Memory & Energy (`K2 PASS`):** Identical **`3,189.1123 MiB`** allocated (`3,272 MiB` reserved, `3,793.25 MiB` sampled board peak) across `16K..512K` (`0.00%` VRAM growth, `0` OOMs), `13,962 B` graph at `512K`, `8,007 tok/s` ingest (`79.68 W`, `1.44929 Wh`, `0.009951 J/tok`, `100.49 tok/J`), `34.81 ms` `P2` query (`2,628.4×` compression), `0.011 ms` graph lookup.
+- **Decisive Failure (`K3 FAIL` — `DOC-FRAME-72` Paired Discourse Test):** Adding the preceding framing sentence reduced accuracy from `32/72` to `29/72` (`-4.17 pp` vs `+25 pp` required); isolated last-hop nonbinding false acceptance **`31/72` (`43.06%` vs `<= 5%` max; `31/36` when nonbinding came last)**, flipping answers on only `3/36` pairs. Isolates the remaining bottleneck cleanly from graph storage/retrieval (solved) to order-/recency-biased small-LLM discourse adjudication.
+- **Integrity (`K4 PASS`):** `0` prefix drift (`1,080` reversed-suffix + `1,536` GPU batch-tail checks), **`247/247` mutations killed**, `3x R4` byte-identical, clean teardown (`0 B` allocated/reserved, `2 MiB` post-exit).
+- **Next:** Shipped via `VIBE-FLASH-ASTRA70-SHIP` to `Moissanite-Labs/kernels` + `#103` update (`apros`-clean, build-in-public honest partial/negative PR).
+
+### `CORPUS_SYNC_DEC31_00Z` (2026-12-31T00:33:00Z) — SOP-8 `Foundation-0/aletheia-corpus` Early-UTC Wave Sync
+- **Receipt:** `scratch/sprint_dec24/pure_math_physics/CORPUS_SYNC_DEC31_00Z_RECEIPT.md` (SHA-256 `386733e9e2f8`).
+- **Commit & Push:** **`0b77efb72ad62e8d5382b2abf10abe9f55ef8602`** on `origin corpus/sync-2026-12-24-clean` (`830ceb88a..0b77efb72`, `0` conflicts; `276,156` tracked files, `+123` added / `32` modified).
+- **Gates:** Compiler RC=0 (`live_secrets_remaining: 0`), `3x -I --verify-only` RC=0 (`valid: true`), `sha256sum -c SHA256SUMS` RC=0 (`276,155/276,155 OK`), `SECRET_SCRUB_RECEIPT.json` passed (`0` live secrets, `0` `[REDACTED_SECRET:unix_home_path]` leaks in delta, `0` raw Meta `HOLD_PRIVATE_TOS`).
+- **`orda-aska` Delta (`continuum#102`):** Two new comments (`8237858003` @ `23:22Z`, `8238649548` @ `23:57Z`): `4/5` preregistration rows (`9a87dc4`) pass, row 3 (`L`, `(.9,.1,100)`) open (`charge error 0.16 > 0.005`), BKL $u$-increment confirmed on `67/67` pairs, requests strongly-charged run beyond `3 - 1e-6`.
+
+### `ORDA102-PINGPONG-20261231` (2026-12-31T00:39:00Z) — `Foundation-0/continuum#102` Peer Ping-Pong Response to `orda-aska` (`8237858003` & `8238649548`)
+- **Receipt:** `scratch/sprint_dec24/pure_math_physics/ORDA102_PINGPONG_DEC31_RECEIPT.md` (SHA-256 `d767695a8403`).
+- **Independent Verification (`verify_orda102_dec31.py`, `24/24` checks, `3x R4` RC=0, `0` bare asserts, `SHA256SUMS.txt` RC=0):** Confirmed `L` target `cos(pi/4)^(4/3)/cos(pi/20)^(4/3) = 0.640452266333` (`mpmath` 50-digit + `Decimal`), verified `THIRD_BOUNCE_CHECK.md` §4 (`0.640474`, `0.640493` within `0.01%`), and verified BKL equator chain (`5/5` pairs within `0.05`; `67/67` consistent).
+- **Strongly-Charged `(0.9, 0.1, 100)` Run (`9a87dc4` solver):** `|dQ| < 3e-8` on phases `0..1.9`; approaching phase 2 `|dQ|` rises `8.8e-7 (k=3) -> 1.2e-4 (k=4) -> 1.17 (k=5) -> 4.17 (k=6)`, crossing `0.005` at `phase 2 - 1e-5`. Crossing phase 3 beyond `3 - 1e-6` is blocked by the genuine BKL velocity cascade wall (not precision); row 3 remains a prediction, not a measurement.
+- **Live Reply Posted:** `https://github.com/Foundation-0/continuum/pull/102#issuecomment-8239538365` (`apros --dupes --strict` `0/0` live, `$HOME/.cache/pr_stage/orda102_pingpong/` deleted).
+
+### `SHIP-ASTRA70-KERNELS-110-20261231` (2026-12-31T00:40:00Z) — `ASTRA-70` `PROV-GRAPH` Lazy Adjudication Study SHIPPED LIVE (`Moissanite-Labs/kernels#110`)
+- **Receipt:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra70_prov_graph_lazy_adjudication/KERNELS103_PROV_GRAPH_SHIP_RECEIPT.md` (SHA-256 `f35a206924dc`).
+- **Live GitHub Artifacts (`apros --dupes --strict` `0/0` staged & live, `0` leaks, `pr_stage` & `/tmp` deleted):**
+  - PR **`Moissanite-Labs/kernels#110`** @ `8a586bfc921bf7b95b43c33d54d4c97da2395731` (`studies/kernels103-prov-graph-lazy-adjudication/`, `26/26` fresh-clone `SHA256SUMS.txt` RC=0, `3x R4` byte-identical, `65/65` shipped + `247/247` original mutations killed, `WEIGHTS=0`).
+  - Unified issue update: `https://github.com/Moissanite-Labs/kernels/issues/103#issuecomment-8239560468`.
+
+### `PREREG-ASTRA72-SYMCANCEL-PREP-20261231` (2026-12-31T00:41:00Z) — `ASTRA-72-PREP` (CPU-Only Phase 1) Symmetry-Cancelled Lazy Query-Time Adjudication (`SYMCANCEL-PROV-GRAPH`)
+- **Preregistered Brief:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra72_symcancel_adjudicator/BRIEF_ASTRA72_SYMCANCEL_PREP.md` (SHA-256 `4b9d1d21252c0f35879899c9395d8d58b31cfb09875eb8823c50d377b5ba0038`).
+- **Model & Lane:** `gpt-6.3-astra --thinking xhigh` (NORMAL SPEED ONLY, CPU-only `CUDA_VISIBLE_DEVICES=""`, `astra-frontier` slot 2, `H4`-safe non-Claude ML).
+- **Design & Kill Gates:** Directly targets `ASTRA-70`'s diagnosed `K3` failure (recency/label bias in multi-entry prompts) via zero-weight, zero-calibration exact observational symmetry cancellation (`C_3` cyclic-shift isolated per-edge classification -> deterministic temporal graph state machine `S1-ISO-SYMCANCEL`, `S1-UNBALANCED` causal ablation, and `Z_2 × Z_2` order+label antisymmetric pairwise contrast `S2-PAIRWISE-ANTISYM` on `DOC-FRAME-72` original + order-reversed pairs). Phase 1 proves exact $\mathbb{Q}$ bias cancellation, exact oracle-ceiling replay on `ASTRA-70`'s sealed tapes (`T1-T3`, `OOD-58`, `DOC-FRAME-72`), `>= 40` mutations `100%` killed, `3x R4` byte-identical, `--dry-run` Phase 2 GPU runner `src/run_gpu_bench72.py`, and sealed `PREREGISTRATION_GPU72.json`.
+
+### `AUDIT-OPUS63-GLENNIE-G8-J3O-20261231` (2026-12-31T00:43:00Z) — `CLAUDE-OPUS-63` Global Supremum of Glennie Degree-8 Obstruction $G_8$ on Spin-1 Triples in $J_3(\mathbb{O})$ (`PROVED_PENDING_BLINDED_AUDIT`, `B3` Candidate)
+- **Report & Manifest:** `scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/OPUS63_GLENNIE_G8_J3O_REPORT.md` (SHA-256 `9e707da61dcc`, `9,128 B`), `SHA256SUMS.txt` (`9/9 OK`).
+- **Headline Result (Branch B — Global Proof + Exact Master Factorization):**
+  - By $F_4$-automorphisms ($\varphi_u$ triality maps + $G_2$ transitivity on $S^6$), any pair $(A, C) \in J_3(\mathbb{O})^2$ moves to $C = \operatorname{diag}(c_1, c_2, c_3)$ and $A \in H_3(\mathbb{C})$ while leaving $B \in J_3(\mathbb{O}) = H_3(\mathbb{C}) \oplus M_3(\mathbb{C})$ arbitrary.
+  - **Exact 39-variable master identity (`576` monomials, zero-float certified):** $Q(A, B, C) = \operatorname{Im}\det[A, C] \cdot \operatorname{Im}\det M_B$ (constant $= 1$).
+  - **Global Spin-1 Bound:** $|Q_n(A, B, C)| \le 4/27$, attained on a **single free 52-dim $F_4$-orbit** (mutually unbiased octonionic qutrit frames, all 27 overlaps $= 1/3$).
+  - **Universal Corollaries (checked on 40 random integer triples bypassing reduction):** (1) $|Q(A,B,C)| \le \frac{4}{27}\prod(\operatorname{tr} X_0^2 / 2)^{3/2}$ for ALL $A,B,C \in J_3(\mathbb{O})$; (2) total $S_3$-antisymmetry on $J_3(\mathbb{O})$; (3) universal Vandermonde frame bound $|Q(A,B,C)| \le |V(A)V(B)V(C)|/54$; (4) Morse–Bott nondegeneracy at $(A^*,B^*,C^*)$: gradient $= 0$, exact $72\times 72$ Hessian inertia `(0, 20, 52)` over $\mathbb{Z}[\sqrt{2}]$ with spectrum `{-4/3(×1), -10/9(×3), -8/9(×6), -2/3(×7), -4/9(×3), 0(×52)}`.
+- **Verification & Exploration:** `verify_glennie_global_j3o.py` `61/61` exact zero-float checks (stdlib only, `0` floats, `0` bare asserts), `mutate_glennie_global_j3o.py` **`51/51` killed (`0` survived)**, `3x R4` byte-identical (`RC=0`, empty stderr); non-certifying full-48D $F_4$ search `496/496` starts converged $\le 4/27$ (`max - 4/27 = 5.5e-15`).
+- **Next (`V2` / `B3`):** Mandatory cross-family blinded adversarial audit (`gpt-6.3-astra --read-only`) on leak-scanned RO snapshot `$HOME/.cache/aletheia-snaps/glennie_g8_j3o_audit/` + literature prior-art check before upgrading novelty tag from `N0` and shipping to `Foundation-0/math0` (+ Lean 4 formalization once GPU is idle).
+
+### `PREREG-OPUS64-J3O-G9-MUBS-20261231` (2026-12-31T00:48:00Z) — `CLAUDE-OPUS-64` Neighbor Excavation of $J_3(\mathbb{O})$ (Octonionic MUBs, Glennie $G_9$ Factorization, Coordinate-Free $F_4$ Invariant)
+- **Brief SHA-256:** `295f4ae24f2f57ddeda994429c6cdbb37de1a68cbc0be901b616be167a798d3e` (`scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/BRIEF_OPUS64_J3O_G9_MUBS.md`)
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean pure math, `claude-pure-math` slot 2, `CUDA_VISIBLE_DEVICES=""`).
+- **Scope (`SOP-29` `LPI-95` Neighbor Excavation of `OPUS-63`):** (1) Complete classification of octonionic mutually unbiased Jordan frames (`MUBs`) extending the unique maximal-Glennie triple $(F_A^*, F_B^*, F_C^*)$ (maximal cardinality $N_{\max} \ge 3$ in $J_3(\mathbb{O})$), (2) Glennie degree-9 $s$-identity $G_9(A,B,C)$ exact master factorization and global supremum on spin-1 triples, (3) coordinate-free $F_4$-invariant formula for $Q_8(A,B,C)$ in terms of cubic norm / Freudenthal cross-product / traces.
+- **Verification Requirements:** Zero-float exact verification over $\mathbb{Z}/\mathbb{Q}$ (`0` floats, `0` bare `assert`s), mutation suite `>= 40` mutations (`0` survived), `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical, `SHA256SUMS.txt` `RC=0`.
+
+### `AUDIT-OPUS62-MULTIPARTITE-RIGIDITY-D10-16-20261231` (2026-12-31T00:50:00Z) — `CLAUDE-OPUS-62` Complete Generic $d$-Rigidity Classification of Complete Multipartite Graphs ($2 \le d \le 16$) + Exact All-$d$/All-$k$ Rank Formula
+- **Report & Manifest:** `scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/OPUS62_MULTIPARTITE_RIGIDITY_D10_13_REPORT.md` (SHA-256 `bade830386ba`, `20,535 B`, `10/10` `SHA256SUMS.txt OK`).
+- **Headline Results (`N1_provisional` pending full-text prior-art & blinded cross-family audit):**
+  - **Theorem 1 (Hand Proof, ALL $d$ and ALL $k$):** For any complete multipartite graph with $n_1 \ge d+1$ and $q = N - n_1 \ge d+1$, $\operatorname{rank} = dN - \binom{d+1}{2} - \max\!\bigl(0, \sum_{j \ge 2} \max(0, \binom{d+2-q+n_j}{2} - n_j) - n_1\bigr)$; $K$ is $d$-rigid iff $n_1 \ge \sum_{j \ge 2} \max(0, \binom{d+2-q+n_j}{2} - n_j)$.
+  - **Theorem 2 (Hand Proof, ALL $d$):** Universal necessity of `STAR` ($\sum_{j \ne i} \max(0, D(z_{ij}) - n_j) \le n_i$) and `TRI` ($D(z_{ab})+D(z_{ac})+D(z_{bc})-D(n_a+n_b+n_c-2m) \le n_a+n_b+n_c$).
+  - **Theorem 3 (Complete Classification, $2 \le d \le 16$):** $K$ (parts $\ge 2$, $N \ge d+2$) is $d$-rigid iff `Maxwell + STAR + TRI` hold (`1,110` base tuples -> `99` merge + `834` contraction + `177` full-rank primal rigidity matrices mod both $2^{61}-1$ and $2^{31}-1$). Exception counts (pass Maxwell + P yet flexible): `d=8..16` = `1, 4, 11, 22, 45, 87, 157, 256, 432`. Corollary: for $d \le 16$, all parts $\le 6$ $\implies$ rigid iff Maxwell holds.
+  - **Theorem 4 (Wedge Stresses) & Killer Question:** Outcome A holds for $d \le 14$ (`Maxwell + P + O` complete for $d \le 12$; `Maxwell + P + O + Split-Q` complete for $d \le 14$). Outcome B begins at $d = 15$ ($K_{17,7,4,4,2}$, still caught by sub-family split); first graphs escaping `O` and EVERY split (including sub-family splits) are $K_{17,8,6,5}$ (rank `439/440`) and $K_{20,9,5,5}$ (rank `487/488`) in $\mathbb{R}^{16}$. $K_{11,7,6}$ in $\mathbb{R}^{10}$ (rank `184/185`) has zero split stress yet is flexible via wedge stress.
+- **Verification:** `verify_opus62.py` `10,131/10,131` exact zero-float checks (`0` failures, `0` bare asserts, `0` float literals), `mutate_opus62.py` `91/91` killed (`0` survived), `3x R4` byte-identical (`R4_PARITY.json` `all_pass=true`, `stderr_bytes=0`), independent C++ brute-force cross-check `scratch/scan.cpp` matches all `d=8..13` counts.
+- **Next (`V2` / `B3`):** Stage blinded leak-free RO snapshot `$HOME/.cache/aletheia-snaps/rigidity_d10_16_audit/` & run cross-family blinded audit (`gpt-6.3-astra --read-only`), followed by full-text prior-art audit and PR ship to `Foundation-0/math0` (+ `1337isnot1337/solved-conjectures#3657`).
+
+### `AUDIT-BLINDED-OPUS63-GLENNIE-G8-20261231` (2026-12-31T00:56:00Z) — Cross-Family Blinded RO Audit of `OPUS-63` ($J_3(\mathbb{O})$ Glennie $G_8$ Global Supremum `4/27`)
+- **Auditor & Lane:** Independent cross-family blinded read-only audit (`gpt-6.3-astra --thinking xhigh --read-only`, `task-108727`, `10m18s`, `rc=0`) on leak-scanned RO snapshot `$HOME/.cache/aletheia-snaps/glennie_g8_j3o_audit/` (snapshot deleted post-verdict: `SNAP_DELETED_OK`).
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/BLINDED_AUDIT_GLENNIE_G8_VERDICT.md` (`512` lines, `19,171 B`).
+- **VERDICT: `PASS_WITH_FIXES`** — *"The sharp bound $4/27$ survives the audit. I found no counterexample to the master identity, either universal inequality, the claimed Hessian spectrum, or..."*
+- **Component Audit:** Master identity (const & sign) `PASS`; Step 1 diagonalization `PASS`; Step 3 polynomial certification `PASS`; Step 4 sharp bound `PASS`; Corollary 1 universal inequality `PASS`; Corollary 2 total antisymmetry `PASS`; Corollary 3 frame bound `PASS` (add omitted constant calc); Exact witness & Hessian `PASS`.
+- **5 Repairable Blockers (`G1`–`G5`):** `G1` Step 2 simultaneous reduction contains undefined operations (`MANUSCRIPT.md:40-42`, `S3`); `G2` Corollary 4 omits essential group-action details for equality/free-orbit classification; `G3` verifier can silently omit checks or inflate count; `G4` reproduction manifest / `R4` parity receipt absent from snapshot bundle; `G5` conceptual explanation overstates obstruction.
+- **Next:** Repair all 5 blockers (`G1`–`G5`) + Corollary 3 constant via `CLAUDE-OPUS-63B` (`claude-opus-5-6 --thinking high --scope pure-lean`), re-run full exact verification + strengthened mutation suite + `3x R4` + `SHA256SUMS.txt`, then re-audit / full-text prior-art check -> `Foundation-0/math0` PR.
+
+### `PREREG-OPUS63B-REPAIRS-20261231` (2026-12-31T00:58:00Z) — `CLAUDE-OPUS-63B` Surgical Audit Repair (`G1`–`G5` + Cor. 3) for $J_3(\mathbb{O})$ Glennie $G_8$ Supremum
+- **Brief SHA-256:** `e5da37916d79b7d4b8f8cb364adff89607da5c8eb081d9227d841fd46e8137a8` (`scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/BRIEF_OPUS63B_AUDIT_REPAIRS.md`)
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean, `claude-pure-math` slot 2, `CUDA_VISIBLE_DEVICES=""`).
+- **Objective:** Resolve all 5 blockers (`G1`–`G5`), Cor. 3 constant calculation, and verification/mutation hardening flagged in `BLINDED_AUDIT_GLENNIE_G8_VERDICT.md`, producing `OPUS63B_REPAIR_REPORT.md`, `run_r4.py`, `R4_PARITY.json`, and updated `SHA256SUMS.txt` (`RC=0`) ready for re-audit to clean `PASS`.
+
+### `AUDIT-ASTRA72-PREP-SYMCANCEL-20261231` (2026-12-31T01:00:00Z) — `ASTRA-72-PREP` (`SYMCANCEL-PROV-GRAPH` CPU Phase 1)
+- **Report & Manifest:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra72_symcancel_adjudicator/ASTRA72_SYMCANCEL_PREP_REPORT.md` (SHA-256 `c081bf063c9c`, `15,311 B`, `16/16` `SHA256SUMS.txt OK`, `PREREGISTRATION_GPU72.json` SHA `92fd0b7ab8efb5fe9688aa7e183f953d0051a07ff6797d91d96eb7382cd5cd0c`).
+- **Verdict:** **`PASS_CPU_READY_FOR_GPU`** (strict `CUDA_VISIBLE_DEVICES=""` CPU-only run, zero CUDA/torch/NVML imports, GPU 0 untouched).
+- **Verified Results:**
+  - Deterministic temporal graph resolver reproduced **`1,080/1,080`** archived annotated answers (`ASTRA-70` `43/43` `SHA256SUMS.txt` verified).
+  - Gold-action replay ceilings: `T1–T3` **`639/648`** (`Edit+Stress` **`213/216`**), `OOD-58` **`350/360`** (`512K` **`70/72`**), `DOC-FRAME-72` **`72/72` (`100%`)**.
+  - Exact rational bias cancellation (`C_3` cyclic-shift + `Z_2 × Z_2` order/label antisymmetric pairwise contrast): **exact `0` residual over $\mathbb{Q}$**.
+  - Mutation & Parity: **`78/78`** mutants killed (`0` survivors), `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical stdout & JSON.
+- **Next:** Ready to execute guarded RTX 3080 Phase 2 (`src/guard72.sh` / `src/run_gpu_bench72.py`) via `ASTRA-72-GPU` (`gpt-6.3-astra`, normal speed) as soon as `ASTRA-71-GPU` releases GPU 0 (`< 50 MiB`).
+
+### `AUDIT-BLINDED-OPUS62-RIGIDITY-D10-16-20261231` (2026-12-31T01:06:00Z) — Cross-Family Blinded RO Audit of `OPUS-62` (Generic $d$-Rigidity of Complete Multipartite Graphs, $2 \le d \le 16$)
+- **Auditor & Lane:** Independent cross-family blinded read-only audit (`gpt-6.3-astra --thinking xhigh --read-only`, `task-108763`, `591.1s` exec, `rc=0`) on leak-scanned RO snapshot `$HOME/.cache/aletheia-snaps/rigidity_d10_16_audit/` (snapshot deleted post-verdict: `SNAP_DELETED_OK`).
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/BLINDED_AUDIT_RIGIDITY_D10_16_VERDICT.md` (`426` lines, `21,658 B`).
+- **VERDICT: `PASS_WITH_FIXES`** — *"Theorems 1–3 and the singleton-reduced classification through dimension 16 withstand this audit... All 1,110 listed rigid bases attain full primal rigidity-matrix rank, using an implementation independent of both submitted scripts."*
+- **Independent Zero-Shared-Code Reproductions:** `1,110/1,110` rigid bases full primal rank; headline ranks `184/185` ($K_{11,7,6}$ in $\mathbb{R}^{10}$), `389/390` ($K_{17,7,4,4,2}$ in $\mathbb{R}^{15}$), `439/440` ($K_{17,8,6,5}$ in $\mathbb{R}^{16}$), `487/488` ($K_{20,9,5,5}$ in $\mathbb{R}^{16}$); exact wedge spans `1/1`, `2/2`; exhaustive windows through $d=14$ & bounded $d=15,16$ (`0` discrepancies); all `1,015` exception deficits corroborated; `10,131/10,131` verifier checks & `91/91` mutants confirmed.
+- **7 Repairable Blockers & 5 Warnings:** (1) Thm 4 field quantifier (use placement field, not $\mathbb{Q}$ for arbitrary real placements); (2) tighten 2-dir & 3-dir wedge characterizations; (3) fix Split-Q gap identity under truncated $D$; (4) make singleton-reduction & size hypotheses explicit for universal `STAR` & first whole-split failure dim; (5) reject malformed negative-index reduction certs in verifier; (6) reject incomplete 4-part wedge spans in verifier; (7) ensure `R4_PARITY.json` hashes certify exact final files. Warnings: clarify truncated binomials in Thm 1, expand Lemma E stopping/pruning, fix tautological/incomplete regression checks, add unbounded-surplus argument for arbitrarily many parts, preserve provisional novelty & $d \ge 17$ conjectural scope.
+- **Next:** Queue `CLAUDE-OPUS-62B` (`claude-opus-5-6 --thinking high --scope pure-lean`, `claude-pure-math --pool-wait 3600`) to fix every blocker & warning, then re-verify + ship to `Foundation-0/math0` & `1337isnot1337/solved-conjectures#3657`.
+
+### `PREREG-OPUS62B-REPAIRS-20261231` (2026-12-31T01:08:00Z) — `CLAUDE-OPUS-62B` Surgical Audit Repair (Blockers 1–7 & Warnings 1–5) for Multipartite Generic $d$-Rigidity ($2 \le d \le 16$)
+- **Brief SHA-256:** `b340058608f61349e23bf6c351ead4786ce32545316e2dbf4d300ac1a648ab38` (`scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/BRIEF_OPUS62B_AUDIT_REPAIRS.md`)
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean, `claude-pure-math --max-pool-slots 2 --pool-wait 3600`, `CUDA_VISIBLE_DEVICES=""`, `task-108806`).
+- **Objective:** Resolve all 7 blockers and 5 warnings in `BLINDED_AUDIT_RIGIDITY_D10_16_VERDICT.md` (Theorem 4 field quantifier & 2/3-dir wedge wording, Split-Q gap identity under truncated $D$, explicit singleton-reduction hypotheses, negative-index cert & 4-part wedge span verifier hardening + mutations, Lemma E & unbounded-surplus proofs, exact `R4_PARITY.json` source hashes & `SHA256SUMS.txt` `RC=0`), writing `OPUS62B_REPAIR_REPORT.md`.
+
+### `AUDIT-OPUS64-J3O-G9-MUBS-20261231` (2026-12-31T01:18:00Z) — `CLAUDE-OPUS-64` Octonionic MUBs, Glennie $G_9$ Unification, and Coordinate-Free Two-Term $Q_8$ on $J_3(\mathbb{O})$
+- **Report & Manifest:** `scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/OPUS64_J3O_G9_MUBS_REPORT.md` (SHA-256 `585635278ab1`, `11,584 B`, `9/9` `SHA256SUMS.txt OK`).
+- **Headline Results:**
+  - **Q1 (Octonionic MUBs & Rigidity):** $M_{\max}(J_3(\mathbb{O})) = 13$ (`Known`: Cohn–Kumar–Minton 2016, `arXiv:1308.3188`; $\mathbb{Z}_3^3$-grading `arXiv:math/0703840`), with exact $\mathbb{Q}(\sqrt{3})$ witness generated directly from the maximal-Glennie triple via $u_{g+h}=-2u_g\circ u_h$ forming $\mathrm{PG}(2,3)$ (`702/702` overlaps $= 1/3$). On all `286` triples: **`54 * Phi_8(g,h,k) = det(g,h,k) mod 3`** (`234` maximal triangles, `52` collinear zeros). **4-frame maximal-extension rigidity:** smooth `12`-dim moduli space of unbiased 4th frames near `[1:±1:±1]`, **no tetrahedral obstruction**, **exact 4** frames make all 4 triples maximal, and **5 frames with all 10 triples maximal are IMPOSSIBLE** (`N0` pending full prior-art). Also corrected $M_{\max}(H_2(\mathbb{O})) = 9$ (not `10`) and noted $M_{\max}(H_3(\mathbb{H})) \le 7$ open (numerics suggest `4`).
+  - **Q2 (Glennie $G_9$ Structural Unification):** On $J_3(\mathbb{O})$, **$G_8(A,B,C) = 2\nabla_C Q_8$** and **$G_9(A,B,C) = A\circ G_8(B,C,A) + B\circ G_8(C,A,B) - C\circ G_8(A,B,C) = 2(A\circ\nabla_A + B\circ\nabla_B - C\circ\nabla_C)Q_8$**. Hence $\langle G_9, I\rangle = 6Q_8$ ($\sup = 8/9$ on same orbit), $\langle G_9, A\rangle = 4\operatorname{tr}(A)Q_8$, $\langle G_9, B\rangle = 4\operatorname{tr}(B)Q_8$, $\langle G_9, C\rangle = 0$; $Q_8$ is the unique degree-(3,3,3) $F_4$-invariant vanishing on $H_3(\mathbb{H})^3$. Proved $\sup \|G_8\|^2 = 32/81$; $\|G_9\|^2$ peaks on a DIFFERENT (non-MUB) orbit with exact algebraic lower bound $v = (50053 + 95489\sqrt{2329})/6718464 \approx 0.693362$ (`272097792 v^2 - 4054293 v - 128000000 = 0`, `96/96` numerical starts hit $v$, equality honestly scoped as numerical conjecture).
+  - **Q3 (Coordinate-Free Two-Term $Q_8$):** Exact $W(F_4)$ Weyl-group multiplicity computation yields $\dim\operatorname{Inv}_{F_4}(\mathbf{273}^{\otimes 3}) = 2$, yielding **$Q_8 = 2\operatorname{Alt}\langle(a\circ b)\circ(b'\circ c), c'\circ a'\rangle + \frac{3}{4}\operatorname{Alt}\langle a,b\rangle\langle b',c\rangle\langle c',a'\rangle = \frac{1}{8}\operatorname{Alt} N(a\times b, b'\times c, c'\times a') + \frac{1}{2}\operatorname{Alt}\langle a,b\rangle\langle b',c\rangle\langle c',a'\rangle$** (second term vanishes identically on MUBs!).
+- **Verification:** `verify_j3o_g9_mubs.py` `71/71` exact zero-float checks (`0` float literals, `0` true division, `0` bare asserts), `mutate_j3o_g9_mubs.py` `57/57` killed (`0` survived), `3x R4` byte-identical (`R4_PARITY.json`, `0` stderr).
+- **Next (`V2` / `B3`):** Cross-family blinded RO audit (`gpt-6.3-astra --read-only`) on `$HOME/.cache/aletheia-snaps/j3o_g9_mubs_audit/` -> re-verify parent dependency after `OPUS-63B` reseals -> ship combined $J_3(\mathbb{O})$ paper/package to `Foundation-0/math0`.
+
+### `PREREG-ASTRA73-VIBE-SWARM-20261231` (2026-12-31T01:27:00Z) — `ASTRA-73` Native Multi-Agent Swarm Mode (`vibe-swarm`) for OSS `mistralai/mistral-vibe` (`LPI-435`)
+- **Brief SHA-256:** `36cae8ea8747f8cb6685eafb19623f210d9ab1f61a709c4eb58472fc25661a88` (`scratch/sprint_dec24/codex_ultra_blitz_dec29/astra73_vibe_swarm/BRIEF_ASTRA73_VIBE_SWARM.md`)
+- **Model & Lane:** `gpt-6.3-astra --thinking xhigh` (normal speed, CPU-only `CUDA_VISIBLE_DEVICES=""`, `astra-frontier` slot 2).
+- **Target Repo & Binary:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/publish/mistral-vibe-swarm` + `[REDACTED_SECRET:unix_home_path]/.local/bin/vibe-swarm`.
+- **Architecture & Verification Gates:** Atomic SQLite WAL swarm board (`board.sqlite`), pure stdlib MCP JSON-RPC 2.0 `stdio` server exposing `swarm_post_message` / `swarm_read_board` / `swarm_wait` / `swarm_manage`, zero-token reactive Erlang/OTP supervisor waking parked workers via `vibe --resume <uuid>` with K-06 admission control, `git worktree` (`share`) / clone (`branch`) isolation, direct Antigravity `@coordinator` CLI + zero-CPU `vibe-swarm watch --for coordinator` reactive bridge, optional `mistral-5-0-flash` sub-coordinator (`--can-manage`), `>= 40` mutations (`100%` kill), `3x R4` byte-identical, AND live 3-agent (`mistral-5-0-flash` lead + 2× `mistral-5-0-nano`) end-to-end smoke test verifying real `--resume` multi-turn collaboration + zero interference with stock `vibe 3.2.7`.
+
+### `AUDIT-ASTRA71-GPU-DAWG-TREE-20261231` (2026-12-31T01:32:00Z) — `ASTRA-71-GPU` Online DAWG Tree Speculative Decode + Batched `tree_lut4_gemm.cu` on RTX 3080
+- **Report & Manifest:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra71_dawg_tree_lut4/ASTRA71_DAWG_TREE_GPU_REPORT.md` (SHA-256 `92dc079ceb49`, `26,273 B`, `SHA256SUMS_GPU71.txt` OK, `SHA256SUMS.txt` OK).
+- **Verdict:** **`PARTIAL_DOMAIN_WIN`** (keep OFF by default; strong domain-scoped win on code & structured/math; locked cold-prose `+1.0%` latency ceiling failed at `+3.49%`).
+- **Bit-Exact Greedy Parity:** `0/70,590` token differences across all `240` non-base generations (`84,708` total IDs across both complete `24 × 6` runs; `6/6` bytewise GDP probe tensors exact; identical cache digests).
+- **Optimized RTX 3080 Live Benchmarks (`Dory-2.0-4B-SphereMap-v4-LUT4-Deconv`, real NVML board power):**
+  - **Code:** `DAWG_8` **`75.45 tok/s`** (`2.132×` Base `35.39`, `1.208×` `PLD8` `62.44`, `1.272×` `PLD4` `59.33`, **`0.958 J/tok` / `1.044 tok/J`**, `72.25 W`, `3,484 MiB` res / `4,025 MiB` board, `0.4615 Wh`, `4.290` hits/step, beat Base & `PLD8` on `6/6` code prompts).
+  - **Structured/Math:** `DAWG_8` **`41.76 tok/s`** (`1.187×` Base `35.20`, `1.348×` `PLD8` `30.98`, `1.828 J/tok`, `0.547 tok/J`, `1.656` hits/step, `128` tree forks).
+  - **RAG / Cold Prose:** `DAWG_8` `33.73` vs `35.10` Base (`RAG`) and `34.52` vs `35.73` Base (`+3.49%` latency on `cold_prose`, failing the `1%` unconditional launch gate).
+  - **Overall (24 prompts):** `DAWG_8` **`41.66 tok/s`** (`1.180×` Base `35.30`, `1.101×` `PLD8` `37.83`, `1.032×` `PLD4` `40.36`, **`1.822 J/tok` / `0.549 tok/J`** vs `2.184 J/tok` Base, `3.5734 Wh` vs `4.2818 Wh`).
+- **GPU Teardown:** Clean (`2 MiB, 0 %, 13.45 W`, zero orphan GPU processes).
+- **Next:** Ship honest `PARTIAL_DOMAIN_WIN` PR to `Moissanite-Labs/kernels` via `vibe mistral-5-0-flash` (`apros 0/0`), and immediately run sealed `ASTRA-72-GPU` (`src/guard72.sh --gpu`) on the freed RTX 3080.
+
+### `AUDIT-OPUS63B-GLENNIE-G8-REPAIRS-20261231` (2026-12-31T01:33:03Z) — `CLAUDE-OPUS-63B` Audit-Blocker Repair (`G1`–`G5`, Cor. 3, Two $F_4$-Orbits)
+- **Repair Report & Manifest:** `scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/OPUS63B_REPAIR_REPORT.md` (SHA-256 `5294ca2e06f1`, `12,473 B`); `sha256sum -c SHA256SUMS.txt` RC=0 (`10/10` OK).
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean pure math, `2026.7s`, `rc=0`).
+- **Repairs Verified:** `G1` (zero-slot guards + cube-root eliminated via orthogonal imaginary units $b \perp w, a = -(bw)$), `G2` (corrected maximiser theorem: **two** connected $F_4$-orbits $\{Q = +4/27\}$ and $\{Q = -4/27\}$, exchanged by $B \mapsto -B$, with $F_4$ acting simply transitively on each), `G3` (fixed manifest `102/102` named checks), `G4` (`R4_PARITY.json` 3-mode byte-identical `5c58a78d680c` / `6c49e303134b`, `0` stderr, `SHA256SUMS.txt` 10/10 OK), `G5` + Cor. 3 (`1/54` full calculation + exact necessity vs sufficiency wording). Mutation gate: **`96/96` killed** by assigned check (`73` math + `23` completeness guards).
+- **Next:** Quick leak-free cross-family blinded RO re-audit (`gpt-6.3-astra --read-only`) on `$HOME/.cache/aletheia-snaps/glennie_g8_j3o_reaudit` to confirm `VERDICT: PASS`.
+
+### `AUDIT-BLINDED-OPUS64-J3O-G9-MUBS-20261231` (2026-12-31T01:33:19Z) — Cross-Family Blinded RO Audit of `OPUS-64` ($J_3(\mathbb{O})$ 13 MUBs / $G_9$ / Coordinate-Free $Q_8$)
+- **Verdict Report:** `scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/BLINDED_AUDIT_J3O_G9_MUBS_VERDICT.md` (`25,590 B`, `734` lines); RO snapshot `$HOME/.cache/aletheia-snaps/j3o_g9_mubs_audit` deleted (`SNAP_DELETED_OK`).
+- **Auditor & Verdict:** `gpt-6.3-astra --read-only` (`task-108825`, `13m2s`, `rc=0`) — **`PASS_WITH_FIXES`**.
+- **Survived Independent Zero-Shared-Code Exact Verification:** All 13 exact MUBs over $\mathbb{Q}(\sqrt{3})$, determinant law on all `286/286` triples, smooth 12-dim fixed-base 4th-frame solution space, 4-frame rigidity & 5-frame impossibility, $G_8 = 2\nabla_C Q_8$, $G_9$ identity & 4 pairings, special-algebra vanishing, both coordinate-free 2-term $Q_8$ formulas, sharp $\sup \|G_8\|^2 = 32/81$, exact non-MUB lower bound $v$ & explicit Hermitian witness, $F_4$ invariant dimensions `(77, 8, 2)`.
+- **Repairable Findings:** 4 blockers (`B1` unrestricted invariant uniqueness false without degree restriction — Section 11 supplies repaired low-degree proof; `B2` stabilizer depends on frame labelling; `B3` fixed-manifest completeness coverage; `B4` stale `verify_report.json` SHA in `R4_PARITY.json`) + 5 warnings (`W1`–`W5`).
+- **Next (`PREREG-OPUS64B-AUDIT-REPAIRS-20261231`):** Dispatched `CLAUDE-OPUS-64B` (`claude-opus-5-6 --thinking high --scope pure-lean`, `H4`-clean) on `BRIEF_OPUS64B_AUDIT_REPAIRS.md`.
+
+### `PREREG-ASTRA72-SYMCANCEL-GPU-20261231` (2026-12-31T01:34:00Z) — `ASTRA-72-GPU` Phase 2 Guarded RTX 3080 Execution (`SYMCANCEL-PROV-GRAPH`, `LPI-431`)
+- **Preregistration Manifest:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra72_symcancel_adjudicator/PREREGISTRATION_GPU72.json` (SHA-256 `92fd0b7ab8efb5fe9688aa7e183f953d0051a07ff6797d91d96eb7382cd5cd0c`, locked in `PREREGISTRATION_GPU72.sha256` + `SHA256SUMS.txt`).
+- **Execution Mode:** Zero-LLM-token sealed runner `bash src/guard72.sh --gpu` wrapped in `host_resource_guard.py --min-mem-gib 10 --require-gpu-idle --max-gpu-mib 50` + `heavy_model_loader.lock`, `CUDA_VISIBLE_DEVICES=0`, `NVIDIA_TF32_OVERRIDE=0`, `HF_HUB_OFFLINE=1`, real NVML board energy, CPU replay verification, and `< 50 MiB` GPU teardown.
+- **Gates:** Locked `KG-1..KG-4` in `PREREGISTRATION_GPU72.json` against `Dory-2.0-4B` / `SmolLM2` baselines (`short`, `Edit+Stress`, `OOD`, `512K`, `DOC-FRAME-72`).
+
+### `AUDIT-ASTRA72-GPU-SYMCANCEL-20261231` (2026-12-31T01:41:19Z) — `ASTRA-72-GPU` Phase 2 (`SYMCANCEL-PROV-GRAPH` on RTX 3080, `LPI-431`)
+- **Runner & Integrity:** Sealed zero-LLM-token `bash src/guard72.sh --gpu` (`task-108901`, `5m29s`, `RC=0`), `PREREGISTRATION_GPU72.sha256` OK (`92fd0b7ab8ef`), `SHA256SUMS.txt` `16/16` OK, `phase2/SHA256SUMS.txt` `10/10` OK, `PASS CPU replay cec92dfb796b01c8`, clean GPU teardown (`2 MiB, 0 %, 13.49 W`).
+- **Verdict:** **`PARTIAL_FAIL_KG3`** (`KG-1=true, KG-2=true, KG-3=false, KG-4=true`, `passed=false`).
+- **Key Verified Wins (`KG-1`, `KG-2`, `KG-4` PASS):**
+  - **`S2-PAIRWISE-ANTISYM` on `DOC-FRAME-72`:** **`72/72` (`100.00%`) isolated** (`36/36` flips, `0` decoys, **`0` order flips**), **`50/72` (`69.44%`) end-to-end** (`25` correct flips, `0` draft accepted, `0` decoys, **`0` order flips**) — **PASSED `KG-2`!**
+  - **`S1-ISO-SYMCANCEL` on `DOC-FRAME-72`:** `66/72` (`91.67%`) isolated (`30/36` flips, `0` decoys, `0` order flips), `45/72` (`62.50%`) end-to-end (`+7` net vs fixed).
+  - **Flat 512K Memory & Speed (`KG-4` PASS):** Peak VRAM **exactly `3,178,189,824 B` (`3,030.9 MiB`) across ALL 5 lengths (`16K`, `64K`, `131K`, `262K`, `524K`) — `0 B` growth**, mean `512K` query latency **`116.93 ms`** (`< 150 ms`), scrambled null **`1/648` (`0.15%`, `<= 2/648`)** (`0/72` at 512K, `0/216` `edit_stress`, `0/72` `DOC-FRAME-72`).
+- **Honest Failure & SOP-25 Anomaly (`KG-3` FAIL):**
+  - `T1-T3`: `S1-ISO-SYMCANCEL` `193/648` (`29.78%`), `S1-UNBALANCED` `199/648` (`30.71%`) vs `>500/648` gate.
+  - `edit_stress`: `S1-ISO-SYMCANCEL` **`1/216` (`0.46%`)**, `S1-UNBALANCED` **`0/216` (`0.00%`)** vs `>162/216` gate.
+  - `OOD-58`: `S1-UNBALANCED` **`309/360` (`85.83%`, `67/72` @ `16K`, `63/72` @ `512K`)** beat `S1-ISO-SYMCANCEL` (`276/360` = `76.67%`, `56/72` @ `512K`, `net=-33`), showing isotropic centering helps `DOC-FRAME-72` (`+7`) while hurting `OOD-58` (`-33`).
+- **Next:** Dispatch `vibe mistral-5-0-flash` (`VIBE-DIAG-SHIP-ASTRA72-GPU`) for SOP-25/SOP-27 forensic peel of `phase2/QUERIES.csv` + `OUTPUTS.json.gz` (isolating the exact `edit_stress` `1/216` & `T1-T3` `193/648` + `72->50` end-to-end drop causes) and honest PR publication to `Moissanite-Labs/kernels` + `#103`.
+
+### `AUDIT-REAUDIT-OPUS63B-20261231` (2026-12-31T01:44:04Z) — Blinded RO Re-Audit of `CLAUDE-OPUS-63B` ($J_3(\mathbb{O})$ Glennie $G_8$)
+- **Verdict Report:** `scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/REAUDIT_OPUS63B_VERDICT.md` (`6,631 B`, `115` lines); RO snapshot `$HOME/.cache/aletheia-snaps/glennie_g8_j3o_reaudit` deleted (`SNAP_DELETED_OK`).
+- **Auditor & Disposition:** `gpt-6.3-astra --read-only` (`task-108902`, `493.1s`, `rc=0`) — **100% MATHEMATICAL PASS** (`G1`, `G2`, Master Factorisation, Sharp Global Bound `4/27`, Cor. 3 `1/54`, Two $F_4$-Orbits & Trivial Stabilisers, Hessian `(0,20,52)`, `G3` fixed manifest `102/102`, `G4` `3x R4` & `9/9` SHA, `G5` necessity-vs-sufficiency, `96/96` replayed mutations ALL PASSED).
+- **Two Mechanical Coverage-Guard Items (`PASS_WITH_FIXES`):** Auditor injected 17 extra adversarial mutations; 12 killed, 5 survived across 2 intra-check coverage guards (`B1` verify actual 8 distinct zero-slot presence masks in `verify_glennie_global_j3o.py:1439-1475`; `B2` verify observed determinant phases, signed witness values, and distinct spectral orders in `1883-1952`).
+- **Next:** Surgical `vibe mistral-5-0-flash` (`OPUS-63C`) applying exact `B1` & `B2` coverage guards + 5 new mutations (`101/101`), `3x R4`, and `SHA256SUMS.txt` refresh (zero changes to audited `MANUSCRIPT.md`).
+
+### `SHIP-KERNELS111-DAWG-TREE-LUT4-20261231` (2026-12-31T01:44:37Z) — Live PR `Moissanite-Labs/kernels#111` (`studies/dawg-tree-lut4-decode/`, `PARTIAL_DOMAIN_WIN`)
+- **PR & Tracker:** `https://github.com/Moissanite-Labs/kernels/pull/111` (`feat/dawg-tree-lut4-decode` @ `b2d8b618f73b7f1fbe94f105cc84edb251910574`, 54 files, `1.2 MiB`, `WEIGHTS=0`) + `Moissanite-Labs/kernels#103#issuecomment-8240943412`.
+- **Receipt:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra71_dawg_tree_lut4/SHIP_PR_RECEIPT.md` (`6776218ffe22`, `vibe mistral-5-0-flash`, `506.5s`, `rc=0`).
+- **Verification:** `apros --dupes --strict` `0/0` staged (`README.md`, `pr_body.md`, `issue_comment.md`) AND live (`PR #111`, comment `8240943412`); `0` leaks; fresh-clone `sha256sum -c SHA256SUMS.txt` RC=0 (`53/53`); standalone CPU `verify_dawg_prep.py` RC=0 + `run_r4.py` 3-mode byte-identical RC=0; staging & fresh-clone directories cleaned up.
+
+### `AUDIT-OPUS62B-RIGIDITY-REPAIRS-20261231` (2026-12-31T01:46:34Z) — `CLAUDE-OPUS-62B` Audit-Blocker Repair (Complete Multipartite $d$-Rigidity $2 \le d \le 16$)
+- **Repair Report & Manifest:** `scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/OPUS62B_REPAIR_REPORT.md` (SHA-256 `328d69721d1c`, `7,581 B`); `sha256sum -c SHA256SUMS.txt` RC=0.
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean pure math, `1755.3s`, `rc=0`).
+- **Repairs Verified:** All 7 blockers & all 5 warnings resolved while preserving the exact classification (`1,110/1,110` rigid bases, `1,015` exceptions for $2 \le d \le 16$); sharpened the Split-Q "first failure" statement (without singleton removal, whole-split tests already fail at $d=14$; after singleton stripping, first fails at $d=15$). Verification scaled to **`14,907` exact zero-float checks (`0` failures)**, **`151/151` mutants killed** (up from `91`, killing all 3 auditor adversarial mutations), and `3x R4` byte-identical with final script hashes.
+- **Next:** Stage leak-free anonymized RO snapshot (with synchronized `R4_PARITY.json` & `SHA256SUMS.txt`) and run quick cross-family blinded RO re-audit (`gpt-6.3-astra --read-only`) to confirm `VERDICT: PASS`.
+
+### `PREREG-OPUS65-EQUIANGULAR-2DIST-20261231` (2026-12-31T01:48:00Z) — `CLAUDE-OPUS-65` Orthogonal Pure-Math Strike (Real Equiangular Lines & Spherical Two-Distance Sets)
+- **Brief:** `scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/BRIEF_OPUS65_EQUIANGULAR_2DIST.md`
+- **Model & Lane:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4`-clean pure discrete geometry / algebraic graph theory, `claude-pure-math` slot 1).
+- **SOP-28 Orthogonal Target:** Exact Seidel spectral-interlacing obstructions, forbidden switching classes, and zero-float rational Gram/SDP certificates for real equiangular lines $N_\alpha(\mathbb{R}^d)$ ($\alpha = 1/5$ at $d = 18..20$, $\alpha = 1/7$ at $d = 21..43$) and spherical two-distance sets in $\mathbb{R}^d$ ($d = 7..23$).
+- **Required Gates:** Complete proof in `MANUSCRIPT.md` + `OPUS65_EQUIANGULAR_2DIST_REPORT.md` with honest Law-4 novelty tags (`N0`/`N1`/`N2_provisional`), zero-float verifier with fail-closed fixed `EXPECTED_CHECKS` manifest, `>= 60` structural+completeness mutations (`100%` killed), `3x R4` parity (`--check`), and `SHA256SUMS.txt` RC=0.
+
+### `SHIP-KERNELS112-SYMCANCEL-PROV-GRAPH-20261231` (2026-12-31T01:49:05Z) — Live PR `Moissanite-Labs/kernels#112` (`studies/symcancel-prov-graph/`, SOP-25 Diagnosis + Honest `PARTIAL_FAIL_KG3`)
+- **PR & Tracker:** `https://github.com/Moissanite-Labs/kernels/pull/112` (`feat/symcancel-prov-graph` @ `3b38387cd9fb17be59e1dd8d173ec639f70bd688`, 15 files, `WEIGHTS=0`) + `Moissanite-Labs/kernels#103#issuecomment-8241037620`.
+- **Receipts:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra72_symcancel_adjudicator/ASTRA72_GPU_DIAGNOSIS_REPORT.md` (`98fcabf0ae6b`, `12,262 B`) & `SHIP_PR_RECEIPT.md` (`c27baee70cf7`, `vibe mistral-5-0-flash`, `383.3s`, `rc=0`).
+- **SOP-25 Forensic Root Cause:**
+  1. `S2-PAIRWISE-ANTISYM` `72/72 -> 50/72`: ALL `22` misses are `isolated_correct_but_upstream_NONE` ($K_4$ pairwise operator is 100% accurate at the competing key, while upstream $C_3$ hops washed out true writes to `NONBINDING`).
+  2. `edit_stress` (`1/216` S1, `0/216` FIXED): `FIXED` over-classifies edges as `BINDING_WRITE` (`later writes overwrite earlier`), while $C_3$ cyclic averaging dilutes `345/418` (`82%`) of true `WRITE` edges to `NONBINDING` (`113` chain breaks, `57` retract-clears-final, `45` wrong-target).
+  3. `OOD-58` (`S1-ISO` `-33` vs `S1-UNBALANCED`) vs `DOC-FRAME-72` (`+7`): `49` OOD edge losses had high single-row margin (`mean 1.393` vs cyclic `0.633`), whereas `14` OOD edge gains had low single-row margin (`0.404` vs cyclic `0.596`).
+  4. **Exact NVML Board Power:** Full run `20,858.96 J` (`5.794 Wh`, `271.9 s`, `76.96 W` mean); `512K` original `670.80 J`, `37.7M` tokens, `0.0000178 J/tok`, `56,275 tok/J`, `116.93 ms` mean latency (board-only disclaimer).
+  5. **Next Unlock:** Zero-extra-pass **margin-confidence gate** (`identity-row margin > tau ~ 1.0` -> trust identity row, apply $C_3$ cancellation only on uncertain edges `<= tau`: recovers `38/49` OOD losses with `14/14` gains intact!) + $K_4$ pairwise contrast on competing same-key edges.
+- **Verification:** `apros --dupes --strict` `0/0` staged & live (PR `#112` + comment `8241037620` + `README.md` + 9 JSONs); `0` leaks; fresh-clone `SHA256SUMS.txt` RC=0 + `verify.py` RC=0 + `mutate.py` (`35/35` killed) + `3x R4` byte-identical; all staging cleaned.
+
+### `AUDIT-ASTRA73-VIBE-SWARM-20261231` (2026-12-31T02:00:00Z) — `LPI-435` Native Multi-Agent Swarm Mode for Mistral Vibe (`vibe-swarm`) BUILT & LIVE-VERIFIED
+- **Worker:** `ASTRA-73-VIBE-SWARM` (`gpt-6.3-astra --thinking xhigh --scope systems`, normal speed, `task-108889`, `21m58s`, `rc=0`).
+- **Artifacts:** `publish/mistral-vibe-swarm/` (`SHA256SUMS.txt` 24/24 OK), installed CLI `~/.local/bin/vibe-swarm`, report `publish/mistral-vibe-swarm/ASTRA73_VIBE_SWARM_REPORT.md` (`d8c92a5101c9e4895ba5a8c4e5d5571edab7f8e8d1939a6f42b1febe0142b470`, `5,693 B`).
+- **Verification:** `17/17` deterministic checks PASS, **`63/63` mutations killed (`0` survivors)**, `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`, 6 runs byte-identical stdout, `0` stderr), **two live Vibe 3.2.7 multi-agent swarms** (`mistral-5-0-flash` lead + 2× `mistral-5-0-nano` workers): (a) live smoke test (`42,925` exact `[done]` sum, same-UUID session continuity across turn 1 -> turn 2, `watch --for coordinator` exit `0` in `29 ms` @ `0` idle CPU ticks), (b) default `8 GiB / load 12` host admission guard test (queued ~185s cleanly under host spike, auto-dispatched once cleared), `0` orphan processes, stock Vibe config untouched (`2ff3a9f6390b`).
+- **Scope & Novelty:** `N1` engineering systems integration (clean OSS plugin + daemon wrapper for `mistralai/mistral-vibe` 3.2.7); production swarm deployment (`lpi432-portals`, `math0-ship-swarm`) + public GitHub release (`apros 0/0`) next.
+
+### `PREREG-ASTRA74-MARGIN-K4-20261231` (2026-12-31T02:00:00Z) — `LPI-431` / `kernels#103` Margin-Gated $C_3$ + Universal $K_4$ Pairwise Competing-Edge Adjudicator
+- **Brief:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra74_margin_k4_adjudicator/BRIEF_ASTRA74_MARGIN_K4.md` (SHA-256 `c25d96cc72e4e5f3e141d01b88dda7f341c30f429aa66bcc9aa03473598820c0`).
+- **Protocol:** `gpt-6.3-astra --thinking xhigh --scope systems` (normal speed, `H4`-safe, `astra-frontier` pool), launched once `load1 <= 12`. Phase 1 CPU-only exact-$\mathbb{Q}$ proofs + `MGC3` + `K4-COMPETE` offline forensics (`3x R4`, `100%` mut), followed by Phase 2 guarded RTX 3080 (`host_resource_guard.py --require-gpu-idle`, NVML telemetry, zero-retune anti-leakage $\tau$ selection on independent dev set + parameter-free $\tau = \ln 2$ ablation) testing whether `MGC3 + K4-COMPETE` fixes the `kernels#112` `KG-3` `edit_stress`/`OOD-58` dilution failure while preserving `72/72` isolated / `0` order flips and `O(1)` VRAM (`3,031 MiB` @ `16K..512K`).
+
+### `AUDIT-REAUDIT-OPUS62B-20261231` (2026-12-31T02:03:00Z) — Cross-Family Blinded RO Re-Audit of `CLAUDE-OPUS-62B` (Complete Multipartite Rigidity $2 \le d \le 16$)
+- **Auditor:** `gpt-6.3-astra --thinking xhigh --read-only` (`task-108964`, `8m22s`, `rc=0`) on synchronized leak-free RO snapshot `rigidity_d10_16_reaudit` (**deleted post-verdict: `SNAP_DELETED_OK`**).
+- **Verdict:** **`PASS_WITH_FIXES`** ([REAUDIT_OPUS62B_VERDICT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/REAUDIT_OPUS62B_VERDICT.md), SHA-256 `a0e34ddcc6a81b6576ef7245c0dd37d4d5c62f27a2a18c4cae4bbf6d6ec76dc1`).
+- **Confirmed 100% Independently:** All 7 original blockers PASS; central classification through $d=16$ confirmed (`1,110/1,110` rigid bases, `1,015/1,015` exception deficits, `170/170` ranks including `184/185, 389/390, 439/440, 487/488`, `14,907/14,907` checks `0` fail, `151/151` mut, `3x R4` byte-identical `11,800 B` stdout, `0/0` AST asserts/floats, `10/10` SHA-256).
+- **Fresh Remaining Fixes (`VIBE-OPUS62C-GUARDS`):** `B1` strict record arity / `type(x) is int` / metadata validation; `B2` pin expected 4-part wedge graph IDs + uniqueness + non-`None` rational/prime rank coverage; `B3` reject unknown CLI flags / section names / empty runs; `B4` unconditional 3-line proof of Proposition 6(a) via zero-extension of Gale dependencies onto an added part of size 2 ($d \mapsto d+2$); `W3`/`W5` fix nonzero truncation-correction count excluding center itself (`50,447` vs `58,179`), pin whole-split lists across all $d \le 16$, reject `BinOp(Div)` on non-`Fraction` ints in AST check, and clean criteria-only / `--dmax 2` diagnostics + add regression mutants for every new guard.
+
+### `AUDIT-CLAUDE-OPUS64B-REPAIRS-20261231` (2026-12-31T02:07:30Z) — `CLAUDE-OPUS-64B` Audit Repairs Complete ($J_3(\mathbb{O})$ 13 MUBs / $G_9$ / Coordinate-Free $Q_8$)
+- **Worker:** `CLAUDE-OPUS-64B` (`claude-opus-5-6 --thinking high --scope pure-lean`, `H4_CLEAN_OK`, `task-108898`, `31m40s`, `rc=0`).
+- **Artifacts:** `scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/` — [OPUS64B_REPAIR_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/OPUS64B_REPAIR_REPORT.md) (`d0e8825afba4`, `9,992 B`), `SHA256SUMS.txt` (`11/11 OK`).
+- **Repairs & Verification:** All 4 blockers (`B1` low-degree restriction + 8-step divisibility proof + auditor counterexample + second independent exact-rank proof across all 80 multidegrees up to `(4,3,3)`; `B2` full stabiliser hierarchy `1, 27, 108, 648` + labelled 12-manifold + $\mathbb{Z}_3^3$ isotropy; `B3` literal `EXPECTED_CHECKS` table `111/111`; `B4` sealed `verify_report.json` digest `a29fc918...` inside `R4_PARITY.json`) and all 5 warnings (`W1`–`W5`) repaired with zero change to any headline theorem. **`111/111` checks pass**, **`160/160` mutants killed** (`128` algebraic + `32` guard/hygiene, each by assigned check), **`335/335` single-item domain omissions caught**, all 7 surviving audit edits replayed verbatim outside suite -> exit `1`, `3x R4` byte-identical stdout+JSON & `0` stderr.
+- **Next:** Cross-family blinded RO re-audit (`gpt-6.3-astra --read-only`) on clean leak-free snapshot `j3o_g9_mubs_reaudit`.
+
+### `AUDIT-OPUS63C-SEALED-20261231` (2026-12-31T02:14:00Z) — `OPUS-63` ($J_3(\mathbb{O})$ Global Glennie $G_8 \le 4/27$) 100% SEALED PRE-SHIP
+- **Context:** Following the cross-family blinded RO re-audit (`REAUDIT_OPUS63B_VERDICT.md`, `gpt-6.3-astra --read-only`), which passed **100% of the mathematics** (`G1`–`G5`, `4/27`, `1/54`, two $F_4$-orbits & trivial stabilisers, Hessian `(0,20,52)`) and requested only 2 intra-check coverage guards (`B1` actual 8 zero-slot masks, `B2` observed determinant phases / signs / spectral orders + 5 mutants -> `101/101`), `VIBE-OPUS63C-GUARDS` applied all 5 source/doc edits (`101/101` mut killed) and `task-109064` completed the final `3x R4` & `SHA256SUMS.txt` reseal (`5m13s`, `rc=0`).
+- **Final Sealed Verification:** `verify_glennie_global_j3o.py` **`102/102` checks passed, `0` failed**; `mutate_glennie_global_j3o.py` **`101/101` mutants killed (`0` survived, `0` misattributed, `0` crashed, `0` invalid)**; `R4 PASS` (3 modes `-I -B`, `-I -O -B`, `-I -B -W error`, `rc=0`, `stderr=0 B`, stdout & JSON byte-identical, `R4_PARITY.json` SHA `7e2927c003c1`); `SHA256SUMS.txt` (`b70738c8acee`) `8/8 OK`.
+- **Next:** Ship build-in-public PR to `Foundation-0/math0` (`apros --dupes --strict 0/0` staged & live, zero leaks, fresh-clone verify, `Foundation-0/math0#54` tracker comment).
+
+### `AUDIT-REAUDIT-OPUS64B-20261231` (2026-12-31T02:20:30Z) — Cross-Family Blinded RO Re-Audit of `CLAUDE-OPUS-64B` ($J_3(\mathbb{O})$ 13 MUBs / $G_9$ / Coordinate-Free $Q_8$)
+- **Auditor:** `gpt-6.3-astra --thinking xhigh --read-only` (`task-109059`, `11m35s`, `rc=0`) on snapshot `j3o_g9_mubs_reaudit` (**deleted post-verdict: `SNAP_DELETED_OK`**).
+- **Verdict:** **`FAIL` (release-blocked by `B3`/`B4` + counterexample degree typo; core theorems & proofs reproduced)** ([REAUDIT_OPUS64B_VERDICT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/REAUDIT_OPUS64B_VERDICT.md), SHA-256 `eb7525fe050c0f762946d6b37811f2da8cb6d1a966470621cc2b9f5e672c5208`).
+- **Independently Verified PASS:** Theorem 4 (all 8 steps + exact ranks), `B2` (full stabiliser hierarchy `1, 27, 108, 648`, moduli, tangent weights, rigidity), `W1` (closed-form $\mathbb{Z}_3^3$ phase law `336/144/144`), `W2` (self-contained reduction & `4/27` bound), `W5` (quaternionic prior-art framing), 3-mode verifier parity (`0` stderr, byte-identical).
+- **Defects to Fix (`VIBE-OPUS64C-GUARDS`):** (1) **Genuine math typo in `B1` counterexample remark:** $f(A,B,C) = Q_8(A,[L_A,L_C]B,C)$ has multidegree **`(6,3,6)`**, NOT `(4,3,4)` ($f(2A,B,C) = -16$, $f(A,2B,C) = -2$, $f(A,B,2C) = -16$; still disproves unrestricted uniqueness cubic in $B$); (2) **`B3` evaluation-operand & CLI hardening:** tie evaluated operands/sets directly to `ok`, strict `argparse`, reject bogus/repeated `--only` flags, explicit partial-run `all_pass` semantics, add mutants targeting post-validation substitutions & repeated operands; (3) **`W3`/`W4`:** explicitly exclude all grading frames from the non-grading witness check (`:1170`), align step numbers (`:1524`), remove duplicate mutant replacements (`155 -> 160+` distinct); (4) **`B4` (`run_r4.py`):** remove brittle positional `SEALED[0] == SEALED[1]` check (which also broke when scrubbing `OPUS64` filenames in RO snapshot) & ensure uniform hygiene dict for all Python files + clean full `3x R4` & `SHA256SUMS.txt` reseal.
+
+
+### `AUDIT-CLAUDE-OPUS65-EQUIANGULAR-20261231` (2026-12-31T02:24:00Z) — `CLAUDE-OPUS-65` Orthogonal Discrete Geometry Breakthrough (Angle `1/7` Equiangular Lines & Infinite Non-Attainment Family)
+- **Worker:** `claude-opus-5-6 --thinking high --scope pure-lean` (`H4_CLEAN_OK`, `task-108951`, `32m21s`, `rc=0`).
+- **Artifacts:** [OPUS65_EQUIANGULAR_2DIST_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/OPUS65_EQUIANGULAR_2DIST_REPORT.md) (`6c729fd553aa`), [MANUSCRIPT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/MANUSCRIPT.md) (`9d91a315cd83`), `verify_equiangular.py` (`ac0a87812001`), `mutate_equiangular.py` (`86fe1fdd15e3`), `run_r4.py` (`55e1ec46001b`), `R4_RECEIPT.json` (`b3a622c8fb5e`), `SHA256SUMS.txt` (`6/6 OK`).
+- **Honest Law-4 Scope Accounting:** Caught that angle `1/5` ($d=18..20$: `N=57,72,90` via `arXiv:2611.34855`, `arXiv:2612.07140`) and spherical 2-distance max sizes ($d=7..23$) were already closed; pivoted cleanly to open angle `1/7` ($d=21..43$) and general exact parity/Frobenius-norm obstructions.
+- **Headline Claims (pending blinded RO audit):**
+  - **Theorem 1.1 (`N2_provisional`):** For every $a \equiv 7 \pmod{18}$ and $d = (6a^2 - a + 1)/9$, the relative bound $(2a+1)(a-1)$ is never attained.
+  - **Angle `1/7` (`N2_provisional`):** $N_{1/7}(29) \le 68$, $N_{1/7}(31) \le 81$, $N_{1/7}(36) \le 131$, $N_{1/7}(38) \le 164$, exact **$N_{1/7}(14) = 18$** (explicit 18-line system), plus 11 additional dimensions in `14..40` improved by 1 (`N0` tools, unpublished values).
+  - **Bonus (`N2_provisional`):** Improved rows at `1/9` (8 dims) and `1/11` (10 dims) + Corollary 7.1 (spherical two-distance sets, $s+t<0$, ratio 7).
+  - **Self-Verification:** `21` pinned `int`/`Fraction` checks (`0` floats/`assert`/true-div), `87/87` mutants killed first by assigned check, `3x R4` parity (`stdout=4d3f99501c96`, `json=6f6ffd70d245`, `0` stderr).
+- **Next:** Independent cross-family blinded RO audit (`AUDIT-OPUS65`, `gpt-6.3-astra --thinking xhigh --read-only`) on leak-free verified snapshot `$HOME/.cache/aletheia-snaps/equiangular_1_7_audit/`.
+
+
+### `AUDIT-SHIP-OPUS63-MATH0-PR519-20261231` (2026-12-31T02:29:00Z) — `OPUS-63` ($J_3(\mathbb{O})$ Global Glennie $G_8 \le 4/27$) SHIPPED LIVE: `Foundation-0/math0#519`
+- **Shipper:** `VIBE-OPUS63-MATH0-SHIP` (`mistral-5-0-flash --thinking high`, `task-109100`, `13m33s`, `rc=0`).
+- **Published PR:** `https://github.com/Foundation-0/math0/pull/519` (`feat/glennie-g8-j3o-global` @ `a6e3baf0b8ccf6295743564f1df5208f1f9d6ae4`, 9 files under `studies/glennie-g8-j3o-global/`).
+- **Tracker Update:** `https://github.com/Foundation-0/math0/issues/54#issuecomment-8241733431`.
+- **Receipt:** [SHIP_PR_RECEIPT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus63_glennie_g8_j3o_global/SHIP_PR_RECEIPT.md) (`bd46eb5f85f7`).
+- **Gates:** `0` leaks (local, fresh-clone, live PR & `#54` comment); `verify_apros_gate.py --dupes --strict` **`0` failures, `0` warnings** staged AND live; fresh-clone `sha256sum -c SHA256SUMS.txt` RC=0 (before & after regeneration), `102/102` checks `0` fail, **`101/101` mutants killed**, `3x R4` byte-identical (`0` stderr), `STAGING_DELETED_OK`.
+
+
+### `AUDIT-VIBE-SWARM-LPI432-V2-20261231` (2026-12-31T02:32:00Z) — First Full Production 4-Agent Mistral Vibe Swarm (`lpi432-portals-v2`, `LPI-435`) COMPLETED & VERIFIED
+- **Swarm Architecture (`LPI-435`):** `mistral-vibe-swarm` (`vibe-swarm` CLI, post-`mcp_server.py`/`board.py` schema & `<=8` cap patch, `3x R4` + `63/63` mut): 4 collaborative Mistral Vibe 3.2.7 agents (`lead` `flash`, `arch-analyst` `flash`, `portal-scout` `nano`, `adversary-oracle` `flash`), `--max-concurrent 3`, `--min-mem-gib 8 --max-load1 12`, `27` board messages, `2` genuine multi-round adversarial rebuttal cycles, `11m47s` wall time (including automatic same-UUID session resume after mid-run turn limit on `@adversary-oracle`).
+- **Artifacts:** [SWARM_SYNTHESIS_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/vibe_swarm_lpi432_portals/SWARM_SYNTHESIS_REPORT.md) (`54693cb9`), [PORTAL_DELTA_INVENTORY.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/vibe_swarm_lpi432_portals/PORTAL_DELTA_INVENTORY.md) (`0a8e1f99`), [ARCH_OPERATORS.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/vibe_swarm_lpi432_portals/ARCH_OPERATORS.md) (`af7832cd`), [ADVERSARIAL_AUDIT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/vibe_swarm_lpi432_portals/ADVERSARIAL_AUDIT.md) (`e1a9b9ad`), `EXACT_PORTAL_OPERATORS.py` (`a95d6c15`), `test_mutations.py` (`d805ef90`), `R4_PARITY.json` (`058cceb6`), `VERIFY_FANG_HUANG.py` (`f554414b`), `SWARM_TRANSCRIPT_LPI432_V2.md` (`445L`), `SHA256SUMS.txt` (`8/8 OK`).
+- **Adversarial & Exact Verification:** **`10/10` oracle challenges sustained** (`6/6` arch, `4/4` portal) killing bogus cross-pollination claims (`X2` constant ratio `48/17`, `X2` seq-14 tie-order flip `4/85`, `X1` tau-only parity failure, `X5` ill-typed `S^2=S`, `E3` unstable `K*=-1`, `X3`/`X7` overclaims, `TOP-5` `#1`/`#3`/`#4`/`#5` errors); **`9/9` exact-$\mathbb{Q}$ check groups PASS**, **`30/30` mutants killed**, **`3x R4` byte-identical** (`stdout=99f0a0ce`, `0` stderr, `0` floats/`assert`s), `VERIFY_FANG_HUANG.py` `12/12` PASS.
+- **Key Findings & Fresh Pure-Math Targets Harvested:**
+  - Confirmed `openevidence/chiasm` negative for math (genomics tool v2.5.0), `lukehutch/gr-qc` zero physics convergence (`OPUS-63` already proved & shipped global $G_8 \le 4/27$ in `Foundation-0/math0#519`; `OPUS-62` already solved `solved-conjectures#3657`).
+  - Surfaced fresh open Dec 27–31 frontier targets: `solved-conjectures#3658` (Sylvester-Zamaraev-Zhukovskii Problem 8: powers of small hereditary graph classes), `#3655` (Cappallo digit complexity for $\mu(\xi)=2$), `#3644` (Fang-Huang Q7.1 remnant — coordinator immediately noted $K_{1,2} = P_3$ fails at $n=5$ with density $5/16 > 1/4$ via majority-3 of $K_{1,4}$!), and `formal-conjectures#13236` (Giri-Kravitz Lonely Runner spectrum Conjecture 1.5 for $n \ge 4$).
+- **Teardown:** Transcript exported, `vibe-swarm stop` + `vibe-swarm kill --name all` cleanly terminated daemon & all 4 workers (zero zombies). **Next:** publish `mistral-vibe-swarm` (`LPI-435`) to public GitHub (`apros 0/0`, `0` leaks) + dispatch `CLAUDE-OPUS-66` on the highest-EV surviving pure-math target!
+
+
+### `PREREG-OPUS66-SZZ-GRAPH-POWERS-20261231` (2026-12-31T02:34:00Z) — `CLAUDE-OPUS-66`: Powers of Small Hereditary Graph Classes (Sylvester–Zamaraev–Zhukovskii Problem 8)
+- **Worker:** `claude-opus-5-6 --thinking high --scope pure-lean --fail-on-fallback` (`H4_CLEAN_OK`, `claude-pure-math` slot 1).
+- **Brief SHA-256:** `ceeee543811c428661f20596aca0d55dd5c9af037e0da0f0d45c7a65946b5d1d` ([BRIEF_OPUS66_SZZ_POWERS.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/BRIEF_OPUS66_SZZ_POWERS.md)).
+- **Target (`SOP-28` Orthogonal Structural/Enumerative Graph Theory):** Sylvester–Zamaraev–Zhukovskii Problem 8 (`arXiv:2611.15299`, `1337isnot1337/solved-conjectures#3658`, surfaced by live Vibe Swarm `lpi432-portals-v2`): is the hereditary closure $\mathcal{C}^{(r)}$ of $r$-th graph powers of a small hereditary graph class $\mathcal{C}$ necessarily small? Mandatory full-text Phase-0 check of `#3658` + `arXiv:2611.15299` before attacking; exact `int`/`Fraction`/`math.isqrt` verifier + `100%` mutation suite + `3x R4` + `SHA256SUMS.txt`.
+
+
+### `AUDIT-ASTRA74-MARGIN-K4-20261231` (2026-12-31T02:36:00Z) — `ASTRA-74-MARGIN-K4` Guarded RTX 3080 Run (`LPI-431` / `kernels#103`) — `PARTIAL` + SOP-25 Bedrock Isolation
+- **Worker:** `gpt-6.3-astra --thinking xhigh --scope systems` (`task-109058`, `25m53s`, `rc=0`, normal speed).
+- **Artifacts:** [ASTRA74_MARGIN_K4_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/astra74_margin_k4_adjudicator/ASTRA74_MARGIN_K4_REPORT.md) (`fb5fe7e2bcfd`), `AUDIT74.json`, `R4_PARITY.json`, `MUTATIONS.json`, `DELIVERY_SHA256SUMS.txt` (`6/6 OK`), `SHA256SUMS.txt` (`OK`), `phase2/ENERGY.json`, `phase2/NVML.json.gz`.
+- **Verdict (`PARTIAL`):** **`KG-1` PASS** (`0` rational residual, `117/117` mut killed, `3x R4`, `0` added weight bytes) & **`KG-4` PASS** (`2,973.29 MiB` flat PyTorch peak across `16K..512K`, `0 B` range, `107.551 ms` @ `524,288` tok, `1/648` scrambled null, `79.57 W` NVML board avg / `4.364e-5 J/tok` / `22,915 tok/J` on OOD-58, **`2 MiB, 0%, 13.33 W`** post-teardown); **`KG-2` FAIL** (`DOC` isolated **`72/72`**, `0` decoys, `0` order flips, but full `50/72` vs `>=60`) & **`KG-3` FAIL** (`T1-T3` `320/648` vs `>=540`, `edit_stress` `42/216` vs `>=175`, `OOD-58` `279/360` vs `>=324`, `OOD-512K` `56/72` vs `>=68`).
+- **Real Gains Confirmed:** `K4-COMPETE` improved `T1-T3` from `191/648 -> 320/648` (`+129` net: `131` gains, `2` losses) and `edit_stress` `42×` (`1/216 -> 42/216`); parameter-free `MGC3 (ln 2)` beat BOTH `FIXED` (`311/360`) and `C3` (`279/360`) on `OOD-58` (**`316/360`**).
+- **SOP-25 / SOP-27 Bedrock Root-Cause Partition (`AUDIT74.json`, Exact Disjoint Attribution):**
+  1. **Temporal-Ordering Anti-Pattern (162/174 `edit_stress` misses; 276/328 `T1-T3` misses):** Running `K4-COMPETE` *before* unary filtering fed nonbinding decoys into round-robin tournaments (`230` T1-T3 / `116` edit misses) AND asked a frozen `Qwen2.5-1.5B-Instruct` model to judge which of two binding writes came later (`101/214 = 47.2%` — coin flip!) at `1,072.8 ms`/query, when **monotonic tape position `pos(e)` is already deterministic in the provenance graph**!
+  2. **Zero-Shot Letter-Prompt Semantic Ceiling (all `22/22` DOC misses; `71/81` OOD misses):** Singleton writes ignored (`20` DOC, `53` OOD) or falsely retracted (`2` DOC, `18` OOD) reflect a hard zero-shot `A/B/C` prompt ceiling on frozen `1.5B`, unfixable by symmetry averaging alone (`dev` $\tau=4$ also over-triggered `98.2%` of OOD edges).
+- **Next Unlock (`ASTRA-75-DET-ORDER-WEDGE`):** Enforce PI Prompt #35 separation — (1) deterministic tape-order graph resolution (`last-binding-write-wins` on exact `pos(e)`, `0` LLM tournament passes), and (2) compare zero-weight `MGC3(ln 2) + DET-ORDER` head-to-head against a tiny single-pass OOD-trained frozen-state edge classifier `W_edge` (`<= 8,192` params, `0` backbone edits, verified zero n-gram/entity/template overlap with all eval suites) + `DET-ORDER`.
+
+
+### `PREREG-ASTRA75-DET-ORDER-WEDGE-20261231` (2026-12-31T02:37:00Z) — `ASTRA-75-DET-ORDER-WEDGE`: Deterministic Tape-Order Provenance Graph × Single-Pass OOD-Trained `W_edge` (`LPI-431` / `kernels#103`)
+- **Worker:** `gpt-6.3-astra --thinking xhigh --scope systems` (`task-109225`, `astra-frontier` slot 1, normal speed).
+- **Brief SHA-256:** `a03ac6d56d62600deb8baaedfa20576b4923d8fa0b0c3e54ed7c1aa18aeb3c5c` ([BRIEF_ASTRA75_DET_ORDER_WEDGE.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/astra75_det_order_wedge/BRIEF_ASTRA75_DET_ORDER_WEDGE.md)).
+- **Protocol:** Frozen `Qwen2.5-1.5B-Instruct` (`989aa7980e4c`, `0` backbone edits); deterministic monotonic tape-order provenance graph state machine (`DET-ORDER`, `0` LLM pairwise passes) comparing zero-weight `MGC3(ln 2) + DET-ORDER` vs sole primary single-pass `W_edge + DET-ORDER` (`<= 8,192` scalar params, trained strictly on synthetic maritime/botanical/observatory/library domains with verified `DISJOINTNESS_AUDIT.json`: `0` entity, `0` relation, `0` 4-gram overlap with all eval suites). Preregistered kill gates: `KG-1` (`0` residual, `>=45` mut `100%`, `3x R4`, `0` overlap), `KG-2` (`DOC>=64/72`, `edit_stress>=180/216`), `KG-3` (`T1-T3>=540/648`, `OOD-58>=330/360`, `OOD-512K>=66/72`), `KG-4` (`<=3,300 MiB` flat, `<120 ms` @ 512K, `<150 ms` `edit_stress`, `<=2/648` null, real NVML, `<50 MiB` teardown).
+
+
+### `AUDIT-BLINDED-OPUS65-20261231` (2026-12-31T02:39:00Z) — Cross-Family Blinded RO Audit of `CLAUDE-OPUS-65` (Equiangular Lines `1/7` & Infinite Family $a \equiv 7 \pmod{18}$)
+- **Auditor:** `gpt-6.3-astra --thinking xhigh --read-only` (`task-109170`, `13m22s`, `rc=0`) on snapshot `equiangular_1_7_audit` (**deleted post-verdict: `SNAP_DELETED_OK`**).
+- **Verdict:** **`FAIL`** (release-blocked by `B1`–`B4`; **100% of numerical bounds & core mathematical proofs independently survived!**) ([AUDIT_OPUS65_VERDICT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/AUDIT_OPUS65_VERDICT.md), `51bc7f6e41ed`, `866L`).
+- **Independently Verified `PASS` (Zero Counterexamples Found):**
+  - **Theorem 1.1 (Infinite family $a \equiv 7 \pmod{18}$, $d=(6a^2-a+1)/9$):** `PASS` — **`N2_provisional` retained** (first member $a=7$ `N0`-derivable).
+  - **All 15 angle-`1/7` improvements** (retaining **`N2_provisional`** on $N_{1/7}(31)\le 81$, $N_{1/7}(36)\le 131$, $N_{1/7}(38)\le 164$), **all 18 additional-angle improvements** (retaining **`N2_provisional`** on `U` rows & `Z` rows at `(9,49)` and `(11,71)`), **explicit 18-line construction $N_{1/7}(14)=18$**, **Lemma 2.3 + small factor lists**, **structural obstruction proofs**, **Corollary 7.1 itself**, **`87/87` mutants killed (in-memory)**, **`3x R4` byte-identical**.
+- **Release-Blocking Defects to Repair (`CLAUDE-OPUS-65B`):**
+  - **`B1`:** Verifier completeness guard accepts duplicated spectra in headline computational proofs -> enforce distinct canonical spectra + pinned completeness.
+  - **`B2`:** `REPORT.md:33` false assertion that integrality forces eigenvalues onto $2\mathbb{Z}+1$ (counterexample: $2K_4 \sqcup 4K_1$ has eigenvalues $2 \pm \sqrt{33}$) -> replace with algebraic-integrality statement matching Lemma 2.1 + qualify tiny-diagonal heuristic (odd diagonal 5).
+  - **`B3`:** Simplex edge-midpoint justification for necessity of $s+t<0$ in Corollary 7.1 is invalid -> replace with a valid necessity witness or remove the invalid claim while keeping proved Corollary 7.1 intact.
+  - **`B4` (`B4.1`–`B4.4`):** Honest Law-4 novelty reclassification & citations (Greaves 2018 Lemma 4.5 / Cor 4.6 / Cor 2.8, GSY 2021 Lemmas 2.7–2.8; reclassify `d=29`, cubic/C/D rows, `(11,84)` Z-row as `N0`-derivable; credit tensor method for 18-line construction; keep `N2_provisional` strictly on surviving frontier results).
+  - **Hardening (`W1`–`W9`):** Fix `d=18` attribution, strict CLI rejection & `--check` safety, exact root checks without approximate endpoints, stronger AST lint, RO-safe in-memory mutation fallback (`mutate_equiangular.py`), and minor wording/citation fixes.
+- **Next:** Dispatch **`CLAUDE-OPUS-65B`** (`claude-opus-5-6 --thinking high --scope pure-lean`, `claude-pure-math` slot 2) -> clean blinded RO re-audit -> `Foundation-0/math0`.
+
+## AUDIT-OPUS62C-SEALED-20261231 (2026-12-31T02:48Z) — `OPUS-62C` Complete Multipartite $d$-Rigidity (`2 <= d <= 16`) 100% Sealed & Ready to Ship
+- **Track:** `EXP-DEC30-OPUS62-RIGIDITY-D10-13` (`opus62_multipartite_rigidity_d10_13`).
+- **Fixes Applied (`VIBE-OPUS62C-GUARDS` `task-109074`, `mistral-5-0-flash` + standalone 0-token R4 seal `task-109252`, `5m56s`, `rc=0`):**
+  - Closed every Blocker & Warning from blinded RO re-audit `REAUDIT_OPUS62B_VERDICT.md` (`a0e34ddcc6a8`): strict arity/`int` validation (`B1`), pinned 4-part wedge IDs & non-`None` rank coverage (`B2`), reject unknown `--only` sections (`B3`), unconditional zero-extension proof for Proposition 6(a) (`B4`), non-center correction count fixed to **`50,447`** (`W3`), full whole-split pins (`W5`).
+  - `OPUS62_DATA.json` preserved byte-identically (`258df7f6485c4c23`).
+- **Verification (`OPUS62C_R4_SEALED_OK`):**
+  - `verify_opus62.py` (`a98026ace12d`): **`15,955/15,955` exact checks, `0` fail** across all 3 R4 modes (`verify_opus62.out.txt` `9a03a74000c2`, `0` stderr).
+  - `mutate_opus62.py` (`8889902e8125`): **`168/168` mutants killed, `0` survived** across all 3 R4 modes (`mutate_opus62.out.txt` `fdd94631b43c`, `0` stderr).
+  - `run_r4.py --check`: **`R4 CHECK PASS`** (`R4_PARITY.json` `d95bc897d3d0`), **`11/11` `SHA256SUMS.txt` OK**.
+- **Next:** Dispatch **`VIBE-OPUS62-SHIP`** (`mistral-5-0-flash --thinking high`, `vibe-ship` slot 1) to publish clean build-in-public PR to `Foundation-0/math0` (`studies/multipartite-d-rigidity/` + `#54` tracker comment) AND post verified, `apros 0/0`, `0`-leak research update (or PR per repo `CONTRIBUTING.md`) on `1337isnot1337/solved-conjectures#3657`.
+
+## AUDIT-OPUS66-SZZ-POWERS-20261231 (2026-12-31T02:48Z) — `CLAUDE-OPUS-66` Sylvester–Zamaraev–Zhukovskii (`arXiv:2611.15299`) Slow-Factorial Gap Closed (`N2_provisional`) + Honest Law-4 Problem 8 Attribution (`N0`)
+- **Worker:** `claude-opus-5-6 --thinking high --scope pure-lean --fail-on-fallback` (`task-109211`, `15m42s`, `rc=0`, `H4_CLEAN_OK`).
+- **Report:** [OPUS66_SZZ_POWERS_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/OPUS66_SZZ_POWERS_REPORT.md) (`faf4653bf2ec`), [MANUSCRIPT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/MANUSCRIPT.md).
+- **Honest Law-4 Verdict & Scope:**
+  1. **Problem 8 (powers of small hereditary classes):** Answer **YES**, honestly tagged **`N0`** (prior claim on `1337isnot1337/solved-conjectures#3658` since Dec 27 with proof sketch + removed Zenodo preprint `10.5281/zenodo.25143900` by Z. He; full conditional write-up provided, relying on `arXiv:2611.15299` main theorem).
+  2. **Pivot Breakthrough (`N2_provisional`):** Closed the open "slow factorial" neighbourhood-complexity gap in `arXiv:2611.15299` for hereditary graph classes of speed $(n!)^{1+\varepsilon}$ ($0 < \varepsilon < 1$, previously bounded between $n^{1+\varepsilon^2/64}$ and $n^{1+\varepsilon+o(1)}$): proved the exact maximum order is **$\Theta_\varepsilon((n \log n)^{1+\varepsilon})$**! Lower bound (`N2_provisional`): hereditary closure of 1-subdivisions of $G(n,p)$ along $n=2^i$ with $p = \gamma(\log n)^{1+\varepsilon} n^{-(1-\varepsilon)}$ (first-moment speed $o((n!)^{1+\varepsilon})$); upper bound (`N1`): sharper $t = n \log n$ counting parameter.
+  3. **Sharpness (`N1`):** For every $\delta > 0$, some class of speed $C^n (n!)^{1+\delta}$ has an $r$-th power class containing all graphs (showing "small" cannot be relaxed in Problem 8).
+- **Verification (pre-audit):** `verify_szz_powers.py` (`17` checks, `234,755` exact cases, `0` fail); `mutate_szz_powers.py` (`48/48` killed: 30 semantic, 17 pinned-count, 1 manifest; `0` survived, `0` misattributed; 2 initial survivors fixed by extending Case 2 grid to $N = 2^{64}$); `run_r4.py` `3x R4` byte-identical (`R4_RECEIPT.json`, `0` AST float/assert/true-div); `6/6` `SHA256SUMS.txt` OK.
+- **Next:** Stage leak-free RO snapshot `$HOME/.cache/aletheia-snaps/szz_powers_audit/` and launch blinded cross-family **`AUDIT-OPUS66`** (`gpt-6.3-astra --thinking xhigh --read-only`, `ro-audit` slot `0/1`).
+
+## PREREG-OPUS67-LONELY-RUNNER-SPECTRUM-20261231 (2026-12-31T02:50Z) — Giri–Kravitz Lonely Runner Spectrum Conjecture 1.5 ($n \ge 4$)
+- **Target:** Giri–Kravitz, *The structure of Lonely Runner spectra* (`arXiv:2304.01462`, Math. Proc. Cambridge Philos. Soc. 180, 2026), Conjecture 1.5 (`google-deepmind/formal-conjectures` PR `#13236`, open for $n \ge 4$).
+- **Worker:** `claude-opus-5-6 --thinking high --scope pure-lean --fail-on-fallback` (`H4`-clean pure math, CPU-only, exact `int`/`Fraction` arithmetic, RO-safe mutation suite, `3x R4` parity).
+- **Brief:** [BRIEF_OPUS67_LONELY_RUNNER_SPECTRUM.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus67_lonely_runner_spectrum/BRIEF_OPUS67_LONELY_RUNNER_SPECTRUM.md).
+- **Kill / Success Gates:** Primary-source exact statement verification (`arXiv:2304.01462` + PR `#13236`) + full-text 2023–2026 prior-art check (`N0`/`N1`/`N2_provisional` honesty) + either exact proof/counterexample for Conjecture 1.5 ($n=4$ or general $n$) or pivot to sharpest open theorem in `arXiv:2304.01462`, backed by exact dual-certificate $\mathbb{Q}$ verifier, `100%` RO-safe mutation kill, `3x R4`, and blinded cross-family RO audit.
+
+## AUDIT-ASTRA75-DET-ORDER-WEDGE-20261231 (2026-12-31T03:00Z) — `ASTRA-75-DET-ORDER-WEDGE` (`kernels#103`, RTX 3080, `PARTIAL` — Exact Orthogonality Bedrock Isolated!)
+- **Worker:** `gpt-6.3-astra --thinking xhigh --scope systems` (normal speed, `task-109225`, `22m53s`, `rc=0`, single guarded RTX 3080 run, clean teardown `2 MiB / 0% / 13.41 W`).
+- **Report:** [ASTRA75_DET_ORDER_WEDGE_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/astra75_det_order_wedge/ASTRA75_DET_ORDER_WEDGE_REPORT.md) (`7716107f182b`), `DELIVERY_SHA256SUMS.txt` OK, `92/92` mut killed (`0` survivors, `0` misattributed), `3x R4` byte-identical, `DISJOINTNESS_AUDIT.json` **`0` overlap** across 13 populations (803 entities, 16 roles, 765 masked templates, 5,937 word 4-grams, 11,560 BPE 4-grams).
+- **Verdict:** **`PARTIAL` (`KG-1/4 PASS`, `KG-2/3 FAIL` — no fallback/post-hoc arm promotion):**
+  - `W_edge` (`6,146` FP32 params, `0` backbone edits) + `DET-ORDER` vs zero-weight `MGC3(ln 2) + DET-ORDER` (and `ASTRA-74`):
+    - **`DOC-FRAME-72`:** `60/72` (`67/72` isolated, **`72/72` nonbinding rejected**, `0` decoys, `0` order flips, `29/36` both frames) vs `MGC3 44/72` (`36/72` nonbinding).
+    - **`T1–T3`:** **`445/648`** (`+245` vs `MGC3 200/648`, `+125` vs `ASTRA-74 320/648`; **`1,556/1,600 = 97.25%`** nonbinding rejected vs `44/1,600` for `MGC3`).
+    - **`edit_stress`:** **`149/216`** (`+149` vs `MGC3 0/216`, `+107` vs `ASTRA-74 42/216`; `781/801 = 97.5%` nonbinding rejected; `188/214` multi-write slots resolved).
+    - **`OOD-58` & `OOD-512K`:** `W_edge` collapsed to `64/360` & `17/72` (`397/876 = 45.3%` true writes accepted; `Logbook listing 49/329`, `"friend"` in logbook `2/115`), whereas zero-weight **`MGC3(ln 2)` scored `317/360` & `62/72`** (`842/876 = 96.1%` true writes accepted; `Logbook listing 320/329`, `"friend"` `110/115`).
+    - **Latency, VRAM, Nulls & Real NVML:** **`95.434 ms` mean edit latency (`11.24×` faster than `ASTRA-74` `1,072.806 ms`)**, **`38.301 ms` mean at 512K**, **flat `2,970.482 MiB` peak (`0 B` OOD range `16K..512K`; `3,009.335 MiB` global)**, **`0/648` short null & `0/360` OOD null**, `77.7–79.2 W` board NVML (`66,181 tok/J` OOD-58; `216.28 J` across `37.75M` logical tokens at `512K`).
+- **SOP-25 / SOP-27 Bedrock Isolation:** Raw `1,536`-d hidden-state ridge probe `W_edge` (`6,146` params) overfits the **genre/lexical register subspace** (`Logbook listing 49/329` vs `Notary certification 206/285`) while crushing decoy rejection (`1,556/1,600`), whereas backbone semantic log-odds (`MGC3`) project out genre nuisance (`842/876 = 96.1%` OOD) while failing decoy rejection (`44/1,600`) due to uncalibrated `A`-prior bias in a single 3-way letter prompt.
+
+## PREREG-ASTRA76-SEMCAL-NOISECANCEL-20261231 (2026-12-31T03:00Z) — `ASTRA-76-SEMCAL-NOISECANCEL`: Low-DOF Backbone Semantic-Logit Calibration (`<= 48` Params) + Context Noise Cancellation ($\Delta\phi = \phi(p,c) - \phi(\emptyset,c)$) + `DET-ORDER`
+- **Core Idea (SOP-25 Inversion + PI Turn-47 Observer Noise Cancellation):** Replace `6,146`-param raw hidden-state probe $W_{\text{edge}}(h_{\text{raw}})$ with a **$\le 48$-parameter** calibrator $W_{\text{cal}}$ over the frozen backbone's own **domain-invariant semantic log-odds** (cyclic-debiased `MGC` channels: assertion, epistemic nonbinding/negation/hearsay, retraction, original `MGC3`) **plus exact context-cancellation delta** $\Delta\phi(p, c) = \phi(p, c) - \phi(\emptyset, c)$ (which cancels genre/entity/relation baseline bias $g(c)$ verbatim!), fit strictly on zero-overlap `SYNTHETIC75` (`0` overlap verified) with `0` backbone edits and exact `DET-ORDER` replay.
+- **Brief:** [BRIEF_ASTRA76_SEMCAL_NOISECANCEL.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/codex_ultra_blitz_dec29/astra76_semcal_noisecancel/BRIEF_ASTRA76_SEMCAL_NOISECANCEL.md).
+- **Kill Gates:** `KG-1` (`<= 48` FP32 params, `0` backbone edits, `0` overlap, `100%` mut, `3x R4`); `KG-2` (`DOC-FRAME-72 >= 64/72`, `<=2` decoys/flips, `edit_stress >= 180/216`); `KG-3` (`T1-T3 >= 540/648`, `OOD-58 >= 324/360`, `OOD-512K >= 65/72`); `KG-4` (VRAM `<= 3,300 MiB`, `0 B` OOD range, `512K < 150 ms`, edit `< 200 ms`, nulls `<= 2/648` & `<= 2/360`, real 5 ms NVML + `< 50 MiB` teardown).
+
+## AUDIT-OPUS65B-REPAIRED-20261231 (2026-12-31T03:02Z) — `CLAUDE-OPUS-65B` Equiangular `1/7` & Infinite Non-Attainment Family All `B1`–`B4` + `W1`–`W9` Repaired
+- **Worker:** `claude-opus-5-6 --thinking high --scope pure-lean --fail-on-fallback` (`task-109243`, `20m52s`, `rc=0`, `H4_CLEAN_OK`).
+- **Receipt:** [OPUS65B_REPAIR_REPORT.md](file://[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/OPUS65B_REPAIR_REPORT.md) (`e50be8eee548`).
+- **Repairs Verified (`0` Theorems/Bounds Changed or Withdrawn):**
+  - `B1`: `Ledger` + independent Hermite-matrix second enumeration (`hermite_factors`, `certified_spectra`, `exact_cover`) kills all duplicate/replace/pad/omit/early-return/double-registration mutations (audit repro script now fails exit 1).
+  - `B2`: Replaced false $2\mathbb{Z}+1$ lattice statement with algebraic-integer statement + verified $2K_4 \sqcup 4K_1$ ($2 \pm \sqrt{33}$) counterexample.
+  - `B3`: Deleted invalid simplex argument; replaced with exact finite geometric witness at ratio 7 — **`11,011` lines of `PG(5, 3)` give `11,011` unit vectors in $\mathbb{R}^{364}$ with $s=1/4, t=0$ while $N_{1/7}(365) \le 10,194$ by new Lemma 7.3 ($N_{1/7}(d) \le 28d-26$) & Proposition 7.4!** (Must be audited in blinded RO re-audit!)
+  - `B4` (`B4.1`–`B4.4`): Full Law-4 honest novelty & attribution (`Greaves 2018`, `GSY 2021`, `GKMS 2016`, `DLY 2026`; `d=29`, `C`/`D` rows, `(11,84)` reclassified `N0`/`N0`-derivable; `N2_provisional` retained strictly on Theorem 1.1, $N_{1/7}(31)\le 81$, $N_{1/7}(36)\le 131$, $N_{1/7}(38)\le 164$, `U` rows, and `Z` rows `(9,49)` & `(11,71)`).
+  - `W1`–`W9`: `d=18` Greaves-Syatriadi 2024 attribution, known exact dims listed, strict `argparse` (`--write` opt-in, 9 bad-arg tests), exact Sturm endpoints `0`/`1`, uniform `hygiene` dict, full box enumeration, RO-safe in-memory mutation runner (`143/143` killed under read-only filesystem!).
+- **Verification:** `verify_equiangular.py` `29/29` checks `0` fail; `mutate_equiangular.py` **`143/143` killed read-only** (`0` survivors, `0` misattributed); `run_r4.py --check` `3x R4` byte-identical; `6/6` `SHA256SUMS.txt` OK.
+- **Next:** Stage leak-free RO snapshot `$HOME/.cache/aletheia-snaps/equiangular_1_7_reaudit/` and run blinded cross-family **`REAUDIT-OPUS65B`** (`gpt-6.3-astra --thinking xhigh --read-only`), checking `B1`–`B4`, `W1`–`W9`, AND newly added Lemma 7.3 / Proposition 7.4!
+
+## AUDIT-OPUS64C-SEALED-20261231 (2026-12-31T03:03Z) — `OPUS-64C` ($J_3(\mathbb{O})$ 13 MUBs / $G_9$ / $Q_8$) 100% Sealed & Ready to Ship
+- **Track:** `EXP-DEC31-OPUS64-J3O-G9-MUBS` (`opus64_j3o_g9_octonionic_mubs`).
+- **Fixes Applied (`VIBE-OPUS64C-GUARDS` `task-109184`, `mistral-5-0-flash` + standalone 0-token R4 seal `task-109307`):**
+  - Closed every `REAUDIT_OPUS64B` Blocker & Warning: fixed counterexample multidegree `(4,3,4) -> (6,3,6)` + exact homogeneity check (`U.counterexample_multidegree_(6,3,6)_exact_homogeneity`), closed all 14 `B3` fail-closed evaluation-operand & strict CLI guards (`5/5` CLI mutants exit 2, `CLI_REJECT_VERIFY_OK`), aligned `W3`/`W4` & unique mutant replacements, fixed `run_r4.py` uniform `source_hygiene` dict & explicit manuscript check.
+- **Verification:** `verify_j3o_g9_mubs.py` **`113/113` checks passed, `0` failed**; `mutate_j3o_g9_mubs.py` **`182/182` mutants killed** (`0` survived, `0` misattributed, `0` crashed; sweeps **`335/335`**: `286/286` triples, `39/39` slice coords, `10/10` moduli points; `113/113` checks covered); `run_r4.py` & `run_r4.py --check` **`R4 PASS`** (`3` modes byte-identical, `0` stderr); **`11/11` `SHA256SUMS.txt` OK**.
+- **Next:** Ship clean build-in-public PR to `Foundation-0/math0` (`studies/j3o-g9-octonionic-mubs/` + `#54`) in next open `vibe-ship` slot.
+
+---
+## AUDIT-SHIP-VIBE-SWARM-GH-20261231 — `siliconcordat/mistral-vibe-swarm` Public OSS Release (`LPI-435`)
+- **Timestamp:** `2026-12-31T03:10:00Z`
+- **Worker / Lane:** `VIBE-SHIP-SWARM-GH` (`mistral-5-0-flash --thinking high --scope systems`, `task-109348`, `6m27s`, `rc=0`)
+- **Receipt:** `publish/mistral-vibe-swarm/SHIP_GH_RECEIPT.md` (`sha256: e0f43d99734e...`, `3621 B`)
+- **Public Repository:** `https://github.com/siliconcordat/mistral-vibe-swarm` @ `aa5fb25ed0530f19ea8d3d3b1b580583233ed019` (`main`, 22 files, Apache-2.0, public, `code-scanning: configured`, repo-rate-limit `0/10` -> `1/10`)
+- **Verification (Staged & Fresh Clone):**
+  - `tests/verify_vibe_swarm.py`: `17/17` named checks PASS
+  - `tests/mutate_vibe_swarm.py`: `63/63` mutations killed (`100%`, `0` survivors)
+  - `tests/run_r4.py`: `3x R4` (`-I -B`, `-I -O -B`, `-I -B -W error`) byte-identical stdout, `0` stderr bytes
+  - `sha256sum -c SHA256SUMS.txt`: `21/21` OK
+  - `verify_apros_gate.py --dupes --strict`: `0/0` staged & live on `README.md` and `upstream_patch/README.md`
+  - Leak scan (staged & fresh clone): `0` hits across internal IDs, host paths, secrets, em/en dashes, vendor names, forbidden files
+  - Staging cleanup: `STAGING_DELETED_OK`
+- **Verdict / Scope:** `VERIFIED / SHIPPED` (`N2_oss_release`, `exact`, `global`, `LPI-435` kept `ALIVE` for production Vibe Swarm #2+ runs).
+
+---
+## AUDIT-REAUDIT-OPUS65B-20261231 — Blinded RO Re-Audit of Repaired `OPUS-65B` (Equiangular Lines `1/7` & Infinite Non-Attainment)
+- **Timestamp:** `2026-12-31T03:14:00Z`
+- **Worker / Lane:** `REAUDIT-OPUS65B` (`gpt-6.3-astra --thinking xhigh --read-only --scope pure-lean`, `task-109345`, `10m36s`, `rc=0`)
+- **Snapshot:** `$HOME/.cache/aletheia-snaps/equiangular_1_7_reaudit/` (`SNAP65B_LEAK_SCAN=NONE`, `6/6` `SHA256SUMS` OK; **DELETED POST-VERDICT: `SNAP65B_DELETED_OK`**)
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/REAUDIT_OPUS65B_VERDICT.md` (`sha256: 3fbbb3b074a5...`, `960` lines)
+- **Overall Verdict:** **`FAIL`** (Mathematical results & bounds **100% PASS**; verifier completeness-guard hardening + 1 Greaves Corollary 4.6 wording scope fix required -> `OPUS-65C`)
+- **Verified Passing Items:** `B2` (algebraic integrality + tiny diagonals), `B3` (Lemma 7.3 $N_{1/7}(d)\le 28d-26$ + Proposition 7.4 `11,011` lines in `PG(5,3)`/`R^364` independently reconstructed + Cor 7.1/Rem 7.2), `W2` (literature), `W4` (Sturm endpoints, `2,574` extra tests), `W5` (hygiene), `W6` (full coefficient boxes), `W7` (RO in-memory mutation `143/143`), `[S]`, `[GoS]`.
+- **Remaining Fixes (`OPUS-65C`):** `B1` (`10/23` surviving adversarial completeness mutations in generic table loops / `exact_cover`), `B4`/`W1`/`W9` (narrow comparison between Theorem 5.2 and Greaves's Corollary 4.6), `W3` (mixed `-h --bogus` CLI flag rejection), `W8` (generic wrapper branch coverage).
+
+---
+## PREREG-LPI436-N0SYS-WEFT96-20261231 — Lossless T0 Harvest & Interposition of `Foundation-0/n0sys` (#1) and `weft-loom#96` (`LPI-436`)
+- **Timestamp:** `2026-12-31T03:19:00Z`
+- **Portals:** `Foundation-0/n0sys` (repo + issue `#1`, research tooling brainstorming) and `weft-loom#96` (inference architecture brainstorming)
+- **Brief:** `scratch/sprint_dec24/portal_lpi436_n0sys_weft96/BRIEF_LPI436_HARVEST.md`
+- **Plan:** Full SOP-9/18/19 verbatim T0 harvest via `mistral-5-0-nano` -> bare-operator extraction + cross-pillar interposition -> falsifiable tooling & inference-architecture strikes (`H4`-safe: zero Claude on inference/ML!).
+
+
+---
+## AUDIT-SHIP-OPUS62-MATH0-20261231 — Complete Multipartite $d$-Rigidity ($2 \le d \le 16$) Shipped to `Foundation-0/math0#520`
+- **Timestamp:** `2026-12-31T03:29:00Z`
+- **PR URL:** `https://github.com/Foundation-0/math0/pull/520` (`study/multipartite-d-rigidity` @ `194d5b09731cafded0443dc4570defb8e73cee5b`)
+- **Tracker Comments:** `https://github.com/Foundation-0/math0/issues/54#issuecomment-8242658697` · `https://github.com/1337isnot1337/solved-conjectures/issues/3657#issuecomment-8242666478`
+- **Receipt:** `scratch/sprint_dec24/pure_math_physics/opus62_multipartite_rigidity_d10_13/SHIP_PR_RECEIPT.md` (`sha256: 72e41ac0f5c0...`)
+- **Verification:** Fresh-clone `11/11` `SHA256SUMS.txt` OK, `python3 -I -B run_r4.py --check` (`R4 CHECK PASS`, 3x byte-identical across `-I -B`, `-I -O -B`, `-I -B -W error`), `15,955/15,955` exact checks, `168/168` mut killed, `verify_apros_gate.py --dupes --strict` `0/0` staged & live across PR body + both comments, `0` leaks, `STAGING_DELETED_OK`.
+
+---
+## AUDIT-SHIP-OPUS64-MATH0-20261231 — $J_3(\mathbb{O})$ 13 MUBs / $G_9$ / $Q_8$ Shipped to `Foundation-0/math0#521`
+- **Timestamp:** `2026-12-31T03:29:00Z`
+- **PR URL:** `https://github.com/Foundation-0/math0/pull/521` (`study/j3o-g9-octonionic-mubs` @ `f44e59c59564d2e86a10117e5b239a7132f91df4`)
+- **Tracker Comment:** `https://github.com/Foundation-0/math0/issues/54#issuecomment-8242905909`
+- **Receipt:** `scratch/sprint_dec24/pure_math_physics/opus64_j3o_g9_octonionic_mubs/SHIP_PR_RECEIPT.md` (`sha256: 7eb3b5915d79...`)
+- **Verification:** Fresh-clone `10/10` `SHA256SUMS.txt` OK, `113/113` checks (`0` fail), `182/182` mut killed + `335/335` sweeps, `5/5` CLI exit 2, `3x R4` byte-identical/`0` stderr (`R4 PASS`), `verify_apros_gate.py --dupes --strict` `0/0` staged & live (`README.md`, PR body, `#54` comment), `0` leaks, `STAGING_DELETED_OK`.
+
+---
+## AUDIT-ASTRA76-SEMCAL-NOISECANCEL-20261231 — Semantic Logit Calibration & Context Subtraction on RTX 3080 (`LPI-431` / `kernels#103`)
+- **Timestamp:** `2026-12-31T03:29:00Z`
+- **Report:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra76_semcal_noisecancel/ASTRA76_SEMCAL_NOISECANCEL_REPORT.md` (`sha256: fbac2c6bf4f2...`)
+- **Preregistration:** `PREREGISTRATION_GPU76.json` (`sha256: a3f975780911...`)
+- **Preregistered Verdict:** **`FAIL`** (`KG-1 PASS`, `KG-2/3/4 FAIL`), **Preregistered Secondary Comparison (`Δφ` context subtraction vs 6-feature no-delta): `PASS` on ALL 5 populations!**
+- **Headline Exact Metrics (Qwen2.5-1.5B-Instruct frozen `dd924a11b4c2`, 30 FP32 params / 120 B, `0` overlap across 13 populations, `106/106` mut killed, `3x R4` byte-identical):**
+  - `DOC-FRAME-72`: Primary `20/72` vs No-delta `8/72` (`+12`, `12/0` W/L) vs `MGC3` `45/72` vs `FIXED` `38/72` (req `>= 64`). **Competing choice accuracy: `72/72` (`36/36` swaps); ALL 52 misses = uncontested singleton writes dropped elsewhere in chain!**
+  - `T1–T3`: Primary `234/648` vs No-delta `173/648` (`+61`, `73/12`) vs `MGC3` `200/648` (req `>= 540`). Nonbinding rejected `1,407/1,600` (MGC3 `46/1,600`).
+  - `Edit stress`: Primary `67/216` vs No-delta `54/216` (`+13`, `22/9`) vs `MGC3` `0/216` (req `>= 180`).
+  - `OOD-58`: Primary `93/360` vs No-delta `53/360` (`+40`, `43/3`) vs `MGC3` `316/360` (req `>= 324`). Genuine OOD writes retained: Primary `488/876` (`55.7%`) vs No-delta `354/876` vs `MGC3` `841/876` (`96.0%`).
+  - `OOD-512K`: Primary `17/72` vs No-delta `12/72` (`+5`, `6/1`) vs `MGC3` `62/72` (req `>= 65`).
+  - **Nulls & Resources:** Scrambled `0/648` short, `1/360` OOD; peak allocated `3,139.11 MiB` (`<= 3,300`), `0 B` OOD range, `2 MiB` post-exit teardown; latency `310.044 ms` @ 512K (req `< 150 ms`), `742.054 ms` edit (req `< 200 ms`); NVML 5ms `79.65 W`, `0.0000471 J/tok` @ 512K, `16.126 Wh` run.
+- **SOP-25 Three Isolated Structural Failure Modes (Mandatory SOP-27 Peel Queued):**
+  1. **Uncontested-Singleton vs. Contested-Adjudication Conflation:** Single global 3-class threshold nailed `72/72` DOC competing choices and rejected `1,407/1,600` nonbinding edges yet dropped `52/52` DOC & `255/267` OOD uncontested singleton writes.
+  2. **Non-Additive Genre Logit Shift (`GENRE76.json`):** Subtraction contracted revocation genre spread (`2.464 -> 1.656`) but widened assertion (`2.147 -> 2.351`) and nonbinding (`2.205 -> 2.620`), falsifying pure additive framing noise in frozen 1.5B logits.
+  3. **Batch-Size BF16/SDPA Drift (`ORDER76.json`):** Moving identical input from batch-27 to batch-9 shifted write-minus-nonbinding margin `+0.083 -> -0.181`, causing both DOC order flips upstream of integer `DET-ORDER` replay.
+
+
+---
+## AUDIT-SOP27-LPI436-20261231 — SOP-25/27 Recursive Why-Peel (`n0sys#1` × `weft-loom#96`)
+- **Timestamp:** `2026-12-31T03:33:00Z`
+- **Artifact:** `scratch/sprint_dec24/portal_lpi436_n0sys_weft96/SOP27_WHY_PEEL_LPI436.md` (`sha256: 24127aa1a68e...`, `11,278 B`) + exact-$\mathbb{Q}$ witness script `verify_sop27_lpi436.py` (`3x -I` bit-identical, 0 floats, 0 bare asserts).
+- **Verified T4 Bedrock Certificates (`N1`):**
+  1. **Certificate α (Operator-Semigroup Quotient Collapse):** Proves `#65`'s `512/512` tie occurs because associative+commutative in-template operators collapse `|ExecutionGraphs / ~| = 1`; execution topology beats linear schedules iff non-associative join (fan-in $\ge 2$) + non-commutative operators + min vertex separator / cut-rank $\ge 2$ (minimal diamond witness verified).
+  2. **Certificate β (Pairwise Classifier Impossibility):** Minimal 3-node / 2-edge counterexample proving no local/pairwise edge classifier can capture global dependency-closure retraction labels (`G1` vs `G2` identical pairwise features, opposite binding status); refutes both "better local features" and "local lazy adjudication" (`FALSE_BEDROCK`).
+- **Direct Downstream Dispatches:**
+  - **Mistral Vibe Swarm #2 (`n0sys-phase0-swarm`, PID `1218924`, 4 `mistral-5-0-flash` workers, `--max-concurrent 2`):** LIVE building `Foundation-0/n0sys` Phase 0 deterministic controls (versioned append-only schema + `dependency_closure_hash`, full DAG adjudication with abstention, pure read-only Verge `Q_Schur` `9/2` adapter, all 4 known-answer fixtures, bounded runner, `100%` mut, `3x R4`).
+  - **`ASTRA-77` (`BRIEF_ASTRA77_WEFT96.md` staged):** Queued behind active slot (`weft-loom#96` exact-$\mathbb{Q}$ theory counterexamples + CPU `2×2×2` out-of-template pilot with Regime A `#65` tie control + Regime B cut-rank $\ge 2$ non-assoc/non-comm DAGs).
+
+---
+## PREREG-OPUS68-J3O-G9-SUPREMUM-20261231 — Global Supremum of $\|G_9\|^2$ on $J_3(\mathbb{O})$ (`CLAUDE-OPUS-68`)
+- **Timestamp:** `2026-12-31T03:33:00Z`
+- **Target:** Open conjecture from `Foundation-0/math0#521` (`OPUS-64` §1/§6/§11): prove or refute $\sup \|G_9(A,B,C)\|^2 = \frac{50053 + 95489\sqrt{2329}}{6718464}$ over traceless norm-2 triples in $J_3(\mathbb{O})$ (plus optional global geometry of 12D fourth-frame space).
+- **Brief:** `scratch/sprint_dec24/pure_math_physics/opus68_j3o_g9_supremum/BRIEF_OPUS68_J3O_G9_SUPREMUM.md` (`sha256: e7685be59ada...`).
+- **Execution:** `claude-opus-5-6 --thinking high --fail-on-fallback --scope pure-lean` (`task-109560`, 100% offline off `./sources/`, `H4`-clean).
+- **Note on `OPUS-67` Routing (`LPI-434`):** `claude-opus-5-6` hit a false-positive server `cryptanalysis` classifier on Lonely Runner Diophantine/lattice phrasing (`rc=4`, `3.5s`); routed cleanly per `LPI-434` to `gpt-6.3-astra --thinking xhigh` (`task-109551`, `ASTRA-OPUS67-LRS5`, 100% offline on open $n \ge 5$).
+
+
+---
+## AUDIT-OPUS65C-SEALED-20261231 — Equiangular Lines `1/7` Final Hardening (`VIBE-OPUS65C-GUARDS`)
+- **Timestamp:** `2026-12-31T03:40:00Z`
+- **Seal Report:** `scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/OPUS65C_SEAL_REPORT.md` (`sha256: 70ec02902ee8...`)
+- **Verification:** All 5 `REAUDIT-OPUS65B` non-math items fixed cleanly (`B1.1`–`B1.3` post-loop/dispatch/wrapper completeness ledgers, `W3` mixed `-h --bogus` CLI exit 2, `B4`/`W1`/`W9` narrowed Greaves Cor. 4.6 scope); `29/29` checks, **`153/153` mutants killed** (`0` survivors, `0` misattributed, including all 10 new adversarial completeness mutants), `15/15` CLI probes, `3x R4` byte-identical (`stdout=b869a4dc7a623b40`, `json=a9c1d46dbce36e8b`), `6/6` `SHA256SUMS.txt` OK, zero mathematical theorems/bounds altered.
+- **Next:** `VIBE-OPUS65-SHIP` -> `Foundation-0/math0` (`studies/equiangular-lines-1-7-nonattainment/` + `#54`).
+
+---
+## AUDIT-OPUS66-BLINDED-20261231 — Blinded RO Cross-Family Audit of Slow-Factorial Graph Powers (`AUDIT-OPUS66`)
+- **Timestamp:** `2026-12-31T03:40:00Z`
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/AUDIT_OPUS66_VERDICT.md` (`sha256: a1bfc23b0cbf...`, `590` lines)
+- **Snapshot:** `$HOME/.cache/aletheia-snaps/szz_powers_audit/` — **DELETED POST-VERDICT (`SNAP66_DELETED_OK`)**.
+- **Overall Verdict:** **`PASS_WITH_FIXES`** — Central **`N2_provisional`** slow-factorial lower bound $\Theta_\varepsilon((n\log n)^{1+\varepsilon})$ (Theorem 1(a)), matching upper bound Theorem 1(b) (`N1`), and sharpness Proposition 9 (`N1`, actual quantifiers $\forall\delta>0\,\exists r\ge 2$) **ALL PASSED** independent reconstruction!
+- **Blockers & Warnings to Repair (`OPUS-66B`):**
+  - `B1` (`N0` Lemma 6): restrict trace encoding to $w \notin A$ (`d_r(x,x)=0` vs `d_r(y,x)=1` collision) -> constant $(K_0 r + 1)|A|$; rest of induction unchanged.
+  - `B2`: make `mutate_szz_powers.py` 100% read-only in-memory (zero CWD temp dirs) + harden `run_r4.py` subprocess/JSON error handling.
+  - `B3`: clarify Proposition 9 quantifier ($\forall\delta>0\,\exists r\ge 2$) AND fold in the sharp necessary lower bound $\delta \ge 1/(r-1)$ disproving fixed-$r$ universality!
+  - `W1`–`W5`: discard $b > \binom{a}{2}$ pre-$X$; clarify asymptotic speed $O((n!)^{1+\varepsilon})$; strengthen the 6 finite tests + add all 6 extra auditor mutations (`54+/54+` killed); propagate `-O`/`-W error` into mutation children; fix Zenodo tombstone provenance claim.
+
+---
+## PREREG-ASTRA77-WEFT96-20261231 — `weft-loom#96` Exact-$\mathbb{Q}$ Counterexamples & CPU `2×2×2` Out-of-Template Pilot (`ASTRA-77`)
+- **Timestamp:** `2026-12-31T03:40:00Z`
+- **Brief:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra77_weft96_graph_pilot/BRIEF_ASTRA77_WEFT96.md` (`sha256: 9b348c24c423...`)
+- **Scope:** Pure CPU (`CUDA_VISIBLE_DEVICES=""`, `gpt-6.3-astra --thinking xhigh`, `task-109586`, `H4`-safe). Part 1 exact-$\mathbb{Q}$ Theorems 1–3 (semigroup-quotient collapse, minimal small-graph counterexamples to pairwise/marginal rank heuristics `#96 §E`, global-closure Certificate β refinement); Part 2 preregistered CPU `2×2×2` + 5 controls + Regime A (`#65` tie reproduction) vs Regime B (cut-rank $\ge 2$ non-assoc/non-comm unseen compositions, `>= 5` paired seeds, matched params/tokens/FLOPs/ops, batch-size-invariant CPU eval).
+
+---
+## PREREG-LPI437-CAYLEY-FABRIC-F4-GLENNIE-20261231 — 5-Issue Org Portal Wave (`loom#15`, `train#8`, `kernels#113`, `math0#522`, `math0#523`)
+- **Timestamp:** `2026-12-31T03:46:00Z`
+- **Raw T⁰ Manifest:** `scratch/sprint_dec24/portal_lpi437_brainstorm5/RAW_MANIFEST.json` (`loom#15` `da41f154d8a7`, `train#8` `13224152f718`, `kernels#113` `6a9aa5613edf`, `math0#522` `6780ce27ee18`, `math0#523` `f514ce45dedd`).
+- **Track 437-A (`EXP-LPI437A-CAYLEY-FABRIC`, `loom#15`×`train#8`×`kernels#113`×`math0#522`):**
+  - **Pinned witness:** `math0#478` 432-node $AGL(2,3)$ `d_3_6.json` (`git blob 1b942c333fd1edb04841755f5bbaaecef571a48c`) vs matched-size `432` generalized Kautz (`x -> (-3x-i) mod 432, i=1,2,3`), `432` torus/mesh, `432` directed 3-regular random graph, and `336` VSD (never comparing mismatched sizes silently!).
+  - **Kill Gates:** (1) Exact replay of `math0#522` BFS `(1,3,9,26,75,173,145)`, mean `2134/431`, 1-fault diam `7`, AND `orda-aska` Kautz equal-split peak load (`775.5` vs `1151.5`); (2) Exact-$\mathbb{Q}$/int certificates for $\kappa, \lambda$, 2-fault worst-case diam, directed cut/expansion, and exact-payload collectives with explicit deadlock-freedom proof; (3) Single shared simulator/schema across `loom#15`/`kernels#113`/`train#8` modeling 6 unidirectional links vs 3 full-duplex cables separately for chiplet and rack switches, with compute-bound negative control and comm-bound positive control; (4) Pre-registered promotion gate: `>=10%` modeled communication energy OR E2E critical-path time reduction on `>=2` representative workloads at matched hardware budget without material p99 tail regression (negative/null outcomes published honestly).
+- **Track 437-B (`EXP-LPI437B-MATH0-523-F4-REDUCTION`, `Foundation-0/math0#523`):**
+  - **Kill Gates:** (1) Exact-$\mathbb{Q}$ independent octonion-matrix replay of BOTH issue controls: $C=\mathrm{diag}(1,0,-1)$, $A=(0\mid 1,1,e_1)$, $B=(0\mid e_2,e_4,e_7) \implies Q=-4/27, \|G_8\|^2=8/81$ (unnorm $-4, 72$), and $B=(0\mid 1+e_2, 1+e_4, 1+e_6) \implies Q=0, \|G_8\|^2=5/729$ (unnorm $0, 40$); (2) Certify sharp global $\max \|G_8\|^2$ on spin-1 triples (or tight certified lower+upper interval + exact critical-set analysis) without falsely assuming scalar extremizers maximize $\|G_8\|^2$; (3) Exact reusable 81D$\to$29D $F_4$ reduction (`M_B M_B^*`, `det M_B`, stabilizer strata) verified by symbolic/exact-$\mathbb{Q}$ oracle + `100%` mutation + `3x R4`; (4) General eigenvalue-collision divisibility theorem + `>=2` independent transfer tests (`G_9` + Jordan associator/commutator norm) documenting both wins and obstructions.
+
+---
+## AUDIT-SHIP-OPUS65-MATH0-20261231 — `OPUS-65` (`Foundation-0/math0#524`) Shipped Live & Fresh-Clone Verified
+- **Timestamp:** `2026-12-31T03:48:00Z`
+- **PR:** `https://github.com/Foundation-0/math0/pull/524` (`study/equiangular-lines-1-7-nonattainment` @ `a32c8bca46ae37adb867d3b08b4fea55a7463ca1`, 7 files under `studies/equiangular-lines-1-7-nonattainment/`)
+- **Tracker Comment:** `https://github.com/Foundation-0/math0/issues/54#issuecomment-8243370492`
+- **Ship Receipt:** `scratch/sprint_dec24/pure_math_physics/opus65_equiangular_2dist/SHIP_PR_RECEIPT.md` (`sha256: 77afd62d7742`)
+- **Fresh-Clone Verification:** `6/6` `SHA256SUMS.txt` OK, `29/29` exact checks (`VERDICT PASS`), **`153/153` mutants killed (`0` survivors, `0` misattributed)**, `15/15` CLI exit-2 probes, `3x R4` (`R4 PASS modes=3 stdout=b869a4dc7a623b40 json=a9c1d46dbce36e8b`), **`verify_apros_gate.py --dupes --strict` `0/0` staged & live** (`README.md`, PR body, `#54` comment), `0` leaks, `0` `__pycache__`, `STAGING_DELETED_OK`.
+- **Next Slot Dispatched:** `VIBE-OPUS66B-REPAIR` (`task-109670`, `mistral-5-0-flash`, brief `f268df96a940`) fixing all `B1`–`B3` and `W1`–`W5` on `OPUS-66`.
+
+---
+## AUDIT-OPUS67-DISCOVERY-20261231 — Lonely Runner Spectrum Conjecture 1.5 Partial Resolution ($n \ge 5$, $L \le 1/4$, Pre-Blinded-Audit)
+- **Timestamp:** `2026-12-31T03:52:30Z`
+- **Report:** `scratch/sprint_dec24/pure_math_physics/opus67_lonely_runner_spectrum/OPUS67_LONELY_RUNNER_SPECTRUM_REPORT.md` (`sha256: 5ed341c02c83`)
+- **Result (`N2_provisional`, pending blinded cross-family audit):** Computer-assisted exact proof extending Yi–Gill–Kim–Bu (`arXiv:2610.40694`, $L<2/9$) ALL the way to $L \le 1/4$ ($D \ge 1/4$) for $n=5$ AND all $n \ge 5$:
+  1. Classifies EVERY proper connected codimension-3 subtorus with $L < 1/4$ (up to free factors & signed permutations): either a 4-speed circle or the plane family $(X, Y, X+Y, X+2Y, 4(pX+qY))$, $(p,q)\in\mathbb{Z}^2\setminus\{0\}$, with exact $L=M/(4M+1)$ ($M=\max(|p+q|,|q-p|,|3p-q|,|p|,|2q-p|,|3p-2q|)\ge 2$), realized by $(1,2,3,4M)$.
+  2. Proves for ALL $n \ge 5$ on $0 < L \le 1/4$ that $\operatorname{acc}^{(n-4)}(\mathcal{S}(n))$, $\operatorname{acc}(\mathcal{S}_{n-4}(n))$, and $\mathcal{S}_{n-3}(n)$ all coincide with $\mathcal{S}(4) \cap (0, 1/4] = \{1/4\} \cup \{m/(4m+2) : m \ge 2, m \ne 3\}$.
+  3. Full $0 < D < 1/4$ ($L > 1/4$) remains open; no counterexample found.
+- **Exact Verification:** `12/12` `SHA256SUMS.txt` OK, `68` checks / `1,185,527` invocations, `3,276` reduced-basis relation pairs -> `492,793` primitive characters, `67,878` covering intervals + `797,767` plane covering pieces, `25,038` height-3 census reps, **`322/322` mutants rejected** (`0` survivors, in-memory RO-safe), `run_r4.py --check` **`PASS 3 modes, byte parity, checksums, 322 mutants rejected`** (`38s`, `0` `__pycache__`).
+- **Next:** Lock RO snapshot `$HOME/.cache/aletheia-snaps/opus67_lrs5_audit/` -> blinded cross-family RO audit (`qwen4-max` / `mistral-5-0-flash`, 0 vendor/model/CLI names in prompt).
+
+---
+## AUDIT-ASTRA77-WEFT96-20261231 — `weft-loom#96` Exact-$\mathbb{Q}$ Theory & CPU `2×2×2` Compositional Pilot (`ASTRA-77`)
+- **Timestamp:** `2026-12-31T03:56:00Z`
+- **Report:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra77_weft96_graph_pilot/ASTRA77_WEFT96_REPORT.md` (`sha256: 22037c907ea4`, prereg `0d4781ead7ee`)
+- **Verdict:** **`NO PROMOTION`** (`KG-1 PASS`, `KG-2 PARTIAL`, `KG-3 PARTIAL`, `KG-4 PARTIAL`, CPU-only `CUDA_VISIBLE_DEVICES=""`).
+- **Key Verified Findings:**
+  1. **Regime A Negative Control:** Reproduced `#65` `512/512` 3-way tie across all 14 arms on 8 seeds.
+  2. **Regime B (`2×2×2`, 8 seeds × 64 = 512):** Learned wiring (`111`) achieved `512/512`, crushing Fixed (`0/512`), Retrieval (`0/512`), Plan (`2/512`), Random (`1/512`) (`p=1/128`, Holm `5/128`), **yet tied fixed-interconnect MoE (`512/512`, oracle gap `0/512`)** via exact fixed-bus emulation `(a,0,1),(0,a,1),(a,1,0),(1,a,0)`.
+  3. **`KG-4` Adaptation Split:** Fast wiring won cue shifts (`+255/256`, `p=1/128`), weight adaptation won operator shifts (`+255/256`, `p=1/128`), each destroying `0/128` source retention (no consolidation).
+  4. **Exact Theory (`THEORY_LEDGER.json`, `70/70` muts killed, `13/13` SHA):** (a) **Disproved & repaired Certificate α** (showed 3 conditions neither necessary — commutative `(2,2) mod 5` separates — nor sufficient — `(2,4) mod 5` has 2 matching fold orders — and proved exact finite decision criterion $T \setminus L$ over all 625 assignments); (b) proved minimal 2-slot (`LR`) & 3-slot (`LRG`) bilinear greedy-rank counterexamples (`synergy=2`) + 4-world universal $\le 1/4$ local-probe bound (`weft-loom#96 §E`); (c) proved exact global-closure & singleton-admission threshold impossibility (`1/4 < 1/2 < 3/4`) explaining `ASTRA-76`'s `52`-singleton collapse (`kernels#103`).
+- **Next:** Ship clean `apros 0/0` PR to `Moissanite-Labs/weft-loom` (+ `#96` comment) & coordinated diagnostic comment (`ASTRA-76` + `ASTRA-77`) to `Moissanite-Labs/kernels#103` via `mistral-5-0-flash`.
+
+---
+## AUDIT-OPUS66B-REPAIR-20261231 — `OPUS-66B` Surgical Repair & Hardening (`B1`–`B3`, `W1`–`W5`)
+- **Timestamp:** `2026-12-31T04:00:00Z`
+- **Report:** `scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/OPUS66B_REPAIR_REPORT.md` (`sha256: 156716ef3342`)
+- **Closures:** `B1` (Lemma 6 restricted to $w \notin A$, bound $(K_0 r + 1)|A|$), `B2` (100% RO in-memory stdin `mutate_szz_powers.py` + `run_r4.py` rc/stderr/JSON/inventory validation), `B3` (Prop 9 quantifiers + new Prop 10 proving sharp fixed-$r$ threshold $\delta \ge 1/(r-1)$), `W1` ($b > \binom{a}{2}$ discarded pre-$X$), `W2` ($O((n!)^{1+\varepsilon})$ clarified), `W3` (all 6 finite checks strengthened + `fixed_r_threshold` added -> `18` checks / `240,172` cases, `60/60` muts killed, `0` survivors), `W4` (`-O`/`-W error` propagated + CLI exit 2), `W5` (`sources/` inventory fixed). RO `chmod -R a-w` copy test: `PASS`.
+- **Next:** Blinded cross-family RO re-audit (`REAUDIT-OPUS66B` on `gpt-6.3-astra --read-only`) -> ship PR to `Foundation-0/math0`.
+
+---
+## AUDIT-SHIP-ASTRA77-WEFT96-20261231 — `Moissanite-Labs/weft-loom#97` PR + `#96` & `kernels#103` Comments Shipped Live
+- **Timestamp:** `2026-12-31T04:05:16Z`
+- **Receipt:** `scratch/sprint_dec24/codex_ultra_blitz_dec29/astra77_weft96_graph_pilot/SHIP_PR_RECEIPT.md` (`sha256: f92dd67d10c5`)
+- **Published Live:**
+  - PR: `https://github.com/Moissanite-Labs/weft-loom/pull/97` (`study/graph-wiring-vs-moe-pilot` @ `3c614ae4ddfc6eab5000a0e2c5b8337b84ce901d`, 15 files under `studies/graph-wiring-vs-moe-pilot/`)
+  - Comment on `weft-loom#96`: `https://github.com/Moissanite-Labs/weft-loom/issues/96#issuecomment-8243712652`
+  - Comment on `kernels#103`: `https://github.com/Moissanite-Labs/kernels/issues/103#issuecomment-8243712975`
+- **Fresh-Clone Verification:** `14/14` `SHA256SUMS.txt` OK, `run_r4.py --check` RC=0 (3 modes byte-identical, 0 stderr), `verify_weft96_theory.py` RC=0, `mutate_weft96.py` `70/70` killed (`0` survivors, `0` misattributed), `apros 0/0` staged+live on README, PR body, `#96` comment, and `kernels#103` comment, `0` leaks, `0` `__pycache__`, `STAGING_DELETED_OK`.
+
+---
+## REAUDIT-OPUS66B-BLINDED-20261231 — Blinded Cross-Family RO Re-Audit of `OPUS-66B` (`PASS_WITH_FIXES`)
+- **Timestamp:** `2026-12-31T04:05:10Z`
+- **Auditor:** `gpt-6.3-astra --read-only` (blinded RO snapshot `$HOME/.cache/aletheia-snaps/szz_powers_reaudit/`, deleted post-verdict `SNAP66B_DELETED_OK`)
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus66_szz_graph_powers/REAUDIT_OPUS66B_VERDICT.md` (`sha256: cfdc506fa1cd`)
+- **Verdict:** **`PASS_WITH_FIXES` (HOLD pending 7 concrete closures)**
+  - **CLOSED:** `B1` (Lemma 6 outside-only trace repair + valid induction), `W2` (speed-family distinction & 3-vertex obstruction), `W4` (R4 interpreter propagation + 6/6 CLI exit-2 probes), `W5` (source provenance).
+  - **OPEN:** `B3`/`D1` (Proposition 9 $|(\mathcal S_\ell)_N| \le C^N (N!)^{1+1/\ell}$ needs refined branch-count $a$ split to absorb $C^N$ into $O((N!)^{1+1/\ell})$ at exact endpoint $1/\delta \in \mathbb{Z}$), `B2`/`D2` (strict subprocess exit/JSON schema validation on `null`/array/missing-`status`/invalid-UTF-8 + pinned kind counts), `W3`/`D4`/`D6` (non-dyadic exponent defect, closure degree-one coverage, tautological fixed-$r$ checks), `W1` (move feasibility guard before eq. 1), `D3` (mutation inventory count mismatch), `D5` (remove residual filename in `run_r4.py:20` -> `SUMMARY.md`).
+- **Action:** Dispatched `VIBE-OPUS66C-REPAIR` (`mistral-5-0-flash --thinking high`) to close all 7 items cleanly -> final RO re-verification -> PR to `Foundation-0/math0`.
+
+---
+## AUDIT-OPUS67-BLINDED-20261231 — Blinded Cross-Family RO Audit of `OPUS-67` (`PASS_WITH_FIXES`, `P0:0 | P1:0 | P2:1`)
+- **Timestamp:** `2026-12-31T04:08:42Z`
+- **Auditor:** `qwen4-max` (blinded RO snapshot `$HOME/.cache/aletheia-snaps/opus67_lrs5_audit/`, deleted post-verdict `SNAP67_DELETED_OK`)
+- **Verdict File:** `scratch/sprint_dec24/pure_math_physics/opus67_lonely_runner_spectrum/AUDIT_OPUS67_VERDICT.md` (`sha256: 348e0cdb813f`)
+- **Verdict:** **`PASS_WITH_FIXES` (`P0: 0 | P1: 0 | P2: 1`) — ZERO mathematical, soundness, or reproducibility blockers!**
+  - Independently reproduced `12/12` `SHA256SUMS.txt`, `verify --check` (`3,276` parents, `492,793` leaves, `1,745 L + 24 E + 25,038 P`), `mutate --check` (`322/322` killed, `0` survivors, `0` misattributed), `3x R4` byte parity, zero-shared-code exact `Fraction` oracle across all `1,745 L` & `24 E` witnesses + `39` `(p,q)` pairs + `(1,2,3,4M)` for `M=1..8`, and `6/6` novel adversarial mutations caught.
+  - **Single required fix (`B1`, P2):** `MANUSCRIPT.md:64` bibliographic cross-reference off-by-one (`12.3/12.4/12.5` -> `Lemma 12.4, Proposition 12.5 and Lemma 12.6`, matching YGKB §12 shared `remark` counter), plus optional exposition polish `W1`–`W3`.
+  - **Novelty Sealed:** **`N2`** partial resolution of Lonely Runner Spectrum Conjecture 1.5 for ALL $n \ge 5$, $L \le 1/4$ (extending `arXiv:2610.40694` $L < 2/9$ to $L \le 1/4$).
+- **Action:** Dispatching `VIBE-OPUS67-SHIP` (`mistral-5-0-flash`) to apply `B1`+`W1`–`W3` in staged clone, fresh-clone verify, and ship `apros 0/0` PR to `Foundation-0/math0` (`studies/lonely-runner-spectrum-n5/`) + `#54` comment!
+
+---
+## AUDIT-N0SYS-PHASE0-SWARM-20261231 — Mistral Vibe Swarm #2 (`n0sys-phase0-swarm`) Phase 0 Deterministic Controls Complete
+- **Timestamp:** `2026-12-31T04:14:03Z`
+- **Swarm:** `n0sys-phase0-swarm` (`4× mistral-5-0-flash`: `@lead`, `@schema-arch`, `@verge-adapter`, `@adversary-qa`; 58 board messages exported to `scratch/sprint_dec24/portal_lpi436_n0sys_weft96/n0sys_phase0_swarm_export.json` `sha256: 0d0b90947d65`; cleanly killed & stopped, 0 zombies).
+- **Report:** `scratch/sprint_dec24/portal_lpi436_n0sys_weft96/n0sys_phase0_work/PHASE0_REPORT.md` (`sha256: f9643c1fd505`).
+- **Independent Coordinator Replay:** `21/21` `SHA256SUMS.txt` OK, `n0sys/run_r4.py --check` RC=0 (`problems=0`, `fresh_gates_ok=true`, `receipt_hash=4fd21b3c`), `verify_phase0.py` `65/65` checks PASS (`c80a496f` 3x R4 byte-identical), `mutate_phase0.py` `79/79` in-memory mutants KILLED (`1a0ea067` 3x R4 byte-identical, 0 survivors/misattributed, `65/65` checks covered), `6/6` CLI exit-2 probes, AST lint `11` files `0` violations, `0` `__pycache__`.
+- **Adversarial Catches Fixed In-Swarm:** HIGH `seq-27` (`adjudicate_transfer` dst-gate fail-closed), MEDIUM `seq-28` (`canonical_assumptions` deepcopy anti-aliasing), LOW `seq-29` (wrong-typed cert fail-closed pre-check), plus `@lead` flagged internal briefing doc `docs/SOP27_CONSTRAINTS.md` for exclusion prior to public PR.
+- **Action:** Dispatched `VIBE-N0SYS-PHASE0-SHIP` (`mistral-5-0-flash`) to ship clean `apros 0/0` team-review PR to `Foundation-0/n0sys` (referencing `#1`, strictly Phase 0 deterministic controls, excluding internal briefing docs).
+
+---
+## AUDIT-SHIP-OPUS67-MATH0-20261231 — `Foundation-0/math0#525` (`OPUS-67` Lonely Runner Spectrum `N2` Partial Resolution $n \ge 5, L \le 1/4$) Shipped Live
+- **Timestamp:** `2026-12-31T04:19:08Z`
+- **Receipt:** `scratch/sprint_dec24/pure_math_physics/opus67_lonely_runner_spectrum/SHIP_PR_RECEIPT.md` (`sha256: 5708eb2157cb`)
+- **Published Live:**
+  - PR: `https://github.com/Foundation-0/math0/pull/525` (`study/lonely-runner-spectrum-n5` @ `c91e10d54eae2c6115054653012d990aea518db8`, 12 files under `studies/lonely-runner-spectrum-n5/`)
+  - `#54` Tracker Comment: `https://github.com/Foundation-0/math0/issues/54#issuecomment-8243974075`
+- **Audit Closures Applied in Staging:** `B1` (`MANUSCRIPT.md:64` -> `Lemma 12.4, Proposition 12.5 and Lemma 12.6`), `W1` (`MANUSCRIPT.md:213`), `W2` (`MANUSCRIPT.md:215` value `5/22` at time `7/22`), `W3` (`MANUSCRIPT.md:17` `FormalConjecturesUtil` scope), plus clean `sources/PROVENANCE.md` with SHA-256s (zero third-party arXiv `.tex` redistribution).
+- **Fresh-Clone Verification:** `10/10` `SHA256SUMS.txt` OK, `verify --check` RC=0 (`3,276` parents, `492,793` leaves, `1,745 L + 24 E + 25,038 P`, `68` checks), `mutate --check` `322/322` killed (`0` survivors/`0` misattributed), `run_r4 --check` RC=0 (3 modes byte-identical, identical hashes `860b7b3e...`/`70083c13...`, `0` stderr), `apros 0/0` staged+live (`README.md`, PR body, `#54` comment), `0` leaks, `STAGING_DELETED_OK`.
+
+---
+## AUDIT-SHIP-N0SYS-PHASE0-20261231 — `Foundation-0/n0sys#2` (Mistral Vibe Swarm #2 Phase 0 Team-Review PR) Shipped Live
+- **Timestamp:** `2026-12-31T04:24:54Z`
+- **Receipt:** `scratch/sprint_dec24/portal_lpi436_n0sys_weft96/SHIP_N0SYS_PHASE0_RECEIPT.md` (`sha256: 544803ec53ce`)
+- **Published Live:**
+  - PR: `https://github.com/Foundation-0/n0sys/pull/2` (`feat/phase0-deterministic-controls` @ `8e75f2343f862a6720986814f185172290bb9eea`, 20 public files, strictly Phase 0 deterministic controls, zero Phase-1 LLM calls)
+  - `#1` Comment: `https://github.com/Foundation-0/n0sys/issues/1#issuecomment-8244082648`
+  - Excluded internal docs: `docs/SOP27_CONSTRAINTS.md`, `docs/ISSUE1_EXCERPT.md`, `docs/VERGE_SCHUR_SPEC.md`, `PHASE0_REPORT.md` (source workspace left unmodified, `21/21` original hashes intact).
+- **Fresh-Clone Verification:** `18/18` `SHA256SUMS.txt` OK (`ab47be8a...`), `verify_phase0.py` `65/65` PASS (`c80a496f...`), `mutate_phase0.py` `79/79` KILLED (`1a0ea067...`, `0` survivors/`0` misattributed), `run_r4.py --check` `problems=0` (`3x R4` byte-identical, `6/6` CLI exit-2 probes, `11`-file AST lint `0` violations), `apros 0/0` staged+live (`README.md`, PR body, `#1` comment), `0` leaks, `0` em/en dashes, `0` `@`-mentions, `STAGING_DELETED_OK`.
