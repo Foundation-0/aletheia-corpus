@@ -1,0 +1,71 @@
+=== ext_worker_run.py fallback logic ===
+L22:   `claude_models:` row (SOP-26); `--fail-on-fallback` turns a silent fallback into rc=4.
+L29: `--fail-on-fallback` tripped | 5 ext-cli pool full | 124 timeout.
+L82:     "claude-opus-5-5",
+L83:     "claude-sonnet-5-5",
+L84:     "opus-5-5",
+L85:     "sonnet-5-5",
+L152:             f"[ROUTING-GUARD] {m} is retired (PI permanent directive: never use claude-opus-5-5/sonnet-5-5 or gpt-*-luna). "
+L154:             f"--cli codex --model gpt-6.3-astra (frontier ML/restricted), or --cli vibe --model mistral-5-0-flash (> opus-5-5)."
+L260:                 "--max-wall-time", f"{timeout}s", "--fallback-model", "deepseek-v4-pro-0813,glm-5.3",
+L519: def _wait_claude_with_fallback_abort(proc: subprocess.Popen[Any], log_fd: int,
+L550:                 if obj.get("subtype") == "model_refusal_fallback":
+L582:     recorded but never count as a fallback. A short alias such as `opus` is resolved
+L590:     fallback_models: list[str] = []
+L591:     first_fallback_line: int | None = None
+L631:                     if first_fallback_line is None:
+L632:                         first_fallback_line = lineno
+L633:                     if model not in fallback_models:
+L634:                         fallback_models.append(model)
+L642:         "silent_fallback": bool(fallback_models),
+L643:         "first_fallback_line": first_fallback_line,
+L644:         "fallback_models": fallback_models,
+L656:     if audit["silent_fallback"]:
+L657:         row = (f"claude_models: SILENT_FALLBACK_DETECTED requested={requested} "
+L658:                f"served={','.join(audit['fallback_models'])} first_line={audit['first_fallback_line']} counts={counts}")
+L811:                fallback_models: list[str]) -> None:
+L824:         others = fallback_models if cli == "claude" else [m for m in served if cli == "qwen" and m != model]
+L924:     ap.add_argument("--fail-on-fallback", action="store_true",
+L925:                     help="With --cli claude: return rc=4 when rc would be 0 but another model silently served the run.")
+L1035:     aborted_fallback = False
+L1054:             if ns.cli == "claude" and ns.fail_on_fallback:
+L1055:                 rc, aborted_fallback = _wait_claude_with_fallback_abort(proc, log_fd, effective_model, ns.timeout + 60)
+L1081:     if aborted_fallback:
+L1082:         header.insert(1, "[ext_worker_run] fallback: ABORTED_MID_STREAM rc=4")
+L1125:     silent_fallback = False
+L1126:     fallback_models: list[str] = []
+L1129:         silent_fallback = audit["silent_fallback"]
+L1130:         fallback_models = audit["fallback_models"]
+L1135:     if rc == 0 and (missing or (ns.fail_on_fallback and silent_fallback)):
+L1138:     record_run(ns.cli, effective_model, rc, elapsed, delivered, ns.scope, log_path, fallback_models)
+
+=== Recent ~/.claude/projects jsonl files using opus-5-5 (last 48h) ===
+Found 0 ~/.claude/projects/*.jsonl with opus-5-5 in last 72h:
+
+=== Check sprint_dec24 logs (last 36h) for opus-5-5 / fallback ===
+Found 198 sprint_dec24 logs (last 48h) with opus-5-5 or opus-5-6+fallback:
+  12-31 12:23Z 5.5=   2 5.6=   0 fb= 19 pure_math_physics/vibe_swarm_hodge_grothendieck_r4/astra91_pingpong_fallback.log
+  12-31 12:04Z 5.5=   2 5.6=  48 fb=  3 portals_dec31_kdv_shtuka_oame/opus76_oame_audit.log
+  12-31 11:58Z 5.5=   0 5.6=  36 fb=  1 pure_math_physics/lpi448_langlands_shtuka_x_hg/audit_micro_opus75b_astra87b.log
+  12-31 11:55Z 5.5=   1 5.6=   4 fb=  3 portals_dec31_kdv_shtuka_oame/opus77_kdv_shtuka_cubics.log
+  12-31 11:53Z 5.5=   3 5.6=  19 fb= 15 portals_dec31_kdv_shtuka_oame/vibe_nano_harvest_lpi449_451.log
+  12-31 11:46Z 5.5=   0 5.6=  39 fb=  3 portals_dec31_nvidia_orgs/opus73c_polish.log
+  12-31 11:43Z 5.5=   0 5.6=  35 fb=  5 pure_math_physics/lpi448_langlands_shtuka_x_hg/audit_opus75_astra87.log
+  12-31 11:37Z 5.5=   9 5.6=  33 fb= 39 vibe_nano_canon_lpi445.log
+  12-31 11:26Z 5.5=   2 5.6=  95 fb= 26 savant_4m_sweep_13.log
+  12-31 11:26Z 5.5=   0 5.6=  67 fb=  1 portals_dec31_nvidia_orgs/opus73b_repair.log
+  12-31 11:00Z 5.5=   0 5.6=  40 fb=  1 pure_math_physics/lpi444_math0_definition_grothendieck/audit_delta_opus72b.log
+  12-31 10:52Z 5.5=   0 5.6=  94 fb=  2 portals_dec31_nvidia_orgs/opus73.log
+  12-31 10:34Z 5.5=   0 5.6=  43 fb=  1 pure_math_physics/lpi444_math0_definition_grothendieck/audit_opus72_astra84.log
+  12-31 10:23Z 5.5=   0 5.6=  35 fb= 10 portals_dec31_nvidia_orgs/vibe_scout_lpi446.log
+  12-31 10:05Z 5.5=   0 5.6=  32 fb=  1 pure_math_physics/opus71_erdos36_min_overlap/opus71e_micro_fix.log
+  12-31 10:02Z 5.5=   1 5.6=   4 fb=  3 pure_math_physics/lpi444_math0_definition_grothendieck/opus72.log
+  12-31 09:38Z 5.5=   0 5.6=  72 fb=  1 pure_math_physics/opus71_erdos36_min_overlap/opus71d_final_polish.log
+  12-31 08:57Z 5.5=   0 5.6=  79 fb=  1 pure_math_physics/opus71_erdos36_min_overlap/opus71c_polish.log
+  12-31 08:25Z 5.5=   0 5.6=  86 fb=  1 pure_math_physics/opus71_erdos36_min_overlap/opus71b_finish.log
+  12-31 08:21Z 5.5=   0 5.6=  48 fb=  1 pure_math_physics/opus70_hodge_motives_convergence/opus70c_final_polish.log
+  12-31 08:09Z 5.5=   0 5.6= 248 fb=  2 pure_math_physics/opus71_erdos36_min_overlap/opus71_erdos36.log
+  12-31 07:52Z 5.5=   0 5.6= 148 fb=  2 pure_math_physics/opus70_hodge_motives_convergence/opus70b_polish.log
+  12-31 07:10Z 5.5=   0 5.6=   1 fb=  4 pure_math_physics/opus70_hodge_motives_convergence/audit_hodge_motives_astra.log
+  12-31 07:07Z 5.5=   0 5.6=  34 fb=  1 pure_math_physics/opus69_j3o_f4_reduction_g8_vec/repair_opus69c.log
+  12-31 06:55Z 5.5=   0 5.6= 101 fb=  2 pure_math_physics/opus70_hodge_motives_convergence/opus70_hodge_motives.log

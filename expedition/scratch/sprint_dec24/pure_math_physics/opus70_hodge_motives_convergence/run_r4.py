@@ -20,10 +20,12 @@ VERIFY, MUTATE, SELF = "verify_hodge_motives_bridge.py", "mutate_hodge_motives_b
 PAPER, RECEIPT, SUMS = "MANUSCRIPT.md", "R4_RECEIPT.json", "SHA256SUMS.txt"
 MODES = (("-I", "-B"), ("-I", "-O", "-B"), ("-I", "-B", "-W", "error"))
 IMPORTS = {"os", "sys", "re", "ast", "json", "hashlib", "random", "subprocess", "itertools", "fractions", "concurrent.futures", "math"}
-MATH = {"gcd"}
-# names of tools and host paths, split so that this file passes its own gate
-WORDS = ["/ho" + "me/", "/Us" + "ers/", "clau" + "de", "anthro" + "pic", "ope" + "nai", "gp" + "t-", "gemi" + "ni",
+MATH = {"gcd", "comb", "isqrt"}
+# names of tools and host paths in lower case (the text is lowered first), split so that this file passes its own gate
+WORDS = ["/ho" + "me/", "/us" + "ers/", "clau" + "de", "anthro" + "pic", "ope" + "nai", "gp" + "t-", "gemi" + "ni",
          "as" + "tra", "cod" + "ex", "op" + "us", "mis" + "tral", "vi" + "be", "qw" + "en"]
+TRACKER = r"\b(?:lp" + r"i|ex" + r"p|aud" + r"it)-\w*\d"           # internal tracking numbers
+TABLE = "every entry of the upper table is derived: "
 BAD = ["assert x", "x = 1.5", "x = 2j", "x = a / b", "x /= 2", "x = float(1)", "x = complex(1)", "import socket", "import math", "from math import sqrt", "x = 1e3"]
 
 
@@ -73,9 +75,10 @@ def gate():
     err = [f"the gate accepts {s!r}" for s in BAD if not lint(s)]
     for name in (VERIFY, MUTATE, SELF):
         err += [f"{name}:{at}: {what}" for at, what in lint(read(name), ("exec",) if name == MUTATE else ())]
-    for name in (PAPER, VERIFY, MUTATE, SELF):
+    for name in (PAPER, report_name(), VERIFY, MUTATE, SELF):
         text = read(name).decode().lower()
         err += [f"{name}: contains {w!r}" for w in WORDS if w in text]
+        err += [f"{name}: contains {w!r}" for w in re.findall(TRACKER, text)]
     for name in (PAPER, report_name()):
         if re.search(r"[0-9a-f]{64}", read(name).decode()):
             err.append(f"{name}: contains a digest")
@@ -121,12 +124,14 @@ def run_all(jobs):
         if len({r["stdout_sha256"] for r in runs if r["program"] == name}) != 1:
             err.append(f"{name}: output depends on the mode")
     err += [f"bytecode in {b}" for b in bytecode()]
-    # every check has a mutant that must break it, and the texts quote the true totals
+    # every check has a mutant that must break it, and the texts quote the true totals and the verified table
     checks = [ln[5:].rsplit(" [", 1)[0].split(": ", 1) for ln in last[VERIFY][:-1]]
     aims = [re.sub(r"^\w+ \[\w\] ", "", ln).split(": ", 1) for ln in last[MUTATE][:-1]]
     aims = [(g, re.sub(r" \(\d+ of \d+\)$", "", w)) for g, w in aims]
     err += [f"no mutant for {g}: {c}" for g, c in checks if not any(g == h and c.startswith(w) for h, w in aims)]
-    totals = (f"{len(checks)} checks", f"{len(aims)} mutants")
+    table = [c[len(TABLE):] for _, c in checks if c.startswith(TABLE)]
+    err += [] if len(table) == 1 else ["the verifier does not print the upper table once"]
+    totals = [f"{len(checks)} checks", f"{len(aims)} mutants"] + table
     for name in (PAPER, report_name()):
         err += [f"{name}: does not state '{t}'" for t in totals if t not in read(name).decode()]
     receipt = {"status": "PASS" if not err else "FAIL", "checks": len(checks), "mutants": len(aims), "usage_tests": usages, "runs": runs,

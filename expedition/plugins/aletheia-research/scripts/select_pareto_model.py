@@ -179,7 +179,7 @@ CLI_CANONICAL_RO = {
     "vibe": "ext_worker_run.py --cli vibe --read-only --thinking low",
     "commandcode": "ext_worker_run.py --cli commandcode --read-only",
     "muse": "ext_worker_run.py --cli muse --read-only --thinking low",
-    "claude": "ext_worker_run.py --cli claude --read-only --thinking low",
+    "claude": "ext_worker_run.py --cli claude --read-only --thinking low --fail-on-fallback",
     "opencode": "ext_worker_run.py --cli opencode --read-only",
     "qwen": "ext_worker_run.py --cli qwen --read-only --timeout 600",
     "codex": "ext_worker_run.py --cli codex --read-only",

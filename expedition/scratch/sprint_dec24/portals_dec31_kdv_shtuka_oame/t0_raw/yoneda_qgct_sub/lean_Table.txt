@@ -1,0 +1,103 @@
+ Table.lean · YonedaAI YonedaAI Lean repository ↓ ← Results Table.lean lean/QGCT/Prefix/Table.lean · 3b15fac5 on GitHub · Download file 1 module 
+ 2 
+ 3 public import QGCT.Prefix.Threshold 
+ 4 
+ 5 /-! 
+ 6 # The rank of all prefix return measurements in a finite rectangle 
+ 7 -/ 
+ 8 
+ 9 @[expose] public section 
+ 10 noncomputable section 
+ 11 set_option autoImplicit false 
+ 12 open scoped Classical BigOperators 
+ 13 open Module Finset 
+ 14 
+ 15 namespace QGCT.Prefix 
+ 16 
+ 17 open Cslib Cslib.Encoding Cslib.Complexity Cslib.Circuits.Boolean 
+ 18 open Cslib.Complexity.UniformDiagonalization 
+ 19 open QGCT.Routing QGCT.Cycles.Switching QGCT.Return 
+ 20 variable (D : Description) (c m : ℕ) 
+ 21 
+ 22 open Matrix 
+ 23 variable (K : Type*) [Field K] 
+ 24 
+ 25 /-- Read the same zero/one observations in any field. -/ 
+ 26 def grid : Matrix (Fin (c+1)) (Fin (m+1)) K := 
+ 27 .of fun i j => if Fits D i.val j.val then 1 else 0 
+ 28 
+ 29 theorem grid_real (i : Fin (c+1)) (j : Fin (m+1)) : 
+ 30 grid D c m ℝ i j = chance D i.val j.val := by 
+ 31 simp only [grid,of_apply,chance_eq] 
+ 32 
+ 33 theorem entry (i : Fin (c+1)) (j : Fin (m+1)) : 
+ 34 grid D c m K i j = if cutoff D j.val ≤ i.val then 1 else 0 := by 
+ 35 simp only [grid,of_apply,cutoff_le] 
+ 36 
+ 37 theorem upper : (grid D c m K).rank ≤ (seen D c m).card := by 
+ 38 let X : Matrix (Fin (c+1)) (seen D c m) K := 
+ 39 .of fun i t => if t.val ≤ i.val then 1 else 0 
+ 40 let Y : Matrix (seen D c m) (Fin (m+1)) K := 
+ 41 .of fun t j => if t.val = cutoff D j.val then 1 else 0 
+ 42 have h : grid D c m K = X * Y := by 
+ 43 ext i j 
+ 44 rw [entry, Matrix.mul_apply] 
+ 45 by_cases hj : cutoff D j.val ≤ c 
+ 46 · let t : seen D c m := 
+ 47 ⟨cutoff D j.val,(mem_seen D c m).mpr ⟨⟨j.val,Nat.le_of_lt_succ j.isLt,rfl⟩,hj⟩⟩ 
+ 48 rw [Finset.sum_eq_single t] 
+ 49 · simp [X,Y,t] 
+ 50 · intro a _ ha 
+ 51 have hn : a.val ≠ cutoff D j.val := fun he => ha (Subtype.ext he) 
+ 52 simp [Y,hn] 
+ 53 · simp 
+ 54 · rw [ite_eq_right (fun h => hj (h.trans (Nat.le_of_lt_succ i.isLt)))] 
+ 55 symm 
+ 56 apply Finset.sum_eq_zero 
+ 57 intro a _ 
+ 58 have hn : a.val ≠ cutoff D j.val := fun he => 
+ 59 hj (he ▸ ((mem_seen D c m).mp a.property).2) 
+ 60 simp [Y,hn] 
+ 61 rw [h] 
+ 62 exact (rank_mul_le_left X Y).trans (by simpa using rank_le_card_width X) 
+ 63 
+ 64 theorem triangular : 
+ 65 ∃ (r : (seen D c m) → Fin (c+1)) (s : (seen D c m) → Fin (m+1)), 
+ 66 ∀ i j, grid D c m K (r i) (s j) = if j ≤ i then 1 else 0 := by 
+ 67 let r : (seen D c m) → Fin (c+1) := 
+ 68 fun a => ⟨a.val,Nat.lt_succ_of_le ((mem_seen D c m).mp a.property).2⟩ 
+ 69 have h (a : seen D c m) : ∃ j : Fin (m+1), cutoff D j.val = a.val := by 
+ 70 obtain ⟨j,hj,he⟩ := ((mem_seen D c m).mp a.property).1 
+ 71 exact ⟨⟨j,Nat.lt_succ_of_le hj⟩,he⟩ 
+ 72 choose s hs using h 
+ 73 refine ⟨r,s,fun i j => ?_⟩ 
+ 74 rw [entry,hs j] 
+ 75 rfl 
+ 76 
+ 77 theorem grid_rank : (grid D c m K).rank = (seen D c m).card := by 
+ 78 apply le_antisymm (upper D c m K) 
+ 79 obtain ⟨r,s,h⟩ := triangular D c m K 
+ 80 let A := (grid D c m K).submatrix r s 
+ 81 have hh : A.IsLowerTriangular := by 
+ 82 intro i j hlt 
+ 83 exact (h i j).trans (ite_eq_right (not_le_of_gt (show i < j from hlt))) 
+ 84 have hu : IsUnit A := by 
+ 85 rw [isUnit_iff_isUnit_det, det_of_isLowerTriangular _ hh] 
+ 86 have hone (i : seen D c m) : A i i = 1 := (h i i).trans (ite_eq_left le_rfl) 
+ 87 simp only [hone,prod_const_one,isUnit_one] 
+ 88 have hr := A.rank_of_isUnit hu 
+ 89 rw [Fintype.card_coe] at hr 
+ 90 rw [← hr] 
+ 91 exact rank_submatrix_le_of_finite_width _ r s 
+ 92 
+ 93 open Filter 
+ 94 
+ 95 theorem rank_limit : 
+ 96 Tendsto (fun i => (grid D i i K).rank) atTop atTop ↔ D.language ∉ P encBits := by 
+ 97 simp only [grid_rank,unbounded_counts] 
+ 98 
+ 99 theorem sat_rank : YonedaAI.UniformGoal ↔ 
+ 100 Tendsto (fun i => (grid sat i i K).rank) atTop atTop := by 
+ 101 rw [uniform_sat,rank_limit] 
+ 102 end QGCT.Prefix 
+ 103 

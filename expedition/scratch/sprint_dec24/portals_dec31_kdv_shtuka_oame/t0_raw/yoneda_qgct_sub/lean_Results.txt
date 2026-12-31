@@ -1,0 +1,122 @@
+ Results.lean · YonedaAI YonedaAI Lean repository ↓ ← Results Results.lean verification/supplement/Results.lean · 3b15fac5 on GitHub · Download file 1 module 
+ 2 
+ 3 public import QGCT.Supplement.Steps 
+ 4 public import QGCT.Supplement.Linear 
+ 5 public import QGCT.Supplement.Readout 
+ 6 
+ 7 /-! Statements of the revised results in terms of the upstream objects. -/ 
+ 8 
+ 9 @[expose] public section 
+ 10 noncomputable section 
+ 11 set_option autoImplicit false 
+ 12 set_option exponentiation.threshold 550 
+ 13 namespace YonedaAI 
+ 14 
+ 15 open Cslib Cslib.Encoding Cslib.Complexity Cslib.Complexity.UniformDiagonalization 
+ 16 open Turing.MultiTapeTM Filter 
+ 17 open scoped Classical ComplexOrder 
+ 18 
+ 19 theorem first_columns (m n : ℕ) (hm : m ≤ 3) : 
+ 20 (∃ i : Fin n, ∀ x : List Bool, x.length ≤ m → 
+ 21 (pIndexed (i.val,x) = true ↔ cnfDecoder.decode x ∈ SAT)) ↔ 
+ 22 (if m < 2 then 6434027381 else 2143535781198407307336898788443777419426918266741) ≤ n := by 
+ 23 have h := (QGCT.Prefix.cutoff_le QGCT.Prefix.sat n m).symm 
+ 24 unfold QGCT.Prefix.Fits QGCT.Prefix.Matches at h 
+ 25 simp only [QGCT.Prefix.sat_language] at h 
+ 26 have he : QGCT.Prefix.cutoff QGCT.Prefix.sat m = 
+ 27 (if m < 2 then 6434027381 else 2143535781198407307336898788443777419426918266741) := by 
+ 28 interval_cases m 
+ 29 · exact QGCT.ThirdCut.exact_empty.1 
+ 30 · exact QGCT.ThirdCut.exact_empty.2 
+ 31 · exact QGCT.ThirdCut.exact_value.1 
+ 32 · exact QGCT.ThirdCut.exact_value.2 
+ 33 rw [he] at h 
+ 34 exact h 
+ 35 
+ 36 theorem short_catalog (i : ℕ) (hi : i+1 < 2^397) : 
+ 37 ∃ x : List Bool, x.length ≤ 5 ∧ 
+ 38 ¬ (pIndexed (i,x) = true ↔ cnfDecoder.decode x ∈ SAT) := by 
+ 39 exact QGCT.FixedWidth.error hi 
+ 40 
+ 41 theorem fifth_catalog (i : ℕ) (hi : i+1 < 2^493) : 
+ 42 ∃ x : List Bool, x.length ≤ 118 ∧ 
+ 43 ¬ (pIndexed (i,x) = true ↔ cnfDecoder.decode x ∈ SAT) := by 
+ 44 exact QGCT.Later.error_118 hi 
+ 45 
+ 46 theorem exact_rank_through_five (K : Type*) [Field K] (n : ℕ) (hn : 2^493 ≤ n) : 
+ 47 (Matrix.of (fun (i : Fin (n+1)) (j : Fin 6) => 
+ 48 if ∃ a : Fin i.val, ∀ x : List Bool, x.length ≤ j.val → 
+ 49 (pIndexed (a.val,x) = true ↔ cnfDecoder.decode x ∈ SAT) 
+ 50 then (1 : K) else 0)).rank = 4 := by 
+ 51 have h := QGCT.Later.rank_exact K (QGCT.AfterRelease.through_five.le.trans hn) 
+ 52 unfold QGCT.Prefix.grid QGCT.Prefix.Fits QGCT.Prefix.Matches at h 
+ 53 simp only [QGCT.Prefix.sat_language] at h 
+ 54 exact h 
+ 55 
+ 56 theorem fifth_rank (K : Type*) [Field K] : 
+ 57 ∀ᶠ n : ℕ in atTop, 5 ≤ 
+ 58 (Matrix.of (fun i j : Fin (n+1) => 
+ 59 if ∃ a : Fin i.val, ∀ x : List Bool, x.length ≤ j.val → 
+ 60 (pIndexed (a.val,x) = true ↔ cnfDecoder.decode x ∈ SAT) 
+ 61 then (1 : K) else 0)).rank := by 
+ 62 have h := QGCT.Later.eventually_five K 
+ 63 unfold QGCT.Prefix.grid QGCT.Prefix.Fits QGCT.Prefix.Matches at h 
+ 64 simp only [QGCT.Prefix.sat_language] at h 
+ 65 exact h 
+ 66 
+ 67 theorem restricted_error (i : ℕ) 
+ 68 (h : let d := Turing.MultiTapeTM.Universal.decodeDesc (undelimit (Ladner.word i)) 
+ 69 d.tapes = 0 ∨ 
+ 70 (∀ r ∈ d.table, ∀ e ∈ r.2.workTapes, ¬ ∃ v, e.1 = some (some v)) ∨ 
+ 71 (∀ r ∈ d.table, ∀ e ∈ r.2.workTapes, e.2 ≠ .neg) ∨ 
+ 72 (∀ r ∈ d.table, ∀ e ∈ r.2.workTapes, e.2 ≠ .pos)) : 
+ 73 ∃ x : List Bool, x.length ≤ (Ladner.word i).length / 2 + 50 ∧ 
+ 74 ¬ (pIndexed (i,x) = true ↔ cnfDecoder.decode x ∈ SAT) := by 
+ 75 apply QGCT.SourceLength.failure 
+ 76 rcases h with hz | hm | hl | hr 
+ 77 · exact .inl hz 
+ 78 · exact .inr ⟨.mark, hm⟩ 
+ 79 · exact .inr ⟨.left, hl⟩ 
+ 80 · exact .inr ⟨.right, hr⟩ 
+ 81 
+ 82 theorem strict_readout (F : Finset (Finset ℕ)) (hf : F.Nonempty) 
+ 83 (b : ℝ) (hb : 0 ≤ b) (hu : b < 1) : 
+ 84 let J := ↥(F.biUnion id) → Bool 
+ 85 let z := fun (q : J) (S : ↥F) => ∏ i : ↥(F.biUnion id), 
+ 86 if i.val ∈ S.val ∧ q i = true then (-1:ℝ) else 1 
+ 87 let expenses := {n : ℕ | ∃ (A : Type) (_ : Fintype A) (label : ↥F → A) (D : A → Type) 
+ 88 (_ : ∀ k, Fintype (D k)) (_ : ∀ k, DecidableEq (D k)) 
+ 89 (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ) 
+ 90 (P : J → ∀ k, Matrix (D k) (D k) ℂ), 
+ 91 (∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1) ∧ 
+ 92 (∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef) ∧ 
+ 93 b * Fintype.card (↥F) * Fintype.card J ≤ 
+ 94 ∑ j, ∑ i, z j i * (2 * (ρ i * P j (label i)).trace.re - 1) ∧ 
+ 95 n = ∑ k, Fintype.card (D k)} 
+ 96 IsLeast expenses (sInf expenses) ∧ b^2 * F.card < ((sInf expenses : ℕ) : ℝ) := by 
+ 97 exact ⟨QGCT.NameGrowth.price_spec F hu.le, QGCT.NameGrowth.price_strict hf hb hu⟩ 
+ 98 
+ 99 theorem two_bit_optima : 
+ 100 let X := Bool × Bool 
+ 101 let χ := fun (q i : X) => 
+ 102 (if q.1 && i.1 then (-1:ℝ) else 1) * (if q.2 && i.2 then (-1:ℝ) else 1) 
+ 103 let classical := {r : ℝ | ∃ (p : X → ℝ) (s : X → Bool → ℝ), 
+ 104 (∀ i, 0 ≤ p i ∧ p i ≤ 1) ∧ (∀ q a, |s q a| ≤ 1) ∧ 
+ 105 (∑ q, ∑ i, (1 + χ q i * (p i * s q true + (1-p i) * s q false))/2)/16 = r} 
+ 106 let dim := fun b : ℝ => {n : ℕ | ∃ (A : Type) (_ : Fintype A) (label : X → A) (D : A → Type) 
+ 107 (_ : ∀ k, Fintype (D k)) (_ : ∀ k, DecidableEq (D k)) 
+ 108 (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ) 
+ 109 (P : X → ∀ k, Matrix (D k) (D k) ℂ), 
+ 110 (∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1) ∧ 
+ 111 (∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef) ∧ 
+ 112 b * Fintype.card X * Fintype.card X ≤ 
+ 113 ∑ j, ∑ i, χ j i * (2 * (ρ i * P j (label i)).trace.re - 1) ∧ 
+ 114 n = ∑ k, Fintype.card (D k)} 
+ 115 let quantum := {p : ℝ | ∃ (b : ℝ) (n : ℕ), n ≤ 2 ∧ n ∈ dim b ∧ p = (1+b)/2} 
+ 116 IsGreatest classical (13/16) ∧ IsGreatest quantum ((5+Real.sqrt 3)/8) ∧ 
+ 117 (13/16 : ℝ) < (5+Real.sqrt 3)/8 := by 
+ 118 exact ⟨QGCT.NameGrowth.TwoBits.classical_optimal, 
+ 119 QGCT.NameGrowth.TwoBits.quantum_optimal,QGCT.NameGrowth.TwoBits.strict_advantage⟩ 
+ 120 
+ 121 end YonedaAI 
+ 122 

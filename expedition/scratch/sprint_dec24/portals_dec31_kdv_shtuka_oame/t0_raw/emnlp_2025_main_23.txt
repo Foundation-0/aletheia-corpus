@@ -1,0 +1,3477 @@
+Mixture of Length and Pruning Experts for Knowledge Graphs Reasoning
+Enjun Du1,2 , Siyi Liu1 , Yongqi Zhang1 *
+The Hong Kong University of Science and Technology (Guangzhou)
+2
+Beijing Institute of Technology
+{EnjunDu.cs, ssui.liu1022}@gmail.com, yongqizhang@hkust-gz.edu.cn
+1
+
+Abstract
+Knowledge Graph (KG) reasoning, which aims
+to infer new facts from structured knowledge
+repositories, plays a vital role in Natural Language Processing (NLP) systems. Its effectiveness critically depends on constructing informative and contextually relevant reasoning
+paths. However, existing graph neural networks
+(GNNs) often adopt rigid, query-agnostic pathexploration strategies, limiting their ability to
+adapt to diverse linguistic contexts and semantic nuances. To address these limitations, we
+propose MoKGR, a mixture-of-experts framework that personalizes path exploration through
+two complementary components: (1) a mixture of length experts that adaptively selects
+and weights candidate path lengths according
+to query complexity, providing query-specific
+reasoning depth; and (2) a mixture of pruning
+experts that evaluates candidate paths from a
+complementary perspective, retaining the most
+informative paths for each query. Through comprehensive experiments on diverse benchmark,
+MoKGR demonstrates superior performance in
+both transductive and inductive settings, validating the effectiveness of personalized path
+exploration in KGs reasoning.1
+
+1
+
+Introduction
+
+Knowledge Graphs (KGs) are integral to Natural Language Processing (NLP) (Liu et al., 2025a,
+2024; Siyue et al., 2025; Shen et al., 2025; Miao
+et al., 2025; Wang et al., 2025a; Li et al., 2025), offering structured knowledge representations crucial
+for various language understanding and generation
+tasks (Ji et al., 2021; Liang et al., 2024; Du et al.,
+2025a; Zheng et al., 2025b; Liu et al., 2025b; Zheng
+et al., 2025a). In KGs, entities and their semantic associations are systematically encoded as relational
+triples (subject, relation, object) (Ali et al., 2022;
+* Corresponding author
+1
+
+Code is available on https://github.com/EnjunDu/
+MoKGR.
+
+Sun et al., 2021; Zhang et al., 2022, 2019b, 2024,
+2020, 2023c), often derived from or used to interpret textual data. These triples form semantic
+networks that capture intricate connectivity and
+meaning (Nickel et al., 2015; Ji et al., 2022; Wang
+et al., 2023b; Zhang et al., 2023b; Yue et al., 2023;
+Di et al., 2021), thereby enabling advanced NLP
+applications like sophisticated question answering
+and semantic search. A KG query can be formulated via a function Q as Q(eq , rq ) = ea , where eq ,
+rq , and ea represent the query entity, query relation,
+and answer entity, respectively.
+Various approaches have been developed to conduct effective and efficient KG reasoning (Dettmers
+et al., 2017a; Zhang et al., 2020; Du et al., 2025b).
+A primary focus of this research is the generation and encoding of effective reasoning paths. Included methods that learn logical rules for path
+generation (Cheng et al., 2022; Qu et al., 2021;
+Sadeghian et al., 2019; Qiu et al., 2024), or employ
+reinforcement learning to discover paths based on
+query conditions (Das et al., 2017). With the advent of Graph Neural Networks (GNNs), recent
+studies like NBFNet (Zhu et al., 2021) and REDGNN (Zhang and Yao, 2022) iteratively aggregate
+and encode all reasoning paths of a certain length
+ℓ. To reduce computational complexity, subsequent
+approaches introduce path pruning strategies (Zhu
+et al., 2023; Zhang et al., 2023d). However, most
+current GNN-based approaches utilize rigid, queryagnostic path encoding and pruning strategies, resulting in two primary limitations:
+• Disregarding Dynamic Query Requirements.
+Existing methods often employ a fixed hop count
+for path construction, failing to adapt to the dynamic requirements of individual queries. This
+uniform approach extends paths to the same
+depth for every query, overlooking the fact that
+optimal reasoning paths inherently vary. For instance, as illustrated in Fig. 1, resolving the query
+
+432
+Proceedings of the 2025 Conference on Empirical Methods in Natural Language Processing, pages 432–453
+November 4-9, 2025 ©2025 Association for Computational Linguistics
+
+Avengers: Endgame
+: Subject
+
+to
+l_
+eq
+pr
+
+: Selected
+
+: Pruned
+
+: Answer
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Avengers
+Endgame
+
+Chris
+Evans
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Avengers
+Endgame
+
+Chris
+Evans
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Avengers
+Endgame
+
+Chris
+Evans
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Avengers
+Endgame
+
+Chris
+Evans
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Avengers
+Endgame
+
+Chris
+Evans
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+Jack
+
+Iron
+Man 3
+
+Robert
+Downery
+
+Captain
+America
+
+Taylor
+Swift
+
+is _
+
+JACK
+
+acted_in
+
+th
+
+followed
+
+watched
+
+_in
+ted
+ac
+
+ue
+
+fri
+en
+d_
+wi
+
+acted_in
+
+followed
+
+wa
+tc
+he
+d
+
+is_prequel_to
+
+_in
+ted
+ac
+
+frie
+nd
+_w
+it
+
+h
+
+acted_in
+
+Jack
+
+Jack
+
+(a) Knowledge Graph
+
+(b) (Jack, followed, ?)
+
+(c) (Jack, watched, ?)
+
+Figure 1: (a) A complex knowledge graph with two queries—(JACK, followed, ?) and (JACK, watched, ?)—and
+their respective answers Chris Evans and Avengers: Endgame. (b) and (c) visualize MoKGR’s personalized path
+exploration for each query, highlighting its adaptive path length selection and expert-guided pruning, which result in
+distinct retained paths and entities during reasoning.
+
+(JACK, followed, ?) to find Chirs Evans naturally
+concludes within three hops. Conversely, addressing the query (JACK, watched, ?) to identify
+Avengers: Endgame might require exploration
+beyond three hops to capture critical relationships. These scenarios underscore the need for
+hop-level personalization, tailoring path exploration to query complexity to improve reasoning
+efficiency and accuracy.
+• Oversimplified Path Exploration Strategies.
+Existing methods often rely on overly simplified path exploration strategies, treating all
+paths equivalently. Although pruning advancements like AdaProp (Zhang et al., 2023d) and
+A*Net (Zhu et al., 2023) enhance efficiency,
+their pruning criteria remain largely uniform, neglecting the distinct significance of individual
+paths. Effective path exploration should integrate
+two complementary aspects: (1) structural patterns, capturing entity importance through multidimensional assessments to accurately identify
+high-quality paths; and (2) semantic relevance,
+assessing the degree of entity-query association,
+with paths featuring highly relevant entities more
+likely yielding correct answers. Proper consideration of these aspects can significantly enhance
+reasoning path quality.
+To address these limitations, we propose a novel
+framework called the Mixture of Length and Pruning Experts for Knowledge Graph Reasoning
+(MoKGR). As illustrated in Fig. 1b and Fig. 1c,
+MoKGR introduces personalization into path exploration via two complementary innovations. First, it
+employs an adaptive length-level selection mechanism, which functions as a mixture of length experts, dynamically assigning importance weights
+to various path lengths based on individual queries.
+
+This allows shorter paths to be selected when adequate, avoiding unnecessary exploration depth.
+Second, MoKGR utilizes specialized pruning experts that analyze diverse properties: global importance through prediction scores, local structural
+patterns via attention mechanisms, and semantic
+relationships through entity-query similarity. Thus,
+MoKGR comprehensively incorporates structural
+and semantic considerations into path pruning, ensuring robust and query-specific reasoning paths.
+The contributions can be summarized as follows:
+• We propose a personalized path exploration strategy for knowledge graph reasoning that adapts
+to query-specific requirements and entity characteristics, thereby enabling tailor-made reasoning
+paths without relying on predefined or static relation selection strategies.
+• We introduce a novel mixture-of-experts framework that facilitates personalization in knowledge graph reasoning. The incorporating of both
+adaptive length-level weighting and personalized
+pruning strategies effectively addresses the critical limitations of fixed path length and uniform
+path exploration.
+• Experimental results on transductive and inductive datasets highlight MoKGR’s achievement of
+superior reasoning accuracy and computational
+efficiency, enabling it to consistently outperform
+existing state-of-the-art methods.
+
+2
+
+RELATED WORKS
+
+2.1
+
+Path-based Methods for KG Reasoning
+
+Path-based reasoning methods aim to construct effective reasoning paths for predicting answer entities through the query function Q(eq , rq ) = ea .
+
+433
+
+These methods can be broadly categorized into traditional path reasoning approaches and more recent
+GNN-based methods.
+Traditional Path Reasoning. Early path reasoning methods primarily rely on reinforcement learning and rule-based approaches. MINERVA (Das
+et al., 2017) pioneered the use of reinforcement
+learning, training an agent to autonomously traverse the graph from query entity eq to potential
+answers. However, these RL-based approaches often face challenges due to the inherent sparsity
+of KGs. As an alternative direction, rule-based
+methods focus on learning logical rules for path
+generation. DRUM (Sadeghian et al., 2019) employs bidirectional LSTM to capture sequential patterns and enable end-to-end rule learning, while
+RLogic (Cheng et al., 2022) combines deductive
+reasoning with representation learning through recursive path decomposition. Despite their contributions, these methods typically focus on sequential
+pattern extraction without considering personalized
+path exploration requirements.
+GNN-based Path Reasoning. More recently,
+GNN-based methods have achieved superior performance by effectively leveraging the rich structural information preserved in graphs. Methods
+such as NBFNet (Zhu et al., 2021) and REDGNN (Zhang and Yao, 2022) construct reasoning paths by iteratively aggregating information
+from the ℓ-length neighborhood of the query entity
+eq . To enhance path quality, various optimization
+techniques have been proposed. A*Net (Zhu et al.,
+2023) and AdaProp (Zhang et al., 2023d) introduce
+pruning mechanisms based on priority functions
+and score-based filtering respectively. One-ShotSubgraph (Zhou et al., 2024) improves efficiency
+by utilizing PPR scores for preliminary path exploration and pruning. However, these approaches
+typically employ rigid path exploration strategies
+with fixed length distances and uniform pruning
+criteria, limiting their adaptability to query-specific
+requirements in practical scenarios.
+2.2 Mixture of Experts
+The Mixture-of-Experts (MoE) paradigm represents a divide-and-conquer learning strategy where
+multiple specialized expert models collaborate to
+solve complex tasks, with a gating mechanism dynamically routing inputs to the most suitable experts. The foundational concept of MoE can be
+traced back to (Jordan and Jacobs, 1994) and has
+
+been widely adopted in vision (Riquelme et al.,
+2021), multi-modal learning (Mustafa et al., 2022),
+and multi-task learning (Zhu et al., 2022).
+In graph-related applications, MoE has demonstrated significant advantages by leveraging diverse
+graph properties. MoKGE (Yu et al., 2022) integrates experts specializing in different subspaces
+and relational structures of commonsense KGs,
+achieving diverse outputs in generative commonsense reasoning. MoG (Zhang et al., 2023a) incorporates pruning experts with complementary
+sparsification strategies, where each expert executes a unique pruning method to customize pruning decisions for individual nodes. Meanwhile,
+GMoE (Wang et al., 2023a) deploys messagepassing experts that specialize in different hop distances and aggregation patterns, enabling nodes to
+adaptively select suitable experts for information
+propagation based on their local topologies.
+
+3
+
+THE PROPOSED METHOD
+
+3.1
+
+Preliminary
+
+As introduced, the reasoning task in KGs is to find
+the answer entity ea given a query (eq , rq , ?), which
+we denote as q = (eq , rq ). To solve this task, GNNbased path reasoning methods, such as NBFNet
+and RED-GNN, encode all paths up to length L
+between eq and ea into a query-specific representad
+tion hL
+ea |q ∈ R , and use it to compute the score of
+candidate entity ea . The representation hℓey |q at iteration ℓ is recursively computed via the following
+message passing function:
+
+hℓey |q =
+
+M
+
+
+ℓ
+hℓ−1
+⊗
+w
+(e
+,
+r,
+e
+)
+,
+x
+y
+q
+ex |q
+
+(1)
+
+(ex ,r,ey )∈Ne (ey )
+
+where hℓ−1
+ex |q encodes all paths of length up to ℓ − 1
+from eq to ex , and wqℓ (ex , r, ey ) is an edge-specific
+weight conditioned on the query q. The operator ⊗
+combines the path representation with the current
+edge
+L encoding to form a new path of length ℓ, and
+aggregates multiple such paths reaching ey . We
+initialize all representations with h0ey |q = 0 for
+any entity ey ∈ V, and entities ey that are further
+than ℓ steps from eq will have hℓey |q = 0. After L
+iterations of Eq. (1), the final score of any entity
+ea ∈ V is computed by
+
+434
+
+sL (q, ea ) = (wL )⊤ hL
+ea |q ,
+
+(2)
+
+where wL ∈ Rd is a learnable scoring vector. More
+details of this path encoding process are provided
+in Appendix B.1.
+3.2 Mixture of Length Experts for Adaptive
+Path Selection
+Traditional KGs reasoning methods employ fixedlength path exploration strategies, which fail to
+capture the varying complexity of different queries
+and waste computation cost. To address this limitation, we introduce a mixture of length experts that
+adaptively selects paths with different lengths and
+a layer-wise binary gating function to encourage
+shorter paths.
+Mixture of length experts. For a given query
+(eq , rq , ?), we presuppose the minimum and maximum path lengths Lmin and L, respectively, and
+specify the number of selected path length experts
+as k1 (< L − Lmin ). Instead of processing all the
+queries with paths up to length L in Eq. (2), we
+introduce a mixture of length experts to score entities with a set of path lengths in intermediate
+ℓ ∈ [Lmin , L].
+We enable personalized selection of different
+path lengths. Denote cq as the contextual embedding of query (eq , rq , ?) (details are given in Appendix B.2.1) and E1 ∈ R(L−Lmin )×d as the learnable expert embedding of paths with lengths from
+Lmin to L. Then, we can measure the compatibility
+of each path length expert with
+Q(cq ) = E1 cq + ϵ · Softplus(Wn cq ) ∈ RL−Lmin , (3)
+
+where ϵ ∼ N (0, 1) is a Gaussian noise works
+with Softplus (Dugas et al., 2001) to encourage
+diverse expert selection and Wn ∈ R(L−Lmin )×d is
+a trainable parameter that learns noise scores. Consequently, we obtain the set A := Topk1 (Q(cq ))
+as the indices of selected path lengths. Then the
+importance of layer ℓ ∈ A can be computed with
+softmax function
+exp([Q(cq )]ℓ /τ )
+.
+ℓ′ ∈A exp([Q(cq )]ℓ′ /τ )
+
+gq (ℓ) = P
+
+(4)
+
+We then compute the score of an answer entity
+ea with the gated outputs of selected experts with
+different path lengths
+X
+Ψ(ea ) =
+gq (ℓ) · sl (q, ea ),
+(5)
+ℓ∈A
+
+where the score sl (q, ea ) = (wℓ )⊤ hℓea |q at different ℓ is defined similarly with Eq. (2).
+
+Layer-wise binary gating function. Even
+though Eq. (5) can adaptively control the importance of different path length ℓ, a limitation still
+exists that the paths with length from 1 to L should
+be explored and encoded. This can lead to significant computation costs at large layers. To address
+this issue, we introduce a layer-wise binary gating function to encourage the model to explore
+shorter paths. Specifically, during training, we employ a differentiable statistics-based binary gating
+function gb (ℓ) ∈ (0, 1) calculated by the GumbelSigmoid (Jang et al., 2017) transformation that evaluates path quality based on layer-wise feature distributions to learn a natural bias towards shorter
+paths while maintaining differentiability. (details
+are given in Appendix B.2.2). We use gb (ℓ) to control the update of the message function in Eq. (1)
+with hℓey |q ← gb (ℓ) · hℓey |q . During inference, we
+further strengthen this preference through a deterministic truncation strategy, where gb (ℓ) = 1, if the
+paths should continue grow, otherwise gb (ℓ) = 0.
+The iterative message passing process will immediately stop if gb (ℓ) = 0. This length control
+mechanism enables the model to systematically
+prefer shorter paths when they provide sufficient
+evidence for reasoning, improving inference efficiency.
+3.3
+
+Mixture of Pruning Experts for
+Personalized Path Exploration
+
+Apart from selecting path length adaptively, we
+propose to encourage personalized path pruning,
+which incorporates both structural patterns and semantic relevance in KGs reasoning.
+We build upon the node-wise pruning mechanism established in AdaProp (Zhang et al., 2023d).
+Denote V ℓ as the set of entities that are covered
+by the message function Eq. (1) at step ℓ. V ℓ contains all the ending entities of paths with lengths up
+to ℓ. When expanding from V ℓ−1 to V ℓ , we select
+Top-K ℓ entities from V ℓ as an approach to control
+the number of selected paths. To implement this
+fine-grained personalization of path exploration,
+we propose three specialized pruning experts with
+different scoring function ϕℓi (·) that analyzes the
+importance of entities ea ∈ V ℓ from complementary perspectives.
+• The Scoring Pruning Expert evaluates the overall contribution to reasoning with the layer-wise
+score: ϕℓSco (ea ) = sl (q, ea ) = (wℓ )⊤ hℓea |q .
+
+• The Attention Pruning Expert specifically ad-
+
+435
+
+dresses the structural patterns by examining relation combinations and connectivity patterns
+through an attention mechanism. This expert
+identifies entities that are important to at least
+one path connected. As defined in Eq. (1), at
+each length ℓ − 1, for each entity ey ∈ V ℓ , we
+calculate the attention scores α (detailed computation process is provided in Appendix B.1)
+for all neighboring edges (ex , r, ey ) ∈ Ne (ey )
+where ex ∈ V ℓ−1 , and assign the maximum attention score among all edges connected to ey
+as the attention score of entity ey : ϕℓAtt (ea ) =
+Max(α(ex , r, ea )|(ex , r, ea ) ∈ Ne (ea )).
+• The Semantic Pruning Expert focuses on semantic relevance by computing the semantic
+alignment between entities and query relations,
+ensuring that the selected paths contain thematically coherent concepts that are meaningfully related to the query context. For instance,
+when reasoning about movie preferences, this expert would favor paths containing entertainmentrelated entities and relations. We use cosine simℓ
+ilarity
+ to measure
+ the coherence: ϕSem (ea ) =
+cos hℓea |q , wrℓq .
+
+To adaptively combine insights from these path
+evaluation experts, at each layer ℓ, similar as the
+lengths experts defined in Section 3.2, denote cℓv as
+the contextual embedding and E2ℓ ∈ R3×d as the
+learnable embedding of pruning experts at length
+ℓ, we can similarly get Qℓ (cℓv ) ∈ R3 as defined in
+Eq. (3). Let Vϕℓ i denote the set of entities retained
+by expert i and k2 denote the predefined number
+of retained pruning experts, the entities retained in
+the ℓ-th layer are the union of the entities retained
+by each selected pruning experts as:
+
+optimizes the GNN parameters and expert model
+parameters. The task loss is defined as:
+Ltask =
+
+(eq ,rq ,ea )∈Qtra
+
+−Ψ(ea ) + log
+
+P
+
+#
+
+exp(Ψ(eo )) , (7)
+
+eo ∈V
+
+Experts Balance Loss To achieve balanced and
+effective path exploration and address the potential
+“winner-takes-all” problem (Lepikhin et al., 2020),
+we follow (Wang et al., 2023a) by introducing several regularization terms. These terms prevent the
+model from overly relying on specific exploration
+strategies or experts (Details are provided in Appendix D.2). The importance loss is defined as:
+X X
+Importance(C) =
+g,
+c∈C g∈G(c)
+(8)
+2
+LImportance (C) = CV(Importance(C)) ,
+where g ∈ G(c) denotes the output of the experts’
+gating mechanism as calculated in Eq. (4), and
+CV(X) = σ(X)/µ(X) represents the coefficient
+of variation of input X. This formulation yields
+the length expert importance loss Ll and pruning
+importance loss Lp . Furthermore, we introduce a
+load balancing loss for length experts:
+Lload = CV(
+
+X
+
+X
+
+p)2 ,
+
+(9)
+
+cq ∈C p∈P (cq ,ℓ)
+
+where p represents the node-wise probability in the
+batch.
+The final training objective combines these balance terms with the main reasoning task:
+L = Ltask + λ1 (Ll + Lp ) + λ2 Lload ,
+
+2
+
+To further enhance path quality, we introduce an
+adaptive path exploration strategy that dynamically
+controls the exploration breadth. Our strategy allows K ℓ to increase with path exploration depth in
+early stages, while decreasing at larger depth (Detailed description in Appendix B.4). This strategy
+enables thorough exploration of promising path regions while preventing noise accumulation from
+overextended paths.
+Task Loss To enable effective personalized path
+exploration, we formulate a task loss that jointly
+
+"
+
+where the first part is the total score of the positive
+triple (eq , rq , ea ) in the set of training queries, and
+the second part contains the total scores of all triple
+with the same query (eq , rq , ?).
+
+Vϕℓ = {∪i∈TopKk (Qℓ (cℓv )) Vϕℓ i |Vϕℓ i = TopKK ℓ (ϕℓi (ea ))}. (6)
+
+3.4 Training Details
+
+P
+
+(10)
+
+where λ1 , λ2 are hand-tuned scaling factors.
+The full algorithm of MoKGR is shown in Algorithm 1. For each layer’s message passing, we
+first compute the selected pruning experts and their
+corresponding weights Qℓ (cℓv ) in line 6. Then we
+obtain the final set of preserved entities Vϕℓ by combining the selected experts in line 7. Subsequently,
+we perform message passing only on the preserved
+entity set in line 8. When our message passing
+reaches layer Lmin as shown in line 3, we first calculate the selected experts and their corresponding
+weights Q(cq ) through the length expert gating
+
+436
+
+Require: Number of length and pruning experts
+k1 and k2 , range of paths length [Lmin , L].
+Ensure: Optimized GNN model parameters Θ
+and expert model parameters W.
+1: while not converged do
+2:
+for Each batch of queries {(eq , rq , ea )}
+from Qtra , ℓ ∈ [1, L] do
+3:
+if ℓ == Lmin then
+4:
+Compute context representation cq ;
+5:
+From ℓ ∈ [Lmin , L] select Top-k1
+length experts via Q(cq );
+Select Top-k2 active pruning experts via
+6:
+Qℓ (cℓv );
+7:
+Union selected experts to get entities Vϕℓ ;
+8:
+Update entities in Vϕℓ via Eq. (1);
+9:
+if ℓ is the selected length expert then
+10:
+Update the entity scores Ψ(ea ) for
+ea ∈ Vϕℓ ;
+11:
+break if early stopping condition meet:
+gb (ℓ) = 0;
+12:
+Compute total loss L combining task and
+balance losses;
+13:
+Update Θ and W using gradient of L;
+14: return Optimized parameters Θ, W.
+
+(The other implementation details and inductive
+setting is given in Appendix A.) We use filtered
+ranking-based metrics for evaluation, namely mean
+reciprocal ranking (MRR) and Hit@k. Higher values for these metrics indicate better performance.
+Datasets. We use six widely used KGs reasoning
+benchmarks: Family (Kok and Domingos, 2007),
+UMLS (Kok and Domingos, 2007), WN18RR
+(Dettmers et al., 2017b), FB15k-237 (Toutanova
+and Chen, 2015), NELL-995 (Xiong et al., 2017),
+and YAGO3-10 (Suchanek et al., 2007).
+Baselines. We compare the proposed MoKGR
+with (i) non-GNN methods: ConvE (Dettmers et al.,
+2017a), QuatE (Zhang et al., 2019a), RotatE (Sun
+et al., 2019), MINERVA (Das et al., 2017), DRUM
+(Sadeghian et al., 2019), AnyBURL (Meilicke
+et al., 2020), RNNLogic (Qu et al., 2021), RLogic
+(Cheng et al., 2022), DuASE (Li et al., 2024) and
+GraphRulRL (Mai et al., 2025); and (ii) GNNbased methods CompGCN (Vashishth et al., 2019),
+NBFNet (Zhu et al., 2021), RED-GNN (Zhang and
+Yao, 2022), A*Net (Zhu et al., 2023), Adaprop
+(Zhang et al., 2023d), ULTRA (Galkin et al., 2024)
+and one-shot-subgraph (Zhou et al., 2024).
+4.2
+
+0.7
+
+4.1 Experimental Setup
+We compares MoKGR with general KGs reasoning
+methods in both transductive and inductive settings.
+
+Supervised SOTA
+
+0.6
+0.5
+0.4
++5.7% +6.4% +6.3% +4.7% +7.3% +5.5% +4.7% +5.5% +11.5% +4.9% +5.0% +7.1% +6.3%
+
+d_A
+vg
+
+Experiments
+
+In this section, we conduct extensive experiments to answer the following research questions:
+(RQ1 4.2) How effective is MoKGR in improving
+reasoning performance and efficiency compared
+to existing methods? (RQ2 4.3) How does our
+expert selection mechanism perform? (RQ3 4.4)
+How does MoKGR achieve personalized path exploration in practice? (RQ4 4.5) How do different components and hyperparameters affect the
+model’s performance?
+
+MoKGR
+
+WN
+_V
+1
+WN
+_V
+2
+WN
+_V
+3
+WN
+_V
+4
+FB
+_V
+1
+FB
+_V
+2
+FB
+_V
+3
+FB
+_V
+4
+NL
+_V
+1
+NL
+_V
+2
+NL
+_V
+3
+NL
+_V
+In 4
+
+4
+
+0.8
+
+MRR
+
+mechanism. In the subsequent layers ℓ ∈ [Lmin , L],
+if ℓ is a selected length expert, we compute and
+update the scores of entities selected by pruning
+experts at that layer in line 10. If our layer-wise
+binary gating function is activated, early stopping
+is performed in line 11. After message passing ends
+or early stopping is triggered, we use the highestscoring candidate answer entity ea from all candidates in Ψ(ea ) as the final predicted answer entity.
+
+Overall Performance (RQ1)
+
+.
+
+Algorithm 1 MoKGR Algorithm Analysis
+
+Figure 2: Comparison of MoKGR with supervised stateof-the-art baselines under the inductive setting.
+
+Results. Tab. 1 and Fig. 2 show that our proposed MoKGR exhibits exceptional performance
+across all benchmark datasets in both transductive and inductive reasoning (Detail implementation and results for inductive setting are given in
+Appendix A.4). The experimental results validate
+several key advantages of our approach. First, the
+adoption of GNN-based message passing proves
+to be more effective than non-GNN methods for
+KGs reasoning, as evidenced by consistent perfor-
+
+437
+
+Family
+UMLS
+WN18RR
+FB15k237
+NELL-995
+YAGO3-10
+MRR H@1 H@10 MRR H@1 H@10 MRR H@1 H@10 MRR H@1 H@10 MRR H@1 H@10 MRR H@1 H@10
+ConvE
+0.912 83.7 98.2 0.937 92.2 96.7 0.427 39.2 49.8 0.325 23.7 50.1 0.511 44.6 61.9 0.520 45.0 66.0
+QuatE
+0.941 89.6 99.1 0.944 90.5 99.3 0.480 44.0 55.1 0.350 25.6 53.8 0.533 46.6 64.3 0.379 30.1 53.4
+RotatE
+0.921 86.6 98.8 0.925 86.3 99.3 0.477 42.8 57.1 0.337 24.1 53.3 0.508 44.8 60.8 0.495 40.2 67.0
+MINERVA
+0.885 82.5 96.1 0.825 72.8 96.8 0.448 41.3 51.3 0.293 21.7 45.6 0.513 41.3 63.7
+DRUM
+0.934 88.1 99.6 0.813 67.4 97.6 0.486 42.5 58.6 0.343 25.5 51.6 0.532 46.0 66.2 0.531 45.3 67.6
+Non-GNN
+AnyBURL
+0.861 87.4 89.2 0.828 68.9 95.8 0.471 44.1 55.2 0.301 20.9 47.3 0.398 27.6 45.4 0.542 47.7 67.3
+RNNLogic
+0.881 85.7 90.7 0.842 77.2 96.5 0.483 44.6 55.8 0.344 25.2 53.0 0.416 36.3 47.8 0.554 50.9 62.2
+RLogic
+0.477 44.3 53.7 0.310 20.3 50.1 0.416 25.2 50.4 0.36 25.2 50.4
+DuASE
+0.861 81.2 90.8 0.845 72.5 85.5 0.489 44.8 56.9 0.329 23.5 51.9 0.423 37.2 59.2 0.473 38.7 62.8
+GraphRulRL
+0.928 87.4 95.1 0.869 84.5 97.1 0.483 44.6 54.1 0.385 31.4 57.5 0.425 27.8 52.7 0.432 35.4 51.7
+0.933 88.3 99.1 0.927 86.7 99.4 0.479 44.3 54.6 0.355 26.4 53.5 0.463 38.3 59.6 0.421 39.2 57.7
+CompGCN
+NBFNet
+0.989 98.8 98.9 0.948 92.0 99.5 0.551 49.7 66.6 0.415 32.1 59.9 0.525 45.1 63.9 0.550 47.9 68.6
+RED-GNN
+0.992 98.8 99.7 0.964 94.6 99.0 0.533 48.5 62.4 0.374 28.3 55.8 0.543 47.6 65.1 0.559 48.3 68.9
+A*Net
+GNNs
+0.987 98.4 98.7 0.967 94.8 99.1 0.549 49.5 65.9 0.411 32.1 58.6 0.549 48.6 65.2 0.563 49.8 68.6
+AdaProp
+0.988 98.6 99.0 0.969 95.6 99.5 0.562 49.9 67.1 0.417 33.1 58.5 0.554 49.3 65.5 0.573 51.0 68.5
+ULTRA
+0.913 86.6 97.2 0.915 89.6 98.4 0.480 47.9 61.4 0.368 33.9 56.4 0.509 46.2 66.0 0.557 53.1 71.0
+one-shot-subgraph 0.988 98.7 99.0 0.972 95.5 99.4 0.567 51.4 66.6 0.304 22.3 45.4 0.547 48.5 65.1 0.606 54.0 72.1
+MoKGR
+0.993 99.1 99.3 0.978 96.5 99.6 0.611 53.9 70.2 0.443 36.8 60.7 0.584 50.7 67.9 0.657 57.7 75.8
+Type
+
+Model
+
+Table 1: Comparison of MoKGR with other KG reasoning methods in the transductive setting. Best performance is
+indicated by the bold face numbers, and the underline means the second best. “-" means unavailable results. “H@1"
+and “H@10" are short for Hit@1 and Hit@10 (in percentage), respectively.
+
+0.6
+0.5
+
+larly well on the largest dataset YAGO3-10, solving the out-of-memory problem of full-exploration
+methods, and greatly improving the accuracy compared with other pruning methods.
+
+MRR
+
+MoKGR
+RED-GNN
+NBFNet
+A*Net
+AdaProp
+one-shot-sub
+
+Figure 3: Comparison between MoKGR and current
+state-of-the-art methods in YAGO3-10 dataset.
+
+Learning Process Comparison. To comprehensively evaluate the effectiveness of MoKGR, we
+analyze a few SOTA methods on the YAGO3-10
+dataset. We tracked both the MRR performance
+and computational time (training/inference) over
+20 epochs. As shown in Fig. 3, MoKGR exhibits
+two distinctive advantages: 1) rapid convergence
+during early training phases, particularly evident
+in the steep curves within the first five epochs,
+and 2) stable performance growth throughout the
+training process. In contrast, other methods show
+slower convergence and more erratic progression,
+particularly in later epochs. The computational efficiency analysis presented in Table 3b demonstrates
+that MoKGR achieves significantly faster inference times compared to other approaches, while
+its training time is substantially lower than fullexploration methods and comparable to other pruning approaches.
+
+mance improvements across all metrics. Furthermore, compared to full-exploration (Zhang and
+Yao, 2022; Zhu et al., 2021) and fixed pruning
+strategies (Zhu et al., 2023; Zhang et al., 2023d;
+Zhou et al., 2024), our MoE system achieves personalization in both pruning and reasoning path
+length, while implementing a mixture and personalized approach that significantly enhances reasoning
+accuracy. Notably, our method performs particu-
+
+4.3 Expert Selection Analysis (RQ2)
+Selection Patterns of Length and Pruning Experts. To validate the necessity and effectiveness
+of our multi-expert approach, we conducted comprehensive experiments analyzing the selection patterns of both length experts and pruning experts
+on the YAGO3-10 dataset. The length expert selection patterns in Fig. 4a reveal that the model
+demonstrates a preference for mixing mediumlength paths. For paths of length 8, we observe
+
+0.4
+
+0.31 3 5 7 9 11 13 15 17 19
+Epochs
+(a) MRR over epochs
+
+Min/Epoch
+
+Training
+
+Inference
+
+MoKGR
+
+111.73
+
+58.3
+
+RED-GNN
+NBFNet
+A*Net
+Adaprop
+one-shot-subgraph
+
+1382.9
+493.8
+112.3
+108.6
+147.9
+
+802.2
+291.4
+92.4
+84.2
+71.9
+
+(b) Average time per epoch
+
+438
+
+×105
+
+6
+4
+
+  
+
+Length 5
+Length 6
+Length 7
+Length 8
+
+ 0 H W U L F V
+
+  
+  
+  
+  
+
+9 12 15 18
+Epochs
+
+Sc
+o
+Se
+m
+
+  
+
+(a) Length experts selection
+
+Score-based
+Attention-based
+Semantic Rel.
+
+  
+  
+
+2
+
+  
+
+3
+
+6
+
+9 12
+Epochs
+
+15
+
+ 0 H W U L F V
+
+0
+
+ 0 5 5   
+ + #    
+ + #     
+
+18
+
+Sc Att
+o+
+Se
+Sc m
+o+
+A
+Sc Sem tt
+o+ +A
+Se tt
+m
++A
+tt
+Ou
+rs
+
+Number of selections
+
+Number of selections
+
+5
+
+(a) WN18RR
+ 0 5 5   
+ + #    
+ + #     
+
+  
+  
+  
+
+Figure 4: Selection Curves of Two Experts.
+
+  
+
+Sc
+o
+Se
+m
+
+(b) Pruning experts selection
+
+a turning point at Epoch 8, which we attribute to
+the effect of the gating function described in Section 3.2. This function suppresses the utilization
+of longer paths, causing the model to favor shorter
+path lengths. The expert selection pattern in pruning, illustrated in Fig. 4b, demonstrates the complementarity of expert selections. Despite variations in
+their selection frequencies, the overall trend maintains a steady upward progression.
+Effectiveness of Adaptive Expert Weighting.
+We evaluate the effectiveness of adaptive weighting
+by comparing three approaches on WN18RR and
+YAGO3-10 datasets: single experts (weight 1.0),
+fixed-weight expert combinations (equal weights),
+and our adaptive weighting mechanism. Our experiments compare all possible expert combinations
+(C31 +C32 +C33 ). The results shown in Fig. 5 demonstrate that compared to single experts, mixed experts perform better, reflecting the complementary
+nature of different pruning experts. Moreover, compared to fixed expert weights, our dynamic expert
+weighting shows superior performance, highlighting the necessity of weight personalization for pruning experts. These results validate that adaptive expert weighting is essential for optimal KGs reasoning, as it enables dynamic adjustment of pruning
+strategies based on query-specific requirements.
+
+Sc Att
+o+
+Se
+Sc m
+o+
+A
+Sc Sem tt
+o+ +A
+Se tt
+m
++A
+tt
+Ou
+rs
+
+1.25 ×10 Length 1
+Length 2
+1.00
+Length 3
+Length 4
+0.75
+0.50
+0.25
+0.00
+3 6
+
+(b) YAGO3-10
+
+Figure 5: Comparison of Pruning Selection Strategy.
+
+4.4 Case Study (RQ3)
+To validate MoKGR’s personalized path exploration capabilities, we analyze the reasoning paths
+selected by the full-propagation method RED-GNN
+(which passes messages to all neighboring nodes
+at each propagation step) and compare them with
+those selected by MoKGR. In detail, for each relation ri , we track its occurrence count Nrℓi at each
+path length ℓ, and calculate its aggregated importance Nri by combiningP
+these counts with length
+ℓ
+experts’ weights: Nri = L
+ℓ=Lmin Nri ×gq (ℓ). The
+resulting normalized heatmaps reveal MoKGR’s
+query-adaptive behavior. While RED-GNN show
+uniform distribution (Fig. 6a), MoKGR (Fig. 6b)
+identifies semantically relevant relations, such as
+emphasizing aunt for niece queries and brother,
+nephew, and uncle for brother queries. These case
+studies confirm that MoKGR effectively adapts
+its path selection to query semantics, highlighting
+relevant relations while avoiding redundant exploration, which behavior contrasts sharply with fullpropagation methods. Further experiments for this
+analysis are provided in Appendix C.
+
+439
+
+aunt
+brother
+daughter
+0.12 father
+husband
+0.10 mother
+nephew
+0.08
+niece
+sister
+0.06
+son
+0.04
+uncle
+wife
+0.16
+
+0.20
+
+0.14
+
+0.15
+
+Unnamed: 0
+
+0.02
+
+0.10
+
+0.05
+
+aunt
+brother
+daughter
+father
+husband
+mother
+nephew
+niece
+sister
+son
+uncle
+wife
+
+aunt
+brother
+daughter
+father
+husband
+mother
+nephew
+niece
+sister
+son
+uncle
+wife
+
+Unnamed: 0
+
+aunt
+brother
+daughter
+father
+husband
+mother
+nephew
+niece
+sister
+son
+uncle
+wife
+
+(a) RED-GNN
+
+(b) MoKGR
+
+Figure 6: Heatmaps of relation type ratios in the reasoning path on Family dataset. Rows represent different query relations, and columns correspond to relation
+types in the selected edges.
+
+4.5 Ablation Study (RQ4)
+Dataset
+Metrics
+Ours
+
+WN18RR
+YAGO3-10
+MRR H@1 H@10 MRR H@1 H@10
+0.611 53.9 70.2 0.657 57.7 75.8
+λ1 = 0 0.558 50.1 66.9 0.582 53.6 71.7
+Balancing term
+λ2 = 0 0.560 50.6 67.0 0.596 54.1 72.4
+ϵ = 0 0.560 50.8 67.1 0.586 53.7 68.3
+Noise term
+ϵ = 0.2 0.561 50.8 67.2 0.602 55.1 70.3
+ϕSco⋄ 0.556 50.3 66.7 0.555 49.7 67.9
+ϕAtt⋄ 0.549 49.9 66.4 0.501 48.6 66.2
+Expert
+ϕSem⋄ 0.553 50.2 66.5 0.538 48.9 67.2
+ϕL∗ 0.552 50.5 66.5 0.569 51.0 68.4
+
+ing: adaptive path length selection and comprehensive path evaluation. The adaptive length selection mechanism dynamically adjusts path exploration depths based on query complexity, while
+the mixture-of-pruning experts framework incorporates structural patterns, semantic relevance, and
+global importance to evaluate path quality. Through
+extensive experiments across diverse benchmark
+datasets, MoKGR demonstrates significant improvements in both reasoning accuracy and computational efficiency. The success of our personalized
+approach opens promising directions for future research, particularly in developing more sophisticated expert collaboration mechanisms and extending the framework to other graph learning tasks
+where path-based reasoning plays a crucial role.
+The framework’s ability to balance thorough path
+exploration with computational efficiency makes
+it particularly valuable for large-scale knowledge
+graph applications.
+
+6
+
+Limitations
+
+To evaluate the contribution of each component
+in the MoKGR framework, we conducted a comprehensive ablation study on the WN18RR and
+YAGO3-10 datasets, as shown in Table 2. The results reveal several key findings: First, removing
+any balancing term (λ1 or λ2 ) leads to decreased
+performance, highlighting the importance of expert
+coordination. Furthermore, for the noise parameter
+ϵ given in Eq. (3), dynamic sampling (ϵ ∼ N (0, 1))
+consistently outperforms both no noise (ϵ = 0) and
+fixed noise (ϵ = 0.2) settings, demonstrating the
+benefits of incorporating controlled randomness in
+expert selection. Finally, whether in pruning strategies or path length strategies, restricting the model
+to one fixed strategy significantly weakens its reasoning capability.
+
+While MoKGR demonstrates significant improvements in knowledge graph reasoning performance,
+several limitations should be acknowledged: First,
+the computational complexity of our method,
+though significantly reduced compared to fullexploration approaches, still grows with the scale
+of knowledge graphs. For extremely large-scale
+knowledge graphs beyond those tested in our experiments, additional optimization techniques may be
+required. Moreover, while MoKGR shows strong
+empirical performance across diverse datasets, developing theoretical guarantees for the optimality
+of the selected paths remains challenging due to the
+complex interplay between different expert components. Finally, our evaluation focused primarily
+on standard knowledge graph benchmarks. Future
+work could explore the application of personalized path exploration in more specialized domains
+such as biomedical knowledge graphs or temporal knowledge graphs, which may exhibit different structural properties. These limitations present
+promising directions for future research to further
+enhance personalized path exploration in knowledge graph reasoning.
+
+5
+
+7
+
+Table 2: Ablation study on WN18RR and YAGO3-10
+datasets. ϕ(.)⋄ means only customizing this pruning expert (with original length experts) and ϕL∗ means only
+customizing L-th layer length expert (with original pruning experts).
+
+Conclusion
+
+In this paper, we introduced MoKGR, a novel
+framework that advances KGs reasoning through
+personalized path exploration. Our approach addresses two critical challenges in KGs reason-
+
+Acknowledgements
+
+This work is supported by Guangdong Basic and Applied Basic Research Foundation
+2025A1515010304, Guangzhou Science and Technology Planning Project 2025A03J4491.
+
+440
+
+References
+Muhammad Ali, Abubakar Abid, and Parisa Kordjamshidi. 2022. Knowledge graphs: A comprehensive survey. IEEE Transactions on Knowledge and
+Data Engineering, 34(1):123–145.
+
+Shaoxiong Ji, Shirui Pan, Erik Cambria, Pekka Marttinen, and Philip S Yu. 2021. A survey on knowledge
+graphs: Representation, acquisition, and applications.
+IEEE transactions on neural networks and learning
+systems, 33(2):494–514.
+
+Ke Cheng, Jie Liu, Wei Wang, and Yizhou Sun. 2022.
+Rlogic: Recursive logical rule learning from knowledge graphs. In Proceedings of the 28th ACM
+SIGKDD Conference on Knowledge Discovery and
+Data Mining (KDD), pages 179–189.
+
+Shaoxiong Ji, Shirui Pan, Erik Cambria, Pekka Marttinen, and Philip S Yu. 2022. A survey on knowledge
+graphs: Representation, acquisition, and applications.
+IEEE Transactions on Neural Networks and Learning
+Systems, 33(2):494–514.
+
+R. Das, S. Dhuliawala, M. Zaheer, L. Vilnis, I. Durugkar, A. Krishnamurthy, A. Smola, and A. McCallum. 2017. Go for a walk and arrive at the answer:
+Reasoning over paths in knowledge bases using reinforcement learning. In International Conference on
+Learning Representations (ICLR).
+
+Michael I Jordan and Robert A Jacobs. 1994. Hierarchical mixtures of experts and the em algorithm. Neural
+Computation, 6(2):181–214.
+
+Tim Dettmers, Pasquale Minervini, Pontus Stenetorp,
+and Sebastian Riedel. 2017a. Convolutional 2d
+knowledge graph embeddings. In Proceedings of
+the AAAI Conference on Artificial Intelligence.
+
+Dmitry Lepikhin, HyoukJoong Lee, Yuanzhong Xu,
+Dehao Chen, Orhan Firat, Yanping Huang, Maxim
+Krikun, Noam Shazeer, and Zhifeng Chen. 2020.
+Gshard: Scaling giant models with conditional computation and automatic sharding. arXiv preprint
+arXiv:2006.16668.
+
+Tim Dettmers, Pasquale Minervini, Pontus Stenetorp,
+and Sebastian Riedel. 2017b. Convolutional 2d
+knowledge graph embeddings. In AAAI.
+Shimin Di, Quanming Yao, Yongqi Zhang, and Lei
+Chen. 2021. Efficient relation-aware scoring function search for knowledge graph embedding. In 2021
+IEEE 37th International Conference on Data Engineering (ICDE), pages 1104–1115. IEEE.
+Enjun Du, Xunkai Li, Tian Jin, Zhihan Zhang, RongHua Li, and Guoren Wang. 2025a. Graphmaster: Automated graph synthesis via llm agents
+in data-limited environments.
+ArXiv preprint
+arXiv:2504.00711v2.
+Enjun Du, Siyu Liu, and Yongqi Zhang. 2025b.
+GraphOracle: A foundation model for knowledge
+graph reasoning. Preprint, arXiv:2505.11125.
+Charles Dugas, Yoshua Bengio, François Bélisle,
+Claude Nadeau, and René Garcia. 2001. Incorporating second-order functional knowledge for better
+option pricing. Advances in Neural Information Processing Systems (NeurIPS), 13:472–478.
+Mikhail Galkin, Xinyu Yuan, Hesham Mostafa, Jian
+Tang, and Zhaocheng Zhu. 2024. Towards foundation models for knowledge graph reasoning. In Proceedings of the International Conference on Learning
+Representations (ICLR). Published as a conference
+paper at ICLR 2024.
+Jinyang Huang, Xiachong Feng, Qiguang Chen, Hanjie Zhao, Zihui Cheng, Jiesong Bai, Jingxuan Zhou,
+Min Li, and Libo Qin. 2025. Mldebugging: Towards
+benchmarking code debugging across multi-library
+scenarios. ACL Findings.
+Eric Jang, Shixiang Gu, and Ben Poole. 2017. Categorical reparameterization with gumbel-softmax. In
+International Conference on Learning Representations (ICLR).
+
+Stanley Kok and Pedro Domingos. 2007. Statistical
+predicate invention. In ICML, pages 433–440.
+
+Jiang Li, Xiangdong Su, Fujun Zhang, and Guanglai
+Gao. 2024. Learning low-dimensional multi-domain
+knowledge graph embedding via dual archimedean
+spirals. In Findings of the Association for Computational Linguistics: ACL 2024, pages 1982–1994.
+Association for Computational Linguistics.
+Zihao Li, Xu Wang, Yuzhe Yang, Ziyu Yao, Haoyi
+Xiong, and Mengnan Du. 2025. Feature extraction and steering for enhanced chain-of-thought
+reasoning in language models. arXiv preprint
+arXiv:2505.15634.
+Ke Liang, Lingyuan Meng, Meng Liu, Yue Liu, Wenxuan Tu, Siwei Wang, Sihang Zhou, Xinwang Liu,
+Fuchun Sun, and Kunlun He. 2024. A survey of
+knowledge graph reasoning on graph types: Static,
+dynamic, and multi-modal. IEEE Transactions on
+Pattern Analysis and Machine Intelligence.
+Guangyi Liu, Yongqi Zhang, Yong Li, and Quanming
+Yao. 2025a. Dual reasoning: A gnn-llm collaborative
+framework for knowledge graph question answering.
+In Proceedings of the 2nd Conference on Parsimony
+and Learning (CPAL). Proceedings Track, Poster.
+Wanlong Liu, Junying Chen, Ke Ji, Li Zhou, Wenyu
+Chen, and Benyou Wang. 2024. Rag-instruct: Boosting llms with diverse retrieval-augmented instructions. arXiv preprint arXiv:2501.00353.
+Wanlong Liu, Junxiao Xu, Fei Yu, Yukang Lin, Ke Ji,
+Wenyu Chen, Yan Xu, Yasheng Wang, Lifeng Shang,
+and Benyou Wang. 2025b. Qfft, question-free
+fine-tuning for adaptive reasoning. arXiv preprint
+arXiv:2506.12860.
+Shengchao Mai, Shen Zheng, Yunhao Yang, and
+Hongxia Hu. 2021. Communicative message passing
+for inductive relation reasoning. In Proceedings of
+
+441
+
+the AAAI Conference on Artificial Intelligence, volume 35, pages 4294–4302.
+Zhenzhen Mai, Wenjun Wang, Xueli Liu, Xiaoyang
+Feng, Jun Wang, and Wenzhi Fu. 2025. A reinforcement learning approach for graph rule learning. Big
+Data Mining and Analytics, 8(1):31–44.
+Christian Meilicke, Melisachew Wudage Chekol,
+Manuel Fink, and Heiner Stuckenschmidt. 2020.
+Reinforced anytime bottom up rule learning for
+knowledge graph completion.
+arXiv preprint
+arXiv:2004.04412.
+Christian Meilicke, Mathias Fink, Yanjie Wang, Daniel
+Ruffinelli, Rainer Gemulla, and Heiner Stuckenschmidt. 2018. Fine-grained evaluation of rule- and
+embedding-based systems for knowledge graph completion. In International Semantic Web Conference,
+pages 3–20. Springer.
+Rui Miao, Yixin Liu, Yili Wang, Xu Shen, Yue
+Tan, Yiwei Dai, Shirui Pan, and Xin Wang. 2025.
+Blindguard: Safeguarding llm-based multi-agent
+systems under unknown attacks. arXiv preprint
+arXiv:2508.08127.
+Basil Mustafa, Carlos Riquelme, Joan Puigcerver,
+Rodolphe Jenatton, and Neil Houlsby. 2022. Multimodal contrastive learning with limoe: The
+language-image mixture of experts. arXiv preprint
+arXiv:2206.02770.
+Maximilian Nickel, Kevin Murphy, Volker Tresp, and
+Evgeniy Gabrilovich. 2015. A review of relational
+machine learning for knowledge graphs. Proceedings
+of the IEEE, 104(1):11–33.
+
+Xu Shen, Yixin Liu, Yiwei Dai, Yili Wang, Rui Miao,
+Yue Tan, Shirui Pan, and Xin Wang. 2025. Understanding the information propagation effects of communication topologies in llm-based multi-agent systems. arXiv preprint arXiv:2505.23352.
+Zhang Siyue, Xue Yuxiang, Zhang Yiming, Wu Xiaobao, Luu Anh Tuan, and Zhao Chen. 2025. Mrag:
+A modular retrieval framework for time-sensitive
+question answering. Preprint, arXiv:2412.15540.
+Fabian Suchanek, Gjergji Kasneci, and Gerhard
+Weikum. 2007. Yago: A core of semantic knowledge. In The WebConf, pages 697–706.
+Zhiqing Sun, Zhi-Hong Deng, Jian-Yun Nie, and Jian
+Tang. 2019. Rotate: Knowledge graph embedding by
+relational rotation in complex space. In International
+Conference on Learning Representations (ICLR).
+Zhiqing Sun, Chao Huang, Jianyu Chen, Qianhan Wang,
+Xiang Wang, Yiyang Li, and Liqiang Nie. 2021. Rotate: Knowledge graph embedding by relational rotations. In Advances in Neural Information Processing
+Systems, pages 10057–10068.
+K. K Teru, E. Denis, and W. L Hamilton. 2020. Inductive relation prediction by subgraph reasoning. arXiv
+preprint arXiv:1911.06962.
+Kristina Toutanova and Danqi Chen. 2015. Observed
+versus latent features for knowledge base and text
+inference. In PWCVSMC, pages 57–66.
+Shikhar Vashishth, Soumya Sanyal, V. Nitin, and Partha
+Talukdar. 2019. Composition-based multi-relational
+graph convolutional networks.
+
+Haiquan Qiu, Yongqi Zhang, Yong Li, and Quanming
+Yao. 2024. Understanding expressivity of gnn in rule
+learning. In International Conference on Learning
+Representations (ICLR). Poster.
+M. Qu, J. Chen, L. Xhonneux, Y. Bengio, and J. Tang.
+2021. Rnnlogic: Learning logic rules for reasoning
+on knowledge graphs. In International Conference
+on Learning Representations (ICLR).
+Carlos Riquelme, Joan Puigcerver, Basil Mustafa,
+Maxim Neumann, Rodolphe Jenatton, André Susano
+Pinto, Daniel Keysers, and Neil Houlsby. 2021. Scaling vision with sparse mixture of experts. In Advances in Neural Information Processing Systems
+(NeurIPS), volume 34, pages 8583–8595.
+Amirmohammad Sadeghian, Mohammadreza Armandpour, Pasquale Ding, and D Wang. 2019. Drum:
+End-to-end differentiable rule mining on knowledge
+graphs. In Advances in Neural Information Processing Systems (NeurIPS), pages 15347–15357.
+Noam Shazeer, Azalia Mirhoseini, Krzysztof Maziarz,
+Andy Davis, Quoc Le, Geoffrey Hinton, and Jeff
+Dean. 2017. Outrageously large neural networks:
+The sparsely-gated mixture-of-experts layer. In International Conference on Learning Representations
+(ICLR). Under review.
+
+Haotao Wang, Ziyu Jiang, Yuning You, Yan Han,
+Gaowen Liu, Jayanth Srinivasa, Ramana Rao Kompella, and Zhangyang Wang. 2023a. Graph mixture
+of experts: Learning on large-scale graphs with explicit diversity modeling. In Advances in Neural
+Information Processing Systems (NeurIPS). The first
+two authors contributed equally.
+Li Wang, Xiaohui Yan, and Yansong Feng. 2023b. Enhancing knowledge graph embeddings with graph
+neural networks. Journal of Artificial Intelligence
+Research, 68:789–805.
+Xu Wang, Yan Hu, Wenyu Du, Reynold Cheng, Benyou
+Wang, and Difan Zou. 2025a. Towards understanding
+fine-tuning mechanisms of llms via circuit analysis.
+arXiv preprint arXiv:2502.11812.
+Xu Wang, Zihao Li, Benyou Wang, Yan Hu, and Difan Zou. 2025b. Model unlearning via sparse autoencoder subspace guided projections. Preprint,
+arXiv:2505.24428.
+Wenhan Xiong, Thien Hoang, and William Yang Wang.
+2017. Deeppath: A reinforcement learning method
+for knowledge graph reasoning. In Proceedings of
+the Conference on Empirical Methods in Natural
+Language Processing (EMNLP), pages 564–573.
+
+442
+
+Fan Yang, Zhilin Yang, and William W Cohen. 2017.
+Differentiable learning of logical rules for knowledge
+base reasoning. In Advances in Neural Information
+Processing Systems (NeurIPS), pages 2319–2328.
+Wenhao Yu, Chenguang Zhu, Lianhui Qin, Zhihan
+Zhang, Tong Zhao, and Meng Jiang. 2022. Diversifying content generation for commonsense reasoning
+with mixture of knowledge graph experts. In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (ACL).
+Ling Yue, Yongqi Zhang, Quanming Yao, Yong Li, Xian
+Wu, Ziheng Zhang, Zhenxi Lin, and Yefeng Zheng.
+2023. Relation-aware ensemble learning for knowledge graph embedding. In Proceedings of the 2023
+Conference on Empirical Methods in Natural Language Processing, pages 16620–16631, Singapore.
+Association for Computational Linguistics.
+Guibin Zhang, Xiangguo Sun, Yanwei Yue, Chonghe
+Jiang, Kun Wang, Tianlong Chen, and Shirui Pan.
+2023a. Graph sparsification via mixture of graphs.
+arXiv preprint.
+Shuai Zhang, Yi Tay, Lina Yao, and Qi Liu. 2019a.
+Quaternion knowledge graph embeddings. In Advances in Neural Information Processing Systems
+(NeurIPS).
+Siyue Zhang, Anh Tuan Luu, and Chen Zhao. 2024.
+Syntqa: Synergistic table-based question answering
+via mixture of text-to-sql and e2e tqa. Preprint,
+arXiv:2409.16682.
+Siyue Zhang, Yilun Zhao, Liyuan Geng, Arman Cohan,
+Anh Tuan Luu, and Chen Zhao. 2025. Diffusion vs.
+autoregressive language models: A text embedding
+perspective. Preprint, arXiv:2505.15045.
+Yongqi Zhang, Quanming Yao, Wenyuan Dai, and Lei
+Chen. 2020. Autosf: Searching scoring functions for
+knowledge graph embedding. In 2020 IEEE 36th International Conference on Data Engineering (ICDE),
+pages 433–444. IEEE.
+Yongqi Zhang, Quanming Yao, and James T. Kwok.
+2023b. Bilinear scoring function search for knowledge graph learning. IEEE Transactions on Pattern Analysis and Machine Intelligence, 45(2):1458–
+1473.
+Yongqi Zhang, Quanming Yao, Yingxia Shao, and Lei
+Chen. 2019b. Nscaching: Simple and efficient negative sampling for knowledge graph embedding. In
+2019 IEEE 35th International Conference on Data
+Engineering (ICDE), pages 614–625, Macao, China.
+IEEE.
+
+Yongqi Zhang, Zhanke Zhou, Quanming Yao, and Yong
+Li. 2022. Efficient hyper-parameter search for knowledge graph embedding. In Proceedings of the 60th
+Annual Meeting of the Association for Computational
+Linguistics (Volume 1: Long Papers), pages 2715–
+2735, Dublin, Ireland. Association for Computational
+Linguistics.
+Yuning Zhang and Quanming Yao. 2022. Knowledge
+graph reasoning with relational directed graph. In
+Proceedings of TheWebConf.
+Yuning Zhang, Zhen Zhou, Quanming Yao, Xia Chu,
+and Bo Han. 2023d. Adaprop: Learning adaptive
+propagation for knowledge graph reasoning. In Proceedings of the 29th ACM SIGKDD Conference on
+Knowledge Discovery and Data Mining (KDD).
+Leqi Zheng, Chaokun Wang, Canzhi Chen, Jiajun
+Zhang, Cheng Wu, Zixin Song, Shannan Yan, Ziyang
+Liu, and Hongwei Li. 2025a. LAGCL4rec: When
+LLMs activate interactions potential in graph contrastive learning for recommendation. In The 2025
+Conference on Empirical Methods in Natural Language Processing.
+Leqi Zheng, Chaokun Wang, Ziyang Liu, Canzhi Chen,
+Cheng Wu, and Hongwei Li. 2025b. Balancing selfpresentation and self-hiding for exposure-aware recommendation based on graph contrastive learning.
+In Proceedings of the 48th International ACM SIGIR Conference on Research and Development in
+Information Retrieval, SIGIR ’25, page 2027–2037,
+New York, NY, USA. Association for Computing
+Machinery.
+Zhanke Zhou, Yongqi Zhang, Jiangchao Yao, Quanming
+Yao, and Bo Han. 2024. Less is more: One-shotsubgraph link prediction on large-scale knowledge
+graphs. In International Conference on Learning
+Representations (ICLR).
+Jinguo Zhu, Xizhou Zhu, Wenhai Wang, Xiaohua Wang,
+Hongsheng Li, Xiaogang Wang, and Jifeng Dai.
+2022. Uni-perceiver-moe: Learning sparse generalist models with conditional moes. arXiv preprint
+arXiv:2206.04674.
+Zhaocheng Zhu, Xinyu Yuan, Mikhail Galkin, Sophie
+Xhonneux, Ming Zhang, Maxime Gazeau, and Jian
+Tang. 2023. A*net: A scalable path-based reasoning approach for knowledge graphs. In Advances in
+Neural Information Processing Systems (NeurIPS).
+Ziniu Zhu, Zhaocheng Zhang, Louis Xhonneux, and
+Jian Tang. 2021. Neural bellman-ford networks: A
+general graph neural network framework for link prediction. In Advances in Neural Information Processing Systems (NeurIPS).
+
+Yongqi Zhang, Quanming Yao, Ling Yue, Xian Wu,
+Ziheng Zhang, Zhenxi Lin, and Yefeng Zheng. 2023c.
+Emerging drug interaction prediction enabled by a
+flow-based graph neural network with biomedical
+network. Nature Computational Science, 3(12):1023–
+1033.
+
+443
+
+A
+
+Experimental Detai and
+Supplementary Results
+
+Version
+WN18RR_V1
+
+A.1 Training Details
+
+WN18RR_V2
+
+All experiments were conducted on an NVIDIA
+A6000 GPU (48GB), with peak memory usage
+remaining under 45GB even for the largest datasets.
+Smaller datasets such as Family and UMLS can
+also be efficiently run on consumer GPUs like the
+3060Ti (8GB). As for the hyper-parameters, we
+tune the Lmin from 1 to L−2, the temperature value
+τ in (0.5, 2.5), the number of length experts k1 in
+(3, L − Lmin ) and set k2 = 2, λ1 in (10−2 , 10−4 )
+and λ2 in (10−3 , 10−5 ). The other hyperparameters
+are kept the same as Adaprop (Zhang et al., 2023d).
+
+WN18RR_V3
+WN18RR_V4
+FB15k-237_V1
+FB15k-237_V2
+FB15k-237_V3
+FB15k-237_V4
+NELL-995_V1
+
+A.2 Length Distributions
+distance
+WN18RR
+FB15k237
+NELL-995
+YAGO3-10
+
+1
+34.9
+0.0
+40.9
+56.0
+
+2
+9.3
+73.4
+17.2
+12.9
+
+3
+21.5
+25.8
+36.5
+30.1
+
+NELL-995_V2
+
+4
+7.5
+0.2
+2.5
+0.5
+
+5
+8.9
+0.1
+1.3
+0.1
+
+NELL-995_V3
+
+>5
+17.9
+0.5
+1.6
+0.4
+
+NELL-995_V4
+
+To validate our claim that shorter paths typically
+contain enough stable correct answer information,
+we tracked the four largest datasets in our selection and analyzed the length distribution of shortest paths connecting eq and ea in each query. The
+results, converted to percentages, are shown in Table 3. We observe that for the vast majority of
+datasets, paths of length 3 already contain most
+of the information, while paths of length 5 encompass almost all information. This substantiates our
+argument that answer entities are typically in close
+proximity to query entities, making the introduction of excessive path lengths usually unnecessary
+in knowledge graph reasoning. Therefore, it is important to encourage the model to explore shorter
+paths preferentially.
+
+Dataset
+Family
+UMLS
+WN18RR
+FB15k237
+NELL-995
+YAGO3-10
+
+#Entity
+3.0k
+135
+40.9k
+14.5k
+74.5k
+123.1k
+
+#relation
+12
+46
+11
+237
+200
+37
+
+|E|
+23.4k
+5.3k
+65.1k
+204.1k
+112.2k
+809.2k
+
+|Qtra |
+5.9k
+1.3k
+21.7k
+68.0k
+37.4k
+269.7k
+
+|Qval |
+2.0k
+569
+3.0k
+17.5k
+543
+5.0k
+
+|Qtst |
+2.8k
+633
+3.1k
+20.4k
+2.8k
+5.0k
+
+Table 4: Statistics of the transductive KGs datasets. Qtra ,
+Qval , Qtst are the query triplets used for reasoning.
+
+#relations
+9
+9
+10
+10
+11
+11
+9
+9
+183
+146
+203
+176
+218
+187
+222
+204
+14
+14
+88
+79
+142
+122
+77
+61
+
+#nodes
+2746
+922
+6954
+2923
+12078
+5084
+3861
+7208
+2000
+1500
+3000
+2000
+4000
+3000
+5000
+3500
+10915
+225
+2564
+4937
+4647
+4921
+2092
+3294
+
+#links
+6678
+1991
+18968
+4863
+32150
+7470
+9842
+15157
+5226
+2404
+12085
+5092
+22394
+9137
+33916
+14554
+5540
+1034
+10109
+5521
+20117
+9668
+9289
+8520
+
+Table 5: Statistics of the Inductive KGs datasets.
+
+Table 3: Length distribution (%) of queries in Qtst
+
+A.3 Statistics of Datasets
+
+Split
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+train
+test
+
+We evaluate our model on six widely-used knowledge graph datasets of varying scales, their specific
+data parameters are shown in Table 4 and Table 5.
+Here E represents the edge set of the KG. Following
+the previous GNN-based knowledge graph reasoning method, we add an inverse relationship to each
+triple. Specifically, if (ex , r, ey ) ∈ E, we add an
+inverse relationship so that (ey , r, ex ) ∈ E.
+A.4
+
+Implementation Details for Inductive
+Setting
+
+Inductive reasoning emphasizes the importance of
+drawing inferences about unseen entities, i.e., those
+not directly observed during the learning phase.
+As an illustrative example, consider a scenario
+where Fig. 1a reveals Jack’s most eagerly anticipated movie. In this context, inductive reasoning
+could be employed to predict Mary’s most desired
+cinematic experience. This methodology necessitates that the model captures semantic information
+and localized evidence while simultaneously discounting the specific identities of the entities under
+consideration.
+Datasets. Following the approach outlined in
+(Teru et al., 2020), we utilize the same subsets of
+the WN18RR, FB15k237, and NELL-995 datasets.
+Specifically, we will work with 4 versions of each
+
+444
+
+models
+
+V1
+
+WN18RR
+V2
+V3
+
+V4
+
+V1
+
+FB15k-237
+V2
+V3
+
+V4
+
+V1
+
+NELL-995
+V2
+V3
+
+V4
+
+MRR
+
+RuleN
+Neural LP
+DRUM
+GraIL
+CoMPILE
+NBFNet
+RED-GNN
+AdaProp
+MoKGR
+
+0.668
+0.649
+0.666
+0.627
+0.577
+0.684
+0.701
+0.733
+0.775
+
+0.645
+0.635
+0.646
+0.625
+0.578
+0.652
+0.690
+0.715
+0.761
+
+0.368
+0.361
+0.380
+0.323
+0.308
+0.425
+0.427
+0.474
+0.504
+
+0.624
+0.628
+0.627
+0.553
+0.548
+0.604
+0.651
+0.662
+0.693
+
+0.363
+0.325
+0.333
+0.279
+0.287
+0.307
+0.369
+0.310
+0.396
+
+0.433
+0.389
+0.395
+0.276
+0.276
+0.369
+0.469
+0.471
+0.497
+
+0.439
+0.400
+0.402
+0.251
+0.262
+0.331
+0.445
+0.471
+0.493
+
+0.429
+0.396
+0.410
+0.227
+0.213
+0.305
+0.442
+0.454
+0.479
+
+0.615
+0.610
+0.628
+0.481
+0.330
+0.584
+0.637
+0.644
+0.718
+
+0.385
+0.361
+0.365
+0.297
+0.248
+0.410
+0.419
+0.452
+0.474
+
+0.381
+0.367
+0.375
+0.322
+0.319
+0.425
+0.436
+0.435
+0.458
+
+0.333
+0.261
+0.273
+0.262
+0.229
+0.287
+0.363
+0.366
+0.392
+
+Hit@1 (%)
+
+RuleN
+Neural LP
+DRUM
+GraIL
+CoMPILE
+NBFNet
+RED-GNN
+AdaProp
+MoKGR
+
+63.5
+59.2
+61.3
+55.4
+47.3
+59.2
+65.3
+66.8
+66.9
+
+61.1
+57.5
+59.5
+54.2
+48.5
+57.5
+63.3
+64.2
+67.8
+
+34.7
+30.4
+33.0
+27.8
+25.8
+30.4
+36.8
+39.6
+40.0
+
+59.2
+58.3
+58.6
+44.3
+47.3
+57.4
+60.6
+61.1
+62.3
+
+30.9
+24.3
+24.7
+20.5
+20.8
+19.0
+30.2
+19.1
+23.1
+
+34.7
+28.6
+28.4
+20.2
+17.8
+22.9
+38.1
+37.2
+38.1
+
+34.5
+30.9
+30.8
+16.5
+16.6
+20.6
+35.1
+37.7
+38.9
+
+33.8
+28.9
+30.9
+14.3
+13.4
+18.5
+34.0
+35.3
+36.4
+
+54.5
+50.0
+50.0
+42.5
+10.5
+50.0
+52.5
+52.2
+64.4
+
+30.4
+24.9
+27.1
+19.9
+15.6
+27.1
+31.9
+34.4
+35.8
+
+30.3
+26.7
+26.2
+22.4
+22.6
+26.2
+34.5
+33.7
+35.2
+
+24.8
+13.7
+16.3
+15.3
+15.9
+23.3
+25.9
+24.7
+27.3
+
+Hit@10 (%)
+
+RuleN
+Neural LP
+DRUM
+GraIL
+CoMPILE
+NBFNet
+RED-GNN
+AdaProp
+MoKGR
+
+73.0
+77.2
+77.7
+76.0
+74.7
+82.7
+79.9
+86.6
+87.1
+
+69.4
+74.9
+74.7
+77.6
+74.3
+79.9
+78.0
+83.6
+94.1
+
+40.7
+47.6
+47.7
+40.9
+40.6
+56.3
+52.4
+62.6
+63.5
+
+68.1
+70.6
+70.2
+68.7
+67.0
+70.2
+72.1
+75.5
+76.6
+
+44.6
+46.8
+47.4
+42.9
+43.9
+51.7
+48.3
+55.1
+56.0
+
+59.9
+58.6
+59.5
+42.4
+45.7
+63.9
+62.9
+65.9
+66.6
+
+60.0
+57.1
+57.1
+42.4
+44.9
+58.8
+60.3
+63.7
+64.2
+
+60.5
+59.3
+59.3
+38.9
+35.8
+55.9
+62.1
+63.8
+64.3
+
+76.0
+87.1
+87.3
+56.5
+57.5
+79.5
+86.6
+88.6
+89.2
+
+51.4
+56.4
+54.0
+49.6
+44.6
+63.5
+60.1
+65.2
+66.1
+
+53.1
+57.6
+57.7
+51.8
+51.5
+60.6
+59.4
+61.8
+64.5
+
+48.4
+53.9
+53.1
+50.6
+42.1
+59.1
+55.6
+60.7
+62.0
+
+Table 6: Comparison of MoKGR with other reasoning methods in the inductive setting. Best performance is indicated
+by the bold face numbers, and the underline means the second best.
+
+Results. As demonstrated in Table 6, our proposed MoKGR framework exhibits exceptional
+performance across all evaluation metrics. This further validates the effectiveness of our mixture-ofexperts model in inductive reasoning settings.
+
+dataset, resulting in a total of 12 subsets. Each of
+these 12 subsets has a different split between the
+training and test sets (Due to page limitations, we
+abbreviate WN18RR, FB15k-237 and NELL-995
+as WN, FB and NL respectively in the pictures in
+Fig 2).
+
+B Additional Theoretical Details
+B.1
+
+Baselines. Given that the training and test sets of
+the datasets contain disjoint sets of entities, methods that require entity embeddings, such as ConvE
+and CompGCN, cannot be applied in this context. Consequently, for non-GNN-based methods,
+we will compare our proposed AdaProp approach
+against non-GNN-methods that learn rules without
+the need for entity embeddings; we also selected
+some GNN based models for comparison. The final
+baselines are RuleN (Meilicke et al., 2018), NeuralLP (Yang et al., 2017), DRUM (Sadeghian et al.,
+2019), GraIL (Teru et al., 2020), CoMPILE (Mai
+et al., 2021), NBFNet (Zhu et al., 2021), REDGNN (Zhang and Yao, 2022) and AdaProp (Zhang
+et al., 2023d).
+
+Path Encoding Process
+
+In this subsection, we provide a detailed description of the path encoding process for GNN-based
+path reasoning methods, focusing on how message passing is performed for reasoning paths in
+the knowledge graph. Given a knowledge graph
+K = (V, R, F) with entity set V, relation set R,
+and fact triple set F, we aim to encode all the paths
+between the query entity eq and potential answer
+entity ea for reasoning the query triple (eq , rq , ?).
+The path encoding process consists of three main
+components: representation initialization, iterative
+message propagation, and score computation.
+Representation Initialization. As introduced in
+Preliminary, let q = (eq , rq ) denote (eq , rq , ?). For
+
+445
+
+each entity pair (eq , ey ), we initialize their pairwise representation at layer 0 as: h0ey |q = 0.
+
+Message Propagation. The path representation
+is recursively computed through L layers of
+message propagation. At layer ℓ, for each edge
+(ex , r, ey ) ∈ F, the message function first combines the path information from the previous layer:
+mℓey |q = MESSAGE(hℓex |q , wq (ex , r, ey )),
+
+(11)
+
+B.2
+
+where wq (ex , r, ey ) is the learnable edge representation for edge e = (ex , r, ey ).
+Furthermore, we define the MESSAGE transfer formula according to the RED-GNN (Zhang and Yao,
+2022) method as follows:
+MESSAGE hℓ−1
+ex |q , wq (ex , r, ey )
+
+
+
+= αqℓ (ex , r, ey ){+, ∗, ◦}(hℓ−1
+ex |q , wq (ex , r, ey )),
+
+(12)
+where αqℓ (ex , r, ey ) is the attention weight calculated as:
+
+
+
+ℓ
+ℓ
+αqℓ (ex , r, ey ) = σ (wαℓ )⊤ ReLU Wαℓ · (hℓ−1
+.
+ex |q ∥wr ∥wrq )
+
+(13)
+In this formulation, wrℓ and wrℓq represent the relation representation and query relation representation in the ℓ-th layer, respectively. wαℓ ∈ Rdα and
+Wαℓ ∈ Rdα ×3d are learnable parameters that enable the attention mechanism to adapt to different
+structural patterns.
+Then, for each entity pair (eq , ea ), we aggregate
+messages from all incoming edges of ea to update
+its pair-wise representation:
+ℓ
+hℓey |q = AGGREGATE(hℓ−1
+ex |q ∪ {mex ,r,ey |(ex , r, ey ) ∈ N (ey )}),
+
+(14)
+where Ne (ey ) denotes the neighboring edge of
+ey . We specify the AGGREGATE function to be sum,
+mean, or max.
+Overall Path Encoding. After L layers of the
+above message propagation, we obtain the final
+pair-wise representation hL
+rq (eq , ea ) for each entity
+pair (eq , ea ). This collect all paths of up to length
+L connecting eq to ea under query relation rq , thus
+encoding the reasoning paths from the query entity
+eq to any candidate ea . The pair-wise representation
+can then be used for downstream scoring functions,
+such as
+⊤ L
+sL (q, ea ) = wL
+hea |q ,
+(15)
+
+ea ∈ V, the model predicts which entity is the
+correct answer for the query (eq , rq , ?).
+Overall, this recursive path encoding process effectively captures the structural and query-relevant
+information from multiple-length paths, leveraging
+dynamic message passing steps that incorporate the
+query relation to focus on the most relevant edges
+and intermediates for knowledge graph reasoning.
+Supplementary theoretical analysis of
+mixture of length Experts
+
+B.2.1 Design details of cq
+The design of query context representation cq is
+motivated by the need to capture both structural
+patterns and semantic information in knowledge
+graph reasoning. We construct cq by combining
+two essential components:
+min
+First, hL
+rq (eq , eq ) encodes the local structural
+information around the query entity eq within the
+minimum path length Lmin . This term captures
+how the query entity connects to its neighborhood,
+providing crucial information about the local graph
+topology that can guide length selection. By using
+the self-loop representation (eq to eq ), we ensure
+that the structural encoding is centered on the query
+entity’s perspective. Second, hrq represents the
+learnable embedding of the query relation, which
+encodes the semantic requirements of the reasoning task. Different relations may require different
+reasoning depths - for instance, direct relations like
+spouse_of typically need shorter paths than indirect relations like colleague_of_friend. Including
+hrq allows the model to adapt its length selection
+based on the semantic nature of the query relation.
+The combination of these components through
+an MLP enables non-linear interaction between
+structural and semantic information:
+min
+cq = MLP(hL
+rq (eq , eq ) ∥
+|
+{z
+}
+
+structural info
+
+hrq
+|{z}
+
+) ∈ Rd .
+
+semantic info
+
+(16)
+This design principle ensures that length selection
+is informed by both the local graph structure around
+eq and the semantic requirements of relation rq ,
+enabling more effective personalization of path exploration strategies.
+
+where wL is a trainable parameter vector. By comparing sL (q, ea ) among different candidate entities
+
+B.2.2 Design details of gating function
+As illustrated in Appendix A.2, we prove through
+the analysis of experimental datasets that the answer to the query entity is generally near its neighborhood and does not involve a very long path
+
+446
+
+length. Therefore, we designed a layer-wise binary gating function to control the model to tend to
+choose a smaller number of layers.
+Specifically, Let V ℓ be the set of entities ex reachable from eq within ℓ steps, we collect all the pairwise representations that can be reached within ℓ
+steps from eq to obtain the distribution characteristics of the paired path representations of length L
+in the system as: Hℓrq (eq ) = [hL
+rq (eq , ex )]ex ∈V ℓ ∈
+ℓ
+
+R|V |×d . During training, we employ a differentiable statistics-based gating function that evaluates path quality based on layer-wise feature distributions: gℓ = GumbelSigmoid(MLP([µℓ , σℓ ], τ )),
+where µℓ and σℓ capture the distribution of representation matrix Hℓrq (eq ) along paths of length ℓ.
+By incorporating the Gumbel-Sigmoid transformation, we introduce a natural bias towards shorter
+paths while maintaining differentiability:
+
+GumbelSigmoid(x, τ ) = σ (x+GumbelNoise)/τ .
+(17)
+The added Gumbel noise and sigmoid activation create a statistical tendency to favor paths with
+lower length counts, as shorter paths typically contain enough stable correct answer information. During inference, we further strengthen this preference
+through a deterministic truncation strategy:
+(
+0, if |CVℓ | > T and ℓ ≥ L/2
+gℓ =
+(18)
+1, otherwise
+where CVℓ = σℓ /µℓ represents the coefficient of
+variation of the representation matrix Hℓrq (eq ) at
+length ℓ, and T is a predefined threshold controlling
+the aggressiveness of path truncation. This length
+control mechanism defined as: hℓnew ← gl · hℓ
+(If gl = 0, stop computing) enables the model
+to systematically prefer shorter paths when they
+provide sufficient evidence for reasoning.
+B.3
+
+Mixture of Pruning Experts
+Implementation Supplement
+
+Mixture of Experts. The MoE framework consists of multiple specialized expert models and a
+gating mechanism that dynamically selects appropriate experts. Formally, given input x, the output of an MoE system can be written as: y =
+P
+n
+is the output of the
+i=1 gi (x)oi (x), where oi (x)P
+i-th expert, and gi (x) ∈ G(x) ( ni=1 gi (x) = 1) is
+the gating weight that determines the contribution
+of each expert. Following (Shazeer et al., 2017), we
+employ a noise-enhanced gating mechanism where
+
+expert selection is computed as:
+
+G(x) = Softmax TopKk (Q(x)+ϵ · Softplus(xWn ))/τ ,
+
+(19)
+where Q(x) is the score for total experts, τ is a temperature parameter, ϵ ∼ N (0, 1) is the Gaussian
+noise that encourages diverse expert selection and
+Wn is trainable parameter that learn noise scores.
+B.3.1 Design details of cℓv
+As defined in Appendix B.2.1, the query context
+representation cℓv is defined as:
+d
+cℓv = MLP(hℓ−1
+rq (eq , ea )∥hrq ) ∈ R .
+
+(20)
+
+The main difference between our pruning expert
+context cℓv and the length expert context is that
+the pair-wise path representation hℓ−1
+rq (eq , ea ) in
+the pruning expert context changes with the path
+length ℓ. This is because the path length expert only
+needs to calculate once when the path reaches Lmin ,
+while we need to calculate and apply the pruning
+expert at each length ℓ.
+B.3.2 Entity score update after pruning
+After we get the compatibility of each pruning expert at length ℓ with Qℓ (cℓv ), the gating function
+G ℓ (cℓv ) is calculated as defined in Eq. (4). We argue
+that we cannot directly define the retained entities
+based on their original scores, because some entities are retained by only one pruning expert, while
+others may be retained by multiple pruning experts
+simultaneously. Moreover, even for entities that
+are retained by different pruning experts separately,
+their scores should be influenced by the weights
+gϕℓ i ∈ G ℓ (cℓv ) assigned to those experts.
+Subsequently, we update the scores of selected
+entities through the gating weights gϕℓ i ∈ G ℓ (cq ) of
+the chosen pruning experts by:
+(P
+k2
+ℓ
+ℓ
+′
+i=1 gϕi · (sl (q, ea )) , ea ∈ Vϕ
+sl (q, ea ) =
+0,
+ea ∈
+/ Vϕℓ
+(21)
+Finally, the score of an candidate answer entity ea
+at length ℓ will be updated as:
+sl (q, ea ) ← s′l (q, ea ).
+
+(22)
+
+And the updated scores will be used as the score
+function used in Eq. (5).
+B.3.3
+
+Path exploration strategy based on
+incremental sampling
+To discover new entities at each layer while preserving those selected in previous layers, we adopt
+
+447
+
+an incremental sampling approach that builds upon
+our message passing framework. Specifically, let
+P ℓ−1 denote the set of paths retained up to layer
+(ℓ−1) and el ∈
+/ P ℓ−1 . We update the path set as:
+
+ℓ
+ℓ−1
+ℓ
+P =P
+
+∪ { el−1 , rl , el |el ∈ Vϕ },
+
+pruning experts not only unnecessary but potentially counterproductive, as they would increase
+computational overhead without providing substantively new evaluation criteria.
+B.4
+
+(23)
+
+where el is the neighboring entities of el−1 . By
+preserving previously discovered paths and selectively adding new entities at each layer, this incremental process refines the path length set up to L,
+expanding coverage of relevant entities for reasoning while maintaining the consistency of entities
+retained by experts in the previous layers.
+
+B.3.4 The comprehensiveness of three
+pruning experts
+The design of our three pruning experts — Scoring
+Pruning Expert, Attention Pruning Expert, and Semantic Pruning Expert — constitutes a comprehensive evaluation framework that directly addresses
+the limitations identified in Section 1. These experts operate synergistically to provide complementary perspectives in path evaluation:
+• The Scoring Pruning Expert evaluates the global
+contribution of entities to the reasoning task, capturing high-level importance patterns across the
+knowledge graph.
+• The Attention Pruning Expert focuses on local
+structural patterns by analyzing relation combinations and topological features, effectively identifying meaningful reasoning chains while filtering
+out irrelevant paths.
+• The Semantic Pruning Expert assesses the thematic coherence between entities and query relations, ensuring selected paths maintain semantic
+relevance to the reasoning context.
+Our extensive experimental results validate that this
+three-expert design achieves an optimal balance
+between evaluation coverage and pruning effectiveness. The experts work in concert to identify highquality reasoning paths (e.g., followed→singed)
+while effectively filtering out spurious combinations (e.g., is_friend_with→directed_in). The complementary nature of these experts — operating
+across global importance, local structure, and semantic relevance — creates a robust evaluation
+framework that comprehensively covers the key
+aspects of path assessment in knowledge graph reasoning. This thorough coverage makes additional
+
+Sampling Number Function Design
+
+To effectively control path exploration at different
+depths, we propose an adaptive sampling strategy
+through below functions:
+
+Kℓ =
+
+(
+Ks + (Kh − Ks ) · σ(a · (l − li /2)),
+Kl + (Kh − Kl ) · (1 − σ(a · (l − 3li /2))),
+
+ℓ < li
+ℓ ≥ li
+
+(24)
+where σ is the sigmoid function and a controls
+the steepness of the transition. This design addresses several key challenges in path exploration.
+When using a uniform sampling formula, two critical issues emerge at different stages of exploration:
+First, in the initial sampling phase, the number
+of neighbor entities |e0 | may be smaller than the
+predetermined sampling number K 0 , making it impossible to achieve the target sampling quantity.
+Given that the neighborhood size |Nn (el )| typically
+grows exponentially with layer depth L, restricting
+the sampling number based on e0 would result in
+missing many important paths at deeper layers.
+However, we cannot simply increase the sampling number K ℓ indefinitely with path length, as
+the proportion of noise in the paths tends to increase
+with depth. This necessitates the introduction of an
+inflection point layer li . Once this inflection point is
+reached, the sampling number should gradually decrease with increasing layer depth to control noise
+accumulation.
+Our formula incorporates three crucial parameters: initial sampling Ks , maximum sampling Kh ,
+and minimum sampling Kl . This design accommodates the initial neighborhood size |V 0 | while using
+the maximum and minimum sampling thresholds
+to dynamically control path retention at different
+layers. In the early stages (ℓ < li ), the sampling
+number gradually increases from Ks toward Kh ,
+allowing for broader exploration. Beyond the inflection point (ℓ ≥ li ), it decreases from Kh toward
+Kl , focusing on the most relevant paths. The sigmoid function ensures smooth transitions between
+these phases, while parameter a allows fine-tuning
+of the transition rate.
+This adaptive sampling strategy enables more
+effective personalized path exploration by balancing the need for comprehensive coverage in early
+
+448
+
+layers with focused path selection in deeper layers,
+while maintaining robustness to varying neighborhood sizes across different queries.
+
+C
+
+Supplementary Case Study
+c le
+
+un
+
+identity
+
+992
+
+un
+
+c le
+
+1018
+cl
+un
+
+992
+
+br
+
+1194
+
+ot
+
+r
+he
+
+identity
+
+un
+c
+
+le
+
+1201
+1194
+1119
+
+identity
+
+1962
+
+nt
+
+er
+
+fath
+
+1193
+
+th
+bro
+ce
+nie identity
+
+1962
+
+aun
+
+t
+
+(b) Q(1962, niece, ?)
+(1962, niece, ?)
+n
+so
+
+1194
+
+identity
+
+1158
+1194
+
+so
+n
+
+identity
+1119
+niece unc
+le
+
+1193
+
+1195
+
+(1194, brother, ?)
+(c) Q(1194,
+brother, ?)
+
+175
+
+identity
+
+1201
+1194
+
+179
+
+identity
+
+le
+identity
+
+51
+
+(1194,
+uncle, ?)
+identity
+er
+
+unc
+
+1962
+
+au
+
+1019
+
+(a) Q(992, uncle, ?)
+
+e
+
+er
+broth r
+
+siste
+
+175
+
+D.1.1 PPR Sampling methods
+PPR is commonly implemented through the power
+iteration method, which can be formulated as
+
+51
+
+1199
+
+er
+oth
+br identity
+1158
+er nd
+th
+a
+a
+f
+sb
+hu mo
+ther
+identity
+er
+
+fath
+
+π = απP + (1 − α)v,
+
+1194
+
+identity
+1193
+br
+fatherothe
+r
+
+1195
+
+(1194, father, ?)
+(d) Q(1194,
+father, ?)
+
+Figure 7: Visualization of the transmission path on the
+family dataset, with dotted lines representing reverse
+relationships.
+
+To validate our hypothesis that different queries
+require varying reasoning path lengths, we present
+two illustrative examples from the Family dataset.
+For Q(992, uncle, ?) (Fig. 7a), the desired answer
+entity emerges at the first length, while for the
+query Q(1962, niece, ?) (Fig. 7b), the correct answer entity does not appear until the second length.
+This demonstrates that a single-length exploration
+is insufficient for certain queries, and multi-length
+exploration can adapt better and save extra computational cost. Meanwhile, MoKGR also maintain
+semantic awareness, which is further evidenced in
+Fig. 7c and 7d, where for entity 1194, MoKGR
+selects kinship-appropriate relations: brother and
+uncle for brother queries, and son and brother for
+father queries, thereby improving both reasoning
+accuracy and efficiency.
+
+D
+
+through simple rules. Based on this, we discovered
+that Personalized PageRank, an algorithm based on
+random walks, could effectively accomplish this
+task. Thus, for ultra-large datasets such as YAGO310, we performed preliminary subgraph extraction
+using PPR in advance. Algorithm 2 demonstrates
+the complete algorithmic workflow after activating
+PPR.
+
+Additional Implementation Details
+
+D.1 Personalized PageRank
+In this subsection, we will introduce an auxiliary method — the principle of PPR (Personalized PageRank). On some ultra-large-scale datasets,
+even after implementing pruning, the computational cost remains enormous since pruning at each
+layer requires calculations for all entities in that
+layer. Therefore, we explored whether we could
+implement pre-pruning functionality that could filter out some less important nodes in advance for
+ultra-large-scale datasets without trainable parameters (as these would increase computational costs)
+
+(25)
+
+where π represents the PPR vector, P denotes the
+row-normalized adjacency matrix, v is the personalization vector with the initial node having value
+1 and others 0, and α ∈ (0, 1) is the damping factor (typically set to 0.85). The iteration continues
+until convergence or reaching a maximum number of steps. This approach effectively captures
+the probability distribution of random walks with
+restart, where at each step, the walk either continues to a neighboring node with probability α
+or teleports back to the initial node with probability (1 − α). The resulting PPR scores indicate the
+relative importance of nodes with respect to the
+initial node, making it particularly useful for local
+graph analysis and node ranking tasks. Our experiments demonstrate that PPR-based preliminary
+exploration significantly enhances the efficiency
+and effectiveness of path-based reasoning. Without
+such preliminary filtering, large-scale KGs reasoning often encounters memory constraints due to the
+exponential growth of potential paths. The computational complexity of PPR’s random walk-based
+approach is substantially lower than that of GNN
+operations, making it an efficient choice for initial
+path exploration. Furthermore, the paths preserved
+through PPR’s preliminary exploration help subsequent message passing and pruning mechanisms
+focus on truly relevant reasoning paths while filtering out noise.
+PPR Calculation We compute and cache global
+PPR scores for all entities in the knowledge graph
+to capture their overall importance and connectivity
+patterns. The PPR score for entity v is defined as:
+πev (v) = α · ev + (1 − α) · P⊤ πev (v),
+
+(26)
+
+where ev is the indicator vector for entity v, and
+P is the transition probability matrix of the graph.
+
+449
+
+For efficient computation on large-scale graphs, we
+implement a GPU-accelerated iterative method that
+approximates πv for all entities until convergence
+or reaching a maximum iteration limit.
+Query-Specific Path Exploration For each
+query entity eq in a batch, we evaluate each entity ev ’s importance by aggregating its PPR scores
+across all query entities:
+X
+score(ev ) =
+πeq (ev ),
+(27)
+
+experts, there may still be disparities in the load
+assigned to different experts. To address this, we
+additionally introduce a load balancing penalty for
+length experts to prevent overloading of specific experts. Specifically, let P (cq , ℓ) denote the probability that length-ℓ expert is selected (i.e., gq (ℓ) ̸= 0
+: P (cqi , ℓ) = Pr(Q(cq )ℓ > kth_ex(Q(cq ), k, ℓ))
+where kth_ex(·) returns the k-th largest expert
+score excluding the expert itself.
+We give a simplified solution to this formula as:
+
+eq ∈batch
+
+where πeq (v) represents the personalized PageRank score of entity ev when using eq as the starting
+node.
+Based on these scores, we identify promising
+paths by selecting entities in descending order
+of importance until reaching a predefined exploration scope. All subsequent reasoning is performed primarily along these preliminarily identified paths. While we explore different path sets for
+distinct queries, the PPR scores are pre-computed
+only once, ensuring computational efficiency while
+maintaining personalization for each query.
+
+P (cq , ℓ) = Φ
+
+Experts Balance Loss To ensure balanced and
+effective path exploration, we introduce several
+regularization terms that prevent the model from
+overly relying on specific exploration strategies or
+experts. This addresses the potential “winner takes
+all” problem (Lepikhin et al., 2020) where a single
+expert might dominate the path exploration process.
+Let C denote the set of query context vectors in the
+current batch, thus Cq and Cv contains all cq and cv
+in the batch respectively.
+First, we introduce importance loss
+Limportance (C) as length-level balance loss
+Ll (Cq ) and pruning Lp (Cv ) balance loss to
+encourage diverse path lengths and balanced
+pruning strategy utilization:
+X X
+Importance(C) =
+g,
+c∈C g∈G(c)
+(28)
+2
+LImportance (C) = CV(Importance(C)) ,
+where g ∈ G(c) is the output of experts’ gating mechanism calculated as Eq. (4), CV(X) =
+σ(X)/µ(X) represents the coefficient of variation
+of input X. The importance loss hence measures
+the variation of importance scores, enforcing all
+experts to be “similarly important". While the importance score enforces equal scoring among the
+
+cq Wg − kth_ex(Q(cq ), k, ℓ)
+Softplus(cq Wn )
+
+where Wg ∈ Rd×H , Wn
+
+
+
+,
+
+(29)
+
+∈ Rd×H are learnable
+
+weights and Φ is the CDF of standard normal distribution.
+The length load balance loss is then defined as:
+Lload (C) = CV(
+
+X
+
+X
+
+p)2 ,
+
+(30)
+
+cq ∈C p∈P (cq ,ℓ)
+
+where p is the node-wise probability in the batch.
+
+E
+
+D.2 Loss function calculation supplement
+
+
+
+Complexity Analysis
+
+Let |V ℓ | denote the number of entities and |E ℓ |
+denote the number of edges between entities at
+length ℓ − 1 and ℓ in the knowledge graph. Traditional
+methods like NBFNet require
+PLGNN-based
+ℓ
+ℓ
+O( ℓ=1 |V | · |E |) operations to process all paths
+up to length L. In contrast, MoKGR reduces the
+computational cost through two key mechanisms:
+(1) The layer-wise binary gating function enables
+early stopping of unnecessary path explorations, reducing the effective path length from L to an adaptive length La (La ≤ L); (2) The mixture of pruning experts first evaluates all entities with complexity O(|V ℓ |) at each layer ℓ, and then retains only
+K ℓ most promising entities where K ℓ ≪ |V ℓ | and
+|EK ℓ | ≪ |E ℓ |. Consequently,
+achieves
+PL MoKGR
+ℓ
+an overall operations of O( ℓ=1 (|V | · k2 + K ℓ ·
+|EK ℓ |)), where |V ℓ |·k2 denotes the number of operations caused by the retained pruning expert calculation at length ℓ, which remains substantially more
+efficient than traditional methods for large-scale
+knowledge graphs since K ℓ · |EK ℓ | ≪ |V ℓ | · |E ℓ |
+and k2 ≪ |E ℓ |.
+
+F
+
+Theoretical Analysis
+
+In this appendix, we present a theoretical analysis
+of the MoKGR framework, including convergence
+
+450
+
+guarantees, optimality of path selection, preservation properties of pruning mechanisms, and formal
+complexity bounds.
+F.1 Convergence Properties of MoKGR
+Theorem 1 (Convergence of MoKGR). Under appropriate conditions on the expert selection probabilities and learning rates, the MoKGR algorithm
+converges to a local optimum of the loss function.
+Proof. Let’s define the loss function for MoKGR
+as:
+L = Ltask + λ1 (Ll + Lp ) + λ2 Lload
+
+F.2
+
+Theorem 2 (Optimality of Path Length Selection).
+The adaptive path length selection mechanism in
+MoKGR minimizes the expected reasoning error
+given a computational budget constraint.
+Proof. Let E(l, q) be the expected reasoning error
+when using paths of length up to l for query q. Let
+C(l) be the computational cost of exploring paths
+of length l.
+The problem can be formulated as:
+
+(31)
+min
+
+Where Ltask is the task-specific loss, Ll and Lp
+are the length and pruning expert importance losses,
+and Lload is the load balancing loss.
+The gradient descent update for the parameters
+Θ of the model at iteration t is:
+Θt+1 = Θt − ηt ∇Θ L(Θt )
+
+{wl }L
+l=L
+
+(32)
+
+l=Lmin
+
+t=1
+
+∞
+X
+1
+t=1
+
+t
+
+<∞
+
+wl (q)C(l) ≤ B
+
+(36)
+
+wl (q) = 1, ∀q ∈ Q
+
+(37)
+
+wl (q) ≥ 0, ∀l, q
+
+First, observe that Ltask is bounded below by
+0 (as it’s a negative log-likelihood loss). The expert balance losses Ll , Lp , and Lload are all nonnegative as they are based on squared coefficients
+of variation. Therefore, L is bounded below.
+For Lipschitz
+continuity, the scoring function
+P
+Ψ(ea ) = l∈A gq (l) · sl (q, ea ) is a linear combination of expert outputs, each of which is bounded
+and Lipschitz continuous due to the bounded nature
+of the message passing operations and the softmax
+gating function.
+Given a decreasing learning rate schedule ηt =
+η0
+√
+, we have:
+t
+
+ηt2 = η02
+
+(35)
+
+L
+X X
+L
+X
+
+2. The gradient ∇Θ L(Θt ) is Lipschitz continuous.
+P∞
+3. The
+learning
+rate
+satisfies
+t=1 ηt = ∞ and
+P∞ 2
+η
+<
+∞.
+t=1 t
+
+∞
+X
+
+wl (q)E(l, q)
+
+q∈Q l=Lmin
+
+1. The loss function L is bounded below.
+
+∞
+X
+1
+√ =∞
+ηt = η0
+t
+t=1
+t=1
+
+L
+X X
+
+min q∈Q l=Lmin
+
+subject to
+
+where ηt is the learning rate at iteration t.
+For convergence, we need to show that:
+
+∞
+X
+
+Optimality of Adaptive Path Length
+Selection
+
+(33)
+
+(34)
+
+Therefore, by the convergence theorem for
+stochastic gradient descent with Lipschitz continuous gradients, the algorithm converges to a local
+optimum of the loss function.
+
+(38)
+
+where wl (q) is the weight assigned to path length
+l for query q, and B is the computational budget.
+The adaptive length selection mechanism in
+MoKGR computes weights as:
+gq (l) = P
+
+exp([Q(cq )]l /τ )
+l′ ∈A exp([Q(cq )]l′ /τ )
+
+(39)
+
+where [Q(cq )]l is the compatibility score between query q and path length l.
+The key insight is that the compatibility score
+[Q(cq )]l learns to correlate with the negative expected error −E(l, q) through training. This occurs
+because queries that benefit more from specific
+path lengths will have higher accuracy when those
+lengths are selected, leading to lower task loss.
+The noise term ϵ·Softplus(Wn cq ) enables exploration of different length combinations, allowing
+the model to discover the optimal path length distribution for each query type.
+The binary gating function gb (l) enforces the
+budget constraint by encouraging shorter paths
+when they provide sufficient evidence.
+As training progresses, the model learns to assign higher weights to path lengths that minimize
+the expected error for each query while respecting
+the computational budget constraint.
+Therefore, the adaptive path length selection
+mechanism converges to the optimal weighting that
+minimizes the expected reasoning error given the
+computational constraints.
+
+451
+
+F.3 Preservation Properties of Pruning
+Mechanism
+
+Then:
+
+Theorem 3 (Preservation of Optimal Paths). Under
+certain conditions, the mixture of pruning experts
+ensures that the optimal reasoning path for answering a query is preserved with probability at least
+1 − δ.
+Proof. Let P (eq , ea ) be the set of all paths connecting query entity eq to potential answer entity
+ea . Let p∗ ∈ P (eq , ea ) be the optimal path that
+provides the strongest evidence for answering the
+query.
+Let Vl be the set of entities at distance l from eq ,
+and let Vlϕ be the subset selected by the pruning
+mechanism. For the optimal path p∗ to be preserved,
+all entities along p∗ must be included in the selected
+subsets.
+Let e∗l be the entity at distance l along the optimal path p∗ . We need to show that:
+Pr(e∗l ∈ Vlϕ ) ≥ 1 − δ
+
+(40)
+
+for some small δ > 0.
+The MoKGR pruning mechanism selects entities
+based on the union of top-Kl entities according to
+different pruning experts:
+Vlϕ = {∪i∈TopKk (Ql (clv )) Vlϕi |Vlϕi = TopKKl (ϕil (ea ))}
+2
+
+(41)
+For entity e∗l to be excluded from Vlϕ , it must
+be excluded by all selected pruning experts. The
+probability of this happening is:
+
+
+\
+
+
+Pr(e∗l ∈
+/ Vlϕ ) = Pr 
+{e∗l ∈
+/ Vlϕi }
+
+Pr(e∗l ∈
+/ Vlϕ ) ≤ ϵ ·
+
+i∈TopKk (Ql (clv )),i̸=i∗
+2
+
+ρi ≤ ϵ
+(44)
+
+Therefore:
+Pr(e∗l ∈ Vlϕ ) ≥ 1 − ϵ
+
+(45)
+
+By setting δ = Lϵ where L is the maximum
+path length, and applying the union bound, we can
+show that the entire optimal path is preserved with
+probability at least 1 − δ.
+This proves that the mixture of pruning experts
+preserves the optimal reasoning path with high
+probability.
+F.4
+
+Information Theoretic Analysis of
+Adaptive Path Selection
+
+Theorem 4 (Information Gain of Adaptive Path Selection). The adaptive path length selection mechanism in MoKGR maximizes the expected information gain about the answer entity while respecting
+computational constraints.
+Proof. Let H(Ea |eq , rq ) be the entropy of the
+answer entity distribution given query (eq , rq , ?).
+Let I(Ea ; Pl |eq , rq ) be the mutual information between the answer entity and paths of length l given
+the query.
+The information gain from exploring paths of
+length l is:
+IG(l) = H(Ea |eq , rq ) − H(Ea |Pl , eq , rq ) (46)
+= I(Ea ; Pl |eq , rq )
+
+(47)
+
+The expected information gain from the adaptive
+path length selection is:
+
+i∈TopKk (Ql (clv ))
+
+E[IG] =
+
+2
+
+(42)
+Since our three pruning experts evaluate different aspects of path quality (scoring, attention,
+and semantic relevance), they are designed to be
+complementary. The optimal path p∗ should score
+highly on at least one of these dimensions.
+Let’s denote by ρi the probability that entity e∗l
+is not selected by pruning expert i. Then:
+Y
+Pr(e∗l ∈
+/ Vlϕ ) ≤
+ρi
+(43)
+
+Y
+
+L
+X
+
+gq (l) · I(Ea ; Pl |eq , rq )
+
+L
+X
+
+gq (l) · I(Ea ; Pl |eq , rq )
+
+(49)
+
+gq (l) · C(l) ≤ B
+
+(50)
+
+gq (l) = 1, gq (l) ≥ 0
+
+(51)
+
+l=Lmin
+
+(48)
+
+where gq (l) is the weight assigned to path length
+l for query (eq , rq , ?).
+The goal of the adaptive path length selection
+mechanism is to maximize this expected information gain subject to computational constraints:
+
+i∈TopKk (Ql (clv ))
+2
+
+For the optimal path, at least one of the experts
+should rank e∗l highly. Let’s say that for the bestmatched expert i∗ , we have ρi∗ ≤ ϵ for some small
+ϵ > 0.
+452
+
+max
+gq
+
+subject to
+
+l=Lmin
+L
+X
+
+l=Lmin
+L
+X
+
+l=Lmin
+
+where C(l) is the computational cost of exploring paths of length l, and B is the computational
+budget.
+The compatibility score [Q(cq )]l in MoKGR can
+be interpreted as an estimate of the information
+gain I(Ea ; Pl |eq , rq ). By learning to assign higher
+weights to path lengths with higher information
+gain, MoKGR effectively solves the optimization
+problem (Huang et al., 2025; Zhang et al., 2025;
+Wang et al., 2025b).
+The layer-wise binary gating function further
+enforces the computational constraint by stopping
+path exploration when the expected additional information gain does not justify the computational
+cost.
+Therefore, the adaptive path length selection
+mechanism in MoKGR maximizes the expected
+information gain about the answer entity while respecting computational constraints.
+
+Algorithm 2 Training Process of MoKGR
+Require: Parameters: Number of length and pruning experts k1 and k2 , range of path lengths
+[Lmin , L].
+Ensure: Optimized GNN model parameters Θ
+and experts model parameters W.
+1: // Pre-processing with PPR
+2: Initialize PPR cache for all entities in V
+3: for v ∈ V do
+4:
+Compute PPR scores πv and store in cache
+5: // Training Loop
+6: while not converged do
+Sample a batch of queries {(eq , rq , ea )}
+7:
+from Qtra
+8:
+for each query (eq , rq , ea ), ℓ ∈ [1, L] do
+9:
+// PPR-based subgraph construction
+10:
+Gsub ← BuildSubgraph(eq , PPRCache)
+11:
+if ℓ == Lmin then
+12:
+// Length Expert Selection
+13:
+Compute context representation cq and
+expert embedding E1 , thus get the compatibility with experts via Q(cq ) =
+E1 cq + ϵ · Softplus(Wn cq );
+Select Top-k1 length experts from ℓ ∈
+14:
+[Lmin , L] via Q(cq ) to get weights set
+Gq ;
+15:
+// Pruning Expert Selection at length ℓ
+16:
+Compute context cℓv and expert embedding E2 for pruning;
+17:
+Select Top-k2 pruning experts via Qℓ (cℓv )
+to get weights Gv ;
+18:
+Combine
+selected
+experts
+to
+identify key entities: Vϕℓ
+=
+ℓ
+ℓ
+{∪i∈TopKk (Qℓ (cℓv )) Vϕi |Vϕi
+=
+2
+
+TopKK ℓ (ϕℓi (ea ))};
+19:
+Update path representations for identified
+entities in Vϕℓ ;
+20:
+if ℓ is the selected length expert then
+21:
+Calculate entity scores sℓ (eq , rq , ea ) at
+current length;
+Update final scores Ψ(ea ) by combin22:
+ing weighted length-specific scores;
+23:
+if early stopping condition met:
+gb (ℓ) = 0 then
+24:
+break
+25:
+// Parameter Updates
+26:
+Compute total loss L combining task and
+expert balance losses;
+27:
+Update model parameters Θ and expert parameters W using gradient of L;
+28: return Θ, W.
+
+453
+
+

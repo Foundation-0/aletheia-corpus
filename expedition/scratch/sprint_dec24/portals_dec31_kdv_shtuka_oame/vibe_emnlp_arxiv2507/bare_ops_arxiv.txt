@@ -1,0 +1,73 @@
+BARE OPERATOR SUMMARY — arXiv 2507.20498v1 (MoKGR)
+Domain-stripped mathematical primitives only. Zero vocabulary smuggling.
+
+OPERATOR A: Iterative neighborhood aggregation on graph signal
+  h^l_y = AGGREGATE( { MESSAGE(h^(l-1)_x, w_q(e_x,r,e_y)) | (e_x,r,e_y) in N(y) } )
+  MESSAGE(h, w) = alpha_q^l(e) * {+,*,o}(h, w)
+  alpha = sigmoid( w_alpha^T ReLU( W_alpha * (h || w_r || w_rq) ) )
+  AGGREGATE in {sum, mean, max}
+  Type: sparse graph signal propagation with learned edge attention
+
+OPERATOR B: Noisy linear compatibility probe with top-k selection
+  Q(c) = E_1 c + epsilon * Softplus(W_n c),  epsilon ~ N(0,1)
+  A = TopK_{k1}(Q(c))
+  Type: stochastic linear probe + non-differentiable top-k
+
+OPERATOR C: Temperature-scaled softmax gating over selected subset
+  g_q(l) = exp([Q(c_q)]_l / tau) / Sum_{l' in A} exp([Q(c_q)]_{l'} / tau)
+  Type: restricted softmax (support limited to top-k)
+
+OPERATOR D: Gated multi-scale score fusion
+  Psi(e_a) = Sum_{l in A} g_q(l) * s_l(q, e_a)
+  s_l(q, e_a) = (w^l)^T h^l_{e_a|q}
+  Type: convex combination of multi-resolution linear readouts
+
+OPERATOR E: Statistics-based binary gate with Gumbel noise
+  g_l = GumbelSigmoid(MLP([mu_l, sigma_l], tau))
+  GumbelSigmoid(x, tau) = sigmoid((x + GumbelNoise) / tau)
+  Inference: g_l = 0 if |CV_l| > T and l >= L/2 else 1
+  Type: stochastic binary gate driven by coefficient of variation of representations
+
+OPERATOR F: Multi-criteria top-K union pruning
+  V_phi^l = Union_{i in TopK_{k2}(Q^l(c_v^l))} TopK_{K^l}(phi_i^l(e_a))
+  phi_Sco = (w^l)^T h^l  (linear score)
+  phi_Att = max attention over incoming edges
+  phi_Sem = cos(h^l, w_rq^l)  (cosine similarity)
+  Type: union of multiple top-K subsets under different scoring rules
+
+OPERATOR G: Piecewise sigmoid sampling budget schedule
+  K^l = K_s + (K_h - K_s)*sigmoid(a*(l - l_i/2))     if l < l_i
+        K_l + (K_h - K_l)*(1 - sigmoid(a*(l - 3l_i/2)))  if l >= l_i
+  Type: adaptive per-layer budget with inflection point
+
+OPERATOR H: Multi-term loss with squared coefficient of variation regularization
+  L = L_task + lambda_1*(L_l + L_p) + lambda_2*L_load
+  L_task = Sum [-Psi(e_a) + log Sum_{e_o} exp(Psi(e_o))]  (cross-entropy over all entities)
+  L_Importance = CV(Importance(C))^2  where CV(X) = sigma(X)/mu(X)
+  L_load = CV(Sum Sum p)^2
+  Type: task loss + CV-squared balancing regularizers
+
+OPERATOR I: Personalized PageRank power iteration (pre-processing)
+  pi = alpha * pi * P + (1 - alpha) * v
+  pi_{e_v}(v) = alpha * e_v + (1 - alpha) * P^T * pi_{e_v}(v)
+  score(e_v) = Sum_{e_q in batch} pi_{e_q}(e_v)
+  Type: random-walk-with-restart stationary distribution, cached globally
+
+CONVERGENCE CLAIM (Theorem 1, Eq. 31-34):
+  Update: Theta_{t+1} = Theta_t - eta_t * grad L(Theta_t)
+  Claimed schedule: eta_t = eta_0 / sqrt(t)
+  Claimed: Sum eta_t = infinity  (Eq. 33) — CORRECT (p-series p=1/2 diverges)
+  Claimed: Sum eta_t^2 = eta_0^2 * Sum 1/t < infinity  (Eq. 34) — FALSE (harmonic series diverges)
+  Robot-Monro requires: Sum eta_t = infinity AND Sum eta_t^2 < infinity
+  With eta_t = eta_0/sqrt(t): Sum eta_t^2 = eta_0^2 * Sum 1/t = infinity — CONDITION VIOLATED
+  Repair: eta_t = eta_0 / t^alpha with alpha in (1/2, 1]
+    Sum 1/t^alpha = infinity for alpha <= 1
+    Sum 1/t^(2*alpha) < infinity for 2*alpha > 1 i.e. alpha > 1/2
+
+ADDITIONAL GAPS:
+  - Non-convex loss (GNN + softmax + top-k + Gumbel): RM gives stationary point, not local optimum
+  - Bounded variance assumption unstated
+  - TopK operator non-differentiable
+  - No projection operator
+  - Lipschitz claim unsupported for sum-aggregation on unbounded-degree graphs
+  - Theorems 2,3,4 are circular (assume what they prove)

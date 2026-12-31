@@ -857,6 +857,8 @@ def tool_ext_peer_ask(args: dict[str, Any]) -> dict[str, Any]:
     ]
     if read_only:
         cmd.append("--read-only")
+    if fam == "claude":
+        cmd.append("--fail-on-fallback")
     if model:
         cmd.extend(["--model", model.strip()])
     if scope:

@@ -10,7 +10,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
 from itertools import combinations, combinations_with_replacement, product
-from math import gcd
+from math import comb, gcd, isqrt
 
 HALF = Fraction(1, 2)
 
@@ -185,6 +185,18 @@ def omul_c3(x, y):
     return [h[0], h[1], vec[0][0], vec[0][1], vec[1][0], vec[1][1], vec[2][0], -vec[2][1]]
 
 
+def omul_cd(x, y):
+    """Cayley-Dickson doubling (a,b)(c,d) = (ac - conj(d) b, da + b conj(c)), from the reals up."""
+    if len(x) == 1:
+        return [x[0] * y[0]]
+    h = len(x) // 2
+    a, b, c, d = x[:h], x[h:], y[:h], y[h:]
+
+    def cj(u):
+        return [u[0]] + [-t for t in u[1:]]
+    return ([p - q for p, q in zip(omul_cd(a, c), omul_cd(cj(d), b))] + [p + q for p, q in zip(omul_cd(d, a), omul_cd(b, cj(c)))])
+
+
 def oconj(x):
     return [x[0]] + [-t for t in x[1:]]
 
@@ -253,6 +265,22 @@ def jordan(X, Y):
         u, v = oconj(omul(y[j], x[k])), oconj(omul(x[j], y[k]))
         out += [HALF * ((d[j] + d[k]) * y[i][t] + (e[j] + e[k]) * x[i][t] + u[t] + v[t]) for t in range(8)]
     return out
+
+
+def matrix(X):
+    """The Hermitian 3x3 matrix of X: slot x1 sits at 23, x2 at 31, x3 at 12."""
+    d, x = slots(X)
+    m = [[[d[i] if i == j and k == 0 else 0 for k in range(8)] for j in range(3)] for i in range(3)]
+    for s, (i, j) in enumerate(((1, 2), (2, 0), (0, 1))):
+        m[i][j], m[j][i] = list(x[s]), oconj(x[s])
+    return m
+
+
+def matrix_jordan(X, Y):
+    """(XY + YX)/2 by full matrix multiplication, as a 3x3 array of octonions."""
+    p, q = matrix(X), matrix(Y)
+    return [[[HALF * sum(omul(p[i][k], q[k][j])[t] + omul(q[i][k], p[k][j])[t] for k in range(3)) for t in range(8)]
+             for j in range(3)] for i in range(3)]
 
 
 def norm(X):
@@ -327,6 +355,8 @@ def g_cubic(ck):
     rng = random.Random(11)
     ck("octonion law from the Fano plane = law on C + C^3",
        [omul(unit(i), unit(j)) == omul_c3(unit(i), unit(j)) for i in range(8) for j in range(8)])
+    ck("octonion law from the Fano plane = Cayley-Dickson doubling",
+       [omul(unit(i), unit(j)) == omul_cd(unit(i), unit(j)) for i in range(8) for j in range(8)])
     prod = [[omul(unit(i), unit(j)) for j in range(8)] for i in range(8)]
     ck("composition law, polarised on the basis",
        [odot(prod[a][b], prod[c][d]) + odot(prod[a][d], prod[c][b]) == 2 * (a == c) * (b == d)
@@ -338,6 +368,8 @@ def g_cubic(ck):
     ck("U_X Y = T(X,Y)X - X# x Y",
        [U(X, Y) == sub(scale(T(X, Y), X), cross(sharp(X), Y)) for X, Y in zip(S, S[1:])])
     B = basis()
+    ck("slots 23, 31, 12: the component product is the matrix product",
+       [matrix(jordan(X, Y)) == matrix_jordan(X, Y) for X, Y in combinations_with_replacement(B, 2)])
     ck("inverse Lefschetz at the unit, all basis classes", [cross(ONE, lefschetz_inverse(ONE, b)) == b for b in B])
     ck("Jordan product = cup product + inverse Lefschetz, all 378 basis pairs",
        [hodge_product(ONE, X, Y) == jordan(X, Y) for X, Y in combinations_with_replacement(B, 2)])
@@ -350,11 +382,26 @@ def g_cubic(ck):
 
 # ---------------------------------------------------------------- group index: signatures
 def koecher(E, bas):
-    """g_E = -D^2 log N at E, from the 2-jet of N."""
+    """g_E = -D^2 log|N| at E, from the 2-jet of N."""
     n = norm(E)
     lin = [Fraction(T(sharp(E), b), n) for b in bas]
     h = hess(E, bas)
     return [[lin[i] * lin[j] - Fraction(h[i][j], n) for j in range(len(bas))] for i in range(len(bas))]
+
+
+def second_difference(f, E, u, v):
+    """D^2 f(E)(u,v), exact for a cubic f: the central mixed difference has no higher term."""
+    def at(p, q):
+        return f([e + p * x + q * y for e, x, y in zip(E, u, v)])
+    return Fraction(at(1, 1) - at(1, -1) - at(-1, 1) + at(-1, -1), 4)
+
+
+def koecher_by_differences(E, u, v):
+    """-D^2 log|N| at E on (u,v) from values of N only."""
+    def first(w):
+        return Fraction(norm(add(E, w)) - norm(sub(E, w)), 2) - norm(w)
+    n = norm(E)
+    return Fraction(first(u) * first(v), n * n) - Fraction(second_difference(norm, E, u, v), n)
 
 
 def split_hessian_at_one():
@@ -388,14 +435,20 @@ def g_index(ck):
     ck("the other component with N>0 has index (1+2a, 2+a)",
        [norm(mk((1, -1, -1))) > 0 and inertia(hess(mk((1, -1, -1)), basis(a))) == (1 + 2 * a, 2 + a, 0) for a in dims])
     ck("split form: index (13,14) at the unit", [inertia(split_hessian_at_one()) == (13, 14, 0)])
-    P = invertible(rng)
+    P, S1, S2 = invertible(rng), invertible(rng), invertible(rng)
     E, B = U(P, ONE), basis()
     Pi = scale(Fraction(1, norm(P)), sharp(P))
     img = [U(Pi, b) for b in B]
     g = koecher(E, B)
-    ck("-D^2 log N at P^2 is the trace form pulled back by U_P^{-1}",
+    dense = next(X for X in iter(lambda: rnd(rng), None) if norm(X) < 0)
+    pick = [B[0], B[1], B[4], B[13], B[25], ONE, S1, S2]
+    ck("-D^2 log|N| = values of N by central differences, on both sides of N = 0",
+       [koecher(Z, [u, v])[0][1] == koecher_by_differences(Z, u, v) for Z in (E, dense) for u in pick for v in pick])
+    ck("at -1 the metric is positive and the cup form has reversed index (26,1)",
+       [inertia(koecher(scale(-1, ONE), B)) == (27, 0, 0), inertia(hess(scale(-1, ONE), B)) == (26, 1, 0)])
+    ck("-D^2 log|N| at P^2 is the trace form pulled back by U_P^{-1}",
        [g[i][j] == T(img[i], img[j]) for i in range(27) for j in range(27)])
-    ck("-D^2 log N: (27,0) on the cone, (11,16) at diag(1,-1,-1)",
+    ck("-D^2 log|N|: (27,0) on the cone, (11,16) at diag(1,-1,-1)",
        [inertia(koecher(ONE, B)) == (27, 0, 0), inertia(koecher(mk((1, -1, -1)), B)) == (11, 16, 0)])
     neg, real = mk((1, -1, -1)), basis(1)
     ck("J3(R) at diag(1,-1,-1): index (3,3), metric (4,2); on diagonal matrices the metric stays definite",
@@ -416,6 +469,18 @@ def H8(X, Y, Z, mul, quad):
 
 def G8(A, B, C, mul=jordan, quad=U):
     return sub(H8(A, B, C, mul, quad), H8(B, A, C, mul, quad))
+
+
+def H9(X, Y, Z, mul, quad, tri):
+    """2 (U_X Z) o ({Y, U_Z Y^2, X}) - U_X U_Z {X, U_Y Z, Y}, with {X,Z,Y} = U_{X,Y} Z."""
+    return mul(quad(X, Z), tri(Y, quad(Z, mul(Y, Y)), X)), quad(X, quad(Z, tri(X, quad(Y, Z), Y)))
+
+
+def G9(A, B, C):
+    def tri(X, Y, Z):
+        return triple(X, Y, Z, jordan)
+    (p, q), (r, s) = H9(A, B, C, jordan, U, tri), H9(B, A, C, jordan, U, tri)
+    return sub(sub(scale(2, p), q), sub(scale(2, r), s))
 
 
 def Q8(A, B, C):
@@ -439,7 +504,7 @@ def word_lin(*terms):
 
 
 def free_g8():
-    """G8 and H8 in the free associative ring, from the same Jordan formulas."""
+    """H8, G8, H9, G9 in the free associative ring, from the same Jordan formulas."""
     def mul(p, q):
         return word_lin((HALF, word_mul(p, q)), (HALF, word_mul(q, p)))
 
@@ -452,8 +517,13 @@ def free_g8():
     def h8(x, y, z):
         xy = mul(x, y)
         return word_lin((1, tri(quad(x, quad(y, z)), z, xy)), (-1, quad(x, quad(y, quad(z, xy)))))
+
+    def h9(x, y, z):
+        p, q = H9(x, y, z, mul, quad, tri)
+        return word_lin((2, p), (-1, q))
     x, y, z = {"x": Fraction(1)}, {"y": Fraction(1)}, {"z": Fraction(1)}
-    return h8(x, y, z), word_lin((1, h8(x, y, z)), (-1, h8(y, x, z)))
+    return (h8(x, y, z), word_lin((1, h8(x, y, z)), (-1, h8(y, x, z))),
+            h9(x, y, z), word_lin((1, h9(x, y, z)), (-1, h9(y, x, z))))
 
 
 def hodge_gram(E, Xs):
@@ -478,9 +548,10 @@ def isotope(E):
 
 def g_glennie(ck):
     rng = random.Random(13)
-    h, g = free_g8()
+    h, g, h9, g9 = free_g8()
     ck("free ring: H8 = (xyzyxzxy + yxzxyzyx)/2 and G8 = 0",
        [h == {"xyzyxzxy": HALF, "yxzxyzyx": HALF}, g == {}])
+    ck("free ring: H9 = xzxxzyyzy + yzyyzxxzx and G9 = 0", [h9 == {"xzxxzyyzy": 1, "yzyyzxxzx": 1}, g9 == {}])
     e = unit
     A, B, C = mk((0, 0, 0), e(0), e(0), e(1)), mk((0, 0, 0), e(2), e(4), e(7)), mk((1, 0, -1))
     G = G8(A, B, C)
@@ -493,6 +564,8 @@ def g_glennie(ck):
        [cup3(V[i], V[j], V[k]) == cup3(V2[i], V2[j], V2[k]) for i, j, k in combinations_with_replacement(range(4), 3)])
     ck("G8 vanishes on J3(H), not on J3(O), dense triples",
        [G8(rnd(rng, 4), rnd(rng, 4), rnd(rng, 4)) == [0] * 27, any(G8(rnd(rng), rnd(rng), rnd(rng)))])
+    ck("G9 vanishes on J3(H), not on J3(O), dense triples",
+       [G9(rnd(rng, 4), rnd(rng, 4), rnd(rng, 4)) == [0] * 27, any(G9(rnd(rng), rnd(rng), rnd(rng)))])
     ck("Hodge form of the bound: equality at the unit", [glennie_bound(ONE, A, B, C) == 72])
     P = invertible(rng)
     E = U(P, ONE)
@@ -515,9 +588,17 @@ def hess_poly(cub, E, n):
     return [[sum(cub.get(tuple(sorted((i, j, k))), 0) * E[k] for k in range(n)) for j in range(n)] for i in range(n)]
 
 
+def hess_lq(l, q, E):
+    """Second derivative matrix at E of the cubic l(x) q(x), q(x) = x^t q x."""
+    n = len(l)
+    lE = sum(a * b for a, b in zip(l, E))
+    qE = [2 * sum(q[i][j] * E[j] for j in range(n)) for i in range(n)]
+    return [[l[i] * qE[j] + l[j] * qE[i] + 2 * lE * q[i][j] for j in range(n)] for i in range(n)]
+
+
 def g_minimal(ck):
     rng = random.Random(14)
-    res = []
+    res, dif, sym = [], [], []
     for _ in range(6):                                  # l*q at a zero E of l
         n = 5
         l = [1] + [rng.randint(-3, 3) for _ in range(n - 1)]
@@ -527,10 +608,18 @@ def g_minimal(ck):
                 q[i][j] = q[j][i] = rng.randint(-3, 3)
         E = [0] + [rng.randint(-3, 3) for _ in range(n - 1)]
         E[0] = -sum(a * b for a, b in zip(l[1:], E[1:]))
-        lE = sum(a * b for a, b in zip(l, E))
-        qE = [2 * sum(q[i][j] * E[j] for j in range(n)) for i in range(n)]
-        H = [[l[i] * qE[j] + l[j] * qE[i] + 2 * lE * q[i][j] for j in range(n)] for i in range(n)]
-        res.append(lE == 0 and rank(H) <= 2)
+        off = [E[0] + 1] + E[1:]
+        res.append(odot(l, E) == 0 and odot(l, off) == 1 and rank(hess_lq(l, q, E)) <= 2)
+
+        def cubic(x):
+            return odot(l, x) * sum(x[i] * q[i][j] * x[j] for i in range(n) for j in range(n))
+        for pt in (E, off, scale(-1, off), scale(2, off)):     # l = 0, 1, -1, 2: a power of l(E) is not l(E)
+            H = hess_lq(l, q, pt)
+            sym.append(all(H[i][j] == H[j][i] for i in range(n) for j in range(n)))
+            dif += [H[i][j] == second_difference(cubic, pt, eye(n)[i], eye(n)[j]) for i in range(n) for j in range(n)]
+    dif.append(hess_lq([1, 0], eye(2), [2, 0]) == [[12, 0], [0, 4]])       # x(x^2 + y^2) at (2,0)
+    ck("the Hessian of l*q equals the central differences of l*q, on and off l = 0", dif)
+    ck("the Hessian of l*q is symmetric", sym)
     ck("a cubic l*q has Hessian rank <= 2 on l = 0", res)
     # blow-ups of P^3: basis h, e. Point: e^3 = 1. Line: h e^2 = -1, e^3 = -deg(normal bundle) = -2.
     pt, line = {(0, 0, 0): 1, (1, 1, 1): 1}, {(0, 0, 0): 1, (0, 1, 1): -1, (1, 1, 1): -2}
@@ -635,10 +724,6 @@ def relative_bound(d, a):
     return Fraction(d * (a * a - 1), a * a - d)
 
 
-# Dimensions 14..40, cosine 1/7: upper bounds for the number of lines proved in the corpus report on equiangular lines.
-CORPUS_UPPER = (18, 21, 23, 25, 27, 29, 32, 36, 38, 41, 45, 50, 53, 58, 64, 68, 74, 81, 89, 98, 108, 120, 131, 148, 164, 186, 212)
-
-
 def g_lines(ck):
     rng = random.Random(15)
     res, res4 = [], []
@@ -657,10 +742,9 @@ def g_lines(ck):
     ck("the index inequality is the relative bound",
        [(index_det(n, d, a) <= 0) == (n <= relative_bound(d, a)) for n, d, a in grid])
     ck("equality only at n = R", [(index_det(relative_bound(d, 7), d, 7) == 0) for d in range(14, 41)])
-    gap = [d for d, u in zip(range(14, 41), CORPUS_UPPER) if relative_bound(d, 7) // 1 > u]
-    ck("strict arithmetic gap in 16 dimensions, 75 against 74 at d = 30",
-       [gap == [14, 19, 20, 22, 23, 24, 26, 29, 30, 31, 32, 33, 36, 38, 39, 40], relative_bound(30, 7) // 1 == 75,
-        CORPUS_UPPER[30 - 14] == 74, all(u <= relative_bound(d, 7) for d, u in zip(range(14, 41), CORPUS_UPPER))])
+    plane = [[Fraction(2, 5) * (1 if i == j else -HALF) for j in range(3)] for i in range(3)]
+    ck("unit vectors are needed: three rescaled planar directions violate R = 48/23",
+       [inertia(plane) == (2, 0, 1), {abs(plane[i][j]) for i in range(3) for j in range(i)} == {Fraction(1, 5)}, relative_bound(2, 5) == Fraction(48, 23), 3 > relative_bound(2, 5)])
     # 28 lines in dimension 7 at cosine 1/3: permutations of (3,3,-1^6) in the hyperplane sum = 0 of R^8
     L28 = [[3 if k in p else -1 for k in range(8)] for p in combinations(range(8), 2)]
     F = [outer(v) for v in L28]
@@ -684,6 +768,521 @@ def g_lines(ck):
         rr.append(mixed([S, eye(3), eye(3)], 3) ** 2 >= mixed([S, S, eye(3)], 3) * mixed([eye(3)] * 3, 3))
     rr.append(mixed([eye(3)] * 3, 3) ** 2 == mixed([eye(3)] * 3, 3) * mixed([eye(3)] * 3, 3) == 36)
     ck("Hodge index inequality on E^3, random symmetric classes and equality at L", rr)
+
+
+# ---------------------------------------------------------------- group feasible: all-degree optimum of the three-point programme
+# Bivariate integer polynomials {(i, j): c} in x, z >= 0, where a = 5 + x and d = (a + z(a^2-2))/(1+z) runs through [a, a^2-2).
+def bsum(*ps):
+    out = {}
+    for p in ps:
+        for k, c in p.items():
+            out[k] = out.get(k, 0) + c
+    return {k: c for k, c in out.items() if c}
+
+
+def bmul(*ps):
+    out = {(0, 0): 1}
+    for p in ps:
+        n = {}
+        for (i, j), a in out.items():
+            for (k, l), b in p.items():
+                n[i + k, j + l] = n.get((i + k, j + l), 0) + a * b
+        out = {k: c for k, c in n.items() if c}
+    return out
+
+
+def bcon(c):
+    return {(0, 0): c}
+
+
+def bval(p, x, z):
+    return sum(c * x ** i * z ** j for (i, j), c in p.items())
+
+
+BA = {(0, 0): 5, (1, 0): 1}                              # a
+BZ = {(0, 0): 1, (0, 1): 1}                              # 1 + z
+BD = bsum(BA, bmul({(0, 1): 1}, bsum(bmul(BA, BA), bcon(-2))))     # d (1+z)
+BV = bsum(bmul(BA, BA, BZ), bmul(bcon(-1), BD))          # (a^2 - d)(1+z)
+BM = bmul(BA, BA, bsum(BD, bmul(bcon(-1), BZ)))          # (R-1)(a^2 - d)(1+z)
+BP = bsum(BM, bmul(bcon(-1), BA, BV))                    # p = (a+1) BP / (2a BV)
+BQ = bsum(BM, bmul(BA, BV))                              # q = (a-1) BQ / (2a BV)
+
+
+def odd_factorial(j):
+    """(2j-1)!!"""
+    out = 1
+    for i in range(1, j + 1):
+        out *= 2 * i - 1
+    return out
+
+
+def rising(H, lo, hi):
+    """prod over lo <= l < hi of (h-1+2l)(1+z), where H = (h-1)(1+z)."""
+    return bmul(*[bsum(H, bmul(bcon(2 * l), BZ)) for l in range(lo, hi)])
+
+
+def zonal_cleared(k, sign, u, H):
+    """u^k rising(H, 0, k//2) P_k^h(sign/u), from P_k(t) = E (t + i sqrt(1-t^2) V)^k."""
+    n, w = k // 2, bsum(bmul(u, u), bcon(-1))
+    return bsum(*[bmul(bcon(comb(k, 2 * j) * (-1) ** j * sign ** k * odd_factorial(j)), *[w] * j, *[BZ] * j, rising(H, j, n)) for j in range(n + 1)])
+
+
+def envelope_cleared(u, H):
+    """u^6 rising(H, 0, 3) E(t^2 + (1-t^2)V^2)^3 at t = 1/u; bounds |P_k| for all k >= 6."""
+    w = bsum(bmul(u, u), bcon(-1))
+    return bsum(*[bmul(bcon(comb(3, j) * odd_factorial(j)), *[w] * j, *[BZ] * j, rising(H, j, 3)) for j in range(4)])
+
+
+def certificate(kind, k):
+    """Cleared left side of the degree k test at size R; k = 6 stands for all k >= 6. Returns (polynomial, clearing factor)."""
+    if kind == "transverse":                             # 1 + p P_k(1/(a+1)) + q P_k(-1/(a-1)) in dimension d-1
+        c, u, v = BA, bsum(BA, bcon(1)), bsum(BA, bcon(-1))
+        H = bsum(BD, bmul(bcon(-2), BZ))
+        p, q = bmul(BP, u), bmul(BQ, v)
+    else:                                                # 1 + (R-1)(P_k(1/a) + P_k(-1/a))/2 in dimension d
+        c, u, v, p, q = bcon(1), BA, BA, BM, BM
+        H = bsum(BD, bmul(bcon(-1), BZ))
+    n = min(k // 2, 3)
+    clear = bmul(bcon(2), c, BV, *[u] * k, *[v] * k, rising(H, 0, n))
+    if k == 6:
+        return bsum(clear, bmul(bcon(-1), p, *[v] * 6, envelope_cleared(u, H)), bmul(bcon(-1), q, *[u] * 6, envelope_cleared(v, H))), clear
+    return bsum(clear, bmul(p, *[v] * k, zonal_cleared(k, 1, u, H)), bmul(q, *[u] * k, zonal_cleared(k, -1, v, H))), clear
+
+
+def zonal(h, top, t):
+    """P_0^h(t), ..., P_top^h(t) with P_k(1) = 1, by the three-term recurrence."""
+    p = [Fraction(1), Fraction(t)]
+    for k in range(2, top + 1):
+        p.append(((2 * k + h - 4) * t * p[-1] - (k - 1) * p[-2]) * Fraction(1, k + h - 3))
+    return p
+
+
+def envelope(h, t):
+    """E(t^2 + (1-t^2)V^2)^3 for a coordinate V of a uniform point of the unit sphere of R^(h-1)."""
+    out, mom = Fraction(0), Fraction(1)
+    for j in range(4):
+        out += comb(3, j) * t ** (6 - 2 * j) * (1 - t * t) ** j * mom
+        mom *= Fraction(2 * j + 1, h - 1 + 2 * j)
+    return out
+
+
+def optimal_split(d, a):
+    """(m, p, q) at size R: m = R-1 neighbours, and p, q neighbours of a neighbour with positive, negative triple product."""
+    m = relative_bound(d, a) - 1
+    return m, (m - a) * (a + 1) * Fraction(1, 2 * a), (m + a) * (a - 1) * Fraction(1, 2 * a)
+
+
+def g_feasible(ck):
+    grid = [(n, d, a) for a in (5, 7) for d in range(a, a * a - 1) for n in range(2, 3 * a * a, 5)]
+    ck("the degree-two test 1 + (n-1)P_2(1/a) >= 0 is the index inequality",
+       [(1 + (n - 1) * zonal(d, 2, Fraction(1, a))[2] >= 0) == (index_det(n, d, a) <= 0) for n, d, a in grid]
+       + [1 + optimal_split(d, a)[0] * zonal(d, 2, Fraction(1, a))[2] == 0 == index_det(relative_bound(d, a), d, a) for a in (5, 7) for d in range(a, a * a - 1)])
+    ck("the kernel of the index inequality is (d-2)! d! (d-1)/d times P_2^d",
+       [(fact(d - 1) ** 2 - fact(d - 2) * fact(d) * (1 - t * t)) * d == fact(d - 2) * fact(d) * (d - 1) * zonal(d, 2, t)[2]
+        for d in (5, 8, 13) for t in (0, 1, Fraction(1, 7), Fraction(-2, 5))])
+    ck("the split at size R: p, q >= 0 and p + q = R - 2, for all a >= 5 and a <= d <= a^2-2",
+       [min(f.values()) > 0 for f in (BP, BQ, BV, BM)]
+       + [bsum(bmul(bsum(BA, bcon(1)), BP), bmul(bsum(BA, bcon(-1)), BQ), bmul(bcon(-2), BA, BM), bmul(bcon(2), BA, BV)) == {}])
+    certs = {(kind, k): certificate(kind, k) for kind in ("transverse", "pair") for k in range(1, 7)}
+    ck("transverse tests of degree 1..5 and the envelope for all degrees >= 6: no negative coefficient",
+       [all(c > 0 for c in certs["transverse", k][0].values()) for k in range(1, 7)]
+       + [[len(certs["transverse", k][0]) for k in range(1, 7)] == [0, 0, 23, 45, 67, 102]])
+    ck("pair tests of degree 1..5 and the envelope for all degrees >= 6: no negative coefficient",
+       [all(c > 0 for c in certs["pair", k][0].values()) for k in range(1, 7)]
+       + [[len(certs["pair", k][0]) for k in range(1, 7)] == [8, 0, 30, 42, 63, 97]])
+    ck("the clearing factors are positive", [min(f.values()) > 0 for _, f in certs.values()])
+    res = []
+    for d, a in ((5, 5), (9, 5), (14, 7), (30, 7), (40, 7), (23, Fraction(11, 2)), (61, 9)):
+        m, p, q = optimal_split(d, a)
+        x, z = a - 5, Fraction(d - a, a * a - 2 - d)
+        for kind, h, (r, wr), (s, ws) in (("transverse", d - 1, (Fraction(1, a + 1), p), (Fraction(-1, a - 1), q)),
+                                          ("pair", d, (Fraction(1, a), m * HALF), (Fraction(-1, a), m * HALF))):
+            one, two = zonal(h, 5, r), zonal(h, 5, s)
+            want = [1 + wr * one[k] + ws * two[k] for k in range(1, 6)] + [1 - wr * envelope(h, r) - ws * envelope(h, s)]
+            for k in range(1, 7):
+                poly, clear = certs[kind, k]
+                res.append(bval(poly, x, z) == want[k - 1] * bval(clear, x, z) and want[k - 1] >= 0)
+    ck("the cleared polynomials agree with the three-term recurrence at sample points", res)
+    ck("the envelope bounds |P_k| for 6 <= k <= 24 and is attained in the limit t = 1",
+       [abs(v) <= envelope(h, t) for h in (4, 9, 29) for t in (Fraction(1, 8), Fraction(-1, 6), Fraction(3, 5)) for v in zonal(h, 24, t)[6:]]
+       + [envelope(h, 1) == 1 for h in (4, 9)] + [envelope(h, 0) == Fraction(15, (h - 1) * (h + 1) * (h + 3)) for h in (4, 9)])
+    ck("transverse cosines: (+-1/a - 1/a^2)/(1 - 1/a^2) = 1/(a+1), -1/(a-1)",
+       [Fraction(s * a - 1, a * a - 1) == Fraction(s, a + s) for a in (5, 7, 9, 11) for s in (1, -1)])
+    direct = []
+    for d in range(14, 41):
+        m, p, q = optimal_split(d, 7)
+        u, v, w = zonal(d - 1, 30, Fraction(1, 8)), zonal(d - 1, 30, Fraction(-1, 6)), zonal(d, 30, Fraction(1, 7))
+        one, two = [1 + p * x + q * y for x, y in zip(u, v)], [1 + m * x for x in w]
+        direct.append(p + q == m - 1 and one[1] == one[2] == 0 == two[2] and min(one[3:]) > 0 and min(two[4::2]) > 0)
+    ck("a = 7, 14 <= d <= 40: the tests of degree 1..30 evaluated directly at size R; degrees 1, 2 and pair degree 2 are tight", direct)
+
+
+# ---------------------------------------------------------------- groups parity and table: at most U(d) lines at cosine 1/7 in dimension d
+# S is a Seidel matrix with S + 7I >= 0 of rank d; nu runs through the positive eigenvalues of (S+7I)/2, x = nu - m, c = 2m - 7.
+UPPER = (18, 21, 23, 25, 27, 29, 32, 36, 38, 41, 45, 50, 53, 58, 64, 68, 74, 81, 89, 98, 108, 120, 131, 148, 164, 186, 212)
+ROUTE = {14: "trace", 19: "rank", 20: "defect", 22: "defect", 23: "rank", 24: "defect", 26: "defect", 29: "trace", 30: "subset",
+         31: "zero", 32: "rank", 33: "defect", 36: "unit", 38: "residue", 39: "defect", 40: "defect"}
+
+
+LIMIT = 6                                                # largest defect searched; a larger one never excludes anything
+SPECTRA = {}                                             # computed once per process
+
+
+def newton(p, top):
+    """Power sums s_0..s_top of the roots of p, coefficients from the top degree down."""
+    g = len(p) - 1
+    e = [Fraction((-1) ** i * p[i], p[0]) if i <= g else Fraction(0) for i in range(top + 1)]
+    s = [Fraction(g)]
+    for k in range(1, top + 1):
+        s.append(sum((-1) ** (i - 1) * e[i] * s[k - i] for i in range(1, k)) + (-1) ** (k - 1) * k * e[k])
+    return s
+
+
+def real_rooted(p):
+    """All roots real iff the Hankel matrix of power sums is positive semidefinite (Hermite). Integers only: p is replaced
+    by the monic polynomial with roots p[0] x, and the elimination is fraction-free (Bareiss)."""
+    g = len(p) - 1
+    q = [1] + [p[j] * p[0] ** (j - 1) for j in range(1, g + 1)]
+    s = [g]
+    for k in range(1, 2 * g - 1):
+        s.append(-(k * q[k] if k <= g else 0) - sum(q[i] * s[k - i] for i in range(1, min(k - 1, g) + 1)))
+    h, last = [[s[i + j] for j in range(g)] for i in range(g)] if g else [], 1
+    while h:
+        top = h[0]
+        if top[0] < 0 or top[0] == 0 and any(top):
+            return False
+        if top[0]:
+            h = [[(top[0] * x - r[0] * y) // last for x, y in zip(r[1:], top[1:])] for r in h[1:]]
+            last = top[0]
+        else:
+            h = [r[1:] for r in h[1:]]
+    return True
+
+
+def values(p, f):
+    """Coefficients e_0..e_g of prod (Z + f(x)) over the roots x of p; f is a list of coefficients from degree 0 up."""
+    g = len(p) - 1
+    s, w, mom = newton(p, g * (len(f) - 1)), [Fraction(1)], [Fraction(g)]
+    for _ in range(g):
+        w = pmul(w, f)
+        mom.append(sum(c * s[j] for j, c in enumerate(w)))
+    e = [Fraction(1)]
+    for k in range(1, g + 1):
+        e.append(sum((-1) ** (i - 1) * e[k - i] * mom[i] for i in range(1, k + 1)) * Fraction(1, k))
+    return e
+
+
+def positive_on(p, f):
+    """f > 0 at every root of p (real roots): all coefficients of prod (Z + f(x)) are positive."""
+    return all(c > 0 for c in values(p, f))
+
+
+def negatives(p, f):
+    """Number of roots x of p with f(x) < 0: sign changes of prod (Z + f(x)), exact since all its roots are real."""
+    s = [c for c in values(p, f) if c]
+    return sum(1 for a, b in zip(s, s[1:]) if a * b < 0)
+
+
+def coefficient_bound(l, g, j, square):
+    """Maclaurin: |e_j| <= C(g,j) (square/g)^(j/2) for g reals with sum of squares `square`. Returns the floor of l times this."""
+    b = (l * comb(g, j)) ** 2 * Fraction(square, g) ** j
+    return isqrt(b.numerator // b.denominator)
+
+
+def exceptional(l, delta):
+    """All integral polynomials l prod (X - x) with real roots x other than 0, 1 and sum of x(x-1) = delta, l = 1 or 2.
+    The degree g is at most delta (l = 1) or delta + 7/5 (l = 2); for l = 2 the sum of the roots is half-odd."""
+    top = (delta if l == 1 else delta + Fraction(7, 5)) // 1
+    out = [(1,)] if l == 1 and delta == 0 else []
+    for g in range(1, top + 1):
+        for s in range(-l * (top + 2), l * (g + top + 2) + 1):
+            t = Fraction(s, l)
+            square = delta + t                           # sum of the x^2
+            if not -delta < t < g + delta or l == 2 and s % 2 == 0 or g * square < t * t:
+                continue
+            e2 = l * (t * t - square) * HALF
+            if e2.denominator != 1 or g == 1 and e2:
+                continue
+            layer = [(l, -s)] if g == 1 else [(l, -s, int(e2))]
+            for j in range(3, g + 1):                    # derivatives of real-rooted polynomials are real-rooted
+                box = coefficient_bound(l, g, j, square)
+                layer = [r + (c,) for r in layer for c in range(-box, box + 1)
+                         if real_rooted([y * comb(g - i, j - i) for i, y in enumerate(r + (c,))])]
+            out += [r for r in layer if r[-1] and sum(r) and real_rooted(r)]
+    return out
+
+
+def spectra(n, d):
+    """(m, delta, [(exceptional factor, multiplicity of x = 0, multiplicity of x = 1)]) for n lines spanning dimension d."""
+    if (n, d) in SPECTRA:
+        return SPECTRA[n, d]
+    m = 7 * n // (2 * d)
+    total = Fraction(7 * n, 2) - d * m
+    delta = Fraction(n * (n + 48), 4) - (2 * m + 1) * Fraction(7 * n, 2) + d * m * (m + 1)
+    out = []                                             # stays empty, meaning "not searched", if delta > LIMIT
+    for p in exceptional(1 + n % 2, delta) if delta <= LIMIT else []:
+        g = len(p) - 1
+        ones = total + (Fraction(p[1], p[0]) if g else 0)
+        if ones.denominator == 1 and 0 <= ones <= d - g:
+            out.append((p, d - g - int(ones), int(ones)))
+    SPECTRA[n, d] = m, delta, out
+    return SPECTRA[n, d]
+
+
+def trace(sp, f):
+    """Sum of f(x) over the d positive eigenvalues."""
+    p, zeros, ones = sp
+    s = newton(p, len(f) - 1)
+    return sum(c * s[j] for j, c in enumerate(f)) + zeros * f[0] + ones * sum(f)
+
+
+def forms(m):
+    """Eigenvalues as polynomials in x of M0 = (S+7)(S-c), M1 = (S+7)(c+2-S), Q = (S+7)(S-c)(S-c-2)."""
+    nu = [m, 1]
+    return pmul([4], pmul(nu, [0, 1])), pmul([4], pmul(nu, [1, -1])), pmul([8], pmul(nu, [0, -1, 1]))
+
+
+def diagonals(n, m):
+    """Constant diagonals of M0 and M1."""
+    k0 = n - 1 - 7 * (2 * m - 7)
+    return k0, 14 - k0
+
+
+def by_trace(n, m, sp):
+    """n odd: Q has odd diagonal. If Q or -Q is positive semidefinite then |tr Q| >= n. Returns (excluded, tr Q)."""
+    q = forms(m)[2]
+    t, k = trace(sp, q), negatives(sp[0], q)
+    return n % 2 == 1 and k in (0, len(sp[0]) - 1) and abs(t) < n, t
+
+
+def by_rank(n, m, sp):
+    """n = 2 mod 4, no exceptional x: F = M_j/2 with odd diagonal g and rank r needs r(n+g^2-1) <= g^2 n. Returns (excluded, sides)."""
+    p, zeros, ones = sp
+    k0, k1 = diagonals(n, m)
+    for diag, r in ((k0 // 2, ones), (k1 // 2, zeros)):
+        if diag % 2 and r and len(p) == 1 and n % 4 == 2:
+            return r * (n + diag * diag - 1) > diag * diag * n, (r * (n + diag * diag - 1), diag * diag * n)
+    return False, None
+
+
+def by_unit(n, m, sp):
+    """M1/2 has diagonal 1 (so n is even): its trace of squares is at least n^2/2. Returns (excluded, (twice the trace, n^2))."""
+    f = pmul([HALF], forms(m)[1])
+    sides = 2 * trace(sp, pmul(f, f)), n * n
+    return diagonals(n, m)[1] == 2 and sides[0] < sides[1], sides
+
+
+def by_residue(n, m, sp, j):
+    """M_j has diagonal 3 (so n is odd): then 3n^2 + 2n min M_j <= tr M_j^2. Returns (excluded, slack), slack = (3n^2 - tr M_j^2)/(2n)."""
+    f = forms(m)[j]
+    slack = (3 * n * n - trace(sp, pmul(f, f))) * Fraction(1, 2 * n)
+    return diagonals(n, m)[j] == 3 and slack > 0 and positive_on(sp[0], [f[0] + slack] + f[1:]), slack
+
+
+def by_zero_set(n, m, sp):
+    """M0/2 has diagonal 2 (so n is even), Q >= 0, tr Q/4 < n: the zero diagonal entries of Q.
+    Returns (excluded, (least margin, number of profiles, tr Q/4, multiplicity of x = 1, twice the row norm))."""
+    p, _, ones = sp
+    q = forms(m)[2]
+    tau, theta, c = trace(sp, q) * Fraction(1, 4), 2 * m + 2, 2 * m - 7
+    room = 2 * theta - 4                                 # squared norm of a row of M0/2 off the diagonal
+    margins = [2 * n - k - tau - 2 * ones * (1 + Fraction(w, 4)) for k in range(0, room + 1, 2) for w in range(0, room + 1, 4)
+               if room - w >= k and (room - w - k) % 8 == 0 and 2 * (room - w) + w >= 4 * (c + 2)]
+    ok = diagonals(n, m)[0] == 4 and negatives(p, q) == 0 and tau < n
+    return ok and min(margins) > 0, (min(margins), len(margins), tau, ones, 2 * room)
+
+
+def root_window(p):
+    """(all roots <= 5/2, no root in [1, 5/4]) for real-rooted p."""
+    return all(c >= 0 for c in values(p, [Fraction(5, 2), -1])), positive_on(p, pmul([-1, 1], [Fraction(-5, 4), 1]))
+
+
+def by_subset(n, m, sp):
+    """n = 75, d = 30 (Proposition A.4). Returns (excluded, residue of the diagonal of Q mod 8, k, tr Q, margin)."""
+    p, q = sp[0], forms(m)[2]
+    t, k = trace(sp, q), negatives(p, q)
+    residue = 3 * t % 8
+    if residue not in (1, 5):                            # Q has odd diagonal only for odd n
+        return False, residue, k, t, 0
+    if residue == 5:
+        margin = 5 * n - 8 * max(0, 6 * k - 1) - t
+        if margin > 0:
+            return True, 5, k, t, margin
+        top = values(p, pmul(q, [4, -12, 4]))            # Q(4X^2-12X+4) has odd positive diagonal, so trace >= n
+        return abs(top[1]) < n and not any(top[2:]), 5, k, t, n - abs(top[1])
+    size = -((t - 9 * n) // 8)                           # at least this many diagonal entries equal 1
+    margin = min(Fraction(6, 5) * w * w - (40 + Fraction(72 * k, 5)) * w - 90 * k for w in range(min(size, n), n + 1))
+    return margin > 0 and root_window(p) == (True, True), 1, k, t, margin
+
+
+def excluded(n, d, route):
+    """True if the route shows that n lines at cosine 1/7 do not exist in dimension d."""
+    if n <= relative_bound(d - 1, 7):                    # otherwise n lines span dimension d, by the relative bound below d
+        return False
+    m, delta, sps = spectra(n, d)
+    if delta > LIMIT:
+        return False
+    if route == "defect":
+        return not sps
+    test = {"trace": by_trace, "rank": by_rank, "unit": by_unit, "zero": by_zero_set, "subset": by_subset,
+            "residue": lambda n, m, sp: by_residue(n, m, sp, 0)}[route]
+    return bool(sps) and all(test(n, m, sp)[0] for sp in sps)
+
+
+def seidel(rng, n):
+    s = [[0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i):
+            s[i][j] = s[j][i] = rng.choice((1, -1))
+    return s
+
+
+def mat(a, b):
+    cols = list(zip(*b))
+    return [[sum(x * y for x, y in zip(r, c)) for c in cols] for r in a]
+
+
+def shift(s, k):
+    return [[x + k * (i == j) for j, x in enumerate(r)] for i, r in enumerate(s)]
+
+
+def char_poly(a):
+    """Characteristic polynomial from the traces of powers, coefficients from the top degree down."""
+    n, b, mom = len(a), eye(len(a)), []
+    for _ in range(n):
+        b = mat(b, a)
+        mom.append(sum(b[i][i] for i in range(n)))
+    c = [Fraction(1)]
+    for k in range(1, n + 1):
+        c.append(-sum(c[k - i] * mom[i - 1] for i in range(1, k + 1)) * Fraction(1, k))
+    return c
+
+
+def g_parity(ck):
+    """Congruences for arbitrary Seidel matrices, and the finite lists."""
+    rng = random.Random(21)
+    integral, mod4, mod8, cls, cubic = [], [], [], [], []
+    for n in (5, 6, 7, 8, 9, 10, 5, 6, 7, 8, 9, 10):
+        s = seidel(rng, n)
+        chi = char_poly([[HALF * x for x in r] for r in shift(s, 7)])
+        integral.append(all((x * (1 + n % 2)).denominator == 1 for x in chi))
+        low = [sum(1 for x in r if x == -1) % 2 for r in s]
+        if n % 2:                                        # switch the vertices of odd degree: all degrees become even
+            s = [[x * (-1) ** (low[i] + low[j]) for j, x in enumerate(r)] for i, r in enumerate(s)]
+            low = [sum(1 for x in r if x == -1) % 2 for r in s]
+        for c in (3, 9, 23):
+            m0, m1 = mat(shift(s, 7), shift(s, -c)), mat(shift(s, 7), shift([[-x for x in r] for r in s], c + 2))
+            q = mat(m0, shift(s, -c - 2))
+            cubic.append(q == [[-x for x in r] for r in mat(shift(s, -c), m1)])
+            k0 = n - 1 - 7 * c
+            diag = [m0[i][i] == k0 and m1[i][i] == 14 - k0 for i in range(n)]
+            if n % 2:
+                mod4.append(not any(low) and all(diag) and all((m0[i][j] - k0) % 4 == 0 == (m1[i][j] - 14 + k0) % 4 for i in range(n) for j in range(n)))
+                mod8.append(all(q[i][j] % 2 == 1 for i in range(n) for j in range(n)) and len({q[i][i] % 8 for i in range(n)}) == 1
+                            and q[0][0] % 8 == n * sum(q[i][i] for i in range(n)) % 8)
+            else:
+                cls.append(sum(low) % 2 == 0 and all(diag) and all(x % 2 == 0 for r in m0 + m1 for x in r)
+                           and all((m0[i][j] // 2 - k0 // 2 - low[i] - low[j]) % 2 == 0 for i in range(n) for j in range(n))
+                           and all((m1[i][j] // 2 - (14 - k0) // 2 - low[i] - low[j]) % 2 == 0 for i in range(n) for j in range(n))
+                           and all(q[i][i] % 4 == 0 for i in range(n)) and len({(q[i][i] // 4 + low[i]) % 2 for i in range(n)}) == 1)
+    ck("the characteristic polynomial of (S+7I)/2 is integral for even order, half-integral for odd order", integral)
+    ck("odd order, even degrees: M0 and M1 are congruent to a constant matrix mod 4", mod4)
+    ck("Q = (S+7)(S-c)(S-c-2) equals -(S-c)M1 in every entry", cubic)
+    ck("odd order: Q is odd, its diagonal is constant mod 8 and equals n tr Q mod 8", mod8)
+    ck("even order: M0/2, M1/2 are integral with parity given by the two classes, and so is the diagonal of Q/4", cls)
+    ck("the exponential bound e^(7/5) > 4 used for the degree", [sum(Fraction(7, 5) ** k * Fraction(1, fact(k)) for k in range(6)) > 4])
+    ck("root tools: real roots, positivity and sign counts",
+       [real_rooted((1, 0, -2)), not real_rooted((1, 0, 2)), real_rooted((1, -3, 3, -1)), not real_rooted((1, 0, 0, -1)), values((1, -3, 2), [0, 1]) == [1, 3, 2],
+        values((1, -3, 2), [0, 0, 1]) == [1, 5, 4], positive_on((1, -3, 2), [0, 1]), not positive_on((1, -3, 2), [-1, 1]), negatives((1, -1, -6), [0, 1]) == 1,
+        negatives((1, 6, 11, 6), [0, 1]) == 3, newton((1, -3, 2), 4) == [2, 3, 5, 9, 17]])
+    small = {(l, dl): exceptional(l, dl) for l, dl in ((1, Fraction(0)), (1, Fraction(2)), (1, Fraction(4)), (2, Fraction(-1, 4)), (2, Fraction(3, 4)), (2, Fraction(7, 4)), (2, Fraction(11, 4)))}
+    ck("lists of small defect: 1, 3, 12 factors for even order, 1, 2, 5, 12 for odd order", [[len(v) for v in small.values()] == [1, 3, 12, 1, 2, 5, 12]])
+    ck("the lists of defect 2, -1/4 and 3/4 in full",
+       [set(small[1, 2]) == {(1, 1), (1, -2), (1, -1, -1)}, small[2, Fraction(-1, 4)] == [(2, -1)], set(small[2, Fraction(3, 4)]) == {(2, 1), (2, -3)}])
+    ck("the coefficient bound is attained by equal roots",
+       [coefficient_bound(l, g, j, g * r * r) == l * comb(g, j) * r ** j for l in (1, 2) for g in (3, 4, 5) for j in range(3, g + 1) for r in (1, 2, 3)])
+    ck("root window: x <= 5/2 and no x in [1, 5/4]",
+       [root_window(p) == w for p, w in (((2, -5), (True, True)), ((2, -7, 5, -1), (False, True)), ((8, -9), (True, False)), ((1, 3), (True, True)), ((4, -5), (True, False)))])
+    brute = {(1, b, c) for b in range(-9, 10) for c in range(-30, 31) if b * b - 4 * c >= 0 and c and 1 + b + c and b * b - 2 * c + b == 4}
+    ck("defect 4, degree 2: the list equals a direct search over all quadratics", [{p for p in small[1, 4] if len(p) == 3} == brute, len(brute) == 7])
+
+
+def quadratic_system(bits, odd_only, extra):
+    """Sign matrix 2q(x+y)-1 on bit vectors, q = x0x1 + x2x3 + ... (+ x0 + x1 if extra), on all points or on q = 1."""
+    def q(x):
+        b = [x >> i & 1 for i in range(bits)]
+        return (sum(b[i] * b[i + 1] for i in range(0, bits, 2)) + (b[0] + b[1] if extra else 0)) % 2
+    pts = [x for x in range(2 ** bits) if q(x) or not odd_only]
+    return [[0 if x == y else 2 * q(x ^ y) - 1 for y in pts] for x in pts]
+
+
+def paley_system():
+    """Conference matrix of order 50 from the squares of F_49 = F_7(i)."""
+    pts = [(a, b) for a in range(7) for b in range(7)]
+    squares = {((a * a - b * b) % 7, 2 * a * b % 7) for a, b in pts}
+
+    def chi(u, v):
+        w = ((u[0] - v[0]) % 7, (u[1] - v[1]) % 7)
+        return 0 if w == (0, 0) else 1 if w in squares else -1
+    return [[0] + [1] * 49] + [[1] + [chi(u, v) for v in pts] for u in pts]
+
+
+def g_table(ck):
+    """The upper table at cosine 1/7: every entry is recomputed from its certificate."""
+    dims = range(14, 41)
+    floor = {d: relative_bound(d, 7) // 1 for d in dims}
+    sp = {d: spectra(floor[d], d) for d in ROUTE}
+    ck("defects and numbers of spectra", [
+        {d: v[1] for d, v in sp.items() if not v[2]} == {20: Fraction(-9, 4), 22: Fraction(-9, 4), 24: -4, 26: -2, 33: Fraction(-33, 4), 39: Fraction(-17, 4), 40: Fraction(-21, 4)},
+        {d: (v[0], v[1], len(v[2])) for d, v in sp.items() if v[2]} == {
+            14: (4, Fraction(-1, 4), 1), 19: (5, 0, 1), 23: (6, 0, 1), 29: (8, Fraction(3, 4), 2), 30: (8, Fraction(15, 4), 32),
+            31: (9, 2, 3), 32: (9, 0, 1), 36: (12, 6, 44), 38: (15, Fraction(15, 4), 32)}])
+    ck("each spectrum has the traces of S and S^2",
+       [trace(s, [2 * m - 7, 2]) == 7 * (floor[d] - d) and trace(s, pmul([2 * m - 7, 2], [2 * m - 7, 2])) == floor[d] * (floor[d] - 1) - 49 * (floor[d] - d)
+        and s[1] + s[2] + len(s[0]) - 1 == d for d, (m, _, v) in sp.items() for s in v])
+    ck("trace route: tr Q = -9 against 19 and 45, 57 against 69",
+       [sorted(by_trace(floor[d], sp[d][0], s)[1] for s in sp[d][2]) == w for d, w in ((14, [-9]), (29, [45, 57]))]
+       + [not any(by_trace(75, 8, s)[0] for s in sp[30][2]), by_trace(42, 6, sp[23][2][0]) == (False, 0)])
+    ck("rank route: 342 > 270, 450 > 378, 450 > 90, and equality for the 50 lines in dimension 25",
+       [by_rank(floor[d], sp[d][0], sp[d][2][0]) == (True, w) for d, w in ((19, (342, 270)), (23, (450, 378)), (32, (450, 90)))]
+       + [by_rank(50, spectra(50, 25)[0], spectra(50, 25)[2][0]) == (False, (2450, 2450))])
+    ck("unit route: the largest trace of squares is 8208, below 132^2/2 = 8712",
+       [max(by_unit(132, 12, s)[1] for s in sp[36][2]) == (2 * 8208, 2 * 8712), not by_unit(132, 13, sp[36][2][0])[0], not by_unit(82, 9, sp[31][2][0])[0]])
+    ck("zero-set route: margins 8, 32, 26 over 24 profiles", [sorted(by_zero_set(82, 9, s)[1] for s in sp[31][2]) == [(8, 24, 32, 9, 72), (26, 24, 38, 7, 72), (32, 24, 44, 6, 72)]])
+    slack = [by_residue(165, 15, s, 0) for s in sp[38][2]]
+    ck("residue route: all 32 spectra at n = 165, but only 18 of 32 at n = 75",
+       [all(x for x, _ in slack), min(y for _, y in slack) == Fraction(14869, 165), sum(1 for s in sp[30][2] if by_residue(75, 8, s, 1)[0]) == 18,
+        not any(by_residue(75, 8, s, 0)[0] for s in sp[30][2])])
+    rows = {}
+    for s in sp[30][2]:
+        ok, res, k, t, margin = by_subset(75, 8, s)
+        a, b, c, e = rows.get((res, k), (0, 0, 10 ** 6, True))
+        rows[res, k] = (a + 1, max(b, t), min(c, margin), e and ok)
+    ck("subset route at n = 75: residue, k, number of spectra, largest trace, least margin",
+       [rows == {(1, 0): (8, 315, 630, True), (1, 1): (6, 291, Fraction(318, 5), True), (5, 0): (4, 303, 72, True), (5, 1): (10, 303, 32, True), (5, 2): (4, 327, 8, True)},
+        [s[0] for s in sp[30][2] if trace(s, forms(8)[2]) == 327] == [(2, -7, 5, -1)],
+        values((2, -7, 5, -1), pmul(forms(8)[2], [4, -12, 4])) == [1, 17, 0, 0],
+        all(root_window(s[0]) == (True, True) for s in sp[30][2] if 3 * trace(s, forms(8)[2]) % 8 == 1)])
+    x = [[Fraction(i), Fraction(1, 2), Fraction(-3, 7)][i % 3] for i in range(6)]
+    f = [[sum(c * y ** j for j, c in enumerate(g)) for g in forms(8)] for y in x]
+    ck("the identities M1^2 = 32 M1 + (14+2x)Q and Q + (S+7) = (S+7)(2x-1)^2",
+       [b * b == 32 * b + (14 + 2 * y) * q and q + 2 * (8 + y) == 2 * (8 + y) * (2 * y - 1) ** 2 and a + b == 4 * (8 + y) for y, (a, b, q) in zip(x, f)])
+    derived = [floor[d] - excluded(floor[d], d, ROUTE[d]) if d in ROUTE else floor[d] for d in dims]
+    ck(f"every entry of the upper table is derived: {' '.join(str(u) for u in UPPER)}", [len(UPPER) == 27] + [u == v for u, v in zip(UPPER, derived)])
+    gap = [d for d, u in zip(dims, UPPER) if floor[d] > u]
+    ck("the table is below the floor of R in exactly 16 dimensions, 74 against 75 at d = 30",
+       [gap == [14, 19, 20, 22, 23, 24, 26, 29, 30, 31, 32, 33, 36, 38, 39, 40], len(gap) == 16, relative_bound(30, 7) == Fraction(1440, 19),
+        floor[30] == 75, UPPER[30 - 14] == 74, all(floor[d] - u in (0, 1) for d, u in zip(dims, UPPER))])
+    real = {21: quadratic_system(6, True, True), 25: paley_system(), 28: quadratic_system(6, False, False), 35: quadratic_system(8, True, False)}
+    res = []
+    for d, s in real.items():
+        n, c = len(s), Fraction(len(s) - 1, 7)
+        sq = mat(s, s)
+        res.append(n == relative_bound(d, 7) == UPPER[d - 14] and all(s[i][j] == s[j][i] and abs(s[i][j]) == (i != j) for i in range(n) for j in range(n))
+                   and all(sq[i][j] == (c - 7) * s[i][j] + 7 * c * (i == j) for i in range(n) for j in range(n)) and 7 * n == (7 + c) * d)
+    ck("the floor of R is attained in dimensions 21, 25, 28, 35", res)
+    ck("a defect above the search limit excludes nothing", [spectra(27, 18)[1] == Fraction(27, 4), LIMIT == 6] + [not excluded(27, 18, r) for r in set(ROUTE.values())])
+    ck("no route excludes these four systems", [not excluded(len(s), d, r) for d, s in real.items() for r in set(ROUTE.values())])
 
 
 # ---------------------------------------------------------------- group pos: relative position of two filtrations
@@ -733,7 +1332,7 @@ def cmeet(U1, U2):
 
 def g_pos(ck):
     rng = random.Random(16)
-    n, gr, split, deg, anti, trans, hits = 4, [], [], [], [], [], set()
+    n, gr, split, deg, anti, trans, hits, same = 4, [], [], [], [], [], set(), []
     for _ in range(25):
         P = flag(rand_basis(rng, n), [0] + [rng.randint(0, 3) for _ in range(n - 1)])
         Q = flag(rand_basis(rng, n), [0] + [rng.randint(0, 3) for _ in range(n - 1)])
@@ -746,6 +1345,9 @@ def g_pos(ck):
         w = pos(P, Q)
         deg.append(sum(w) == sum(rank(q) for q in Q[1:]) - sum(rank(p) for p in P[1:]))
         anti.append(pos(Q, P) == sorted(-x for x in w))
+        # the same flag P from other spanning vectors, and the flag Q: position 0 means equality
+        alt = [[add(v, p[0]) if k else v for k, v in enumerate(p)] for p in P]
+        same += [pos(P, alt) == [0] * n, (w == [0] * n) == (len(P) == len(Q) and all(contained(p, q) and contained(q, p) for p, q in zip(P, Q)))]
         for r in range(4):
             lhs = all(contained(P[j + r], Q[j]) for j in range(len(P) - r) if j < len(Q)) and len(P) - r <= len(Q)
             trans.append(lhs == (min(w) >= -r))
@@ -754,6 +1356,7 @@ def g_pos(ck):
     ck("sum of pos = degree difference", deg)
     ck("pos(Q,P) = -pos(P,Q)", anti)
     ck("min pos >= -r iff P^(j+r) lies in Q^j", trans + [hits == {True, False}])
+    ck("position 0 means equal filtrations", same)
     for _ in range(10):
         g = rand_basis(rng, n)
         a, b = [0] + [rng.randint(0, 3) for _ in range(3)], [rng.randint(0, 3) for _ in range(3)] + [0]
@@ -767,10 +1370,20 @@ def g_pos(ck):
 
     def nil(v):
         return [0, 2 * v[0], v[1]]
+    def series(z, v):                                    # v + z N v + z^2 N^2 v / 2, N^3 = 0
+        w = nil(v)
+        return add(v, scale(z, w), scale(HALF * z * z, nil(w)))
+    zs = (1, -2, Fraction(1, 7), Fraction(-3, 2))
+    vs = eye(3) + [[2, 0, 0], [-1, 0, 0], [0, 2, 0], [0, 0, -3], [2, -3, 5], [Fraction(-1, 2), 4, 1]]
+    ck("exp(zN) = 1 + zN + z^2 N^2/2 on the basis and on scaled and mixed vectors, N^2 != 0, and exp(yN) exp(zN) = exp((y+z)N)",
+       [nil(nil([1, 0, 0])) == [0, 0, 2], nil(nil(nil([1, 0, 0]))) == [0, 0, 0]]
+       + [act(1, [2, 0, 0]) == [2, 4, 2]] + [act(z, v) == series(z, v) for z in zs for v in vs]
+       + [act(y, act(z, v)) == act(y + z, v) for y in zs for z in zs for v in vs])
     inf = all(contained([nil(v) for v in F[p]], F[p - 1]) for p in (1, 2))
     ck("Sym^2: infinitesimally transversal, but finite transport has pos {-2,0,2}",
        [inf] + [pos(F, [[act(z, v) for v in f] for f in F]) == [-2, 0, 2] for z in (1, Fraction(1, 7), -3)])
-    # the Hodge array is not determined by pos(F,W): (0,3)+(3,0) against (1,1)+(2,2); value (-k)-p shifted
+    # the Hodge array is not determined by pos(F,W): (0,3)+(3,0) against (1,1)+(2,2). W^j = W_(6-j) here, W^j = W_(-j) in the
+    # text: the values are 6-k-p here and -k-p there
     H1, H2 = [(0, 3), (3, 0)], [(1, 1), (2, 2)]
 
     def pFW(H):                                          # split structure: p-weight p, decreasing W-index 6-k
@@ -789,13 +1402,21 @@ def g_pos(ck):
        [ext(r, i) == base for r, i in ((1, 1), (Fraction(1, 3), 5), (-2, Fraction(-1, 2)))])
     ck("on the real axis F = conj F, so pos(F, conj F) sees only the real splitting",
        [ext(0, 0)[2] == {(0, 0): 1, (1, 1): 1}, base[2] == {(0, 1): 1, (1, 0): 1}, ext(0, 0) == ext(Fraction(1, 2), 0)])
-    # chains 0 = P_0, ..., P_m = 0
+    # chains 0 = P_0, ..., P_m = 0: this tests telescoping only
     ch = []
     for _ in range(4):
         c = [flag(eye(n), [0] * n)]
         c += [flag(rand_basis(rng, n), [0] + [rng.randint(0, 2) for _ in range(n - 1)]) for _ in range(3)] + [c[0]]
         ch.append(sum(sum(pos(p, q)) for p, q in zip(c, c[1:])) == 0)
     ck("closed chains have total degree 0", ch)
+    # trivial legs alone do not force T = 0: a constant nonzero filtration has only trivial positions
+    zero, const = flag(eye(n), [0] * n), flag(rand_basis(rng, n), [0, 1, 1, 2])
+
+    def constant_value(chain):                           # the common value of a chain without genuine jumps, else None
+        return chain[0] if all(pos(p, q) == [0] * n for p, q in zip(chain, chain[1:])) else None
+    ck("a chain without jumps is constant; it is 0 only if its base value is 0",
+       [constant_value([const] * 4) == const, pos(zero, const) == [0, 1, 1, 2], constant_value([zero] * 4) == zero,
+        constant_value([zero, const, const, zero]) is None])
     line = flag(eye(3), [1, 0, 0])
     lam = pos(flag(eye(3), [0, 0, 0]), line)
     ck("the simplest leg type (1,0,0) is not symmetric, so it is no pos(F, conj F)",
@@ -811,6 +1432,8 @@ def g_pos(ck):
     ck("similitudes of factor q: hyperbolic plane has eigenvalues 1 and q, definite plane has |x|^2 = q",
        [pull(f, S) == [[q * x for x in r] for r in S], f[0][0] ** 2 != q, inertia(S) == (1, 1, 0),
         pull(h, R) == [[q * x for x in r] for r in R], trh * trh - 4 * det(h) < 0, det(h) == q])
+    ck("the similitude hypothesis is needed: the identity preserves every structure and scales S by 1, not q",
+       [pull(eye(2), s) == s and pull(eye(2), s) != [[q * x for x in r] for r in s] for s in (R, S)])
 
 
 # ---------------------------------------------------------------- group cusps: the 56-dimensional algebra 1 + J + J* + 1
@@ -1123,7 +1746,8 @@ def g_count(ck):
 
 # ---------------------------------------------------------------- driver
 GROUPS = {
-    "cubic": g_cubic, "index": g_index, "glennie": g_glennie, "minimal": g_minimal, "fibres": g_fibres, "lines": g_lines, "pos": g_pos,
+    "cubic": g_cubic, "index": g_index, "glennie": g_glennie, "minimal": g_minimal, "fibres": g_fibres, "lines": g_lines,
+    "feasible": g_feasible, "parity": g_parity, "table": g_table, "pos": g_pos,
     "cuspalg": g_cusp_algebra, "opposed": g_opposed, "metric": g_metric, "cusp1": lambda ck: cusp(ck, 1), "cusp2": lambda ck: cusp(ck, 2), "cusp3": lambda ck: cusp(ck, 3),
     "cayley": g_cayley, "count": g_count,
 }

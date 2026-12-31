@@ -18,15 +18,16 @@
   flags for muse/hermes/commandcode; muse keeps its OS sandbox).
 * On exit prints ONLY a bounded <=18-line / <=1,800 B summary: exit code,
   elapsed seconds, artifact SHA-256 prefixes and the concise receipt text.
-* For `--cli claude`, audits `message.model` in the stream-json log and prints one
-  `claude_models:` row (SOP-26); `--fail-on-fallback` turns a silent fallback into rc=4.
+* For `--cli claude`, audits `message.model`, `model_refusal_fallback`, `init`, and
+  `modelUsage` in the stream-json log and prints one `claude_models:` row (SOP-26);
+  fail-on-fallback is ON by default (mid-stream abort + rc=4; opt out only via `--allow-fallback`).
 * Appends one JSONL telemetry record per finished or timed-out run to
   `~/.cache/aletheia-kaizen/atif_telemetry.jsonl` (env `ALETHEIA_ATIF_TELEMETRY`), after the
   receipt is printed. It never changes the output or the exit code. Roll the records up with
   `select_pareto_model.py --rollup-atif`.
 
 Exit codes: worker rc | 2 usage/routing guard | 3 H4 blocked | 4 expected artifact missing or
-`--fail-on-fallback` tripped | 5 ext-cli pool full | 124 timeout.
+fallback guard tripped (default-on for claude) | 5 ext-cli pool full | 124 timeout.
 """
 
 from __future__ import annotations
@@ -516,6 +517,59 @@ def _same_claude_model(a: str, b: str) -> bool:
     )
 
 
+def _is_aux_claude_model(model: str, target: str) -> bool:
+    """Synthetic client markers and Haiku helpers (when Haiku was not requested) are non-primary."""
+    return model == CLAUDE_SYNTHETIC_MODEL or (model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target)
+
+
+def _nonzero_usage_entry(val: Any) -> bool:
+    """True unless `val` is a dict of numeric counters that are all zero."""
+    if not isinstance(val, dict):
+        return True
+    nums = [v for v in val.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return (not nums) or any(v != 0 for v in nums)
+
+
+def _claude_event_fallbacks(obj: dict[str, Any], target: str, alias: bool) -> tuple[str, bool, list[str]]:
+    """Inspect one parsed Claude stream-json event for init resolution and any fallback models."""
+    found: list[str] = []
+    ev_type = obj.get("type")
+    subtype = obj.get("subtype")
+    sub_low = subtype.lower() if isinstance(subtype, str) else ""
+
+    if ev_type == "system" and sub_low == "init":
+        init_model = obj.get("model")
+        if isinstance(init_model, str) and init_model.strip():
+            norm_init = _norm_claude_model(init_model)
+            if alias:
+                target, alias = norm_init, False
+            elif not _is_aux_claude_model(norm_init, target) and not _same_claude_model(norm_init, target):
+                found.append(norm_init)
+
+    if "fallback" in sub_low:
+        fb_raw = obj.get("fallback_model") or obj.get("model")
+        if isinstance(fb_raw, str) and fb_raw.strip():
+            norm_fb = _norm_claude_model(fb_raw)
+            if not _same_claude_model(norm_fb, target):
+                found.append(norm_fb)
+            elif sub_low == "model_refusal_fallback":
+                found.append(norm_fb)
+        else:
+            found.append(sub_low or "model_refusal_fallback")
+
+    usage = obj.get("modelUsage")
+    if isinstance(usage, dict):
+        for raw_m, stats in usage.items():
+            if not isinstance(raw_m, str) or not raw_m.strip() or not _nonzero_usage_entry(stats):
+                continue
+            norm_u = _norm_claude_model(raw_m)
+            if not _is_aux_claude_model(norm_u, target) and not _same_claude_model(norm_u, target):
+                if norm_u not in found:
+                    found.append(norm_u)
+
+    return target, alias, found
+
+
 def _wait_claude_with_fallback_abort(proc: subprocess.Popen[Any], log_fd: int,
                                      requested_model: str, timeout: float) -> tuple[int, bool]:
     """Poll complete log lines while the worker runs, without buffering its stdout in a pipe."""
@@ -547,18 +601,15 @@ def _wait_claude_with_fallback_abort(proc: subprocess.Popen[Any], log_fd: int,
                     continue
                 if not isinstance(obj, dict):
                     continue
-                if obj.get("subtype") == "model_refusal_fallback":
+                target, alias, ev_fallbacks = _claude_event_fallbacks(obj, target, alias)
+                if ev_fallbacks:
                     return 4, True
-                if alias and obj.get("type") == "system" and obj.get("subtype") == "init":
-                    model = obj.get("model")
-                    if isinstance(model, str) and model.strip():
-                        target, alias = _norm_claude_model(model), False
                 message = obj.get("message")
                 served = message.get("model") if isinstance(message, dict) else None
                 if obj.get("type") != "assistant" or not isinstance(served, str) or not served.strip():
                     continue
                 model = _norm_claude_model(served)
-                if model == CLAUDE_SYNTHETIC_MODEL or (model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target):
+                if _is_aux_claude_model(model, target):
                     continue
                 if not _same_claude_model(model, target):
                     return 4, True
@@ -570,13 +621,15 @@ def _wait_claude_with_fallback_abort(proc: subprocess.Popen[Any], log_fd: int,
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(proc.args, timeout)
-            time.sleep(min(0.5, remaining))
+            time.sleep(min(0.1, remaining))
 
 
 def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str, Any]:
-    """Compare every `message.model` in a Claude stream-json log with the requested model.
+    """Compare every primary model event in a Claude stream-json log with the requested model.
 
-    `models_seen` maps model -> number of stream events (one API turn can emit several);
+    Audits `system/init` concrete mismatches, `model_refusal_fallback` / fallback events,
+    `message.model` events, and non-zero `result.modelUsage` entries.
+    `models_seen` maps model -> number of message events (one API turn can emit several);
     `seq` lists `[line, model]` at each change of model. Line numbers are 1-indexed.
     Haiku helpers (unless Haiku was requested) and client-side synthetic messages are
     recorded but never count as a fallback. A short alias such as `opus` is resolved
@@ -610,10 +663,12 @@ def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str
                     continue
                 if not isinstance(obj, dict):
                     continue
-                if alias and obj.get("type") == "system" and obj.get("subtype") == "init":
-                    init_model = obj.get("model")
-                    if isinstance(init_model, str) and init_model.strip():
-                        target, alias = _norm_claude_model(init_model), False
+                target, alias, ev_fallbacks = _claude_event_fallbacks(obj, target, alias)
+                for fb_m in ev_fallbacks:
+                    if first_fallback_line is None:
+                        first_fallback_line = lineno
+                    if fb_m not in fallback_models:
+                        fallback_models.append(fb_m)
                 message = obj.get("message")
                 served = message.get("model") if isinstance(message, dict) else None
                 if not isinstance(served, str) or not served.strip():
@@ -622,9 +677,7 @@ def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str
                 models_seen[model] = models_seen.get(model, 0) + 1
                 if not seq or seq[-1][1] != model:
                     seq.append([lineno, model])
-                if model == CLAUDE_SYNTHETIC_MODEL:
-                    continue
-                if model.startswith(CLAUDE_AUX_PREFIX) and "haiku" not in target:
+                if _is_aux_claude_model(model, target):
                     continue
                 primary_events += 1
                 if not _same_claude_model(model, target):
@@ -647,11 +700,15 @@ def audit_claude_stream_models(log_path: Path, requested_model: str) -> dict[str
 
 
 def claude_models_row(audit: dict[str, Any]) -> str | None:
-    """One receipt row (<= LINE_COLS) for the audit, or None when the log named no model."""
-    if not audit["models_seen"]:
+    """One receipt row (<= LINE_COLS) for the audit, or None when the log named no model/fallback."""
+    if not audit["models_seen"] and not audit["silent_fallback"]:
         return None
     # `claude-` is dropped inside counts only, so typical rows fit LINE_COLS unclipped.
-    counts = ",".join(f"{m.removeprefix('claude-')}:{n}" for m, n in audit["models_seen"].items())
+    counts = (
+        ",".join(f"{m.removeprefix('claude-')}:{n}" for m, n in audit["models_seen"].items())
+        if audit["models_seen"]
+        else "none(aborted_pre_assistant)"
+    )
     requested = audit["requested_model"]
     if audit["silent_fallback"]:
         row = (f"claude_models: SILENT_FALLBACK_DETECTED requested={requested} "
@@ -921,8 +978,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pool-lock-dir", default="", help="Override external CLI pool lock directory.")
     ap.add_argument("--read-only", action="store_true")
     ap.add_argument("--sweep-4m", action="store_true", help="Declare a 4M-context retroactive sweep for SubQ Savant.")
-    ap.add_argument("--fail-on-fallback", action="store_true",
-                    help="With --cli claude: return rc=4 when rc would be 0 but another model silently served the run.")
+    ap.add_argument("--fail-on-fallback", dest="fail_on_fallback", action="store_true", default=True,
+                    help="With --cli claude (default: ON): abort mid-stream and return rc=4 on any fallback or non-requested model.")
+    ap.add_argument("--allow-fallback", dest="fail_on_fallback", action="store_false",
+                    help="With --cli claude: explicitly disable default-on fallback abort (diagnostics only).")
     ap.add_argument("--dry-run", action="store_true")
     ns = ap.parse_args(argv)
 

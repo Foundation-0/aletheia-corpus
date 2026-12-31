@@ -1,0 +1,881 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Readout.lean · YonedaAI</title><link rel="stylesheet" href="/type.css"><link rel="stylesheet" href="/reader.css"><body><header><a href="/" class="brand"><img src="/mark.svg" alt="">YonedaAI</a><a href="/yoneda-lean.zip" download>Lean repository ↓</a></header><main class="lean"><a href="/#results">← Results</a><h1>Readout.lean</h1><p>verification/supplement/Readout.lean · <a href="https://github.com/YonedaAI/quantum-geometric-complexity-theory/blob/3b15fac5bd9185b728c768bb9ee09da6bf176250/verification/supplement/Readout.lean">3b15fac5 on GitHub</a> · <a href="Readout.lean" download>Download file</a></p><pre><code><span id="L1"><a aria-label="Line 1" href="#L1">1</a>module</span>
+<span id="L2"><a aria-label="Line 2" href="#L2">2</a></span>
+<span id="L3"><a aria-label="Line 3" href="#L3">3</a>public import QGCT.NameGrowth.Price</span>
+<span id="L4"><a aria-label="Line 4" href="#L4">4</a>import all Mathlib.Topology.MetricSpace.Pseudo.Defs</span>
+<span id="L5"><a aria-label="Line 5" href="#L5">5</a></span>
+<span id="L6"><a aria-label="Line 6" href="#L6">6</a>/-!</span>
+<span id="L7"><a aria-label="Line 7" href="#L7">7</a># Parity readout with a known question</span>
+<span id="L8"><a aria-label="Line 8" href="#L8">8</a></span>
+<span id="L9"><a aria-label="Line 9" href="#L9">9</a>An orthogonal sign experiment may contain questions whose answer is</span>
+<span id="L10"><a aria-label="Line 10" href="#L10">10</a>known independently of the encoded item. We charge these questions</span>
+<span id="L11"><a aria-label="Line 11" href="#L11">11</a>at their full response in the second moment. This gives an explicit</span>
+<span id="L12"><a aria-label="Line 12" href="#L12">12</a>strict improvement to the dimension bound at every imperfect nonnegative</span>
+<span id="L13"><a aria-label="Line 13" href="#L13">13</a>bias on a nonempty input ensemble.</span>
+<span id="L14"><a aria-label="Line 14" href="#L14">14</a></span>
+<span id="L15"><a aria-label="Line 15" href="#L15">15</a>For two input bits the three nonconstant parities belong to the setting</span>
+<span id="L16"><a aria-label="Line 16" href="#L16">16</a>of Vaisakh M et al., Mutually Unbiased Balanced Functions &amp; Generalized</span>
+<span id="L17"><a aria-label="Line 17" href="#L17">17</a>Random Access Codes, Theorem 2, https://arxiv.org/abs/2105.03932.</span>
+<span id="L18"><a aria-label="Line 18" href="#L18">18</a>The present convention samples all four questions including the constant.</span>
+<span id="L19"><a aria-label="Line 19" href="#L19">19</a>We give both exact optima and stability bounds in that convention.</span>
+<span id="L20"><a aria-label="Line 20" href="#L20">20</a>-/</span>
+<span id="L21"><a aria-label="Line 21" href="#L21">21</a></span>
+<span id="L22"><a aria-label="Line 22" href="#L22">22</a>@[expose] public section</span>
+<span id="L23"><a aria-label="Line 23" href="#L23">23</a>noncomputable section</span>
+<span id="L24"><a aria-label="Line 24" href="#L24">24</a>set_option autoImplicit false</span>
+<span id="L25"><a aria-label="Line 25" href="#L25">25</a>open Finset</span>
+<span id="L26"><a aria-label="Line 26" href="#L26">26</a>open scoped Classical ComplexOrder RealInnerProductSpace</span>
+<span id="L27"><a aria-label="Line 27" href="#L27">27</a></span>
+<span id="L28"><a aria-label="Line 28" href="#L28">28</a>namespace QGCT.NameGrowth</span>
+<span id="L29"><a aria-label="Line 29" href="#L29">29</a></span>
+<span id="L30"><a aria-label="Line 30" href="#L30">30</a>section</span>
+<span id="L31"><a aria-label="Line 31" href="#L31">31</a></span>
+<span id="L32"><a aria-label="Line 32" href="#L32">32</a>open Matrix</span>
+<span id="L33"><a aria-label="Line 33" href="#L33">33</a></span>
+<span id="L34"><a aria-label="Line 34" href="#L34">34</a>open scoped MatrixOrder in</span>
+<span id="L35"><a aria-label="Line 35" href="#L35">35</a>/-- The signed two-outcome response lies in the unit interval in absolute</span>
+<span id="L36"><a aria-label="Line 36" href="#L36">36</a>value on each individual state. -/</span>
+<span id="L37"><a aria-label="Line 37" href="#L37">37</a>theorem response_interval {D : Type*} [Fintype D] [DecidableEq D]</span>
+<span id="L38"><a aria-label="Line 38" href="#L38">38</a>    {ρ P : Matrix D D ℂ} (hρ : ρ.PosSemidef) (ht : ρ.trace = 1)</span>
+<span id="L39"><a aria-label="Line 39" href="#L39">39</a>    (hP : P.PosSemidef) (hPc : (1 - P).PosSemidef) :</span>
+<span id="L40"><a aria-label="Line 40" href="#L40">40</a>    |2 * (ρ * P).trace.re - 1| ≤ 1 := by</span>
+<span id="L41"><a aria-label="Line 41" href="#L41">41</a>  obtain ⟨X,hX⟩ := CStarAlgebra.nonneg_iff_eq_star_mul_self.mp hρ.nonneg</span>
+<span id="L42"><a aria-label="Line 42" href="#L42">42</a>  have hpos (A : Matrix D D ℂ) (ha : A.PosSemidef) : 0 ≤ (ρ * A).trace.re := by</span>
+<span id="L43"><a aria-label="Line 43" href="#L43">43</a>    rw [hX,Matrix.star_eq_conjTranspose,Matrix.mul_assoc,Matrix.trace_mul_comm]</span>
+<span id="L44"><a aria-label="Line 44" href="#L44">44</a>    exact (Complex.nonneg_iff.mp (ha.mul_mul_conjTranspose_same X).trace_nonneg).1</span>
+<span id="L45"><a aria-label="Line 45" href="#L45">45</a>  have hp := hpos P hP</span>
+<span id="L46"><a aria-label="Line 46" href="#L46">46</a>  have hc := hpos (1-P) hPc</span>
+<span id="L47"><a aria-label="Line 47" href="#L47">47</a>  rw [Matrix.mul_sub,Matrix.mul_one,Matrix.trace_sub,Complex.sub_re,ht,Complex.one_re] at hc</span>
+<span id="L48"><a aria-label="Line 48" href="#L48">48</a>  rw [abs_le]</span>
+<span id="L49"><a aria-label="Line 49" href="#L49">49</a>  constructor &lt;;&gt; linarith only [hp,hc]</span>
+<span id="L50"><a aria-label="Line 50" href="#L50">50</a></span>
+<span id="L51"><a aria-label="Line 51" href="#L51">51</a>theorem always_yes (D : Type*) [Fintype D] [DecidableEq D] :</span>
+<span id="L52"><a aria-label="Line 52" href="#L52">52</a>    (1 : Matrix D D ℂ).PosSemidef ∧ (1 - (1 : Matrix D D ℂ)).PosSemidef := by</span>
+<span id="L53"><a aria-label="Line 53" href="#L53">53</a>  rw [sub_self]</span>
+<span id="L54"><a aria-label="Line 54" href="#L54">54</a>  exact ⟨PosSemidef.one,PosSemidef.zero⟩</span>
+<span id="L55"><a aria-label="Line 55" href="#L55">55</a></span>
+<span id="L56"><a aria-label="Line 56" href="#L56">56</a>end</span>
+<span id="L57"><a aria-label="Line 57" href="#L57">57</a></span>
+<span id="L58"><a aria-label="Line 58" href="#L58">58</a>section</span>
+<span id="L59"><a aria-label="Line 59" href="#L59">59</a></span>
+<span id="L60"><a aria-label="Line 60" href="#L60">60</a>variable {I J K : Type*} [Fintype I] [Fintype J] [Fintype K]</span>
+<span id="L61"><a aria-label="Line 61" href="#L61">61</a></span>
+<span id="L62"><a aria-label="Line 62" href="#L62">62</a>/-- A pointwise Cauchy–Schwarz bound followed by the exact column</span>
+<span id="L63"><a aria-label="Line 63" href="#L63">63</a>energy identity. There is no averaging or sign assumption on w. -/</span>
+<span id="L64"><a aria-label="Line 64" href="#L64">64</a>theorem observable_second {E : Type*} [NormedAddCommGroup E] [InnerProductSpace ℝ E]</span>
+<span id="L65"><a aria-label="Line 65" href="#L65">65</a>    (z : J → I → ℝ) (u : I → E) (v : J → E) {d : ℝ}</span>
+<span id="L66"><a aria-label="Line 66" href="#L66">66</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L67"><a aria-label="Line 67" href="#L67">67</a>    (hv : ∀ j, ‖v j‖^2 ≤ d) (w : I → ℝ) :</span>
+<span id="L68"><a aria-label="Line 68" href="#L68">68</a>    (∑ j, (∑ i, w i * z j i * ⟪u i, v j⟫)^2) ≤</span>
+<span id="L69"><a aria-label="Line 69" href="#L69">69</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2 * ‖u i‖^2) * d := by</span>
+<span id="L70"><a aria-label="Line 70" href="#L70">70</a>  let U (i : I) := w i • u i</span>
+<span id="L71"><a aria-label="Line 71" href="#L71">71</a>  let W (j : J) := ∑ i, z j i • U i</span>
+<span id="L72"><a aria-label="Line 72" href="#L72">72</a>  have he (j : J) : (∑ i, w i * z j i * ⟪u i, v j⟫) = ⟪W j, v j⟫ := by</span>
+<span id="L73"><a aria-label="Line 73" href="#L73">73</a>    simp only [W,U,sum_inner]</span>
+<span id="L74"><a aria-label="Line 74" href="#L74">74</a>    apply sum_congr rfl</span>
+<span id="L75"><a aria-label="Line 75" href="#L75">75</a>    intro i _</span>
+<span id="L76"><a aria-label="Line 76" href="#L76">76</a>    rw [real_inner_smul_left,real_inner_smul_left,mul_comm (w i),mul_assoc]</span>
+<span id="L77"><a aria-label="Line 77" href="#L77">77</a>  have hc (j : J) : ⟪W j,v j⟫^2 ≤ ‖W j‖^2 * d := by</span>
+<span id="L78"><a aria-label="Line 78" href="#L78">78</a>    have hh := real_inner_mul_inner_self_le (W j) (v j)</span>
+<span id="L79"><a aria-label="Line 79" href="#L79">79</a>    rw [real_inner_self_eq_norm_sq,real_inner_self_eq_norm_sq] at hh</span>
+<span id="L80"><a aria-label="Line 80" href="#L80">80</a>    rw [sq]</span>
+<span id="L81"><a aria-label="Line 81" href="#L81">81</a>    exact hh.trans (mul_le_mul_of_nonneg_left (hv j) (sq_nonneg _))</span>
+<span id="L82"><a aria-label="Line 82" href="#L82">82</a>  have hw : ∑ j, ‖W j‖^2 = (Fintype.card J : ℝ) * (∑ i, (w i)^2 * ‖u i‖^2) := by</span>
+<span id="L83"><a aria-label="Line 83" href="#L83">83</a>    simpa only [W,U,norm_smul,mul_pow,Real.norm_eq_abs,sq_abs] using observable_energy z U hz</span>
+<span id="L84"><a aria-label="Line 84" href="#L84">84</a>  simp only [he]</span>
+<span id="L85"><a aria-label="Line 85" href="#L85">85</a>  exact (sum_le_sum (fun j _ =&gt; hc j)).trans_eq (by rw [← sum_mul,hw])</span>
+<span id="L86"><a aria-label="Line 86" href="#L86">86</a></span>
+<span id="L87"><a aria-label="Line 87" href="#L87">87</a>/-- In a direct sum the tested vector occupies its own label block,</span>
+<span id="L88"><a aria-label="Line 88" href="#L88">88</a>while a complete row of measurements has the sum of the block budgets. -/</span>
+<span id="L89"><a aria-label="Line 89" href="#L89">89</a>theorem colored_second {E : K → Type*} [∀ k, NormedAddCommGroup (E k)]</span>
+<span id="L90"><a aria-label="Line 90" href="#L90">90</a>    [∀ k, InnerProductSpace ℝ (E k)] (z : J → I → ℝ) (label : I → K)</span>
+<span id="L91"><a aria-label="Line 91" href="#L91">91</a>    (u : ∀ i, E (label i)) (v : J → ∀ k, E k) {d : K → ℝ}</span>
+<span id="L92"><a aria-label="Line 92" href="#L92">92</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L93"><a aria-label="Line 93" href="#L93">93</a>    (hv : ∀ j k, ‖v j k‖^2 ≤ d k) (w : I → ℝ) :</span>
+<span id="L94"><a aria-label="Line 94" href="#L94">94</a>    (∑ j, (∑ i, w i * z j i * ⟪u i, v j (label i)⟫)^2) ≤</span>
+<span id="L95"><a aria-label="Line 95" href="#L95">95</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2 * ‖u i‖^2) * (∑ k, d k) := by</span>
+<span id="L96"><a aria-label="Line 96" href="#L96">96</a>  let U (i : I) : PiLp 2 E := PiLp.single 2 (label i) (u i)</span>
+<span id="L97"><a aria-label="Line 97" href="#L97">97</a>  let V (j : J) : PiLp 2 E := WithLp.toLp 2 (v j)</span>
+<span id="L98"><a aria-label="Line 98" href="#L98">98</a>  have he (i : I) (j : J) : ⟪U i, V j⟫ = ⟪u i, v j (label i)⟫ := by</span>
+<span id="L99"><a aria-label="Line 99" href="#L99">99</a>    rw [PiLp.inner_apply,Fintype.sum_eq_single (label i)]</span>
+<span id="L100"><a aria-label="Line 100" href="#L100">100</a>    · simp only [U,V,PiLp.single_eq_same]</span>
+<span id="L101"><a aria-label="Line 101" href="#L101">101</a>    intro k hk</span>
+<span id="L102"><a aria-label="Line 102" href="#L102">102</a>    simp only [U,PiLp.single_eq_of_ne _ hk,inner_zero_left]</span>
+<span id="L103"><a aria-label="Line 103" href="#L103">103</a>  have hn (i : I) : ‖U i‖ = ‖u i‖ := PiLp.norm_single 2 E _ _</span>
+<span id="L104"><a aria-label="Line 104" href="#L104">104</a>  have hh (j : J) : ‖V j‖^2 ≤ ∑ k, d k := by</span>
+<span id="L105"><a aria-label="Line 105" href="#L105">105</a>    rw [PiLp.norm_sq_eq_of_L2]</span>
+<span id="L106"><a aria-label="Line 106" href="#L106">106</a>    exact sum_le_sum fun k _ =&gt; hv j k</span>
+<span id="L107"><a aria-label="Line 107" href="#L107">107</a>  simpa only [he,hn] using observable_second z U V hz hh w</span>
+<span id="L108"><a aria-label="Line 108" href="#L108">108</a></span>
+<span id="L109"><a aria-label="Line 109" href="#L109">109</a>/-- The stronger form discounts each squared weight by the purity of</span>
+<span id="L110"><a aria-label="Line 110" href="#L110">110</a>its encoded state. This can be strictly smaller for mixed encodings. -/</span>
+<span id="L111"><a aria-label="Line 111" href="#L111">111</a>theorem memory_second_purity (z : J → I → ℝ)</span>
+<span id="L112"><a aria-label="Line 112" href="#L112">112</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L113"><a aria-label="Line 113" href="#L113">113</a>    (label : I → K) (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L114"><a aria-label="Line 114" href="#L114">114</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L115"><a aria-label="Line 115" href="#L115">115</a>    (P : J → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L116"><a aria-label="Line 116" href="#L116">116</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L117"><a aria-label="Line 117" href="#L117">117</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L118"><a aria-label="Line 118" href="#L118">118</a>    (w : I → ℝ) :</span>
+<span id="L119"><a aria-label="Line 119" href="#L119">119</a>    (∑ j, (∑ i, w i * z j i * (2 * (ρ i * P j (label i)).trace.re - 1))^2) ≤</span>
+<span id="L120"><a aria-label="Line 120" href="#L120">120</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2 * (ρ i * ρ i).trace.re) *</span>
+<span id="L121"><a aria-label="Line 121" href="#L121">121</a>        ((∑ k, Fintype.card (D k) : ℕ) : ℝ) := by</span>
+<span id="L122"><a aria-label="Line 122" href="#L122">122</a>  have he (i : I) (j : J) :</span>
+<span id="L123"><a aria-label="Line 123" href="#L123">123</a>      ⟪vec (ρ i),vec (2 * P j (label i) - 1)⟫ = 2 * (ρ i * P j (label i)).trace.re - 1 :=</span>
+<span id="L124"><a aria-label="Line 124" href="#L124">124</a>    effect_inner (hρ i).1 (hρ i).2 _</span>
+<span id="L125"><a aria-label="Line 125" href="#L125">125</a>  have hn (i : I) : ‖vec (ρ i)‖^2 = (ρ i * ρ i).trace.re := by</span>
+<span id="L126"><a aria-label="Line 126" href="#L126">126</a>    rw [vec_norm_sq,(hρ i).1.isHermitian.eq]</span>
+<span id="L127"><a aria-label="Line 127" href="#L127">127</a>  have hh := colored_second (E:=fun k =&gt; EuclideanSpace ℂ (D k × D k)) z label</span>
+<span id="L128"><a aria-label="Line 128" href="#L128">128</a>    (fun i =&gt; vec (ρ i)) (fun j k =&gt; vec (2 * P j k - 1)) hz</span>
+<span id="L129"><a aria-label="Line 129" href="#L129">129</a>    (d:=fun k =&gt; (Fintype.card (D k) : ℝ))</span>
+<span id="L130"><a aria-label="Line 130" href="#L130">130</a>    (fun j k =&gt; effect_norm (hP j k).1 (hP j k).2) w</span>
+<span id="L131"><a aria-label="Line 131" href="#L131">131</a>  simpa only [he,hn,Nat.cast_sum] using hh</span>
+<span id="L132"><a aria-label="Line 132" href="#L132">132</a></span>
+<span id="L133"><a aria-label="Line 133" href="#L133">133</a>/-- The weighted second moment of the signed responses costs at most</span>
+<span id="L134"><a aria-label="Line 134" href="#L134">134</a>the sum of the register dimensions times the squared input norm and</span>
+<span id="L135"><a aria-label="Line 135" href="#L135">135</a>the number of queries. Weights may be negative, and J may be empty. -/</span>
+<span id="L136"><a aria-label="Line 136" href="#L136">136</a>theorem memory_second (z : J → I → ℝ)</span>
+<span id="L137"><a aria-label="Line 137" href="#L137">137</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L138"><a aria-label="Line 138" href="#L138">138</a>    (label : I → K) (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L139"><a aria-label="Line 139" href="#L139">139</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L140"><a aria-label="Line 140" href="#L140">140</a>    (P : J → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L141"><a aria-label="Line 141" href="#L141">141</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L142"><a aria-label="Line 142" href="#L142">142</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L143"><a aria-label="Line 143" href="#L143">143</a>    (w : I → ℝ) :</span>
+<span id="L144"><a aria-label="Line 144" href="#L144">144</a>    (∑ j, (∑ i, w i * z j i * (2 * (ρ i * P j (label i)).trace.re - 1))^2) ≤</span>
+<span id="L145"><a aria-label="Line 145" href="#L145">145</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2) * ((∑ k, Fintype.card (D k) : ℕ) : ℝ) := by</span>
+<span id="L146"><a aria-label="Line 146" href="#L146">146</a>  have ht (i : I) : (ρ i * ρ i).trace.re ≤ 1 := by</span>
+<span id="L147"><a aria-label="Line 147" href="#L147">147</a>    have hn := state_norm (hρ i).1 (hρ i).2</span>
+<span id="L148"><a aria-label="Line 148" href="#L148">148</a>    rw [vec_norm_sq,(hρ i).1.isHermitian.eq] at hn</span>
+<span id="L149"><a aria-label="Line 149" href="#L149">149</a>    exact hn</span>
+<span id="L150"><a aria-label="Line 150" href="#L150">150</a>  refine (memory_second_purity z hz label D ρ P hρ hP w).trans ?_</span>
+<span id="L151"><a aria-label="Line 151" href="#L151">151</a>  apply mul_le_mul_of_nonneg_right _ (Nat.cast_nonneg _)</span>
+<span id="L152"><a aria-label="Line 152" href="#L152">152</a>  apply mul_le_mul_of_nonneg_left _ (Nat.cast_nonneg _)</span>
+<span id="L153"><a aria-label="Line 153" href="#L153">153</a>  exact sum_le_sum fun i _ =&gt; mul_le_of_le_one_right (sq_nonneg _) (ht i)</span>
+<span id="L154"><a aria-label="Line 154" href="#L154">154</a></span>
+<span id="L155"><a aria-label="Line 155" href="#L155">155</a>end</span>
+<span id="L156"><a aria-label="Line 156" href="#L156">156</a></span>
+<span id="L157"><a aria-label="Line 157" href="#L157">157</a>section Dispersion</span>
+<span id="L158"><a aria-label="Line 158" href="#L158">158</a></span>
+<span id="L159"><a aria-label="Line 159" href="#L159">159</a>variable {J : Type*} [Fintype J]</span>
+<span id="L160"><a aria-label="Line 160" href="#L160">160</a></span>
+<span id="L161"><a aria-label="Line 161" href="#L161">161</a>/-- Constant questions consume part of the second moment at any chosen</span>
+<span id="L162"><a aria-label="Line 162" href="#L162">162</a>center. The parameter can be optimized independently of the encoder. -/</span>
+<span id="L163"><a aria-label="Line 163" href="#L163">163</a>theorem anchored_moment (R : J → ℝ) (A : Finset J)</span>
+<span id="L164"><a aria-label="Line 164" href="#L164">164</a>    {W m B x : ℝ} (hA : ∀ j ∈ A, R j = W)</span>
+<span id="L165"><a aria-label="Line 165" href="#L165">165</a>    (hm : m ≤ ∑ j, R j) (hB : ∑ j, R j ^ 2 ≤ B) (hx : 0 ≤ x) :</span>
+<span id="L166"><a aria-label="Line 166" href="#L166">166</a>    (A.card : ℝ) * (W-x)^2 + 2*x*m ≤ B + (Fintype.card J : ℝ)*x^2 := by</span>
+<span id="L167"><a aria-label="Line 167" href="#L167">167</a>  have hl : (A.card : ℝ) * (W-x)^2 ≤ ∑ j, (R j-x)^2 := by</span>
+<span id="L168"><a aria-label="Line 168" href="#L168">168</a>    calc</span>
+<span id="L169"><a aria-label="Line 169" href="#L169">169</a>      _ = ∑ _j ∈ A, (W-x)^2 := by simp</span>
+<span id="L170"><a aria-label="Line 170" href="#L170">170</a>      _ = ∑ j ∈ A, (R j-x)^2 := sum_congr rfl fun j hj =&gt; by rw [hA j hj]</span>
+<span id="L171"><a aria-label="Line 171" href="#L171">171</a>      _ ≤ _ := sum_le_sum_of_subset_of_nonneg (subset_univ _) fun _ _ _ =&gt; sq_nonneg _</span>
+<span id="L172"><a aria-label="Line 172" href="#L172">172</a>  have he : (∑ j, (R j-x)^2) =</span>
+<span id="L173"><a aria-label="Line 173" href="#L173">173</a>      (∑ j, R j^2) - 2*x*(∑ j, R j) + (Fintype.card J : ℝ)*x^2 := by</span>
+<span id="L174"><a aria-label="Line 174" href="#L174">174</a>    simp only [mul_sum, ← nsmul_eq_mul, ← card_univ, ← sum_const, ← sum_sub_distrib,</span>
+<span id="L175"><a aria-label="Line 175" href="#L175">175</a>      ← sum_add_distrib]</span>
+<span id="L176"><a aria-label="Line 176" href="#L176">176</a>    apply sum_congr rfl</span>
+<span id="L177"><a aria-label="Line 177" href="#L177">177</a>    intros</span>
+<span id="L178"><a aria-label="Line 178" href="#L178">178</a>    ring</span>
+<span id="L179"><a aria-label="Line 179" href="#L179">179</a>  linarith only [hl, he, hB, mul_le_mul_of_nonneg_left hm (show 0 ≤ 2*x by positivity)]</span>
+<span id="L180"><a aria-label="Line 180" href="#L180">180</a></span>
+<span id="L181"><a aria-label="Line 181" href="#L181">181</a>end Dispersion</span>
+<span id="L182"><a aria-label="Line 182" href="#L182">182</a></span>
+<span id="L183"><a aria-label="Line 183" href="#L183">183</a>section Anchors</span>
+<span id="L184"><a aria-label="Line 184" href="#L184">184</a></span>
+<span id="L185"><a aria-label="Line 185" href="#L185">185</a>variable {I J K : Type*} [Fintype I] [Fintype J] [Fintype K]</span>
+<span id="L186"><a aria-label="Line 186" href="#L186">186</a></span>
+<span id="L187"><a aria-label="Line 187" href="#L187">187</a>/-- Questions in A have a known positive answer on every item. A receiver</span>
+<span id="L188"><a aria-label="Line 188" href="#L188">188</a>can set their effect to the identity, which only helps the mean score.</span>
+<span id="L189"><a aria-label="Line 189" href="#L189">189</a>The bound does not require normalized weights or equal-size registers. -/</span>
+<span id="L190"><a aria-label="Line 190" href="#L190">190</a>theorem weighted_anchors (z : J → I → ℝ)</span>
+<span id="L191"><a aria-label="Line 191" href="#L191">191</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L192"><a aria-label="Line 192" href="#L192">192</a>    (label : I → K) (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L193"><a aria-label="Line 193" href="#L193">193</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L194"><a aria-label="Line 194" href="#L194">194</a>    (P : J → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L195"><a aria-label="Line 195" href="#L195">195</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L196"><a aria-label="Line 196" href="#L196">196</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L197"><a aria-label="Line 197" href="#L197">197</a>    (w : I → ℝ) (hw : ∀ i, 0 ≤ w i) (A : Finset J) (hA : ∀ j ∈ A, ∀ i, z j i = 1)</span>
+<span id="L198"><a aria-label="Line 198" href="#L198">198</a>    {m : ℝ} (h : m ≤ ∑ j, ∑ i, w i * z j i * (2 * (ρ i * P j (label i)).trace.re - 1))</span>
+<span id="L199"><a aria-label="Line 199" href="#L199">199</a>    (x : ℝ) (hx : 0 ≤ x) :</span>
+<span id="L200"><a aria-label="Line 200" href="#L200">200</a>    (A.card : ℝ) * ((∑ i, w i)-x)^2 + 2*x*m ≤</span>
+<span id="L201"><a aria-label="Line 201" href="#L201">201</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2) * ((∑ k, Fintype.card (D k) : ℕ) : ℝ)</span>
+<span id="L202"><a aria-label="Line 202" href="#L202">202</a>        + (Fintype.card J : ℝ) * x^2 := by</span>
+<span id="L203"><a aria-label="Line 203" href="#L203">203</a>  let Q (j : J) (k : K) : Matrix (D k) (D k) ℂ := if j ∈ A then 1 else P j k</span>
+<span id="L204"><a aria-label="Line 204" href="#L204">204</a>  have hQ (j : J) (k : K) : (Q j k).PosSemidef ∧ (1 - Q j k).PosSemidef := by</span>
+<span id="L205"><a aria-label="Line 205" href="#L205">205</a>    unfold Q</span>
+<span id="L206"><a aria-label="Line 206" href="#L206">206</a>    split</span>
+<span id="L207"><a aria-label="Line 207" href="#L207">207</a>    · exact always_yes (D k)</span>
+<span id="L208"><a aria-label="Line 208" href="#L208">208</a>    · exact hP j k</span>
+<span id="L209"><a aria-label="Line 209" href="#L209">209</a>  let R (j : J) := ∑ i, w i * z j i * (2 * (ρ i * Q j (label i)).trace.re - 1)</span>
+<span id="L210"><a aria-label="Line 210" href="#L210">210</a>  have ha (j : J) (hj : j ∈ A) : R j = ∑ i, w i := by</span>
+<span id="L211"><a aria-label="Line 211" href="#L211">211</a>    apply sum_congr rfl</span>
+<span id="L212"><a aria-label="Line 212" href="#L212">212</a>    intro i _</span>
+<span id="L213"><a aria-label="Line 213" href="#L213">213</a>    simp only [Q,ite_eq_left hj,hA j hj i,Matrix.mul_one,(hρ i).2,Complex.one_re]</span>
+<span id="L214"><a aria-label="Line 214" href="#L214">214</a>    ring</span>
+<span id="L215"><a aria-label="Line 215" href="#L215">215</a>  refine anchored_moment R A ha (h.trans ?_) (memory_second z hz label D ρ Q hρ hQ w) hx</span>
+<span id="L216"><a aria-label="Line 216" href="#L216">216</a>  apply sum_le_sum</span>
+<span id="L217"><a aria-label="Line 217" href="#L217">217</a>  intro j _</span>
+<span id="L218"><a aria-label="Line 218" href="#L218">218</a>  by_cases hj : j ∈ A</span>
+<span id="L219"><a aria-label="Line 219" href="#L219">219</a>  · rw [ha j hj]</span>
+<span id="L220"><a aria-label="Line 220" href="#L220">220</a>    apply sum_le_sum</span>
+<span id="L221"><a aria-label="Line 221" href="#L221">221</a>    intro i _</span>
+<span id="L222"><a aria-label="Line 222" href="#L222">222</a>    rw [hA j hj i,mul_one]</span>
+<span id="L223"><a aria-label="Line 223" href="#L223">223</a>    have hc := response_interval (hρ i).1 (hρ i).2 (hP j (label i)).1 (hP j (label i)).2</span>
+<span id="L224"><a aria-label="Line 224" href="#L224">224</a>    exact mul_le_of_le_one_right (hw i) ((le_abs_self _).trans hc)</span>
+<span id="L225"><a aria-label="Line 225" href="#L225">225</a>  · simp only [R,Q,ite_eq_right hj,le_refl]</span>
+<span id="L226"><a aria-label="Line 226" href="#L226">226</a></span>
+<span id="L227"><a aria-label="Line 227" href="#L227">227</a>/-- The second term remains positive at any imperfect bias. For probability</span>
+<span id="L228"><a aria-label="Line 228" href="#L228">228</a>weights the coefficient of the dimension is the collision probability. -/</span>
+<span id="L229"><a aria-label="Line 229" href="#L229">229</a>theorem weighted_gap (z : J → I → ℝ)</span>
+<span id="L230"><a aria-label="Line 230" href="#L230">230</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L231"><a aria-label="Line 231" href="#L231">231</a>    (label : I → K) (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L232"><a aria-label="Line 232" href="#L232">232</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L233"><a aria-label="Line 233" href="#L233">233</a>    (P : J → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L234"><a aria-label="Line 234" href="#L234">234</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L235"><a aria-label="Line 235" href="#L235">235</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L236"><a aria-label="Line 236" href="#L236">236</a>    (w : I → ℝ) (hw : ∀ i, 0 ≤ w i) (A : Finset J) (hA : ∀ j ∈ A, ∀ i, z j i = 1)</span>
+<span id="L237"><a aria-label="Line 237" href="#L237">237</a>    {b : ℝ} (hb : 0 ≤ b)</span>
+<span id="L238"><a aria-label="Line 238" href="#L238">238</a>    (h : b * (∑ i, w i) * Fintype.card J ≤</span>
+<span id="L239"><a aria-label="Line 239" href="#L239">239</a>      ∑ j, ∑ i, w i * z j i * (2 * (ρ i * P j (label i)).trace.re - 1)) :</span>
+<span id="L240"><a aria-label="Line 240" href="#L240">240</a>    ((Fintype.card J : ℝ)*b^2 + A.card*(1-b)^2) * (∑ i, w i)^2 ≤</span>
+<span id="L241"><a aria-label="Line 241" href="#L241">241</a>      (Fintype.card J : ℝ) * (∑ i, (w i)^2) * ((∑ k, Fintype.card (D k) : ℕ) : ℝ) := by</span>
+<span id="L242"><a aria-label="Line 242" href="#L242">242</a>  have ha := weighted_anchors z hz label D ρ P hρ hP w hw A hA h (b * (∑ i, w i))</span>
+<span id="L243"><a aria-label="Line 243" href="#L243">243</a>    (mul_nonneg hb (sum_nonneg fun i _ =&gt; hw i))</span>
+<span id="L244"><a aria-label="Line 244" href="#L244">244</a>  linarith only [ha]</span>
+<span id="L245"><a aria-label="Line 245" href="#L245">245</a></span>
+<span id="L246"><a aria-label="Line 246" href="#L246">246</a>end Anchors</span>
+<span id="L247"><a aria-label="Line 247" href="#L247">247</a></span>
+<span id="L248"><a aria-label="Line 248" href="#L248">248</a>section Price</span>
+<span id="L249"><a aria-label="Line 249" href="#L249">249</a></span>
+<span id="L250"><a aria-label="Line 250" href="#L250">250</a>variable {I J : Type} [Fintype I] [Fintype J]</span>
+<span id="L251"><a aria-label="Line 251" href="#L251">251</a></span>
+<span id="L252"><a aria-label="Line 252" href="#L252">252</a>/-- A single constant question suffices. No division by the number of rows</span>
+<span id="L253"><a aria-label="Line 253" href="#L253">253</a>or by the number of items is needed. -/</span>
+<span id="L254"><a aria-label="Line 254" href="#L254">254</a>theorem constant_cost {z : J → I → ℝ}</span>
+<span id="L255"><a aria-label="Line 255" href="#L255">255</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L256"><a aria-label="Line 256" href="#L256">256</a>    (q : J) (hq : ∀ i, z q i = 1) {b : ℝ} (hb : 0 ≤ b) {n : ℕ} (hn : n ∈ costs z b) :</span>
+<span id="L257"><a aria-label="Line 257" href="#L257">257</a>    ((Fintype.card J : ℝ)*b^2 + (1-b)^2) * Fintype.card I ≤ (Fintype.card J : ℝ) * n := by</span>
+<span id="L258"><a aria-label="Line 258" href="#L258">258</a>  rcases isEmpty_or_nonempty I with hI | hI</span>
+<span id="L259"><a aria-label="Line 259" href="#L259">259</a>  · simp only [Fintype.card_eq_zero, Nat.cast_zero, mul_zero]</span>
+<span id="L260"><a aria-label="Line 260" href="#L260">260</a>    positivity</span>
+<span id="L261"><a aria-label="Line 261" href="#L261">261</a>  obtain ⟨A,inst,l,D,hf,hd,ρ,P,hρ,hP,h,rfl⟩ := hn</span>
+<span id="L262"><a aria-label="Line 262" href="#L262">262</a>  have ha := weighted_gap z hz l D ρ P hρ hP (fun _ =&gt; 1) (fun _ =&gt; zero_le_one)</span>
+<span id="L263"><a aria-label="Line 263" href="#L263">263</a>    {q} (fun j hj i =&gt; by simpa only [mem_singleton.mp hj] using hq i)</span>
+<span id="L264"><a aria-label="Line 264" href="#L264">264</a>    hb (by simpa using h)</span>
+<span id="L265"><a aria-label="Line 265" href="#L265">265</a>  simp only [sum_const,card_univ,nsmul_eq_mul,mul_one,one_pow,card_singleton,</span>
+<span id="L266"><a aria-label="Line 266" href="#L266">266</a>    Nat.cast_one,one_mul] at ha</span>
+<span id="L267"><a aria-label="Line 267" href="#L267">267</a>  apply le_of_mul_le_mul_right _ (Nat.cast_pos.mpr (Fintype.card_pos (α:=I)) : (0:ℝ) &lt; _)</span>
+<span id="L268"><a aria-label="Line 268" href="#L268">268</a>  linarith only [ha]</span>
+<span id="L269"><a aria-label="Line 269" href="#L269">269</a></span>
+<span id="L270"><a aria-label="Line 270" href="#L270">270</a>/-- Optimize the center when the target bias exceeds the fraction of</span>
+<span id="L271"><a aria-label="Line 271" href="#L271">271</a>constant rows. The multiplied form keeps the argument in real arithmetic. -/</span>
+<span id="L272"><a aria-label="Line 272" href="#L272">272</a>theorem optimize_center {T k b W B : ℝ} (ht : 0 &lt; T) (hk : k &lt; T)</span>
+<span id="L273"><a aria-label="Line 273" href="#L273">273</a>    (hb : k ≤ T*b) (hw : 0 ≤ W)</span>
+<span id="L274"><a aria-label="Line 274" href="#L274">274</a>    (h : ∀ x : ℝ, 0 ≤ x → k*(W-x)^2 + 2*x*(b*W*T) ≤ T*B + T*x^2) :</span>
+<span id="L275"><a aria-label="Line 275" href="#L275">275</a>    ((T-k)*b^2 + k*(1-b)^2)*W^2 ≤ (T-k)*B := by</span>
+<span id="L276"><a aria-label="Line 276" href="#L276">276</a>  let x := ((T*b-k)*W)/(T-k)</span>
+<span id="L277"><a aria-label="Line 277" href="#L277">277</a>  have hp : 0 &lt; T-k := sub_pos.mpr hk</span>
+<span id="L278"><a aria-label="Line 278" href="#L278">278</a>  have hx : 0 ≤ x := div_nonneg (mul_nonneg (sub_nonneg.mpr hb) hw) hp.le</span>
+<span id="L279"><a aria-label="Line 279" href="#L279">279</a>  have he : (T-k)*x - (T*b-k)*W = 0 := by</span>
+<span id="L280"><a aria-label="Line 280" href="#L280">280</a>    rw [sub_eq_zero]</span>
+<span id="L281"><a aria-label="Line 281" href="#L281">281</a>    exact mul_div_cancel₀ _ hp.ne'</span>
+<span id="L282"><a aria-label="Line 282" href="#L282">282</a>  have hsq := congrArg (fun y : ℝ =&gt; y^2) he</span>
+<span id="L283"><a aria-label="Line 283" href="#L283">283</a>  apply le_of_mul_le_mul_left _ ht</span>
+<span id="L284"><a aria-label="Line 284" href="#L284">284</a>  linarith only [hsq, mul_le_mul_of_nonneg_left (h x hx) hp.le]</span>
+<span id="L285"><a aria-label="Line 285" href="#L285">285</a></span>
+<span id="L286"><a aria-label="Line 286" href="#L286">286</a>theorem constant_optimum {z : J → I → ℝ}</span>
+<span id="L287"><a aria-label="Line 287" href="#L287">287</a>    (hz : ∀ i i', ∑ j, z j i * z j i' = if i = i' then (Fintype.card J : ℝ) else 0)</span>
+<span id="L288"><a aria-label="Line 288" href="#L288">288</a>    (q : J) (hq : ∀ i, z q i = 1)</span>
+<span id="L289"><a aria-label="Line 289" href="#L289">289</a>    {b : ℝ} (ht : 1 &lt; (Fintype.card J : ℝ)) (hb : 1 ≤ (Fintype.card J : ℝ)*b)</span>
+<span id="L290"><a aria-label="Line 290" href="#L290">290</a>    {n : ℕ} (hn : n ∈ costs z b) :</span>
+<span id="L291"><a aria-label="Line 291" href="#L291">291</a>    (((Fintype.card J : ℝ)-1)*b^2 + (1-b)^2) * Fintype.card I ≤</span>
+<span id="L292"><a aria-label="Line 292" href="#L292">292</a>      ((Fintype.card J : ℝ)-1) * n := by</span>
+<span id="L293"><a aria-label="Line 293" href="#L293">293</a>  rcases isEmpty_or_nonempty I with hI | hI</span>
+<span id="L294"><a aria-label="Line 294" href="#L294">294</a>  · simp only [Fintype.card_eq_zero, Nat.cast_zero, mul_zero]</span>
+<span id="L295"><a aria-label="Line 295" href="#L295">295</a>    exact mul_nonneg (sub_nonneg.mpr ht.le) (Nat.cast_nonneg _)</span>
+<span id="L296"><a aria-label="Line 296" href="#L296">296</a>  obtain ⟨A,inst,l,D,hf,hd,ρ,P,hρ,hP,h,rfl⟩ := hn</span>
+<span id="L297"><a aria-label="Line 297" href="#L297">297</a>  let d := ((∑ k, Fintype.card (D k) : ℕ) : ℝ)</span>
+<span id="L298"><a aria-label="Line 298" href="#L298">298</a>  have ha := optimize_center (W:=Fintype.card I) (B:=Fintype.card I * d)</span>
+<span id="L299"><a aria-label="Line 299" href="#L299">299</a>    (zero_lt_one.trans ht) ht hb (Nat.cast_nonneg _)</span>
+<span id="L300"><a aria-label="Line 300" href="#L300">300</a>  have hopt := ha (fun x hx =&gt; by</span>
+<span id="L301"><a aria-label="Line 301" href="#L301">301</a>    have hv := weighted_anchors z hz l D ρ P hρ hP (fun _ =&gt; 1) (fun _ =&gt; zero_le_one)</span>
+<span id="L302"><a aria-label="Line 302" href="#L302">302</a>      {q} (fun j hj i =&gt; by simpa only [mem_singleton.mp hj] using hq i)</span>
+<span id="L303"><a aria-label="Line 303" href="#L303">303</a>      (m:= b * Fintype.card I * Fintype.card J) (by simpa using h) x hx</span>
+<span id="L304"><a aria-label="Line 304" href="#L304">304</a>    simpa only [sum_const,card_univ,nsmul_eq_mul,mul_one,one_pow,card_singleton,</span>
+<span id="L305"><a aria-label="Line 305" href="#L305">305</a>      Nat.cast_one,one_mul,mul_assoc,d] using hv)</span>
+<span id="L306"><a aria-label="Line 306" href="#L306">306</a>  apply le_of_mul_le_mul_right _ (Nat.cast_pos.mpr (Fintype.card_pos (α:=I)) : (0:ℝ) &lt; _)</span>
+<span id="L307"><a aria-label="Line 307" href="#L307">307</a>  unfold d at hopt</span>
+<span id="L308"><a aria-label="Line 308" href="#L308">308</a>  linarith only [hopt]</span>
+<span id="L309"><a aria-label="Line 309" href="#L309">309</a></span>
+<span id="L310"><a aria-label="Line 310" href="#L310">310</a>/-- Uniform random parities always include the empty question. -/</span>
+<span id="L311"><a aria-label="Line 311" href="#L311">311</a>theorem price_anchored (F : Finset (Finset ℕ)) {b : ℝ} (hb : 0 ≤ b) (hu : b ≤ 1) :</span>
+<span id="L312"><a aria-label="Line 312" href="#L312">312</a>    let T : ℝ := Fintype.card (↥(alphabet F) → Bool)</span>
+<span id="L313"><a aria-label="Line 313" href="#L313">313</a>    (T * b^2 + (1-b)^2) * F.card ≤ T * price F b := by</span>
+<span id="L314"><a aria-label="Line 314" href="#L314">314</a>  simpa only [Fintype.card_coe] using</span>
+<span id="L315"><a aria-label="Line 315" href="#L315">315</a>    constant_cost (z:=paritySign F) (fun i i' =&gt; by</span>
+<span id="L316"><a aria-label="Line 316" href="#L316">316</a>      by_cases he : i = i' &lt;;&gt; simpa [he] using parity_orthogonal F i i')</span>
+<span id="L317"><a aria-label="Line 317" href="#L317">317</a>      (fun _ =&gt; false) (fun i =&gt; by simp [paritySign]) hb (price_spec F hu).1</span>
+<span id="L318"><a aria-label="Line 318" href="#L318">318</a></span>
+<span id="L319"><a aria-label="Line 319" href="#L319">319</a>/-- At any imperfect nonnegative bias the dimension exceeds b² times</span>
+<span id="L320"><a aria-label="Line 320" href="#L320">320</a>the number of supports. This applies even when b²N is an integer. -/</span>
+<span id="L321"><a aria-label="Line 321" href="#L321">321</a>theorem price_strict {F : Finset (Finset ℕ)} (hf : F.Nonempty) {b : ℝ}</span>
+<span id="L322"><a aria-label="Line 322" href="#L322">322</a>    (hb : 0 ≤ b) (hu : b &lt; 1) :</span>
+<span id="L323"><a aria-label="Line 323" href="#L323">323</a>    b^2 * F.card &lt; (price F b : ℝ) := by</span>
+<span id="L324"><a aria-label="Line 324" href="#L324">324</a>  have h := price_anchored F hb hu.le</span>
+<span id="L325"><a aria-label="Line 325" href="#L325">325</a>  dsimp only at h</span>
+<span id="L326"><a aria-label="Line 326" href="#L326">326</a>  have hx : 0 &lt; (1-b)^2 * (F.card:ℝ) :=</span>
+<span id="L327"><a aria-label="Line 327" href="#L327">327</a>    mul_pos (sq_pos_of_pos (sub_pos.mpr hu)) (Nat.cast_pos.mpr (card_pos.mpr hf))</span>
+<span id="L328"><a aria-label="Line 328" href="#L328">328</a>  apply lt_of_mul_lt_mul_left _ (Nat.cast_nonneg</span>
+<span id="L329"><a aria-label="Line 329" href="#L329">329</a>    (Fintype.card (↥(alphabet F) → Bool)) : (0:ℝ) ≤ _)</span>
+<span id="L330"><a aria-label="Line 330" href="#L330">330</a>  linarith only [hx,h]</span>
+<span id="L331"><a aria-label="Line 331" href="#L331">331</a></span>
+<span id="L332"><a aria-label="Line 332" href="#L332">332</a>theorem grid_example {F : Finset (Finset ℕ)} (hf : F.card = 256) :</span>
+<span id="L333"><a aria-label="Line 333" href="#L333">333</a>    17 ≤ price F (1/4) ∧ 65 ≤ price F (1/2) ∧</span>
+<span id="L334"><a aria-label="Line 334" href="#L334">334</a>    145 ≤ price F (3/4) ∧ price F 1 = 256 := by</span>
+<span id="L335"><a aria-label="Line 335" href="#L335">335</a>  have hn : F.Nonempty := card_pos.mp (by omega)</span>
+<span id="L336"><a aria-label="Line 336" href="#L336">336</a>  have h₁ := price_strict hn (b:=1/4) (by norm_num) (by norm_num)</span>
+<span id="L337"><a aria-label="Line 337" href="#L337">337</a>  have h₂ := price_strict hn (b:=1/2) (by norm_num) (by norm_num)</span>
+<span id="L338"><a aria-label="Line 338" href="#L338">338</a>  have h₃ := price_strict hn (b:=3/4) (by norm_num) (by norm_num)</span>
+<span id="L339"><a aria-label="Line 339" href="#L339">339</a>  norm_num [hf] at h₁ h₂ h₃</span>
+<span id="L340"><a aria-label="Line 340" href="#L340">340</a>  refine ⟨?_,?_,?_,(price_one F).trans hf⟩</span>
+<span id="L341"><a aria-label="Line 341" href="#L341">341</a>  · exact_mod_cast h₁</span>
+<span id="L342"><a aria-label="Line 342" href="#L342">342</a>  · exact_mod_cast h₂</span>
+<span id="L343"><a aria-label="Line 343" href="#L343">343</a>  · exact_mod_cast h₃</span>
+<span id="L344"><a aria-label="Line 344" href="#L344">344</a></span>
+<span id="L345"><a aria-label="Line 345" href="#L345">345</a>end Price</span>
+<span id="L346"><a aria-label="Line 346" href="#L346">346</a></span>
+<span id="L347"><a aria-label="Line 347" href="#L347">347</a>namespace TwoBits</span>
+<span id="L348"><a aria-label="Line 348" href="#L348">348</a></span>
+<span id="L349"><a aria-label="Line 349" href="#L349">349</a>abbrev Pair := Bool × Bool</span>
+<span id="L350"><a aria-label="Line 350" href="#L350">350</a></span>
+<span id="L351"><a aria-label="Line 351" href="#L351">351</a>def chip (i : Bool) : ℝ := if i then -1 else 1</span>
+<span id="L352"><a aria-label="Line 352" href="#L352">352</a></span>
+<span id="L353"><a aria-label="Line 353" href="#L353">353</a>def walsh (q i : Pair) : ℝ := chip (q.1 &amp;&amp; i.1) * chip (q.2 &amp;&amp; i.2)</span>
+<span id="L354"><a aria-label="Line 354" href="#L354">354</a></span>
+<span id="L355"><a aria-label="Line 355" href="#L355">355</a>/-- The parity table on two variables includes the empty question and</span>
+<span id="L356"><a aria-label="Line 356" href="#L356">356</a>three coordinate directions on the tetrahedron. -/</span>
+<span id="L357"><a aria-label="Line 357" href="#L357">357</a>theorem walsh_orthogonal (i i' : Pair) : ∑ q, walsh q i * walsh q i' =</span>
+<span id="L358"><a aria-label="Line 358" href="#L358">358</a>    if i = i' then (Fintype.card Pair : ℝ) else 0 := by</span>
+<span id="L359"><a aria-label="Line 359" href="#L359">359</a>  rcases i with ⟨x,y⟩</span>
+<span id="L360"><a aria-label="Line 360" href="#L360">360</a>  rcases i' with ⟨x',y'⟩</span>
+<span id="L361"><a aria-label="Line 361" href="#L361">361</a>  cases x &lt;;&gt; cases y &lt;;&gt; cases x' &lt;;&gt; cases y' &lt;;&gt;</span>
+<span id="L362"><a aria-label="Line 362" href="#L362">362</a>    norm_num [Pair,Fintype.sum_prod_type,Fintype.sum_bool,walsh,chip,Fintype.card_prod]</span>
+<span id="L363"><a aria-label="Line 363" href="#L363">363</a></span>
+<span id="L364"><a aria-label="Line 364" href="#L364">364</a>theorem constant_row (i : Pair) : walsh (false,false) i = 1 := by</span>
+<span id="L365"><a aria-label="Line 365" href="#L365">365</a>  simp [walsh,chip]</span>
+<span id="L366"><a aria-label="Line 366" href="#L366">366</a></span>
+<span id="L367"><a aria-label="Line 367" href="#L367">367</a>/-- With four equiprobable inputs and four parities, dimension two</span>
+<span id="L368"><a aria-label="Line 368" href="#L368">368</a>bounds the bias by (1 + √3)/4 for every classically labelled encoder. -/</span>
+<span id="L369"><a aria-label="Line 369" href="#L369">369</a>theorem dimension_two_upper {b : ℝ} {n : ℕ} (hc : n ≤ 2) (hn : n ∈ costs walsh b) :</span>
+<span id="L370"><a aria-label="Line 370" href="#L370">370</a>    b ≤ (1+Real.sqrt 3)/4 := by</span>
+<span id="L371"><a aria-label="Line 371" href="#L371">371</a>  by_cases hb : 1 ≤ 4*b</span>
+<span id="L372"><a aria-label="Line 372" href="#L372">372</a>  · have hu := constant_optimum (z:=walsh) (fun i i' =&gt; by</span>
+<span id="L373"><a aria-label="Line 373" href="#L373">373</a>      by_cases he : i = i' &lt;;&gt; simpa [he] using walsh_orthogonal i i') (false,false) constant_row</span>
+<span id="L374"><a aria-label="Line 374" href="#L374">374</a>      (by norm_num [Pair,Fintype.card_prod]) (by simpa [Pair,Fintype.card_prod] using hb) hn</span>
+<span id="L375"><a aria-label="Line 375" href="#L375">375</a>    norm_num [Pair,Fintype.card_prod] at hu</span>
+<span id="L376"><a aria-label="Line 376" href="#L376">376</a>    have hh : (4*b-1)^2 ≤ (Real.sqrt 3)^2 := by</span>
+<span id="L377"><a aria-label="Line 377" href="#L377">377</a>      rw [Real.sq_sqrt (by norm_num)]</span>
+<span id="L378"><a aria-label="Line 378" href="#L378">378</a>      linarith only [hu, (show (n:ℝ) ≤ 2 by exact_mod_cast hc)]</span>
+<span id="L379"><a aria-label="Line 379" href="#L379">379</a>    have hq := le_of_sq_le_sq hh (Real.sqrt_nonneg _)</span>
+<span id="L380"><a aria-label="Line 380" href="#L380">380</a>    linarith only [hq]</span>
+<span id="L381"><a aria-label="Line 381" href="#L381">381</a>  linarith only [hb,Real.sqrt_nonneg 3]</span>
+<span id="L382"><a aria-label="Line 382" href="#L382">382</a></span>
+<span id="L383"><a aria-label="Line 383" href="#L383">383</a>/-- At the optimum both constant terms matter. The earlier b²N bound</span>
+<span id="L384"><a aria-label="Line 384" href="#L384">384</a>alone would still permit a larger bias. -/</span>
+<span id="L385"><a aria-label="Line 385" href="#L385">385</a>theorem upper_improves : ((1+Real.sqrt 3)/4)^2 * 4 &lt; 2 := by</span>
+<span id="L386"><a aria-label="Line 386" href="#L386">386</a>  have hs := Real.sq_sqrt (by norm_num : (0:ℝ) ≤ 3)</span>
+<span id="L387"><a aria-label="Line 387" href="#L387">387</a>  have ht : Real.sqrt 3 &lt; 2 := by nlinarith only [hs]</span>
+<span id="L388"><a aria-label="Line 388" href="#L388">388</a>  linarith only [hs,ht]</span>
+<span id="L389"><a aria-label="Line 389" href="#L389">389</a></span>
+<span id="L390"><a aria-label="Line 390" href="#L390">390</a>section</span>
+<span id="L391"><a aria-label="Line 391" href="#L391">391</a></span>
+<span id="L392"><a aria-label="Line 392" href="#L392">392</a>open Matrix</span>
+<span id="L393"><a aria-label="Line 393" href="#L393">393</a></span>
+<span id="L394"><a aria-label="Line 394" href="#L394">394</a>lemma chip_sq (i : Bool) : (chip i)^2 = 1 := by</span>
+<span id="L395"><a aria-label="Line 395" href="#L395">395</a>  cases i &lt;;&gt; norm_num [chip]</span>
+<span id="L396"><a aria-label="Line 396" href="#L396">396</a></span>
+<span id="L397"><a aria-label="Line 397" href="#L397">397</a>lemma walsh_sq (q i : Pair) : (walsh q i)^2 = 1 := by</span>
+<span id="L398"><a aria-label="Line 398" href="#L398">398</a>  rw [walsh,mul_pow,chip_sq,chip_sq,one_mul]</span>
+<span id="L399"><a aria-label="Line 399" href="#L399">399</a></span>
+<span id="L400"><a aria-label="Line 400" href="#L400">400</a>abbrev Qubit := Matrix Bool Bool ℂ</span>
+<span id="L401"><a aria-label="Line 401" href="#L401">401</a></span>
+<span id="L402"><a aria-label="Line 402" href="#L402">402</a>/-- Matrix in the ordered basis false, true, with the three real Bloch</span>
+<span id="L403"><a aria-label="Line 403" href="#L403">403</a>coordinates in the usual X, Y, Z order. -/</span>
+<span id="L404"><a aria-label="Line 404" href="#L404">404</a>def bloch (x y z : ℝ) : Qubit := Matrix.of fun</span>
+<span id="L405"><a aria-label="Line 405" href="#L405">405</a>  | false, false =&gt; ⟨(1+z)/2,0⟩</span>
+<span id="L406"><a aria-label="Line 406" href="#L406">406</a>  | false, true  =&gt; ⟨x/2,-(y/2)⟩</span>
+<span id="L407"><a aria-label="Line 407" href="#L407">407</a>  | true, false  =&gt; ⟨x/2,y/2⟩</span>
+<span id="L408"><a aria-label="Line 408" href="#L408">408</a>  | true, true   =&gt; ⟨(1-z)/2,0⟩</span>
+<span id="L409"><a aria-label="Line 409" href="#L409">409</a></span>
+<span id="L410"><a aria-label="Line 410" href="#L410">410</a>lemma bloch_trace (x y z : ℝ) : (bloch x y z).trace = 1 := by</span>
+<span id="L411"><a aria-label="Line 411" href="#L411">411</a>  apply Complex.ext &lt;;&gt; simp [Matrix.trace,bloch]</span>
+<span id="L412"><a aria-label="Line 412" href="#L412">412</a>  ring</span>
+<span id="L413"><a aria-label="Line 413" href="#L413">413</a></span>
+<span id="L414"><a aria-label="Line 414" href="#L414">414</a>lemma bloch_star (x y z : ℝ) : (bloch x y z)ᴴ = bloch x y z := by</span>
+<span id="L415"><a aria-label="Line 415" href="#L415">415</a>  apply Matrix.ext; intro i j</span>
+<span id="L416"><a aria-label="Line 416" href="#L416">416</a>  apply Complex.ext &lt;;&gt; cases i &lt;;&gt; cases j &lt;;&gt; simp [bloch]</span>
+<span id="L417"><a aria-label="Line 417" href="#L417">417</a></span>
+<span id="L418"><a aria-label="Line 418" href="#L418">418</a>lemma bloch_project {x y z : ℝ} (h : x^2 + y^2 + z^2 = 1) :</span>
+<span id="L419"><a aria-label="Line 419" href="#L419">419</a>    bloch x y z * bloch x y z = bloch x y z := by</span>
+<span id="L420"><a aria-label="Line 420" href="#L420">420</a>  apply Matrix.ext; intro i j</span>
+<span id="L421"><a aria-label="Line 421" href="#L421">421</a>  apply Complex.ext &lt;;&gt; cases i &lt;;&gt; cases j &lt;;&gt;</span>
+<span id="L422"><a aria-label="Line 422" href="#L422">422</a>    simp [Matrix.mul_apply,bloch] &lt;;&gt; linarith only [h]</span>
+<span id="L423"><a aria-label="Line 423" href="#L423">423</a></span>
+<span id="L424"><a aria-label="Line 424" href="#L424">424</a>lemma bloch_effect {x y z : ℝ} (h : x^2 + y^2 + z^2 = 1) :</span>
+<span id="L425"><a aria-label="Line 425" href="#L425">425</a>    (bloch x y z).PosSemidef ∧ (1 - bloch x y z).PosSemidef := by</span>
+<span id="L426"><a aria-label="Line 426" href="#L426">426</a>  have hp := posSemidef_conjTranspose_mul_self (bloch x y z)</span>
+<span id="L427"><a aria-label="Line 427" href="#L427">427</a>  have hn := posSemidef_conjTranspose_mul_self (1 - bloch x y z)</span>
+<span id="L428"><a aria-label="Line 428" href="#L428">428</a>  rw [bloch_star,bloch_project h] at hp</span>
+<span id="L429"><a aria-label="Line 429" href="#L429">429</a>  rw [conjTranspose_sub,conjTranspose_one,bloch_star,Matrix.sub_mul,Matrix.one_mul,</span>
+<span id="L430"><a aria-label="Line 430" href="#L430">430</a>    Matrix.mul_sub,Matrix.mul_one,bloch_project h,sub_self,sub_zero] at hn</span>
+<span id="L431"><a aria-label="Line 431" href="#L431">431</a>  exact ⟨hp,hn⟩</span>
+<span id="L432"><a aria-label="Line 432" href="#L432">432</a></span>
+<span id="L433"><a aria-label="Line 433" href="#L433">433</a>theorem bloch_response (x y z a b c : ℝ) :</span>
+<span id="L434"><a aria-label="Line 434" href="#L434">434</a>    2 * (bloch x y z * bloch a b c).trace.re - 1 = x*a + y*b + z*c := by</span>
+<span id="L435"><a aria-label="Line 435" href="#L435">435</a>  simp [Matrix.trace,Matrix.mul_apply,bloch]</span>
+<span id="L436"><a aria-label="Line 436" href="#L436">436</a>  ring</span>
+<span id="L437"><a aria-label="Line 437" href="#L437">437</a></span>
+<span id="L438"><a aria-label="Line 438" href="#L438">438</a>/-- Each Bloch coordinate has magnitude 1/√3. -/</span>
+<span id="L439"><a aria-label="Line 439" href="#L439">439</a>def amplitude : ℝ := Real.sqrt 3 / 3</span>
+<span id="L440"><a aria-label="Line 440" href="#L440">440</a></span>
+<span id="L441"><a aria-label="Line 441" href="#L441">441</a>lemma amplitude_eq : amplitude = 1 / Real.sqrt 3 := by</span>
+<span id="L442"><a aria-label="Line 442" href="#L442">442</a>  rw [amplitude,div_eq_div_iff (by norm_num) (by positivity),</span>
+<span id="L443"><a aria-label="Line 443" href="#L443">443</a>    Real.mul_self_sqrt (by norm_num),one_mul]</span>
+<span id="L444"><a aria-label="Line 444" href="#L444">444</a></span>
+<span id="L445"><a aria-label="Line 445" href="#L445">445</a>lemma amplitude_sq : amplitude^2 = 1/3 := by</span>
+<span id="L446"><a aria-label="Line 446" href="#L446">446</a>  rw [amplitude,div_pow,Real.sq_sqrt (by norm_num)]</span>
+<span id="L447"><a aria-label="Line 447" href="#L447">447</a>  norm_num</span>
+<span id="L448"><a aria-label="Line 448" href="#L448">448</a></span>
+<span id="L449"><a aria-label="Line 449" href="#L449">449</a>def state (i : Pair) : Qubit :=</span>
+<span id="L450"><a aria-label="Line 450" href="#L450">450</a>  bloch (chip i.1 * amplitude) (chip i.2 * amplitude) (chip i.1 * chip i.2 * amplitude)</span>
+<span id="L451"><a aria-label="Line 451" href="#L451">451</a></span>
+<span id="L452"><a aria-label="Line 452" href="#L452">452</a>theorem state_valid (i : Pair) : (state i).PosSemidef ∧ (state i).trace = 1 := by</span>
+<span id="L453"><a aria-label="Line 453" href="#L453">453</a>  unfold state</span>
+<span id="L454"><a aria-label="Line 454" href="#L454">454</a>  refine ⟨(bloch_effect ?_).1,bloch_trace _ _ _⟩</span>
+<span id="L455"><a aria-label="Line 455" href="#L455">455</a>  simp only [mul_pow,chip_sq,one_mul,amplitude_sq]</span>
+<span id="L456"><a aria-label="Line 456" href="#L456">456</a>  norm_num</span>
+<span id="L457"><a aria-label="Line 457" href="#L457">457</a></span>
+<span id="L458"><a aria-label="Line 458" href="#L458">458</a>private lemma opposite {a b : Bool} (h : a ≠ b) : 1 + chip a * chip b = 0 := by</span>
+<span id="L459"><a aria-label="Line 459" href="#L459">459</a>  cases a &lt;;&gt; cases b &lt;;&gt; norm_num [chip] at *</span>
+<span id="L460"><a aria-label="Line 460" href="#L460">460</a></span>
+<span id="L461"><a aria-label="Line 461" href="#L461">461</a>/-- Distinct states have the same overlap, as required for a regular</span>
+<span id="L462"><a aria-label="Line 462" href="#L462">462</a>tetrahedron on the Bloch sphere. -/</span>
+<span id="L463"><a aria-label="Line 463" href="#L463">463</a>theorem state_overlap {i j : Pair} (h : i ≠ j) :</span>
+<span id="L464"><a aria-label="Line 464" href="#L464">464</a>    (state i * state j).trace.re = 1/3 := by</span>
+<span id="L465"><a aria-label="Line 465" href="#L465">465</a>  have hz : (1 + chip i.1 * chip j.1) * (1 + chip i.2 * chip j.2) = 0 := by</span>
+<span id="L466"><a aria-label="Line 466" href="#L466">466</a>    by_cases he : i.1 = j.1</span>
+<span id="L467"><a aria-label="Line 467" href="#L467">467</a>    · have hn : i.2 ≠ j.2 := fun hh =&gt; h (Prod.ext he hh)</span>
+<span id="L468"><a aria-label="Line 468" href="#L468">468</a>      rw [opposite hn,mul_zero]</span>
+<span id="L469"><a aria-label="Line 469" href="#L469">469</a>    rw [opposite he,zero_mul]</span>
+<span id="L470"><a aria-label="Line 470" href="#L470">470</a>  have hw := congrArg (fun v : ℝ =&gt; v * amplitude^2) hz</span>
+<span id="L471"><a aria-label="Line 471" href="#L471">471</a>  have hr := bloch_response (chip i.1 * amplitude) (chip i.2 * amplitude)</span>
+<span id="L472"><a aria-label="Line 472" href="#L472">472</a>    (chip i.1 * chip i.2 * amplitude) (chip j.1 * amplitude) (chip j.2 * amplitude)</span>
+<span id="L473"><a aria-label="Line 473" href="#L473">473</a>    (chip j.1 * chip j.2 * amplitude)</span>
+<span id="L474"><a aria-label="Line 474" href="#L474">474</a>  unfold state</span>
+<span id="L475"><a aria-label="Line 475" href="#L475">475</a>  linarith only [hr,hw,amplitude_sq]</span>
+<span id="L476"><a aria-label="Line 476" href="#L476">476</a></span>
+<span id="L477"><a aria-label="Line 477" href="#L477">477</a>def test : Pair → Qubit</span>
+<span id="L478"><a aria-label="Line 478" href="#L478">478</a>  | (false,false) =&gt; 1</span>
+<span id="L479"><a aria-label="Line 479" href="#L479">479</a>  | (true,false) =&gt; bloch 1 0 0</span>
+<span id="L480"><a aria-label="Line 480" href="#L480">480</a>  | (false,true) =&gt; bloch 0 1 0</span>
+<span id="L481"><a aria-label="Line 481" href="#L481">481</a>  | (true,true) =&gt; bloch 0 0 1</span>
+<span id="L482"><a aria-label="Line 482" href="#L482">482</a></span>
+<span id="L483"><a aria-label="Line 483" href="#L483">483</a>theorem test_valid (q : Pair) : (test q).PosSemidef ∧ (1 - test q).PosSemidef := by</span>
+<span id="L484"><a aria-label="Line 484" href="#L484">484</a>  rcases q with ⟨_ | _, _ | _⟩</span>
+<span id="L485"><a aria-label="Line 485" href="#L485">485</a>  · rw [test,sub_self]</span>
+<span id="L486"><a aria-label="Line 486" href="#L486">486</a>    exact ⟨PosSemidef.one,PosSemidef.zero⟩</span>
+<span id="L487"><a aria-label="Line 487" href="#L487">487</a>  all_goals rw [test]; exact bloch_effect (by norm_num)</span>
+<span id="L488"><a aria-label="Line 488" href="#L488">488</a></span>
+<span id="L489"><a aria-label="Line 489" href="#L489">489</a>theorem response (q i : Pair) :</span>
+<span id="L490"><a aria-label="Line 490" href="#L490">490</a>    2 * (state i * test q).trace.re - 1 =</span>
+<span id="L491"><a aria-label="Line 491" href="#L491">491</a>      if q = (false,false) then 1 else walsh q i * amplitude := by</span>
+<span id="L492"><a aria-label="Line 492" href="#L492">492</a>  rcases q with ⟨_ | _, _ | _⟩</span>
+<span id="L493"><a aria-label="Line 493" href="#L493">493</a>  · rw [test,Matrix.mul_one,(state_valid i).2,Complex.one_re]</span>
+<span id="L494"><a aria-label="Line 494" href="#L494">494</a>    norm_num</span>
+<span id="L495"><a aria-label="Line 495" href="#L495">495</a>  all_goals rw [test,state,bloch_response]; simp [walsh,chip]</span>
+<span id="L496"><a aria-label="Line 496" href="#L496">496</a></span>
+<span id="L497"><a aria-label="Line 497" href="#L497">497</a>theorem signed_response (q i : Pair) :</span>
+<span id="L498"><a aria-label="Line 498" href="#L498">498</a>    walsh q i * (2 * (state i * test q).trace.re - 1) =</span>
+<span id="L499"><a aria-label="Line 499" href="#L499">499</a>      if q = (false,false) then 1 else amplitude := by</span>
+<span id="L500"><a aria-label="Line 500" href="#L500">500</a>  rw [response]</span>
+<span id="L501"><a aria-label="Line 501" href="#L501">501</a>  split</span>
+<span id="L502"><a aria-label="Line 502" href="#L502">502</a>  · rename_i h</span>
+<span id="L503"><a aria-label="Line 503" href="#L503">503</a>    simp [h,walsh,chip]</span>
+<span id="L504"><a aria-label="Line 504" href="#L504">504</a>  rw [←mul_assoc,←sq,walsh_sq,one_mul]</span>
+<span id="L505"><a aria-label="Line 505" href="#L505">505</a></span>
+<span id="L506"><a aria-label="Line 506" href="#L506">506</a>theorem total_response :</span>
+<span id="L507"><a aria-label="Line 507" href="#L507">507</a>    (1 + Real.sqrt 3)/4 * Fintype.card Pair * Fintype.card Pair =</span>
+<span id="L508"><a aria-label="Line 508" href="#L508">508</a>      ∑ q, ∑ i, walsh q i * (2 * (state i * test q).trace.re - 1) := by</span>
+<span id="L509"><a aria-label="Line 509" href="#L509">509</a>  simp only [signed_response,sum_const,card_univ,nsmul_eq_mul]</span>
+<span id="L510"><a aria-label="Line 510" href="#L510">510</a>  norm_num [Pair,Fintype.sum_prod_type,Fintype.sum_bool,amplitude]</span>
+<span id="L511"><a aria-label="Line 511" href="#L511">511</a>  ring</span>
+<span id="L512"><a aria-label="Line 512" href="#L512">512</a></span>
+<span id="L513"><a aria-label="Line 513" href="#L513">513</a>/-- A single qubit attains the prescribed mean signed response exactly. -/</span>
+<span id="L514"><a aria-label="Line 514" href="#L514">514</a>theorem qubit_cost : 2 ∈ costs walsh ((1 + Real.sqrt 3)/4) := by</span>
+<span id="L515"><a aria-label="Line 515" href="#L515">515</a>  exact ⟨Unit,inferInstance,fun _ =&gt; (),fun _ =&gt; Bool,fun _ =&gt; inferInstance,</span>
+<span id="L516"><a aria-label="Line 516" href="#L516">516</a>    fun _ =&gt; inferInstance,state,fun q _ =&gt; test q,state_valid,fun q _ =&gt; test_valid q,</span>
+<span id="L517"><a aria-label="Line 517" href="#L517">517</a>    total_response.le,by simp⟩</span>
+<span id="L518"><a aria-label="Line 518" href="#L518">518</a></span>
+<span id="L519"><a aria-label="Line 519" href="#L519">519</a>end</span>
+<span id="L520"><a aria-label="Line 520" href="#L520">520</a></span>
+<span id="L521"><a aria-label="Line 521" href="#L521">521</a>section</span>
+<span id="L522"><a aria-label="Line 522" href="#L522">522</a></span>
+<span id="L523"><a aria-label="Line 523" href="#L523">523</a>/-- The first parameter gives the probability of sending the true bit.</span>
+<span id="L524"><a aria-label="Line 524" href="#L524">524</a>The second gives the signed mean response after seeing a query and bit. -/</span>
+<span id="L525"><a aria-label="Line 525" href="#L525">525</a>def score (p : Pair → ℝ) (s : Pair → Bool → ℝ) : ℝ :=</span>
+<span id="L526"><a aria-label="Line 526" href="#L526">526</a>  ∑ q, ∑ i, walsh q i * (p i * s q true + (1-p i) * s q false)</span>
+<span id="L527"><a aria-label="Line 527" href="#L527">527</a></span>
+<span id="L528"><a aria-label="Line 528" href="#L528">528</a>def coefficient (p : Pair → ℝ) (q : Pair) := ∑ i, walsh q i * p i</span>
+<span id="L529"><a aria-label="Line 529" href="#L529">529</a></span>
+<span id="L530"><a aria-label="Line 530" href="#L530">530</a>private lemma abs_pair (x y : ℝ) : |x|+|y| = |x+y| ∨ |x|+|y| = |x-y| := by</span>
+<span id="L531"><a aria-label="Line 531" href="#L531">531</a>  rcases le_total 0 x with hx|hx &lt;;&gt; rcases le_total 0 y with hy|hy</span>
+<span id="L532"><a aria-label="Line 532" href="#L532">532</a>  · left</span>
+<span id="L533"><a aria-label="Line 533" href="#L533">533</a>    rw [abs_of_nonneg hx,abs_of_nonneg hy,abs_of_nonneg (add_nonneg hx hy)]</span>
+<span id="L534"><a aria-label="Line 534" href="#L534">534</a>  · right</span>
+<span id="L535"><a aria-label="Line 535" href="#L535">535</a>    rw [abs_of_nonneg hx,abs_of_nonpos hy,abs_of_nonneg (sub_nonneg.mpr (hy.trans hx))]</span>
+<span id="L536"><a aria-label="Line 536" href="#L536">536</a>    ring</span>
+<span id="L537"><a aria-label="Line 537" href="#L537">537</a>  · right</span>
+<span id="L538"><a aria-label="Line 538" href="#L538">538</a>    rw [abs_of_nonpos hx,abs_of_nonneg hy,abs_of_nonpos (sub_nonpos.mpr (hx.trans hy))]</span>
+<span id="L539"><a aria-label="Line 539" href="#L539">539</a>    ring</span>
+<span id="L540"><a aria-label="Line 540" href="#L540">540</a>  · left</span>
+<span id="L541"><a aria-label="Line 541" href="#L541">541</a>    rw [abs_of_nonpos hx,abs_of_nonpos hy,abs_of_nonpos (add_nonpos hx hy)]</span>
+<span id="L542"><a aria-label="Line 542" href="#L542">542</a>    ring</span>
+<span id="L543"><a aria-label="Line 543" href="#L543">543</a></span>
+<span id="L544"><a aria-label="Line 544" href="#L544">544</a>theorem spectral_witness (p : Pair → ℝ) :</span>
+<span id="L545"><a aria-label="Line 545" href="#L545">545</a>    ∃ i, |coefficient p (true,false)| + |coefficient p (false,true)| +</span>
+<span id="L546"><a aria-label="Line 546" href="#L546">546</a>      |coefficient p (true,true)| = |4*p i - ∑ j, p j| := by</span>
+<span id="L547"><a aria-label="Line 547" href="#L547">547</a>  let A := coefficient p (true,false)</span>
+<span id="L548"><a aria-label="Line 548" href="#L548">548</a>  let B := coefficient p (false,true)</span>
+<span id="L549"><a aria-label="Line 549" href="#L549">549</a>  let C := coefficient p (true,true)</span>
+<span id="L550"><a aria-label="Line 550" href="#L550">550</a>  rcases abs_pair A B with h|h</span>
+<span id="L551"><a aria-label="Line 551" href="#L551">551</a>  · rw [h]</span>
+<span id="L552"><a aria-label="Line 552" href="#L552">552</a>    rcases abs_pair (A+B) C with k|k</span>
+<span id="L553"><a aria-label="Line 553" href="#L553">553</a>    · refine ⟨(false,false),?_⟩</span>
+<span id="L554"><a aria-label="Line 554" href="#L554">554</a>      rw [k]</span>
+<span id="L555"><a aria-label="Line 555" href="#L555">555</a>      congr 1</span>
+<span id="L556"><a aria-label="Line 556" href="#L556">556</a>      norm_num [A,B,C,coefficient,walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L557"><a aria-label="Line 557" href="#L557">557</a>      ring</span>
+<span id="L558"><a aria-label="Line 558" href="#L558">558</a>    · refine ⟨(true,true),?_⟩</span>
+<span id="L559"><a aria-label="Line 559" href="#L559">559</a>      rw [k,← abs_neg (A+B-C)]</span>
+<span id="L560"><a aria-label="Line 560" href="#L560">560</a>      congr 1</span>
+<span id="L561"><a aria-label="Line 561" href="#L561">561</a>      norm_num [A,B,C,coefficient,walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L562"><a aria-label="Line 562" href="#L562">562</a>      ring</span>
+<span id="L563"><a aria-label="Line 563" href="#L563">563</a>  rw [h]</span>
+<span id="L564"><a aria-label="Line 564" href="#L564">564</a>  rcases abs_pair (A-B) C with k|k</span>
+<span id="L565"><a aria-label="Line 565" href="#L565">565</a>  · refine ⟨(true,false),?_⟩</span>
+<span id="L566"><a aria-label="Line 566" href="#L566">566</a>    rw [k,← abs_neg (A-B+C)]</span>
+<span id="L567"><a aria-label="Line 567" href="#L567">567</a>    congr 1</span>
+<span id="L568"><a aria-label="Line 568" href="#L568">568</a>    norm_num [A,B,C,coefficient,walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L569"><a aria-label="Line 569" href="#L569">569</a>    ring</span>
+<span id="L570"><a aria-label="Line 570" href="#L570">570</a>  refine ⟨(false,true),?_⟩</span>
+<span id="L571"><a aria-label="Line 571" href="#L571">571</a>  rw [k]</span>
+<span id="L572"><a aria-label="Line 572" href="#L572">572</a>  congr 1</span>
+<span id="L573"><a aria-label="Line 573" href="#L573">573</a>  norm_num [A,B,C,coefficient,walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L574"><a aria-label="Line 574" href="#L574">574</a>  ring</span>
+<span id="L575"><a aria-label="Line 575" href="#L575">575</a></span>
+<span id="L576"><a aria-label="Line 576" href="#L576">576</a>private def row_score (p : Pair → ℝ) (s : Pair → Bool → ℝ) (q : Pair) : ℝ :=</span>
+<span id="L577"><a aria-label="Line 577" href="#L577">577</a>  ∑ i, walsh q i * (p i * s q true + (1-p i) * s q false)</span>
+<span id="L578"><a aria-label="Line 578" href="#L578">578</a></span>
+<span id="L579"><a aria-label="Line 579" href="#L579">579</a>private lemma constant_bound (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L580"><a aria-label="Line 580" href="#L580">580</a>    (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1) (hs : ∀ q a, |s q a| ≤ 1) :</span>
+<span id="L581"><a aria-label="Line 581" href="#L581">581</a>    row_score p s (false,false) ≤ 4 := by</span>
+<span id="L582"><a aria-label="Line 582" href="#L582">582</a>  calc</span>
+<span id="L583"><a aria-label="Line 583" href="#L583">583</a>    _ ≤ ∑ _ : Pair, (1 : ℝ) := by</span>
+<span id="L584"><a aria-label="Line 584" href="#L584">584</a>      refine sum_le_sum fun i _ =&gt; ?_</span>
+<span id="L585"><a aria-label="Line 585" href="#L585">585</a>      have hh (a : Bool) := (abs_le.mp (hs (false,false) a)).2</span>
+<span id="L586"><a aria-label="Line 586" href="#L586">586</a>      rw [show walsh (false,false) i = 1 by simp [walsh,chip],one_mul]</span>
+<span id="L587"><a aria-label="Line 587" href="#L587">587</a>      have ht := mul_le_mul_of_nonneg_left (hh true) (hp i).1</span>
+<span id="L588"><a aria-label="Line 588" href="#L588">588</a>      have hf := mul_le_mul_of_nonneg_left (hh false) (sub_nonneg.mpr (hp i).2)</span>
+<span id="L589"><a aria-label="Line 589" href="#L589">589</a>      linarith only [ht,hf]</span>
+<span id="L590"><a aria-label="Line 590" href="#L590">590</a>    _ = 4 := by norm_num [Pair,Fintype.card_prod]</span>
+<span id="L591"><a aria-label="Line 591" href="#L591">591</a></span>
+<span id="L592"><a aria-label="Line 592" href="#L592">592</a>private lemma row_identity (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L593"><a aria-label="Line 593" href="#L593">593</a>    (q : Pair) (hq : q ≠ (false,false)) :</span>
+<span id="L594"><a aria-label="Line 594" href="#L594">594</a>    row_score p s q = coefficient p q * (s q true - s q false) := by</span>
+<span id="L595"><a aria-label="Line 595" href="#L595">595</a>  have hz : ∑ i, walsh q i = 0 := by</span>
+<span id="L596"><a aria-label="Line 596" href="#L596">596</a>    obtain ⟨a,b⟩ := q</span>
+<span id="L597"><a aria-label="Line 597" href="#L597">597</a>    cases a &lt;;&gt; cases b</span>
+<span id="L598"><a aria-label="Line 598" href="#L598">598</a>    · exact (hq rfl).elim</span>
+<span id="L599"><a aria-label="Line 599" href="#L599">599</a>    all_goals norm_num [walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L600"><a aria-label="Line 600" href="#L600">600</a>  calc</span>
+<span id="L601"><a aria-label="Line 601" href="#L601">601</a>    _ = ∑ i, ((walsh q i * p i) * (s q true - s q false) + walsh q i * s q false) := by</span>
+<span id="L602"><a aria-label="Line 602" href="#L602">602</a>      exact sum_congr rfl fun i _ =&gt; by ring</span>
+<span id="L603"><a aria-label="Line 603" href="#L603">603</a>    _ = _ := by rw [sum_add_distrib,← sum_mul,← sum_mul,hz,zero_mul,add_zero,coefficient]</span>
+<span id="L604"><a aria-label="Line 604" href="#L604">604</a></span>
+<span id="L605"><a aria-label="Line 605" href="#L605">605</a>private lemma nonconstant_bound (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L606"><a aria-label="Line 606" href="#L606">606</a>    (hs : ∀ q a, |s q a| ≤ 1) (q : Pair) (hq : q ≠ (false,false)) :</span>
+<span id="L607"><a aria-label="Line 607" href="#L607">607</a>    row_score p s q ≤ 2 * |coefficient p q| := by</span>
+<span id="L608"><a aria-label="Line 608" href="#L608">608</a>  have hd : |s q true - s q false| ≤ 2 :=</span>
+<span id="L609"><a aria-label="Line 609" href="#L609">609</a>    (abs_sub _ _).trans (by linarith only [hs q true,hs q false])</span>
+<span id="L610"><a aria-label="Line 610" href="#L610">610</a>  rw [row_identity p s q hq]</span>
+<span id="L611"><a aria-label="Line 611" href="#L611">611</a>  apply (le_abs_self _).trans</span>
+<span id="L612"><a aria-label="Line 612" href="#L612">612</a>  rw [abs_mul,mul_comm 2]</span>
+<span id="L613"><a aria-label="Line 613" href="#L613">613</a>  exact mul_le_mul_of_nonneg_left hd (abs_nonneg _)</span>
+<span id="L614"><a aria-label="Line 614" href="#L614">614</a></span>
+<span id="L615"><a aria-label="Line 615" href="#L615">615</a>/-- Any fixed decoder is bounded by the best deterministic decoder</span>
+<span id="L616"><a aria-label="Line 616" href="#L616">616</a>for the same possibly randomized encoder. -/</span>
+<span id="L617"><a aria-label="Line 617" href="#L617">617</a>theorem score_le_spectrum (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L618"><a aria-label="Line 618" href="#L618">618</a>    (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1) (hs : ∀ q a, |s q a| ≤ 1) :</span>
+<span id="L619"><a aria-label="Line 619" href="#L619">619</a>    score p s ≤ 4 + 2 * (|coefficient p (true,false)| + |coefficient p (false,true)| +</span>
+<span id="L620"><a aria-label="Line 620" href="#L620">620</a>      |coefficient p (true,true)|) := by</span>
+<span id="L621"><a aria-label="Line 621" href="#L621">621</a>  change ∑ q, row_score p s q ≤ _</span>
+<span id="L622"><a aria-label="Line 622" href="#L622">622</a>  simp only [Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L623"><a aria-label="Line 623" href="#L623">623</a>  linarith only [constant_bound p s hp hs,</span>
+<span id="L624"><a aria-label="Line 624" href="#L624">624</a>    nonconstant_bound p s hs (true,false) (by decide),</span>
+<span id="L625"><a aria-label="Line 625" href="#L625">625</a>    nonconstant_bound p s hs (false,true) (by decide),</span>
+<span id="L626"><a aria-label="Line 626" href="#L626">626</a>    nonconstant_bound p s hs (true,true) (by decide)]</span>
+<span id="L627"><a aria-label="Line 627" href="#L627">627</a></span>
+<span id="L628"><a aria-label="Line 628" href="#L628">628</a>/-- The probability that the transmitted bit is a. -/</span>
+<span id="L629"><a aria-label="Line 629" href="#L629">629</a>def signal (p : Pair → ℝ) (a : Bool) (i : Pair) : ℝ := if a then p i else 1-p i</span>
+<span id="L630"><a aria-label="Line 630" href="#L630">630</a></span>
+<span id="L631"><a aria-label="Line 631" href="#L631">631</a>/-- The error relative to signaling a on i alone, counting the</span>
+<span id="L632"><a aria-label="Line 632" href="#L632">632</a>distinguished input once for each nonconstant query. -/</span>
+<span id="L633"><a aria-label="Line 633" href="#L633">633</a>def defect (p : Pair → ℝ) (i : Pair) (a : Bool) : ℝ :=</span>
+<span id="L634"><a aria-label="Line 634" href="#L634">634</a>  3*(1-signal p a i) + ∑ j ∈ univ.erase i, signal p a j</span>
+<span id="L635"><a aria-label="Line 635" href="#L635">635</a></span>
+<span id="L636"><a aria-label="Line 636" href="#L636">636</a>lemma signal_bounds {p : Pair → ℝ} (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1)</span>
+<span id="L637"><a aria-label="Line 637" href="#L637">637</a>    (a : Bool) (i : Pair) : 0 ≤ signal p a i ∧ signal p a i ≤ 1 := by</span>
+<span id="L638"><a aria-label="Line 638" href="#L638">638</a>  cases a</span>
+<span id="L639"><a aria-label="Line 639" href="#L639">639</a>  · exact ⟨sub_nonneg.mpr (hp i).2,sub_le_self _ (hp i).1⟩</span>
+<span id="L640"><a aria-label="Line 640" href="#L640">640</a>  exact hp i</span>
+<span id="L641"><a aria-label="Line 641" href="#L641">641</a></span>
+<span id="L642"><a aria-label="Line 642" href="#L642">642</a>lemma defect_nonneg {p : Pair → ℝ} (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1)</span>
+<span id="L643"><a aria-label="Line 643" href="#L643">643</a>    (i : Pair) (a : Bool) : 0 ≤ defect p i a :=</span>
+<span id="L644"><a aria-label="Line 644" href="#L644">644</a>  add_nonneg (mul_nonneg (by norm_num) (sub_nonneg.mpr (signal_bounds hp a i).2))</span>
+<span id="L645"><a aria-label="Line 645" href="#L645">645</a>    (sum_nonneg fun j _ =&gt; (signal_bounds hp a j).1)</span>
+<span id="L646"><a aria-label="Line 646" href="#L646">646</a></span>
+<span id="L647"><a aria-label="Line 647" href="#L647">647</a>lemma defect_eq (p : Pair → ℝ) (i : Pair) (a : Bool) :</span>
+<span id="L648"><a aria-label="Line 648" href="#L648">648</a>    defect p i a = 3 - (4 * signal p a i - ∑ j, signal p a j) := by</span>
+<span id="L649"><a aria-label="Line 649" href="#L649">649</a>  rw [defect,← add_sum_erase univ (signal p a) (mem_univ i)]</span>
+<span id="L650"><a aria-label="Line 650" href="#L650">650</a>  ring</span>
+<span id="L651"><a aria-label="Line 651" href="#L651">651</a></span>
+<span id="L652"><a aria-label="Line 652" href="#L652">652</a>/-- If the total signed correlation is at least 10 minus ε, some</span>
+<span id="L653"><a aria-label="Line 653" href="#L653">653</a>one-versus-three encoder differs from p by weighted error at most ε/2. -/</span>
+<span id="L654"><a aria-label="Line 654" href="#L654">654</a>theorem classical_stability (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L655"><a aria-label="Line 655" href="#L655">655</a>    (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1) (hs : ∀ q a, |s q a| ≤ 1) :</span>
+<span id="L656"><a aria-label="Line 656" href="#L656">656</a>    ∃ i a, score p s + 2*defect p i a ≤ 10 := by</span>
+<span id="L657"><a aria-label="Line 657" href="#L657">657</a>  have h := score_le_spectrum p s hp hs</span>
+<span id="L658"><a aria-label="Line 658" href="#L658">658</a>  obtain ⟨i,hi⟩ := spectral_witness p</span>
+<span id="L659"><a aria-label="Line 659" href="#L659">659</a>  rw [hi] at h</span>
+<span id="L660"><a aria-label="Line 660" href="#L660">660</a>  rcases le_total 0 (4*p i - ∑ j, p j) with he|he</span>
+<span id="L661"><a aria-label="Line 661" href="#L661">661</a>  · refine ⟨i,true,?_⟩</span>
+<span id="L662"><a aria-label="Line 662" href="#L662">662</a>    rw [abs_of_nonneg he] at h</span>
+<span id="L663"><a aria-label="Line 663" href="#L663">663</a>    rw [defect_eq]</span>
+<span id="L664"><a aria-label="Line 664" href="#L664">664</a>    simp only [signal,ite_true]</span>
+<span id="L665"><a aria-label="Line 665" href="#L665">665</a>    linarith only [h]</span>
+<span id="L666"><a aria-label="Line 666" href="#L666">666</a>  refine ⟨i,false,?_⟩</span>
+<span id="L667"><a aria-label="Line 667" href="#L667">667</a>  rw [abs_of_nonpos he] at h</span>
+<span id="L668"><a aria-label="Line 668" href="#L668">668</a>  have hc : ∑ _ : Pair, (1:ℝ) = 4 := by norm_num [Pair,Fintype.card_prod]</span>
+<span id="L669"><a aria-label="Line 669" href="#L669">669</a>  rw [defect_eq]</span>
+<span id="L670"><a aria-label="Line 670" href="#L670">670</a>  simp only [signal,Bool.false_eq_true,ite_false,sum_sub_distrib,hc]</span>
+<span id="L671"><a aria-label="Line 671" href="#L671">671</a>  linarith only [h]</span>
+<span id="L672"><a aria-label="Line 672" href="#L672">672</a></span>
+<span id="L673"><a aria-label="Line 673" href="#L673">673</a>theorem classical_max (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L674"><a aria-label="Line 674" href="#L674">674</a>    (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1) (hs : ∀ q a, |s q a| ≤ 1) :</span>
+<span id="L675"><a aria-label="Line 675" href="#L675">675</a>    score p s ≤ 10 := by</span>
+<span id="L676"><a aria-label="Line 676" href="#L676">676</a>  obtain ⟨i,a,h⟩ := classical_stability p s hp hs</span>
+<span id="L677"><a aria-label="Line 677" href="#L677">677</a>  linarith only [h,defect_nonneg hp i a]</span>
+<span id="L678"><a aria-label="Line 678" href="#L678">678</a></span>
+<span id="L679"><a aria-label="Line 679" href="#L679">679</a>theorem classical_attained :</span>
+<span id="L680"><a aria-label="Line 680" href="#L680">680</a>    ∃ (p : Pair → ℝ) (s : Pair → Bool → ℝ),</span>
+<span id="L681"><a aria-label="Line 681" href="#L681">681</a>      (∀ i, 0 ≤ p i ∧ p i ≤ 1) ∧ (∀ q a, |s q a| ≤ 1) ∧ score p s = 10 := by</span>
+<span id="L682"><a aria-label="Line 682" href="#L682">682</a>  let p (i : Pair) : ℝ := if i = (false,false) then 1 else 0</span>
+<span id="L683"><a aria-label="Line 683" href="#L683">683</a>  let s (q : Pair) (a : Bool) : ℝ := if q = (false,false) ∨ a = true then 1 else -1</span>
+<span id="L684"><a aria-label="Line 684" href="#L684">684</a>  refine ⟨p,s,?_,?_,?_⟩</span>
+<span id="L685"><a aria-label="Line 685" href="#L685">685</a>  · intro i</span>
+<span id="L686"><a aria-label="Line 686" href="#L686">686</a>    unfold p</span>
+<span id="L687"><a aria-label="Line 687" href="#L687">687</a>    split &lt;;&gt; norm_num</span>
+<span id="L688"><a aria-label="Line 688" href="#L688">688</a>  · intro q a</span>
+<span id="L689"><a aria-label="Line 689" href="#L689">689</a>    unfold s</span>
+<span id="L690"><a aria-label="Line 690" href="#L690">690</a>    split &lt;;&gt; norm_num</span>
+<span id="L691"><a aria-label="Line 691" href="#L691">691</a>  norm_num [p,s,score,walsh,chip,Fintype.sum_prod_type,Fintype.sum_bool]</span>
+<span id="L692"><a aria-label="Line 692" href="#L692">692</a></span>
+<span id="L693"><a aria-label="Line 693" href="#L693">693</a>/-- At equality the transmitted bit must identify one input against</span>
+<span id="L694"><a aria-label="Line 694" href="#L694">694</a>the other three. In particular randomness in the encoder gives no</span>
+<span id="L695"><a aria-label="Line 695" href="#L695">695</a>further optimal strategies. -/</span>
+<span id="L696"><a aria-label="Line 696" href="#L696">696</a>theorem classical_rigid (p : Pair → ℝ) (s : Pair → Bool → ℝ)</span>
+<span id="L697"><a aria-label="Line 697" href="#L697">697</a>    (hp : ∀ i, 0 ≤ p i ∧ p i ≤ 1) (hs : ∀ q a, |s q a| ≤ 1) (h : score p s = 10) :</span>
+<span id="L698"><a aria-label="Line 698" href="#L698">698</a>    ∃ i a, ∀ j, signal p a j = if j=i then 1 else 0 := by</span>
+<span id="L699"><a aria-label="Line 699" href="#L699">699</a>  obtain ⟨i,a,ha⟩ := classical_stability p s hp hs</span>
+<span id="L700"><a aria-label="Line 700" href="#L700">700</a>  unfold defect at ha</span>
+<span id="L701"><a aria-label="Line 701" href="#L701">701</a>  have hu := (signal_bounds hp a i).2</span>
+<span id="L702"><a aria-label="Line 702" href="#L702">702</a>  have hn (j : Pair) (_ : j ∈ univ.erase i) := (signal_bounds hp a j).1</span>
+<span id="L703"><a aria-label="Line 703" href="#L703">703</a>  have h₀ := sum_nonneg hn</span>
+<span id="L704"><a aria-label="Line 704" href="#L704">704</a>  refine ⟨i,a,fun j =&gt; ?_⟩</span>
+<span id="L705"><a aria-label="Line 705" href="#L705">705</a>  by_cases he : j=i</span>
+<span id="L706"><a aria-label="Line 706" href="#L706">706</a>  · subst j</span>
+<span id="L707"><a aria-label="Line 707" href="#L707">707</a>    rw [ite_eq_left rfl]</span>
+<span id="L708"><a aria-label="Line 708" href="#L708">708</a>    linarith only [h,ha,h₀,hu]</span>
+<span id="L709"><a aria-label="Line 709" href="#L709">709</a>  rw [ite_eq_right he]</span>
+<span id="L710"><a aria-label="Line 710" href="#L710">710</a>  have hj := single_le_sum hn (mem_erase.mpr ⟨he,mem_univ j⟩)</span>
+<span id="L711"><a aria-label="Line 711" href="#L711">711</a>  exact le_antisymm (by linarith only [h,ha,hu,hj]) (signal_bounds hp a j).1</span>
+<span id="L712"><a aria-label="Line 712" href="#L712">712</a></span>
+<span id="L713"><a aria-label="Line 713" href="#L713">713</a>/-- Average correctness under independent uniform queries and inputs.</span>
+<span id="L714"><a aria-label="Line 714" href="#L714">714</a>A signed response with mean m agrees with target t in {−1,1} with</span>
+<span id="L715"><a aria-label="Line 715" href="#L715">715</a>probability (1+t*m)/2. -/</span>
+<span id="L716"><a aria-label="Line 716" href="#L716">716</a>def classical_success (p : Pair → ℝ) (s : Pair → Bool → ℝ) : ℝ :=</span>
+<span id="L717"><a aria-label="Line 717" href="#L717">717</a>  (∑ q, ∑ i, (1 + walsh q i * (p i * s q true + (1-p i) * s q false)) / 2) / 16</span>
+<span id="L718"><a aria-label="Line 718" href="#L718">718</a></span>
+<span id="L719"><a aria-label="Line 719" href="#L719">719</a>theorem classical_success_eq (p : Pair → ℝ) (s : Pair → Bool → ℝ) :</span>
+<span id="L720"><a aria-label="Line 720" href="#L720">720</a>    classical_success p s = (16 + score p s) / 32 := by</span>
+<span id="L721"><a aria-label="Line 721" href="#L721">721</a>  have hc : ∑ _ : Pair, ∑ _ : Pair, (1:ℝ) = 16 := by norm_num [Pair,Fintype.card_prod]</span>
+<span id="L722"><a aria-label="Line 722" href="#L722">722</a>  rw [classical_success,score]</span>
+<span id="L723"><a aria-label="Line 723" href="#L723">723</a>  simp only [← sum_div,sum_add_distrib,hc]</span>
+<span id="L724"><a aria-label="Line 724" href="#L724">724</a>  ring</span>
+<span id="L725"><a aria-label="Line 725" href="#L725">725</a></span>
+<span id="L726"><a aria-label="Line 726" href="#L726">726</a>theorem classical_optimal :</span>
+<span id="L727"><a aria-label="Line 727" href="#L727">727</a>    IsGreatest {r : ℝ | ∃ (p : Pair → ℝ) (s : Pair → Bool → ℝ),</span>
+<span id="L728"><a aria-label="Line 728" href="#L728">728</a>      (∀ i, 0 ≤ p i ∧ p i ≤ 1) ∧ (∀ q a, |s q a| ≤ 1) ∧ classical_success p s = r}</span>
+<span id="L729"><a aria-label="Line 729" href="#L729">729</a>      (13/16) := by</span>
+<span id="L730"><a aria-label="Line 730" href="#L730">730</a>  constructor</span>
+<span id="L731"><a aria-label="Line 731" href="#L731">731</a>  · obtain ⟨p,s,hp,hs,he⟩ := classical_attained</span>
+<span id="L732"><a aria-label="Line 732" href="#L732">732</a>    exact ⟨p,s,hp,hs,by rw [classical_success_eq,he];norm_num⟩</span>
+<span id="L733"><a aria-label="Line 733" href="#L733">733</a>  rintro _ ⟨p,s,hp,hs,rfl⟩</span>
+<span id="L734"><a aria-label="Line 734" href="#L734">734</a>  rw [classical_success_eq]</span>
+<span id="L735"><a aria-label="Line 735" href="#L735">735</a>  linarith only [classical_max p s hp hs]</span>
+<span id="L736"><a aria-label="Line 736" href="#L736">736</a></span>
+<span id="L737"><a aria-label="Line 737" href="#L737">737</a>end</span>
+<span id="L738"><a aria-label="Line 738" href="#L738">738</a></span>
+<span id="L739"><a aria-label="Line 739" href="#L739">739</a>/-- The same finite experiment has a stability inequality. A score deficit</span>
+<span id="L740"><a aria-label="Line 740" href="#L740">740</a>bounds the loss of purity, the error on the trivial question, and the</span>
+<span id="L741"><a aria-label="Line 741" href="#L741">741</a>deviations of the other three row sums from their common optimum. -/</span>
+<span id="L742"><a aria-label="Line 742" href="#L742">742</a>theorem quantum_stability {K : Type*} [Fintype K] (label : Pair → K)</span>
+<span id="L743"><a aria-label="Line 743" href="#L743">743</a>    (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L744"><a aria-label="Line 744" href="#L744">744</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L745"><a aria-label="Line 745" href="#L745">745</a>    (P : Pair → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L746"><a aria-label="Line 746" href="#L746">746</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L747"><a aria-label="Line 747" href="#L747">747</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L748"><a aria-label="Line 748" href="#L748">748</a>    (hd : (∑ k, Fintype.card (D k) : ℕ) ≤ 2) :</span>
+<span id="L749"><a aria-label="Line 749" href="#L749">749</a>    let R := fun j =&gt; ∑ i, walsh j i * (2 * (ρ i * P j (label i)).trace.re - 1)</span>
+<span id="L750"><a aria-label="Line 750" href="#L750">750</a>    let w : ℝ := 4 * amplitude</span>
+<span id="L751"><a aria-label="Line 751" href="#L751">751</a>    let e : Pair := (false,false)</span>
+<span id="L752"><a aria-label="Line 752" href="#L752">752</a>    8*(4-∑ i, (ρ i * ρ i).trace.re) +</span>
+<span id="L753"><a aria-label="Line 753" href="#L753">753</a>      (∑ j ∈ univ.erase e, (R j-w)^2) + 2*w*(4-R e)</span>
+<span id="L754"><a aria-label="Line 754" href="#L754">754</a>      ≤ 2*w*(4*(1+Real.sqrt 3) - ∑ j, R j) := by</span>
+<span id="L755"><a aria-label="Line 755" href="#L755">755</a>  intro R w e</span>
+<span id="L756"><a aria-label="Line 756" href="#L756">756</a>  let Q (j : Pair) (k : K) : Matrix (D k) (D k) ℂ := if j = e then 1 else P j k</span>
+<span id="L757"><a aria-label="Line 757" href="#L757">757</a>  have hQ (j : Pair) (k : K) : (Q j k).PosSemidef ∧ (1 - Q j k).PosSemidef := by</span>
+<span id="L758"><a aria-label="Line 758" href="#L758">758</a>    unfold Q</span>
+<span id="L759"><a aria-label="Line 759" href="#L759">759</a>    split</span>
+<span id="L760"><a aria-label="Line 760" href="#L760">760</a>    · exact always_yes (D k)</span>
+<span id="L761"><a aria-label="Line 761" href="#L761">761</a>    · exact hP j k</span>
+<span id="L762"><a aria-label="Line 762" href="#L762">762</a>  have htime := memory_second_purity (z:=walsh) (fun i i' =&gt; by</span>
+<span id="L763"><a aria-label="Line 763" href="#L763">763</a>    by_cases he : i = i' &lt;;&gt; simpa [he] using walsh_orthogonal i i') label D ρ Q hρ hQ</span>
+<span id="L764"><a aria-label="Line 764" href="#L764">764</a>      (fun _ =&gt; 1)</span>
+<span id="L765"><a aria-label="Line 765" href="#L765">765</a>  have hpur (i : Pair) : 0 ≤ (ρ i * ρ i).trace.re := by</span>
+<span id="L766"><a aria-label="Line 766" href="#L766">766</a>    have he : ‖vec (ρ i)‖^2 = (ρ i * ρ i).trace.re := by</span>
+<span id="L767"><a aria-label="Line 767" href="#L767">767</a>      rw [vec_norm_sq, (hρ i).1.isHermitian.eq]</span>
+<span id="L768"><a aria-label="Line 768" href="#L768">768</a>    exact he ▸ sq_nonneg ‖vec (ρ i)‖</span>
+<span id="L769"><a aria-label="Line 769" href="#L769">769</a>  let S := ∑ i, (ρ i * ρ i).trace.re</span>
+<span id="L770"><a aria-label="Line 770" href="#L770">770</a>  have hs : 0 ≤ S := sum_nonneg fun i _ =&gt; hpur i</span>
+<span id="L771"><a aria-label="Line 771" href="#L771">771</a>  have hc : (Fintype.card Pair : ℝ) = 4 := by norm_num [Pair,Fintype.card_prod]</span>
+<span id="L772"><a aria-label="Line 772" href="#L772">772</a>  simp only [one_mul, one_pow, hc] at htime</span>
+<span id="L773"><a aria-label="Line 773" href="#L773">773</a>  have ht := htime.trans (mul_le_mul_of_nonneg_left</span>
+<span id="L774"><a aria-label="Line 774" href="#L774">774</a>    (show ((∑ k, Fintype.card (D k) : ℕ) : ℝ) ≤ 2 by exact_mod_cast hd)</span>
+<span id="L775"><a aria-label="Line 775" href="#L775">775</a>    (show 0 ≤ 4 * S by positivity))</span>
+<span id="L776"><a aria-label="Line 776" href="#L776">776</a>  let L := (univ : Finset Pair).erase e</span>
+<span id="L777"><a aria-label="Line 777" href="#L777">777</a>  have he : (∑ i, walsh e i * (2 * (ρ i * Q e (label i)).trace.re - 1)) = 4 := by</span>
+<span id="L778"><a aria-label="Line 778" href="#L778">778</a>    have h (i : Pair) : walsh e i * (2 * (ρ i * Q e (label i)).trace.re - 1) = 1 := by</span>
+<span id="L779"><a aria-label="Line 779" href="#L779">779</a>      simp only [Q,ite_eq_left rfl,Matrix.mul_one,(hρ i).2,Complex.one_re]</span>
+<span id="L780"><a aria-label="Line 780" href="#L780">780</a>      rw [show walsh e i = 1 from constant_row i]</span>
+<span id="L781"><a aria-label="Line 781" href="#L781">781</a>      norm_num</span>
+<span id="L782"><a aria-label="Line 782" href="#L782">782</a>    simp only [h,sum_const,card_univ,nsmul_eq_mul,hc,mul_one]</span>
+<span id="L783"><a aria-label="Line 783" href="#L783">783</a>  rw [← add_sum_erase _ _ (mem_univ e),he] at ht</span>
+<span id="L784"><a aria-label="Line 784" href="#L784">784</a>  have h₂ : 4^2 + ∑ j ∈ L, (R j)^2 ≤ 4*S*2 := by</span>
+<span id="L785"><a aria-label="Line 785" href="#L785">785</a>    refine le_trans (le_of_eq (congrArg (fun y : ℝ =&gt; 4^2+y) ?_)) ht</span>
+<span id="L786"><a aria-label="Line 786" href="#L786">786</a>    apply sum_congr rfl</span>
+<span id="L787"><a aria-label="Line 787" href="#L787">787</a>    intro j hj</span>
+<span id="L788"><a aria-label="Line 788" href="#L788">788</a>    simp only [Q, R, ite_eq_right (mem_erase.mp hj).1]</span>
+<span id="L789"><a aria-label="Line 789" href="#L789">789</a>  have hl : (L.card : ℝ) = 3 := by</span>
+<span id="L790"><a aria-label="Line 790" href="#L790">790</a>    norm_num [L,card_erase_of_mem (mem_univ e),Pair,Fintype.card_prod]</span>
+<span id="L791"><a aria-label="Line 791" href="#L791">791</a>  have hv : (∑ j ∈ L, (R j-w)^2) = (∑ j ∈ L, R j^2) -</span>
+<span id="L792"><a aria-label="Line 792" href="#L792">792</a>      2*w*(∑ j ∈ L, R j) + 3*w^2 := by</span>
+<span id="L793"><a aria-label="Line 793" href="#L793">793</a>    rw [← hl,← nsmul_eq_mul,← sum_const,mul_sum,← sum_sub_distrib,← sum_add_distrib]</span>
+<span id="L794"><a aria-label="Line 794" href="#L794">794</a>    exact sum_congr rfl fun j _ =&gt; by ring</span>
+<span id="L795"><a aria-label="Line 795" href="#L795">795</a>  have hw : 3*w^2 = 16 := by</span>
+<span id="L796"><a aria-label="Line 796" href="#L796">796</a>    unfold w</span>
+<span id="L797"><a aria-label="Line 797" href="#L797">797</a>    rw [mul_pow,amplitude_sq]</span>
+<span id="L798"><a aria-label="Line 798" href="#L798">798</a>    norm_num</span>
+<span id="L799"><a aria-label="Line 799" href="#L799">799</a>  have hr : w * Real.sqrt 3 = 4 := by</span>
+<span id="L800"><a aria-label="Line 800" href="#L800">800</a>    unfold w amplitude</span>
+<span id="L801"><a aria-label="Line 801" href="#L801">801</a>    linear_combination (4/3 : ℝ) * Real.sq_sqrt (by norm_num : (0:ℝ) ≤ 3)</span>
+<span id="L802"><a aria-label="Line 802" href="#L802">802</a>  rw [← add_sum_erase _ R (mem_univ e)]</span>
+<span id="L803"><a aria-label="Line 803" href="#L803">803</a>  change 8*(4-S) + (∑ j ∈ L, (R j-w)^2) + 2*w*(4-R e)</span>
+<span id="L804"><a aria-label="Line 804" href="#L804">804</a>      ≤ 2*w*(4*(1+Real.sqrt 3) - (R e + ∑ j ∈ L, R j))</span>
+<span id="L805"><a aria-label="Line 805" href="#L805">805</a>  linarith only [h₂,hv,hw,hr]</span>
+<span id="L806"><a aria-label="Line 806" href="#L806">806</a></span>
+<span id="L807"><a aria-label="Line 807" href="#L807">807</a>/-- Equality forces pure states on all four inputs and fixes every row</span>
+<span id="L808"><a aria-label="Line 808" href="#L808">808</a>score, even if the encoder originally used mixed states or split labels. -/</span>
+<span id="L809"><a aria-label="Line 809" href="#L809">809</a>theorem quantum_rigid {K : Type*} [Fintype K] (label : Pair → K)</span>
+<span id="L810"><a aria-label="Line 810" href="#L810">810</a>    (D : K → Type*) [∀ k, Fintype (D k)] [∀ k, DecidableEq (D k)]</span>
+<span id="L811"><a aria-label="Line 811" href="#L811">811</a>    (ρ : ∀ i, Matrix (D (label i)) (D (label i)) ℂ)</span>
+<span id="L812"><a aria-label="Line 812" href="#L812">812</a>    (P : Pair → ∀ k, Matrix (D k) (D k) ℂ)</span>
+<span id="L813"><a aria-label="Line 813" href="#L813">813</a>    (hρ : ∀ i, (ρ i).PosSemidef ∧ (ρ i).trace = 1)</span>
+<span id="L814"><a aria-label="Line 814" href="#L814">814</a>    (hP : ∀ j k, (P j k).PosSemidef ∧ (1 - P j k).PosSemidef)</span>
+<span id="L815"><a aria-label="Line 815" href="#L815">815</a>    (hd : (∑ k, Fintype.card (D k) : ℕ) ≤ 2)</span>
+<span id="L816"><a aria-label="Line 816" href="#L816">816</a>    (h : 4*(1+Real.sqrt 3) ≤</span>
+<span id="L817"><a aria-label="Line 817" href="#L817">817</a>      ∑ j, ∑ i, walsh j i * (2 * (ρ i * P j (label i)).trace.re - 1)) :</span>
+<span id="L818"><a aria-label="Line 818" href="#L818">818</a>    (∀ i, (ρ i * ρ i).trace.re = 1) ∧</span>
+<span id="L819"><a aria-label="Line 819" href="#L819">819</a>      ∀ j, (∑ i, walsh j i * (2 * (ρ i * P j (label i)).trace.re - 1)) =</span>
+<span id="L820"><a aria-label="Line 820" href="#L820">820</a>        if j = (false,false) then 4 else 4 * amplitude := by</span>
+<span id="L821"><a aria-label="Line 821" href="#L821">821</a>  let R := fun j =&gt; ∑ i, walsh j i * (2 * (ρ i * P j (label i)).trace.re - 1)</span>
+<span id="L822"><a aria-label="Line 822" href="#L822">822</a>  let e : Pair := (false,false)</span>
+<span id="L823"><a aria-label="Line 823" href="#L823">823</a>  let w := 4 * amplitude</span>
+<span id="L824"><a aria-label="Line 824" href="#L824">824</a>  have hw : 0 &lt; w := by unfold w amplitude; positivity</span>
+<span id="L825"><a aria-label="Line 825" href="#L825">825</a>  have hc : ∑ _i : Pair, (1:ℝ) = 4 := by norm_num [Pair,Fintype.card_prod]</span>
+<span id="L826"><a aria-label="Line 826" href="#L826">826</a>  have hpi (i : Pair) (_ : i ∈ univ) : 0 ≤ 1 - (ρ i * ρ i).trace.re := by</span>
+<span id="L827"><a aria-label="Line 827" href="#L827">827</a>    have hh := state_norm (hρ i).1 (hρ i).2</span>
+<span id="L828"><a aria-label="Line 828" href="#L828">828</a>    rw [vec_norm_sq,(hρ i).1.isHermitian.eq] at hh</span>
+<span id="L829"><a aria-label="Line 829" href="#L829">829</a>    exact sub_nonneg.mpr hh</span>
+<span id="L830"><a aria-label="Line 830" href="#L830">830</a>  have ht := sum_nonneg hpi</span>
+<span id="L831"><a aria-label="Line 831" href="#L831">831</a>  rw [sum_sub_distrib,hc] at ht</span>
+<span id="L832"><a aria-label="Line 832" href="#L832">832</a>  have hv (j : Pair) (_ : j ∈ univ.erase e) := sq_nonneg (R j-w)</span>
+<span id="L833"><a aria-label="Line 833" href="#L833">833</a>  have hz := sum_nonneg hv</span>
+<span id="L834"><a aria-label="Line 834" href="#L834">834</a>  have he : R e ≤ 4 := by</span>
+<span id="L835"><a aria-label="Line 835" href="#L835">835</a>    rw [← hc]</span>
+<span id="L836"><a aria-label="Line 836" href="#L836">836</a>    apply sum_le_sum</span>
+<span id="L837"><a aria-label="Line 837" href="#L837">837</a>    intro i _</span>
+<span id="L838"><a aria-label="Line 838" href="#L838">838</a>    rw [show walsh e i = 1 from constant_row i,one_mul]</span>
+<span id="L839"><a aria-label="Line 839" href="#L839">839</a>    exact (abs_le.mp (response_interval (hρ i).1 (hρ i).2</span>
+<span id="L840"><a aria-label="Line 840" href="#L840">840</a>      (hP e (label i)).1 (hP e (label i)).2)).2</span>
+<span id="L841"><a aria-label="Line 841" href="#L841">841</a>  have hr := quantum_stability label D ρ P hρ hP hd</span>
+<span id="L842"><a aria-label="Line 842" href="#L842">842</a>  have hi := hr.trans (mul_nonpos_of_nonneg_of_nonpos</span>
+<span id="L843"><a aria-label="Line 843" href="#L843">843</a>    (show 0 ≤ 2*w by positivity) (sub_nonpos.mpr h))</span>
+<span id="L844"><a aria-label="Line 844" href="#L844">844</a>  have hp : 0 ≤ 2*w*(4-R e) := mul_nonneg (by positivity) (sub_nonneg.mpr he)</span>
+<span id="L845"><a aria-label="Line 845" href="#L845">845</a>  constructor</span>
+<span id="L846"><a aria-label="Line 846" href="#L846">846</a>  · intro i</span>
+<span id="L847"><a aria-label="Line 847" href="#L847">847</a>    have hu := single_le_sum hpi (mem_univ i)</span>
+<span id="L848"><a aria-label="Line 848" href="#L848">848</a>    rw [sum_sub_distrib,hc] at hu</span>
+<span id="L849"><a aria-label="Line 849" href="#L849">849</a>    linarith only [hu,hpi i (mem_univ i),hi,hz,hp]</span>
+<span id="L850"><a aria-label="Line 850" href="#L850">850</a>  intro j</span>
+<span id="L851"><a aria-label="Line 851" href="#L851">851</a>  by_cases hj : j = e</span>
+<span id="L852"><a aria-label="Line 852" href="#L852">852</a>  · subst j</span>
+<span id="L853"><a aria-label="Line 853" href="#L853">853</a>    rw [ite_eq_left rfl]</span>
+<span id="L854"><a aria-label="Line 854" href="#L854">854</a>    change R e = 4</span>
+<span id="L855"><a aria-label="Line 855" href="#L855">855</a>    have hn : 2*w*(4-R e) = 0 := by linarith only [ht,hz,hi,hp]</span>
+<span id="L856"><a aria-label="Line 856" href="#L856">856</a>    exact (sub_eq_zero.mp ((mul_eq_zero.mp hn).resolve_left (by positivity))).symm</span>
+<span id="L857"><a aria-label="Line 857" href="#L857">857</a>  rw [ite_eq_right hj]</span>
+<span id="L858"><a aria-label="Line 858" href="#L858">858</a>  have hu := single_le_sum hv (mem_erase.mpr ⟨hj,mem_univ j⟩)</span>
+<span id="L859"><a aria-label="Line 859" href="#L859">859</a>  have hs : (R j-w)^2 = 0 := by linarith only [sq_nonneg (R j-w),hu,hi,ht,hp]</span>
+<span id="L860"><a aria-label="Line 860" href="#L860">860</a>  exact sub_eq_zero.mp (sq_eq_zero_iff.mp hs)</span>
+<span id="L861"><a aria-label="Line 861" href="#L861">861</a></span>
+<span id="L862"><a aria-label="Line 862" href="#L862">862</a>/-- Dimension two permits a single qubit or classically labelled branches</span>
+<span id="L863"><a aria-label="Line 863" href="#L863">863</a>whose dimensions sum to two. The optimum applies to the entire class. -/</span>
+<span id="L864"><a aria-label="Line 864" href="#L864">864</a>theorem quantum_optimal :</span>
+<span id="L865"><a aria-label="Line 865" href="#L865">865</a>    IsGreatest {p : ℝ | ∃ (b : ℝ) (n : ℕ), n ≤ 2 ∧ n ∈ costs walsh b ∧ p = (1+b)/2}</span>
+<span id="L866"><a aria-label="Line 866" href="#L866">866</a>      ((5+Real.sqrt 3)/8) := by</span>
+<span id="L867"><a aria-label="Line 867" href="#L867">867</a>  constructor</span>
+<span id="L868"><a aria-label="Line 868" href="#L868">868</a>  · exact ⟨_,2,le_rfl,qubit_cost,by ring⟩</span>
+<span id="L869"><a aria-label="Line 869" href="#L869">869</a>  rintro _ ⟨b,n,hc,hn,rfl⟩</span>
+<span id="L870"><a aria-label="Line 870" href="#L870">870</a>  linarith only [dimension_two_upper hc hn]</span>
+<span id="L871"><a aria-label="Line 871" href="#L871">871</a></span>
+<span id="L872"><a aria-label="Line 872" href="#L872">872</a>theorem strict_advantage : (13/16 : ℝ) &lt; (5+Real.sqrt 3)/8 := by</span>
+<span id="L873"><a aria-label="Line 873" href="#L873">873</a>  have : (3/2:ℝ) &lt; Real.sqrt 3 := by</span>
+<span id="L874"><a aria-label="Line 874" href="#L874">874</a>    rw [Real.lt_sqrt (by norm_num)]</span>
+<span id="L875"><a aria-label="Line 875" href="#L875">875</a>    norm_num</span>
+<span id="L876"><a aria-label="Line 876" href="#L876">876</a>  linarith only [this]</span>
+<span id="L877"><a aria-label="Line 877" href="#L877">877</a></span>
+<span id="L878"><a aria-label="Line 878" href="#L878">878</a>end TwoBits</span>
+<span id="L879"><a aria-label="Line 879" href="#L879">879</a></span>
+<span id="L880"><a aria-label="Line 880" href="#L880">880</a>end QGCT.NameGrowth</span>
+<span id="L881"><a aria-label="Line 881" href="#L881">881</a></span></code></pre></main></body></html>

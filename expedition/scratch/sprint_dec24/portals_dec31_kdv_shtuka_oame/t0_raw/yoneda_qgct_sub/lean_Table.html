@@ -1,0 +1,103 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Table.lean · YonedaAI</title><link rel="stylesheet" href="/type.css"><link rel="stylesheet" href="/reader.css"><body><header><a href="/" class="brand"><img src="/mark.svg" alt="">YonedaAI</a><a href="/yoneda-lean.zip" download>Lean repository ↓</a></header><main class="lean"><a href="/#results">← Results</a><h1>Table.lean</h1><p>lean/QGCT/Prefix/Table.lean · <a href="https://github.com/YonedaAI/quantum-geometric-complexity-theory/blob/3b15fac5bd9185b728c768bb9ee09da6bf176250/lean/QGCT/Prefix/Table.lean">3b15fac5 on GitHub</a> · <a href="Table.lean" download>Download file</a></p><pre><code><span id="L1"><a aria-label="Line 1" href="#L1">1</a>module</span>
+<span id="L2"><a aria-label="Line 2" href="#L2">2</a></span>
+<span id="L3"><a aria-label="Line 3" href="#L3">3</a>public import QGCT.Prefix.Threshold</span>
+<span id="L4"><a aria-label="Line 4" href="#L4">4</a></span>
+<span id="L5"><a aria-label="Line 5" href="#L5">5</a>/-!</span>
+<span id="L6"><a aria-label="Line 6" href="#L6">6</a># The rank of all prefix return measurements in a finite rectangle</span>
+<span id="L7"><a aria-label="Line 7" href="#L7">7</a>-/</span>
+<span id="L8"><a aria-label="Line 8" href="#L8">8</a></span>
+<span id="L9"><a aria-label="Line 9" href="#L9">9</a>@[expose] public section</span>
+<span id="L10"><a aria-label="Line 10" href="#L10">10</a>noncomputable section</span>
+<span id="L11"><a aria-label="Line 11" href="#L11">11</a>set_option autoImplicit false</span>
+<span id="L12"><a aria-label="Line 12" href="#L12">12</a>open scoped Classical BigOperators</span>
+<span id="L13"><a aria-label="Line 13" href="#L13">13</a>open Module Finset</span>
+<span id="L14"><a aria-label="Line 14" href="#L14">14</a></span>
+<span id="L15"><a aria-label="Line 15" href="#L15">15</a>namespace QGCT.Prefix</span>
+<span id="L16"><a aria-label="Line 16" href="#L16">16</a></span>
+<span id="L17"><a aria-label="Line 17" href="#L17">17</a>open Cslib Cslib.Encoding Cslib.Complexity Cslib.Circuits.Boolean</span>
+<span id="L18"><a aria-label="Line 18" href="#L18">18</a>open Cslib.Complexity.UniformDiagonalization</span>
+<span id="L19"><a aria-label="Line 19" href="#L19">19</a>open QGCT.Routing QGCT.Cycles.Switching QGCT.Return</span>
+<span id="L20"><a aria-label="Line 20" href="#L20">20</a>variable (D : Description) (c m : ℕ)</span>
+<span id="L21"><a aria-label="Line 21" href="#L21">21</a></span>
+<span id="L22"><a aria-label="Line 22" href="#L22">22</a>open Matrix</span>
+<span id="L23"><a aria-label="Line 23" href="#L23">23</a>variable (K : Type*) [Field K]</span>
+<span id="L24"><a aria-label="Line 24" href="#L24">24</a></span>
+<span id="L25"><a aria-label="Line 25" href="#L25">25</a>/-- Read the same zero/one observations in any field. -/</span>
+<span id="L26"><a aria-label="Line 26" href="#L26">26</a>def grid : Matrix (Fin (c+1)) (Fin (m+1)) K :=</span>
+<span id="L27"><a aria-label="Line 27" href="#L27">27</a>  .of fun i j =&gt; if Fits D i.val j.val then 1 else 0</span>
+<span id="L28"><a aria-label="Line 28" href="#L28">28</a></span>
+<span id="L29"><a aria-label="Line 29" href="#L29">29</a>theorem grid_real (i : Fin (c+1)) (j : Fin (m+1)) :</span>
+<span id="L30"><a aria-label="Line 30" href="#L30">30</a>    grid D c m ℝ i j = chance D i.val j.val := by</span>
+<span id="L31"><a aria-label="Line 31" href="#L31">31</a>  simp only [grid,of_apply,chance_eq]</span>
+<span id="L32"><a aria-label="Line 32" href="#L32">32</a></span>
+<span id="L33"><a aria-label="Line 33" href="#L33">33</a>theorem entry (i : Fin (c+1)) (j : Fin (m+1)) :</span>
+<span id="L34"><a aria-label="Line 34" href="#L34">34</a>    grid D c m K i j = if cutoff D j.val ≤ i.val then 1 else 0 := by</span>
+<span id="L35"><a aria-label="Line 35" href="#L35">35</a>  simp only [grid,of_apply,cutoff_le]</span>
+<span id="L36"><a aria-label="Line 36" href="#L36">36</a></span>
+<span id="L37"><a aria-label="Line 37" href="#L37">37</a>theorem upper : (grid D c m K).rank ≤ (seen D c m).card := by</span>
+<span id="L38"><a aria-label="Line 38" href="#L38">38</a>  let X : Matrix (Fin (c+1)) (seen D c m) K :=</span>
+<span id="L39"><a aria-label="Line 39" href="#L39">39</a>    .of fun i t =&gt; if t.val ≤ i.val then 1 else 0</span>
+<span id="L40"><a aria-label="Line 40" href="#L40">40</a>  let Y : Matrix (seen D c m) (Fin (m+1)) K :=</span>
+<span id="L41"><a aria-label="Line 41" href="#L41">41</a>    .of fun t j =&gt; if t.val = cutoff D j.val then 1 else 0</span>
+<span id="L42"><a aria-label="Line 42" href="#L42">42</a>  have h : grid D c m K = X * Y := by</span>
+<span id="L43"><a aria-label="Line 43" href="#L43">43</a>    ext i j</span>
+<span id="L44"><a aria-label="Line 44" href="#L44">44</a>    rw [entry, Matrix.mul_apply]</span>
+<span id="L45"><a aria-label="Line 45" href="#L45">45</a>    by_cases hj : cutoff D j.val ≤ c</span>
+<span id="L46"><a aria-label="Line 46" href="#L46">46</a>    · let t : seen D c m :=</span>
+<span id="L47"><a aria-label="Line 47" href="#L47">47</a>        ⟨cutoff D j.val,(mem_seen D c m).mpr ⟨⟨j.val,Nat.le_of_lt_succ j.isLt,rfl⟩,hj⟩⟩</span>
+<span id="L48"><a aria-label="Line 48" href="#L48">48</a>      rw [Finset.sum_eq_single t]</span>
+<span id="L49"><a aria-label="Line 49" href="#L49">49</a>      · simp [X,Y,t]</span>
+<span id="L50"><a aria-label="Line 50" href="#L50">50</a>      · intro a _ ha</span>
+<span id="L51"><a aria-label="Line 51" href="#L51">51</a>        have hn : a.val ≠ cutoff D j.val := fun he =&gt; ha (Subtype.ext he)</span>
+<span id="L52"><a aria-label="Line 52" href="#L52">52</a>        simp [Y,hn]</span>
+<span id="L53"><a aria-label="Line 53" href="#L53">53</a>      · simp</span>
+<span id="L54"><a aria-label="Line 54" href="#L54">54</a>    · rw [ite_eq_right (fun h =&gt; hj (h.trans (Nat.le_of_lt_succ i.isLt)))]</span>
+<span id="L55"><a aria-label="Line 55" href="#L55">55</a>      symm</span>
+<span id="L56"><a aria-label="Line 56" href="#L56">56</a>      apply Finset.sum_eq_zero</span>
+<span id="L57"><a aria-label="Line 57" href="#L57">57</a>      intro a _</span>
+<span id="L58"><a aria-label="Line 58" href="#L58">58</a>      have hn : a.val ≠ cutoff D j.val := fun he =&gt;</span>
+<span id="L59"><a aria-label="Line 59" href="#L59">59</a>        hj (he ▸ ((mem_seen D c m).mp a.property).2)</span>
+<span id="L60"><a aria-label="Line 60" href="#L60">60</a>      simp [Y,hn]</span>
+<span id="L61"><a aria-label="Line 61" href="#L61">61</a>  rw [h]</span>
+<span id="L62"><a aria-label="Line 62" href="#L62">62</a>  exact (rank_mul_le_left X Y).trans (by simpa using rank_le_card_width X)</span>
+<span id="L63"><a aria-label="Line 63" href="#L63">63</a></span>
+<span id="L64"><a aria-label="Line 64" href="#L64">64</a>theorem triangular :</span>
+<span id="L65"><a aria-label="Line 65" href="#L65">65</a>    ∃ (r : (seen D c m) → Fin (c+1)) (s : (seen D c m) → Fin (m+1)),</span>
+<span id="L66"><a aria-label="Line 66" href="#L66">66</a>      ∀ i j, grid D c m K (r i) (s j) = if j ≤ i then 1 else 0 := by</span>
+<span id="L67"><a aria-label="Line 67" href="#L67">67</a>  let r : (seen D c m) → Fin (c+1) :=</span>
+<span id="L68"><a aria-label="Line 68" href="#L68">68</a>    fun a =&gt; ⟨a.val,Nat.lt_succ_of_le ((mem_seen D c m).mp a.property).2⟩</span>
+<span id="L69"><a aria-label="Line 69" href="#L69">69</a>  have h (a : seen D c m) : ∃ j : Fin (m+1), cutoff D j.val = a.val := by</span>
+<span id="L70"><a aria-label="Line 70" href="#L70">70</a>    obtain ⟨j,hj,he⟩ := ((mem_seen D c m).mp a.property).1</span>
+<span id="L71"><a aria-label="Line 71" href="#L71">71</a>    exact ⟨⟨j,Nat.lt_succ_of_le hj⟩,he⟩</span>
+<span id="L72"><a aria-label="Line 72" href="#L72">72</a>  choose s hs using h</span>
+<span id="L73"><a aria-label="Line 73" href="#L73">73</a>  refine ⟨r,s,fun i j =&gt; ?_⟩</span>
+<span id="L74"><a aria-label="Line 74" href="#L74">74</a>  rw [entry,hs j]</span>
+<span id="L75"><a aria-label="Line 75" href="#L75">75</a>  rfl</span>
+<span id="L76"><a aria-label="Line 76" href="#L76">76</a></span>
+<span id="L77"><a aria-label="Line 77" href="#L77">77</a>theorem grid_rank : (grid D c m K).rank = (seen D c m).card := by</span>
+<span id="L78"><a aria-label="Line 78" href="#L78">78</a>  apply le_antisymm (upper D c m K)</span>
+<span id="L79"><a aria-label="Line 79" href="#L79">79</a>  obtain ⟨r,s,h⟩ := triangular D c m K</span>
+<span id="L80"><a aria-label="Line 80" href="#L80">80</a>  let A := (grid D c m K).submatrix r s</span>
+<span id="L81"><a aria-label="Line 81" href="#L81">81</a>  have hh : A.IsLowerTriangular := by</span>
+<span id="L82"><a aria-label="Line 82" href="#L82">82</a>    intro i j hlt</span>
+<span id="L83"><a aria-label="Line 83" href="#L83">83</a>    exact (h i j).trans (ite_eq_right (not_le_of_gt (show i &lt; j from hlt)))</span>
+<span id="L84"><a aria-label="Line 84" href="#L84">84</a>  have hu : IsUnit A := by</span>
+<span id="L85"><a aria-label="Line 85" href="#L85">85</a>    rw [isUnit_iff_isUnit_det, det_of_isLowerTriangular _ hh]</span>
+<span id="L86"><a aria-label="Line 86" href="#L86">86</a>    have hone (i : seen D c m) : A i i = 1 := (h i i).trans (ite_eq_left le_rfl)</span>
+<span id="L87"><a aria-label="Line 87" href="#L87">87</a>    simp only [hone,prod_const_one,isUnit_one]</span>
+<span id="L88"><a aria-label="Line 88" href="#L88">88</a>  have hr := A.rank_of_isUnit hu</span>
+<span id="L89"><a aria-label="Line 89" href="#L89">89</a>  rw [Fintype.card_coe] at hr</span>
+<span id="L90"><a aria-label="Line 90" href="#L90">90</a>  rw [← hr]</span>
+<span id="L91"><a aria-label="Line 91" href="#L91">91</a>  exact rank_submatrix_le_of_finite_width _ r s</span>
+<span id="L92"><a aria-label="Line 92" href="#L92">92</a></span>
+<span id="L93"><a aria-label="Line 93" href="#L93">93</a>open Filter</span>
+<span id="L94"><a aria-label="Line 94" href="#L94">94</a></span>
+<span id="L95"><a aria-label="Line 95" href="#L95">95</a>theorem rank_limit :</span>
+<span id="L96"><a aria-label="Line 96" href="#L96">96</a>    Tendsto (fun i =&gt; (grid D i i K).rank) atTop atTop ↔ D.language ∉ P encBits := by</span>
+<span id="L97"><a aria-label="Line 97" href="#L97">97</a>  simp only [grid_rank,unbounded_counts]</span>
+<span id="L98"><a aria-label="Line 98" href="#L98">98</a></span>
+<span id="L99"><a aria-label="Line 99" href="#L99">99</a>theorem sat_rank : YonedaAI.UniformGoal ↔</span>
+<span id="L100"><a aria-label="Line 100" href="#L100">100</a>    Tendsto (fun i =&gt; (grid sat i i K).rank) atTop atTop := by</span>
+<span id="L101"><a aria-label="Line 101" href="#L101">101</a>  rw [uniform_sat,rank_limit]</span>
+<span id="L102"><a aria-label="Line 102" href="#L102">102</a>end QGCT.Prefix</span>
+<span id="L103"><a aria-label="Line 103" href="#L103">103</a></span></code></pre></main></body></html>
