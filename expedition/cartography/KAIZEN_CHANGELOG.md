@@ -3703,3 +3703,14 @@ Devin fusion and swe-2-1 gated as exhausted pending verified Pro access; K-11 co
 
 ## Revert to Pure `10`-Compaction Savant Cadence (`2026-12-27T10:00Z`)
 - Per PI clarification (`LPI-348` intentionally replaced 72h checks with per-10-compaction checks): cancelled `task-93625` 72h timer, reverted `kaizen_mechanical_sync.py` cleanly back to pure `10`-compaction trigger (`3x` R4 `--self-test` re-verified), and kept Sweep #11 (`task-93627`) running to reset the compaction count cleanly to `0/10` on completion via `--mark-savant-sweep`.
+
+## SOP-26 Systemic Fix — Hard-Ban `claude-opus-5-5` / `claude-sonnet-5-5` & Enforce `opus-5-6` / `gpt-6.3-astra` / `mistral-5-0-flash` Routing (`2026-12-31T00:12Z`)
+- **Oversight Flagged by PI:** `CLAUDE-OPUS-62` was mistakenly launched with `--model claude-opus-5-5` because stale `claude-opus-5-5` / `claude-sonnet-5-5` references persisted in `rules/AGENTS.md`, `SKILL.md`, `QUICK_REFERENCE.md`, `profiles/council-router.md`, and `data/model_pareto_db.json` (which poisoned post-compaction summaries), while `scripts/ext_worker_run.py` did not fail-closed on `claude-opus-5-5`/`claude-sonnet-5-5` in `RETIRED_MODELS`.
+- **Recommended Fix Applied (Option A, backed up to `backups/sop26-ban-opus55-dec30/`):**
+  1. Killed `CLAUDE-OPUS-62` (`task-108520` + orphan `pid 1096196`) and relaunched cleanly on `claude-opus-5-6 --thinking high --scope pure-lean`.
+  2. Added `claude-opus-5-5`, `claude-sonnet-5-5`, `opus-5-5`, `sonnet-5-5` to `RETIRED_MODELS` in `scripts/ext_worker_run.py` (fail-closed `rc=2` `[ROUTING-GUARD]`, live-verified `OPUS55_RC=2` vs `OPUS56_RC=0`).
+  3. Set `claude/opus-5-5` and `claude/sonnet-5-5` to `"status": "retired"` in `data/model_pareto_db.json`.
+  4. Updated `rules/AGENTS.md` (`23,880 B < 24,000 B`), `SKILL.md` (`23,924 B < 24,000 B`), `QUICK_REFERENCE.md`, and `profiles/council-router.md` so Claude is strictly `claude-opus-5-6` (primary frontier non-RL) / `claude-sonnet-5-6` (occasional) and Vibe is `mistral-5-0-flash` (`> opus-5-5`) / `mistral-5-0-nano`; validated via `agy plugin validate --strict`.
+- **Two Pairwise-Distinct Alternates Logged for PI Choice:**
+  - **Option B (PreToolUse Hook-Level Shell Interception):** Also block bare `claude ... --model claude-opus-5-5|claude-sonnet-5-5` directly in the Claude/shell PreToolUse hook (`context_hygiene_hook.py`) even when a caller bypasses `ext_worker_run.py`, AND block `claude-fable-5-2` / `haiku` at the same hook layer.
+  - **Option C (Auto-Upgrade Rewrite Instead of Fail-Closed Block):** Instead of failing closed (`rc=2`) in `ext_worker_run.py`, transparently rewrite legacy `claude-opus-5-5` -> `claude-opus-5-6` and `claude-sonnet-5-5` -> `mistral-5-0-flash` (or `claude-sonnet-5-6`) with a loud stderr warning and telemetry counter.

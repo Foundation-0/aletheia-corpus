@@ -75,7 +75,15 @@ CODEX_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra
 OPENCODE_GO_GLM_ALLOWED = frozenset({"opencode-go/glm-5.3", "opencode-go/glm-5.3-flash"})
 OPENCODE_GO_DEEPSEEK_OFFPEAK = frozenset({"opencode-go/deepseek-v4.1-flash"})
 SWEEP_MODEL = "opencode-go/subq-savant-1.5"
-RETIRED_MODELS = ("gpt-6-luna", "gpt-5.6-luna", "gpt-5-6-luna")
+RETIRED_MODELS = (
+    "gpt-6-luna",
+    "gpt-5.6-luna",
+    "gpt-5-6-luna",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "opus-5-5",
+    "sonnet-5-5",
+)
 RETIRED_LUNA_RE = re.compile(r"gpt-[a-z0-9._-]*-luna\b")
 ANTHROPIC_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku", "fable")
 DEVIN_OPAQUE_AUTO_MODELS = ("adaptive",)
@@ -141,9 +149,9 @@ def routing_guard(cli: str, model: str, *, now_utc: datetime | None = None, swee
         )
     if any(tok in m_low for tok in RETIRED_MODELS) or RETIRED_LUNA_RE.search(m_low):
         return (
-            f"[ROUTING-GUARD] {m} is retired (poor cost/quality). "
-            f"Use --cli claude --model claude-sonnet-5-5 (non-ML), --cli vibe --model mistral-large-4-0, "
-            f"or --cli opencode --model opencode-go/glm-5.3."
+            f"[ROUTING-GUARD] {m} is retired (PI permanent directive: never use claude-opus-5-5/sonnet-5-5 or gpt-*-luna). "
+            f"Use --cli claude --model claude-opus-5-6 (or claude-sonnet-5-6, non-ML only), "
+            f"--cli codex --model gpt-6.3-astra (frontier ML/restricted), or --cli vibe --model mistral-5-0-flash (> opus-5-5)."
         )
     if cli == "devin":
         if any(tok in m_low for tok in ANTHROPIC_MODEL_MARKERS) or base in DEVIN_OPAQUE_AUTO_MODELS:

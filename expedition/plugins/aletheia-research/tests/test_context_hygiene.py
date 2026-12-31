@@ -729,7 +729,7 @@ class TestPostWatermarks(Base):
 class TestH4(Base):
     def launch(self, prompt: str, cli: str = "claude") -> str:
         return (f'PROMPT="{self.fx.ws}/scratch/{prompt}"\nLOG="{self.fx.ws}/scratch/c.log"\n'
-                f'PYTHONDONTWRITEBYTECODE=1 {cli} -p --model claude-opus-5-5 --effort high "$(cat "$PROMPT")" > "$LOG" 2>&1')
+                f'PYTHONDONTWRITEBYTECODE=1 {cli} -p --model claude-opus-5-6 --effort high "$(cat "$PROMPT")" > "$LOG" 2>&1')
 
     def test_claude_on_quant_blocked(self) -> None:
         self.denied(self.fx.cmd(COORD, self.launch("PROMPT_QUANT.md")), "HYGIENE-H4")
@@ -741,7 +741,7 @@ class TestH4(Base):
             self.passed(self.fx.cmd(COORD, self.launch(p)))
 
     def test_qwen_on_quant_allowed(self) -> None:
-        self.passed(self.fx.cmd(COORD, self.launch("PROMPT_QUANT.md", cli="qwen").replace("--model claude-opus-5-5 --effort high ", "")))
+        self.passed(self.fx.cmd(COORD, self.launch("PROMPT_QUANT.md", cli="qwen").replace("--model claude-opus-5-6 --effort high ", "")))
 
     def test_ext_worker_run_claude_quant_blocked_by_hook(self) -> None:
         c = f"python3 -I -B scripts/ext_worker_run.py --cli claude --prompt {self.fx.ws}/scratch/PROMPT_QUANT.md --log x.log"
@@ -965,9 +965,13 @@ class TestExtWorkerRun(unittest.TestCase):
         q_ro = ewr.build_argv("qwen", "p.md", "hi", ".", 360, "qwen4-max", read_only=True)
         self.assertEqual(q_ro[q_ro.index("--approval-mode") + 1], "plan")
         self.assertIn("--safe-mode", q_ro)
-        c_ro = ewr.build_argv("claude", "p.md", "hi", ".", 360, "claude-opus-5-5", read_only=True)
+        c_ro = ewr.build_argv("claude", "p.md", "hi", ".", 360, "claude-opus-5-6", read_only=True)
         self.assertEqual(c_ro[c_ro.index("--effort") + 1], "low")
         self.assertEqual(c_ro[c_ro.index("--tools") + 1], "Read,Grep,Glob")
+        self.assertIsNotNone(ewr.routing_guard("claude", "claude-opus-5-5"))
+        self.assertIsNotNone(ewr.routing_guard("claude", "claude-sonnet-5-5"))
+        self.assertIsNone(ewr.routing_guard("claude", "claude-opus-5-6"))
+        self.assertIsNone(ewr.routing_guard("claude", "claude-sonnet-5-6"))
         cp = self.ewr("--cli", "vibe", "--prompt", "PROMPT_UI.md", "--log", "v.log", "--read-only", "--dry-run")
         self.assertEqual(cp.returncode, 0, cp.stdout.decode())
         self.assertIn("--thinking low", cp.stdout.decode())
