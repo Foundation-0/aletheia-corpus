@@ -171,21 +171,26 @@ def octonion_axioms(table):
     for (x, v), (y, w) in product(pairs, repeat=2):
         require(dot(multiply(x, y), multiply(v, w)) + dot(multiply(x, w), multiply(v, y))
                 == 2 * (x == v) * (y == w), "polarized norm multiplicativity")
+    moufang = set()
     for (x, v), y, z in product(pairs, basis, basis):
         require(equal_sums((multiply(multiply(x, y), multiply(z, v)),
                             multiply(multiply(v, y), multiply(z, x))),
                            (multiply(multiply(x, multiply(y, z)), v),
                             multiply(multiply(v, multiply(y, z)), x))), "middle Moufang")
+        moufang.add("middle")
         require(equal_sums((multiply(x, multiply(y, multiply(v, z))),
                             multiply(v, multiply(y, multiply(x, z)))),
                            (multiply(multiply(multiply(x, y), v), z),
                             multiply(multiply(multiply(v, y), x), z))), "left Moufang")
+        moufang.add("left")
         require(equal_sums((multiply(multiply(multiply(z, x), y), v),
                             multiply(multiply(multiply(z, v), y), x)),
                            (multiply(z, multiply(x, multiply(y, v))),
                             multiply(z, multiply(v, multiply(y, x))))), "right Moufang")
+        moufang.add("right")
     require(multiply(multiply(2, 3), 5) == 8 and multiply(2, multiply(3, 5)) == -8,
             "nonassociativity witness")
+    return {"moufang_identities": len(moufang), "octonion_basis": len(table)}
 
 
 def hermitian(entries):
@@ -251,7 +256,9 @@ def albert_axioms(table):
     commutators = {(i, j): combine((1, operators[i, j]), (-1, operators[j, i]))
                    for i, j in product(ids, repeat=2)}
     # All terms have the same factor of eight from the doubled product.
+    polarizations = 0
     for i, j, k in combinations_with_replacement(ids, 3):
+        polarizations += 1
         residue = combine(*((coefficient, commutators[u, r])
                             for p, q, r in ((i, j, k), (j, k, i), (k, i, j))
                             for u, coefficient in structure[p, q].items()))
@@ -264,6 +271,7 @@ def albert_axioms(table):
         result = jordan(jordan(square, right, table), left, table)
         require(bool(result) and result == jordan(square, jordan(right, left, table), table),
                 "concrete Jordan identity")
+    return polarizations, size
 
 
 def slot_matrices(point, table):
@@ -385,21 +393,41 @@ def verify_sos():
 
     # Slice representatives: a^2=1-x, s=1, n=1-t. Keep all deficits
     # as polynomials before quotienting by the three slice equations.
+    slice_a = 1 - a ** 2 - x
+    slice_c = 1 - s
+    slice_e = 1 - t - n
+    # Exact decompositions: every deficit factor is a sum of squares with
+    # positive coefficients plus a slice equation times a polynomial, so
+    # nonnegativity on the slice reduces to these verified identities.
+    require(gap(x) == (x - F(1, 3)) ** 2 * (F(1, 3) + a ** 2) + (x - F(1, 3)) ** 2 * slice_a,
+            "cubic deficit decomposition in x")
+    require(gap(t) == (t - F(1, 3)) ** 2 * (F(1, 3) + n) + (t - F(1, 3)) ** 2 * slice_e,
+            "cubic deficit decomposition in t")
+    require(1 - u == (c ** 2 - d ** 2) ** 2 + slice_c * (1 + s),
+            "balance deficit decomposition")
+    require(t - l == (c * e - d * f) ** 2 + slice_c * t,
+            "alignment deficit decomposition")
+    require(1 - t + z == n + z + slice_e, "transverse factor decomposition")
+    require(x * (1 - x) ** 2 == (b * a ** 2) ** 2 + slice_a * x * (1 - x + a ** 2),
+            "cubic factor decomposition in x")
+    require(t * (1 - t) ** 2 == (e * n) ** 2 + (f * n) ** 2 + slice_e * t * (1 - t + n),
+            "cubic factor decomposition in t")
     p = x * (1 - x) ** 2
     r = t * (1 - t) ** 2
-    squares = (BOUND * gap(x) + p * gap(t)
-               + p * r * (c ** 2 - d ** 2) ** 2
-               + p * u * (1 - t) ** 2 * (c * e - d * f) ** 2
-               + p * u * l * (1 - t + z) * sum(v ** 2 for v in h[:4]))
+    squares = (BOUND * gap(x),
+               p * gap(t),
+               p * r * (c ** 2 - d ** 2) ** 2,
+               p * u * (1 - t) ** 2 * (c * e - d * f) ** 2,
+               p * u * l * (1 - t + z) * sum(v ** 2 for v in h[:4]))
     a4b2 = a ** 4 * x
-    corrections = ((1 - a ** 2 - x) * x * (1 - x + a ** 2) * u * l * z ** 2
-                   + p * (1 - s) * (r * (1 + s) + u * (1 - t) ** 2 * t)
-                   + p * u * l * (1 - t - n) * (1 - t + z))
-    require(not (BOUND ** 2 - factors(point) ** 2 - squares - corrections),
+    corrections = ((1 - a ** 2 - x) * x * (1 - x + a ** 2) * u * l * z ** 2,
+                   p * (1 - s) * (r * (1 + s) + u * (1 - t) ** 2 * t),
+                   p * u * l * (1 - t - n) * (1 - t + z))
+    require(not (BOUND ** 2 - factors(point) ** 2 - sum(squares) - sum(corrections)),
             "full squared bound certificate")
     require(factors(point) ** 2 == a4b2 * u * l * z ** 2, "squared trace factors")
-    return {"bound": str(BOUND), "gap_centers": ["1/3", "1/3"],
-            "square_groups": 5, "slice_corrections": 3}
+    return {"bound": str(BOUND), "gap_centers": [str(F(1, 3))] * 2,
+            "square_groups": len(squares), "slice_corrections": len(corrections)}
 
 
 def witness_points():
@@ -415,19 +443,23 @@ def witness_points():
             ("four_components", (F(1, 2), F(-1, 2), F(1, 2), F(1, 2))),
         ):
             h = (0, 0, 0, 0, *(a * v for v in direction))
-            yield f"{sign:+d}_{label}", (a, b * sign, sqrt2 * F(1, 2), sqrt2 * F(1, 2),
-                                         sqrt6 * F(1, 6), sqrt6 * F(1, 6), *h), sign * BOUND
-    yield "interior_axis", (*map(F, ("3/5", "4/5", "4/5", "3/5", "12/25", "16/25")),
-                            0, 0, 0, 0, F(3, 5), 0, 0, 0), None
-    yield "interior_mixed", (*map(F, ("5/13", "-12/13", "8/17", "15/17", "3/13", "4/13")),
-                             F(36, 65), 0, 0, 0, 0, F(48, 65), 0, 0), None
-    yield "quaternionic", (*map(F, ("3/5", "4/5", "5/13", "12/13", "12/25", "16/25")),
-                          0, F(3, 5), 0, 0, 0, 0, 0, 0), F(0)
+            point = (a, b * sign, sqrt2 * F(1, 2), sqrt2 * F(1, 2),
+                     sqrt6 * F(1, 6), sqrt6 * F(1, 6), *h)
+            yield "saturation", f"{sign:+d}_{label}", point, sign * BOUND
+    yield ("rational", "interior_axis", (*map(F, ("3/5", "4/5", "4/5", "3/5", "12/25", "16/25")),
+                                         0, 0, 0, 0, F(3, 5), 0, 0, 0), None)
+    yield ("rational", "interior_mixed", (*map(F, ("5/13", "-12/13", "8/17", "15/17", "3/13", "4/13")),
+                                          F(36, 65), 0, 0, 0, 0, F(48, 65), 0, 0), None)
+    yield ("rational", "quaternionic", (*map(F, ("3/5", "4/5", "5/13", "12/13", "12/25", "16/25")),
+                                        0, F(3, 5), 0, 0, 0, 0, 0, 0), F(0))
 
 
 def verify_witnesses(table):
     rows = {}
-    for name, point, target in witness_points():
+    counts = {"saturation_witnesses": 0, "rational_slice_witnesses": 0}
+    kinds = {"saturation": "saturation_witnesses", "rational": "rational_slice_witnesses"}
+    for kind, name, point, target in witness_points():
+        counts[kinds[kind]] += 1
         a, b, c, d, e, f, *h = point
         lift = Radical.lift if isinstance(a, Radical) else F
         require(all(v == lift(1) for v in (a * a + b * b, c * c + d * d,
@@ -450,19 +482,33 @@ def verify_witnesses(table):
         rows[name] = {"point": [list(map(str, lift(v))) if isinstance(a, Radical) else str(v)
                                 for v in point],
                       "Q": str(q[0] if isinstance(q, Radical) else q)}
-    return rows
+    return rows, counts
 
 
 def mathematics():
     table = fano_table()
-    octonion_axioms(table)
+    octonion_counts = octonion_axioms(table)
+    polarizations, albert_basis = albert_axioms(table)
+    polynomials = verify_polynomial(table)
+    sos = verify_sos()
+    witnesses, witness_counts = verify_witnesses(table)
     certificate = {"version": 1, "variables": list(VARIABLES), "fano": table,
-                   "algebra": {"albert_basis": 27, "octonion_basis": 8,
-                               "jordan_polarizations": 3654, "moufang_identities": 3},
-                   "polynomials": verify_polynomial(table), "sos": verify_sos(),
-                   "witnesses": verify_witnesses(table)}
-    albert_axioms(table)
-    return certificate
+                   "algebra": {"albert_basis": albert_basis,
+                               "octonion_basis": octonion_counts["octonion_basis"],
+                               "jordan_polarizations": polarizations,
+                               "moufang_identities": octonion_counts["moufang_identities"]},
+                   "polynomials": polynomials, "sos": sos, "witnesses": witnesses}
+    counts = {"variables": len(VARIABLES), "q_monomials": len(polynomials["Q"]),
+              "g8_terms": sum(len(terms) for _, terms in polynomials["G8"]),
+              "r_terms": sum(len(terms) for _, terms in polynomials["R"]),
+              "g8_trace_terms": len(polynomials["trace_G8"]),
+              "albert_basis": albert_basis,
+              "octonion_basis": octonion_counts["octonion_basis"],
+              "jordan_polarizations": polarizations,
+              "moufang_identities": octonion_counts["moufang_identities"],
+              "bound": sos["bound"], "square_groups": sos["square_groups"],
+              "slice_corrections": sos["slice_corrections"], **witness_counts}
+    return certificate, counts
 
 
 def compare_certificate(root, computed):
@@ -472,15 +518,19 @@ def compare_certificate(root, computed):
             raise CertificateFailure("certificate bytes differ from live mathematics")
 
 
-def validated_root(argument, skip_hashes):
+def validated_root(argument, skip_hashes, guard_skip):
     raw = os.path.join(os.getcwd(), os.fspath(argument))
+    if guard_skip:
+        # The invoking bundle checker already guarded this root.
+        return Path(raw).resolve(strict=True)
     current = os.sep
     for component in raw.split(os.sep):
         if component:
             current = os.path.join(current, component)
         if not stat.S_ISDIR(os.lstat(current).st_mode):
             raise OSError("root contains a symlink or non-directory")
-    gate = Path(raw).joinpath("verify_bundle.py")
+    # The guard runs next to this script; the audited root is passed as data.
+    gate = Path(__file__).resolve().parent.joinpath("verify_bundle.py")
     if not stat.S_ISREG(os.lstat(gate).st_mode):
         raise OSError("guard must be a regular file")
     command = [sys.executable, "-I", "-B", str(gate), "--guard-only", "--root", raw]
@@ -498,15 +548,16 @@ def main():
     group = cli.add_mutually_exclusive_group()
     group.add_argument("--pure-math", action="store_true")
     group.add_argument("--unsealed", action="store_true")
+    cli.add_argument("--guard-skip", action="store_true", help=argparse.SUPPRESS)
     args = cli.parse_args()
     try:
-        root = validated_root(args.root, args.pure_math or args.unsealed)
+        root = validated_root(args.root, args.pure_math or args.unsealed, args.guard_skip)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"GUARD REJECT {error}", file=sys.stderr)
         return 4
     stage = "math"
     try:
-        certificate = mathematics()
+        certificate, counts = mathematics()
         if not args.pure_math:
             stage = "certificate"
             compare_certificate(root, certificate)
@@ -520,6 +571,7 @@ def main():
         print(f"CRASH {stage} {type(error).__name__}", file=sys.stderr)
         return 5
     print("PASS sparse Hermitian matrices")
+    print(json.dumps(counts, sort_keys=True))
     return 0
 
 

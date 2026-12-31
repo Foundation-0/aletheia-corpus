@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kill Count — Jacob Budnitz</title>
+<meta name="description" content="Counterexamples, negative answers and corrections from Jacob Budnitz’s research archive, with links to public proofs where available.">
+<link rel="canonical" href="https://jacobbudnitz.com/kill-count.html">
+<link rel="icon" href="images/favicon.ico">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black: #000;
+    --red: #ff2b20;
+    --red-dark: #7a0a05;
+    --yellow: #ffe14d;
+    --cyan: #35e6ff;
+    --green: #4dff88;
+    --pink: #ff6bf2;
+    --orange: #ff9a3c;
+    --white: #f4f4f4;
+    --dim: #98a0b8;
+    --panel: #05060d;
+    --line: #1b1e33;
+    --pixel: "Press Start 2P", "Courier New", monospace;
+    --term: "VT323", "Courier New", monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    background: var(--black);
+    color: var(--white);
+  }
+
+  body {
+    font-family: var(--term);
+    font-size: 20px;
+    line-height: 1.15;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    -webkit-font-smoothing: none;
+    font-smooth: never;
+  }
+
+  #stars {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    image-rendering: pixelated;
+  }
+
+  /* CRT scanlines */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    background: repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.22) 2px 4px);
+  }
+
+  .wrap {
+    position: relative;
+    z-index: 1;
+    height: 100dvh;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 14px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  /* ---------- HUD ---------- */
+  .hud {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1.7;
+  }
+  .hud div:last-child { text-align: right; }
+  .hud .label { color: var(--red); display: block; }
+  .hud .value { color: var(--white); display: block; }
+
+  /* ---------- Title ---------- */
+  .title { text-align: center; }
+
+  h1 {
+    margin: 4px 0 0;
+    font-family: var(--pixel);
+    font-weight: 400;
+    font-size: clamp(20px, 6.3vw, 68px);
+    line-height: 1.2;
+    color: var(--red);
+    text-shadow: 0.07em 0.07em 0 var(--red-dark);
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  h1 .num { color: var(--red); display: inline-block; min-width: 2ch; text-align: left; }
+
+  .tagline {
+    margin: 12px 0 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-family: var(--pixel);
+    font-size: clamp(7px, 1.5vw, 11px);
+    line-height: 1.6;
+    color: var(--cyan);
+  }
+  .sprite { width: 33px; height: 24px; flex: none; image-rendering: pixelated; animation: bob 1s steps(2) infinite; }
+  .sprite:last-child { animation-delay: .5s; }
+  @keyframes bob { 50% { transform: translateY(3px); } }
+
+  /* ---------- Board ---------- */
+  .board {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 4px solid var(--white);
+    box-shadow: 0 0 0 4px var(--black), 0 0 0 8px var(--red);
+    margin: 8px 8px 0;
+  }
+
+  .board-head, .board-foot {
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1.6;
+    padding: 10px 14px;
+    display: grid;
+    grid-template-columns: 6ch 1fr auto;
+    gap: 14px;
+    align-items: center;
+  }
+  .board-head {
+    color: var(--red);
+    border-bottom: 4px solid var(--white);
+  }
+  .board-head span:last-child { padding-right: 18px; }
+  .board-foot {
+    grid-template-columns: 1fr auto;
+    color: var(--dim);
+    border-top: 4px solid var(--white);
+  }
+  .board-foot .hint { color: var(--yellow); animation: blink 1s steps(2) infinite; }
+  .board-foot .hint.done { animation: none; color: var(--dim); }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border-bottom: 4px solid var(--white);
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1;
+  }
+  .search label { color: var(--yellow); white-space: nowrap; }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--term);
+    font-size: 22px;
+    line-height: 1;
+    color: var(--white);
+    background: var(--black);
+    border: 2px solid var(--dim);
+    border-radius: 0;
+    padding: 5px 8px 4px;
+    caret-color: var(--yellow);
+    text-transform: uppercase;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .search input::placeholder { color: #5b6280; opacity: 1; }
+  .search input:focus { outline: none; border-color: var(--yellow); }
+  .search input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
+  .search button {
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1;
+    color: var(--black);
+    background: var(--white);
+    border: 0;
+    border-radius: 0;
+    padding: 9px 10px 8px;
+    cursor: pointer;
+    box-shadow: 4px 4px 0 var(--red-dark);
+  }
+  .search button:hover, .search button:focus-visible { background: var(--yellow); outline: none; }
+  .search button:active { transform: translate(4px, 4px); box-shadow: none; }
+
+  .empty {
+    font-family: var(--pixel);
+    font-size: 12px;
+    line-height: 1.8;
+    color: var(--red);
+    text-align: center;
+    padding: 48px 16px;
+  }
+  .list [hidden], .search [hidden] { display: none; }
+
+  .list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: scroll;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  /* Firefox only. Chrome and Safari use the ::-webkit-scrollbar rules below,
+     which keep the bar visible at all times (standard properties would override them). */
+  @supports not selector(::-webkit-scrollbar) {
+    .list { scrollbar-width: auto; scrollbar-color: var(--red) #0d0f1c; }
+  }
+  .list:focus-visible { outline: 4px solid var(--yellow); outline-offset: -4px; }
+  .list::-webkit-scrollbar { width: 16px; }
+  .list::-webkit-scrollbar-track {
+    background: #0d0f1c;
+    border-left: 4px solid var(--white);
+  }
+  .list::-webkit-scrollbar-thumb {
+    background: var(--red);
+    border: 2px solid var(--red-dark);
+    border-left: 6px solid var(--white);
+  }
+
+  .stage {
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1.6;
+    color: var(--black);
+    background: var(--red);
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+  }
+  .stage.novel { background: var(--dim); }
+
+  .row {
+    display: grid;
+    grid-template-columns: 6ch 1fr auto;
+    gap: 14px;
+    align-items: start;
+    padding: 14px 14px 13px;
+    border-bottom: 2px dashed var(--line);
+    position: relative;
+  }
+  .row:hover, .row:focus-within { background: #0d1024; }
+  .row:hover::before, .row:focus-within::before {
+    content: "";
+    position: absolute;
+    left: 2px;
+    top: 16px;
+    border: 5px solid transparent;
+    border-left: 8px solid var(--white);
+  }
+
+  .rank {
+    font-family: var(--pixel);
+    font-size: 12px;
+    line-height: 1.5;
+    padding-left: 4px;
+  }
+  .who {
+    font-family: var(--pixel);
+    font-size: 12px;
+    line-height: 1.5;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+  .star {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 8px;
+    vertical-align: -1px;
+    background: var(--yellow);
+    clip-path: polygon(45% 0, 55% 0, 55% 27%, 64% 27%, 64% 36%, 100% 36%, 100% 45%, 82% 45%, 82% 55%, 73% 55%, 73% 73%, 82% 73%, 82% 100%, 64% 100%, 64% 82%, 36% 82%, 36% 100%, 18% 100%, 18% 73%, 27% 73%, 27% 55%, 18% 55%, 18% 45%, 0 45%, 0 36%, 36% 36%, 36% 27%, 45% 27%);
+  }
+  .badge {
+    display: inline-block;
+    font-family: var(--pixel);
+    font-size: 8px;
+    line-height: 1;
+    color: var(--green);
+    border: 2px solid var(--green);
+    padding: 3px 4px 2px;
+    margin-left: 8px;
+    vertical-align: 2px;
+    white-space: nowrap;
+  }
+  .claim { margin-top: 5px; font-size: 22px; color: var(--white); }
+  .kill { margin-top: 2px; font-size: 20px; color: var(--dim); max-width: 84ch; }
+
+  .c0 .rank, .c0 .who { color: var(--yellow); }
+  .c1 .rank, .c1 .who { color: var(--cyan); }
+  .c2 .rank, .c2 .who { color: var(--green); }
+  .c3 .rank, .c3 .who { color: var(--pink); }
+  .c4 .rank, .c4 .who { color: var(--orange); }
+  .row.is-novel .rank, .row.is-novel .who { color: var(--dim); }
+
+  .links {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: stretch;
+    min-width: 13ch;
+  }
+  .proof {
+    font-family: var(--pixel);
+    font-size: 10px;
+    line-height: 1;
+    text-align: center;
+    text-decoration: none;
+    color: var(--black);
+    background: var(--yellow);
+    padding: 9px 10px 8px;
+    box-shadow: 4px 4px 0 var(--red-dark);
+    white-space: nowrap;
+  }
+  .proof:hover, .proof:focus-visible {
+    background: var(--white);
+    outline: none;
+    box-shadow: 4px 4px 0 var(--red);
+  }
+  .proof:active { transform: translate(4px, 4px); box-shadow: none; }
+  .proof.none {
+    color: var(--dim);
+    background: transparent;
+    box-shadow: none;
+    border: 2px dashed #3a4060;
+    padding: 7px 8px 6px;
+  }
+
+  /* ---------- Footer ---------- */
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 18px;
+    font-family: var(--pixel);
+    font-size: 9px;
+    line-height: 1.7;
+    color: var(--dim);
+    padding: 8px 8px 0;
+  }
+  .foot nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .foot a { color: var(--cyan); text-decoration: none; }
+  .foot a:hover, .foot a:focus-visible { color: var(--yellow); outline: none; text-decoration: underline; }
+
+  noscript p { font-family: var(--pixel); font-size: 10px; line-height: 1.8; padding: 20px; color: var(--yellow); }
+
+  /* Short viewports: let the page scroll and give the list a fixed window */
+  @media (max-height: 620px) {
+    .wrap { height: auto; }
+    .board { flex: none; }
+    .list { flex: none; height: 440px; }
+  }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 10px 8px 10px; gap: 10px; }
+    .hud { font-size: 8px; }
+    .sprite { display: none; }
+    .board { margin: 8px 8px 0; }
+    .board-head { grid-template-columns: 5ch 1fr; }
+    .board-head span:last-child { display: none; }
+    .board-head, .board-foot, .stage { font-size: 8px; padding: 8px 10px; }
+    .search { font-size: 8px; padding: 8px 10px; gap: 8px; }
+    .search button { font-size: 8px; }
+    .row { grid-template-columns: 5ch 1fr; gap: 10px; padding: 12px 10px; }
+    .rank, .who { font-size: 10px; }
+    .links { grid-column: 2; flex-direction: row; flex-wrap: wrap; min-width: 0; margin-top: 4px; }
+    .foot { font-size: 8px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sprite, .board-foot .hint { animation: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+
+<div class="wrap">
+  <header class="hud">
+    <div><span class="label">PLAYER 1</span><span class="value">J. BUDNITZ</span></div>
+    <div><span class="label">LAST UPDATE</span><span class="value" id="updated">27 DEC 2026</span></div>
+  </header>
+
+  <div class="title">
+    <!-- The archive builder synchronizes the displayed totals with the ranked rows below. -->
+    <h1 id="kill-title" aria-label="Kill count: 50">KILL COUNT: <span class="num" id="count" aria-hidden="true">50</span></h1>
+    <p class="tagline">
+      <svg class="sprite" viewBox="0 0 11 8" aria-hidden="true"></svg>
+      <span>CONJECTURES, THEOREMS AND OPEN QUESTIONS SHOT DOWN</span>
+      <svg class="sprite" viewBox="0 0 11 8" aria-hidden="true"></svg>
+    </p>
+  </div>
+
+  <main class="board" aria-labelledby="kill-title">
+    <div class="search" role="search">
+      <label for="q">SEARCH</label>
+      <input id="q" type="search" placeholder="Name or topic" autocomplete="off" autocapitalize="off" spellcheck="false" aria-controls="list">
+      <button type="button" id="clear" hidden>CLEAR</button>
+    </div>
+    <div class="board-head" aria-hidden="true">
+      <span>RANK</span><span>TARGET</span><span>PROOF</span>
+    </div>
+    <ol class="list" id="list" tabindex="0" aria-label="Disproved claims. Scrollable list."></ol>
+    <div class="board-foot">
+      <span id="tally" aria-live="polite">50 LIKELY PRIORITY</span>
+      <span class="hint" id="hint">SCROLL FOR MORE</span>
+    </div>
+    <noscript><p>This list needs JavaScript. Public proofs are linked from the <a href="/mathematics" style="color:#35e6ff">proof archive</a>.</p></noscript>
+  </main>
+
+  <footer class="foot">
+    <span>THE COUNT INCLUDES ONLY LIKELY-PRIORITY REFUTATIONS.</span>
+    <nav aria-label="Site">
+      <a href="/mathematics">&lt; PROOF ARCHIVE</a>
+      <a href="math-proof-priority.html">PRIORITY REVIEW</a>
+      <a href="index.html">HOME</a>
+    </nav>
+  </footer>
+</div>
+
+<script>
+/* ------------------------------------------------------------------
+   DATA. One object per row. Use the claim-level Priority Review to place
+   entries. Only the priority group contributes to the headline count.
+
+   who     author(s) of the claim (shown in the pixel font, uppercased)
+   claim   which conjecture / theorem / question
+   kill    one line on what the counterexample shows
+   links   [{ slug }] for an archive anchor, or [{ href, label }] for an
+           outside link. Leave empty when no public proof page exists.
+   lean    true when Lean checks the counterexample, not necessarily every extension
+   top     true for the four strongest cases named in the handoff
+   group   priority for likely priority on the refutation, novel for an
+           assessed novel contribution without likely priority on the refutation
+------------------------------------------------------------------- */
+const ARCHIVE_URL = "/mathematics/";
+
+const SECTIONS = [
+  { id: "priority", label: "LIKELY PRIORITY" },
+  { id: "novel", label: "NOVEL CONTRIBUTIONS - OUTSIDE THE COUNT" }
+];
+
+const KILLS = [
+  { group: "priority", who: "Alon–Grytczuk–Hałuszczak–Riordan / Wood", claim: "Conjecture 1 and Open Problem 3.24 on nonrepetitive edge coloring",
+    kill: "No universal linear degree bound holds for the nonrepetitive chromatic index. For every constant C, some finite graph of girth at least 20,008 forces a repetitive simple path in every CΔ-edge-coloring.",
+    links: [{ slug: "nonrepetitive-chromatic-index" }], lean: true, top: true },
+  { group: "priority", who: "Develin–Sullivant", claim: "Conjecture 2.5 on treewidth and Markov width",
+    kill: "Markov width is unbounded even among graphs of treewidth exactly nine.",
+    links: [{ slug: "markov-treewidth" }], lean: true, top: true },
+  { group: "priority", who: "Jain–Tu", claim: "Question 2.5 on treewidth and local Hilbert distortion",
+    kill: "Diamond metrics require arbitrarily large local Hilbert distortion even when the comparison graph has treewidth three.",
+    links: [{ slug: "unbounded-local-hilbert-distortion-at-treewidth-three" }], top: true },
+  { group: "priority", who: "Develin–Sullivant", claim: "Conjecture 2.4 on planar Markov width",
+    kill: "Square grids have unbounded Markov width. A 7n by 7n grid requires moves of degree at least n for every n ≥ 3.",
+    links: [{ slug: "grid-markov-width" }], lean: true },
+  { group: "priority", who: "Wood / Kündgen–Pelsmajer", claim: "Open Problem 4.11 on treewidth and nonrepetitive coloring",
+    kill: "Neither path- nor stroll-nonrepetitive chromatic number is polynomially bounded in treewidth. For every n, a finite graph of treewidth at most (4n + 3)² requires at least 2ⁿ colors.",
+    links: [{ slug: "treewidth-lower-bound" }], lean: true },
+  { group: "priority", who: "Tianyi Tao", claim: "Question 5.3 on quadratic nonrepetitive coloring of rook graphs",
+    kill: "The nonrepetitive chromatic number of the n-by-n rook graph is o(n²), even for strolls, answering the quadratic lower-bound question negatively.",
+    links: [{ slug: "subquadratic-rook-colorings" }], lean: true },
+  { group: "priority", who: "Wood", claim: "Open Problem 4.4 on walk-nonrepetitive coloring of trees",
+    kill: "No absolute additive constant above the maximum degree suffices on trees. Complete rooted trees force a gap growing at least as Δ^(1/3).",
+    links: [{ slug: "walk-coloring-trees" }], lean: true },
+  { group: "priority", who: "Brzozowska–Fudali", claim: "Equations (1.1) and (2.4) on eight-translate coverings",
+    kill: "The printed scale 3/7 for eight translates of a triangle and near-triangular trapezoids through ratio 1/6 is strictly too large. The exact scale is 20/47 through base ratio 1/5, with a unique optimal placement on the triangle.",
+    links: [{ slug: "exact-covering-scale-for-eight-translates-of-a-triangle", label: "Triangle" }, { slug: "the-exact-eight-translate-scale-of-near-triangular-trapezoids", label: "Trapezoid" }], lean: true },
+  { group: "priority", who: "Brešar–Klavžar–Samadi", claim: "Conjecture 1 on total two-coalitions",
+    kill: "Regular graphs beat the conjectured bound in every even degree from six and every odd degree from nine.",
+    links: [{ slug: "regular-total-two" }] },
+  { group: "priority", who: "Kahle–Rauh–Sullivant", claim: "Interior point property for binary K₃,₃ and G₁₅₄",
+    kill: "Two six-row tables on K₃,₃ and two ten-row tables on G₁₅₄ lie in interior fibers yet cannot be connected by any quadratic exchange. Both obstructions extend to all finite state counts of at least two.",
+    links: [{ slug: "interior-fibers", label: "K₃,₃" }, { slug: "deleted-edge-fibers", label: "G₁₅₄" }], lean: true },
+  { group: "priority", who: "Dębski–Grytczuk–Pawlik", claim: "Conjecture 3 on five-letter complete bifurcate trees",
+    kill: "An explicit 8,673-rule strategy for Bob forces a square on five letters in at most 97 insertions from any one-letter word, ruling out a complete bifurcate tree.",
+    links: [{ slug: "online-thue-six-letter-lower-bound" }], lean: true },
+  { group: "priority", who: "Alshammari–Kitaev–Pyatkin", claim: "Conjecture 1 on toroidal grid representations",
+    kill: "Three copies per vertex suffice on every three-row torus, including every length from five on covered by the proposed four-copy requirement.",
+    links: [{ slug: "three-row-torus" }], lean: true },
+  { group: "priority", who: "Bujtás–Iršič Chenoweth–Klavžar–Zhang", claim: "Problem 1(ii) on the packing-domination gap in strong tori",
+    kill: "For two equal cycles of length 4d² + 2d + 1, the product of the factor values exceeds the strong-product value by 2d.",
+    links: [{ slug: "an-unbounded-packing-domination-gap" }] },
+  { group: "priority", who: "Brzozowska–Fudali", claim: "Equation (2.3) on seven-translate trapezoid coverings",
+    kill: "Their formula leaves the constant 5/11 plateau at base ratio 1/9. In fact the exact seven-translate scale stays 5/11 all the way through base ratio 1/5.",
+    links: [{ slug: "the-exact-seven-translate-scale-of-near-triangular-trapezoids" }], lean: true },
+  { group: "priority", who: "Barr–Biedl", claim: "Conjecture 2 on five-coupled-choosability of IO-graphs",
+    kill: "A 181-vertex IO-graph has a five-list assignment that blocks all twenty possible ordered color pairs at a boundary vertex and its exterior face.",
+    links: [{ slug: "an-io-graph-that-is-not-5-coupled-choosable" }] },
+  { group: "priority", who: "Ghosh–Schwarzentruber", claim: "Conjecture 38 on iterated majority limits",
+    kill: "A depth-two formula on uniform branching trees has true limiting probability one and iterated limiting probability zero.",
+    links: [{ slug: "majority-zero-one" }], lean: true },
+  { group: "priority", who: "Gawendowicz–Lenzner–Weyand", claim: "Suggested sublinear price of anarchy",
+    kill: "For every integer link price α ≥ 2, a sufficiently large metric star is stable under bilateral neighbourhood deviations yet costs at least α/5 times the optimum.",
+    links: [{ slug: "bilateral-star" }], lean: true },
+  { group: "priority", who: "Obraztsova et al.", claim: "Pure candidacy equilibrium under minimax approval voting",
+    kill: "For every number of seats, there is an election in which every set of entrants leaves someone an incentive to enter or withdraw.",
+    links: [{ slug: "mav-candidacy" }], lean: true },
+  { group: "priority", who: "Grytczuk–Kordulewski–Pawlik", claim: "Question 7 on the rightmost square-free extensions",
+    kill: "For every t, a four-letter square-free word blocks all insertions in its final t gaps, including append. The same obstruction can hold at both ends at once.",
+    links: [{ slug: "blocked-gaps" }], lean: true },
+  { group: "priority", who: "Herrman–Wisdom", claim: "Question 3.1 on one-leak resilience",
+    kill: "The Cartesian product Kₙ □ P₃ needs n + 2 initial vertices with one leak, up from n for ordinary forcing. The companion direct-product calculation also finds failures of resilience.",
+    links: [{ slug: "one-leak-forcing-across-three-complete-layers", label: "Cartesian product" }, { slug: "leaky-forcing-in-direct-products-with-the-paw", label: "Direct product" }], lean: true },
+  { group: "priority", who: "Paten–Woodruff", claim: "Conjecture 7.1 and Problem 7.2 on flagged tableaux",
+    kill: "A type A₃ Demazure crystal has no flagged skew realization. A flagged shifted function also has a negative key coefficient.",
+    links: [{ slug: "two-counterexamples-for-flagged-tableaux" }] },
+  { group: "priority", who: "Kuznetsov", claim: "Strong completeness for standard PSCL models",
+    kill: "One hypothesis forces every standard model to have at most two elements. Distributivity then holds in every such model, yet a five-element lattice shows it cannot be derived.",
+    links: [{ slug: "pscl-strong-incompleteness" }], lean: true },
+  { group: "priority", who: "Saarela–Vanhatalo", claim: "Conjecture 31 - four letters suffice",
+    kill: "At length 87, four letters allow at most 70 holes in an unbordered partial word. Five letters attain the unrestricted optimum of 71. The original question is due to Blanchet-Sadri and coauthors.",
+    links: [{ slug: "four-letters" }] },
+  { group: "priority", who: "Kurz", claim: "Conjecture 1 on forbidden cluster patterns",
+    kill: "Connected profiles of 258 and 559 agents freeze into the two excluded patterns: four consecutive singletons, and a triple of singletons with two pairs on each side.",
+    links: [{ slug: "cluster-patterns" }], lean: true },
+  { group: "priority", who: "Bhardwaj et al.", claim: "Remark 4.4 on positivity of the cubic independence quotient",
+    kill: "A connected 110-vertex graph has independence polynomial (1 + x)(1 + 109x − 3x² + 292x³), giving a negative quadratic coefficient and failing unimodality. A 97-vertex graph achieves zero.",
+    links: [{ slug: "cubic-independence-quotient" }], lean: true },
+  { group: "priority", who: "Brandt–Bullinger–Wilczynski", claim: "Conjectured minimality of the fifteen-agent example",
+    kill: "A thirteen-agent anonymous hedonic game has strict generally single-peaked preferences and no individually stable partition.",
+    links: [{ slug: "no-individually-stable-partition-with-thirteen-agents" }] },
+  { group: "priority", who: "Lundqvist–Schulze–Stokes", claim: "Conjectures 6.1 and 6.2 on symmetric liftings",
+    kill: "The fourfold example has two identical nonzero coplanarity conditions. The December 27 reissue extends it to all cyclic orders divisible by four, with arbitrarily large nullity.",
+    links: [{ slug: "gain-counts-and-fourfold-symmetry" }], lean: true },
+  { group: "priority", who: "AFTD", claim: "OP-2654 on testing compatibility",
+    kill: "A twelve-good instance is incompatible although every proper restriction is compatible, so even testing every eleven-good subset can miss the obstruction.",
+    links: [{ slug: "partition-rank-compatibility" }], lean: true },
+  { group: "priority", who: "Cruickshank–Dewar–Kitson", claim: "Conjecture 4.20 on algebraic connectivity in the maximum norm",
+    kill: "Ten points in five dimensions give five isomorphic coordinate trees. Each has algebraic connectivity above 3/10, while the balanced double star lies below 3/10.",
+    links: [{ slug: "ten-points" }], lean: true },
+  { group: "novel", who: "Graffiti.pc", claim: "Conjecture 281 on total domination",
+    kill: "The ratio to the proposed bound approaches its sharp supremum of two. AI Village reported the disproof earlier.",
+    links: [{ slug: "total-domination" }], lean: true },
+  { group: "novel", who: "Graffiti.pc", claim: "Conjecture 328 on well total dominated graphs",
+    kill: "The complement matching condition allows minimal total dominating sets of sizes 2 and r for every r ≥ 3. AI Village reported the disproof earlier.",
+    links: [{ slug: "total-domination" }], lean: true },
+
+  { group: "novel", who: "Wang–Jahanbani", claim: "Conjecture 1 on balanced spiders",
+    kill: "A 701-vertex tree has signless Laplacian spectral radius divided by degree-ratio Sombor index above 107/4000. Every spider of the same order scores below 1/40. Zixuan He gave an earlier disproof for orders at least 10,001.",
+    links: [{ slug: "spider-ratio" }], lean: true },
+  { group: "priority", who: "Grytczuk-Kordulewski-Pawlik", claim: "Conjecture 11 - squarefree greedy insertion",
+    kill: "A 43-letter ternary seed has three legal internal insertions and gets stuck at length 48 after five prescribed moves. The single-letter case remains open.",
+    links: [{ slug: "nonchalant" }], lean: true },
+  { group: "priority", who: "Igarashi–Lackner–Nardi–Novaro", claim: "Section 4 question on repeated fair division",
+    kill: "Three agents and four goods with strictly positive additive valuations admit no three-round schedule that is simultaneously overall envy-free and envy-free up to one good in every round.",
+    links: [{ slug: "three-rounds-of-fair-division" }] },
+  { group: "priority", who: "Oki–Sato", claim: "Problem 6.2 on convex auction potentials",
+    kill: "A two-good, three-buyer unit-demand market with buyer-specific linear payment multipliers admits no convex potential matching scaled excess supply below the minimum equilibrium price, even after taking the convex hull of demand.",
+    links: [{ slug: "an-auction-without-a-convex-potential" }] },
+  { group: "priority", who: "Lambert", claim: "Are multiple-tier strictly local languages a conjunctive variety?",
+    kill: "No. When one letter has two possible readings, requiring every expansion to pass a single tier test can defeat any finite collection of context-sensitive projections.",
+    links: [{ slug: "subregular-phonology" }], lean: true },
+  { group: "priority", who: "Graf-Mayer", claim: "Proposed five-letter separator",
+    kill: "An explicit input-output tier grammar recognizes the five-letter language proposed as a separator.",
+    links: [{ slug: "alternating-tier" }], lean: true },
+  { group: "priority", who: "Graf-Mayer", claim: "Conjecture 3 - two class comparisons",
+    kill: "Piecewise-testable and strictly piecewise languages both sit properly inside the input-output tier class.",
+    links: [{ slug: "piecewise-output-tiers" }], lean: true },
+  { group: "priority", who: "Cerbai–Claesson–Ernst–Golab", claim: "Strict pattern maxima in the unrestricted comparison of Conjecture 8.8",
+    kill: "Patterns of length 16 with maxima 8 and 9 reverse the avoidance inequality at host lengths 24,000 and 48,000 when all host maxima are counted. Earlier reversals used equal pattern maxima or a fixed host maximum.",
+    links: [{ slug: "strict-maximum-counterexamples-for-cayley-permutations" }] },
+  { group: "priority", who: "Narayanan-Sabbagh-Voudouris", claim: "Equilibrium reachability on trees",
+    kill: "A 39-site tree with one vacancy has a closed cycle of placements. No improving sequence from them reaches equilibrium.",
+    links: [{ slug: "tree-reachability" }], lean: true },
+  { group: "priority", who: "AFTD", claim: "OP-2981 on penalized Nash welfare",
+    kill: "One legal execution achieves at most 22,000/79,347 of the maximin share, below the proposed guarantee.",
+    links: [{ slug: "penalized-welfare-share" }], lean: true },
+  { group: "priority", who: "Yuste-Ginel", claim: "Conjecture 1 on uncertain attacks",
+    kill: "Binary disjunctions and implications between edges always admit the majority of any three allowed graphs. Yuste-Ginel’s proposed encoding fails because three possible defeat graphs have an impossible majority.",
+    links: [{ slug: "yuste-ginel-pref-isaf" }], lean: true },
+  { group: "priority", who: "Jensen et al.", claim: "Ferrers rook graph gonality",
+    kill: "Theorem 4.6 gives five for the eight-cell board. Its gonality is exactly four. For boards with row lengths (a, 2, 1,…, 1) and b rows, a ≥ 4 and 3 ≤ b ≤ a, the gonality is a. The error b − 3 in Conjecture 3.3 is unbounded.",
+    links: [{ slug: "ferrers-rook-divisors" }], lean: true },
+  { group: "priority", who: "Burness–McMullin", claim: "Proposed composition characterization of multi-tiered strictly local functions",
+    kill: "Two length-preserving left-reading tier-based strictly 2-local functions compose to a function that defeats every finite choice of fixed input and output tiers.",
+    links: [{ slug: "composition-beyond-multi-tiered-strict-locality" }] },
+  { group: "priority", who: "Yolyan", claim: "Simultaneous tier-based output strictly local characterization",
+    kill: "A two-state map tracks parity over a binary alphabet. No simultaneous pair of left and right tier-based output strictly local maps computes it in either priority order.",
+    links: [{ slug: "weak-determinism-tosl" }], lean: true },
+  { group: "priority", who: "Hopper A. Clark", claim: "Conjecture 1.3 on Ulam words",
+    kill: "Already for four runs, no single affine binomial congruence decides membership under the ordinary convention with out-of-range coefficients zero.",
+    links: [{ slug: "ulam-and-repetition-games" }], lean: true },
+  { group: "priority", who: "Jakovac et al.", claim: "Problem 3 on sharpness in graph sabotage",
+    kill: "A degree-two trap caps visits at eight on the complete bipartite graph with parts of size ten and three, below the proposed nine. The strict improvement extends to infinitely many graphs.",
+    links: [{ slug: "bipartite-sabotage" }], lean: true },
+  { group: "priority", who: "Dargad–Larsson", claim: "Conjecture 7.1 on atomic weight",
+    kill: "At parameters (1, 3, 1, 6), the atomic weight is −1 instead of zero. A corrected dichotomy identifies the whole exceptional family.",
+    links: [{ slug: "truncated-support-weights" }], lean: true },
+  { group: "priority", who: "Hampe", claim: "Figure 2 - simultaneous insertion rules",
+    kill: "Two simultaneous insertion rules classified as non-star-free have star-free ranges outside strict locality.",
+    links: [{ slug: "epenthesis-star-free" }], lean: true },
+  { group: "priority", who: "Evans–Sergot–Stephenson", claim: "Completeness of the original KL2 calculus",
+    kill: "The known four-rule example for KL1 still works in KL2. Its added negation rules cannot derive the missing consequence.",
+    links: [{ slug: "presa-kl2-infinite" }], lean: true },
+  { group: "priority", who: "Magri", claim: "Curio 9 – no makeable contract",
+    kill: "A 32–8 bridge deal defeats every contract. Its 24-point gap exceeds the proposed maximum of 20.",
+    links: [{ slug: "magri-32" }] },
+  { group: "priority", who: "Agustín-Aquino–Arias-Valero–Ruiz Hernández", claim: "Section 8 question on maximal quasidichotomies",
+    kill: "In the transitive two-point action, the empty subobject is externally maximal yet it and its partner fail to cover the object.",
+    links: [{ slug: "counterpoint-maximality" }] },
+  { group: "priority", who: "Garcia-Casademont–Ferrer-i-Cancho", claim: "Property 2.4 on joint convexity",
+    kill: "A strict midpoint violation defeats joint convexity for both dependency costs. The obstruction extends to every size from seven on.",
+    links: [{ slug: "quasistar-cost" }], lean: true },
+  { group: "novel", who: "Davies", claim: "Additive simplicial approximation",
+    kill: "No coarsely dense unit-edge graph embedded in the Euclidean plane approximates all distances under inclusion within a fixed additive error.",
+    links: [{ slug: "additive-simplicial-plane" }], lean: true },
+  { group: "novel", who: "Yi", claim: "Polynomial total length at fixed tier width",
+    kill: "A necessary positive example can be exponentially long at width three. Width two suffices when full-alphabet adjacency rules are allowed.",
+    links: [{ slug: "narrow-tier-sample-length" }, { slug: "two-symbol-tier-length" }], lean: true },
+  { group: "novel", who: "Inoue–Inazu", claim: "Problem 2.1 on deterministic automata for word subtraction",
+    kill: "Trureturing and He already ruled out polynomial state bounds. Omitting the leading-marker move yields a sparse binary equal-length family requiring exactly 2^ℓ + (ℓ − 2)2^(ℓ−2) deterministic states for ℓ ≥ 2.",
+    links: [{ slug: "small-move-lists-and-large-automata-for-word-subtraction" }] },
+  { group: "novel", who: "Hung and colleagues", claim: "Information-profile identifiability",
+    kill: "Two binary regular languages share mutual-information profiles at every length and after projection onto any tier. One is strictly 3-local. The other lies outside single-tier strict locality.",
+    links: [{ slug: "information-profile-collision" }], lean: true },
+  { group: "novel", who: "Du–You–Liu–Huang", claim: "Conjecture 3.1 on the Sombor coindex",
+    kill: "Two-trees exceed the proposed path-square coindex bound at every order from 19 onward.",
+    links: [{ slug: "two-tree-coindex" }], lean: true },
+  { group: "novel", who: "Haugland–Omland", claim: "Question 2.3 on quadratic binary proper liftings",
+    kill: "He and Haislip previously ruled out quadratic proper liftings. The linear bound on an obstructed period and the exact character sum sharpen that result.",
+    links: [{ slug: "no-binary-proper-lifting-has-algebraic-degree-two" }] },
+  { group: "novel", who: "Quantitative boundaries", claim: "Two benchmarks beaten",
+    kill: "A 16-uniform hypergraph beats 2/k. A width-four election improves the earlier width-five detour.",
+    links: [{ slug: "uniform-threshold" }, { slug: "ejr-short-intervals" }] },
+  { group: "novel", who: "Narayanan-Sabbagh-Voudouris", claim: "Convergence on cubic graphs",
+    kill: "The cube cycles with three vacancies. Connected cubic examples exist for every larger vacancy count.",
+    links: [{ slug: "cubic-cycles" }], lean: true },
+  { group: "novel", who: "Brešar-Hedžet-Herrman", claim: "Direct-product percolation - Problems 3 and 4",
+    kill: "Factors needing two and four seeds give a product needing ten. A connected factor can need arbitrarily many while its direct square needs two.",
+    links: [{ slug: "product-bounds" }], lean: true },
+  { group: "novel", who: "Benedetti–Menara", claim: "Question 9.1 on normality of pure flag completions",
+    kill: "Trureturing gave a ten-vertex counterexample to normality preservation. The new construction exhibits an isolated facet in the full dual graph in every rank from four on.",
+    links: [{ slug: "isolated-facets-in-pure-flag-completions" }], lean: true },
+  { group: "novel", who: "Yee", claim: "Linear threshold for adjacent hook counts",
+    kill: "Ferudun disproved the linear threshold. The follow-up locates the last reversal within a bounded remainder and gives its quadratic growth in two classes.",
+    links: [{ slug: "hook-threshold" }] },
+  { group: "novel", who: "Hughes", claim: "Theorem 4.2.1 - odd-cycle sunlet formula",
+    kill: "An exact cooling criterion for graphs with private leaves gives three rounds for the triangular sunlet, where the printed formula gives four.",
+    links: [{ slug: "private-leaf-cooling" }], lean: true },
+  { group: "novel", who: "Peca-Medlin", claim: "Conjecture 2 - GreedyComb",
+    kill: "A comb with three 36-vertex teeth burns in ten rounds. Every GreedyComb starting offset needs eleven.",
+    links: [{ slug: "greedy-combs" }], lean: true },
+  { group: "novel", who: "Brešar-Hedžet-Henning", claim: "Polluted-grid sharpness",
+    kill: "Eight holes at Manhattan distance two from the center of a 7×7 grid force 16 seeds against a proposed 15. An older packing gives counterexamples on larger boards.",
+    links: [{ slug: "proof-4" }], lean: true },
+  { group: "novel", who: "Narayanan-Sabbagh-Voudouris", claim: "Convergence on spiders",
+    kill: "Every agent returns after twenty improving jumps on a nine-vertex spider with three vacancies. The family extends to every vacancy count of at least three.",
+    links: [{ slug: "spider-jumps" }], lean: true },
+  { group: "novel", who: "Graf", claim: "Intersection with a strictly local language",
+    kill: "Zelenskii supplied an earlier example. The archive gives a criterion and an explicit three-letter witness for failure under intersection.",
+    links: [{ slug: "output-tier-closure" }], lean: true },
+  { group: "novel", who: "Swanson", claim: "Tier independence on trees",
+    kill: "A five-letter tree language needs three tiers for one sibling factor despite a tier-independent grammar.",
+    links: [{ slug: "tree-tier-independence" }], lean: true },
+  { group: "novel", who: "Carey et al.", claim: "Equal slices of binary partial cycles",
+    kill: "Zixuan He already refuted the general conjectures. For the fixed base here, doubling always leaves an equal cut and tripling is the least multiplier above one that prevents it.",
+    links: [{ slug: "least-slicing-multiplier" }], lean: true },
+  { group: "novel", who: "Graf-Mayer", claim: "Proposed nonclosure under complement",
+    kill: "Input-output tier-based strictly local languages are closed under complement over the full alphabet.",
+    links: [{ slug: "tier-complement-normal-form" }], lean: true },
+  { group: "novel", who: "Dai-Futrell", claim: "Monotone predictive memory and efficiency",
+    kill: "In the uniform reset model, both can fall as language support expands, even with alphabet, state count and mean word length matched.",
+    links: [{ slug: "reset-memory-efficiency" }] },
+  { group: "novel", who: "Hughes", claim: "Conjecture 3.2.4.1 and Lemma 3.2.4 - monotone cooling",
+    kill: "An 11-vertex lobster cools in six rounds. Every schedule monotone along its diameter stops at five.",
+    links: [{ slug: "nonmonotone-cooling-spines" }], lean: true },
+  { group: "novel", who: "Gonçalves–Meneghel Silva", claim: "Product-uniform shadowing and Lipschitz shadowing",
+    kill: "Trureturing gave an earlier counterexample. The leading-zero metric here keeps the shift Lipschitz and gives exact worst tracing error 2⁻ⁿ⁻¹ at jump tolerance 4⁻ⁿ.",
+    links: [{ slug: "shadowing-without-lipschitz-shadowing-on-a-shift-space" }] },
+  { group: "novel", who: "van Benthem–Westerståhl", claim: "Fact 12 on the logic of enough",
+    kill: "Regrouping can count a world twice before the rule is applied and only once afterward. Comparing counts world by world gives a complete calculus.",
+    links: [{ slug: "modal-logic-enough" }] },
+  { group: "novel", who: "Yolyan", claim: "Equivalence of weak determinism definitions",
+    kill: "Yolyan’s bidirectional spreading example satisfies the simultaneous-application definition and violates the printed bimachine definition, even when output origins can change.",
+    links: [{ slug: "weak-determinism-direction" }], lean: true },
+  { group: "novel", who: "Hughes", claim: "Theorem 3.4.1, equation (3.3) - three-legged spiders",
+    kill: "For leg lengths 2, 3, 4 the printed value is six and the optimum is five. The corrected formula covers ties.",
+    links: [{ slug: "cooling-spiders" }], lean: true },
+  { group: "novel", who: "Gawron-Miska-Ulas", claim: "Conjecture 5.10 - three-color clause",
+    kill: "Earlier public data show equality at index 1, contradicting the strict sign. The classification puts the last reversal at index 23.",
+    links: [{ slug: "radix-partitions" }], lean: true }
+];
+
+/* ---------- Render ---------- */
+(function () {
+  const list = document.getElementById("list");
+  const ordinal = n => {
+    const s = ["TH", "ST", "ND", "RD"], v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  };
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  let rank = 0;
+  const groups = [];
+  /* Lowercase, strip accents, treat dashes as spaces: "bresar hedzet" finds "Brešar-Hedžet" */
+  const fold = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[-–—]+/g, " ");
+  SECTIONS.forEach(section => {
+    const rows = KILLS.filter(k => k.group === section.id);
+    const counted = section.id === "priority";
+    if (!rows.length) return;
+
+    const head = el("li", "stage " + section.id);
+    head.append(el("span", null, section.label), el("span", null, "x" + rows.length));
+    list.append(head);
+    const group = { head, rows: [] };
+    groups.push(group);
+
+    rows.forEach(k => {
+      const row = el("li", "row " + (counted ? "c" + (rank % 5) : "is-novel"));
+      row.append(el("div", "rank", counted ? ordinal(++rank) : ""));
+
+      const body = el("div", "body");
+      const who = el("div", "who");
+      if (k.top) {
+        const star = el("span", "star");
+        star.setAttribute("role", "img");
+        star.setAttribute("aria-label", "Top kill");
+        who.append(star);
+      }
+      who.append(document.createTextNode(k.who));
+      for (const [index, link] of (k.links || []).entries()) {
+        if (!link.slug) continue;
+        const label = k.links.length > 1 ? "SCOPE " + (index + 1) : "PROOF SCOPE";
+        const coverage = el("a", "badge", label);
+        coverage.href = "math-proof-lean.html#" + link.slug;
+        coverage.setAttribute("aria-label", "Verification scope for " + (link.label || k.claim));
+        who.append(coverage);
+      }
+      body.append(who, el("div", "claim", k.claim), el("div", "kill", k.kill));
+      row.append(body);
+
+      const links = el("div", "links");
+      if (!k.links || !k.links.length) {
+        links.append(el("span", "proof none", "NO LINK YET"));
+      } else {
+        k.links.forEach((l, i) => {
+          const a = el("a", "proof");
+          a.href = l.href || ARCHIVE_URL + l.slug;
+          a.textContent = l.label ? l.label + " >" : (k.links.length > 1 ? "PROOF " + (i + 1) + " >" : "PROOF >");
+          a.setAttribute("aria-label", (l.label || "Proof" + (k.links.length > 1 ? " " + (i + 1) : "")) + ": " + k.who + ", " + k.claim);
+          if (l.href) { a.target = "_blank"; a.rel = "noopener"; }
+          links.append(a);
+        });
+      }
+      row.append(links);
+      list.append(row);
+      group.rows.push({ node: row, text: fold([k.who, k.claim, k.kill, section.label, k.lean ? "lean" : "", k.top ? "top" : ""].join(" ")) });
+    });
+  });
+
+  const empty = el("li", "empty", "NO TARGETS FOUND");
+  empty.hidden = true;
+  list.append(empty);
+
+  /* Title count and tally */
+  const total = rank;
+  const countEl = document.getElementById("count");
+  document.getElementById("kill-title").setAttribute("aria-label", "Kill count: " + total);
+  const tally = document.getElementById("tally");
+  const fullTally = total + " LIKELY PRIORITY";
+  tally.textContent = fullTally;
+
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced || total === 0) {
+    countEl.textContent = total;
+  } else {
+    let n = 0;
+    countEl.textContent = 0;
+    const tick = setInterval(() => {
+      countEl.textContent = ++n;
+      if (n >= total) clearInterval(tick);
+    }, Math.max(20, 900 / total));
+  }
+
+  /* Scroll hint stops blinking once the end has been reached */
+  const hint = document.getElementById("hint");
+  const check = () => {
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 8) {
+      hint.textContent = "END OF LIST";
+      hint.classList.add("done");
+    } else if (hint.classList.contains("done")) {
+      hint.textContent = "SCROLL FOR MORE";
+      hint.classList.remove("done");
+    }
+  };
+  list.addEventListener("scroll", check, { passive: true });
+  check();
+
+  /* Search: every typed word must appear in the row. The title count never changes. */
+  const q = document.getElementById("q");
+  const clear = document.getElementById("clear");
+  function filter() {
+    const terms = fold(q.value).split(/\s+/).filter(Boolean);
+    let shown = 0;
+    groups.forEach(g => {
+      let any = false;
+      g.rows.forEach(r => {
+        const hit = terms.every(t => r.text.includes(t));
+        r.node.hidden = !hit;
+        if (hit) { any = true; shown++; }
+      });
+      g.head.hidden = !any;
+    });
+    empty.hidden = shown > 0;
+    clear.hidden = !terms.length;
+    tally.textContent = terms.length ? shown + (shown === 1 ? " MATCH" : " MATCHES") + " OF " + KILLS.length : fullTally;
+    list.scrollTop = 0;
+    check();
+  }
+  q.addEventListener("input", filter);
+  clear.addEventListener("click", () => { q.value = ""; filter(); q.focus(); });
+  addEventListener("keydown", e => {
+    if (e.key === "/" && document.activeElement !== q) { e.preventDefault(); q.focus(); }
+    else if (e.key === "Escape" && document.activeElement === q && q.value) { q.value = ""; filter(); }
+  });
+
+  /* Header sprites: an original 11×8 pixel bug, drawn as SVG rects */
+  const BUG = [
+    "X...X.X...X",
+    "XX..XXX..XX",
+    "XXX.XoX.XXX",
+    ".XXXXXXXXX.",
+    "..XX.X.XX..",
+    "...XXXXX...",
+    "..X.X.X.X..",
+    ".X.......X."
+  ];
+  document.querySelectorAll(".sprite").forEach(svg => {
+    BUG.forEach((line, y) => [...line].forEach((ch, x) => {
+      if (ch === ".") return;
+      const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      r.setAttribute("x", x); r.setAttribute("y", y);
+      r.setAttribute("width", 1); r.setAttribute("height", 1);
+      r.setAttribute("fill", ch === "o" ? "#ffe14d" : "#35e6ff");
+      svg.append(r);
+    }));
+  });
+
+  /* ---------- Starfield ---------- */
+  const canvas = document.getElementById("stars");
+  const ctx = canvas.getContext("2d");
+  const COLORS = ["#f4f4f4", "#ff2b20", "#ffe14d", "#35e6ff", "#4dff88", "#ff6bf2"];
+  const SCALE = 3; /* one canvas pixel covers 3 CSS pixels, so stars stay chunky */
+  let stars = [], w = 0, h = 0;
+
+  function resize() {
+    w = canvas.width = Math.ceil(innerWidth / SCALE);
+    h = canvas.height = Math.ceil(innerHeight / SCALE);
+    const count = Math.round((w * h) / 900);
+    stars = Array.from({ length: count }, () => ({
+      x: Math.floor(Math.random() * w),
+      y: Math.random() * h,
+      v: 0.08 + Math.random() * 0.5,
+      c: COLORS[Math.floor(Math.random() * COLORS.length)],
+      t: Math.random() * 200
+    }));
+    draw(false);
+  }
+  function draw(move) {
+    ctx.clearRect(0, 0, w, h);
+    for (const s of stars) {
+      if (move) {
+        s.y += s.v;
+        s.t += 1;
+        if (s.y > h) { s.y = 0; s.x = Math.floor(Math.random() * w); }
+      }
+      if (Math.floor(s.t / 24) % 4 === 0) continue; /* twinkle off */
+      ctx.fillStyle = s.c;
+      ctx.fillRect(s.x, Math.floor(s.y), 1, 1);
+    }
+  }
+  addEventListener("resize", resize);
+  resize();
+  if (!reduced) {
+    (function loop() {
+      if (!document.hidden) draw(true);
+      requestAnimationFrame(loop);
+    })();
+  }
+})();
+</script>
+</body>
+</html>

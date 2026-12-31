@@ -1,6 +1,6 @@
 # Exact tensor obstructions in 4 × 4 matrix multiplication
 
-This study gives two bounds for a fixed matrix multiplication formula and its remainder tensor. The manuscript includes the full numerical data and the proofs. Two Python programs independently recompute every finite check.
+This study gives two bounds for a fixed matrix multiplication formula and its remainder tensor. The manuscript includes the full numerical data and the proofs. Two Python programs independently recompute the complete numerical certificates from the manuscript tables.
 
 | Result | Scope |
 |---|---|
@@ -18,7 +18,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 -I -B verify_bundle.py --check
 sha256sum -c SHA256SUMS.txt
 ```
 
-The bundle check compares the independently derived results, runs 14 paired source changes (28 mutants) and tests 14 altered certificates against both programs. It also checks 14 deliberate crashes and 58 path, manifest and source-code cases. Both programs use integer arithmetic. The source scanner checks all four Python entrypoints.
+The bundle check compares the independently derived results, runs 14 paired source changes (28 mutants) and tests 14 altered certificates against both programs. It also checks 24 deliberate crashes and 68 path, manifest and source-code cases. Both programs use integer arithmetic. The source scanner checks all four Python entrypoints.
 
 Each command below emits the computed mathematics without reading the stored certificate. Add `--part I` or `--part II` to restrict a replay.
 

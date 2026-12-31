@@ -55,7 +55,7 @@ def unique_object(pairs):
 
 
 def read_certificate(path):
-    return json.loads(path.read_bytes(), parse_float=reject_number,
+    return json.loads(path.read_bytes().decode("utf-8"), parse_float=reject_number,
                       parse_constant=reject_number, object_pairs_hook=unique_object)
 
 
@@ -159,7 +159,7 @@ def flag_checks():
     require(q == -1, "flag cell convention")
     density = Fraction(len(host), comb(6, 3))
     slack = 1 - density - q
-    require(slack + density + q == 1, "maximization sign")
+    require(slack == Fraction(3, 2), "maximization sign")
     return rows, [cells, str(q), str(slack)]
 
 
@@ -285,6 +285,7 @@ def convergence():
         previous_p, previous_q = p, q
         num, den = p - q, 2 * q
         y = Fraction(num, den)
+        require(0 < y < 1 and (1 + 2 * y) ** 2 < 3, "lower recursive weight")
         ideal = model_density(num, den)
         require(ideal * (1 - y ** 3) == 3 * y * (1 - y) ** 2, "density equation")
         require(previous_ideal < ideal and below_optimum(ideal), "ideal convergence")
@@ -317,8 +318,9 @@ def convergence():
 
 
 def mathematics():
-    old_bound = Fraction(1666666677, 5000000000)
-    gap = old_bound - Fraction(1, 3)
+    # Rational flag bound recorded in the certificate, lying just above 1/3.
+    prior_flag_bound = Fraction(1666666677, 5000000000)
+    gap = prior_flag_bound - Fraction(1, 3)
     require(gap == Fraction(31, 15000000000) > Fraction(1, 1500000000), "flag comparison")
     patterns, witnesses = finite_checks()
     flags, matrix = flag_checks()
@@ -333,7 +335,7 @@ def mathematics():
         "local_patterns": patterns,
         "witnesses": witnesses,
         "edge_bound": [[n, edge_bound(n)] for n in range(3, 65)],
-        "flag_gap": [str(old_bound), str(gap)],
+        "flag_gap": [str(prior_flag_bound), str(gap)],
         "flag_samples": [flags, matrix],
         "square_coefficients": square_completion(),
         "mixed_assignments": mixed_assignments(),

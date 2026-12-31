@@ -25,21 +25,52 @@ FILES = {*COVERED, MANIFEST}
 EXPECTED_CONTROLS = dict(
     semantic_pairs=14, semantic_mutants=28, semantic_kills=28, semantic_survivors=0,
     semantic_crashes=0, certificate_cases=14, certificate_rejections=28,
-    math_crash_controls=12, certificate_crash_controls=2, certificate_stage_bypasses=2,
-    crash_as_kill=0,
+    math_crash_controls=12, certificate_crash_controls=12, certificate_stage_bypasses=2,
+    crash_as_kill=0, crash_selfcheck=2,
 )
-EXPECTED_GUARDS = dict(path=36, manifest=9, ast=13)
+EXPECTED_GUARDS = dict(path=36, manifest=9, ast=23)
 EXACT_MATH = {"isqrt", "gcd", "lcm", "comb", "perm", "factorial"}
 BLOCKED_NAMES = {
-    "float", "complex", "Float", "eval", "exec", "compile", "getattr", "setattr",
-    "delattr", "hasattr", "__import__", "importlib", "builtins", "vars", "globals",
-    "locals", "__float__", "__complex__", "__builtins__", "__getattribute__",
-    "numpy", "scipy", "sympy", "decimal", "statistics",
+    "float", "complex", "Float", "Decimal", "eval", "exec", "compile", "getattr",
+    "setattr", "delattr", "hasattr", "__import__", "importlib", "builtins", "vars",
+    "globals", "locals", "__float__", "__complex__", "__builtins__", "__getattribute__",
+    "numpy", "scipy", "sympy", "decimal", "statistics", "pow", "round",
 }
 MODULES = {
     "argparse", "ast", "collections", "functools", "hashlib", "itertools", "json", "math",
     "os", "pathlib", "re", "shutil", "stat", "subprocess", "sys", "tempfile",
 }
+# Attributes on specific modules that can produce floats or enable dynamic dispatch.
+BLOCKED_MODULE_ATTRS = {
+    "sys": {"float_info", "float_repr_style", "modules", "_getframe", "getframe",
+            "settrace", "setprofile", "_current_frames", "set_asyncgen_hooks",
+            "get_asyncgen_hooks", "unraisablehook", "displayhook", "excepthook",
+            "addaudithook", "audit"},
+    "os": {"stat", "system", "popen", "execv", "execve", "execl", "execlp", "execvp",
+           "execlpe", "execvpe", "spawnl", "spawnle", "spawnlp", "spawnlpe", "spawnv",
+           "spawnve", "spawnvp", "spawnvpe", "fork", "forkpty", "kill", "killpg",
+           "abort", "posix_spawn", "posix_spawnp", "wait", "waitpid", "waitid",
+           "wait3", "wait4", "openpty", "login_tty", "tcgetpgrp", "tcsetpgrp",
+           "putenv", "unsetenv", "getloadavg", "sched_yield", "sched_get_priority_max",
+           "sched_get_priority_min", "sched_rr_get_interval", "sched_setaffinity",
+           "sched_getaffinity", "sched_param", "sched_setscheduler", "sched_getscheduler"},
+    "subprocess": {"getoutput", "getstatusoutput"},
+    "pathlib": set(),
+    "json": set(),
+    "math": set(),
+    "stat": set(),
+    "re": set(),
+    "shutil": set(),
+    "tempfile": set(),
+    "argparse": set(),
+    "ast": set(),
+    "hashlib": set(),
+    "itertools": set(),
+    "collections": set(),
+    "functools": set(),
+}
+# Attribute names that return floats on common stdlib result objects.
+FLOAT_ATTRS = {"st_mtime", "st_atime", "st_ctime", "st_birthtime", "real", "imag"}
 RECORD = rb"([0-9a-f]{64})  ([A-Za-z0-9_.]+)"
 
 
@@ -153,19 +184,20 @@ def scan_source(source, filename):
     except SyntaxError as issue:
         raise GuardError(f"AST exactness {filename} invalid syntax") from issue
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    math_aliases = {"math"}
+    module_aliases = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for item in node.names:
                 if item.name not in MODULES:
                     reject(node, "import outside the standard-library allowlist")
-                if item.name == "math":
-                    math_aliases.add(item.asname or item.name)
+                module_aliases[item.asname or item.name] = item.name
         if isinstance(node, ast.ImportFrom):
             if node.level or node.module not in MODULES or any(x.name == "*" for x in node.names):
                 reject(node, "unsupported import")
             if node.module == "math" and any(x.name not in EXACT_MATH for x in node.names):
                 reject(node, "inexact math import")
+            for item in node.names:
+                module_aliases[item.asname or item.name] = None
 
     for node in ast.walk(tree):
         if isinstance(node, ast.Constant) and type(node.value) not in (
@@ -173,13 +205,29 @@ def scan_source(source, filename):
             reject(node, "inexact numeric literal")
         if isinstance(node, (ast.Assert, ast.Div, ast.Global, ast.Nonlocal)):
             reject(node, "unsupported assertion, division or binding")
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
+            exponent = node.right
+            if not (isinstance(exponent, ast.Constant) and type(exponent.value) is int
+                    and exponent.value >= 0):
+                reject(node, "inexact exponentiation")
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                base = module_aliases.get(func.value.id)
+                if base == "json" and func.attr in ("loads", "load"):
+                    if not any(kw.arg == "parse_float" for kw in node.keywords):
+                        reject(node, "json parse without parse_float rejection")
         names = ()
         if isinstance(node, ast.Name):
             names = (node.id,)
-            if node.id in math_aliases:
+            if node.id in module_aliases and module_aliases[node.id] is not None:
                 parent = parents.get(node)
-                if not isinstance(parent, ast.Attribute) or parent.value is not node or (
-                        parent.attr not in EXACT_MATH):
+                if not isinstance(parent, ast.Attribute) or parent.value is not node:
+                    reject(node, "module alias escape")
+                base = module_aliases[node.id]
+                if parent.attr in BLOCKED_MODULE_ATTRS.get(base, set()):
+                    reject(node, "blocked module attribute")
+                if base == "math" and parent.attr not in EXACT_MATH:
                     reject(node, "inexact math attribute or module alias escape")
         elif isinstance(node, ast.Attribute):
             names = (node.attr,)
@@ -187,6 +235,8 @@ def scan_source(source, filename):
                     "modules", "f_globals", "f_locals", "f_builtins", "gi_frame", "cr_frame",
             }:
                 reject(node, "reflective attribute")
+            if node.attr in FLOAT_ATTRS:
+                reject(node, "float-producing attribute")
         elif isinstance(node, ast.alias):
             names = (*node.name.split("."), node.asname)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef,
@@ -210,6 +260,10 @@ def manifest_bytes(directory):
 
 def canonical(value):
     return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode("ascii")
+
+
+def reject_json_float(token):
+    raise ReplayError("non-integer JSON number")
 
 
 def child(script, root, args=(), env=None):
@@ -310,6 +364,10 @@ def guard_replays(root, work):
         "from os import path as globals", "n = 2j", "n = 7 / 2",
         "import math as m\nother = m", "import decimal as d", "vars(None)",
         "class Float:\n    pass",
+        "n = 2 ** -1", "n = 2 ** x", "n = pow(2, 3)", "n = round(3)",
+        "n = Decimal('1')", "import sys\nn = sys.float_info.epsilon",
+        "import os\nn = os.stat('.').st_mtime", "import os\nn = os.lstat('.').st_mtime",
+        "import json\nn = json.loads('1.2')", "def f(x: float):\n    return x",
     )
     for i, source in enumerate(bad_sources):
         target = fixture.joinpath(SOURCES[i % len(SOURCES)])
@@ -331,10 +389,10 @@ def replay(root, outside):
         require(result.returncode == 0 and not result.stderr, f"{name}: {result.stderr!r}")
         results.append(result.stdout)
     require(results[0] == results[1], "independent mathematics disagreement")
-    mathematics = json.loads(results[0])
+    mathematics = json.loads(results[0], parse_float=reject_json_float)
     result = child(root.joinpath(MUTATOR), root)
     require(result.returncode == 0 and not result.stderr, f"mutation suite: {result.stderr!r}")
-    controls = json.loads(result.stdout)
+    controls = json.loads(result.stdout, parse_float=reject_json_float)
     require(controls == EXPECTED_CONTROLS, "mutation, tamper or crash control coverage")
     with tempfile.TemporaryDirectory(prefix="fmm-guards-", dir=outside) as directory:
         guards = guard_replays(root, Path(directory))

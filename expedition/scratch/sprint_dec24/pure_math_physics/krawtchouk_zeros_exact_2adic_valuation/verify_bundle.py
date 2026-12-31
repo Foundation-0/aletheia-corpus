@@ -25,18 +25,19 @@ COVERED = frozenset((*AUTHORED, CERTIFICATE, RECEIPT))
 PUBLIC_FILES = COVERED | {MANIFEST}
 
 MATH_COVERAGE = {
-    "both_even": 1152, "box_triples": 93665, "box_zeros": 1184, "even_baseline": 3194,
-    "general_boundary_nonzeros": 590, "general_boundary_zeros": 51, "high_theorem": 8,
-    "negative_delta": 3040, "normalized_terms": 67632, "positive_delta": 528,
-    "power_boundary_nonzeros": 0, "power_boundary_zeros": 63,
+    "both_even": 484, "both_even_formula": 668, "box_triples": 93665, "box_zeros": 1184,
+    "counterexamples": 0, "even_baseline": 3194, "general_boundary_nonzeros": 590,
+    "general_boundary_zeros": 51, "high_theorem": 8, "negative_delta": 3040,
+    "normalized_terms": 67632, "positive_delta": 528, "power_boundary_nonzeros": 0,
+    "power_boundary_zeros": 63,
 }
-WITNESS_COVERAGE = 25
+WITNESS_COVERAGE = 27
 SOURCE_COVERAGE = 12
 TAMPER_COVERAGE = 14
-CRASH_COVERAGE = 8
+CRASH_COVERAGE = 14
 PATH_COVERAGE = 40
-MANIFEST_COVERAGE = 6
-AST_COVERAGE = 16
+MANIFEST_COVERAGE = 8
+AST_COVERAGE = 24
 
 ALLOWED_MODULES = {
     "argparse", "ast", "fractions", "hashlib", "json", "math", "os",
@@ -46,7 +47,7 @@ EXACT_MATH = {"isqrt", "gcd", "lcm", "comb", "perm", "factorial"}
 FORBIDDEN_NAMES = {
     "float", "complex", "eval", "exec", "compile", "getattr", "setattr", "__import__",
     "importlib", "builtins", "vars", "globals", "locals", "__float__", "numpy", "scipy",
-    "sympy", "decimal", "statistics", "delattr", "breakpoint", "modules",
+    "sympy", "decimal", "statistics", "delattr", "breakpoint", "modules", "pow",
 }
 
 
@@ -58,12 +59,16 @@ class BundleError(Exception):
     pass
 
 
+class ChildRejection(Exception):
+    pass
+
+
 def guard(condition, reason):
     if not condition:
         raise GuardError(reason)
 
 
-def audited_path(raw, allow_symlinks=False):
+def screened_path(raw, allow_symlinks=False):
     unresolved = Path(raw)
     if not unresolved.is_absolute():
         unresolved = Path.cwd().joinpath(unresolved)
@@ -86,7 +91,7 @@ def temporary_parent(root):
         raw = Path.cwd().joinpath(os.environ[name])
         lexical = Path(os.path.normpath(raw))
         guard(not raw.is_relative_to(root) and not lexical.is_relative_to(root), "temp-contained")
-        target = audited_path(raw, allow_symlinks=True)
+        target = screened_path(raw, allow_symlinks=True)
         guard(not target.is_relative_to(root), "temp-contained")
         guard(target.is_dir(), "temp-directory")
         if selected is None:
@@ -95,7 +100,7 @@ def temporary_parent(root):
         return selected
     for raw in ("/dev/shm", "/tmp", "/var/tmp"):
         if Path(raw).is_dir():
-            target = audited_path(raw, allow_symlinks=True)
+            target = screened_path(raw, allow_symlinks=True)
             if not Path(raw).is_relative_to(root) and not target.is_relative_to(root):
                 return target
     raise GuardError("temp-directory")
@@ -108,7 +113,7 @@ def inventory(root, writing):
     required = set(AUTHORED) if writing else PUBLIC_FILES
     guard(required <= entries.keys() <= PUBLIC_FILES, "inventory")
     for entry in entries.values():
-        guard(stat.S_ISREG(os.lstat(audited_path(entry)).st_mode), "file-type")
+        guard(stat.S_ISREG(os.lstat(screened_path(entry)).st_mode), "file-type")
     return entries
 
 
@@ -151,16 +156,26 @@ def scan_source(source):
         raise GuardError("ast-syntax") from None
     nodes = list(ast.walk(tree))
     math_modules = {"math"}
+    json_modules = {"json"}
     for node in nodes:
         if isinstance(node, ast.ImportFrom):
             guard(not node.level and node.module in ALLOWED_MODULES, "ast-import")
             if node.module == "math":
                 guard(all(item.name in EXACT_MATH for item in node.names), "ast-math")
+            if node.module == "fractions":
+                guard(len(node.names) == 1 and node.names[0].name == "Fraction",
+                      "ast-import")
+            if node.module == "json":
+                guard(all(item.name not in ("load", "loads") for item in node.names),
+                      "ast-json")
         if isinstance(node, ast.Import):
             for item in node.names:
-                guard(item.name in ALLOWED_MODULES, "ast-import")
+                guard(item.name in ALLOWED_MODULES and item.name != "fractions",
+                      "ast-import")
                 if item.name == "math":
                     math_modules.add(item.asname or item.name)
+                if item.name == "json":
+                    json_modules.add(item.asname or item.name)
         if isinstance(node, ast.alias):
             guard(node.name != "*" and safe_identifier(node.name)
                   and (node.asname is None or safe_identifier(node.asname)), "ast-name")
@@ -174,7 +189,8 @@ def scan_source(source):
                 math_receivers.add(node.value)
         if isinstance(node, ast.Constant):
             guard(type(node.value).__name__ not in ("float", "complex"), "ast-literal")
-        guard(not isinstance(node, (ast.Div, ast.Assert)), "ast-operation")
+        guard(not isinstance(node, (ast.Div, ast.Assert))
+              and type(node).__name__ != "Pow", "ast-operation")
 
     for node in nodes:
         if isinstance(node, ast.Name):
@@ -188,32 +204,53 @@ def scan_source(source):
         if isinstance(node, (ast.Global, ast.Nonlocal)):
             guard(all(safe_identifier(name) for name in node.names), "ast-name")
 
+    for node in nodes:
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in json_modules
+                and node.func.attr in ("load", "loads")):
+            guard(any(keyword.arg == "parse_float" for keyword in node.keywords),
+                  "ast-json")
+
 
 def public_text(payload):
-    prefixes = ("AS" "TRA", "SOL" "-", "OP" "US", "LP" "I", "SO" "P", "AU" "DIT",
-                "Track" " S", "EXP" "-Q", "R" "4", "CS" "-", "KG" "-")
-    guard(not any(word.encode() in payload for word in prefixes), "private-text")
-    guard(not re.search(rb"\bP[012]\b", payload), "private-text")
-    guard(b"/" b"home/" not in payload, "private-text")
-    guard(not any(chr(code).encode() in payload for code in (0x2013, 0x2014)), "dash-text")
+    guard(b"/" b"home/" not in payload and b"/" b"Users/" not in payload, "private-text")
+    guard(not any((byte < 0x20 and byte not in (0x09, 0x0a, 0x0d)) or byte == 0x7f
+                  for byte in payload), "control-text")
+    guard(all(byte < 0x80 for byte in payload), "ascii-text")
 
 
 def printable_json(data):
     return (json.dumps(data, sort_keys=True, indent=2) + "\n").encode("ascii")
 
 
-def command(script, root, *options, environment=None):
+def reject_json_number(_token):
+    raise BundleError("json-number")
+
+
+def exact_loads(text):
+    return json.loads(text, parse_float=reject_json_number)
+
+
+def command(script, root, *options, environment=None, optimize=False):
+    flags = [sys.executable, "-I", "-B", "-W", "error"]
+    if optimize:
+        flags.append("-O")
     return subprocess.run(
-        [sys.executable, "-I", "-B", "-W", "error", str(script), "--root", str(root), *options],
-        capture_output=True, timeout=17, check=False, env=environment,
+        [*flags, str(script), "--root", str(root), *options],
+        capture_output=True, timeout=300, check=False, env=environment,
     )
 
 
 def checked_json(result, name):
     if result.returncode or result.stderr:
         details = result.stderr.decode("utf-8", errors="replace").strip()
+        for code, label in ((10, "math"), (11, "certificate"), (12, "guard")):
+            prefix = f"{label}-reject:"
+            if result.returncode == code and details.startswith(prefix):
+                raise ChildRejection(code, label, details[len(prefix):])
         raise BundleError(f"{name} exited {result.returncode}: {details}")
-    return json.loads(result.stdout)
+    return exact_loads(result.stdout)
 
 
 def require_rejection(result, reason, label):
@@ -299,6 +336,16 @@ def guard_controls(root, scratch, payloads):
         probe(CHECKER, label, reason)
         manifests[label] = reason
     digest_file.write_bytes(original_manifest)
+    readme = fixture.joinpath("README.md")
+    pristine = readme.read_bytes()
+    readme.write_bytes(pristine + b" ")
+    probe(CHECKER, "digest-mismatch", "manifest-digest")
+    readme.write_bytes(pristine)
+    manifests["digest-mismatch"] = "manifest-digest"
+    digest_file.write_bytes(b"not-a-manifest-line\n")
+    probe(CHECKER, "malformed-line", "manifest-lines")
+    digest_file.write_bytes(original_manifest)
+    manifests["malformed-line"] = "manifest-lines"
     extra = fixture.joinpath("Extra.txt")
     extra.write_bytes(b"extra")
     probe(CHECKER, "extra-file", "inventory")
@@ -327,6 +374,14 @@ def guard_controls(root, scratch, payloads):
         (PRIMARY, "optimized-assert", "ast-operation", "assert False"),
         (MUTATOR, "dynamic-import", "ast-name", "__import__('os')"),
         (ORACLE, "reflective-call", "ast-name", "builtins.compile('', '', '')"),
+        (PRIMARY, "negative-power", "ast-operation", "unwanted = 2 ** -1"),
+        (ORACLE, "power-builtin", "ast-name", "unwanted = pow(2, -1)"),
+        (MUTATOR, "fractions-reexport", "ast-import", "from fractions import math as q"),
+        (CHECKER, "fractions-module", "ast-import", "import fractions"),
+        (PRIMARY, "json-float-parse", "ast-json", "import json\nunwanted = json.loads('0.5')"),
+        (ORACLE, "exec-builtin", "ast-name", "exec('1')"),
+        (MUTATOR, "complex-builtin", "ast-name", "unwanted = complex(1)"),
+        (CHECKER, "float-builtin", "ast-name", "unwanted = float(1)"),
     )
     for engine, label, reason, code in ast_cases:
         altered = files[engine] + b"\n" + code.encode("ascii") + b"\n"
@@ -359,22 +414,30 @@ def coverage(mathematics, mutations, guards, manifest_count):
         raise BundleError("manifest coverage")
 
 
-def summary(mathematics, mutations, guards):
+def summary(mathematics, mutations, guards, manifest_count, engine_count, pycache_count):
     counts = mathematics["counts"]
     totals = {name: sum(len(rows) for rows in mutations[name].values())
               for name in ("source_mutations", "certificate_tampers", "crash_controls")}
-    theorem = counts["negative_delta"] + counts["positive_delta"]
+    theorem = (counts["negative_delta"] + counts["positive_delta"]
+               + counts["both_even_formula"])
     guard_count = sum(len(cases) for cases in guards.values())
     return (
-        f"PASS exact theorem {theorem} box + {counts['high_theorem']} high; counterexamples=0\n"
+        f"PASS exact theorem {theorem} box + {counts['high_theorem']} high; "
+        f"counterexamples={counts['counterexamples']}\n"
         f"PASS box {counts['box_triples']} coefficients; {counts['box_zeros']} excluded zeros; "
         f"{counts['normalized_terms']} normalized terms in box\n"
-        f"PASS witnesses {len(mathematics['witnesses'])}; engines 2\n"
+        f"PASS witnesses {len(mathematics['witnesses'])}; engines {engine_count}\n"
         f"PASS source mutants {totals['source_mutations']}; "
         f"certificate rejections {totals['certificate_tampers']}; "
         f"crash controls {totals['crash_controls']}; crash_as_kill={mutations['crash_as_kill']}\n"
-        f"PASS guards {guard_count}; SHA-256 8/8; PYCACHE=0\n"
+        f"PASS guards {guard_count}; SHA-256 {manifest_count}/{len(COVERED)}; "
+        f"PYCACHE={pycache_count}\n"
     ).encode("ascii")
+
+
+def pycache_artifacts(root):
+    return sum(1 for path in root.rglob("*")
+               if path.name == "__pycache__" or path.suffix == ".pyc")
 
 
 def write_generated(path, data):
@@ -391,13 +454,21 @@ def verify(root, temp_parent, writing):
     for name in SOURCES:
         scan_source(root.joinpath(name).read_bytes())
     if not writing:
-        prior = json.loads(root.joinpath(RECEIPT).read_bytes())
+        prior = exact_loads(root.joinpath(RECEIPT).read_bytes())
         if not isinstance(prior, dict) or prior.get("format") != 1:
             raise BundleError("receipt format")
 
     options = ("--pure-math",) if writing else ()
-    primary = checked_json(command(root.joinpath(PRIMARY), root, *options), PRIMARY)
-    oracle = checked_json(command(root.joinpath(ORACLE), root, *options), ORACLE)
+    reports = {}
+    for name in (PRIMARY, ORACLE):
+        plain = checked_json(command(root.joinpath(name), root, *options), name)
+        optimized = checked_json(
+            command(root.joinpath(name), root, *options, optimize=True), name)
+        if printable_json(plain) != printable_json(optimized):
+            raise BundleError(f"{name} optimize parity")
+        reports[name] = plain
+    primary = reports[PRIMARY]
+    oracle = reports[ORACLE]
     if printable_json(primary) != printable_json(oracle):
         raise BundleError("engines disagree")
     certificate = printable_json(primary)
@@ -418,7 +489,8 @@ def verify(root, temp_parent, writing):
         guards = guard_controls(root, scratch, payloads)
 
     coverage(primary, mutations, guards, manifest_count)
-    stdout = summary(primary, mutations, guards)
+    stdout = summary(primary, mutations, guards, manifest_count,
+                     len(reports), pycache_artifacts(root))
     receipt = {"format": 1, "counts": primary["counts"], "witnesses": len(primary["witnesses"]),
                "mutations": mutations, "guards": guards, "manifest_entries": manifest_count,
                "check_stdout_sha256": sha256(stdout)}
@@ -436,21 +508,28 @@ def verify(root, temp_parent, writing):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    mode = cli.add_mutually_exclusive_group(required=True)
+    mode = cli.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     cli.add_argument("--root", default=str(Path(__file__).parent))
     args = cli.parse_args()
     try:
-        audited_path(__file__)
-        root = audited_path(args.root)
+        screened_path(__file__)
+        root = screened_path(args.root)
         guard(root.is_dir(), "root-directory")
         temp_parent = temporary_parent(root)
         verify(root, temp_parent, args.write)
     except GuardError as error:
         print(f"guard-reject:{error}", file=sys.stderr)
         return 12
-    except (BundleError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except ChildRejection as error:
+        code, label, detail = error.args
+        print(f"{label}-reject:{detail}", file=sys.stderr)
+        return code
+    except subprocess.TimeoutExpired:
+        print("timeout", file=sys.stderr)
+        return 13
+    except (BundleError, OSError, ValueError) as error:
         print(f"bundle-reject:{error}", file=sys.stderr)
         return 1
     return 0

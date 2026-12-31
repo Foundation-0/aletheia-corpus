@@ -99,10 +99,12 @@ def exclusion_list(n, a, k):
         why.append("ordered-range")
     if rank is not None and a.bit_length() > rank:
         why.append("cutoff")
-    if (a | k) & 1 == 0:
-        why.append("odd-index")
-    if n and a and k and integer_power(a) + integer_power(k) == rank - 1:
-        why.append("delta")
+    if n and a and k and rank:
+        loss = 1 + integer_power(a) + integer_power(k) - rank
+        if (a | k) & 1 and loss == 0:
+            why.append("delta")
+        if (a | k) & 1 == 0 and loss < 0:
+            why.append("both-even-negative")
     return why
 
 
@@ -126,22 +128,23 @@ def band_case(n, a, k, r, value):
     if odd_index:
         if loss != 0:
             expected = baseline + (loss if loss < 0 else 0)
-            if value == 0 or integer_power(value) != expected:
-                raise IncorrectMath("valuation-law")
-            if power_of_two and k < n:
+            mismatch = value == 0 or integer_power(value) != expected
+            if not mismatch and power_of_two and k < n:
                 if loss >= 0 or integer_power(value) != 1 + integer_power(a):
                     raise IncorrectMath("power-law")
-            return ("negative_delta" if loss < 0 else "positive_delta"), baseline
+            return ("negative_delta" if loss < 0 else "positive_delta"), baseline, expected
         if value and integer_power(value) <= baseline:
             raise IncorrectMath("boundary-gain")
         if power_of_two:
             if value or n//2 not in (a, k):
                 raise IncorrectMath("power-tie")
-            return "power_boundary_zeros", baseline
-        return ("general_boundary_nonzeros" if value else "general_boundary_zeros"), baseline
-    if loss < 0 and value and integer_power(value) <= baseline + loss:
+            return "power_boundary_zeros", baseline, None
+        return ("general_boundary_nonzeros" if value else "general_boundary_zeros"), baseline, None
+    if loss >= 0:
+        return "both_even_formula", baseline, baseline
+    if value and integer_power(value) <= baseline + loss:
         raise IncorrectMath("even-index-gain")
-    return "both_even", baseline
+    return "both_even", baseline, None
 
 
 # Each tuple gives the exponents, degree, and expected signed coefficient.
@@ -151,6 +154,8 @@ EXAMPLES = (
     ("both-even-rise", 2, 14, 2, 64),
     ("both-even-zero", 2, 14, 6, 0),
     ("both-even-positive", 2, 2, 2, -2),
+    ("both-even-delta-zero", 2, 6, 2, 4),
+    ("both-even-delta-zero-wide", 2, 22, 2, 188),
     ("general-boundary-rise", 1, 5, 1, 4),
     ("general-boundary-zero", 1, 5, 3, 0),
     ("power-boundary-left", 8, 8, 9, 0),
@@ -176,6 +181,13 @@ EXTENSIONS = (
 )
 
 
+# Examples that also run the full term-order band inspection.
+BAND_EXAMPLES = frozenset((
+    "both-even-rise", "both-even-zero", "both-even-positive",
+    "both-even-delta-zero", "both-even-delta-zero-wide",
+))
+
+
 def generate_witnesses():
     result = {}
     for case in EXAMPLES + EXTENSIONS:
@@ -188,7 +200,10 @@ def generate_witnesses():
         if case in EXTENSIONS:
             if order != expected:
                 raise IncorrectMath("extension-order")
-            band_case(n, a, k, integer_power(n), value)
+        if case in EXTENSIONS or name in BAND_EXAMPLES:
+            _, _, band_expected = band_case(n, a, k, integer_power(n), value)
+            if band_expected is not None and (value == 0 or order != band_expected):
+                raise IncorrectMath("valuation-law")
         reasons = exclusion_list(n, a, k)
         if value == 0 and not reasons:
             raise IncorrectMath("unexcluded-zero")
@@ -206,6 +221,16 @@ def generate_witnesses():
         raise IncorrectMath("first-pair-tie")
     if result["both-even-rise"]["term_prefix"] != [0, -1, -1]:
         raise IncorrectMath("second-pair-tie")
+    if result["both-even-delta-zero"]["term_prefix"] != [0, 0, 0]:
+        raise IncorrectMath("triple-tie-control")
+    if (result["both-even-delta-zero"]["valuation"]
+            != result["both-even-delta-zero"]["baseline"]):
+        raise IncorrectMath("delta-zero-exact")
+    if result["both-even-delta-zero-wide"]["term_prefix"] != [0, 0, 0]:
+        raise IncorrectMath("triple-tie-wide")
+    if (result["both-even-delta-zero-wide"]["valuation"]
+            != result["both-even-delta-zero-wide"]["baseline"]):
+        raise IncorrectMath("delta-zero-wide-exact")
     if result["cutoff-zero"]["excluded"] != ["cutoff"]:
         raise IncorrectMath("cutoff-control")
     return result
@@ -213,6 +238,7 @@ def generate_witnesses():
 
 def enumerate_box():
     counts = {"negative_delta": 0, "positive_delta": 0, "both_even": 0,
+              "both_even_formula": 0, "counterexamples": 0,
               "general_boundary_nonzeros": 0, "general_boundary_zeros": 0,
               "power_boundary_nonzeros": 0, "power_boundary_zeros": 0,
               "box_triples": 0, "box_zeros": 0, "normalized_terms": 0,
@@ -222,7 +248,7 @@ def enumerate_box():
         for a in range(n+1):
             row = coefficient_row(a, n-a, n)
             counts["box_triples"] += len(row)
-            if row[-1] != (-1)**a:
+            if row[-1] != (1 if a % 2 == 0 else -1):
                 raise IncorrectMath("leading-coefficient")
             for k, value in enumerate(row):
                 if value == 0:
@@ -230,11 +256,16 @@ def enumerate_box():
                         raise IncorrectMath("unexcluded-zero")
                     counts["box_zeros"] += 1
                 if n and not n & 1 and a and k >= a and a.bit_length() <= r:
-                    category, baseline = band_case(n, a, k, r, value)
+                    category, baseline, expected = band_case(n, a, k, r, value)
                     counts[category] += 1
                     counts["normalized_terms"] += len(range(a+1))
                     if category in ("negative_delta", "positive_delta") and baseline > 0:
                         counts["even_baseline"] += 1
+                    if expected is not None and (value == 0
+                                                 or integer_power(value) != expected):
+                        counts["counterexamples"] += 1
+    if counts["counterexamples"]:
+        raise IncorrectMath("valuation-law")
     return counts
 
 

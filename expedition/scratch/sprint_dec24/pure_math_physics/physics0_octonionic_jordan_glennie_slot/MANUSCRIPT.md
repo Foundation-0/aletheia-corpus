@@ -2,6 +2,16 @@
 
 The degree-nine trace associated with this slot has eight monomials in fourteen variables. Its sharp absolute bound on the product of three unit spheres is $4/27$. The degree-eight Glennie matrix has zero diagonal, and a specified pair of its entries recovers the trace invariant.
 
+## Scope and references
+
+The degree-eight identity $G_8$ separating special from exceptional Jordan algebras is due to C. M. Glennie, "Identities for special Jordan algebras", Journal of Algebra 4 (1966). The Albert algebra $H_3(\mathbb{O})$ and the adjugate and quadratic representation formalism are standard prior work.
+
+The Moufang identities and the cubic norm formulas are also standard; see McCrimmon, "A Taste of Jordan Algebras", and Springer and Veldkamp, "Octonions, Jordan Algebras and Exceptional Groups". This bundle uses the convention $\{X,Y\}=2X\circ Y$.
+
+The scope of this bundle is exact symbolic verification, and nothing beyond it: the fourteen-variable mixing-slot polynomial $Q$ and the sharp bound $|Q|\le 4/27$ for this family via a sum of squares with two cubic deficits. Exact equality witnesses live in $\mathbb{Q}(\sqrt2,\sqrt3)$, with rational witnesses on and off the slice.
+
+The constant $4/27$ is sharp for this family only; no claim is made about general unit triples in $J_3(\mathbb{O})$.
+
 ## Octonions and the Albert product
 
 Let $e_0=1$, and let $e_i^2=-1$ for $1\le i\le7$. The oriented triples are $123,145,246,347,176,257,365$. For a triple $ijk$, set $e_i e_j=e_k$ and use its cyclic rotations. Reversing a pair changes the sign. Extend by bilinearity.
@@ -40,13 +50,13 @@ Write $F_{ij}(v)$ for the matrix with $v$ in entry $ij$, $\bar v$ in entry $ji$,
 
 The verifier checks Hermitian closure, commutativity, the identity matrix, and the trace form on the basis. In these coordinates $\operatorname{Tr}(X^2)$ is the sum of the three diagonal squares plus twice the sum of the off-diagonal coordinate squares. Thus a sum of Jordan squares vanishes over the reals only when every matrix being squared is zero.
 
-With $L_XY=X\circ Y$, the Jordan identity is $[L_{X^2},L_X]=0$. Its full polarisation in $X$ is
+With $L_XY=X\circ Y$, the Jordan identity is $[L_{X^2},L_X]=0$. Its full polarisation is
 
 $$
- [L_{u\circ v},L_w]+[L_{v\circ w},L_u]+[L_{w\circ u},L_v]=0 .
+ [L_{X\circ Y},L_Z]+[L_{Y\circ Z},L_X]+[L_{Z\circ X},L_Y]=0 .
 $$
 
-The verifier checks this operator on the whole basis for all $\binom{29}{3}=3654$ unordered triples with repetition. Taking $u=v=w=X$ proves the identity for arbitrary $X,Y$. It also checks both orders of the concrete pair $X=2E_{11}+3F_{12}(e_2)-F_{31}(1)$ and $Y=E_{33}-2F_{12}(e_7)+4F_{31}(e_5)$.
+The verifier checks this operator on the whole basis for all $\binom{29}{3}=3654$ unordered triples with repetition. Taking $X=Y=Z$ recovers $[L_{X^2},L_X]=0$ for arbitrary $X$. It also checks both orders of the concrete pair $X=2E_{11}+3F_{12}(e_2)-F_{31}(1)$ and $Y=E_{33}-2F_{12}(e_7)+4F_{31}(e_5)$.
 
 ## The two matrix polynomials and the trace
 
@@ -59,7 +69,7 @@ $$
 \end{aligned}
 $$
 
-Here $e$ without a subscript is a scalar slot. Let $D=A\circ B$ and define the quadratic representation $U$ and its polarisation $T$ by
+Here $e$ without a subscript is a scalar slot. This fourteen-parameter family $(A,B,C)$ is the mixing slot of the title. Let $D=A\circ B$ and define the quadratic representation $U$ and its polarisation $T$ by
 
 $$
 \begin{aligned}
@@ -68,7 +78,7 @@ $$
 \end{aligned}
 $$
 
-Use the Glennie normalisation below.
+The factor 2 in $G_8$ follows the convention $\{X,Y\}=2X\circ Y$ stated above.
 
 $$
 \begin{aligned}
@@ -114,7 +124,7 @@ $$
  (0,0,1,2,3,3,4,m,m),\qquad(0,0,1,2,2,3,5,m,m).
 $$
 
-The variable order is $a,b,c,d,e,f,h_0,\ldots,h_7$. Every other coefficient is zero, including each with any of $h_0,\ldots,h_3$. In particular $H\in\operatorname{span}\{1,e_1,e_2,e_3\}$ implies $Q=0$ and $G_8=0$.
+The variable order is $a,b,c,d,e,f,h_0,\ldots,h_7$. Every other coefficient is zero, including each with any of $h_0,\ldots,h_3$. In particular $H\in\operatorname{span}\{1,e_1,e_2,e_3\}$ implies $Q=0$ and $G_8=0$. This vanishing also follows classically, because $H_3(\mathbb{H})$ is special and Glennie's polynomial vanishes on special Jordan algebras.
 
 The table gives 144 terms across the entries of $G_8$ and 920 across those of $R$, counting both triangles. Each is stored under its zero-based row, column, and octonion basis index. Both verifiers regenerate the entire table and check the projections before reading the certificate. [Coefficient table](CERTIFICATES.json)
 
@@ -153,7 +163,7 @@ $$
 For either $v=x$ or $v=t$, write $K=4/27$ and use
 
 $$
- D(v)=K-v(1-v)^2=(v-\tfrac13)^2(\tfrac43-v).
+ \Delta(v)=K-v(1-v)^2=(v-\tfrac13)^2(\tfrac43-v).
 $$
 
 The last factor is at least $1/3$ because $v\in[0,1]$. The two substitutions give $a^4b^2\le K$ and $t(1-t)^2\le K$, respectively.
@@ -162,7 +172,7 @@ Let $p=x(1-x)^2$ and $r=t(1-t)^2$. On the slice the exact squared gap is
 
 $$
 \begin{aligned}
- K^2-Q^2={}&KD(x)+pD(t)+pr(c^2-d^2)^2\\
+ K^2-Q^2={}&K\Delta(x)+p\Delta(t)+pr(c^2-d^2)^2\\
  &+pu(1-t)^2(ce-df)^2
    +pu\ell(1-t+z)\sum_{m=0}^3h_m^2 .
 \end{aligned}
@@ -175,6 +185,8 @@ $$
 $$
 
 For an identity in the unrestricted polynomial ring, add the three terms below to the right-hand side. Each vanishes on the slice. Both verifiers expand this identity in all fourteen variables.
+
+Both verifiers also check the exact decompositions that write each deficit factor as a sum of squares with positive coefficients plus a slice equation times a polynomial, so nonnegativity on the slice reduces to those verified identities. The final step from sums of squares to nonnegativity over the reals, and the necessity chain in the next section, are argued here in prose.
 
 $$
 \begin{aligned}

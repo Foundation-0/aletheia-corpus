@@ -82,7 +82,7 @@ def check_present_files(root):
 
 
 def coefficient(a, b, k):
-    return sum((-1)**j * comb(a, j) * comb(b, k-j)
+    return sum((1 if j % 2 == 0 else -1) * comb(a, j) * comb(b, k-j)
                for j in range(max(0, k-b), min(a, k)+1))
 
 
@@ -108,15 +108,18 @@ def exclusions(n, a, k):
         reasons.append("ordered-range")
     if r is not None and a >= 1 << r:
         reasons.append("cutoff")
-    if a % 2 == 0 and k % 2 == 0:
-        reasons.append("odd-index")
-    if a and k and r is not None and delta_for(a, k, r) == 0:
-        reasons.append("delta")
+    if a and k and r is not None:
+        delta = delta_for(a, k, r)
+        if (a % 2 == 1 or k % 2 == 1) and delta == 0:
+            reasons.append("delta")
+        if a % 2 == 0 and k % 2 == 0 and delta < 0:
+            reasons.append("both-even-negative")
     return reasons
 
 
 def normalized_term(n, a, k, j):
-    return Fraction((-2)**j * comb(a, j) * comb(k, j), comb(n, j))
+    sign = 1 if j % 2 == 0 else -1
+    return Fraction(sign * (1 << j) * comb(a, j) * comb(k, j), comb(n, j))
 
 
 def inspect_band(n, a, k, r, value):
@@ -139,13 +142,13 @@ def inspect_band(n, a, k, r, value):
             demand(gap >= 1 if odd else gap == 0, "second-term-gap")
         else:
             demand(j-1 > v2(j) and gap >= 1, "later-term-gap")
+    expected = None
     if odd and delta:
         minimum = min(0, delta)
         winner = 1 if delta < 0 else 0
         demand(min(valuations) == minimum and valuations.count(minimum) == 1
                and valuations[winner] == minimum, "unique-minimum")
-        demand(value != 0 and v2(value) == v2(baseline) + minimum,
-               "valuation-formula")
+        expected = v2(baseline) + minimum
     if odd and delta == 0:
         demand(value == 0 or v2(value) > v2(baseline), "boundary-rise")
         if n == 1 << r:
@@ -153,7 +156,16 @@ def inspect_band(n, a, k, r, value):
     if not odd and delta < 0:
         demand(value == 0 or v2(value) >= v2(baseline) + delta + 1,
                "both-even-rise")
-    return delta, odd, len(terms)
+    if not odd and delta >= 0:
+        if delta > 0:
+            demand(min(valuations) == 0 and valuations.count(0) == 1
+                   and valuations[0] == 0, "both-even-unique-minimum")
+        else:
+            demand(valuations[:3] == [0, 0, 0]
+                   and all(v >= 1 for v in valuations[3:]),
+                   "both-even-triple-tie")
+        expected = v2(baseline)
+    return delta, odd, len(terms), expected
 
 
 # The small witnesses specify exact signed values. Larger ones specify valuations.
@@ -163,6 +175,8 @@ SMALL = {
     "both-even-rise": (2, 14, 2, 64),
     "both-even-zero": (2, 14, 6, 0),
     "both-even-positive": (2, 2, 2, -2),
+    "both-even-delta-zero": (2, 6, 2, 4),
+    "both-even-delta-zero-wide": (2, 22, 2, 188),
     "general-boundary-rise": (1, 5, 1, 4),
     "general-boundary-zero": (1, 5, 3, 0),
     "power-boundary-left": (8, 8, 9, 0),
@@ -188,6 +202,13 @@ HIGH = {
 }
 
 
+# Small witnesses that also run the full term-by-term band inspection.
+BAND_SMALL = frozenset((
+    "both-even-rise", "both-even-zero", "both-even-positive",
+    "both-even-delta-zero", "both-even-delta-zero-wide",
+))
+
+
 def witness_report():
     rows = {}
     for label, (a, b, k, expected) in (SMALL | HIGH).items():
@@ -199,7 +220,10 @@ def witness_report():
             demand(value == expected, "signed-witness")
         else:
             demand(power == expected, "large-witness")
-            inspect_band(n, a, k, r, value)
+        if label in HIGH or label in BAND_SMALL:
+            _, _, _, band_expected = inspect_band(n, a, k, r, value)
+            if band_expected is not None:
+                demand(value != 0 and power == band_expected, "valuation-formula")
         reasons = exclusions(n, a, k)
         demand(value != 0 or bool(reasons), "zero-exclusion")
         prefix = [rational_v2(normalized_term(n, a, k, j))
@@ -211,6 +235,13 @@ def witness_report():
                        "excluded": reasons, "term_prefix": prefix}
     demand(rows["both-even-zero"]["term_prefix"] == [0, -1, -1], "witness-second-tie")
     demand(rows["both-even-positive"]["delta"] == 1, "witness-positive-tie")
+    demand(rows["both-even-delta-zero"]["term_prefix"] == [0, 0, 0], "witness-triple-tie")
+    demand(rows["both-even-delta-zero"]["valuation"]
+           == rows["both-even-delta-zero"]["baseline"], "witness-delta-zero-exact")
+    demand(rows["both-even-delta-zero-wide"]["term_prefix"] == [0, 0, 0],
+           "witness-triple-tie-wide")
+    demand(rows["both-even-delta-zero-wide"]["valuation"]
+           == rows["both-even-delta-zero-wide"]["baseline"], "witness-delta-zero-wide-exact")
     demand(rows["general-boundary-rise"]["term_prefix"] == [0, 0], "witness-first-tie")
     demand(rows["general-boundary-rise"]["valuation"] == 2, "witness-boundary-rise")
     demand(rows["cutoff-zero"]["excluded"] == ["cutoff"]
@@ -222,7 +253,8 @@ def math_report():
     witnesses = witness_report()
     counts = dict.fromkeys((
         "box_triples", "box_zeros", "negative_delta", "positive_delta",
-        "even_baseline", "both_even", "power_boundary_zeros", "power_boundary_nonzeros",
+        "even_baseline", "both_even", "both_even_formula", "counterexamples",
+        "power_boundary_zeros", "power_boundary_nonzeros",
         "general_boundary_zeros", "general_boundary_nonzeros", "normalized_terms",
     ), 0)
     for n in range(65):
@@ -236,10 +268,12 @@ def math_report():
                     demand(bool(exclusions(n, a, k)), "zero-exclusion")
                 if not (r and 1 <= a <= k and a < 1 << r):
                     continue
-                delta, odd, terms = inspect_band(n, a, k, r, value)
+                delta, odd, terms, expected = inspect_band(n, a, k, r, value)
                 counts["normalized_terms"] += terms
+                if expected is not None and (value == 0 or v2(value) != expected):
+                    counts["counterexamples"] += 1
                 if not odd:
-                    counts["both_even"] += 1
+                    counts["both_even_formula" if delta >= 0 else "both_even"] += 1
                 elif delta == 0:
                     size = "power" if n == 1 << r else "general"
                     result = "nonzeros" if value else "zeros"
@@ -247,6 +281,7 @@ def math_report():
                 else:
                     counts["negative_delta" if delta < 0 else "positive_delta"] += 1
                     counts["even_baseline"] += comb(n, k) % 2 == 0
+    demand(counts["counterexamples"] == 0, "valuation-formula")
     counts["high_theorem"] = len(HIGH)
     return {"format": 1, "counts": counts, "witnesses": witnesses}
 

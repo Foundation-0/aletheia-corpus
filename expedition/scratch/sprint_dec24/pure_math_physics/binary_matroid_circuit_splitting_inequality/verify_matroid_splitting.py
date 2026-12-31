@@ -2,9 +2,9 @@
 
 import argparse
 from collections import Counter, deque
-from itertools import combinations
+from functools import cache
+from itertools import combinations, product
 import json
-from math import comb
 import os
 from pathlib import Path
 import stat
@@ -69,7 +69,7 @@ def check_location(raw):
                     or target.is_relative_to(root)):
                 raise PathError("temporary directory inside root")
     for name in PUBLIC:
-        checked_path(root / name, missing=True)
+        checked_path(root.joinpath(name), missing=True)
     return root
 
 
@@ -150,9 +150,8 @@ def weight_counts(points, rank, geometry):
         ordered *= len(points) - occupied
         size = independent + 1
         if size >= 3 and (geometry == "projective" or size % 2 == 0):
-            divisor = size * comb(size - 1, independent - 1)
-            # The remaining factor is (size - 2)!.
-            for factor in range(2, size - 1):
+            divisor = size
+            for factor in range(2, size):
                 divisor *= factor
             demand(ordered % divisor == 0, "geometry circuit orbit size")
             counts[size] = ordered // divisor
@@ -170,6 +169,14 @@ def representative(points, rank, size, geometry):
     return circuit
 
 
+@cache
+def span_expansions(retained):
+    span = {0: frozenset()}
+    for point in retained:
+        span.update({value ^ point: terms | {point} for value, terms in span.items()})
+    return span
+
+
 def split_circuit(circuit, points):
     """Check a chord for each independent subset obtained by two deletions."""
     ground = set(points)
@@ -179,9 +186,7 @@ def split_circuit(circuit, points):
     tested = 0
     for omitted in combinations(circuit, 2):
         retained = support - set(omitted)
-        span = {0: frozenset()}
-        for point in sorted(retained):
-            span.update({value ^ point: terms | {point} for value, terms in span.items()})
+        span = span_expansions(tuple(sorted(retained)))
         demand(len(span) == 1 << len(retained), "retained set independence")
         demand(not set(omitted) & span.keys(), "omitted points outside span")
         chords = (ground & span.keys()) - support
@@ -369,26 +374,149 @@ def chord_patterns():
     return count
 
 
-def uniform(rank_field, columns):
-    q = rank_field
+def inverse_mod(value, modulus):
+    """Modular inverse by the extended Euclidean algorithm, in exact integers."""
+    old_r, r = value % modulus, modulus
+    old_s, s = 1, 0
+    while r:
+        quotient = old_r // r
+        old_r, r = r, old_r - quotient * r
+        old_s, s = s, old_s - quotient * s
+    demand(old_r == 1, "invertible determinant")
+    return old_s % modulus
+
+
+def rank_mod_q(vectors, q):
+    """Rank of a vector list over F_q by exact Gaussian elimination."""
+    rows = [list(vector) for vector in vectors]
+    width = len(rows[0]) if rows else 0
+    rank = 0
+    for column in range(width):
+        pivot = next((i for i in range(rank, len(rows)) if rows[i][column] % q), None)
+        if pivot is None:
+            continue
+        rows[rank], rows[pivot] = rows[pivot], rows[rank]
+        scale = inverse_mod(rows[rank][column], q)
+        rows[rank] = [(value * scale) % q for value in rows[rank]]
+        for i in range(len(rows)):
+            if i != rank and rows[i][column] % q:
+                factor = rows[i][column] % q
+                rows[i] = [(a - factor * b) % q for a, b in zip(rows[i], rows[rank])]
+        rank += 1
+        if rank == len(rows):
+            break
+    return rank
+
+
+def kernel_mod_q(columns, q):
+    """Every dependency vector over F_q, enumerated from a reduced basis."""
+    height = len(columns[0])
+    width = len(columns)
+    rows = [[column[row] for column in columns] for row in range(height)]
+    pivots = []
+    rank = 0
+    for column in range(width):
+        pivot = next((i for i in range(rank, height) if rows[i][column] % q), None)
+        if pivot is None:
+            continue
+        rows[rank], rows[pivot] = rows[pivot], rows[rank]
+        scale = inverse_mod(rows[rank][column], q)
+        rows[rank] = [(value * scale) % q for value in rows[rank]]
+        for i in range(height):
+            if i != rank and rows[i][column] % q:
+                factor = rows[i][column] % q
+                rows[i] = [(a - factor * b) % q for a, b in zip(rows[i], rows[rank])]
+        pivots.append(column)
+        rank += 1
+        if rank == height:
+            break
+    basis = []
+    for column in range(width):
+        if column in pivots:
+            continue
+        vector = [0] * width
+        vector[column] = 1
+        for row, pivot in enumerate(pivots):
+            vector[pivot] = (-rows[row][column]) % q
+        basis.append(vector)
+    words = []
+    for coefficients in product(range(q), repeat=len(basis)):
+        word = [0] * width
+        for coefficient, vector in zip(coefficients, basis):
+            if coefficient:
+                word = [(a + coefficient * b) % q for a, b in zip(word, vector)]
+        words.append(word)
+    return words
+
+
+def split_step_failure(q):
+    """Show the binary circuit recombination fail over F_q, in exact integers."""
+    e1, e2, e3 = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    circuit = [e1, e2, e3, (1, 1, 1)]
+    retained = [e1, e2]
+    chord = (1, 2, 0)
+    recombined = [e3, (1, 1, 1), chord]
+    circuit_rank = rank_mod_q(circuit, q)
+    demand(circuit_rank == 3, "contrast circuit is dependent")
+    for indices in combinations(range(4), 3):
+        demand(rank_mod_q([circuit[i] for i in indices], q) == 3,
+               "contrast circuit is minimal")
+    demand(rank_mod_q(retained, q) == 2, "contrast retained set is independent")
+    demand(rank_mod_q(retained + [chord], q) == 2, "contrast chord lies in the retained span")
+    demand(chord not in circuit, "contrast chord is external")
+    binary_sums = {tuple((p * a + r * b) % q for a, b in zip(e1, e2))
+                   for p in (0, 1) for r in (0, 1)}
+    demand(chord not in binary_sums, "contrast chord needs a nonbinary coefficient")
+    demand(rank_mod_q([e3, (1, 1, 1), (1, 1, 0)], 2) == 2,
+           "binary chord recombines over F2")
+    recombined_rank = rank_mod_q(recombined, q)
+    demand(recombined_rank == len(recombined), "contrast recombination stays independent")
+    return dict(circuit=[list(vector) for vector in circuit], circuit_rank=circuit_rank,
+                retained=[list(vector) for vector in retained], chord=list(chord),
+                recombined=[list(vector) for vector in recombined],
+                recombined_rank=recombined_rank)
+
+
+def uniform(q, columns):
+    """Compute the rank-two uniform contrast directly over F_q."""
+    columns = [tuple(column) for column in columns]
     demand(all((a * d - b * c) % q for (a, b), (c, d) in combinations(columns, 2)),
            "uniform pair determinants")
+    n = len(columns)
+    rank = rank_mod_q(columns, q)
+    demand(rank == len(columns[0]), "uniform full rank")
+    flat_size = 0
+    for size in range(1, rank + 1):
+        for subset in combinations(columns, size):
+            if rank_mod_q(subset, q) != size:
+                continue
+            space = {tuple(0 for _ in columns[0])}
+            for vector in subset:
+                space |= {tuple((a + c * b) % q for a, b in zip(point, vector))
+                          for point in space for c in range(q)}
+            if all(point in subset for point in columns if point in space):
+                flat_size = size
+    dependencies = kernel_mod_q(columns, q)
+    levels = []
+    for k in range(1, rank + 1):
+        generators = [word for word in dependencies
+                      if sum(1 for value in word if value % q) <= k + 1]
+        levels.append(n - rank_mod_q(generators, q))
+    demand(all(value >= rank for value in levels), "uniform deficit bound")
     # With a two-column basis, each remaining column supplies a fundamental triple.
     vectors = []
     (a, b), (c, d) = columns[:2]
     determinant = (a * d - b * c) % q
     for x, y in columns[2:]:
-        inverse = pow(determinant, -1, q)
+        inverse = inverse_mod(determinant, q)
         vectors.append(((-inverse * (d * x - c * y)) % q,
                         (-inverse * (a * y - b * x)) % q))
     demand(all(u and v and (u * a + v * c + x) % q == (u * b + v * d + y) % q == 0
                for (u, v), (x, y) in zip(vectors, columns[2:])), "uniform fundamental triples")
-    n = len(columns)
-    b = [n, 2]
-    return dict(field=q, columns=[list(column) for column in columns], s=1,
-                b=b, phi=functional(b, 4), rhs=0,
-                positive_unshifted_bound=2,
-                triples=[list(pair) + [1] for pair in vectors])
+    return dict(field=q, columns=[list(column) for column in columns], s=flat_size,
+                b=levels, phi=functional(levels, 2 * rank), rhs=rank * (rank - 1 - flat_size),
+                triples=[list(pair) + [1] for pair in vectors],
+                split_step=split_step_failure(q))
 
 
 def contrasts():
@@ -398,6 +526,7 @@ def contrasts():
 
 def probes():
     demand(binary_rank((1, 2, 3, 4, 5)) == 3, "dependent row elimination")
+    demand(binary_rank((3, 3)) == 1, "repeated non-unit row")
     demand(parity_sum((1, 2, 3)) == 0, "binary addition")
     samples = (
         ((1, 2, 3), 2, None, (1, 5, [3, 2], 1, [1], 0)),
@@ -412,19 +541,39 @@ def probes():
         demand(tuple(observed[key] for key in keys) == expected, f"explicit rank-{rank} probe")
     rich = summary(tuple(range(1, 8)), 3)
     demand(rich["two_deletions"] == 42, "all projective two-deletions")
+    demand(rich["maximum_flat"] == [1] and rich["phi_nullity"] == 1,
+           "least maximum flat and Fano nullity threshold")
+    demand(len(masks_of_circuits((1, 2, 3, 4, 8, 12, 16), 5, 6)) == 2,
+           "a union of disjoint triangles is not a circuit")
+    demand(sorted(total for _, total in full_rank_subsets(2)) == [1, 3],
+           "rank-two linear-coordinate orbits")
     demand(functional([9, 3, 3], 6) == 3, "clipped filtration excludes the last term")
-    demand(contrasts()["uniform-2-6"]["phi"] == 0, "nonbinary boundary")
+    example = contrasts()
+    demand(example["uniform-2-4"]["s"] == 1 and example["uniform-2-4"]["b"] == [4, 2],
+           "ternary uniform contrast computed directly")
+    demand(example["uniform-2-6"]["s"] == 1 and example["uniform-2-6"]["b"] == [6, 2],
+           "septic uniform contrast computed directly")
+    demand(example["uniform-2-6"]["phi"] == 0, "nonbinary boundary")
+    for name in sorted(example):
+        step = example[name]["split_step"]
+        demand(step["recombined_rank"] == len(step["recombined"]),
+               "binary split step fails over the contrast field")
     demand(chord_patterns() == 1891, "prescribed chord coverage")
 
 
 def evidence():
     probes()
     balanced = Counter()
+    deletion_checks = 0
+    split_circuits = 0
     for points in combinations(range(1, 16), 12):
         row = summary(points, 4)
         balanced[(row["s"], *row["b"], row["phi"])] += 1
+        deletion_checks += row["two_deletions"]
+        split_circuits += row["long_circuits"]
     return dict(schema=1, exhaustive=[exhaust(rank) for rank in (2, 3, 4)],
                 balanced_four=[[*key, count] for key, count in sorted(balanced.items())],
+                balanced_splits=dict(long_circuits=split_circuits, two_deletions=deletion_checks),
                 chord_patterns=chord_patterns(), nonbinary=contrasts(),
                 witnesses={name: summary(points, rank, geom)
                            for name, rank, points, geom in structured()})
@@ -434,12 +583,15 @@ def reject_number(value):
     raise CertificateError("noninteger JSON number")
 
 
-def certificate(path, expected):
+def load_certificate(path):
     try:
         raw = path.read_bytes()
-        saved = json.loads(raw, parse_float=reject_number, parse_constant=reject_number)
+        return raw, json.loads(raw, parse_float=reject_number, parse_constant=reject_number)
     except (UnicodeError, json.JSONDecodeError) as error:
         raise CertificateError("invalid JSON encoding or syntax") from error
+
+
+def certificate(raw, saved, expected):
     if type(saved) is not dict or saved.keys() != expected.keys():
         raise CertificateError("certificate fields")
     for key, value in expected.items():
@@ -480,15 +632,23 @@ def main():
             print("MATH_OK")
             return 0
         files = [] if args.pure_math else [
-            checked_path(name) for name in (args.certificate or [root / "CERTIFICATES.json"])]
+            checked_path(name) for name in (args.certificate or [root.joinpath("CERTIFICATES.json")])]
+        documents = []
+        for path in files:
+            try:
+                documents.append(load_certificate(path))
+            except CertificateError as error:
+                documents.append(error)
         report = evidence()
         if args.pure_math:
             sys.stdout.buffer.write(canonical(report))
             return 0
         refused = False
-        for path in files:
+        for document in documents:
             try:
-                certificate(path, report)
+                if isinstance(document, CertificateError):
+                    raise document
+                certificate(*document, report)
                 print("ACCEPT")
             except CertificateError as error:
                 print(f"CERTIFICATE_REJECT: {error}")

@@ -19,14 +19,15 @@ FILES = (
 # Each row specifies the same change in meaning for two independent implementations.
 # The error text ties the rejection to a particular mathematical check.
 PAIRS = (
-    ("I", "reverse the multiplication output indices",
-     ("c % 4 == a // 4", "c // 4 == a // 4", "scaled matrix multiplication identity"),
+    ("I", "transpose the third-mode output index encoding",
+     ("b % 4 == c // 4 and c % 4 == a // 4",
+      "b % 4 == c % 4 and c // 4 == a // 4", "scaled matrix multiplication identity"),
      ("4 * c + a) for a, b, c", "4 * a + c) for a, b, c", "sparse multiplication sum")),
-    ("I", "classify integrality using an incorrect factor criterion",
+    ("I", "invert the integrality classification criterion",
      ("if all(value % 4 == 0 for value in numerators):",
-      "if any(value % 4 == 0 for value in numerators):", "partition by outer-product integrality"),
+      "if not all(value % 4 == 0 for value in numerators):", "partition by outer-product integrality"),
      ("is_integral = content % 4 == 0",
-      "is_integral = all(gcd(*factor) % 4 == 0 for factor in factors)", "term-content partition")),
+      "is_integral = content % 4 != 0", "term-content partition")),
     ("I", "reuse a third factor within a pair",
      ("crossed = trace_two(block(a, a, b), block(b, b, a))",
       "crossed = trace_two(block(a, a, b), block(b, b, b))", "number of six-factor witnesses"),
@@ -43,8 +44,8 @@ PAIRS = (
      ("for d, e, f in orders:", "for d, e, f in ((a, b, c),):", "forbidden nine-factor triples"),
      ("for vs, ws in product(assignments, repeat=2):",
       "for vs, ws in zip(assignments, assignments):", "obstructed triple counts")),
-    ("I", "ignore conflicts on surviving first-group vertices",
-     ("count(rest & ~adjacent[one.bit_length() - 1])", "count(rest)", "mixed subset sizes"),
+    ("I", "ignore singleton exclusions on first-group vertices",
+     ("if singleton.bit_count() == 1:", "if singleton.bit_count() == 0:", "mixed subset sizes"),
      ("not (a_mask & a_exclusions[b_mask])", "not (a_mask & a_exclusions[0])",
       "most surviving terms by component")),
     ("II", "swap two core indices in the projection",
@@ -69,9 +70,10 @@ PAIRS = (
     ("II", "impose diagonal conditions on inactive slices",
      ("if vector_parity(a, x)]", "if not vector_parity(a, x)]", "eligible rank-14 factors"),
      ("if paired[a][x]]", "if not paired[a][x]]", "affine candidate count and span")),
-    ("II", "lose conjunction when solving the diagonal conditions",
-     ("mask &= ones[action[b]]", "mask |= ones[action[b]]", "eligible rank-14 factors"),
-     ("rhs ^= old_rhs", "rhs = old_rhs", "affine candidate count and span")),
+    ("II", "require the diagonal condition to equal zero instead of one",
+     ("vector_parity(c, y) << c", "(vector_parity(c, y) ^ 1) << c", "eligible rank-14 factors"),
+     ("solve_affine((action[b] for action in active), 1)",
+      "solve_affine((action[b] for action in active), 0)", "affine candidate count and span")),
     ("II", "weaken the annihilator from a joint to an individual condition",
      ("if all(not vector_parity(a, x) for a, _ in passing)]",
       "if any(not vector_parity(a, x) for a, _ in passing)]", "common annihilator"),
@@ -93,16 +95,20 @@ TAMPERS = (
 
 CRASHES = {
     "OSError": "os.read(-1, 1)",
-    "SyntaxError": None,
-    "NameError": "missing_control_name()",
+    "ValueError": "int('')",
     "TypeError": "len(1)",
-    "ZeroDivisionError": "1 // 0",
-    "ImportError": "from pathlib import missing_control_name",
+    "KeyError": "{}['missing_control_key']",
+    "IndexError": "[][0]",
+    "RuntimeError": "raise RuntimeError('control')",
 }
 
 
 class PathRejected(Exception):
     pass
+
+
+def reject_json_float(token):
+    raise ValueError("non-integer JSON number")
 
 
 def verified_path(raw, *, directory=False, missing=False):
@@ -218,7 +224,7 @@ def mutate(root, work):
     cert_text = certified.read_text(encoding="ascii")
     cert_args = []
     for i, keys in enumerate(TAMPERS):
-        data = json.loads(cert_text)
+        data = json.loads(cert_text, parse_float=reject_json_float)
         record = data
         for key in keys[:-1]:
             record = record[key]
@@ -234,6 +240,7 @@ def mutate(root, work):
     cert_stage_bypasses = 0
     math_stages = ("def load_tables(root):", "def input_tables(directory):")
     cert_stages = ("def read_certificate(path, report):", "def certificate_agrees(path, computed):")
+    kill_markers = ("raise MathFailure('selfcheck')", "raise InvalidArgument('selfcheck')")
     for index, (script, original) in enumerate(zip(programs, originals)):
         result = invoke(root.joinpath(script.name), root, cert_args)
         if not certificate_refusal(result, len(TAMPERS)):
@@ -242,38 +249,51 @@ def mutate(root, work):
 
         for exception, statement in CRASHES.items():
             marker = math_stages[index]
-            changed = (original + "\nif (\n" if statement is None else
-                       edit(original, marker, marker + "\n    " + statement))
-            script.write_text(changed, encoding="utf-8")
+            script.write_text(edit(original, marker, marker + "\n    " + statement),
+                              encoding="utf-8")
             result = invoke(script, root, ["--pure-math", "--part", "II"])
             crash_as_kill += int(math_kill(result) or certificate_refusal(result, 1))
             in_math_stage = marker.split("(")[0].split()[1].encode("ascii")
             diagnosed = (crash_name(result) == exception and
-                         (statement is None or b"in " + in_math_stage in result.stderr))
+                         b"in " + in_math_stage in result.stderr)
             if not diagnosed:
-                raise ValueError(f"{script.name} {exception} control: {result.stderr!r}")
+                raise ValueError(f"{script.name} {exception} math control: {result.stderr!r}")
             math_crashes += 1
 
-        marker = cert_stages[index]
-        statement = "os.read(-1, 1)" if index == 0 else "len(1)"
-        exception = "OSError" if index == 0 else "TypeError"
-        script.write_text(edit(original, marker, marker + "\n    " + statement), encoding="utf-8")
-        result = invoke(script, root, [])
-        crash_as_kill += int(math_kill(result) or certificate_refusal(result, 1))
-        in_cert_stage = marker.split("(")[0].split()[1].encode("ascii")
-        if crash_name(result) != exception or b"in " + in_cert_stage not in result.stderr:
-            raise ValueError(f"{script.name} certificate-stage crash control: {result.stderr!r}")
-        cert_crashes += 1
-        bypass = invoke(script, root, ["--pure-math"])
+        for exception, statement in CRASHES.items():
+            marker = cert_stages[index]
+            script.write_text(edit(original, marker, marker + "\n    " + statement),
+                              encoding="utf-8")
+            result = invoke(script, root, [])
+            crash_as_kill += int(math_kill(result) or certificate_refusal(result, 1))
+            in_cert_stage = marker.split("(")[0].split()[1].encode("ascii")
+            if crash_name(result) != exception or b"in " + in_cert_stage not in result.stderr:
+                raise ValueError(f"{script.name} {exception} cert control: {result.stderr!r}")
+            cert_crashes += 1
+
+        bypass = invoke(root.joinpath(script.name), root, ["--pure-math"])
         if bypass.returncode != 0 or bypass.stderr or bypass.stdout != cert_text.encode("ascii"):
             raise ValueError(f"{script.name} certificate stage ran during pure mathematics")
         cert_stage_bypasses += 1
+
+    crash_selfcheck = 0
+    for index, original in enumerate(originals):
+        marker = math_stages[index]
+        trojan = edit(original, marker, marker + "\n    " + kill_markers[index])
+        script = programs[index]
+        script.write_text(trojan, encoding="utf-8")
+        result = invoke(script, root, ["--pure-math", "--part", "II"])
+        crash_selfcheck += int(math_kill(result) or certificate_refusal(result, 1))
+        script.write_text(original, encoding="utf-8")
+    if crash_selfcheck != len(originals):
+        raise ValueError("crash-as-kill self-check failed to detect simulated kill")
 
     return dict(semantic_pairs=len(PAIRS), semantic_mutants=2 * len(PAIRS), semantic_kills=killed,
                 semantic_survivors=2 * len(PAIRS) - killed, semantic_crashes=source_crashes,
                 certificate_cases=len(TAMPERS), certificate_rejections=certificate_rejections,
                 math_crash_controls=math_crashes, certificate_crash_controls=cert_crashes,
-                certificate_stage_bypasses=cert_stage_bypasses, crash_as_kill=crash_as_kill)
+                certificate_stage_bypasses=cert_stage_bypasses, crash_as_kill=crash_as_kill,
+                crash_selfcheck=crash_selfcheck)
 
 
 def main():

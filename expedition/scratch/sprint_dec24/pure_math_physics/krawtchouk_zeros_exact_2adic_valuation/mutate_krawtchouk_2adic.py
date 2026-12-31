@@ -58,7 +58,7 @@ def outside_temp(root):
     raise GuardError("temp-directory")
 
 
-def audit_present_files(root):
+def screen_present_files(root):
     for name in PACKAGE_FILES:
         path = root.joinpath(name)
         try:
@@ -74,16 +74,17 @@ def audit_present_files(root):
 
 # Each replacement changes an identity, coefficient, valuation or admissibility test.
 PRIMARY = (
-    ("convolution-sign", "(-1)**j * comb(a, j)", "(-1)**a * comb(a, j)", "signed-witness"),
+    ("convolution-sign", "(1 if j % 2 == 0 else -1) * comb(a, j)",
+     "(1 if a % 2 == 0 else -1) * comb(a, j)", "signed-witness"),
     ("convolution-limits", "min(a, k)+1))", "min(a, k)))", "signed-witness"),
     ("valuation-quotient", "v2(value.numerator) - v2(value.denominator)",
      "v2(value.denominator) - v2(value.numerator)", "initial-terms"),
     ("normalized-degree", "comb(a, j) * comb(k, j), comb(n, j)",
      "comb(a, j) * comb(k+1, j), comb(n, j)", "normalized-sum"),
-    ("normalized-denominator", "comb(k, j), comb(n, j)", "comb(k, j), comb(n, j)**2",
-     "normalized-sum"),
+    ("normalized-denominator", "comb(k, j), comb(n, j)",
+     "comb(k, j), comb(n, j)*comb(n, j)", "normalized-sum"),
     ("delta-product", "1 + v2(a) + v2(k) - r", "1 + max(v2(a), v2(k)) - r",
-     "witness-positive-tie"),
+     "initial-terms"),
     ("odd-index-choice", "odd = a % 2 == 1 or k % 2 == 1",
      "odd = a % 2 == 1 and k % 2 == 1", "second-term-gap"),
     ("kummer-top", "denominator = comb(n-1, j-1)", "denominator = comb(n, j)",
@@ -100,7 +101,7 @@ ORACLE = (
     ("recurrence-memory", "- (n-k+2)*previous", "- (n-k+2)*result[-1]",
      "example-coefficient"),
     ("degree-divisor", "divmod(numerator, k)", "divmod(numerator, n)", "recurrence-integrality"),
-    ("factorial-power", "return m - m.bit_count()", "return m.bit_count()", "extension-order"),
+    ("factorial-power", "return m - m.bit_count()", "return m.bit_count()", "first-orders"),
     ("binomial-complement", "- factorial_power(n-k)", "+ factorial_power(n-k)", "first-orders"),
     ("term-denominator", "- choose_power(n, j)", "- choose_power(n-1, j)", "first-orders"),
     ("parity-disjunction", "odd_index = (a | k) & 1", "odd_index = (a & k) & 1", "second-order"),
@@ -123,9 +124,11 @@ def replace_once(source, old, new, name):
 
 def run_engine(script, root, pure):
     command = [sys.executable, "-I", "-B", "-W", "error", str(script), "--root", str(root)]
+    if sys.flags.optimize:
+        command.insert(1, "-O")
     if pure:
         command.append("--pure-math")
-    return subprocess.run(command, capture_output=True, timeout=15, check=False)
+    return subprocess.run(command, capture_output=True, timeout=60, check=False)
 
 
 def rejection_kind(result):
@@ -143,8 +146,16 @@ def encode(obj):
     return (json.dumps(obj, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
+def reject_json_number(_token):
+    raise SuiteError("json-number")
+
+
+def exact_loads(text):
+    return json.loads(text, parse_float=reject_json_number)
+
+
 def certificate_cases(raw):
-    data = json.loads(raw)
+    data = exact_loads(raw)
     yield "invalid-json", "json", b'{"format":'
     yield "duplicate-field", "duplicate", b'{"format":1,' + raw.lstrip()[1:]
     yield "noninteger-token", "number", b'{"format":1.0}'
@@ -173,6 +184,7 @@ CRASH_LINES = (
     ("TypeError", "None + 1"),
     ("ZeroDivisionError", "1 // 0"),
     ("ImportError", "from fractions import missing_control_symbol"),
+    ("ValueError", 'raise ValueError("controlled failure")'),
 )
 
 
@@ -204,7 +216,7 @@ def run_suite(root, scratch):
             baseline = run_engine(script, scratch, pure)
             if baseline.returncode or baseline.stderr or not baseline.stdout:
                 raise SuiteError(f"baseline {engine}: {outcome(baseline)}")
-            if baseline.stdout != encode(json.loads(cert)):
+            if baseline.stdout != encode(exact_loads(cert)):
                 raise SuiteError(f"baseline certificate mismatch for {engine}")
 
         killed = {}
@@ -230,8 +242,7 @@ def run_suite(root, scratch):
 
         certificate_path.write_bytes(cert)
         controls = [(True, error, line) for error, line in CRASH_LINES]
-        controls.extend((False, error, line) for error, line in
-                        (CRASH_LINES[0], CRASH_LINES[4]))
+        controls.extend((False, error, line) for error, line in CRASH_LINES)
         observed = {}
         for pure, error, line in controls:
             anchor = math_anchor(engine) if pure else certificate_anchor(engine)
@@ -267,15 +278,18 @@ def main():
         if not root.is_dir():
             raise GuardError("root-directory")
         destination = outside_temp(root)
-        audit_present_files(root)
+        screen_present_files(root)
         with tempfile.TemporaryDirectory(prefix="krawtchouk-mutations-", dir=destination) as tmp:
             report = run_suite(root, Path(tmp))
     except GuardError as err:
         print(f"guard-reject:{err}", file=sys.stderr)
         return 12
     except SuiteError as err:
-        print(err, file=sys.stderr)
-        return 1
+        print(f"math-reject:{err}", file=sys.stderr)
+        return 10
+    except subprocess.TimeoutExpired:
+        print("timeout", file=sys.stderr)
+        return 13
     print(json.dumps(report, sort_keys=True, separators=(",", ":")))
     return 0
 

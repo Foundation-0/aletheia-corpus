@@ -44,8 +44,8 @@ def verify_environment(base, unresolved_base):
             raise ValueError("temporary path must be a directory")
 
 
-def reject_number(token):
-    raise ValueError("noninteger JSON number")
+def reject_number(lexeme):
+    raise ValueError("only integers are accepted in JSON")
 
 
 def unique_object(items):
@@ -207,15 +207,32 @@ def radical_product(first, second):
     return result
 
 
+def polynomial_product(left, right):
+    terms = [[Fraction(0), Fraction(0)] for _ in range(len(left) + len(right) - 1)]
+    for i, a in enumerate(left):
+        for j, b in enumerate(right):
+            product = radical_product(a, b)
+            terms[i + j][0] += product[0]
+            terms[i + j][1] += product[1]
+    return terms
+
+
 def square_data():
-    # Expand with u = (r - 1)/2 and the basis (1, r).
-    u = [-Fraction(1, 2), Fraction(1, 2)]
-    two_r = [0, 2]
-    constant = radical_product(two_r, radical_product(u, u))
-    linear = radical_product(two_r, [-2 * item for item in u])
-    left = [[-3, 2], [-6, 2], [0, 2]]
-    confirm([constant, linear, two_r] == left, "radical coefficients")
-    return [list(map(str, coefficient)) for coefficient in left]
+    # Derive both sides of (alpha - L(y))(1 + y + y^2) = 2r(y - u)^2 with r^2 = 3,
+    # alpha = 2r - 3, u = (r - 1)/2 and L(y)(1 + y + y^2) = 3y(1 - y).
+    one = [Fraction(1), Fraction(0)]
+    alpha = [Fraction(-3), Fraction(2)]
+    u = [Fraction(-1, 2), Fraction(1, 2)]
+    two_r = [Fraction(0), Fraction(2)]
+    left = polynomial_product([alpha], [one, one, one])
+    loss = [[Fraction(0), Fraction(0)], [Fraction(3), Fraction(0)],
+            [Fraction(-3), Fraction(0)]]
+    left = [[a - b for a, b in zip(coefficient, drop)]
+            for coefficient, drop in zip(left, loss)]
+    shift = [[-c for c in u], one]
+    right = polynomial_product([two_r], polynomial_product(shift, shift))
+    confirm(left == right, "radical coefficients")
+    return [[str(c) for c in coefficient] for coefficient in right]
 
 
 def colorings():
@@ -270,6 +287,13 @@ def materialize(n, numerator, denominator, depth):
     return parts, graph
 
 
+def rounded_count(size, p, q, depth):
+    if size < 3 or depth == 0:
+        return 0
+    tail = size * p // q
+    return comb(size - tail, 2) * tail + rounded_count(tail, p, q, None if depth is None else depth - 1)
+
+
 def examples_data():
     masks = cycle_masks()
     pentagon = set(PENTAGON)
@@ -282,7 +306,7 @@ def examples_data():
         partition, graph = materialize(n, p, q, depth)
         confirm(not has_pentagon(n, graph, masks), "explicit pentagon exclusion")
         m = sum(a * (a - 1) * b // 2 for a, b in partition)
-        confirm(m == len(graph), "explicit recurrence")
+        confirm(m == len(graph) == rounded_count(n, p, q, depth), "explicit recurrence")
         confirm(all(b == (a + b) * p // q for a, b in partition), "rounded parts")
         table.append([n, p, q, depth, partition, m, str(Fraction(m, comb(n, 3)))])
     return table
@@ -323,6 +347,7 @@ def sequence_data():
     for order, (p, q) in enumerate(continued_fraction(), 1):
         confirm(3 * q ** 2 - p ** 2 == 2, "Pell residual")
         num, den = p - q, 2 * q
+        confirm(0 < num < den and (den + 2 * num) ** 2 < 3 * den ** 2, "recursive weight side")
         ideal = stationary_mass(num, den)
         confirm(ideal * (den ** 3 - num ** 3) == 3 * num * (den - num) ** 2,
                 "stationary equation")
@@ -364,14 +389,16 @@ def sequence_data():
 def recompute():
     patterns, witnesses, bounds = four_vertex_data()
     counts, product_check = normalization_data()
-    historical = Fraction(1666666677, 5000000000)
-    delta = Fraction(3 * historical.numerator - historical.denominator,
-                     3 * historical.denominator)
-    confirm(delta == Fraction(31, 15000000000) and historical > Fraction(1, 3),
+    # Rational flag bound recorded in the certificate, lying just above 1/3.
+    prior_flag_bound = Fraction(1666666677, 5000000000)
+    delta = Fraction(3 * prior_flag_bound.numerator - prior_flag_bound.denominator,
+                     3 * prior_flag_bound.denominator)
+    confirm(delta == Fraction(31, 15000000000) and prior_flag_bound > Fraction(1, 3),
             "strict flag gap")
+    # The tenth lower convergent weight y_10 = 151316/413403.
     reference = stationary_mass(151316, 413403)
     confirm(reference * 256353060613 == 118973869476 and (reference + 3) ** 2 < 12,
-            "archived weight")
+            "tenth convergent weight")
     sequence, comparison = sequence_data()
     return {
         "schema": 1,
@@ -379,7 +406,7 @@ def recompute():
         "local_patterns": patterns,
         "witnesses": witnesses,
         "edge_bound": bounds,
-        "flag_gap": [str(historical), str(delta)],
+        "flag_gap": [str(prior_flag_bound), str(delta)],
         "flag_samples": [counts, product_check],
         "square_coefficients": square_data(),
         "mixed_assignments": colorings(),

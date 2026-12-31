@@ -2,7 +2,7 @@
 
 import argparse
 from fractions import Fraction
-from itertools import product
+from itertools import combinations_with_replacement, product
 import json
 import os
 from pathlib import Path
@@ -26,6 +26,25 @@ class FalseCertificate(Exception):
 def check(predicate, name):
     if not predicate:
         raise FalseIdentity(name)
+
+
+def power_table(base, count):
+    table = [1]
+    for _ in range(count):
+        table.append(table[-1] * base)
+    return tuple(table)
+
+
+def int_power(base, exponent):
+    if exponent < 0:
+        raise FalseIdentity("negative integer exponent")
+    result = 1
+    for _ in range(exponent):
+        result = result * base
+    return result
+
+
+POW32 = power_table(32, 40)
 
 
 def doubling(i, j, width):
@@ -125,7 +144,7 @@ class Series:
             for variable in point:
                 degree, power = divmod(degree, 32)
                 if power:
-                    coefficient *= variable ** power
+                    coefficient = coefficient * int_power(variable, power)
             value += coefficient
         return value
 
@@ -280,7 +299,7 @@ class Albert:
 
 
 def variables(count=14):
-    return tuple(Series({32 ** i: 1}) for i in range(count))
+    return tuple(Series({POW32[i]: 1}) for i in range(count))
 
 
 def algebra_checks(algebra):
@@ -299,9 +318,13 @@ def algebra_checks(algebra):
     check(inner(xy, xy) == inner(x, x) * inner(y, y), "octonion norm composition")
     check(mul(mul(x, x), y) == mul(x, xy) and mul(mul(y, x), x) == mul(y, mul(x, x)),
           "octonion alternativity")
-    check(mul(xy, mul(z, x)) == mul(mul(x, mul(y, z)), x)
-          and mul(x, mul(y, mul(x, z))) == mul(mul(xy, x), z)
-          and mul(mul(mul(z, x), y), x) == mul(z, mul(x, mul(y, x))), "octonion Moufang identities")
+    moufang = (
+        (mul(xy, mul(z, x)), mul(mul(x, mul(y, z)), x), "middle Moufang identity"),
+        (mul(x, mul(y, mul(x, z))), mul(mul(xy, x), z), "left Moufang identity"),
+        (mul(mul(mul(z, x), y), x), mul(z, mul(x, mul(y, x))), "right Moufang identity"),
+    )
+    for left, right, label in moufang:
+        check(left == right, label)
     i, j, ell = (octonion(k, 1) for k in (1, 2, 4))
     check(mul(mul(i, j), ell) == octonion(7, 1) and mul(i, mul(j, ell)) == octonion(7, -1),
           "octonion nonassociativity")
@@ -314,10 +337,74 @@ def algebra_checks(algebra):
     check(cayley == algebra.identity(determinant4), "generic cubic adjugate relation")
     # D(4 det) = 4 Tr(X# ∘ dX), with a factor of two for each edge coordinate.
     for i, partial in enumerate((*adj2[0], *(k for edge in adj2[1] for k in edge))):
-        unit = 32**i
+        unit = POW32[i]
         gradient = Series({degree - unit: coefficient * (degree // unit % 32)
                            for degree, coefficient in determinant4.terms.items() if degree // unit % 32})
         check(gradient == (2 if i < 3 else 4) * partial, "generic determinant derivative")
+    return len(moufang)
+
+
+def jordan_polarization(algebra):
+    """Fully polarised Jordan identity on the 27-coordinate basis, counted live."""
+    basis = []
+    for i in range(3):
+        diagonal = [0, 0, 0]
+        diagonal[i] = 1
+        basis.append((tuple(diagonal), (ZERO, ZERO, ZERO)))
+    for edge in range(3):
+        for k in range(8):
+            slots = [ZERO, ZERO, ZERO]
+            unit = [0] * 8
+            unit[k] = 1
+            slots[edge] = tuple(unit)
+            basis.append(((0, 0, 0), tuple(slots)))
+    size = len(basis)
+    ids = range(size)
+
+    def coordinates(matrix):
+        diagonal, edges = matrix
+        out = {}
+        for i, value in enumerate(diagonal):
+            if value:
+                out[i] = out.get(i, 0) + value
+        for edge, slot in enumerate(edges):
+            for k, value in enumerate(slot):
+                if value:
+                    key = 3 + edge * 8 + k
+                    out[key] = out.get(key, 0) + value
+        return {key: value for key, value in out.items() if value}
+
+    structure = {}
+    for i, j in product(ids, repeat=2):
+        structure[i, j] = coordinates(algebra.twice_jordan(basis[i], basis[j]))
+
+    def compose(i, j):
+        out = {}
+        for column in ids:
+            for middle, right in structure[j, column].items():
+                for row, left in structure[i, middle].items():
+                    key = (row, column)
+                    out[key] = out.get(key, 0) + left * right
+        return {key: value for key, value in out.items() if value}
+
+    operators = {(i, j): compose(i, j) for i, j in product(ids, repeat=2)}
+    commutators = {}
+    for i, j in product(ids, repeat=2):
+        combined = dict(operators[i, j])
+        for key, value in operators[j, i].items():
+            combined[key] = combined.get(key, 0) - value
+        commutators[i, j] = {key: value for key, value in combined.items() if value}
+
+    polarizations = 0
+    for i, j, k in combinations_with_replacement(ids, 3):
+        polarizations += 1
+        residue = {}
+        for p, q, r in ((i, j, k), (j, k, i), (k, i, j)):
+            for u, coefficient in structure[p, q].items():
+                for key, value in commutators[u, r].items():
+                    residue[key] = residue.get(key, 0) + coefficient * value
+        check(not any(residue.values()), "fully polarized Jordan identity")
+    return polarizations, size
 
 
 def slot_formula(point):
@@ -398,17 +485,29 @@ def sos():
     for u, poly in ((x, p), (t, r)):
         check(poly + cubic(u) == LIMIT, "cubic deficit")
     n = 1 - t
-    squares = (cubic(x)*LIMIT + cubic(t)*p + balance*p*r + align*p*split*n*n
-               + missing*p*split*mixing*(n + transverse))
+    # Exact decompositions: each deficit factor is a sum of squares with
+    # positive coefficients plus a slice equation times a polynomial.
+    check(cubic(x) == (x - center)**2 * (center + a*a) + (x - center)**2 * (1 - a*a - x),
+          "cubic deficit decomposition in x")
+    check(cubic(t) == (t - center)**2 * (center + n), "cubic deficit decomposition in t")
+    check(1 - split == balance + (1 - s)*(1 + s), "balance deficit decomposition")
+    check(t - mixing == align + (1 - s)*t, "alignment deficit decomposition")
+    check(p == (b*a*a)**2 + (1 - a*a - x)*x*(1 - x + a*a), "cubic factor decomposition in x")
+    check(r == (e*n)**2 + (f*n)**2, "cubic factor decomposition in t")
+    squares = (cubic(x)*LIMIT,
+               cubic(t)*p,
+               balance*p*r,
+               align*p*split*n*n,
+               missing*p*split*mixing*(n + transverse))
     constraints = (
         (1 - a*a - x) * x * (1 - x + a*a) * split * mixing * transverse**2,
         (1 - s) * p * (r*(1 + s) + split*n*n*t),
         (n - whole) * p * split * mixing * (n + transverse),
     )
-    check(squares + sum(constraints) + slot_formula(point)**2 == LIMIT**2,
+    check(sum(squares) + sum(constraints) + slot_formula(point)**2 == LIMIT**2,
           "expanded squared bound")
     return {"bound": str(LIMIT), "gap_centers": [str(center)] * 2,
-            "square_groups": 5, "slice_corrections": 3}
+            "square_groups": len(squares), "slice_corrections": len(constraints)}
 
 
 def rational_points():
@@ -443,7 +542,9 @@ def radical_points():
 
 
 def numerical(algebra, matrices):
-    cases = tuple(rational_points()) + tuple(radical_points())
+    rational = tuple(rational_points())
+    radical = tuple(radical_points())
+    cases = rational + radical
     rows = {}
     for label, point, target in cases:
         a, b, c, d, e, f, *h = point
@@ -468,7 +569,9 @@ def numerical(algebra, matrices):
     nodes = (Fraction(-2, 3), Fraction(1, 4), Fraction(3, 5))
     grid = (tuple(nodes[(x + i*y + (i*i + i//3)*z + i//5) % 3]
                   for i in range(14)) for x, y, z in product(range(3), repeat=3))
+    grid_count = 0
     for point in grid:
+        grid_count += 1
         actual = algebra.slot(point)
         check(sum(actual[1][0]) == 32 * slot_formula(point), "direct rational grid projection")
         for direct, symbolic_matrix in zip(actual, matrices):
@@ -476,22 +579,36 @@ def numerical(algebra, matrices):
                          for key, series in entry_map(symbolic_matrix).items()}
             check(entry_map(direct) == {key: value for key, value in evaluated.items() if value},
                   "direct rational grid matrix")
-    return rows
+    return rows, {"saturation_witnesses": len(radical),
+                  "rational_slice_witnesses": len(rational),
+                  "oracle_grid_points": grid_count}
 
 
 def computations():
     table = multiplication_table()
     algebra = Albert(table)
+    moufang_count = algebra_checks(algebra)
+    polarizations, albert_basis = jordan_polarization(algebra)
     polys, matrices = symbolic(algebra)
+    witnesses, witness_counts = numerical(algebra, matrices)
+    sos_result = sos()
     results = {
         "version": 1, "variables": list("abcdef") + [f"h{i}" for i in range(8)],
         "fano": [[sign*(k + 1) for sign, k in row] for row in table],
-        "algebra": {"albert_basis": 27, "octonion_basis": 8,
-                    "jordan_polarizations": 3654, "moufang_identities": 3},
-        "polynomials": polys, "sos": sos(), "witnesses": numerical(algebra, matrices),
+        "algebra": {"albert_basis": albert_basis, "octonion_basis": len(table),
+                    "jordan_polarizations": polarizations,
+                    "moufang_identities": moufang_count},
+        "polynomials": polys, "sos": sos_result, "witnesses": witnesses,
     }
-    algebra_checks(algebra)
-    return results
+    counts = {"variables": len(results["variables"]), "q_monomials": len(polys["Q"]),
+              "g8_terms": sum(len(terms) for _, terms in polys["G8"]),
+              "r_terms": sum(len(terms) for _, terms in polys["R"]),
+              "g8_trace_terms": len(polys["trace_G8"]),
+              "albert_basis": albert_basis, "octonion_basis": len(table),
+              "jordan_polarizations": polarizations, "moufang_identities": moufang_count,
+              "bound": sos_result["bound"], "square_groups": sos_result["square_groups"],
+              "slice_corrections": sos_result["slice_corrections"], **witness_counts}
+    return results, counts
 
 
 def validate_certificate(root, results):
@@ -501,15 +618,19 @@ def validate_certificate(root, results):
         raise FalseCertificate("certificate bytes differ from regenerated oracle data")
 
 
-def guarded_directory(argument, skip_hashes):
+def guarded_directory(argument, skip_hashes, guard_skip):
     raw = os.path.join(os.getcwd(), os.fspath(argument))
+    if guard_skip:
+        # The invoking bundle checker already guarded this root.
+        return Path(raw).resolve(strict=True)
     cursor = os.sep
     for part in raw.split(os.sep):
         if part:
             cursor = os.path.join(cursor, part)
         if not stat.S_ISDIR(os.lstat(cursor).st_mode):
             raise OSError("root contains a symlink or non-directory")
-    gate = Path(raw).joinpath("verify_bundle.py")
+    # The guard runs next to this script; the audited root is passed as data.
+    gate = Path(__file__).resolve().parent.joinpath("verify_bundle.py")
     if not stat.S_ISREG(os.lstat(gate).st_mode):
         raise OSError("guard must be a regular file")
     cmd = [sys.executable, "-I", "-B", str(gate), "--guard-only", "--root", raw]
@@ -527,15 +648,16 @@ def main():
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--pure-math", action="store_true")
     group.add_argument("--unsealed", action="store_true")
+    parser.add_argument("--guard-skip", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        root = guarded_directory(args.root, args.pure_math or args.unsealed)
+        root = guarded_directory(args.root, args.pure_math or args.unsealed, args.guard_skip)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as problem:
         print(f"GUARD REJECT {problem}", file=sys.stderr)
         return 4
     stage = "math"
     try:
-        results = computations()
+        results, counts = computations()
         if not args.pure_math:
             stage = "certificate"
             validate_certificate(root, results)
@@ -549,6 +671,7 @@ def main():
         print(f"CRASH {stage} {type(problem).__name__}", file=sys.stderr)
         return 5
     print("PASS cyclic Albert coordinates")
+    print(json.dumps(counts, sort_keys=True))
     return 0
 
 
