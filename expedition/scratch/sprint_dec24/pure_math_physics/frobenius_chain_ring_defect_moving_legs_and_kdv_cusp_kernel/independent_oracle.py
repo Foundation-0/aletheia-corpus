@@ -198,22 +198,188 @@ def chain_census(verify):
         gap = cardinal_length(size(conjugated), 4) - cardinal_length(size(row), 4)
         one_row = max(one_row, gap)
         verify(size(row) >= 1 and size(conjugated) >= 1)
-    killed_rows = [(next(i for i in scalars if ring.plus[i][slopes[0]] == 0), 0, 1, 0),
-                   (0, next(i for i in scalars if ring.plus[i][slopes[1]] == 0), 0, 1)]
+
+    # Enumerate S, T = sigma^-1 S and H = S ∩ T as explicit sets.
+    conjugate = ring.conjugate
+    siginv = [0] * ring.size
+    for i, c in enumerate(conjugate):
+        siginv[c] = i
     graph = [tuple(ring.plus[a][b] for a, b in zip(
         (ring.times[x][a] for a in graph_generators[0]),
         (ring.times[y][b] for b in graph_generators[1])
     )) for x, y in product(scalars, repeat=2)]
+    twisted = {tuple(siginv[a] for a in v) for v in graph}
+    common = set(graph) & twisted
+    submodule_length = cardinal_length(len(graph), 4)
+    intersection_length = cardinal_length(len(common), 4)
+    quotient_length = cardinal_length(len(twisted), 4) - intersection_length
+    two_rows = quotient_length
+    parts = row_parts((one_row, two_rows - one_row))
+    verify(sum(parts) == quotient_length)
+
+    # Cross-check the parts against the layer dimensions of the enumerated quotient.
+    def layer_parts(num, den):
+        sizes = []
+        for power in (1, ring.pi, ring.times[ring.pi][ring.pi]):
+            keys = set()
+            for v in num:
+                scaled = tuple(ring.times[power][a] for a in v)
+                keys.add(frozenset(tuple(ring.plus[a][b] for a, b in zip(scaled, d))
+                                   for d in den))
+            sizes.append(len(keys))
+        verify(sizes[-1] == 1)
+        dims = [cardinal_length(sizes[j - 1] // sizes[j], 4) for j in (1, 2)]
+        return row_parts(sum(d >= i for d in dims) for i in range(1, max(dims) + 1))
+
+    verify(parts == layer_parts(twisted, common))
+
+    killed_rows = [(next(i for i in scalars if ring.plus[i][slopes[0]] == 0), 0, 1, 0),
+                   (0, next(i for i in scalars if ring.plus[i][slopes[1]] == 0), 0, 1)]
     verify(all(ring.dot(row, v) == 0 for row in killed_rows for v in graph))
-    conjugated_rows = [tuple(ring.conjugate[a] for a in row) for row in killed_rows]
+    killed_image = {tuple(ring.dot(row, v) for row in killed_rows) for v in graph}
+    verify(len(killed_image) == 1)
+    conjugated_rows = [tuple(conjugate[a] for a in row) for row in killed_rows]
     image = {tuple(ring.dot(row, v) for row in conjugated_rows) for v in graph}
-    two_rows = cardinal_length(len(image), 4)
+    verify(cardinal_length(len(image), 4) == two_rows)
     hidden = {v[1] for v in image}
     verify(hidden <= multiples[ring.pi] and len(hidden) > 1)
     return {"censuses": censuses, "graph": {"one_row_optimum": one_row, "two_row_optimum": two_rows,
-            "parts": row_parts((one_row, two_rows - one_row)),
-            "hidden_layer_length": cardinal_length(len(hidden), 4)},
-            "length_three_graphs": full_graph_sweep(verify)}
+            "parts": list(parts), "hidden_layer_length": cardinal_length(len(hidden), 4),
+            "submodule_length": submodule_length, "intersection_length": intersection_length,
+            "quotient_length": quotient_length},
+            "length_three_graphs": full_graph_sweep(verify),
+            "order_three_module": order_three_oracle(verify)}
+
+
+def order_three_oracle(verify):
+    """Recompute the order-three GR(4,3) module by direct generator enumeration.
+
+    Distinct from the primary: packed digit arithmetic, modules enumerated from
+    their own generators, ideal lengths from principal-ideal unions, and parts
+    recovered from increments of the signed optima.
+    """
+    ring = Packed(4, (3, 1, 2, 1), 2, 16)
+    scalars = tuple(range(ring.size))
+    conjugate = ring.conjugate
+    verify(sorted(conjugate) == list(scalars))
+    order = 1
+    composition = tuple(conjugate)
+    while composition != scalars:
+        composition = tuple(conjugate[c] for c in composition)
+        order += 1
+    residue = ring.size // len(set(ring.times[ring.pi]))
+    k = cardinal_length(ring.size, residue)
+    w = ring.base
+    w2 = ring.times[w][w]
+    two = ring.pi
+    u = (1, w, w2)
+    su = tuple(conjugate[a] for a in u)
+    s2u = tuple(conjugate[a] for a in su)
+
+    def scale(c, v):
+        return tuple(ring.times[c][a] for a in v)
+
+    def add(v, wv):
+        return tuple(ring.plus[a][b] for a, b in zip(v, wv))
+
+    def enumerate_from(gens):
+        seen = set()
+        for a in scalars:
+            for b in scalars:
+                seen.add(add(scale(a, gens[0]), scale(b, gens[1])))
+        return seen
+
+    S = enumerate_from([u, scale(two, su)])
+    T = enumerate_from([s2u, scale(two, u)])
+    Tw = enumerate_from([su, scale(two, s2u)])
+    H = S & T
+    Hw = S & Tw
+    submodule_length = cardinal_length(len(S), residue)
+    intersection_length = cardinal_length(len(H), residue)
+    verify(submodule_length == cardinal_length(len(T), residue) == cardinal_length(len(Tw), residue))
+    verify(intersection_length == cardinal_length(len(Hw), residue))
+    fwd_quotient = cardinal_length(len(T), residue) - intersection_length
+    bwd_quotient = cardinal_length(len(Tw), residue) - cardinal_length(len(Hw), residue)
+
+    # Ideal lengths from principal-ideal unions (nested in a chain ring).
+    multiples = [set(ring.times[c]) for c in scalars]
+    ell_table = [[cardinal_length(len(multiples[x] | multiples[y]), residue)
+                 for y in scalars] for x in scalars]
+
+    # Full one-row sweep over all 64^3 rows.
+    fwd_max = bwd_max = 0
+    perp = []
+    for row in product(scalars, repeat=3):
+        bu = ring.dot(row, u)
+        bsu = ring.dot(row, su)
+        bs2u = ring.dot(row, s2u)
+        base = ell_table[bu][ring.times[two][bsu]]
+        fwd_max = max(fwd_max, ell_table[bs2u][ring.times[two][bu]] - base)
+        bwd_max = max(bwd_max, ell_table[bsu][ring.times[two][bs2u]] - base)
+        if bu == 0 and ring.times[two][bsu] == 0:
+            perp.append((row, bsu, ring.times[two][bs2u], ell_table[bs2u][0]))
+
+    fwd_optima = [0, fwd_max, fwd_quotient]
+    bwd_optima = [0, bwd_max, bwd_quotient]
+    fwd_parts = row_parts(b - a for a, b in zip(fwd_optima, fwd_optima[1:]))
+    bwd_parts = row_parts(b - a for a, b in zip(bwd_optima, bwd_optima[1:]))
+    fwd_totals = [sum(fwd_parts[:r]) for r in range(k + 1)]
+    bwd_totals = [sum(bwd_parts[:r]) for r in range(k + 1)]
+    verify(fwd_totals == fwd_optima and bwd_totals == bwd_optima)
+    verify(sum(fwd_parts) == fwd_quotient and sum(bwd_parts) == bwd_quotient)
+    verify(fwd_parts != bwd_parts)
+
+    # Cross-check the parts against the layer dimensions of the enumerated quotients.
+    def layer_parts(num, den):
+        sizes = []
+        for power in (1, ring.pi, ring.times[ring.pi][ring.pi]):
+            keys = set()
+            for v in num:
+                scaled = scale(power, v)
+                keys.add(frozenset(add(scaled, d) for d in den))
+            sizes.append(len(keys))
+        verify(sizes[-1] == 1)
+        dims = [cardinal_length(sizes[j - 1] // sizes[j], residue) for j in (1, 2)]
+        return row_parts(sum(d >= i for d in dims) for i in range(1, max(dims) + 1))
+
+    verify(fwd_parts == layer_parts(T, H) and bwd_parts == layer_parts(Tw, Hw))
+
+    # Attainment, verified by direct image enumeration.
+    fwd_witness = next((row for row, _, _, lbt in perp if lbt == fwd_totals[2]), None)
+    verify(fwd_witness is not None)
+    pair = [fwd_witness, (0, 0, 0)]
+    killed = {tuple(ring.dot(row, v) for row in pair) for v in S}
+    image = {tuple(ring.dot(row, v) for row in pair) for v in T}
+    verify(len(killed) == 1 and cardinal_length(len(image), residue) == fwd_totals[2])
+
+    def pair_ell(v1, v2):
+        left = {scale(a, v1) for a in scalars}
+        right = {scale(a, v2) for a in scalars}
+        return cardinal_length(len(left) * len(right) // len(left & right), residue)
+
+    classes = {}
+    for row, bsu, bs2u2, _ in perp:
+        classes.setdefault((bsu, bs2u2), row)
+    bwd_witness = None
+    for key1 in sorted(classes):
+        for key2 in sorted(classes):
+            if pair_ell((key1[0], key2[0]), (key1[1], key2[1])) == bwd_totals[2]:
+                bwd_witness = (classes[key1], classes[key2])
+                break
+        if bwd_witness is not None:
+            break
+    verify(bwd_witness is not None)
+    pair = list(bwd_witness)
+    killed = {tuple(ring.dot(row, v) for row in pair) for v in S}
+    image = {tuple(ring.dot(row, v) for row in pair) for v in Tw}
+    verify(len(killed) == 1 and cardinal_length(len(image), residue) == bwd_totals[2])
+
+    return {"chain_length": k, "residue_size": residue, "automorphism_order": order,
+            "submodule_length": submodule_length, "intersection_length": intersection_length,
+            "forward": {"parts": list(fwd_parts), "optimum_totals": fwd_totals,
+                        "row_sweep_maximum": fwd_max, "quotient_length": fwd_quotient},
+            "backward": {"parts": list(bwd_parts), "optimum_totals": bwd_totals,
+                         "row_sweep_maximum": bwd_max, "quotient_length": bwd_quotient}}
 
 
 def full_graph_sweep(verify):
@@ -267,7 +433,8 @@ def matrix_walk(arrows, start, stop):
 
 def bounded_walks(verify):
     # Every displayed matrix is the numerator over 8, including the identity.
-    numerators = ((8, 0, 0, 8), (64, 0, 0, 1), (8, 4, 0, 8), (8, 0, 8, 8), (0, 8, -8, 0))
+    numerators = ((8, 0, 0, 8), (64, 0, 0, 1), (8, 4, 0, 8), (8, 0, 8, 8), (0, 8, -8, 0),
+                  (16, 0, 0, 8))
     verify(multiply(numerators[2], numerators[3]) != multiply(numerators[3], numerators[2]))
     failures = [Counter() for _ in range(4)]
     least = Counter()
@@ -303,33 +470,39 @@ def bounded_walks(verify):
             cases += 1
 
     sharp = []
+    identity = (8, 0, 0, 8)
+    scaling = (16, 0, 0, 8)
     for length in range(25):
         row = [length]
-        for wrap in (False, True):
-            if wrap:
-                period = length + 2
-                take = range(period)
-                marked = {(period - 1 + j) % period for j in range(length)}
-                nontrivial = period - 1
-            else:
-                period = length + 2
-                take = range(length + 1)
-                marked = set(range(1, length + 1))
-                nontrivial = 1
-            bad = [[], []]
-            for start in take:
-                end_limit = start + period if wrap else period - 1
-                for stop in range(start + 1, end_limit + 1):
-                    if wrap:
-                        visits = sum(j % period == nontrivial for j in range(start + 1, stop + 1))
-                    else:
-                        visits = int(start < nontrivial <= stop)
-                    weight = int(start % period in marked) + int(stop % period in marked)
-                    if visits and not weight:
-                        bad[0].append(stop - start)
-                    if visits > weight:
-                        bad[1].append(stop - start)
-            row.extend(min(which) for which in bad)
+        # Linear witness: marks 0, 1..length, 0; the first arrow scales by 2.
+        marks = [0] + [1] * length + [0]
+        arrows = [scaling] + [identity] * length
+        bad = [[], []]
+        for start in range(length + 1):
+            for stop in range(start + 1, length + 2):
+                distance = matrix_walk(arrows, start, stop)
+                weight = marks[start] + marks[stop]
+                if distance and not weight:
+                    bad[0].append(stop - start)
+                if distance > weight:
+                    bad[1].append(stop - start)
+        row.extend(min(which, default=0) for which in bad)
+        # Periodic witness on the cycle of period length + 2, through real matrices.
+        period = length + 2
+        marked = {(period - 1 + j) % period for j in range(length)}
+        arrows = [identity] * period
+        arrows[period - 2] = scaling
+        doubled = arrows * 2
+        bad = [[], []]
+        for start in range(period):
+            for stop in range(start + 1, start + period + 1):
+                distance = matrix_walk(doubled, start, stop)
+                weight = int(start % period in marked) + int(stop % period in marked)
+                if distance and not weight:
+                    bad[0].append(stop - start)
+                if distance > weight:
+                    bad[1].append(stop - start)
+        row.extend(min(which, default=0) for which in bad)
         verify(all(value == length + 1 for value in row[1:]))
         sharp.append(row)
     return {"cases": cases, "intervals": intervals, "least_heights": sorted(least.items()),
@@ -384,11 +557,13 @@ def spectral_oracle(verify):
     factorial_so_far = 1
     kernels = []
     for m in range(2, 39):
-        fixed_divisor = m * factorial_so_far
+        values = [darbouxs(m, n) for n in range(-7, m + 9)]
+        fixed_divisor = gcd(*values)
+        verify(fixed_divisor == m * factorial_so_far)
         factorial_so_far *= m - 1
-        values = [darbouxs(m, n) for n in range(-1, m)]
-        verify(abs(values[1]) == fixed_divisor and abs(values[-1]) == fixed_divisor)
-        verify(all(v == 0 for n, v in enumerate(values, -1) if n not in (0, m - 1)))
+        window = [darbouxs(m, n) for n in range(-1, m)]
+        verify(abs(window[1]) == fixed_divisor and abs(window[-1]) == fixed_divisor)
+        verify(all(v == 0 for n, v in enumerate(window, -1) if n not in (0, m - 1)))
         divisors[m] = fixed_divisor
         kernels.append([m, fixed_divisor, [n // gcd(n, fixed_divisor) for n in modulus_list]])
     spectra = []

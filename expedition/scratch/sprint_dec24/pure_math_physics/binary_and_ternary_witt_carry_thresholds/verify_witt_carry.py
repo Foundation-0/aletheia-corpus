@@ -1675,8 +1675,57 @@ def rank_probe():
     need(rank_window(4, 4, 5, 16) == [7, 8, 9, 10, 11], "pair rank bound")
 
 
+def plane_cover_probe():
+    need(plane3() == 1716, "plane cover")
+
+
+def cube_pencils_probe():
+    need(sum(1 for _ in pencils(1)) == 12, "cube pencils")
+
+
+def cube_sing_probe():
+    tables()
+    need(sum(1 for m in sing if m) == 45376, "cube sing table")
+
+
+def order_five_forms_probe():
+    need(sum(1 for _ in c5forms()) == 49804, "order-five forms")
+
+
+def order_five_relation_probe():
+    U, rel = relations(304246408937502433491983302037901316)
+    need(len(U) == 36 and rel == [(1, (1 << 36) - 1)], "order-five relation")
+
+
+def binary_cover_probe():
+    lists = pairs = removed = fixed = adjusted = 0
+    for args in data(4, 4, 7):
+        lists += len(args[4])
+        _, _, _, _, p, r, f, a, _ = task((args, 0, 1))
+        pairs += p
+        removed += r
+        fixed += f
+        adjusted += a
+    need((lists, pairs, removed, fixed, adjusted) == (26, 20657, 24, 34, 0), "binary cover")
+
+
+def ternary_cover_probe():
+    need(count3(3, 3, 5) == (7, 105, 82, 0), "ternary cover")
+
+
+def shape_cover_probe():
+    need([row[0] for row in short_shapes()] == [(4, 5, 5), (4, 5, 6), (4, 5, 7),
+                                                 (4, 6, 6), (5, 5, 5), (5, 5, 6)],
+         "shape cover")
+
+
 PROBES = {"binary-witness": thin, "binary-lift": binary_probe, "order-five": average_probe,
-          "ternary-witness": witness3, "pair-rank": rank_probe}
+          "ternary-witness": witness3, "pair-rank": rank_probe,
+          "plane-cover": plane_cover_probe, "cube-pencils": cube_pencils_probe,
+          "cube-sing": cube_sing_probe, "order-five-forms": order_five_forms_probe,
+          "order-five-relation": order_five_relation_probe,
+          "binary-cover": binary_cover_probe, "ternary-cover": ternary_cover_probe,
+          "shape-cover": shape_cover_probe}
 
 
 def census():

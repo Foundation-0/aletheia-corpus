@@ -72,22 +72,41 @@ def python(flags, *args):
 
 
 def terminate_group(process):
+    """SIGTERM grace of at most one second, then unconditional SIGKILL."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        output = process.communicate(timeout=1)
+    except subprocess.TimeoutExpired:
+        output = None
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
-    return process.communicate()
+    if output is None:
+        output = process.communicate()
+    return output
 
 
 def execute(command, cwd, env=None):
-    with subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, start_new_session=True) as process:
-        try:
-            output, errors = process.communicate(timeout=8)
-        except subprocess.TimeoutExpired:
-            terminate_group(process)
-            return "timeout", b"", b""
-        return process.returncode, output, errors
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+    try:
+        with subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as process:
+            try:
+                try:
+                    output, errors = process.communicate(timeout=15)
+                except subprocess.TimeoutExpired:
+                    terminate_group(process)
+                    return "timeout", b"", b""
+                return process.returncode, output, errors
+            finally:
+                if process.poll() is None:
+                    terminate_group(process)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def classify(result, expected):
@@ -120,6 +139,32 @@ MUTATIONS = [
      "sum(x * x * x for x in t) // 9", "ternary carry formula"),
     ("cancellation", "binary-witness", "U.append((x, m, m))",
      "U.append((x, m, m ^ e[0]))", "Fano cancellation"),
+    ("plane-selection", "plane-cover", "for selection in combinations(systems, 7):",
+     "for selection in combinations(systems, 8):", "short ternary stress"),
+    ("plane-incidence", "plane-cover",
+     "line = [j for j, t in enumerate(P) if dot(x, t) % 3 == 0]",
+     "line = [j for j, t in enumerate(P) if dot(x, t) % 3 == 0][:3]", "plane order"),
+    ("cube-pencil-rank", "cube-pencils", "or not t <= ranks[B] <= ranks[B ^ A]",
+     "or not t < ranks[B] <= ranks[B ^ A]", "cube pencils"),
+    ("cube-sing-rank", "cube-sing", "if ranks[M] == 4:",
+     "if ranks[M] == 3:", "cube sing table"),
+    ("c5-weights", "order-five-forms",
+     "weights = [(1, 4, 0), (0, 1, 4), (4, 0, 1), (8, 1, 1), (1, 8, 1), (1, 1, 8)]",
+     "weights = [(1, 4, 0), (0, 1, 4), (4, 0, 1), (8, 1, 1), (1, 8, 1), (1, 2, 8)]",
+     "order-five forms"),
+    ("sing5-locus", "order-five-relation",
+     "Z = [z for z in range(1, 32) if not any((z & r).bit_count() % 2 for r in rows)]",
+     "Z = [z for z in range(1, 31) if not any((z & r).bit_count() % 2 for r in rows)]",
+     "order-five relation"),
+    ("mask-threshold", "binary-cover", "threshold = 5 if key in NEW_ROWS else 4",
+     "threshold = 5 if key in NEW_ROWS else 3", "binary cover"),
+    ("ternary-threshold", "ternary-cover", "ok, events = masks3(a, y, wh, bad, 3)",
+     "ok, events = masks3(a, y, wh, bad, 2)", "ternary count"),
+    ("shape-window", "shape-cover", "for c in range(n, 17 - a - n):",
+     "for c in range(n, 16 - a - n):", "shape cover"),
+    ("exchange-prune", "binary-cover",
+     "return len(b) == 1 << a and orbits[tuple(sorted(extras))] < ref",
+     "return len(b) == 1 << a and orbits[tuple(sorted(extras))] <= ref", "binary cover"),
 ]
 
 
@@ -144,11 +189,12 @@ def paired_semantics(root, temp):
     target.write_text('raise RuntimeError("intentional scorer control")\n')
     control = execute(python((), target), temp)
     require(b"RuntimeError: intentional scorer control" in control[2], "mutation.crash_control")
-    examples = [classify(control, item[-1]) for item in MUTATIONS[:1]]
+    examples = [classify(control, item[-1]) for item in MUTATIONS]
     proper = sum(value == "mathematical" for value in examples)
     wrong = sum(value in ("mathematical", "crash") for value in examples)
     crash_controls = sum(value == "crash" for value in examples)
-    require((proper, wrong, crash_controls) == (0, 1, 1), "mutation.scorer_control")
+    require((proper, wrong, crash_controls) == (0, len(MUTATIONS), len(MUTATIONS)),
+            "mutation.scorer_control")
     return {"semantic_baselines": scored["baselines"], "semantic_mutants": scored["mathematical"],
             "crash_as_kill": scored["crash"], "crash_controls": crash_controls,
             "wrong_scorer_crash_as_kill": wrong}
@@ -250,37 +296,67 @@ def sleeper_control(temp):
     require(prctl(36, 1, 0, 0, 0) == 0, "timeout.subreaper")
     worker = temp.joinpath("sleeper.py")
     worker.write_text(
-        "import os, subprocess, sys, time\n"
-        "if len(sys.argv) == 2:\n"
+        "import os, signal, subprocess, sys, time\n"
+        "signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT})\n"
+        "if len(sys.argv) == 3:\n"
+        "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "elif len(sys.argv) == 2:\n"
         "    child = subprocess.Popen([sys.executable, '-I', '-B', __file__, 'middle', 'leaf'])\n"
         "    print(os.getpid(), child.pid, flush=True)\n"
-        "elif len(sys.argv) == 1:\n"
+        "else:\n"
         "    subprocess.Popen([sys.executable, '-I', '-B', __file__, 'middle'])\n"
         "time.sleep(60)\n"
     )
     pids = []
     terminated = False
-    with subprocess.Popen(python((), worker), cwd=temp, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, start_new_session=True) as process:
-        try:
-            with selectors.DefaultSelector() as selector:
-                selector.register(process.stdout, selectors.EVENT_READ)
-                require(selector.select(timeout=4), "timeout.readiness")
-                pids = [process.pid] + list(map(int, process.stdout.readline().split()))
-            require(len(set(pids)) == 3 and all(os.getpgid(pid) == process.pid for pid in pids),
-                    "timeout.live_group")
+    ignored = 0
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+    try:
+        with subprocess.Popen(python((), worker), cwd=temp, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, start_new_session=True) as process:
             try:
-                process.communicate(timeout=1)
-            except subprocess.TimeoutExpired:
-                terminated = True
-                require(all(os.getpgid(pid) == process.pid for pid in pids), "timeout.live_at_deadline")
-        finally:
-            terminate_group(process)
-            while True:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(process.stdout, selectors.EVENT_READ)
+                    require(selector.select(timeout=4), "timeout.readiness")
+                    pids = [process.pid] + list(map(int, process.stdout.readline().split()))
+                require(len(set(pids)) == 3 and all(os.getpgid(pid) == process.pid for pid in pids),
+                        "timeout.live_group")
                 try:
-                    os.waitpid(-process.pid, 0)
-                except ChildProcessError:
-                    break
+                    process.communicate(timeout=1)
+                except subprocess.TimeoutExpired:
+                    terminated = True
+                    require(all(os.getpgid(pid) == process.pid for pid in pids),
+                            "timeout.live_at_deadline")
+                # SIGTERM grace: the parent and middle exit, the leaf ignores it.
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    process.communicate(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
+                try:
+                    os.kill(pids[-1], 0)
+                    ignored = 1
+                except ProcessLookupError:
+                    pass
+                require(ignored == 1, "timeout.sigterm_ignored")
+            finally:
+                if process.poll() is None:
+                    terminate_group(process)
+                else:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                while True:
+                    try:
+                        os.waitpid(-process.pid, 0)
+                    except ChildProcessError:
+                        break
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
     require(terminated, "timeout.did_not_expire")
     dead = 0
     for pid in pids:
@@ -289,7 +365,8 @@ def sleeper_control(temp):
         except ProcessLookupError:
             dead += 1
     require(dead == len(pids), "timeout.pid_survived")
-    return {"timeouts": int(terminated), "sleeper_pids_dead": dead - 1, "group_pids_dead": dead}
+    return {"timeouts": int(terminated), "sleeper_pids_dead": dead - 1, "group_pids_dead": dead,
+            "sigterm_ignored_dead": ignored}
 
 
 def main():

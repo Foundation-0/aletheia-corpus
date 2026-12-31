@@ -2,6 +2,7 @@
 import argparse
 import ast
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 from hashlib import sha256
 import json
 import os
@@ -10,6 +11,8 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
+import time
 from tempfile import TemporaryDirectory
 from time import monotonic_ns
 
@@ -24,6 +27,40 @@ SIGNED = tuple(sorted((*SOURCES, CERTIFICATE, RECEIPT)))
 FILES = frozenset((*SIGNED, MANIFEST))
 MODES = {"plain": ("-I", "-B"), "optimized": ("-I", "-O", "-B"),
          "warnings": ("-I", "-B", "-W", "error")}
+ENGINE_DEADLINE = 120
+SUITE_DEADLINE = 600
+GRACE = 1
+ALLOWED_IMPORTS = frozenset((
+    "argparse", "ast", "collections", "concurrent.futures", "ctypes", "dataclasses",
+    "hashlib", "itertools", "json", "math", "os", "pathlib", "selectors", "signal",
+    "stat", "subprocess", "sys", "tempfile", "threading", "time",
+))
+ALLOWED_FROM = {
+    "collections": frozenset(("Counter",)),
+    "concurrent.futures": frozenset(("ThreadPoolExecutor",)),
+    "dataclasses": frozenset(("dataclass",)),
+    "fractions": frozenset(("Fraction",)),
+    "hashlib": frozenset(("sha256",)),
+    "itertools": frozenset(("combinations", "groupby", "product")),
+    "math": frozenset(("comb", "factorial", "gcd", "prod")),
+    "pathlib": frozenset(("Path",)),
+    "tempfile": frozenset(("TemporaryDirectory",)),
+    "time": frozenset(("monotonic_ns",)),
+}
+ALLOWED_MATH = frozenset(("comb", "factorial", "gcd", "prod"))
+ACTIVE = []
+ACTIVE_LOCK = threading.Lock()
+
+
+def terminate_handler(signum, frame):
+    with ACTIVE_LOCK:
+        children = list(ACTIVE)
+    for child in children:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    sys.exit(128 + signum)
 
 
 class BundleFailure(Exception):
@@ -120,13 +157,17 @@ def source_checks(paths):
             if isinstance(node, ast.Constant):
                 require(type(node.value).__name__ not in {"float", "complex"}, "inexact literal rejected")
             if isinstance(node, ast.Name):
-                require(node.id != "pow", "power call rejected")
+                require(node.id not in {"pow", "float"}, "inexact name rejected")
             if isinstance(node, ast.Attribute):
                 require(node.attr not in {"pow", "float_power"}, "power call rejected")
+                if isinstance(node.value, ast.Name) and node.value.id == "math":
+                    require(node.attr in ALLOWED_MATH, "math attribute rejected")
             if isinstance(node, ast.Import):
-                require(all(n.name != "fractions" for n in node.names), "fraction import rejected")
-            if isinstance(node, ast.ImportFrom) and node.module == "fractions":
-                require(all(n.name == "Fraction" for n in node.names), "fraction import rejected")
+                require(all(n.name in ALLOWED_IMPORTS for n in node.names), "import rejected")
+            if isinstance(node, ast.ImportFrom):
+                require(node.module in ALLOWED_FROM
+                        and all(n.name in ALLOWED_FROM[node.module] for n in node.names),
+                        "import rejected")
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 if isinstance(node.func.value, ast.Name) and node.func.value.id == "json":
                     if node.func.attr in {"load", "loads"}:
@@ -136,17 +177,105 @@ def source_checks(paths):
     return checked
 
 
-def run_script(name, arguments, flags, root, environment=None):
-    start = monotonic_ns()
-    with subprocess.Popen([sys.executable, *flags, str(root.joinpath(name)), *arguments],
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root,
-                          env=environment, start_new_session=True) as child:
+def parent_map():
+    """Map every visible pid to its parent pid via /proc."""
+    parents = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
         try:
-            stdout, stderr = child.communicate(timeout=120)
-        except subprocess.TimeoutExpired:
-            os.killpg(child.pid, signal.SIGKILL)
-            child.communicate()
-            raise BundleFailure(f"{name} timed out") from None
+            with open("/proc/" + entry + "/stat", "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        tail = data[data.rfind(b")") + 2:].split()
+        if len(tail) > 1:
+            parents[int(entry)] = int(tail[1])
+    return parents
+
+
+def descendant_pids(root, parents):
+    found = []
+    stack = [root]
+    while stack:
+        pid = stack.pop()
+        for kid, parent in parents.items():
+            if parent == pid:
+                found.append(kid)
+                stack.append(kid)
+    return found
+
+
+def reap_pids(pids):
+    """Reap the listed pids as subreaper until every one is gone."""
+    pending = set(pids)
+    for _ in range(2000):
+        for pid in list(pending):
+            try:
+                os.waitpid(pid, 0)
+                pending.discard(pid)
+            except ChildProcessError:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    pending.discard(pid)
+        if not pending:
+            return
+        time.sleep(0)
+    raise BundleFailure("descendant survived teardown")
+
+
+def end_session(child):
+    """SIGTERM, a grace period, then unconditional SIGKILL to group and tree."""
+    parents = parent_map()
+    tree = descendant_pids(child.pid, parents)
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        child.communicate(timeout=GRACE)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    for pid in tree:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    child.communicate()
+    reap_pids(tree + [child.pid])
+
+
+def child_setup():
+    # Undo the parent's SIGTERM block so the child keeps default dispositions.
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+
+
+def run_script(name, arguments, flags, root, environment=None, timeout=ENGINE_DEADLINE):
+    start = monotonic_ns()
+    with ACTIVE_LOCK:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
+        try:
+            child = subprocess.Popen([sys.executable, *flags, str(root.joinpath(name)), *arguments],
+                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root,
+                                     env=environment, start_new_session=True, preexec_fn=child_setup)
+            ACTIVE.append(child)
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+    try:
+        with child:
+            try:
+                stdout, stderr = child.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                end_session(child)
+                raise BundleFailure(f"{name} timed out") from None
+    finally:
+        with ACTIVE_LOCK:
+            ACTIVE.remove(child)
     elapsed = monotonic_ns() - start
     require(child.returncode == 0 and not stderr, f"{name} failed")
     return stdout, {"wall_ns": elapsed, "stderr_bytes": len(stderr), "stdout_sha256": digest(stdout)}
@@ -184,7 +313,7 @@ def measure_suite(root, scratch):
         environment[key] = str(scratch)
     flags = MODES["optimized"] if sys.flags.optimize else MODES["plain"]
     stdout, measured = run_script("mutate_frobenius_kdv.py", ("--root", str(root), "--check"),
-                                  flags, root, environment)
+                                  flags, root, environment, timeout=SUITE_DEADLINE)
     return {"run": measured, "counts": read_json(stdout)}
 
 
@@ -256,6 +385,47 @@ def check_or_seal(root, seal, manifest_only):
     sys.stdout.buffer.write(canonical(result))
 
 
+def timeout_probe(root):
+    """Exercise the run_script timeout branch against a nested-session sleeper."""
+    with TemporaryDirectory(prefix="frob-kdv-probe-", dir=scratch_parent(root)) as directory:
+        scratch = Path(directory)
+        scratch.joinpath("sleep3.py").write_text(
+            "import os, signal\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "with open('pids.txt', 'a') as handle:\n"
+            "    handle.write(str(os.getpid()) + '\\n')\n"
+            "signal.pause()\n", encoding="ascii")
+        scratch.joinpath("sleep2.py").write_text(
+            "import os, signal, subprocess, sys\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "with open('pids.txt', 'a') as handle:\n"
+            "    handle.write(str(os.getpid()) + '\\n')\n"
+            "subprocess.Popen([sys.executable, '-I', '-B', 'sleep3.py'], start_new_session=True)\n"
+            "signal.pause()\n", encoding="ascii")
+        scratch.joinpath("sleep1.py").write_text(
+            "import os, signal, subprocess, sys\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "with open('pids.txt', 'a') as handle:\n"
+            "    handle.write(str(os.getpid()) + '\\n')\n"
+            "subprocess.Popen([sys.executable, '-I', '-B', 'sleep2.py'], start_new_session=True)\n"
+            "signal.pause()\n", encoding="ascii")
+        try:
+            run_script("sleep1.py", (), MODES["plain"], scratch, timeout=2)
+        except BundleFailure as error:
+            require("timed out" in str(error), "timeout probe rejected")
+        else:
+            raise BundleFailure("timeout probe rejected")
+        pids = [int(line) for line in scratch.joinpath("pids.txt").read_text().split()]
+        require(len(pids) == 3, "timeout probe rejected")
+        for pid in pids:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                continue
+            raise BundleFailure("timeout probe rejected")
+    print("timeout probe verified")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=str(Path(__file__).parent))
@@ -263,12 +433,18 @@ def main():
     actions.add_argument("--check", action="store_true")
     actions.add_argument("--seal", action="store_true")
     actions.add_argument("--temp-probe", action="store_true", help=argparse.SUPPRESS)
+    actions.add_argument("--timeout-probe", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--manifest-only", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.manifest_only and not args.check:
         parser.error("manifest inspection requires --check")
     if not sys.dont_write_bytecode:
         return 2
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(36, 1, 0, 0, 0) != 0:
+        print("subreaper unavailable")
+        return 4
+    signal.signal(signal.SIGTERM, terminate_handler)
     try:
         no_links(__file__, stat.S_ISREG)
         root = no_links(args.root, stat.S_ISDIR)
@@ -276,6 +452,8 @@ def main():
             with TemporaryDirectory(prefix="frob-kdv-", dir=scratch_parent(root)) as location:
                 require(not Path(location).is_relative_to(root), "internal scratch rejected")
                 print("external scratch verified")
+        elif args.timeout_probe:
+            timeout_probe(root)
         else:
             check_or_seal(root, args.seal, args.manifest_only)
     except (BundleFailure, OSError, ValueError, TypeError, KeyError, SyntaxError) as error:

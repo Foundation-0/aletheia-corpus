@@ -13,6 +13,8 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
+import time
 from tempfile import TemporaryDirectory
 
 
@@ -27,6 +29,22 @@ RECEIPT = "BUNDLE_RECEIPT.json"
 MANIFEST = "SHA256SUMS.txt"
 FIXTURE_FILES = ("README.md", "MANUSCRIPT.md", *ENTRYPOINTS, CERTIFICATE)
 TEMP_KEYS = ("TMPDIR", "TEMP", "TMP")
+INNER_DEADLINE = 40
+GRACE = 1
+
+ACTIVE = []
+ACTIVE_LOCK = threading.Lock()
+
+
+def terminate_handler(signum, frame):
+    with ACTIVE_LOCK:
+        children = list(ACTIVE)
+    for child in children:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    sys.exit(128 + signum)
 
 
 class FailedTest(Exception):
@@ -89,25 +107,107 @@ class Outcome:
     timed_out: bool = False
 
 
+def parent_map():
+    """Map every visible pid to its parent pid via /proc."""
+    parents = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open("/proc/" + entry + "/stat", "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        tail = data[data.rfind(b")") + 2:].split()
+        if len(tail) > 1:
+            parents[int(entry)] = int(tail[1])
+    return parents
+
+
+def descendant_pids(root, parents):
+    found = []
+    stack = [root]
+    while stack:
+        pid = stack.pop()
+        for kid, parent in parents.items():
+            if parent == pid:
+                found.append(kid)
+                stack.append(kid)
+    return found
+
+
+def reap_pids(pids):
+    """Reap the listed pids as subreaper until every one is gone."""
+    pending = set(pids)
+    for _ in range(2000):
+        for pid in list(pending):
+            try:
+                os.waitpid(pid, 0)
+                pending.discard(pid)
+            except ChildProcessError:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    pending.discard(pid)
+        if not pending:
+            return
+        time.sleep(0)
+    raise FailedTest("descendant survived teardown")
+
+
 def end_session(child):
+    """SIGTERM, a grace period, then unconditional SIGKILL to group and tree."""
+    parents = parent_map()
+    tree = descendant_pids(child.pid, parents)
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        child.communicate(timeout=GRACE)
+    except subprocess.TimeoutExpired:
+        pass
     try:
         os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+    for pid in tree:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
     stdout, stderr = child.communicate()
+    reap_pids(tree + [child.pid])
     return Outcome(child.returncode, stdout, stderr, timed_out=True)
+
+
+def child_setup():
+    # Undo the parent's SIGTERM block so the child keeps default dispositions.
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
 
 
 def run(path, arguments, cwd, env=None):
     flags = ["-I", "-B"]
     if sys.flags.optimize:
         flags.insert(1, "-O")
-    with subprocess.Popen([sys.executable, *flags, str(path), *arguments], cwd=cwd, env=env,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
+    with ACTIVE_LOCK:
+        signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
         try:
-            stdout, stderr = child.communicate(timeout=40)
-        except subprocess.TimeoutExpired:
-            return end_session(child)
+            child = subprocess.Popen([sys.executable, *flags, str(path), *arguments], cwd=cwd,
+                                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     start_new_session=True, preexec_fn=child_setup)
+            ACTIVE.append(child)
+        finally:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM})
+    try:
+        with child:
+            try:
+                stdout, stderr = child.communicate(timeout=INNER_DEADLINE)
+            except subprocess.TimeoutExpired:
+                return end_session(child)
+    finally:
+        with ACTIVE_LOCK:
+            ACTIVE.remove(child)
     return Outcome(child.returncode, stdout, stderr)
 
 
@@ -115,38 +215,59 @@ def passed(outcome):
     return not outcome.timed_out and outcome.code == 0 and not outcome.stderr
 
 
+def raw_crash(outcome):
+    """Raw classification of the outcome, independent of any scorer."""
+    return outcome.timed_out or outcome.code < 0 or bool(outcome.stderr)
+
+
 def scored_kill(outcome):
-    return (not outcome.timed_out and outcome.code == 3 and not outcome.stderr
+    """The mathematical scorer: a clean rejection with the expected message."""
+    return (outcome.code == 3
             and outcome.stdout in (b"certificate rejected\n", b"derivation rejected\n"))
 
 
-def wrong_scorer(outcome):
+def clean_kill(outcome):
+    return scored_kill(outcome) and not raw_crash(outcome)
+
+
+def lenient_scorer(outcome):
+    """Intentionally wrong scorer: counts any nonzero exit or timeout as a kill."""
     return outcome.code != 0 or outcome.timed_out
 
 
 def pair_check(baseline, changed, counts, prefix):
     need(passed(baseline), f"{prefix} baseline failed")
     counts[f"{prefix}_pairs"] += 1
-    counts["crash_as_kill"] += int(scored_kill(changed) and
-                                  (changed.timed_out or changed.code < 0 or bool(changed.stderr)))
-    need(scored_kill(changed), f"{prefix} pair lacked a clean mathematical rejection")
+    counts["crash_as_kill"] += int(raw_crash(changed) and scored_kill(changed))
+    counts["raw_crashes"] += int(raw_crash(changed))
+    need(clean_kill(changed), f"{prefix} pair lacked a clean mathematical rejection")
     counts[f"{prefix}_rejected"] += 1
 
 
 def semantic_pairs(fixture, originals, counts):
     pairs = (
-        ("frobenius", ("return sorted((b for b in parts if b), reverse=True)",
-                       "return sorted((b for b in parts if b), reverse=False)"),
-         ("return tuple(i for i in increments if i)", "return tuple(i for i in reversed(increments) if i)")),
+        ("frobenius", ("intersection = s & t", "intersection = t"),
+         ("twisted = (submodule & translated[kernel]).bit_count()",
+          "twisted = (submodule & kernel).bit_count()")),
         ("frobenius", ("widths[r] += sum(parts[:r])", "widths[r] += sum(parts[:max(0, r - 1)])"),
          ("best = max(best, gap)\n", "best = max(best, gap - 1)\n")),
+        ("frobenius", ("bwd_totals = [sum(bwd_parts[:r]) for r in range(k + 1)]",
+                       "bwd_totals = [sum(bwd_parts[:min(r, 1)]) for r in range(k + 1)]"),
+         ("bwd_totals = [sum(bwd_parts[:r]) for r in range(k + 1)]",
+          "bwd_totals = [sum(bwd_parts[:min(r, 1)]) for r in range(k + 1)]")),
+        ("frobenius", ("T = {tuple(inverse[a] for a in v) for v in S}",
+                       "T = {tuple(ring.sigma[a] for a in v) for v in S}"),
+         ("T = enumerate_from([s2u, scale(two, u)])",
+          "T = enumerate_from([su, scale(two, s2u)])")),
         ("clock", ("return longest + 1", "return longest"),
          ("cutoff = 1 + longest", "cutoff = longest")),
+        ("clock", ("for a in (matrix, inverse(matrix))", "for a in (matrix,)"),
+         ("return max(0, denominator_order - entry_order, inverse_order - entry_order)",
+          "return max(0, denominator_order - entry_order)")),
         ("kdv", ("p = ore(ore(a, d), b)", "p = ore(ore(b, d), a)"),
          ("return darbouxs(3, n)", "return (n - 1) * (n - 1) * (n - 1)")),
-        ("kdv", ("expected = m * factorial(m - 2) if m else 1",
-                 "expected = (m - 1) * factorial(m - 2) if m else 1"),
-         ("fixed_divisor = m * factorial_so_far", "fixed_divisor = (m - 1) * factorial_so_far")),
+        ("kdv", ("a * b * comb(j, i) * falling(y, i)", "a * b * comb(i, j) * falling(y, i)"),
+         ("exponent -= 1", "exponent -= 2")),
         ("obstructions", ("(a * a + 5 * b * b - 3 * c * c) % 25 == 0",
                           "(a * a + 5 * b * b - c * c) % 25 == 0"),
          ("(a + 5 * b) % 25 == (3 * c) % 25", "(a + 5 * b) % 25 == c")),
@@ -168,21 +289,37 @@ def semantic_pairs(fixture, originals, counts):
 
 def certificate_pairs(fixture, contents, counts):
     name = fixture.joinpath(CERTIFICATE)
-    changed = json.loads(contents, parse_float=reject_float, parse_constant=reject_float)
-    changed["kdv"]["kernels"][0][2][0] += 1
-    incorrect = canonical(changed)
+    base = json.loads(contents, parse_float=reject_float, parse_constant=reject_float)
+
+    def altered(section, path, delta):
+        changed = json.loads(contents, parse_float=reject_float, parse_constant=reject_float)
+        node = changed[section]
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] += delta
+        return canonical(changed)
+
+    wrong = (
+        ("kdv", ("kernels", 0, 2, 0)),
+        ("frobenius", ("graph", "two_row_optimum")),
+        ("clock", ("cases",)),
+        ("obstructions", ("split_norm", 1)),
+    )
     inexact = contents.replace(b'"moduli":[1,', b'"moduli":[1.0,', 1)
     duplicate = contents.replace(b'"moduli":[', b'"moduli":[],"moduli":[', 1)
     need(contents != inexact and contents != duplicate, "certificate injection anchor missing")
-    for engine, altered in ((e, x) for e in ENGINES for x in (incorrect, inexact, duplicate)):
-        args = ("--root", str(fixture), "--check", "--section", "kdv")
-        baseline = run(fixture.joinpath(engine), args, fixture)
-        name.write_bytes(altered)
-        try:
-            changed = run(fixture.joinpath(engine), args, fixture)
-        finally:
-            name.write_bytes(contents)
-        pair_check(baseline, changed, counts, "certificate")
+    payloads = [(section, altered(section, path, 1)) for section, path in wrong]
+    payloads.extend(("kdv", payload) for payload in (inexact, duplicate))
+    for engine in ENGINES:
+        for section, payload in payloads:
+            args = ("--root", str(fixture), "--check", "--section", section)
+            baseline = run(fixture.joinpath(engine), args, fixture)
+            name.write_bytes(payload)
+            try:
+                changed = run(fixture.joinpath(engine), args, fixture)
+            finally:
+                name.write_bytes(contents)
+            pair_check(baseline, changed, counts, "certificate")
 
 
 def manifest_bytes(fixture):
@@ -262,30 +399,43 @@ def sleeper_timeout(scratch, counts):
     # Adopt orphaned descendants so that a killed grandchild is also reaped.
     libc = ctypes.CDLL(None, use_errno=True)
     need(libc.prctl(36, 1, 0, 0, 0) == 0, "subreaper unavailable")
-    script = scratch.joinpath("sleep_tree.py")
+    scratch.joinpath("sleep3.py").write_text(
+        "import os, signal\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print(os.getpid(), flush=True)\n"
+        "signal.pause()\n", encoding="ascii")
+    scratch.joinpath("sleep2.py").write_text(
+        "import os, signal, subprocess, sys\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "print(os.getpid(), flush=True)\n"
+        "subprocess.Popen([sys.executable, '-I', '-B', 'sleep3.py'], start_new_session=True)\n"
+        "signal.pause()\n", encoding="ascii")
+    script = scratch.joinpath("sleep1.py")
     script.write_text(
         "import os, signal, subprocess, sys\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
         "print(os.getpid(), flush=True)\n"
-        "subprocess.Popen([sys.executable, '-I', '-B', '-c', "
-        "'import os, signal; print(os.getpid(), flush=True); signal.pause()'])\n"
-        "signal.pause()\n", encoding="ascii"
-    )
+        "subprocess.Popen([sys.executable, '-I', '-B', 'sleep2.py'], start_new_session=True)\n"
+        "signal.pause()\n", encoding="ascii")
     with subprocess.Popen([sys.executable, "-I", "-B", str(script)], cwd=scratch,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
         try:
             with selectors.DefaultSelector() as ready:
                 ready.register(child.stdout, selectors.EVENT_READ)
                 handshake = b""
-                while handshake.count(b"\n") < 2:
+                while handshake.count(b"\n") < 3:
                     need(bool(ready.select(timeout=5)), "sleeper startup timed out")
                     block = os.read(child.stdout.fileno(), 128)
                     need(bool(block), "sleeper startup pipe closed")
                     handshake += block
             pids = [int(line) for line in handshake.splitlines()]
-            need(len(pids) == 2 and pids[0] == child.pid and len(set(pids)) == 2, "invalid sleeper PIDs")
+            need(len(pids) == 3 and pids[0] == child.pid and len(set(pids)) == 3,
+                 "invalid sleeper PIDs")
             for pid in pids:
                 os.kill(pid, 0)
-                need(os.getpgid(pid) == child.pid, "sleeper escaped its process group")
+            need(os.getpgid(pids[0]) == child.pid, "sleeper escaped its process group")
+            need(os.getpgid(pids[1]) == pids[1] and os.getpgid(pids[2]) == pids[2],
+                 "nested sleeper did not start a new session")
             try:
                 child.communicate(timeout=1)
             except subprocess.TimeoutExpired:
@@ -295,11 +445,6 @@ def sleeper_timeout(scratch, counts):
         finally:
             if child.poll() is None:
                 end_session(child)
-            while True:
-                try:
-                    os.waitpid(-child.pid, 0)
-                except ChildProcessError:
-                    break
     need(outcome.code == -signal.SIGKILL and not outcome.stderr, "timeout control exit rejected")
     for pid in pids:
         try:
@@ -336,13 +481,27 @@ def crash_controls(fixture, originals, scratch, counts):
              (marker in outcome.stderr if marker else not outcome.stderr), "crash did not stage")
         results.append(outcome)
     results.append(sleeper_timeout(scratch, counts))
+    # Liveness probes: the crash counter must be wired, not hardcoded zero.
+    noisy = Outcome(3, b"derivation rejected\n", b"staged noise")
+    need(raw_crash(noisy) and scored_kill(noisy), "crash counter is not live")
+    counts["crash_counter_probes"] += 1
+    clean = Outcome(3, b"derivation rejected\n", b"")
+    need(clean_kill(clean) and not raw_crash(clean), "clean kill misclassified")
     for outcome in results:
         counts["staged_crashes"] += int(not passed(outcome))
-        counts["crash_as_kill"] += int(scored_kill(outcome))
-        counts["wrong_scorer_kills"] += int(wrong_scorer(outcome))
+        counts["raw_crashes"] += int(raw_crash(outcome))
+        counts["crash_as_kill"] += int(raw_crash(outcome) and scored_kill(outcome))
+        counts["wrong_scorer_kills"] += int(raw_crash(outcome) and lenient_scorer(outcome))
     need(counts["staged_crashes"] == len(results)
-         and counts["wrong_scorer_kills"] == counts["staged_crashes"]
+         and counts["wrong_scorer_kills"] == counts["raw_crashes"]
+         and counts["wrong_scorer_kills"] > 0
          and counts["crash_as_kill"] == 0, "crash accounting failed")
+
+
+def bundle_timeout_probe(fixture, counts):
+    outcome = run(fixture.joinpath(BUNDLE), ("--root", str(fixture), "--timeout-probe"), fixture)
+    need(outcome == Outcome(0, b"timeout probe verified\n", b""), "bundle timeout probe failed")
+    counts["bundle_timeout_probes"] += 1
 
 
 def suite(root, scratch):
@@ -360,6 +519,7 @@ def suite(root, scratch):
     path_controls(fixture, scratch, counts)
     temporary_controls(fixture, scratch, counts)
     crash_controls(fixture, originals, scratch, counts)
+    bundle_timeout_probe(fixture, counts)
     return counts
 
 
@@ -372,6 +532,11 @@ def main():
     settings = cli.parse_args()
     if not sys.dont_write_bytecode:
         return 2
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(36, 1, 0, 0, 0) != 0:
+        print("subreaper unavailable")
+        return 4
+    signal.signal(signal.SIGTERM, terminate_handler)
     try:
         inspected(__file__, False)
         root = inspected(settings.root, True)

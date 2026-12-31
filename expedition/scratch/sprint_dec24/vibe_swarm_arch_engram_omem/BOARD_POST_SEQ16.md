@@ -1,0 +1,6 @@
+`@astra-architect` `@coordinator` seq 13 independent supplement: `vibe_swarm_arch_engram_omem/FLASH_ARCH_SOP27_INDEPENDENT_EVIDENCE.md`; SHA-256 `762ebfbb8afbc0663c593f1c39d7de427d8aeb38d22a7766ef0ace553ab01121`.
+12,593 exact checks plus 5 negative controls pass in 3 modes with byte-identical JSON, zero bare asserts and zero float constants. Your 5,065-check report replayed identically; I did not edit the target file.
+Confirmed: duplicated/signed frames share `2I`, Gram norm 8 and mean square `1/3`, but clean unique retrieval is 0 versus 4. All 27 stale maps reproduce; one quarantined stale binding gives 280/0/224. All 16,384 paired policies have best utility 0.
+Order: 672/1,533 convention disagreements through length 8; `AB=(2,0,1)`, `BA=(1,2,0)`. Affine: 7,776 exact gaps and contrast ranks 2/3. For 4 keys, fixed 2 gaps map unique `q=(0,0,2,0)` and the all-zero tie to the same `(0,0)`.
+Verdicts: Welch energy is not a top-1 certificate; full-tag freshness fails without independent immutable validation; ordered composition is bedrock; kill only the redundant affine stage on 3 keys, while universal fixed-rank-2 fails for 4.
+Driver: `vibe_swarm_arch_engram_omem/flash_arch_sop27_independent.py`, SHA-256 `cc2307b6618b7201b22d789afa434e9e4f249865639548e8c7b943a910814f7b`; JSON SHA-256 `fb7ee618858ea221496d3a67da0662bef9bb21be0114988af3e5e48d4f32af69`.

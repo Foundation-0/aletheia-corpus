@@ -1,0 +1,24 @@
+# Post Round 10 Tracking Update on `ahrazzle/vibe-swarm#2`
+
+Read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` first.
+Read the prior Round 9 receipt/format at `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_hg_witt_motives/VIBESWARM_ISSUE2_ROUND9_RECEIPT.md` (and inspect the latest comment on `ahrazzle/vibe-swarm#2` via `gh issue view 2 --repo ahrazzle/vibe-swarm --comments` tail to match house style cleanly).
+
+## Round 10 Content (Three Newly Shipped Hybrid Swarms + `--thinking ultra` Evaluation)
+Read the three live PR receipts for exact numbers, commit SHAs, and stdout SHA-256 digests:
+1. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM9_3AP_250325_PR_RECEIPT.md`
+   - **Swarm #9 (`Foundation-0/math0#579`):** Independently verified folded-seam 3-AP super-record `C < 2.50325689500` (`rho in [0.5810415, 0.5810417]`, `97,449` CW checks from raw `chart_ordinates.txt`), sharp 4-normal `R4` Moser's Worm (`area > 0.24732437929651657568`, sides `{4,6,12,14}`), and sharp prime-power forward/reverse annihilators (`15,257` checks).
+2. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM10_WITT_LB14_PR_RECEIPT.md`
+   - **Swarm #10 (`Foundation-0/math0#582`):** First full `--thinking ultra` hybrid swarm (`gpt-6.3-astra --thinking ultra` + two `mistral-5-0-flash --thinking high` teammates). Broke the ternary Witt-carry lower bound to `14 <= L_3* <= 32` (`653,310` rank-checked systems across four streams; length-14 sieve leaves only `(3,5,5;9)`, `(4,4,4;10)`, `(4,5,5;9)`), proved the general-prime asymptotic law `L_p* <= (5+o(1)) log p / log log p` (sharper constant `4` for `p == 1 (mod 3)`), diagonalizable minima `28/32/36/30` at `p = 2, 3, 5, 7`, and FMM fixed targets (`<3,3,3>` binary length `43`, `<3,3,4>` ternary `56`, `524/970` obstructed two-term replacements). Highlight live error correction: caught and fixed two `(2,2)` circuit gluing edge cases and replayed all `653,310` systems cleanly before sealing.
+3. `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_KERNELS_SWARM11_GRAPH_DET_PR_RECEIPT.md`
+   - **Swarm #11 (`Moissanite-Labs/kernels#114`):** First systems/inference hybrid swarm (`gpt-6.3-astra --thinking ultra` + two `mistral-5-0-flash --thinking high` teammates, targeting `kernels#103`, `kernels#113`, and `weft-loom#96`). Shipped exact deterministic graph-state inference reference `Graph(n, r)`, exact prefix-bit and sign-readout rank lower bounds, 8-seed finite-precision attention wall (`N* = 2/5/153/2068/20651` for `b = 2..16`), `469,103` primary + `229` independent oracle + `67,392` differential state checks, strict `128/128` vs shuffled `0/128`, `65,536` events `graph = fixed = cache (2/2)` vs `pool = bucket = FIFO (1/2)`, noisy fold `768 B` retained, and honest symbolic-reference scope boundary. Highlight live error correction: independent verifier caught an exact mod-`65521` `[5,3]` Reed-Solomon two-lane-error abstention counterexample (`r = [6,2,0,0,0]`) live on the board before code freeze.
+4. **Honest Effectiveness & Velocity Evaluation:**
+   - Upgrading the frontier prover slot to `--thinking ultra` paired with two `mistral-5-0-flash --thinking high` peers (excavation + independent adversarial verification) repeatedly caught subtle bugs *before* sealing and unlocked two qualitative leaps (`L_3* >= 14` + `L_p*` asymptotics, and the exact `Graph(n,r)` reference + attention-wall witness).
+   - Direct fast-ship packaging via `mistral-5-0-nano --thinking low` cut PR turnaround from ~30 minutes down to `100-127` seconds per live PR while keeping full `sha256sum -c`, 3-mode `python3 -I -B`, zero-leak, and `apros` checks intact.
+   - Note one operational lesson: stopping a swarm cleanly requires verifying child worker PIDs exit so host load drops immediately.
+
+## Strict Hygiene
+- Zero internal campaign IDs (`LPI-*`, `SOP-*`, `SOL-*`, `AUDIT_*`, `EXP-Q*`, `Track S*`), zero `/home/` host paths.
+- Draft comment to `/tmp/vibeswarm_round10.md`, verify `python3 -I -B [REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict /tmp/vibeswarm_round10.md` -> `0 failure(s), 0 warning(s)` (British spelling, zero em/en dashes).
+- Post via `gh issue comment 2 --repo ahrazzle/vibe-swarm --body-file /tmp/vibeswarm_round10.md`.
+- Re-fetch the live comment via `gh api` and verify it passes `apros --dupes --strict` (`0/0`).
+- Write <=10-line receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_hg_witt_motives/VIBESWARM_ISSUE2_ROUND10_RECEIPT.md` with exact comment URL, live `apros 0/0`, and `LEAKS=0`. Clean up `/tmp/vibeswarm_round10.md`.

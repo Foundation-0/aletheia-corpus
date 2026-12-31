@@ -1283,3 +1283,10 @@ All rows below were re-verified against on-disk ship receipts on 2026-12-31 befo
 | 9 | `Foundation-0/math0` PR **#566** (next-up, number reserved) | (not yet opened) | (pending) | queued next-up org PR; dispatch on next pure-math ship wave | QUEUED_NEXT_UP |
 
 - **3rd-party PRs gated on PI sign-off (SOP-23), reconfirmed 2026-12-31T19:07Z:** all `elliotglazer/*`, `dronperminov/*`, `heht24-cyber/*`, `lianglongwu01/*` pull requests remain explicitly gated on PI sign-off per SOP-23; none merged or actioned without it. Portal harvests (`FMM_BUDNITZ_HARVEST_RECEIPT.md` `02dfe670a366`, `ASTRA-98` Möbius `be175e7d0e43`) are read-only and public-only.
+
+### Wave 5 Round 8 sync (2026-12-31T20:30Z, additive append)
+
+| # | Target | Live URL | Head commit / ID | Scope / verification | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | `Foundation-0/math0` PR **#565** (`feat/binary-and-ternary-witt-carry-thresholds`) | https://github.com/Foundation-0/math0/pull/565 | `2f8a5e4` | `SHIP_MATH0_WITT_CARRY_PR_RECEIPT.md`; live stdout SHA-256 `7ce46addeac8`; apros `0/0` local+live; `8/8 SHA OK`; `PYCACHE=0` | SHIPPED (2026-12-31) |
+| 2 | `ahrazzle/vibe-swarm` issue **#2** Round 8 tracker comment | https://github.com/ahrazzle/vibe-swarm/issues/2#issuecomment-8264741232 | comment `8264741232` | 4 hybrid swarms sealed (3-mode exact verification), apros `--dupes --strict` `0/0` staged + live, live body matches staged | POSTED (2026-12-31) |

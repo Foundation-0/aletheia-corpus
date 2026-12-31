@@ -2,12 +2,14 @@
 import argparse
 import ast
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import fcntl
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -29,6 +31,10 @@ MODES = {
     "optimized": ("-I", "-O", "-B"),
     "warning_error": ("-I", "-B", "-W", "error"),
 }
+ENGINE_TIMEOUT = 60  # outer deadline; the mutation runner's inner limit is 30
+GRACE = 1  # SIGTERM grace, strictly below ENGINE_TIMEOUT
+MIN_PAIRS = 15  # minimum paired mutants a seal or check must observe
+TERM_SIGNALS = (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM)
 
 
 class Rejected(ValueError):
@@ -95,18 +101,44 @@ def inventory(root, seal):
 
 
 def lint(root):
+    banned_calls = {"pow", "float", "complex", "eval", "exec"}
+    banned_attrs = {"pow", "sqrt", "truediv", "floor", "ceil", "exp", "log", "log2",
+                    "log10", "div", "mod", "fmod", "frexp", "ldexp", "hypot", "atan2"}
+    allowed_math = {"factorial", "prod", "gcd", "comb", "isqrt", "perm"}
+    banned_modules = {"fractions", "decimal"}
     for filename in (PRIMARY, ORACLE, MUTATION, SELF):
         tree = ast.parse(root.joinpath(filename).read_bytes(), filename=filename)
+        banned_names = set(banned_calls)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for module in node.names:
+                    require(module.name.split(".")[0] not in banned_modules,
+                            "exact arithmetic syntax")
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    require(alias.name not in banned_calls | banned_attrs,
+                            "exact arithmetic syntax")
+            elif (isinstance(node, ast.Assign) and len(node.targets) == 1
+                  and isinstance(node.targets[0], ast.Name)):
+                value = node.value
+                if isinstance(value, ast.Name) and value.id in banned_names:
+                    banned_names.add(node.targets[0].id)
+                elif isinstance(value, ast.Attribute) and value.attr in banned_attrs:
+                    banned_names.add(node.targets[0].id)
         for node in ast.walk(tree):
             banned_kind = type(node).__name__ in ("Pow", "Div", "Assert")
             banned_number = isinstance(node, ast.Constant) and type(node.value).__name__ in (
                 "float", "complex")
-            banned_call = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and (
-                node.func.id in ("pow", "float", "complex"))
-            banned_import = isinstance(node, ast.Import) and any(
-                module.name == "fractions" for module in node.names)
-            require(not (banned_kind or banned_number or banned_call or banned_import),
-                    "exact arithmetic syntax")
+            require(not (banned_kind or banned_number), "exact arithmetic syntax")
+            if isinstance(node, ast.Call):
+                func = node.func
+                if isinstance(func, ast.Name):
+                    require(func.id not in banned_names, "exact arithmetic syntax")
+                elif isinstance(func, ast.Attribute):
+                    if isinstance(func.value, ast.Name) and func.value.id == "math":
+                        require(func.attr in allowed_math, "exact arithmetic syntax")
+                    else:
+                        require(func.attr not in banned_attrs, "exact arithmetic syntax")
 
 
 def digest(data):
@@ -124,16 +156,140 @@ def verify_manifest(root):
     require(raw == manifest_bytes(root), "manifest digest mismatch")
 
 
+class _SigSet(ctypes.Structure):
+    _fields_ = [("bits", ctypes.c_ulong * 16)]
+
+
+_LIBC = ctypes.CDLL(None, use_errno=True)
+_PR_SET_CHILD_SUBREAPER = 36
+
+
+def _block_terms():
+    old = _SigSet()
+    new = _SigSet()
+    _LIBC.sigemptyset(ctypes.byref(new))
+    for sig in TERM_SIGNALS:
+        _LIBC.sigaddset(ctypes.byref(new), sig)
+    if _LIBC.pthread_sigmask(signal.SIG_BLOCK, ctypes.byref(new), ctypes.byref(old)) != 0:
+        raise Rejected("signal mask")
+    return old
+
+
+def _restore_mask(old):
+    if _LIBC.pthread_sigmask(signal.SIG_SETMASK, ctypes.byref(old), None) != 0:
+        raise Rejected("signal mask restore")
+
+
+def _enable_subreaper():
+    if _LIBC.prctl(_PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != 0:
+        raise Rejected("subreaper")
+
+
+def _descendants(pid):
+    found = []
+    stack = [pid]
+    while stack:
+        current = stack.pop()
+        try:
+            with open(f"/proc/{current}/task/{current}/children") as handle:
+                kids = [int(x) for x in handle.read().split()]
+        except OSError:
+            continue
+        for kid in kids:
+            if kid not in found:
+                found.append(kid)
+                stack.append(kid)
+    return found
+
+
+def _live(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def spawn_group(argv):
+    _enable_subreaper()
+    return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+
+
+def reap_group(proc):
+    """SIGTERM, then unconditional SIGKILL, to the group and all descendants.
+
+    Descendants in nested sessions are reached individually, adopted via the
+    subreaper setting, reaped, and verified dead.
+    """
+    targets = _descendants(proc.pid)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            pass
+        for pid in targets:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        if sig == signal.SIGTERM:
+            try:
+                proc.wait(timeout=GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+    try:
+        proc.wait(timeout=GRACE)
+    except subprocess.TimeoutExpired:
+        pass
+    for pid in targets:
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+    survivors = [pid for pid in [proc.pid, *targets] if _live(pid)]
+    require(not survivors, "descendant survival")
+    return targets
+
+
+def run_group(argv, timeout):
+    """Run argv in a new session under the hardened process-group reaper.
+
+    The calling thread blocks termination signals across the wait and reap
+    window (taken after the spawn, so children keep the default mask), so a
+    runner always finishes killing its tree.  The inner grace deadline is
+    strictly below the outer timeout.
+    """
+    proc = spawn_group(argv)
+    old = _block_terms()
+    timed_out = False
+    try:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            reap_group(proc)
+            out, err = proc.communicate()
+    finally:
+        _restore_mask(old)
+        if proc.poll() is None:
+            reap_group(proc)
+        proc.communicate()
+    result = subprocess.CompletedProcess(argv, proc.returncode, out, err)
+    result.timed_out = timed_out
+    return result
+
+
 def invoke(root, filename, flags, *args):
     command = [sys.executable, *flags, str(root.joinpath(filename)), "--root", str(root), *args]
-    return subprocess.run(command, capture_output=True, check=False, timeout=60)
+    return run_group(command, ENGINE_TIMEOUT)
 
 
 def successful(root, filename, flags, *args):
     start = perf_counter_ns()
     result = invoke(root, filename, flags, *args)
     elapsed = perf_counter_ns() - start
-    if result.returncode or result.stderr:
+    if result.returncode or result.stderr or result.timed_out:
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise Rejected(f"{filename} exit {result.returncode} {detail}")
     return result.stdout, elapsed
@@ -172,7 +328,14 @@ def replay(root):
     controls = decode(first[MUTATION])
     require(controls["crash_as_kill"] == controls["semantic_crashes"] == 0 and
             controls["semantic_kills"] == 2 * controls["paired_mutations"] and
-            controls["staged_crashes"] == controls["wrong_scorer_crash_kills"] and
+            controls["paired_mutations"] >= MIN_PAIRS and
+            controls["staged_crashes"] == 4 and
+            controls["cert_crash_controls"] == 2 and
+            controls["wrong_scorer_crash_kills"] == (
+                controls["staged_crashes"] + controls["cert_crash_controls"]) and
+            controls["certificate_tampers"] == 10 and
+            controls["path_controls"] == 16 and
+            controls["survivor_controls"] == 1 and
             controls["sleeper_pid_deaths"] == 2 * controls["live_timeouts"], "mutation report")
     return controls, observations, {name: digest(raw) for name, raw in first.items()}
 

@@ -1,0 +1,14 @@
+# Exact graph reference | SHA-256
+0eeff78e535fe53e728efe24dd3490a8db57f8417f1e5c0b1a2de185344db10d  graph_det_layer.py
+35ff7dbc6731d68a69385ba21ea18b5114a1eefb1da5b791fc653e6287afa1d1  verify_graph_det_layer.py
+9ccdd6dcbed2f64bacd6ac1177a81ebb8bed1d491dcccd643b699e2a3ae9d112  probe_fold.py
+c1a289103f797914b9bd7741e760695e63e73401c8a6a007f8480ee5bd85e8f0  fabric_trace.py
+9dd7fde110858684ed1b908cdd678365fc6e1abc0d4125d72980f5410c31229f  SWARM_GRAPH_DET_LAYER_REPORT.md
+fe5039bb29de0ac847c190efcf05747ac3d8870ca6466fb4845b8ba42ac4fc1f  SOP27_WHY_PEEL_GRAPH_DET_LAYER.md
+9fbf9f0a81b148beec3ccb2be15f26bb67534a647efc12903ce37026c72973ce  verify_graph_det_independent.py
+d2742e25a5a0d46109f95a532b1514b5c32b7879eeace678137b62b96fa9e44f  compare_graph_oracle.py
+Three modes identical, stderr 0 B, PYCACHE=0. Independent oracle 229 checks, 15 counterexamples.
+Primary 469103 checks, 12 rejects. Strict 128/128 vs shuffled 0/128. Closed logit delta 0.
+65536 events graph=fixed=cache 2/2 vs pool=bucket=FIFO 1/2. Probe merges 625, retained 768 B.
+Differential 67392 state checks, 434 local vs component return differences. NO_PROMOTION.
+Primary stdout 39e1b9a6e1dbdf0305142665b0074f9adbb9d2b5cc0f817c6d02e857801b9241

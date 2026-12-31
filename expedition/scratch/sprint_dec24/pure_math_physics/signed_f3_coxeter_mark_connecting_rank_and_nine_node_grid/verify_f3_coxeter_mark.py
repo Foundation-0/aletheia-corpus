@@ -258,8 +258,7 @@ def branch_cases():
     a = ((1, 0, 0, 0), (0, 2, 0, 0), (0, 0, 0, 1), (0, 0, 1, 2))
     verify_multiplier(a, alternating(4, interleaved=True))
     results = []
-    v_type = (1, 11)
-    vp, vm = eig(permutation_matrix(cycle_permutation(v_type)))
+    dim = eig(a)
     for n in range(9, 34, 6):
         for axis, lengths in ((1, (1, n - 1)), (0, (1, 1, n - 2))):
             g = cycle_permutation(lengths)
@@ -270,8 +269,11 @@ def branch_cases():
                 c = tuple(tuple((-active * (v[1] - v[2]) * (axis == r)) % 3
                                 for v in translated) for r in range(4))
                 d, e = both_boundaries(extend(a, b, c), 4)
-                results.append([n, lengths, active, d, e, [1 - d[0], 1 - d[1]],
-                                [vm - vp, tm - tp + d[0] - d[1]]])
+                for v_type in ((2, 10), (1, 11), (1, 1, 1, 9)):
+                    vp, vm = eig(permutation_matrix(cycle_permutation(v_type)))
+                    results.append([n, lengths, active, list(v_type), d, e,
+                                    [dim[0] - d[0], dim[1] - d[1]],
+                                    [vm - vp, tm - tp + d[0] - d[1]]])
     return results
 
 
@@ -346,10 +348,12 @@ def symplectic():
 
 
 def translation():
+    # Central-minus fixed dimensions: z0 acts by -I on U and trivially on
+    # the label quotient, so fixed vectors obey -v = v. The third entry is
+    # the fixed dimension of homomorphisms from the label quotient to U.
     dim = 4
     n = 6
     minus = tuple(tuple(2 * v for v in row) for row in eye(dim))
-    # Compare z(gz0) and z(z0g) with z0 acting by minus.
     central_rank = rank(shifted(minus, 1))
     qdim = n - 1
     constraints = []
@@ -395,6 +399,28 @@ def transport(g, a, b):
     return tuple(image[:3]), tuple(image[3:])
 
 
+def invariant_nonnegative_count(a, b):
+    # Count nonnegative integer matrices with margins a, b that are
+    # invariant under every independent swap of equal-margin rows and
+    # equal-margin columns.
+    d = sum(a)
+    count = 0
+    for entries in product(range(d + 1), repeat=9):
+        matrix = [entries[3 * i:3 * i + 3] for i in range(3)]
+        if any(sum(matrix[i]) != a[i] for i in range(3)):
+            continue
+        if any(sum(matrix[i][j] for i in range(3)) != b[j] for j in range(3)):
+            continue
+        if any(matrix[i][j] != matrix[i2][j] for i in range(3) for i2 in range(3)
+               if a[i] == a[i2] for j in range(3)):
+            continue
+        if any(matrix[i][j] != matrix[i][j2] for j in range(3) for j2 in range(3)
+               if b[j] == b[j2] for i in range(3)):
+            continue
+        count += 1
+    return count
+
+
 def margins():
     actions = grid_actions()
     rows = []
@@ -414,7 +440,7 @@ def margins():
                 checks += 1
         rows.append([d, len(matrices), negatives, mass, checks])
     control = margins_for((0, 1, 1), (0, 1, 1))
-    return [rows, control, sum(2 * x == 1 for x in range(2))]
+    return [rows, control, invariant_nonnegative_count((0, 1, 1), (0, 1, 1))]
 
 
 def grid_groups():
@@ -502,14 +528,23 @@ def geometry():
 
 
 def inertia():
-    fixed = [sum((a * x + b - x) % 3 == 0 for x in range(3))
-             for a in (1, 2) for b in range(3)]
-    return [sorted(fixed), fixed[1], fixed[0], sum(x * x * x % 4 == 2 for x in range(4)),
+    counts = {(a, b): sum((a * x + b - x) % 3 == 0 for x in range(3))
+              for a in (1, 2) for b in range(3)}
+
+    def sheet_fixed(rhs_degree):
+        # Sheets are exponent pairs (i, e) with x = zeta^i w^e times a
+        # constant; the deck substitution w -> zeta w sends (i, e) to
+        # (i + e, e), so the induced map on sheet indices is i -> i + e.
+        require(rhs_degree % 3 == 0, "sheet degree")
+        return counts[(1, (rhs_degree // 3) % 3)]
+
+    return [sorted(counts.values()), sheet_fixed(3), sheet_fixed(0),
+            sum(x * x * x % 4 == 2 for x in range(4)),
             sum(x * x * x % 9 == 2 for x in range(9))]
 
 
 def derive():
-    return {"cohomology": [coxeter(n) for n in (4, 5, 6, 7, 8, 9, 12)],
+    return {"cohomology": [coxeter(n) for n in (3, 4, 5, 6, 7, 8, 9, 12)],
             "cycles": cycles(), "connecting": connection_cases(), "branch_rows": branch_cases(),
             "symplectic": symplectic(), "translation": translation(), "margins": margins(),
             "grid_groups": grid_groups(), "geometry": geometry(), "inertia": inertia()}

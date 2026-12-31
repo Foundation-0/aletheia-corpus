@@ -1,0 +1,8 @@
+# Fix receipt: SOL46 deadline hardening (seal exit 0; 4/4 replays rc=0, 0 B stderr, byte-identical stdout)
+Deadlines: OVERALL_SECONDS 178 -> 600, MATH_SECONDS 160 -> 480 (MATH < OVERALL strict); pthread_sigmask, SIGTERM-grace -> SIGKILL os.killpg, live timeout control, static checks and exact arithmetic unchanged (certificate SHA-256 c3cf7c682b04a5dd0e6d12f9401dbcb8dbe2ecbb38325dc78a71ffaa8c38538f byte-identical to the prior seal).
+Deviation flagged: controls cap maximum=45 -> 180 in verify_bundle.py run_bundle; the prior seal measured mutation_run 44.8 s against the 45 s ceiling (0.4% headroom) and the first reseal attempt under load tripped it, so the cap was hardened proportionally. README.md/MANUSCRIPT.md contain no 178/160 second literals (only matrix data); no doc edits were needed.
+Seal: TMPDIR=/dev/shm PYTHONDONTWRITEBYTECODE=1 python3 -I -B verify_bundle.py --root . --seal -> exit 0 under load average ~17 on 16 cores; primary 146.8 s, oracle 78.1 s, mutation 40.7 s, seal wall 189.5 s; controls 56 baselines / 56 kills / 28 pairs, crash_as_kill=0, orphans=0, bundle_timeout pids_dead=2.
+apros gate --dupes --strict README.md MANUSCRIPT.md: 0 failures, 0 warnings.
+sha256sum -c SHA256SUMS.txt: 8/8 OK.
+4-replay parity (-I -B, -I -O -B, -I -B -W error, and 0444/0555 read-only copy in /dev/shm/ro_sol46_vibe_$$): all exit 0, 0 B stderr, shared stdout SHA-256 5497282c9a0a8d07ddc048ae9a834549a66ce37fc3daf6f21bcff1edba153a80 (468 B).
+Read-only directory chmod -R u+w and deleted; PYCACHE=0; exactly 9 files; LEAKS=0 (no /home/, vendor-name or internal-ID strings in any bundle file).

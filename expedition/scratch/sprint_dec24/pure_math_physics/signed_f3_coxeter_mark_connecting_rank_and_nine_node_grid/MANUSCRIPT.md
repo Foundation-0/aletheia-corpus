@@ -1,6 +1,6 @@
 # Signed Coxeter marks, connecting ranks and nine-node grids
 
-The first theorem computes a first cohomology group over $\mathbf F_3$ and identifies the signs of two dual connecting maps. The second gives an equivariant integral lift of valuation margins on a nine-slot grid and determines the size of a smallest orbit when the action is intransitive.
+The first theorem computes a first cohomology group over $\mathbf F_3$ and identifies the signs of two dual connecting maps. The second gives an equivariant integral lift of valuation margins on a nine-slot grid and bounds the size of a smallest orbit by three when the action is intransitive.
 
 ## 1. Coxeter marks over $\mathbf F_3$
 
@@ -56,7 +56,7 @@ $$
  =-\langle\lambda,(G-1)\tilde t\rangle.
 $$
 
-In the last equality $G^{-1}-1=-G^{-1}(G-1)$, and $\lambda$ is fixed by the dual of $G$. Both connecting maps preserve the actual $F$-signs. Taking transposes gives equal ranks on matching actual signs. On $U^*$ the actual $F$-sign is the negative of the ordinary $U$-sign. For $D=(e_+,e_-)$, this proves $E=(e_-,e_+)=D[::-1]$ in ordinary signs.
+In the last equality $G^{-1}-1=-G^{-1}(G-1)$, and $\lambda$ is fixed by the dual of $G$. Both connecting maps preserve the actual $F$-signs. Taking transposes gives equal ranks on matching actual signs. On $U^*$ the actual $F$-sign is the negative of the ordinary $U$-sign. For $D=(e_+,e_-)$, this proves $E=(e_-,e_+)=(D_-,D_+)$ in ordinary signs.
 
 The two ordinary eigendimensions of $U$ agree. Since $F^{-t}$ has the same $\pm1$ nullities as $F$, and $F^{-t}$ is conjugate to $-F$ by the alternating form, each equals $d_*$. These arguments use kernels and coinvariants and apply when $F$ has nontrivial Jordan blocks.
 
@@ -69,7 +69,7 @@ Inertia evaluation reverses the sign, as under an involution inverting a cyclic 
 In this convention $E$ on the $T$-valued unramified intersection has rank $e_\sigma$ in sign $\sigma$, its actual sign. Inertial contributions to the plus sign are $v_-$, $t_- - e_-$, and $d_*-e_+$ on the three modules. Adding intersection dimensions gives the new plus dimensions. The changes on $V,T$, and the two transverse dimensions on $U$, are
 
 $$
- \Delta_C=v_--v_+,\qquad
+ \Delta_V=v_--v_+,\qquad
  \Delta_T=t_--t_++e_+-e_-,\qquad
  (d_*-e_+,d_*-e_-).
 $$
@@ -83,11 +83,11 @@ For odd $s$ divisible by three, type $(1,s-1)$ gives a minus line represented by
 
 In either case put opposite translations at labels $2,3$ on the matching $U$-eigenline and keep the first fixed label's translation zero. In the minus case the entries at $2,3$ alternate. In the plus case the representative $(2,1,0,\ldots,0)$ has different entries there.
 
-The corresponding contraction is nonzero in the matching coinvariant, and squaring doubles it because source and target have the same sign. These two choices give $D=(0,1)$ and $D=(1,0)$. With $V$ of type $(1,d-1)$ for even $3\mid d$, $V$ has zero dimensions in both signs. Thus $\Delta_C=\Delta_T=0$ in the active rows and the respective transverse dimensions in $U$ are $(1,0)$ and $(0,1)$.
+The corresponding contraction is nonzero in the matching coinvariant, and squaring doubles it because source and target have the same sign. These two choices give $D=(0,1)$ and $D=(1,0)$. With $V$ of type $(1,d-1)$ for even $3\mid d$, $V$ has zero dimensions in both signs. Thus $\Delta_V=\Delta_T=0$ in the active rows and the respective transverse dimensions in $U$ are $(1,0)$ and $(0,1)$.
 
 With no signed eigenlines in $U$, all connecting ranks vanish. For even $3\mid d$ with $d\ge6$, the $V$-types $(2,d-2),(1,d-1),(1,1,1,d-3)$ give changes $2,0,-2$. The two $T$-types above give $1,-1$.
 
-At an ordinary split sign calculation, $(1,1,j-2)$ has a one-dimensional fixed space and $(1,j-1)$ has none. These are finite dimension statements. Turning them into global Selmer changes uses the relevant arithmetic localization and duality hypotheses.
+At an ordinary split sign calculation with $3\mid j$, $(1,1,j-2)$ has a one-dimensional fixed space and $(1,j-1)$ has none. These are finite dimension statements. Turning them into global Selmer changes uses the relevant arithmetic localization and duality hypotheses.
 
 ### Central minus and division-field relations
 
@@ -95,9 +95,9 @@ For a group $L$ acting on $U$, let $z_0$ be central and act by $-I$. Comparing t
 
 Suppose an acting group $\Gamma$ surjects onto $L$ with kernel $N$ acting trivially on $U$. A cocycle that restricts to a coboundary on $N$ vanishes there, since $N$ acts trivially. It factors through $L$ by the cocycle law and hence is a coboundary.
 
-Restriction on first cohomology is therefore injective. In a division-field interpretation, a class records translations of a chosen third. It vanishes exactly when a third can be chosen invariant. Injectivity excludes new linear relations after restriction to the field cutting out the linear action.
+Restriction on first cohomology is therefore injective. In a division-field interpretation, a class records translations of a chosen point $Q$ with $3Q=P$. It vanishes exactly when such a point $Q$ can be chosen invariant. Injectivity excludes new linear relations after restriction to the field cutting out the linear action.
 
-For the semidirect model take $Q=k^s/k\mathbf1$ and
+For the semidirect model, assume $3\mid d$ and $3\mid s$ and take $Q=k^s/k\mathbf1$ and
 
 $$
  \mathcal G=\operatorname{Hom}_k(Q,U)\rtimes
@@ -110,7 +110,7 @@ Every endomorphism of $U$ commuting with the symplectic group is scalar. Commuti
 
 Hence the symplectic maps $\operatorname{Hom}_k(Q,U)\to U$ identify with $Q$. An $S_s$-invariant class of $Q$ is zero, by the untouched-coordinate argument. Thus the homomorphism vanishes for $U$ too.
 
-Each cocycle factors through the linear quotient. On $V,T$, its restriction to the acting symmetric factor gives the preceding mark. Its values on the other factors lie in the invariants of the acting factor by commutation and thus vanish. On $U$ use central minus in the linear quotient. Consequently the three first cohomology groups are respectively the two mark lines and zero.
+Each cocycle factors through the linear quotient. On $V,T$, its restriction to the acting symmetric factor gives the preceding mark. Its values on the other factors lie in the invariants of the acting factor by commutation and thus vanish. On $U$ use central minus in the linear quotient. Consequently, under $3\mid d$ and $3\mid s$, the three first cohomology groups are respectively the two mark lines and zero.
 
 ### Symplectic perfectness
 
@@ -132,7 +132,7 @@ Such a pair exists in dimension at least four. All $t_x$ are conjugate by transi
 
 In $\mathcal G$ the translations have zero coinvariants under central minus, since the displacement $-2$ is a unit. The symmetric factors have no additive quotient of order three, and the symplectic factor is perfect.
 
-The same absence of a quotient holds after any extension of index two. For an added semidirect cocycle layer which is a sum of nontrivial simple modules the coinvariants vanish by simplicity, so that layer preserves the conclusion.
+Hence $\mathcal G$ has no quotient of order three. The same absence holds after any extension of index two. For an added semidirect cocycle layer which is a sum of nontrivial simple modules the coinvariants vanish by simplicity, so that layer preserves the conclusion.
 
 ## 3. The nine-node equivariant signed-margin grid
 
@@ -249,7 +249,7 @@ The totals agree because $\rho$ is a unit. At least two minima occur because a u
 
 An orbit of size one supplies a rational node, and two conjugate nodes span a rational line contained in the cubic by multiplicity. A size-three orbit supplies a conjugate triple of singularities for the local-to-global theorem of Colliot-Thélène and Salberger. [Arithmetic on Some Singular Cubic Hypersurfaces](https://doi.org/10.1112/plms/s3-58.3.519).
 
-The parity triples give a corresponding choice after a field extension of degree at most two. These are arithmetic uses of the grid; the finite certificate covers incidence and valuation margins. Compare [Shepherd-Barron's nine-nodal threefolds](https://arxiv.org/abs/1210.5178v2).
+The parity triples give a corresponding choice after a field extension of degree at most two. These are arithmetic uses of the grid; the finite certificate covers incidence and valuation margins. Compare [Shepherd-Barron, *The Hasse principle for 9-nodal cubic threefolds*](https://arxiv.org/abs/1210.5178v2).
 
 ## 4. Arithmetic scope and controls
 
@@ -257,7 +257,7 @@ The parity triples give a corresponding choice after a field extension of degree
 
 Over the characteristic-zero strictly complete trait $\overline{\mathbf Q}[[t]]$, the equation $x^3=t$ gives the normalization $\overline{\mathbf Q}[[x]]$, with ramification index three.
 
-Under $t=w^3$ the three normalized sheets are $x=\zeta^i w$ for $i\in\mathbf F_3$. The deck substitution $w\mapsto\zeta w$ cycles these sheets, with zero fixed sheets. There is no étale factor over the original trait.
+Under $t=w^3$ the three normalized sheets are $x=\zeta^i w$ for $i\in\mathbf F_3$. The deck substitution $w\mapsto\zeta w$ cycles these sheets, with zero fixed sheets. There is no étale factor over the original trait, which refutes the claim that a geometrically defined sheet always descends étale over the trait.
 
 In this local setting a geometric sheet descends étale precisely when it is inertia-fixed. Descent to a rational sheet also requires residual Galois invariance. For the constant control $x^3=2$ over $\mathbf Q[[t]]$, parameter inertia fixes all three geometric sheets.
 
@@ -265,7 +265,7 @@ Eisenstein at two gives a single arithmetic orbit, so there is no rational sheet
 
 ### Torus duality and the ground field
 
-Let $T_0$ be a torus over $\mathbf Q$ with character lattice $\Lambda$, split by $L/\mathbf Q$ with group $G$. Suppose $H^1(\mathbf Q,\Lambda)=0$ and restriction on $H^2(G,\Lambda)$ to all cyclic subgroups is injective. Then $\Sha^1(\mathbf Q,\Lambda)=0$ immediately, and $\Sha^2(\mathbf Q,\Lambda)=0$ by the following descent argument.
+Let $T_0$ be a torus over $\mathbf Q$ with character lattice $\Lambda$, split by $L/\mathbf Q$ with group $G$. Suppose $H^1(\mathbf Q,\Lambda)=0$ and restriction on $H^2(G,\Lambda)$ to all cyclic subgroups is injective. Then $\mathrm{Sha}^1(\mathbf Q,\Lambda)=0$ immediately, and $\mathrm{Sha}^2(\mathbf Q,\Lambda)=0$ by the following descent argument.
 
 Over $L$ the lattice is trivial. The rational lattice sequence identifies $H^2(L,\Lambda)$ with continuous characters into $\Lambda\otimes\mathbf Q/\mathbf Z$. Indeed rational coefficients have vanishing positive cohomology by averaging in finite quotients.
 
@@ -273,9 +273,11 @@ A character trivial at all completions is trivial by Chebotarev. Also $H^1(L,\La
 
 Thus a locally trivial class in $H^2(\mathbf Q,\Lambda)$ inflates from $H^2(G,\Lambda)$, with locally injective inflation. Chebotarev realizes every cyclic subgroup up to conjugacy at unramified places, so the finite class vanishes.
 
-Global torus duality pairs $\Sha^i(\mathbf Q,T_0)$ perfectly with $\Sha^{3-i}(\mathbf Q,\Lambda)$ for $i=1,2$. Hence $\Sha^1(\mathbf Q,T_0)=\Sha^2(\mathbf Q,T_0)=0$. [Milne, Arithmetic Duality Theorems, I.4](https://www.jmilne.org/math/Books/adt.html).
+Global torus duality pairs $\mathrm{Sha}^i(\mathbf Q,T_0)$ perfectly with $\mathrm{Sha}^{3-i}(\mathbf Q,\Lambda)$ for $i=1,2$. Hence $\mathrm{Sha}^1(\mathbf Q,T_0)=\mathrm{Sha}^2(\mathbf Q,T_0)=0$. [Milne, Arithmetic Duality Theorems, I.4.20](https://www.jmilne.org/math/Books/adt.html).
 
-This splits an everywhere locally trivial $T_0$-torsor **over $\mathbf Q$** and kills a locally trivial type obstruction in $H^2(\mathbf Q,T_0)$. A universal torsor over a cubic surface $X$ has class in $H^1(X,T_0)$. A locally soluble total space of such a torsor does not itself represent an element of $\Sha^1(\mathbf Q,T_0)$, so rational solubility of the surface requires a separate argument.
+This splits an everywhere locally trivial $T_0$-torsor **over $\mathbf Q$** and kills a locally trivial type obstruction in $H^2(\mathbf Q,T_0)$.
+
+A universal torsor over a cubic surface $X$ has class in $H^1(X,T_0)$, where $T_0$ is the Néron–Severi torus of $X$. A locally soluble total space of such a torsor does not itself represent an element of $\mathrm{Sha}^1(\mathbf Q,T_0)$, so rational solubility of the surface requires a separate argument.
 
 The two finite theorems use neither arithmetic duality nor descent of rational points through degree prime to three, nor finiteness of a Tate–Shafarevich group of an abelian variety. Any use of those arithmetic inputs sits outside the finite statements and their certificates.
 
@@ -283,9 +285,9 @@ The two finite theorems use neither arithmetic duality nor descent of rational p
 
 The two certificate derivations share the input definitions and the serialized schema. Their mathematical code is separate. The first works with adjacent-generator relation matrices, lifted connecting blocks, explicit transvection and commutator closures, and grid subgroups generated as permutations.
 
-The second uses central extension splitting, pairings with annihilators, counts of symplectic frames, and subgroups built as graphs of quotient isomorphisms.
+The second solves cocycle constraints on raw module vectors, transfers fixed-space dimensions along cycles, builds both connecting maps from their definitions on $W$ and on the dual sequence with ordinary signs read off $\omega$-dual vectors, closes the grid group from generators, lifts cube roots from residues by Hensel steps, and builds subgroups as graphs of quotient isomorphisms.
 
-The degree rows cover $j=4,5,6,7,8,9,12$. The cycle data include every partition of $6,9,12$ and the indicated branch families through $d=42,s=33$. The connecting histogram exhausts all $3^8$ cross blocks from $T=k_+\oplus k_-$ to $U=k^4$ for each of two minus-multiplier actions, one with nontrivial Jordan blocks. The branch rows also use actual contractions on $M_s$.
+The degree rows cover $j=3,4,5,6,7,8,9,12$. The cycle data include every partition of $6,9,12$ and the branch families through $d=42,s=33$. The connecting histogram exhausts all $3^8$ cross blocks from $T=k_+\oplus k_-$ to $U=k^4$ for two minus-multiplier actions, one with nontrivial Jordan blocks. The branch rows use actual contractions on $M_s$ and cycle the $V$ types $(2,10),(1,11),(1,1,1,9)$.
 
 In the histogram the primary calculation subtracts the middle signed fixed dimension from the sum of the other two. The middle fixed space maps onto the kernel of the boundary, with kernel the signed fixed subspace of the submodule. The branch rows use elimination on the defects of lifts under $F^2-1$.
 
@@ -300,10 +302,10 @@ The certificate uses the following row order within its fields. A pair of ranks 
 | `cohomology` | Degree, module dimension, cocycle dimension, coboundary dimension, mark rank modulo coboundaries |
 | `cycles` | Cycle lengths and signed eigendimensions |
 | `connecting` | Signed dimensions of $U$ and histogram rows with $D,E$, transverse ranks, multiplicity |
-| `branch_rows` | Degree, cycle lengths, translation flag, $D,E$, transverse ranks, $\Delta_C,\Delta_T$ |
+| `branch_rows` | Degree, cycle lengths, translation flag, $V$ type, $D,E$, transverse ranks, $\Delta_V,\Delta_T$ |
 | `symplectic` | Directions, ordered independent orthogonal direction pairs, group order, derived group order, transvection order |
-| `translation` | Central-minus fixed dimension, dimension of invariants of the label quotient, dimension of maps from translations to a trivial four-space fixed by central minus |
+| `translation` | Central-minus fixed dimensions of $U$, of the label quotient, and of homomorphisms from the label quotient to $U$ |
 | `margins` | Rows of total, number of pairs, negative entry count, absolute entry sum, equivariance count. Then the signed example and its invariant nonnegative solution count |
 | `grid_groups` | Subgroup order, side-preserving order, cell sizes, multiplicity |
-| `geometry` | Nodes, Hessian ranks, planes, node counts per plane, line intersections, triples of pairwise line-intersecting planes, permutation supports, parity totals |
+| `geometry` | Nodes and planes as generated $3\times3$ products whose completeness the proof above establishes, Hessian ranks, node counts per plane, line intersections, triples of pairwise line-intersecting planes, permutation supports, parity totals |
 | `inertia` | Sorted fixed-sheet counts of affine actions, fixed counts for the rooted cover and constant control, cube-root counts of $2$ modulo $4$ and $9$ |

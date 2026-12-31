@@ -22,16 +22,26 @@ Singularity makes this independent of the factor lifts. It scales with the produ
 
 For $p=2$ the bit-lift expression $K=\sum_{i<j}u_i\land u_j$ also holds because $m/2\equiv\binom m2\pmod2$ for even $m$.
 
-For $p=3$ one may cube the lifted factors coordinatewise. In each coordinate expand the cube of the old sum, which vanishes modulo nine. The carry for the cubed lifts is then
+For $p=3$ one may cube the lifted factors coordinatewise. The cubed tuple still cancels modulo three, because $a^3\equiv a\pmod3$ in every coordinate. The integer identity $a^3-a=(a-1)a(a+1)$ is a product of three consecutive integers, so three divides it. Write each cubed coordinate as $\tilde x^3=\tilde x+3w$ with an integer vector $w$.
+
+Expanding a product of cubed lifts against the ordinary lifts gives the ordinary product, plus three times a sum of single-factor changes, plus nine times a sum of double changes, plus twenty-seven times the triple change. Modulo nine only the ordinary product and the single-factor changes survive.
+
+Dividing by three and reducing modulo three therefore changes the carry only by tangent vectors, which vanish in the quotient by $J$. This is why the cubed and the ordinary lifts represent the same class.
+
+In each coordinate expand the cube of the old sum, which vanishes modulo nine because the old sum is itself divisible by three. The carry for the cubed lifts is then
 
 $$
  -\sum_{i\ne j}u_i^{\odot2}\odot u_j+
        \sum_{i<j<k}u_i\odot u_j\odot u_k .
 $$
 
-The mixed terms in the cube have coefficients three and six. Moving them to the other side and dividing by three before reduction gives the displayed signs. The verifier compares this with the cubed lifts. It uses the ordinary integer lifts separately for the direct tangent test. The two tensors represent the same class.
+The mixed terms in the cube have coefficients three and six. Moving them to the other side and dividing by three before reduction gives the displayed signs. The verifier compares this with the cubed lifts. It uses the ordinary integer lifts separately for the direct tangent test.
 
-Under any specified caps on dimensions, pair ranks and length, take a shortest detected tuple and then minimize its dimension sum. We can pass to factor spans. A linear map lifted to integers maps carries modulo tangents to carries modulo tangents, and projection back gives the reverse implication for inclusions.
+Under any specified caps on dimensions, pair ranks and length, take a shortest detected tuple and then minimize its dimension sum. We can pass to factor spans: every factor already lies in its own span, so the whole tuple lives in the product of the three spans. Restrict the detector to that product and compute the carry there with the same integer lifts.
+
+A linear map lifted to integers maps carries modulo tangents to carries modulo tangents. The lifted image of a product is the product of the lifted images, and any other lift of an image factor differs from it by a multiple of $p$ in one factor at a time.
+
+After division by $p$ those differences are tangent vectors, so the class is well defined modulo $J$. Projection back gives the reverse implication for inclusions.
 
 Quotienting by a detector radical preserves detection since the form factors through the quotient. Discard zero terms using zero lifts of their zero factors. Thus a minimal example has injective detector flattenings. No pair span contains a full fiber $x\otimes Y$ or $X\otimes y$, since this would give a radical by the third partial evaluation.
 
@@ -90,13 +100,21 @@ The pencil lemma excludes a mode of dimension at most two over any prime field. 
 
 Each nonzero parameter gives a unit multiple of $B-\lambda A$, with $\lambda=-a/(b-at)$. Fix consistent lifts for each projective parameter. Normalize $A=\operatorname{diag}(I_r,0)$ by invertible row and column operations and write $B$ in blocks $\begin{pmatrix}C&D\\E&F\end{pmatrix}$.
 
-Generic maximal rank of $A$ gives $F=0, EC^jD=0$ for every $j\ge0$ by the Schur complement of $A+sB$ in formal series.
+Every nonzero member of the pencil is a unit multiple of $B-\lambda A$, so all nonzero members share one rank, namely the rank $r$ of $A$. In the formal series ring the top-left block $I_r+sC$ of $A+sB$ is invertible, with inverse $\sum_{j\ge0}(-sC)^j$.
 
-Set $W_0=\sum_{j\ge0}\operatorname{im}C^jD\subset H=\bigcap_{j\ge0}\ker EC^j$. Both are invariant. A kernel vector $(u,v)$ satisfies $(C-\lambda)u=-Dv, Eu=0$, so $u\in H$ and its image in $H/W_0$ is in the corresponding eigenspace.
+Clearing that block by row and column operations leaves the Schur complement $sF-s^2E(I_r+sC)^{-1}D$ in the bottom-right corner, so the rank of $A+sB$ is $r$ plus the rank of the complement. The complement must vanish identically as a series. Its coefficient of $s$ gives $F=0$, and the coefficient of $s^{j+2}$ gives $EC^jD=0$ for every $j\ge0$.
 
-In adapted bases lift the inclusions and block zeros, preserve both subspaces under the lifted $C$, and prescribe its quotient action on bases of each relevant eigenspace as the chosen lifted scalar. The distinct eigenspaces are independent. Lift $u$ in $H$ respecting this quotient and lift $v$ arbitrarily.
+Set $W_0=\sum_{j\ge0}\operatorname{im}C^jD\subset H=\bigcap_{j\ge0}\ker EC^j$. Both are invariant: $C$ maps $\operatorname{im}C^jD$ into $\operatorname{im}C^{j+1}D$, and $EC^j(Cu)=EC^{j+1}u$ vanishes whenever every $EC^ju$ vanishes.
 
-Lift $D$ with image in $\widehat W_0$ and lift $E$ to kill $\widehat H$. The residual lies in $p\widehat W_0$ and can be removed since $(C-\lambda)W_0+\operatorname{im}D=W_0$, as seen by reducing the generators modulo $(C-\lambda)W_0$. Undo the basis and slice changes. This common pencil lift with individual right-kernel lifts gives zero divided pairing in $k$, hence over the original field by injectivity.
+A kernel vector $(u,v)$ of $B-\lambda A$ satisfies $(C-\lambda)u=-Dv$ and $Eu=0$. Applying $EC^j$ and using $EC^jD=0$ gives $EC^{j+1}u=\lambda\,EC^ju$, so induction from $Eu=0$ gives $u\in H$. Since $Dv\in W_0$, the image of $u$ in $H/W_0$ satisfies $C\bar u=\lambda\bar u$, a vector in the corresponding eigenspace.
+
+Choose bases of $W_0$ and of $H$ adapted to the flag of eigenspaces in $H/W_0$, and lift every basis vector to an integer vector. The inclusions and the block zeros lift because the corresponding integer products are divisible by $p$.
+
+Preserve both subspaces under the lifted $C$, and prescribe its quotient action on the bases of each relevant eigenspace as the chosen lifted scalar. The distinct eigenspaces are independent, so these prescriptions are compatible. Lift $u$ in $H$ respecting this quotient and lift $v$ arbitrarily.
+
+Lift $D$ with image in $\widehat W_0$ and lift $E$ to kill $\widehat H$. The residual lies in $p\widehat W_0$ and can be removed since $(C-\lambda)W_0+\operatorname{im}D=W_0$: reducing the generators $C^jDv$ modulo $(C-\lambda)W_0$ leaves $\lambda^jDv$.
+
+Undo the basis and slice changes. This common pencil lift with individual right-kernel lifts gives zero divided pairing in $k$, hence over the original field by injectivity.
 
 ## 3. A common lift of all pure points
 

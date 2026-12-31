@@ -134,7 +134,9 @@ def check_manifest(files):
 def static_checks(files):
     private = (r"(?:AS" + r"TRA|OP" + r"US|QW" + r"EN|SO" + r"L|LP" + r"I)\d"
                r"|EX" + r"P-Q\d|SO" + r"P-\d|mat" + r"h0#\d|/ho" + r"me/")
-    for name in SOURCES:
+    for name in (*SOURCES, CERTIFICATE, RECEIPT):
+        if name not in files:
+            continue
         code = files[name].decode()
         require(not re.search(private, code), f"source.private_reference {name}")
         require(b"\r" not in files[name], f"source.line_endings {name}")
@@ -148,8 +150,7 @@ def static_checks(files):
                               or (isinstance(node.func, ast.Attribute) and node.func.attr == "pow")))
             forbidden_import = ((isinstance(node, ast.Import) and
                                  any(alias.name == "fractions" for alias in node.names))
-                                or (isinstance(node, ast.ImportFrom) and node.module == "fractions"
-                                    and any(alias.name != "Fraction" for alias in node.names)))
+                                or (isinstance(node, ast.ImportFrom) and node.module == "fractions"))
             require(not (forbidden_node or forbidden_value or forbidden_call or forbidden_import),
                     f"source.arithmetic {name}")
 
@@ -160,20 +161,43 @@ def flags_for_mode():
     return optimization + warnings
 
 
+def terminate_group(process):
+    """SIGTERM grace of at most one second, then unconditional SIGKILL."""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        output = process.communicate(timeout=1)
+    except subprocess.TimeoutExpired:
+        output = None
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    if output is None:
+        output = process.communicate()
+    return output
+
+
 def run(root, name, flags=(), timeout=600):
     argv = [sys.executable, "-I", *flags, "-B", str(root.joinpath(name)), "--root", str(root)]
     started = monotonic_ns()
-    with subprocess.Popen(argv, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                          start_new_session=True) as process:
-        try:
-            stdout, stderr = process.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM, signal.SIGINT})
+    try:
+        with subprocess.Popen(argv, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              start_new_session=True) as process:
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.communicate()
-            raise ValueError(f"replay.timeout {name}") from None
+                try:
+                    stdout, stderr = process.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    terminate_group(process)
+                    raise ValueError(f"replay.timeout {name}") from None
+            finally:
+                if process.poll() is None:
+                    terminate_group(process)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
     wall = monotonic_ns() - started
     if process.returncode != 0 or stderr or not stdout:
         reason = stderr.decode(errors="replace").strip()
@@ -189,15 +213,39 @@ def oracle_parity(root):
     return strict_json(standard, "oracle"), {"standard": normal, "optimized": opt}
 
 
+RECEIPT_KEYS = {"certificate_sha256", "manifest_entries", "mutation_counts", "mutation_run",
+                "oracle_counts", "oracle_modes", "primary_modes", "sealed_file_count",
+                "verification_wall_ns"}
+MODE_KEYS = {"stderr_bytes", "stdout_bytes", "stdout_sha256", "wall_ns"}
+ORACLE_KEYS = {"adjusted_samples", "binary_adjusted", "binary_lifts", "cube_lifts",
+               "earlier_binary_lifts", "lift_samples", "new_binary_lifts", "plane_selections",
+               "primal_lift_relations", "short_shapes", "small_orbits", "ternary_lifts",
+               "witnesses"}
+MUTATION_KEYS = {"certificate_tampers", "crash_as_kill", "crash_controls", "group_pids_dead",
+                 "manifest_tampers", "semantic_baselines", "semantic_mutants",
+                 "sigterm_ignored_dead", "sleeper_pids_dead", "symlink_rejections",
+                 "temp_rejections", "timeouts", "wrong_scorer_crash_as_kill"}
+
+
+def exact_keys(mapping, keys, label):
+    require(isinstance(mapping, dict) and set(mapping) == keys, label)
+
+
 def check_receipt(receipt, cert, oracle, files):
+    exact_keys(receipt, RECEIPT_KEYS, "receipt.keys")
+    exact_keys(receipt["oracle_counts"], ORACLE_KEYS, "receipt.oracle_keys")
+    exact_keys(receipt["mutation_counts"], MUTATION_KEYS, "receipt.mutation_keys")
+    exact_keys(receipt["mutation_run"], MODE_KEYS, "receipt.mutation_run_keys")
     require(receipt["certificate_sha256"] == sha(cert), "receipt.certificate")
     require(receipt["oracle_counts"] == oracle, "receipt.oracle")
     require(receipt["sealed_file_count"] == len(files), "receipt.file_count")
     require(receipt["manifest_entries"] == len(files) - 1, "receipt.manifest_count")
     for key in ("primary_modes", "oracle_modes"):
         modes = receipt[key]
-        require(set(modes) == {"standard", "optimized"}, "receipt.modes")
+        exact_keys(modes, {"standard", "optimized"}, "receipt.modes")
         normal, optimized = modes["standard"], modes["optimized"]
+        for mode in modes.values():
+            exact_keys(mode, MODE_KEYS, "receipt.mode_keys")
         require(normal["stdout_sha256"] == optimized["stdout_sha256"] and
                 normal["stdout_bytes"] == optimized["stdout_bytes"], "receipt.parity")
         for mode in modes.values():
@@ -237,7 +285,7 @@ def check(root):
     check_receipt(receipt, raw, oracle, files)
     replay, _ = run(root, PRIMARY, flags_for_mode())
     require(replay == raw, "certificate.replay")
-    mutation, _ = run(root, MUTATION, flags_for_mode(), timeout=25)
+    mutation, _ = run(root, MUTATION, flags_for_mode(), timeout=90)
     counts = strict_json(mutation, "mutation")
     require(counts == receipt["mutation_counts"], "receipt.mutation")
     require(inventory(root) == files, "inventory.changed_during_check")
@@ -286,7 +334,7 @@ def seal(root):
         stage.joinpath(RECEIPT).write_bytes(json_bytes(receipt, pretty=True))
         files = {p.name: p.read_bytes() for p in stage.iterdir()}
         stage.joinpath(MANIFEST).write_bytes(manifest_bytes(files))
-        mutation, duration = run(stage, MUTATION, timeout=25)
+        mutation, duration = run(stage, MUTATION, timeout=90)
         counts = strict_json(mutation, "mutation")
         receipt.update({"mutation_counts": counts, "mutation_run": duration,
                         "manifest_entries": len(files), "verification_wall_ns": monotonic_ns() - started})

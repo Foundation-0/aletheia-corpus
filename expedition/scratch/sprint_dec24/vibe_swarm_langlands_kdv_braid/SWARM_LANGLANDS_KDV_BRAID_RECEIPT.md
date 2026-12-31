@@ -1,0 +1,19 @@
+# Integral spectral braid · seal of 31 December 2026
+- Primary `verify_integral_spectral_braid.py` SHA-256 `2d4b8ab74746038ca3c2f2161e54b4db9363d0587e12003a04af8e513589bd05`
+- Primary stdout SHA-256 `9f56a664efb745fdaac1e6fff1f581defbf64eed52858a0ae3760b255ef85e70` · 2,371 B
+- Primary 54,937 checks · A 8,515 · B 42,217 · C 4,169 · D 17 · F 19
+- Supplement `verify_braid_graphs.py` SHA-256 `adcfb89e056b7dfdc7eee96f03dcab902463df07fb08c7f78d30f0d4d62f2d76`
+- Supplement stdout SHA-256 `667d84dd1c46d9bce5f2cdfd920a84ef17ccb4f27a0382f6b07b212b34ee9afd` · 311 B
+- Supplement 9,417 checks · Ax 7 18 · edge 24 · lines 7,972 · maps 819 · order 87 · trace 497
+- Python 3.14.8 · `-I -B`, `-I -O -B`, `-I -B -W error` · 64,354 checks per mode · all six exit 0 · stderr 0 B · byte-identical stdout per program · PYCACHE=0
+- N1 · $I_m$ age-$p$ exponents $(1+v_p(m),\infty)$ · minimum kernel into translation jets $\gcd(m,p^k)$ · tame interpretation requires $p\ne\ell$.
+- N1 · translation retains $2g$ finite exponents one at size $p$ · changing the lift allows every divided rank.
+- N1 · cyclic lift admits an injection iff $p\nmid m$ and $z^2\mid\det(zI-L)$ in $R_k[z]$ · 4,111 parameter cases.
+- Modulo 25 · same age-five Smith lists · minimum kernels 1 and 25 · fixed residual graph lifts 25 and 0.
+- N1 · signed finite Ax 7 trace reads supplied exponents · no nonzero degree-zero map from the two-term flag complex to a class in degree two.
+- Cubic totals $1/3,1/3,0$ · 2,187 lifting triples each · coordinates mod 81 and equation mod 243 · updated seal supersedes board sequences 15 and 20.
+- N1 · degree-35 divided signs $-,+$ · zero versus full fixed reduction image · graph lines detect the sign with a trivial summand.
+- `NO_FORCED_LINK` for conductors, Brauer class reconstruction and reduced fusion determining Jacobi signs · no N2 claim.
+- [Report](SWARM_LANGLANDS_KDV_BRAID_REPORT.md) SHA-256 `0eeea7533ade135270194a6a5c7f6d05c3a72525d10b0ed27ef09510b46b61bd`
+- [SOP-25 × SOP-27](SOP27_WHY_PEEL_LANGLANDS_KDV_BRAID.md) SHA-256 `bfd4b303e9eb1dcbf1ce55f5c6d26490209991f158413848e750d0df60fbd37e`
+- [Extraction v4](INTEGRAL_SPECTRAL_SKELETON.md) SHA-256 `fa3cf5ead339fc931e2a49dacfcd2b835e6b25a544c9d150f85de9296fe7d47f`

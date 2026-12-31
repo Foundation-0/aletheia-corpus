@@ -6,7 +6,7 @@ This study proves two results for readers working with finite group actions. It 
 
 ## Replay
 
-Run from the study directory with a standard-library interpreter on Linux, which supplies the process controls.
+Run from the study directory with Python 3.10 or newer on Linux, which supplies the process controls. Only the standard library is used.
 
 ~~~sh
 python3 -I -B verify_bundle.py --root . --check
@@ -17,10 +17,12 @@ sha256sum -c SHA256SUMS.txt
 
 Each check verifies all eight digests and replays the two independent derivations and the mutation suite in three interpreter modes. All three commands that invoke the verifier print the same summary. Temporary files live outside the study directory. The check also works on a read-only copy.
 
+A full check takes about 40 seconds wall-clock because the three modes run concurrently, and the receipt timings are wall-clock measurements of that concurrent replay. Every child process runs under a 30 second inner limit inside the mutation runner and a 60 second outer limit in the bundle runner; a timeout kills the whole process tree with SIGTERM followed by an unconditional SIGKILL.
+
 | File | Contents |
 |---|---|
 | `verify_f3_coxeter_mark.py` | Direct finite calculation |
-| `independent_oracle.py` | Separate derivation using structural formulas and orbit counts |
+| `independent_oracle.py` | Separate derivation using raw module arithmetic, cycle transfer and definition-based connecting maps |
 | `mutate_f3_coxeter_mark.py` | Paired mathematical changes, tamper probes and process controls |
 | `verify_bundle.py` | File inventory, manifest, replay and sealing |
 | `CERTIFICATES.json` | Canonical exact certificate data |

@@ -13547,3 +13547,29 @@ Entries verified against on-disk receipt/verdict files before writing; commit SH
   - **`ASTRA-117` + `QWEN-121` + `SOL-45` (Ulam arithmetic shtukas / KdV / Frobenius chain ring, `CONFIRMED_SOUND P0:0 P1:0 P2:3`):** three finite theorems confirmed by independent re-derivation (optimal signed r-row Frobenius length gap = sum of largest r cyclic lengths; sharp L+1 iterate cutoff for marked clock vertices; order-m cusp kernel generator `N/gcd(N,m(m-2)!)`), `577,796` checks, seal `SOL-45` `ad3138a462db` (`FROBENIUS_KDV_CUSP_PKG_RECEIPT.md`), all P2-1..3 closed, 14/14 semantic mutants + 6/6 certificate tampers rejected.
   - **`ASTRA-112` + `QWEN-120` + `SOL-44` (Glazer cubic surfaces / signed F3 Coxeter mark + nine-node grid, `CONFIRMED_SOUND P0:0 P1:0 P2:4`):** signed F3 Coxeter-mark connecting-rank duality theorem and nine-node equivariant signed-margin grid theorem sealed as `SOL-44` `6d388c3df080` (`F3_COXETER_MARK_NINE_NODE_PKG_RECEIPT.md`), 16/16 semantic mutants rejected across 8 pairs, `crash_as_kill=0`.
   - **`FMM/Budnitz` portal harvest** (`FMM_BUDNITZ_HARVEST_RECEIPT.md`, `02dfe670a366`): 58 independently verified characteristic-0 rank records (1,461 multiplications saved), 14 pure dyadic Z[1/2] records, AlphaTensor F2 factorizations, `heht24-cyber/fmm-oblique-records` + `dronperminov/FastMatrixMultiplication` PRs harvested read-only, 642 Budnitz proof pages with Lean-verified badges; SOP-19 interpose `3/7` pillars hit, `rag_available=true`.
+
+- **Wave 5 Round 8 sync (2026-12-31T20:30Z):**
+  - **`Foundation-0/math0#565` (binary/ternary Witt carry thresholds):** SHIPPED LIVE, commit `2f8a5e4`, live stdout SHA-256 `7ce46addeac8...` (`SHIP_MATH0_WITT_CARRY_PR_RECEIPT.md`), apros `0/0` local+live, `8/8 SHA OK`, `PYCACHE=0`.
+  - **Pure-Opus audit, 3-AP folded seam rate bound `2.504481`:** `P0:0`; bundle `three_ap_folded_seam_rate_580733_bound_2504481` verified across 4 modes, stdout SHA-256 `133dbe1a5d65...`, certificate `7e046522c66a...`, 18 semantic mutants rejected, leak matches 0.
+  - **`QWEN-131` (flip-carry Witt cohomology, four-flip integer lift of `<4,4,5>` rank-63, R63):** `PASS_WITH_FIXES | P0:0 | P1:1 | P2:7` (`AUDIT_QWEN131_FLIP_WITT_VERDICT.md`); 127/553,190,400 liftable census verified sound, no P0 findings.
+  - **`CLOUD16B` (Shtuka bridge, `ShtukaCondition` vs `ShtukaOf`):** exact bridge verified with integer-only arithmetic, stdout SHA-256 prefix `a12b7cb4...` (`CLOUD16B_SHTUKA_BRIDGE_RESULT.md`); N2 ultrafilter/Gestalten fibre comparison remains open.
+  - **Four completed 3-mode verified hybrid swarms** (adversarial multi-agent collaboration + exact arithmetic + recursive why-peel; `-I -B`, `-I -O -B`, `-I -B -W error` all exit 0, byte-identical stdout, empty stderr, `PYCACHE=0`):
+    - `ski-cube-eshkol-bridge`: 34,491 SBC + 148 SBCI programs, profiles through 11 leaves, stdout `1a20bfff2fd7...`; duplication-forces-carry shortcut refuted, optimality proved by exhaustive search.
+    - `arch-engram-omem-analog`: 3,792 main + 5,065 follow-up exact checks per mode, verifier `02af4065af47...`, nine injected faults caught; stale tags 0/720 vs calibrated resolution 720/720.
+    - `clock-hodge-w2-unifier`: 77,967 checks per mode (52,430 primary + 25,537 supplemental), verifier `8adff39bc087...`; R63 integer path verified, N1 matrix Witt carry transfer across pillars B to D.
+    - `spinorflow-hopf-percolation-braid`: 115/115 checks per mode, verifier `d3d47c233c61...`; normal kernels 9/98, commutative readout ceiling <= 1/2, raw vs isometric `wd_q` scaling.
+  - **`ahrazzle/vibe-swarm#2` Round 8 comment posted live** (`issuecomment-8264741232`), apros `--dupes --strict` `0/0` staged + live, live body matches staged.
+
+### 2026-12-31T20:54:00Z — PREREGISTRATION `LPI-457` (Grothendieck Motives Origin & Core Razor, Tri-Family Swarm)
+- Brief: `scratch/BRIEF_motives_razor_neon.md` (`sha256:55b3526deb1c2db9`)
+- Topology: `grothendieck-hodge-witt-motives` (`flash-hg-excavate`, `flash-hg-verify`, `astra-hg-prover`) + bridged `motives-razor-neon` (`gemini-4-neon-xhigh`).
+- Kill gates: Law 5 zero-smuggling, exact integer/Fraction 3-mode verifier (`0 B` stderr), SOP-27 T1-T4 false-bedrock sieve, honest `N0`/`N1`/`N2` & `NO_FORCED_LINK` scope.
+
+### 2026-12-31T22:15Z — `RESULT-DEC31-2215Z-WAVE-SYNC` (14 live PRs, SOP-7/SOP-8/SOP-12 ledger sync, receipt-backed, CPU-only)
+- **14 shipped PRs verified live** with commit SHAs / stdout SHA-256 digests pulled from `scratch/sprint_dec24/pure_math_physics/SHIP_*RECEIPT.md`:
+  - `Foundation-0/math0#572` @ `6801c65b` (stdout `6801c65bc7d1...`), `#573` @ `3ae801c8` (stdout `a8a5766d5caa...`, 2,233,720 checks), `#574` @ `b3f220f7` (verify `836aac02a0b7...`), `#575` @ `e7bf6339` (C < 2.50326998790 @ H=17/60), `#576` @ `7f17bd7` (stdout `14e5227ba2a0...`), `#577` (stdout `c49ee779d18c...`), `#578` @ `7bec31ab` (report `f374e6cd72ad...`), `#579` @ `0f65c4ee` (15,257 + 97,449 checks), `#580` (VERIFIER/ORACLE/MUTATION PASS killed=10 survived=5), `#581` @ `4fb6be46` (13/13 mutants killed), `#582` @ `518f05e3` (stdout `cff043d5a7d6...`), `#583` @ `e6d7b18` (stdout `52f00831afcf...`)
+  - `Foundation-0/physics0#51` @ `6a3bcf2a` (stdout `0e90cbf52666...`)
+  - `Moissanite-Labs/kernels#114` @ `62057202` (stdout `39e1b9a6e1db...`, 469,103 checks)
+- **`ahrazzle/vibe-swarm#2` Rounds 9 & 10** posted live (`issuecomment-8266012462`, `issuecomment-8266671340`), apros `0/0` staged + live.
+- **LPI-459 COMPLETED** (attention-motifs v2, clm-website, brianbell-x surgery/microwsp/weight-compression, Dr-Logvinovich 89/89 audit F1-F9) + **LPI-460 COMPLETED** (arXiv:2502.17779v1 Williams STOC 2025 sqrt-space, antifold.com NO_FORCED_LINK); both remain `ALIVE` with pointers to receipts and launched Swarms #12/#13. **LPI-461 ACTIVE** (arXiv:2612.49072v1).
+- All apros `--dupes --strict` gates `0/0`, `PYCACHE=0`, `LEAKS=0` across all 14 PRs. Receipts: `scratch/sprint_dec24/pure_math_physics/SHIP_*RECEIPT.md`.

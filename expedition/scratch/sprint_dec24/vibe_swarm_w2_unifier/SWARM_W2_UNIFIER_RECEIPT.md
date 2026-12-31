@@ -1,0 +1,16 @@
+# Second-Witt obstruction split · verification receipt
+- Primary verifier `verify_w2_universal_split.py` · SHA-256 `8adff39bc08707ab1ecf481c436f326e1201ad9ca092a03f826b44c70276779d`
+- Primary stdout SHA-256 `104dbdc550cfc64302de0f740b6dd81c1c5fcec2063ec35b6f41696a84f5b0d7`
+- Primary checks 52,430 · A 40813 · B 522 · C 6372 · D 4709 · F 14 (F adversarial)
+- Supplement `verify_w2_transfer.py` · SHA-256 `2b4e8a7f3e3845f6cdb892beacba280cb14b6b524184c01aa567c55349107cfa`
+- Supplemental stdout SHA-256 `91f74a7abd7ca47239fd9fb087f1e463fd08b6482b05407c7194685c08b20529`
+- Supplemental checks 25,537 · 6,400 tensor coefficients, 1,728 size p−1 Smith comparisons, 6,144 size p lengths, 5,844 annihilator tests and other checks
+- Python 3.14.8 · `-I -B`, `-I -O -B`, `-I -B -W error` · all six exit 0 · stderr 0 B each · stdout identical per program · PYCACHE=0
+- N1 split · gauge descent in coker J, move escape by image membership, external variation iff qD ≠ 0. §1.4 counts mixed switches.
+- A · switch minima 2 integral and 3 bit. R63 integer path verified. Radius-four minimality comes from ASTRA121.
+- B/C/D · 125 and 28,561 full returns, degree-35 normalized signs −1 and +1, mod-nine defect ranks 2 and 0 with equal augmented classes.
+- N1 transfer · for a single block of size 2 through p−2, age p gives n−1 valuations 1 and last valuation 1+vₚ(det(T−I)). Age p^(1+j) adds j.
+- At n=p−1 use the coefficients of (Φ−χ)/p. At n=p every first rank occurs. §§5–7 classify all ages and test the annihilator for z=T−I at odd p.
+- Arbitrary linear clock lifts · unramified inert ranks {0,2}, split ranks {0,1,2}. Exactly 2,420 rank-one lifts at (1,11).
+- Total 77,967 checks per mode. N1 refers to derivations here. No N2 priority claim.
+- Report SHA-256 `bfbbe2fde96f1eb607fbcaab0662c15b2ddbe5457f631b3c8e9000d1c0896dda`

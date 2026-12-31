@@ -146,6 +146,68 @@ def descending_parts(parts):
     return sorted((b for b in parts if b), reverse=True)
 
 
+def log_size(size, q):
+    answer = 0
+    while size > 1:
+        size, remainder = divmod(size, q)
+        if remainder:
+            raise Rejected
+        answer += 1
+    return answer
+
+
+def vector_add(ring, left, right):
+    return tuple(ring.add[a][b] for a, b in zip(left, right))
+
+
+def vector_scale(ring, scalar, vector):
+    return tuple(ring.mul[scalar][x] for x in vector)
+
+
+def vector_dot(ring, row, vector):
+    acc = ring.zero
+    for x, y in zip(row, vector):
+        acc = ring.add[acc][ring.mul[x][y]]
+    return acc
+
+
+def enumerate_module(ring, generators, dim):
+    zero = (ring.zero,) * dim
+    seen = {zero}
+    frontier = [zero]
+    while frontier:
+        current = frontier.pop()
+        for gen in generators:
+            for c in range(len(ring.elements)):
+                nxt = vector_add(ring, current, vector_scale(ring, c, gen))
+                if nxt not in seen:
+                    seen.add(nxt)
+                    frontier.append(nxt)
+    return seen
+
+
+def valuation_table(ring, powers, k):
+    ideals = [frozenset(ring.mul[c][a] for a in range(len(ring.elements))) for c in powers]
+    return [next(j for j in range(k, -1, -1) if x in ideals[j]) for x in range(len(ring.elements))]
+
+
+def quotient_parts(ring, checks, num, den, powers, q, k):
+    """Cyclic parts of num/den from the layer dimensions of the enumerated quotient."""
+    sizes = []
+    for j in range(k + 1):
+        keys = set()
+        for v in num:
+            scaled = vector_scale(ring, powers[j], v)
+            keys.add(frozenset(vector_add(ring, scaled, d) for d in den))
+        sizes.append(len(keys))
+    checks.require(sizes[-1] == 1)
+    dims = [log_size(sizes[j - 1] // sizes[j], q) for j in range(1, k + 1)]
+    parts = descending_parts(sum(d >= i for d in dims) for i in range(1, max(dims) + 1))
+    quotient_length = log_size(sizes[0], q)
+    checks.require(sum(parts) == quotient_length)
+    return parts, quotient_length
+
+
 def frobenius(checks):
     records = {}
     for name, base, relation, uniformizer, generator, rank in cases():
@@ -197,33 +259,172 @@ def frobenius(checks):
         }
 
     ring = Ring(4, (-1, -1), (2, 0), (3, 3))
+    inverse, order, powers, q = ring.setup(checks)
+    k = len(powers) - 1
+    n = len(ring.elements)
     w = ring.index[(0, 1)]
-    slopes = [ring.mul[ring.pi][w], w]
-    lengths = length_table(4, 2)
+    one = ring.one
+    two = ring.index[(2, 0)]
+    lengths = length_table(q, k * 4)
     ideal_length = [lengths[len(set(row))] for row in ring.mul]
+    valuation = valuation_table(ring, powers, k)
+    principal = [frozenset(row) for row in ring.mul]
 
-    def row_image(row, slopes):
-        a, b, c, d = row
-        return max(ideal_length[ring.add[a][ring.mul[c][slopes[0]]]],
-                   ideal_length[ring.add[b][ring.mul[d][slopes[1]]]])
+    def ideal_ell(x, y):
+        return k - min(valuation[x], valuation[y])
+
+    for x in range(n):
+        for y in range(n):
+            checks.require(ideal_ell(x, y) == lengths[len(principal[x] | principal[y])])
+
+    # The mixed graph S = {(x, y, w x, 2 w y)} <= R^4 with T = sigma^-1 S.
+    g1 = (one, ring.zero, w, ring.zero)
+    g2 = (ring.zero, one, ring.zero, ring.mul[two][w])
+    tg1 = tuple(inverse[a] for a in g1)
+    tg2 = tuple(inverse[a] for a in g2)
+    S = enumerate_module(ring, [g1, g2], 4)
+    T = {tuple(inverse[a] for a in vector) for vector in S}
+    H = S & T
+    submodule_length = log_size(len(S), q)
+    intersection_length = log_size(len(H), q)
+    parts, quotient_length = quotient_parts(ring, checks, T, H, powers, q, k)
+    checks.require(submodule_length == log_size(len(T), q))
 
     maximum = 0
-    for row in product(range(len(ring.elements)), repeat=4):
-        gap = row_image(tuple(ring.sigma[x] for x in row), slopes) - row_image(row, slopes)
+    for row in product(range(n), repeat=4):
+        gap = (ideal_ell(vector_dot(ring, row, tg1), vector_dot(ring, row, tg2))
+               - ideal_ell(vector_dot(ring, row, g1), vector_dot(ring, row, g2)))
         maximum = max(maximum, gap)
-        checks.require(abs(gap) <= 2)
-    negative = [next(y for y in range(len(ring.elements)) if ring.add[x][y] == 0)
-                for x in slopes]
+        checks.require(abs(gap) <= k)
+    checks.require(maximum == parts[0])
+
+    slopes = [ring.mul[ring.pi][w], w]
+    negative = [next(y for y in range(n) if ring.add[x][y] == ring.zero) for x in slopes]
     differences = [ring.add[x][ring.sigma[y]] for x, y in zip(slopes, negative)]
-    untwisted = [ring.add[x][y] for x, y in zip(slopes, negative)]
-    graph_parts = descending_parts(ideal_length[x] for x in differences)
-    checks.require(maximum == max(graph_parts) and untwisted == [0, 0])
-    residue = {ring.mul[ring.pi][x] for x in range(len(ring.elements))}
-    checks.require(differences[0] in residue and differences[0] != 0)
+    residue = {ring.mul[ring.pi][x] for x in range(n)}
+    checks.require(differences[0] in residue and differences[0] != ring.zero)
+    checks.require(parts == descending_parts(ideal_length[x] for x in differences))
+
+    # The manuscript witness kills S and attains the two-row optimum.
+    neg_w = next(y for y in range(n) if ring.add[w][y] == ring.zero)
+    neg_2w = next(y for y in range(n) if ring.add[ring.mul[two][w]][y] == ring.zero)
+    witness = [(neg_w, ring.zero, one, ring.zero), (ring.zero, neg_2w, ring.zero, one)]
+    killed = {tuple(vector_dot(ring, row, v) for row in witness) for v in S}
+    image = {tuple(vector_dot(ring, row, v) for row in witness) for v in T}
+    checks.require(len(killed) == 1)
+    two_row_optimum = sum(parts[:2])
+    checks.require(log_size(len(image), q) - log_size(len(killed), q)
+                   == two_row_optimum == quotient_length)
     return {"censuses": records, "graph": {
-        "one_row_optimum": maximum, "two_row_optimum": sum(graph_parts),
-        "parts": graph_parts, "hidden_layer_length": ideal_length[differences[0]],
-    }, "length_three_graphs": deep_graphs(checks)}
+        "one_row_optimum": maximum, "two_row_optimum": two_row_optimum,
+        "parts": parts, "hidden_layer_length": ideal_length[differences[0]],
+        "submodule_length": submodule_length, "intersection_length": intersection_length,
+        "quotient_length": quotient_length,
+    }, "length_three_graphs": deep_graphs(checks),
+        "order_three_module": order_three_module(checks)}
+
+
+def order_three_module(checks):
+    """An order-three twist over GR(4,3) separating orientation and truncation errors.
+
+    R = (Z/4)[w]/(w^3 + 2w^2 + w - 1), sigma(w) = w^2, u = (1, w, w^2),
+    S = <u, 2 sigma(u)> <= R^3.  T = sigma^-1 S has quotient parts (2) while
+    sigma S has parts (1, 1), so the direction of sigma and the largest-r rule
+    are both visible.  All optima are computed, not typed.
+    """
+    ring = Ring(4, (1, 3, 2), (2, 0, 0), (0, 0, 1))
+    inverse, order, powers, q = ring.setup(checks)
+    k = len(powers) - 1
+    n = len(ring.elements)
+    w = ring.index[(0, 1, 0)]
+    w2 = ring.index[(0, 0, 1)]
+    one = ring.one
+    two = ring.index[(2, 0, 0)]
+    lengths = length_table(q, k)
+    valuation = valuation_table(ring, powers, k)
+    principal = [frozenset(row) for row in ring.mul]
+
+    def ideal_ell(x, y):
+        return k - min(valuation[x], valuation[y])
+
+    for x in range(n):
+        for y in range(n):
+            checks.require(ideal_ell(x, y) == lengths[len(principal[x] | principal[y])])
+
+    u = (one, w, w2)
+    su = tuple(ring.sigma[a] for a in u)
+    s2u = tuple(ring.sigma[a] for a in su)
+    S = enumerate_module(ring, [u, vector_scale(ring, two, su)], 3)
+    T = {tuple(inverse[a] for a in v) for v in S}
+    Tw = {tuple(ring.sigma[a] for a in v) for v in S}
+    H = S & T
+    Hw = S & Tw
+    submodule_length = log_size(len(S), q)
+    intersection_length = log_size(len(H), q)
+    checks.require(submodule_length == log_size(len(T), q) == log_size(len(Tw), q))
+    checks.require(intersection_length == log_size(len(Hw), q))
+    fwd_parts, fwd_quotient = quotient_parts(ring, checks, T, H, powers, q, k)
+    bwd_parts, bwd_quotient = quotient_parts(ring, checks, Tw, Hw, powers, q, k)
+    checks.require(fwd_parts != bwd_parts)
+
+    fwd_totals = [sum(fwd_parts[:r]) for r in range(k + 1)]
+    bwd_totals = [sum(bwd_parts[:r]) for r in range(k + 1)]
+
+    # Full one-row sweep over all 64^3 rows; also collect S-perpendicular rows.
+    fwd_max = bwd_max = 0
+    fwd_witness = None
+    perp_classes = {}
+    for row in product(range(n), repeat=3):
+        bu = vector_dot(ring, row, u)
+        bsu = vector_dot(ring, row, su)
+        bs2u = vector_dot(ring, row, s2u)
+        base = ideal_ell(bu, ring.mul[two][bsu])
+        fwd_gap = ideal_ell(bs2u, ring.mul[two][bu]) - base
+        bwd_gap = ideal_ell(bsu, ring.mul[two][bs2u]) - base
+        fwd_max = max(fwd_max, fwd_gap)
+        bwd_max = max(bwd_max, bwd_gap)
+        if bu == ring.zero and ring.mul[two][bsu] == ring.zero:
+            perp_classes.setdefault((bsu, ring.mul[two][bs2u]), row)
+            if fwd_witness is None and ideal_ell(bs2u, ring.zero) == fwd_totals[2]:
+                fwd_witness = row
+    checks.require(fwd_totals[1] == fwd_max and bwd_totals[1] == bwd_max)
+    checks.require(fwd_totals[2] == fwd_quotient and bwd_totals[2] == bwd_quotient)
+
+    # Attainment: a perpendicular row paired with zero attains the forward
+    # two-row optimum; a perpendicular pair attains the backward one.
+    checks.require(fwd_witness is not None)
+    pair = [fwd_witness, (ring.zero,) * 3]
+    killed = {tuple(vector_dot(ring, row, v) for row in pair) for v in S}
+    image = {tuple(vector_dot(ring, row, v) for row in pair) for v in T}
+    checks.require(len(killed) == 1
+                   and log_size(len(image), q) == fwd_totals[2])
+
+    def pair_ell(v1, v2):
+        left = {vector_scale(ring, a, v1) for a in range(n)}
+        right = {vector_scale(ring, a, v2) for a in range(n)}
+        return log_size(len(left) * len(right) // len(left & right), q)
+
+    bwd_witness = None
+    for key1 in sorted(perp_classes):
+        for key2 in sorted(perp_classes):
+            if pair_ell((key1[0], key2[0]), (key1[1], key2[1])) == bwd_totals[2]:
+                bwd_witness = (perp_classes[key1], perp_classes[key2])
+                break
+        if bwd_witness is not None:
+            break
+    checks.require(bwd_witness is not None)
+    pair = list(bwd_witness)
+    killed = {tuple(vector_dot(ring, row, v) for row in pair) for v in S}
+    image = {tuple(vector_dot(ring, row, v) for row in pair) for v in Tw}
+    checks.require(len(killed) == 1
+                   and log_size(len(image), q) == bwd_totals[2])
+
+    return {"chain_length": k, "residue_size": q, "automorphism_order": order,
+            "submodule_length": submodule_length, "intersection_length": intersection_length,
+            "forward": {"parts": fwd_parts, "optimum_totals": fwd_totals,
+                        "row_sweep_maximum": fwd_max, "quotient_length": fwd_quotient},
+            "backward": {"parts": bwd_parts, "optimum_totals": bwd_totals,
+                         "row_sweep_maximum": bwd_max, "quotient_length": bwd_quotient}}
 
 
 def deep_graphs(checks):
@@ -287,7 +488,7 @@ def first_bad(intervals, height):
 def clock(checks):
     half = Fraction(1, 2)
     alphabet = ((1, 0, 0, 1), (8, 0, 0, Fraction(1, 8)), (1, half, 0, 1),
-                (1, 0, 1, 1), (0, 1, -1, 0))
+                (1, 0, 1, 1), (0, 1, -1, 0), (2, 0, 0, 1))
     checks.require(matmul(alphabet[2], alphabet[3]) != matmul(alphabet[3], alphabet[2]))
     patterns = [(0, *w, 0) for w in product((0, 1, 3), repeat=3)]
     stats = Counter()

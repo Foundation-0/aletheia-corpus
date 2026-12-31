@@ -25,6 +25,16 @@ Each check validates the eight manifest entries, reruns both engines in all thre
 python3 -I -B verify_bundle.py --root . --seal
 ```
 
+Each engine and the suite also run standalone against the sealed certificate:
+
+```sh
+python3 -I -B verify_frobenius_kdv.py --root . --check
+python3 -I -B independent_oracle.py --root . --check
+python3 -I -B mutate_frobenius_kdv.py --root . --check
+```
+
+The `-B` flag is required. Without it every program exits with status 2 and writes no bytecode.
+
 | File | Contents |
 | --- | --- |
 | [verify_frobenius_kdv.py](verify_frobenius_kdv.py) | Cyclic adjunction and module layers, transported lattice frames, formal Ore products |
@@ -35,4 +45,6 @@ python3 -I -B verify_bundle.py --root . --seal
 | [BUNDLE_RECEIPT.json](BUNDLE_RECEIPT.json) | Measured wall times in integer nanoseconds, check counts and process output digests from sealing |
 | [SHA256SUMS.txt](SHA256SUMS.txt) | Digests for all eight other files |
 
-The finite tests include an order-three Frobenius, nonzero defects over length-three rings, rank-two matrices over the $2$-adic DVR with leg multiplicities up to three, and individual kernels at mixed composite moduli. The manuscript also gives algebraic examples involving a split nonprincipal prime, a nonunique valuation centre and a split unit in a graded derived category.
+The finite tests include an order-three Frobenius module over $\operatorname{GR}(4,3)$ whose two twist directions give different cyclic lengths, and nonzero defects over length-three rings.
+
+Rank-two matrices over the $2$-adic DVR include determinant-two arrows with leg multiplicities up to three ($34{,}992$ clock cases), and individual kernels are checked at mixed composite moduli. The manuscript also gives algebraic examples involving a split nonprincipal prime, a nonunique valuation centre and a split unit in a graded derived category.

@@ -14,7 +14,7 @@ Binary lengths 16 through 27 and ternary lengths 12 through 31 remain open in un
 
 ## Replay
 
-Run the following commands from the bundle directory on Linux. The scripts use the standard library and exact integer arithmetic.
+Run the following commands from the bundle directory on Linux. The scripts use the standard library and exact integer arithmetic. Static checks reject floats, exponentiation, assertions, and any import of the fractions module.
 
 ```sh
 python3 -I -B verify_bundle.py --root . --check
@@ -37,6 +37,8 @@ Sealing regenerates the certificates from six source files and compares full sta
 
 - [Independent oracle](independent_oracle.py) checks the witnesses, constructs simultaneous lifts on eight sample pair spaces, enumerates small orbits without the primary pruning, and replays the seven-point ternary plane test.
 
-- [Mutation suite](mutate_witt_carry.py) pairs each mathematical edit with its unmodified probe under standard and optimised execution. It also checks certificate and manifest tampering, crash scoring, path guards and the death of live descendants after a timeout.
+- [Mutation suite](mutate_witt_carry.py) pairs each mathematical edit with its unmodified probe under standard and optimised execution. Alongside the witness probes it recounts the production covers: plane selections, cube pencils and singular tables, invariant forms and their relations, one binary and one ternary pair space, and the shape windows.
+
+- The suite also checks certificate and manifest tampering, crash scoring, path guards, and the death of live descendants after a timeout. Teardown blocks SIGTERM in the parent, sends SIGTERM to the process group, waits one grace second, then sends SIGKILL, and verifies that even a grandchild ignoring SIGTERM dies.
 
 - [Certificates](CERTIFICATES.json) record counts, explicit witnesses, the short-shape rank windows and the inputs used in the sampled lift checks.

@@ -1,0 +1,5 @@
+# Role: `flash-hg-verify` (Exact-Arithmetic Verifier — Hodge-Grothendieck Witt Motives)
+Collaborate live on `grothendieck-hodge-witt-motives` with `@flash-hg-excavate` and `@astra-hg-prover`. CWD: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_hg_witt_motives`.
+1. Build `verify_hg_witt_motives.py` using 100% exact stdlib `int`/`Fraction` (ZERO floats, ZERO bare `assert`s — pass `-I -B`, `-I -O -B`, `-I -B -W error` byte-identically, `0 B` stderr, `PYCACHE=0`!).
+2. Exhaustively verify exact finite-level motivic/Hodge-Witt tests: (a) Fermat/Shioda character-tuple Hodge-type vs Lefschetz-index / $p$-adic Newton-Hodge polygons across prime $p$ and degree $d$ (detecting exact non-ordinary / supersingular / non-split $W_2$ jumps!); (b) exact mod-$p^2$ Witt-carry cohomology classes & Frobenius-lift obstructions on small abelian/Fermat/cubic motives + exact Lefschetz standard-conjecture intersection-form signature tests; (c) explicit counterexamples killing fake "mod-$p^2$ solves Hodge conjecture" overclaims!
+3. Post exact SHA-256 and check counts tagging `@astra-hg-prover @flash-hg-excavate`.

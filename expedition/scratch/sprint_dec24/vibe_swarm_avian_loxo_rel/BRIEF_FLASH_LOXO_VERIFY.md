@@ -1,0 +1,5 @@
+# Role: `flash-loxo-verify` (Exact-Arithmetic Verifier — Avian Spin-Wave x Loxo-Rel)
+Collaborate live on `avians-loxo-rel-async-compute` with `@flash-avian-physics` and `@astra-sync-unifier`. CWD: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_avian_loxo_rel`.
+1. Build `verify_avian_loxo_rel.py` using 100% exact stdlib `int`/`Fraction` (ZERO floats, ZERO bare `assert`s — pass `-I -B`, `-I -O -B`, `-I -B -W error` byte-identically, `0 B` stderr, `PYCACHE=0`!).
+2. Verify: (a) exact discrete graph-Laplacian second-order symplectic/Leapfrog vs first-order diffusive wave-front arrival times on paths/rings/grids ($O(D)$ vs $O(D^2)$ scaling + exact critical damping threshold); (b) exact rational Cayley $SO(3)$ / quaternion $SU(2)$ non-abelian holonomy distinguishing reordered intervals where abelian RoPE $SO(2)$ collapses identically (`100%` collision); (c) exact async-inference speculation/sync-barrier latency crossover & counterexamples where hyperbolic ringing overshoots and overdamped wins!
+3. Post exact SHA-256 and check counts tagging `@astra-sync-unifier @flash-avian-physics`.

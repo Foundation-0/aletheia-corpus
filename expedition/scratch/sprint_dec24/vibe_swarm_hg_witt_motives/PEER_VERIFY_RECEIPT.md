@@ -1,0 +1,14 @@
+# Peer verification receipt — flash-hg-verify (independent battery)
+- `verify_hg_peer.py` SHA-256 `0b83fbc426432984e4156d7b019e719fc3cd4b9c33aead1bd7816a667fcee93d`
+- Stdout SHA-256 `003119e2f969f6ab3a6e530380bb2930831feb434a761096d8ad8661a65aaa57` (byte-identical in all 3 modes)
+- 2,962 checks, ALL PASS, exit 0 · Python 3.14.8 · `-I -B`, `-I -O -B`, `-I -B -W error` · stderr 0 B each · PYCACHE=0 · exact int/Fraction only, zero floats, zero asserts
+- Sealed primary `verify_hg_witt_motives.py` NOT touched (SHA-256 4effeef8…ede04 still matches prover receipt, per board seq 14/16)
+- Fermat grid: 197 combos (p≤31, d≤8, n≤3) = 43 ordinary / 114 non-ordinary / 93 supersingular / 20 degenerate straight-Hodge; max vertical polygon gap 585/2; Mazur Newton≥Hodge + endpoints + symmetry hold in all 177 nonempty combos
+- Shioda p^ν≡−1 (mod d) cross-check agrees with computed Newton straightness in all 157 non-degenerate combos (20 degenerate straight-Hodge combos classified separately)
+- 23 elliptic Fermat primes (5..97): Newton classification == point-count a_p mod p classification; 12 supersingular with a_p=0
+- 17 direct exact Jacobi-sum cases in Z[ζ_d]: |J|²=q^n, det=±q^(n|T|/2), traces m≤3 == brute-force point counts, Davenport–Hasse eigenvalue multisets match, Stickelberger ord≥1 == vanishing mod a prime above p
+- W_2(F_p) exhaustive (p∈{2,3,5,7}): ring axioms, ghost homs mod p², carry identity over Z, Teichmüller iso to Z/p²; naive x↦x^p fails additivity mod p² for every p (counts 4,24,100,288); true W_2 Frobenius = identity
+- Abelian E^g (g≤4): sl₂ [L,Λ]=(k−g)id, hard Lefschetz ranks, Λ:(p,q)→(p−1,q−1), primitive Hodge numbers, intersection signature == Σ(−1)^p h^{p,q}_prim exactly (g=2: −1; g=4: +2)
+- Counterexamples: 12 primes p≡2 mod 3 ≤97 — Jacobi sum J=−p exactly, slopes {1/2,1/2}, #{x∈Z/p²: x²≡±p}=0 (no W_2 eigenvalue lift); cubic surface p=5 — h^{1,1}_prim=6, 0 Frob_5-fixed character lines, all six Jacobi sums J=−25 exactly, signed primitive Frobenius return λ=(−1)^(n+1)·J=+25 for n=2 (as in the trace code)
+- Label conventions (per board seq 25): code INFO label `max_slope_gap` = max over sorted prefixes of (cumulative Newton slope sum − cumulative Hodge slope sum), i.e. the VERTICAL gap between the two polygons, not a per-slope difference; `J` denotes the raw Jacobi sum, `λ=(−1)^(n+1)J` the signed primitive Frobenius return used in trace checks
+- Artifacts: `verification/verify_hg_peer.{normal,optimized,warnings}.{out,err}`

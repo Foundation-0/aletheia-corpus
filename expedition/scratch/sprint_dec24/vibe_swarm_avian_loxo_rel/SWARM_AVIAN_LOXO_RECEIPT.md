@@ -1,0 +1,15 @@
+# Avian × Loxo-Rel · referee receipt · 31 December 2026
+- Python 3.14.8 · `-I -B`, `-I -O -B`, `-I -B -W error` · all nine runs exit 0 · stderr 0 B · byte-identical stdout per program · PYCACHE=0
+- Primary v1 per mode · 281/281 · H 5 · A 150 · B 39 · C 87 · stdout 17,215 B
+- `verify_avian_loxo_rel.py` SHA-256 `354e3ea68b5fd3f54ae989728a8df9cab46ed5622afbc89e8c72f91063e597e8`
+- `VERIFY_AVIAN_LOXO_REL_OUT.txt` SHA-256 `05811280cd50dcf6267e446dd6d0320443943d404757f6f30306aa7229d4a984`
+- Optional v2 per mode · 303/303 · H 5 · A 150 · B 61 · C 87 · includes v1 plus 22 B6 checks · stdout 18,352 B
+- `verify_avian_loxo_rel_v2.py` SHA-256 `f4af8068db99637fef01185196e3279c6c944af0734e8d2fe4943080a5559737`
+- `VERIFY_AVIAN_LOXO_REL_OUT_v2.txt` SHA-256 `821bbca67ff8d9941ace32b56151d910040feea9d2ef1e2971f1f51169be183a`
+- Independent peel replay per mode · 19,001/19,001 · path 4,025 · rotation identities 14,976 · 1,344 zero fronts
+- Extracted Python block with final LF SHA-256 `42b049adc8507cfbfa2252f77e0e96640f136c88a83894c5f146e2817acc2e2b`
+- Independent stdout 79 B SHA-256 `402d0b4e636a1804fc869b2df64c6e430afa610c3af97f8dcd8cffd6e86a2032`
+- `AVIAN_LOXO_SPEC.md` SHA-256 `f548da10b5db91a67a34b8efedaa7dd7d5262286917796ef799a61f54b1d7836`
+- `SWARM_AVIAN_LOXO_REPORT.md` SHA-256 `e19ff3d019aa7dc847698bc49b207005ba5aee66088ca39d774c0a3b70220009`
+- `SOP27_WHY_PEEL_AVIAN_LOXO.md` SHA-256 `25bf3fc4ea79caae86b5b014617e37d6c15979749b910d5df117032096ed25c1`
+- SOP-25 × SOP-27 · G1–G8 pass on report and peel · peel mtime ≥ report mtime · N1 finite results only

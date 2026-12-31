@@ -1,0 +1,29 @@
+# Frontier Mathematical-Physics & Quantum-Information Challenge (Exact Arithmetic Only): Exact Cyclotomic & Algebraic Obstructions Linking Welch Equiangular Tight Frames, Weyl–Heisenberg SIC-POVMs, Mutually Unbiased Bases, and Butson Hadamard Matrices ($d=2..6, 12$)
+
+You are executing in a read-only cloud container. Deliver a self-contained, publication-grade research report + ONE complete, standalone, zero-float (`int` and `from fractions import Fraction` only, zero `ast.Pow`/`pow`) Python 3 verification script embedded in a single fenced `python` block named `verify_cloud11_welch_sic_butson_obstructions.py`. Execute the script in your container before answering so every single algebraic identity, exact cyclotomic/quadratic-field certificate, and obstruction is 100% machine-verified!
+
+## Scientific Motivation (Orthogonal Quantum-Information / Spectral-Geometry Pillar)
+Across quantum measurement theory (Zauner's Weyl–Heisenberg SIC-POVMs), spectral tiling / Fuglede conjecture (Butson Hadamard matrices `BH(6,3)` and `M = 144 = 12^2 = 24 * 6`), and high-dimensional associative memory interference (Welch tight-frame floor $\mu^2 \ge \frac{N-d}{d(N-1)}$), the SAME exact bare operator governs optimal packing of unit vectors / rank-1 projectors in $\mathbb{C}^d$:
+- Welch bound for $N = d^2$ unit vectors in $\mathbb{C}^d$: $\max_{i \neq j} |\langle v_i, v_j \rangle|^2 \ge \frac{1}{d+1}$ (`1/7` at $d=6, N=36$; `1/13` at $d=12, N=144$).
+- Simultaneously, the maximum number of Mutually Unbiased Bases (MUBs) in composite dimension $d=6$ is famously conjectured to be $3$ (far below the prime-power bound $d+1 = 7$), while Butson Hadamard matrices `BH(6,3)` ($6 \times 6$ unitary matrices with entries in $\mu_3 = \{1, \omega, \omega^2\}$) exist and underlie spectral-tiling constructions at $M = 144$.
+- Meanwhile, tight-frame Gram power $\operatorname{Tr}(G^2) = N^2/d$ does NOT uniquely determine worst-case coherence or noise-resilience: e.g., duplicated basis $\{e_1, e_1, e_2, e_2\}$ and signed basis $\{\pm e_1, \pm e_2\}$ have IDENTICAL tight-frame Frobenius power $\operatorname{Tr}(G^2)$ yet completely different coherence and separation spectra!
+
+## Missions (100% Exact Arithmetic Over $\mathbb{Q}$, $\mathbb{Q}(\omega_m)$, and Number Fields — ZERO Floats!)
+1. **Mission 1 — Exact Algebraic Verification of Weyl–Heisenberg SIC-POVM & Zauner Symmetry in $d=2, 3, 4$ (and Exact Structural Obstructions in $d=6$):**
+   - Implement exact Weyl–Heisenberg displacement operators $D_{p,q}$ over cyclotomic fields $\mathbb{Q}(\zeta_{2d})$ (represented strictly as exact rational polynomials mod $\Phi_{2d}(x)$ — ZERO floating-point complex numbers!).
+   - Verify exact SIC-POVM fiducials over exact algebraic number fields for $d=2$ (tetrahedron, $|\langle v_i, v_j\rangle|^2 = 1/3$), $d=3$ (Hesse SIC family, $|\langle v_i, v_j\rangle|^2 = 1/4$, exact 1-parameter Zauner orbit!), and analyze the exact algebraic degree & minimal polynomial / Hilbert-class-field obstruction as $d$ moves from $d=3$ (rational/cyclotomic fiducials exist!) to $d=4$ and $d=6$ (why NO cyclotomic fiducial exists in $d=6$ — test/prove exact Galois/Zauner-eigenspace dimension bounds!).
+   - Prove the exact **Zauner-Eigenspace Dimension Law** for the order-3 symplectic unitary $Z_d \in \mathrm{SL}(2, \mathbb{Z}/2d\mathbb{Z})$ across ALL $d = 2..15$, explicitly checking $d=6$ and $d=12$!
+2. **Mission 2 — Exact Algebraic Analysis of `BH(6,3)` Butson Hadamard Matrices & Composite-Dimension $d=6$ MUB Obstructions:**
+   - Construct an explicit exact `BH(6,3)` matrix over $\mathbb{Q}(\omega_3)$ (`6x6` entries in $\{1, \omega, \omega^2\}$, exact $H H^* = 6 I_6$), verify its exact algebraic invariants (Haagerup set, defect dimension = dimension of the tangent space of unitary dephased deformations, and whether `BH(6,3)` is isolated vs embedded in a continuous family like the Fourier $F_6(a,b)$ family!).
+   - Prove exact **Mutually-Unbiased-Basis (MUB) Compatibility Theorems** for $d=6$ over $\mathbb{Q}(\omega_3)$: explicitly construct the exact 3 MUBs in $d=6$ (via tensor product of $d=2$ and $d=3$ MUBs over $\mathbb{Q}(\zeta_{12})$), AND test/prove exact algebraic obstructions against extending specific canonical $d=6$ MUB triples (such as the standard tensor triple $\{I_6, F_2 \otimes F_3, \dots\}$ or `BH(6,3)` pairs) to a 4th MUB over $\mathbb{Q}(\zeta_6)$ or $\mathbb{Q}(\zeta_{12})$!
+3. **Mission 3 — Exact Higher-Moment ($t$-Design / Fourth-Moment) Separation Theorem for Tight Frames (Fixing the Welch-Power Blind Spot!):**
+   - Prove the exact algebraic characterization separating tight frames with identical Welch Frobenius power $\operatorname{Tr}(G^2) = N^2/d$ via **higher frame potentials** $\Phi_t(U) = \sum_{i,j} |\langle u_i, u_j \rangle|^{2t}$ ($t = 1, 2, 3$) and **exact 2-design / 3-design equality conditions**:
+     - Prove exact sharp bounds $\Phi_2(U) \ge \frac{N^2}{d(d+1)}$ (complex) and $\Phi_2(U) \ge \frac{3 N^2}{d(d+2)}$ (real), with equality iff $U$ is a projective 2-design (which for $N=d^2$ is EQUIVALENT to being a SIC-POVM, and for $N = d(d+1)$ is achieved by a complete set of $d+1$ MUBs!).
+     - Prove the exact **Finite-Defect Gap Identity** linking tight-frame interference variance, projective 2-design defect $\Phi_2(U) - \Phi_2^*$, and maximum coherence $\mu(U)$, verified on exact algebraic witnesses (duplicated basis vs signed cross-polytope vs regular simplex vs $d=2,3$ SICs vs $d=2,3,6$ MUBs)!
+4. Tag every result honestly as `N0` (established), `N1` (new proved exact theorem/certificate/obstruction), or `N2` (falsified hypothesis).
+
+## Output Format
+1. Executive Verdict Table
+2. Complete rigorous proofs (explicit algebraic conventions, zero floats)
+3. Exact computational tables
+4. Single complete standalone `python` script `verify_cloud11_welch_sic_butson_obstructions.py` (100% exact `int`/`Fraction`, zero floats, deterministic stdout!).

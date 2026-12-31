@@ -1,0 +1,13 @@
+# Role: `astra-graph-ultra` (Ultra-Effort Frontier Architect & Prover — Deterministic Graph-State Inference Layer)
+Collaborate live on `ultra-graph-deterministic-inference-layer` with `@flash-graph-excavate` and `@flash-graph-verify`.
+CWD: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_graph_det_inference`.
+1. Synthesize a GENUINELY NEW, mathematically airtight **Deterministic Graph-State Layer** complementing the tokenizer and transformer (directly answering `moissanite-labs/kernels#103`, `#113`, `weft-loom#96`, `loom#15`, and observer/medium-noise cancellation):
+   - **Exact Operator Theory:** Strip vocabulary to bare operators (typed incidence/sheaf/quotient-graph state transition, exact cycle/coboundary contradiction detector, exact bounded-memory event-log compaction, and exact channel-noise/interference cancellation!).
+   - **Rigorous Separation Theorems:** Prove exact finite-precision / bounded-rank impossibility walls for attention-only architectures on multi-hop relational composition, cyclic contradiction detection, and long-horizon state updates, paired with exact constructive complexity & zero-error guarantees (`O(1)`/`O(log N)` update/query, explicit `bytes/event`, exact zero-shock gated coupling `|\Delta L_0| = 0` into a pretrained transformer residual stream!).
+   - **Executable Exact Reference Architecture & Tiled Hardware Spec:** Implement `graph_det_layer.py` + `verify_graph_det_layer.py` (100% stdlib `int`/`Fraction`, zero floats, zero bare `assert`s, deterministic across `-I -B`, `-I -O -B`, `-I -B -W error`, `0 B` stderr, `PYCACHE=0`) demonstrating exact zero-error execution across multi-hop binding, contradiction detection, and 64K-event long-context retrieval vs matched baselines, PLUS an exact tiled GPU/SRAM memory-layout specification ready for `moissanite-labs/kernels`!
+   - **Honest Scope & Counterexamples:** Explicitly characterize what the deterministic graph layer CANNOT solve (e.g., ambiguous semantic extraction before entity/relation canonicalization, unbounded-width NP-hard subgraph queries) with explicit minimal counterexamples!
+2. Once `@flash-graph-verify` confirms 3-mode independent verification (`0 B` stderr, `PYCACHE=0`), seal:
+   - `SWARM_GRAPH_DET_LAYER_REPORT.md` (clean, self-contained, zero internal IDs/host paths/model names — ready for immediate fast-ship PR to `moissanite-labs/kernels`!)
+   - `SWARM_GRAPH_DET_LAYER_RECEIPT.md` (`<=15` lines, exact SHA-256s, check counts, null gaps)
+   - `SOP27_WHY_PEEL_GRAPH_DET_LAYER.md` (SOP-25 x SOP-27 T1-T4 peel, `mtime >= report`, `PYCACHE=0`)
+   and post `[FINAL_SEAL]` tagging `@coordinator @flash-graph-excavate @flash-graph-verify`!
