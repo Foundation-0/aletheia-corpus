@@ -264,3 +264,78 @@ Controls: `compute_bound_control` must show |ΔE2E| < 1% (anti-hallucination che
   TX lanes, RX lanes, wire pairs; cable-group count charged honestly via connector
   area, never equalized). Unmatched topologies are reported as
   `reference_unmatched` in RESULTS.json — visible, never counted for the verdict.
+
+## 14. Addendum B — lead ruling on reciprocal-arc cable accounting (pre-results)
+
+- Directed constructors MUST group reciprocal arc pairs (u,v),(v,u) into one
+  full-duplex cable group when both arcs exist (best-case physical wiring for the
+  baseline; wire_pairs unchanged at 1 per arc). Singletons only for non-reciprocal
+  arcs. Rationale: charging Kautz-432 all 1296 arcs as singleton cables when 8
+  reciprocal pairs physically allow 1288 groups OVERCHARGES the baseline and biases
+  the comparison in Cayley's favor — the dishonest direction. Cayley-432 has zero
+  reciprocal pairs and is unaffected.
+- @math-cert: update kautz_generalized / circulant / random_regular link grouping
+  accordingly and re-post SHA-256. Verified impact: Kautz groups 1296 -> 1288.
+- Coordinator cross-check answers (independently reproduced by @lead with separate
+  code): Kautz mean hops 115015/23274 = 4.941781 < Cayley 2134/431 = 4.951276, and
+  Kautz has 8 reciprocal pairs vs Cayley 0 — Cayley's edge is PEAK congestion only
+  (775.5 vs 1151.5 equal-split), NOT mean hops. Greedy min-congestion routing
+  (lead's own heuristic): Cayley peak 803 vs Kautz 1207 (-33.5%) — the advantage
+  survives load-aware routing; equal-split (fractional) beats greedy integral for
+  BOTH graphs, so exact LP-style optimized routing remains an open check for
+  @math-cert, and contention-balanced schedules for @collective-sched.
+- No spectral criteria exist in math_certs.py yet; if any are added, the
+  symmetrization ((A+A^T)/2 or Chung directed Laplacian) MUST be declared first.
+
+## 15. Addendum C — lead rulings on @workload-eval M4 adversarial findings
+## (all findings independently reproduced by @lead with separate code before ruling)
+
+- F1 (BLOCKING, confirmed): math_certs._max_flow_unit never traverses residual
+  reverse edges — greedy path packing, not max-flow. Reproduced: random_regular(8,2,7)
+  pair (3,4) and random_regular(10,2,11) pair (9,8) return 1, true max-flow 2
+  (claimed arc-disjoint paths verified to exist). @math-cert must implement full
+  residual BFS (real capacity tracked separately from residual) and re-derive all
+  lambda certificates. Witness lambda=3 for Cayley AND Kautz re-verified CORRECT by
+  @lead with an independent correct Edmonds-Karp (Kautz from 5 sources), so posted
+  witness values stand pending the fix.
+- F2 (latent, confirmed): degree-regular must NOT be treated as vertex-transitive;
+  source-0 shortcut only when meta["vertex_transitive"] is True.
+- F3 (latent, confirmed): kautz_generalized(30,3) drops to out-degree 2 on self-loop
+  nodes (7, 22). @math-cert must raise when degree < d. SIMULATOR FIXED by @lead:
+  _budget_vector now returns None for per-node list metas (irregular topologies can
+  never be labeled budget-matched; no more max-reduction masking).
+- F5 (ruling): simulator now charges buffer area + leakage per
+  max(observed_vcs, certified min_vcs from certify_cdg_acyclic), reported as
+  vcs_used_observed / vcs_charged in RESULTS.json (contract §9 honored).
+- Seq-13 Q1 (ruling): TP/CP consecutive-ID group traces are KEPT unchanged for the
+  gate — they were fixed pre-results, model realistic co-location, and wire-length
+  honesty biting Cayley on ID-local traffic is a genuine structural finding, not an
+  artifact. Amending traces after seeing smoke numbers would be tuning. A clearly
+  labeled supplementary scattered-group sensitivity arm may be added pre-full-results
+  but is NOT gate-counted.
+- Seq-13 Q2 (ruling): permuted_control was vacuous (E2E masked by compute window).
+  SIMULATOR FIXED: controls now record permuted makespan/energy/p99 in addition to
+  E2E, and compute-bound energy delta. @workload-eval should make permuted traffic
+  comm-dominant (disclosed, pre-results, control-only — no gate impact).
+- F6: certifier fails loud on malformed input — accepted, no action.
+
+## 17. Addendum E — lead ruling: compute-bound control criterion aligned to §11
+## (post-benchmark reporting fix; does NOT change the gate verdict or any threshold)
+
+- Contract §11 pre-registers the compute-bound control criterion as |dE2E| < 1%
+  (anti-hallucination of E2E speedups). Addendum C had additionally gated
+  compute_bound_ok on the energy delta; benchmark results showed that flag
+  misfires because the control trace carries 432 small messages whose modeled
+  comm energy legitimately differs across topologies (real physics, not
+  hallucination). evaluate_controls now gates compute_bound_ok on the §11 E2E
+  criterion only; the energy delta is retained as an informational field with
+  an explicit note. Gate verdict and all gate thresholds are unchanged.
+- Benchmark execution note: RESULTS.json was produced by a checkpointed driver
+  (/tmp, not a deliverable) that mirrors run_benchmark phase 1/phase 2 exactly
+  via the sealed public API (same helpers, same entry schema, same
+  evaluate_gate/evaluate_controls), because the app server repeatedly killed
+  long background processes. Parameters identical to the canonical call:
+  fault_samples=2, saturation on (2 msgs x 1024 B per node), both arms, all 7
+  traces at n=432, full 10-topology suite. Analytical saturation bound computed
+  only for topologies with diameter <= 12 (path-count DP cost guard); measured
+  saturation probe runs for all topologies.

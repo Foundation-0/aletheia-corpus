@@ -456,7 +456,7 @@ def check_dyadic_sum():
     for k in range(0, 2001):
         need((k + 2) ** 48 <= 2 ** (256 + k), "C1 bound non-dyadic")
         cases += 1
-    # Inclusive vs strict boundary at the turning point j=70.
+    # Past the turning point (maximizer j=68; non-dyadic k=67).
     need((1 + 70) ** 48 <= 2 ** (70 + 256), "inclusive boundary j=70")
     need((1 + 71) ** 48 <= 2 ** (71 + 256), "inclusive boundary j=71")
     # Tail ratio: beyond j=70 the ratio of consecutive quotients is <= 1

@@ -24,8 +24,8 @@ in `MANUSCRIPT.md`. All quotations were checked against its TeX source.
      p = gamma (log n)^{1+eps} n^{-(1-eps)}. A first-moment count gives speed o((n!)^{1+eps}).
    - Upper bound (`N1`): the paper's counting argument with t = n log n extra vertices.
 3. **Sharpness (`N1`).** Proposition 9 (repaired proof): for every ell >= 1 the hereditary
-   closure of ell-subdivisions has speed **O((N!)^{1+1/ell})** — the exact endpoint, with
-   no residual exponential factor — while its (ell+1)-st power class contains all graphs.
+   closure of ell-subdivisions has speed **O((N!)^{1+1/ell})** (the exact endpoint, with
+   no residual exponential factor), while its (ell+1)-st power class contains all graphs.
    Hence for every delta > 0 some class of speed O((n!)^{1+delta}) has universal power.
    Proposition 10: for fixed r >= 2, universality of the r-th power requires
    delta >= 1/(r-1); Proposition 9 attains this threshold exactly (take ell = r-1).
@@ -35,7 +35,7 @@ C^(r) is the hereditary closure of {G^(r) : G in C}, and C is hereditary. Withou
 closure the question is trivial, as the paper itself notes.
 
 ## Prior-art check (30 Dec 2026)
-- Issue #3658: open, no comments, no linked PR or branch; `research/small-class-powers/` is absent.
+- The solved-conjectures issue: open, no comments, no linked PR or branch; `research/small-class-powers/` is absent.
 - arXiv source paper: still v1. No later arXiv paper found on either question.
 - Zenodo, GitHub code and tracker searches: nothing found on the slow-factorial gap. One Zenodo
   query returned no usable response, and web search is never exhaustive.
@@ -76,7 +76,7 @@ closure the question is trivial, as the paper itself notes.
 - Theorem 1(a) is existential (random). The lower bound for eps >= 1 is not treated.
 - The proof of the source paper's main theorem was not re-verified.
 - The issue's further claim about three-variable first-order formulas was not assessed.
-- Issue #3658 is actively claimed by another lane; coordinate before posting anything there.
+- That issue is actively claimed by another lane; coordinate before posting anything there.
 
 ## Files
 `MANUSCRIPT.md`, this summary, `verify_szz_powers.py`, `mutate_szz_powers.py`, `run_r4.py`,

@@ -17,8 +17,8 @@ We therefore pivoted to another question which [SZZ] explicitly leaves open. Aft
 |---|---|---|
 | Theorem 1(a) | Classes of speed o((n!)^{1+ε}) with neighbourhood complexity Ω((n log n)^{1+ε}) | `N2_provisional` |
 | Theorem 1(b) | Matching upper bound O((n log n)^{1+ε}) | `N1` (the [SZZ] argument with a better parameter) |
-| Theorem 5 | Problem 8: YES | `N0` (answer and idea public in #3658; full write-up here) |
-| Corollary 8 | Linear distance-r neighbourhood complexity | `N0` (also claimed in #3658) |
+| Theorem 5 | Problem 8: YES | `N0` (answer and idea public in the solved-conjectures issue; full write-up here) |
+| Corollary 8 | Linear distance-r neighbourhood complexity | `N0` (also claimed in the same issue) |
 | Proposition 9 | "Small" cannot be relaxed to speed O((n!)^{1+δ}) in Problem 8 | `N1` |
 | Proposition 10 | Fixed-r universality requires δ ≥ 1/(r−1) | `N1` |
 
@@ -142,7 +142,7 @@ As N ≤ n + n log n + 1 ≤ 3n log n, we get log N / log n ≤ 1 + (log 3)/(log
 
 # Part II. Problem 8: powers of small classes are small
 
-The idea of this part (representatives of distance patterns, linearity from Theorem 1 of [SZZ], dividing out their labels) is that of the sketch in issue #3658, which we had read. This is a complete write-up, not an independent discovery.
+The idea of this part (representatives of distance patterns, linearity from Theorem 1 of [SZZ], dividing out their labels) is that of the sketch in that issue, which we had read. This is a complete write-up, not an independent discovery.
 
 **Theorem (main theorem of [SZZ]).** For every small class 𝒬 there is K with ν_𝒬(k) ≤ Kk for all k ≥ 1.
 
@@ -197,7 +197,7 @@ For the speed, fix N and F ∈ (𝒮_ℓ)_N, and fix an embedding of F as an ind
 
   bℓ + a ≤ N.  (6)
 
-For each full edge with ends u, v, write û = ι^{−1}(u), v̂ = ι^{−1}(v) and suppose û < v̂; delete from F the edge joining û to the first inner vertex of the path. In the remainder F′ every maximal run of inner vertices along one subdivided path is adjacent to at most one vertex of A: a run touches an end only through its first or last vertex, hence two ends only when it is the whole inner path with both ends present, which is exactly the full case, where one such edge was deleted. Inner vertices have degree at most 2 in G and distinct paths share no inner vertices, so a cycle of F′ would alternate between A and inner vertices and contain a run adjacent to two members of A — impossible. Thus F′ is a forest on [N].
+For each full edge with ends u, v, write û = ι^{−1}(u), v̂ = ι^{−1}(v) and suppose û < v̂; delete from F the edge joining û to the first inner vertex of the path. In the remainder F′ every maximal run of inner vertices along one subdivided path is adjacent to at most one vertex of A: a run touches an end only through its first or last vertex, hence two ends only when it is the whole inner path with both ends present, which is exactly the full case, where one such edge was deleted. Inner vertices have degree at most 2 in G and distinct paths share no inner vertices, so a cycle of F′ would alternate between A and inner vertices and contain a run adjacent to two members of A, which is impossible. Thus F′ is a forest on [N].
 
 F is recovered from F′, the set A, the set L of the b deleted inner endpoints, and the map m : L → A sending each deleted inner endpoint to its branch end: F = F′ ∪ {{l, m(l)} : l ∈ L}. Labelled forests on [N] number at most (N+1)^{N−1} (add a vertex N+1 adjacent to the least vertex of each component; this injects forests into trees on [N+1], counted by Cayley's formula). For fixed a ≥ 1 the choices of (A, L, m) number at most C(N,a) · Σ_{b≤(N−a)/ℓ} C(N,b) a^b ≤ C(N,a) · 2^N · a^{⌊(N−a)/ℓ⌋}, using (6) and a ≥ 1. Summing over a ≥ 1 and adding the branch-free case a = 0 (then b = 0 and F = F′ is itself a forest, and max_{1≤a≤N} a^{⌊(N−a)/ℓ⌋} ≥ N^0 = 1):
 
@@ -211,7 +211,7 @@ Put M = 108^ℓ and split the maximum in (7) at a = N/M.
 
 * If a ≤ N/M (vacuous unless N ≥ M), then a^{⌊(N−a)/ℓ⌋} ≤ (N/M)^{N/ℓ} ≤ (3/M^{1/ℓ})^N (N!)^{1/ℓ}, because N^{N/ℓ} = (N^N)^{1/ℓ} ≤ (3^N N!)^{1/ℓ} ≤ 3^N (N!)^{1/ℓ} for ℓ ≥ 1. Since M^{1/ℓ} = 108 = 36 · 3, the combined factor with (8) is 12 · 3 / M^{1/ℓ} = 1/3, so this case contributes at most (3/N) · 3^{−N} · (N!)^{1+1/ℓ} = (3^{1−N}/N) · (N!)^{1+1/ℓ} ≤ (N!)^{1+1/ℓ} for all N ≥ 1.
 
-* If a > N/M, then N − a < N(1 − 1/M), so a^{⌊(N−a)/ℓ⌋} ≤ N^{(N−a)/ℓ} < N^{N(1−1/M)/ℓ} = N^{N/ℓ} · N^{−N/(Mℓ)} ≤ 3^N · N^{−N/(Mℓ)} · (N!)^{1/ℓ}. The combined factor with (8) is 12 · 3 · N^{−1/(Mℓ)} = 36 · N^{−1/(Mℓ)} ≤ 1/3 once N ≥ 108^{Mℓ}, and then this case also contributes at most (3^{1−N}/N) · (N!)^{1+1/ℓ} ≤ (N!)^{1+1/ℓ}.
+* If a > N/M, then N − a < N(1 − 1/M), so for N ≥ 2 we get a^{⌊(N−a)/ℓ⌋} ≤ N^{(N−a)/ℓ} < N^{N(1−1/M)/ℓ} = N^{N/ℓ} · N^{−N/(Mℓ)} ≤ 3^N · N^{−N/(Mℓ)} · (N!)^{1/ℓ} (N = 1 is trivial: |(𝒮_ℓ)_1| = 1). The combined factor with (8) is 12 · 3 · N^{−1/(Mℓ)} = 36 · N^{−1/(Mℓ)} ≤ 1/3 once N ≥ 108^{Mℓ}, and then this case also contributes at most (3^{1−N}/N) · (N!)^{1+1/ℓ} ≤ (N!)^{1+1/ℓ}.
 
 So |(𝒮_ℓ)_N| ≤ (N!)^{1+1/ℓ} for all N ≥ N₀(ℓ) := max{3, 108^{Mℓ}}, a constant depending only on ℓ; the finitely many smaller N satisfy |(𝒮_ℓ)_N| ≤ 2^{N²} and are absorbed into the implicit constant. Hence |(𝒮_ℓ)_N| = O((N!)^{1+1/ℓ}). ∎
 
@@ -221,7 +221,7 @@ Proposition 9 has the quantifier order ∀δ > 0 ∃r ≥ 2 ∃𝒞: for every �
 
 *Proof.* Suppose |𝒞_n| ≤ C^n (n!)^{1+δ} for all n and 𝒞^{(r)} contains all finite graphs. Fix m ≥ 2 and put b = ⌈m log m⌉. Consider all labelled graphs J on vertex set [m] with exactly b edges; there are C(C(m,2), b) of them.
 
-For each such J, since J ∈ 𝒞^{(r)}, there is G ∈ 𝒞 and a set T ⊆ V(G) of m terminals with G^{(r)}[T] ≅ J. Among all such realizations pick one with the fewest vertices; call it G_J with terminal set T_J. For each edge {u,v} of J pick one shortest u-v path in G_J; its length is at most r. Let S be the set of nonterminal vertices lying on at least one chosen path. Each chosen path has at most r−1 internal vertices, so s := |S| ≤ (r−1)b.
+For each such J, since J ∈ 𝒞^{(r)}, there is G ∈ 𝒞 and a set T ⊆ V(G) of m terminals with G^{(r)}[T] ≅ J. Among all such realizations pick one with the fewest vertices; call it G_J with terminal set T_J. For each edge {u,v} of J pick one shortest u-v path in G_J; its length is at most r. Let S be the set of nonterminal vertices lying on at least one chosen path. Each chosen path has at most r−1 internal vertices, so s := |S| ≤ (r−1)b. Moreover V(G_J) = T_J ∪ S: any vertex outside T_J ∪ S lies on no chosen shortest path, so deleting it preserves all terminal distances ≤ r, contradicting minimality.
 
 Every vertex of S is essential: if some w ∈ S could be deleted while preserving all terminal distances ≤ r, we would get a smaller realization, contradicting minimality. Hence each w ∈ S lies on every shortest path of length ≤ r between some pair of terminals (otherwise that pair would still be at distance ≤ r after deleting w). An automorphism of G_J fixing all terminals must then fix each w ∈ S: the distance from the first terminal determines the position of w along that shortest path.
 
@@ -229,7 +229,7 @@ Consequently all s! labellings of S by distinct labels are non-isomorphic as lab
 
   C(C(m,2), b) ≤ Σ_{s=0}^{(r−1)b} C^{m+s} ((m+s)!)^{1+δ} / s!.
 
-Take logarithms. The left side is log C(C(m,2), b) = (1−o(1)) b log b as m → ∞, since b = ⌈m log m⌉ and C(m,2) ~ m²/2. For the right side, the dominant term is at s = (r−1)b: using log((m+s)!) = (m+s) log(m+s) − (m+s) + O(log(m+s)) and s ≤ (r−1)b = O(m log m),
+Take logarithms. The left side is log C(C(m,2), b) = (1−o(1)) b log b as m → ∞, since b = ⌈m log m⌉ and C(m,2) ~ m²/2. For the right side, the dominant term is at s = (r−1)b, because h(s) = (1+δ)(m+s) log(m+s) − s log s is nondecreasing in s for δ ≥ 0: h′(s) = (1+δ) log(m+s) − log s + δ ≥ δ log s + δ ≥ 0 since m+s ≥ s. Using log((m+s)!) = (m+s) log(m+s) − (m+s) + O(log(m+s)) and s ≤ (r−1)b = O(m log m),
 
   log(C^{m+s} ((m+s)!)^{1+δ} / s!) ≤ (1+δ)(m+s) log(m+s) − s log s + O(m+s).
 
@@ -239,7 +239,7 @@ Comparing, (1−o(1)) b log b ≤ (δ(r−1) + o(1)) b log b, so δ(r−1) ≥ 1
 
 In particular r = 2 forces δ ≥ 1, so speed O((n!)^{3/2}) with universal square is impossible. Proposition 9 attains the threshold exactly: taking ℓ = r−1 gives a class of speed O((n!)^{1+1/(r−1)}) whose r-th power is universal. Thus for each fixed r ≥ 2 the sharp threshold is δ = 1/(r−1): Proposition 10 shows no smaller δ works, and Proposition 9 shows δ = 1/(r−1) suffices.
 
-*On a computation in the brief.* The class 𝒮_1 is not small. Fixing a branch vertices and letting each of N−a others choose a pair gives about a^{2(N−a)} graphs up to factors C^N. With a = N/2 this is only about N^N, but a = N/log N gives (N!)^{2−o(1)}. So the exponent in Proposition 9 is sharp for ℓ = 1.
+*On a computation in the brief.* The class 𝒮_1 is not small. Fixing a branch vertices and letting each of N−a others choose a distinct pair gives about a^{2(N−a)} graphs up to factors C^N (repeated pairs create parallel edges and leave the simple-graph class, but at a = N/log N the injective fraction is 1 − o(1), so the (N!)^{2−o(1)} lower bound and sharpness for ℓ = 1 are unchanged). With a = N/2 this is only about N^N, but a = N/log N gives (N!)^{2−o(1)}. So the exponent in Proposition 9 is sharp for ℓ = 1.
 
 ## 4. Verification and limits
 

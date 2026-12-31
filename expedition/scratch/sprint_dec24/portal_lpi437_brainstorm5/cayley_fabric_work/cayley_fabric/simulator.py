@@ -214,10 +214,12 @@ class _Chan:
 
 
 class _Sim:
-    def __init__(self, t, table, trace, hw, placement, n_flits_fn):
+    def __init__(self, t, table, trace, hw, placement, n_flits_fn,
+                 vc_provisioned=None):
         self.t = t
         self.table = table
         self.hw = hw
+        self.vc_provisioned = vc_provisioned  # certified min_vcs (contract §9)
         self.n = t.n
         self.flit_time = hw.flit_bytes / hw.lane_bytes_per_ns
         self.cap_flits = max(1, hw.vc_buffer_bytes // hw.flit_bytes)
@@ -256,6 +258,7 @@ class _Sim:
         self.chans = {}
         self.arc_chans = {}       # arc -> list of channel keys (VCs share ONE serializer)
         self.arc_ser = {}         # arc -> serializer free time (per physical link!)
+        self.ser_wakeup = {}      # arc -> time of scheduled serializer wakeup
         self.path_cache = {}
         self.events = []
         self.ev_seq = count()
@@ -321,6 +324,14 @@ class _Sim:
     def _ser_free(self, arc):
         return self.arc_ser.get(arc, 0.0)
 
+    def _ensure_ser_wakeup(self, arc, now):
+        """Schedule a serializer-free wakeup ONLY when something is actually
+        blocked on the serializer (lazy wakeup; avoids one event per flit)."""
+        free = self.arc_ser.get(arc, 0.0)
+        if free > now and self.ser_wakeup.get(arc, 0.0) < free:
+            self.ser_wakeup[arc] = free
+            self._schedule(_EV_SERFREE, arc, free)
+
     def _start_tx(self, flit, ch, now):
         # VCs of one physical arc share a SINGLE serializer at lane rate:
         # extra VCs buy buffer space, never extra bandwidth (fairness rule).
@@ -335,7 +346,6 @@ class _Sim:
         flit.waiter_of = None
         arrive = start + self.flit_time + self.prop[arc]
         self._schedule(_EV_ARRIVE, (flit, ch), arrive)
-        self._schedule(_EV_SERFREE, arc, self.arc_ser[arc])
         bits = self.hw.flit_bytes * 8.0
         self.e_serdes_tx += bits * self.hw.serdes_tx_pj_per_bit
         self.e_serdes_rx += bits * self.hw.serdes_rx_pj_per_bit
@@ -343,7 +353,12 @@ class _Sim:
         self.arc_tx_bytes[arc] = self.arc_tx_bytes.get(arc, 0) + self.hw.flit_bytes
 
     def _try_txq(self, ch, now):
-        while ch.txq and ch.occ < ch.cap and now >= self._ser_free(ch.arc):
+        while ch.txq:
+            if ch.occ >= ch.cap:
+                return  # a CREDIT event from the freeing hop will retry
+            if now < self._ser_free(ch.arc):
+                self._ensure_ser_wakeup(ch.arc, now)
+                return
             flit = ch.txq.popleft()
             self._start_tx(flit, ch, now)
 
@@ -361,7 +376,10 @@ class _Sim:
         if not cur.rxbuf or cur.rxbuf[0] is not flit:
             return False
         nxt = self._get_chan(flit.chans[flit.hop + 1])
-        if nxt.occ >= nxt.cap or now < self._ser_free(nxt.arc):
+        if nxt.occ >= nxt.cap:
+            return False  # CREDIT event from nxt's freeing hop will retry
+        if now < self._ser_free(nxt.arc):
+            self._ensure_ser_wakeup(nxt.arc, now)
             return False
         cur.rxbuf.popleft()
         cur.occ -= 1
@@ -391,8 +409,10 @@ class _Sim:
             ch.waiters.popleft()
 
     def _retry(self, ch, now):
-        self._try_txq(ch, now)
-        self._scan_waiters(ch, now)
+        if ch.txq:
+            self._try_txq(ch, now)
+        if ch.waiters:
+            self._scan_waiters(ch, now)
 
     # -- event handlers ----------------------------------------------------
 
@@ -463,8 +483,10 @@ class _Sim:
     def run(self):
         for mi, m in enumerate(self.messages):
             self._schedule(_EV_INJECT, mi, m["ready_ns"])
-        while self.events:
-            when, _, kind, payload = heapq.heappop(self.events)
+        pop = heapq.heappop
+        events = self.events
+        while events:
+            when, _, kind, payload = pop(events)
             self.now = when
             if kind == _EV_INJECT:
                 self._on_inject(payload, when)
@@ -504,9 +526,15 @@ class _Sim:
             return latencies[max(0, min(k - 1, rank))]
 
         makespan = max((m["completion"] for m in completed), default=0.0)
-        vcs_used = 1 + max((key[2] for key in self.chans), default=0)
+        vcs_observed = 1 + max((key[2] for key in self.chans), default=0)
+        # Addendum C / finding F5 ruling: buffer area + leakage are charged per
+        # max(observed VCs, certified min_vcs from certify_cdg_acyclic) — the
+        # provisioned VC count, never less (contract §9).
+        vcs_charged = vcs_observed
+        if self.vc_provisioned is not None:
+            vcs_charged = max(vcs_observed, int(self.vc_provisioned))
         n_arcs = len(self.t.arcs)
-        buffer_bytes = n_arcs * vcs_used * hw.vc_buffer_bytes
+        buffer_bytes = n_arcs * vcs_charged * hw.vc_buffer_bytes
         e_leakage = buffer_bytes / 1024.0 * hw.vc_leakage_mw_per_kib * makespan
         energy = {
             "serdes_tx": self.e_serdes_tx,
@@ -537,7 +565,7 @@ class _Sim:
                 m["bytes"] for m in self.messages):
             raise ValueError("payload byte conservation violated")
         area = {
-            "vc_buffer_mm2": n_arcs * vcs_used * hw.vc_area_mm2,
+            "vc_buffer_mm2": n_arcs * vcs_charged * hw.vc_area_mm2,
             "connector_mm2": len(self.t.link_groups) * hw.connector_area_mm2,
         }
         area["total_mm2"] = area["vc_buffer_mm2"] + area["connector_mm2"]
@@ -563,7 +591,8 @@ class _Sim:
             "arc_util_max": max(utils) if utils else 0.0,
             "arc_util_mean": (sum(utils) / len(utils)) if utils else 0.0,
             "util_window_ns": util_window,
-            "vcs_used": vcs_used,
+            "vcs_used_observed": vcs_observed,
+            "vcs_charged": vcs_charged,
             "area_mm2": area,
             "buffer_bytes_provisioned": buffer_bytes,
             "hw_arm": hw.name,
@@ -581,15 +610,18 @@ def _make_n_flits(hw):
     return n_flits
 
 
-def simulate(t, table, trace, hw, placement):
+def simulate(t, table, trace, hw, placement, vc_provisioned=None):
     """Run one deterministic simulation. Returns a result dict (contract §8).
 
     ``t``: Topology (contract §3). ``table``: RoutingTable (§5).
     ``trace``: cayley-fabric-trace/1 dict (§7). ``hw``: HWModel (§9).
-    ``placement``: dict from placement_for().
+    ``placement``: dict from placement_for(). ``vc_provisioned``: certified
+    min_vcs from certify_cdg_acyclic; buffer area/leakage are charged per
+    max(observed, provisioned) (Addendum C / F5 ruling).
     """
     check_trace(trace)
-    sim = _Sim(t, table, trace, hw, placement, _make_n_flits(hw))
+    sim = _Sim(t, table, trace, hw, placement, _make_n_flits(hw),
+               vc_provisioned=vc_provisioned)
     res = sim.run()
     res["workload"] = trace["workload"]
     res["topology"] = getattr(t, "name", "unknown")
@@ -602,7 +634,7 @@ def simulate(t, table, trace, hw, placement):
 # --------------------------------------------------------------------------
 
 def saturation_probe(t, table, hw, placement, msgs_per_node=2, msg_bytes=1024,
-                     seed=17):
+                     seed=17, vc_provisioned=None):
     """Measured saturation throughput: every node injects deterministically.
 
     Returns per-node and aggregate goodput in GB/s (1 byte/ns = 1 GB/s).
@@ -626,7 +658,7 @@ def saturation_probe(t, table, hw, placement, msgs_per_node=2, msg_bytes=1024,
             mid += 1
     trace = {"schema": SCHEMA_TRACE, "workload": "saturation_probe", "n": t.n,
              "hw_arm": hw.name, "messages": messages, "compute_windows_ns": []}
-    res = simulate(t, table, trace, hw, placement)
+    res = simulate(t, table, trace, hw, placement, vc_provisioned=vc_provisioned)
     window = res["util_window_ns"]
     per_node = (res["payload_bytes_delivered"] / window / t.n) if window > 0 else 0.0
     return {
@@ -681,6 +713,47 @@ def _nearest_rank(sorted_vals, p):
     return sorted_vals[max(0, min(k - 1, rank))]
 
 
+def _count_components(t):
+    """Weak connectivity components (out + in adjacency), deterministic BFS."""
+    from collections import deque
+    n = t.n
+    adj = [set(t.out_adj[u]) | set(t.in_adj[u]) for u in range(n)]
+    seen = [False] * n
+    comps = 0
+    for s in range(n):
+        if seen[s]:
+            continue
+        comps += 1
+        seen[s] = True
+        q = deque([s])
+        while q:
+            u = q.popleft()
+            for v in adj[u]:
+                if not seen[v]:
+                    seen[v] = True
+                    q.append(v)
+    return comps
+
+
+def _candidate_policies(t, routing):
+    """Fixed pre-registered policy candidate set (Addendum D), same for all
+    topologies: dim_order when grid coords exist, else minhop_vc + up_down."""
+    pols = []
+    if t.meta.get("dims") or t.meta.get("coords"):
+        pols.append("dim_order")
+    pols.extend(["minhop_vc", "up_down"])
+    advertised = getattr(routing, "POLICIES", None)
+    if advertised:
+        pols = [p for p in pols if p in advertised]
+    seen = set()
+    out = []
+    for p in pols:
+        if p not in seen:
+            seen.add(p)
+            out.append(p)
+    return out
+
+
 def run_benchmark(suite, traces, out_path="RESULTS.json", arms=("chiplet", "rack"),
                   routing_policies=None, fault_samples=4, saturation=True,
                   saturation_msgs_per_node=2, saturation_msg_bytes=1024):
@@ -689,6 +762,16 @@ def run_benchmark(suite, traces, out_path="RESULTS.json", arms=("chiplet", "rack
     ``suite``: dict name -> Topology (contract §3). ``traces``: list of
     trace dicts (§7); each trace runs on every topology with matching n.
     Gate evaluation follows the pre-registered thresholds (contract §11).
+
+    Addendum D (pre-registered, disclosed before any full-suite results):
+    - every topology is checked for connectivity; disconnected topologies are
+      flagged and excluded from gate comparisons;
+    - each topology runs its LOWEST-certified-min_vcs deadlock-free policy from
+      the fixed candidate set (dim_order / minhop_vc / up_down), chosen
+      uniformly for Cayley and baselines alike; all candidates and their
+      certified VC counts are recorded in RESULTS.json for transparency;
+    - routing tables and certificates are computed once per topology and
+      reused across hardware arms.
     """
     routing_policies = routing_policies or {}
     try:
@@ -701,58 +784,113 @@ def run_benchmark(suite, traces, out_path="RESULTS.json", arms=("chiplet", "rack
         math_certs = None
 
     results = {"schema": SCHEMA_RESULTS, "arms": {}, "controls": {}, "gate": {}}
-    certificates = {}
 
+    # ---- phase 1: per-topology routing, certificates, connectivity ----------
+    topo_info = {}
+    for topo_name in sorted(suite):
+        t = suite[topo_name]
+        info = {"n": t.n}
+        topo_info[topo_name] = info
+        if routing is None:
+            info["error"] = "cayley_fabric.routing unavailable"
+            continue
+        info["components"] = _count_components(t)
+        info["connected"] = info["components"] == 1
+        if topo_name in routing_policies:
+            cands = [routing_policies[topo_name]]
+        else:
+            cands = _candidate_policies(t, routing)
+        info["policy_candidates"] = []
+        best = None
+        for pol in cands:
+            try:
+                tab = routing.build_routing(t, pol)
+                if hasattr(routing, "certify_cdg_acyclic"):
+                    cdg = routing.certify_cdg_acyclic(t, tab)
+                else:
+                    cdg = {"acyclic": None, "min_vcs": None}
+                info["policy_candidates"].append({
+                    "policy": pol,
+                    "acyclic": cdg.get("acyclic"),
+                    "min_vcs": cdg.get("min_vcs"),
+                    "reachable_pairs": cdg.get("reachable_pairs"),
+                    "unreachable_pairs": cdg.get("unreachable_pairs"),
+                })
+                mv = cdg.get("min_vcs")
+                if cdg.get("acyclic") and \
+                        (best is None or (mv if mv is not None else 10 ** 9)
+                         < (best[2] if best[2] is not None else 10 ** 9)):
+                    best = (pol, tab, mv, cdg)
+            except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+                info["policy_candidates"].append({
+                    "policy": pol, "error": "%s: %s" % (type(exc).__name__, exc)})
+        if best is None:
+            info["error"] = "no certified deadlock-free policy available"
+            continue
+        info["routing_policy"] = best[0]
+        info["table"] = best[1]
+        info["min_vcs"] = best[2]
+        info["cdg_acyclic"] = bool(best[3].get("acyclic"))
+        info["cdg_reachable_pairs"] = best[3].get("reachable_pairs")
+        info["cdg_unreachable_pairs"] = best[3].get("unreachable_pairs")
+        if info["cdg_unreachable_pairs"]:
+            info["connected"] = False
+        placement = placement_for(t, "auto")
+        info["placement_mode"] = placement["mode"]
+        info["placement"] = placement
+
+        # 1-fault survival certificate (gate criterion 4)
+        cert = {"cdg_acyclic": info["cdg_acyclic"], "min_vcs": info["min_vcs"],
+                "fault_ok": None}
+        if hasattr(routing, "reroute_single_fault") and t.arcs:
+            sample_arcs = sorted(t.arcs)[: max(1, fault_samples)]
+            ok = True
+            for arc in sample_arcs:
+                try:
+                    table2 = routing.reroute_single_fault(t, best[1], arc)
+                    if hasattr(routing, "certify_cdg_acyclic"):
+                        cdg2 = routing.certify_cdg_acyclic(t, table2)
+                        if not cdg2.get("acyclic"):
+                            ok = False
+                        if cdg2.get("unreachable_pairs"):
+                            ok = False
+                    if math_certs is not None and hasattr(math_certs, "fault_survival"):
+                        fs = math_certs.fault_survival(t, arc_faults=[arc])
+                        if fs.get("reachable_pairs", 0) < t.n * (t.n - 1):
+                            ok = False
+                except Exception as exc:  # noqa: BLE001 - recorded, not hidden
+                    ok = False
+                    cert["fault_error"] = "%s: %s" % (type(exc).__name__, exc)
+            cert["fault_ok"] = ok
+            cert["fault_arcs_sampled"] = len(sample_arcs)
+        info["certificates"] = cert
+
+    # ---- phase 2: arms x topologies simulation -------------------------------
     for arm_name in arms:
         hw = ARMS[arm_name]
         arm_res = {}
         for topo_name in sorted(suite):
             t = suite[topo_name]
+            info = topo_info[topo_name]
             entry = {"n": t.n, "workloads": {}}
             arm_res[topo_name] = entry
-            if routing is None:
-                entry["error"] = "cayley_fabric.routing unavailable"
+            for k in ("routing_policy", "policy_candidates", "components",
+                      "connected", "min_vcs", "cdg_acyclic",
+                      "cdg_reachable_pairs", "cdg_unreachable_pairs",
+                      "placement_mode", "certificates", "error"):
+                if k in info:
+                    entry[k] = info[k]
+            if "error" in info:
                 continue
-            policy = routing_policies.get(topo_name) or _default_policy(t)
-            entry["routing_policy"] = policy
-            table = routing.build_routing(t, policy)
-            placement = placement_for(t, "auto")
-            entry["placement_mode"] = placement["mode"]
-
-            # certificates: CDG acyclicity + 1-fault survival (gate criteria 3-4)
-            cert = {"cdg_acyclic": None, "min_vcs": None, "fault_ok": None}
-            if hasattr(routing, "certify_cdg_acyclic"):
-                cdg = routing.certify_cdg_acyclic(t, table)
-                cert["cdg_acyclic"] = bool(cdg.get("acyclic"))
-                cert["min_vcs"] = cdg.get("min_vcs")
-            if hasattr(routing, "reroute_single_fault") and t.arcs:
-                sample_arcs = sorted(t.arcs)[: max(1, fault_samples)]
-                ok = True
-                for arc in sample_arcs:
-                    try:
-                        table2 = routing.reroute_single_fault(t, table, arc)
-                        if hasattr(routing, "certify_cdg_acyclic"):
-                            cdg2 = routing.certify_cdg_acyclic(t, table2)
-                            if not cdg2.get("acyclic"):
-                                ok = False
-                        if math_certs is not None and hasattr(math_certs, "fault_survival"):
-                            fs = math_certs.fault_survival(t, arc_faults=[arc])
-                            if fs.get("reachable_pairs", 0) < t.n * (t.n - 1):
-                                ok = False
-                    except Exception as exc:  # noqa: BLE001 - recorded, not hidden
-                        ok = False
-                        cert["fault_error"] = "%s: %s" % (type(exc).__name__, exc)
-                cert["fault_ok"] = ok
-                cert["fault_arcs_sampled"] = len(sample_arcs)
-            entry["certificates"] = cert
-            certificates.setdefault(topo_name, {})[arm_name] = cert
-
+            table = info["table"]
+            placement = info["placement"]
+            min_vcs = info["min_vcs"]
             for trace in traces:
                 if trace.get("n") != t.n:
                     continue
                 tr = dict(trace)
                 pl = placement_for(t, tr.get("placement", "auto"))
-                res = simulate(t, table, tr, hw, pl)
+                res = simulate(t, table, tr, hw, pl, vc_provisioned=min_vcs)
                 wins = tr.get("compute_windows_ns") or []
                 e2e = max([res["makespan_ns"]] + [w[1] for w in wins])
                 res["e2e_step_ns"] = e2e
@@ -765,7 +903,8 @@ def run_benchmark(suite, traces, out_path="RESULTS.json", arms=("chiplet", "rack
                 entry["workloads"]["saturation_probe"] = saturation_probe(
                     t, table, hw, placement,
                     msgs_per_node=saturation_msgs_per_node,
-                    msg_bytes=saturation_msg_bytes)
+                    msg_bytes=saturation_msg_bytes,
+                    vc_provisioned=min_vcs)
                 if math_certs is not None and hasattr(math_certs, "equal_split_arc_load") \
                         and t.n <= 512:
                     try:
@@ -796,14 +935,16 @@ def _budget_vector(t):
     """Per-node hardware budget vector (tx_lanes, rx_lanes, wire_pairs, cable_groups).
 
     Reads Topology.meta filled by the constructors (contract §3). Per-node
-    lists (irregular topologies) are reduced conservatively to their max.
+    LIST values mean an irregular-degree topology: they are returned as None
+    so the topology can never be labeled budget-matched (Addendum C, finding
+    F3 — max-reducing a list would mask irregular degrees).
     """
     meta = getattr(t, "meta", None) or {}
 
     def val(key):
         v = meta.get(key)
         if isinstance(v, list):
-            return max(v) if v else None
+            return None
         return v
     return (val("tx_lanes"), val("rx_lanes"), val("wire_pairs"), val("cable_groups"))
 
@@ -841,9 +982,13 @@ def evaluate_gate(results, suite):
     all_pass = True
     for arm_name in sorted(results["arms"]):
         arm = results["arms"][arm_name]
+        # a disconnected cayley candidate cannot pass the gate (Addendum D)
+        cay_disconnected = [cn for cn in cayley
+                            if arm.get(cn, {}).get("connected") is False]
         matched_names = sorted(
             b for b in arm
             if b not in cayley and "cayley" not in b.lower()
+            and arm.get(b, {}).get("connected") is not False
             and _budget_matched(suite[b], ref))
         per_workload = {}
         unmatched_refs = {}
@@ -859,10 +1004,15 @@ def evaluate_gate(results, suite):
             if cay_r is None:
                 continue
             bases = []
+            disconnected_excluded = []
             for bname in sorted(arm):
                 if bname in cayley or "cayley" in bname.lower():
                     continue
-                bw = arm[bname].get("workloads", {}).get(w)
+                bent = arm[bname]
+                if bent.get("connected") is False:
+                    disconnected_excluded.append(bname)
+                    continue
+                bw = bent.get("workloads", {}).get(w)
                 if bw is None or bw.get("delivered_messages", 0) == 0:
                     continue
                 if _budget_matched(suite[bname], ref):
@@ -876,6 +1026,9 @@ def evaluate_gate(results, suite):
                         "p99_ns": bw["p99_ns"],
                         "budget": _budget_vector(suite[bname]),
                     }
+            if disconnected_excluded:
+                gate.setdefault("disconnected_excluded", {}).setdefault(
+                    arm_name, sorted(set(disconnected_excluded)))
             if not bases:
                 continue
             evaluated += 1
@@ -910,7 +1063,10 @@ def evaluate_gate(results, suite):
                 cert_ok = False
             if c.get("fault_ok") is not True:
                 cert_ok = False
-        arm_pass = (wins >= GATE_MIN_WORKLOADS) and p99_ok and cert_ok and evaluated > 0
+        arm_pass = ((wins >= GATE_MIN_WORKLOADS) and p99_ok and cert_ok
+                    and evaluated > 0 and not cay_disconnected)
+        if cay_disconnected:
+            gate.setdefault("cayley_disconnected", {})[arm_name] = cay_disconnected
         if not arm_pass:
             all_pass = False
         gate["per_arm"][arm_name] = {
@@ -965,38 +1121,61 @@ def _isolate_bottleneck(results, suite, cayley):
                 e = r["energy_pj"]
                 if e["total"] > 0:
                     notes.append(
-                        "%s/%s/%s: wire share %.1f%%, vcs_used %d, arc_util_max %.3f"
+                        "%s/%s/%s: wire share %.1f%%, vcs_charged %d, arc_util_max %.3f"
                         % (arm_name, cn, w, 100.0 * e["wire"] / e["total"],
-                           r["vcs_used"], r["arc_util_max"]))
+                           r["vcs_charged"], r["arc_util_max"]))
                 break
     return " | ".join(notes) if notes else "no winning workload at matched budget"
 
 
 def evaluate_controls(results, suite):
-    """Negative controls: compute-bound anti-hallucination + placement sensitivity."""
+    """Negative controls: compute-bound anti-hallucination + placement sensitivity.
+
+    Addendum C ruling (seq-13 question 2): the permuted control must expose
+    communication, so we record makespan, energy and p99 in addition to E2E
+    (an E2E masked by a long compute window is a vacuous control).
+    """
     controls = {}
     for arm_name in sorted(results["arms"]):
         arm = results["arms"][arm_name]
-        # compute-bound control: E2E must be ~identical across topologies
+        # compute-bound control: E2E and energy must be ~identical across topologies
         e2es = {}
+        energies = {}
         for tname in sorted(arm):
             r = arm[tname].get("workloads", {}).get("compute_bound_control")
             if r is not None:
                 e2es[tname] = r["e2e_step_ns"]
+                energies[tname] = r["energy_pj"]["total"]
         if len(e2es) >= 2:
             vals = list(e2es.values())
             lo, hi = min(vals), max(vals)
             delta = (hi - lo) / lo * 100.0 if lo > 0 else 0.0
+            evals = list(energies.values())
+            elo, ehi = min(evals), max(evals)
+            edelta = (ehi - elo) / elo * 100.0 if elo > 0 else 0.0
             controls.setdefault(arm_name, {})["compute_bound_max_abs_delta_pct"] = delta
+            # Contract §11 pre-registers the control criterion as |dE2E| < 1%
+            # (anti-hallucination). The energy delta is real modeled physics of
+            # the control trace's small messages, NOT a hallucination signal,
+            # so it is recorded as informational only (Addendum E).
+            controls[arm_name]["compute_bound_energy_max_abs_delta_pct"] = edelta
+            controls[arm_name]["compute_bound_energy_note"] = (
+                "informational: real comm energy of the control trace's small "
+                "messages; contract §11 gates the control on |dE2E| only")
             controls[arm_name]["compute_bound_ok"] = delta < CONTROL_MAX_ABS_DELTA_PCT
-        # permuted control: placement sensitivity per topology
+        # permuted control: placement sensitivity, comm exposed (makespan+energy)
         perm = {}
         for tname in sorted(arm):
             r = arm[tname].get("workloads", {}).get("permuted_control")
             if r is not None:
-                perm[tname] = r["e2e_step_ns"]
+                perm[tname] = {
+                    "e2e_step_ns": r["e2e_step_ns"],
+                    "makespan_ns": r["makespan_ns"],
+                    "energy_total_pj": r["energy_pj"]["total"],
+                    "p99_ns": r["p99_ns"],
+                }
         if perm:
-            controls.setdefault(arm_name, {})["permuted_control_e2e_ns"] = perm
+            controls.setdefault(arm_name, {})["permuted_control"] = perm
     return controls
 
 

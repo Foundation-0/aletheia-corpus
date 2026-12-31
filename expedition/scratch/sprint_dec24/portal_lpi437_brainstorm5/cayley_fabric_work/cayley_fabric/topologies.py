@@ -91,6 +91,35 @@ def _singleton_link_groups(arcs):
     return [(i,) for i in range(len(arcs))]
 
 
+def _auto_link_groups(n, out_adj):
+    """Group reciprocal arc pairs (u,v),(v,u) as full-duplex cables (Addendum B).
+
+    When both (u,v) and (v,u) exist, they share ONE physical full-duplex
+    cable (2 wire pairs, 1 cable group). Non-reciprocal arcs are singletons
+    (unidirectional cable, 1 wire pair). Wire pairs unchanged at 1 per arc.
+    """
+    arcs = []
+    for u in range(n):
+        for v in sorted(out_adj[u]):
+            arcs.append((u, v))
+    arcs.sort()
+    arc_index = {a: i for i, a in enumerate(arcs)}
+    seen = set()
+    groups = []
+    for i, (u, v) in enumerate(arcs):
+        if i in seen:
+            continue
+        j = arc_index.get((v, u))
+        if j is not None and j != i:
+            groups.append((i, j))
+            seen.add(i)
+            seen.add(j)
+        else:
+            groups.append((i,))
+            seen.add(i)
+    return groups
+
+
 def _duplex_link_groups(n, out_adj):
     """Group opposite arc pairs (u,v),(v,u) into full-duplex cables.
 
@@ -137,7 +166,7 @@ def load_interconnect(path):
     if undirected:
         link_groups = _duplex_link_groups(n, out_adj)
     else:
-        link_groups = _singleton_link_groups(arcs)
+        link_groups = _auto_link_groups(n, out_adj)
     meta = {
         "construction": data.get("construction", "unknown"),
         "source_file": os.path.basename(path),
@@ -174,7 +203,12 @@ def cayley_agl23():
 
 
 def kautz_generalized(n, d):
-    """Generalized Kautz digraph: x -> (-d*x - i) mod n for i in 1..d."""
+    """Generalized Kautz digraph: x -> (-d*x - i) mod n for i in 1..d.
+
+    Raises ValueError if any self-loop would occur (F3 fix: silent degree
+    drop is never acceptable — the constructor must either deliver exactly
+    out-degree d or fail loudly).
+    """
     if n <= 0 or d <= 0:
         raise ValueError("kautz_generalized needs n>0, d>0")
     out_adj = []
@@ -182,15 +216,22 @@ def kautz_generalized(n, d):
         nbrs = set()
         for i in range(1, d + 1):
             y = (-d * x - i) % n
+            if y == x:
+                raise ValueError(
+                    "kautz_generalized(%d,%d): self-loop at x=%d for i=%d "
+                    "(y=%d); parameters invalid for simple digraph" % (n, d, x, i, y))
             nbrs.add(y)
-        nbrs.discard(x)  # no self-loops
+        if len(nbrs) != d:
+            raise ValueError(
+                "kautz_generalized(%d,%d): node %d has degree %d != %d "
+                "(duplicate neighbors); parameters invalid" % (n, d, x, len(nbrs), d))
         out_adj.append(sorted(nbrs))
     arcs = []
     for u in range(n):
         for v in out_adj[u]:
             arcs.append((u, v))
     arcs.sort()
-    link_groups = _singleton_link_groups(arcs)
+    link_groups = _auto_link_groups(n, out_adj)
     meta = {
         "construction": "generalized_kautz",
         "source_file": None,
@@ -297,7 +338,7 @@ def circulant(n, jumps):
         for v in out_adj[u]:
             arcs.append((u, v))
     arcs.sort()
-    link_groups = _singleton_link_groups(arcs)
+    link_groups = _auto_link_groups(n, out_adj)
     meta = {
         "construction": "circulant",
         "source_file": None,
@@ -371,7 +412,7 @@ def random_regular(n, d, seed):
         for v in out_adj_list[u]:
             arcs.append((u, v))
     arcs.sort()
-    link_groups = _singleton_link_groups(arcs)
+    link_groups = _auto_link_groups(n, out_adj_list)
     meta = {
         "construction": "random_regular",
         "source_file": None,
@@ -383,40 +424,210 @@ def random_regular(n, d, seed):
                     out_adj_list, link_groups, meta)
 
 
-def baseline_suite(n=432):
-    """Matched-N baseline suite: all topologies with exactly 3 TX + 3 RX lanes.
+def undirected_cubic(n, a=1):
+    """Deterministic 3-regular UNDIRECTED graph on n nodes (n even).
 
-    Returns dict name -> Topology. Every entry has n nodes. Directed entries
-    have out-degree 3 (3 TX + 3 RX). The 3D torus has 6 TX + 6 RX (standard
-    bidirectional torus, out-degree 6) — see meta for exact port accounting;
-    a degree-3 directed torus variant is included as 'torus3d_directed'.
+    Circulant with jumps (a, n-a, n/2): every arc (u,v) has its reverse
+    (v,u), so opposite arcs pair into full-duplex cable groups.
+    Per node: 3 TX + 3 RX lanes, 6 wire pairs, 3 cable groups — the exact
+    matched full-duplex comparator to the Cayley's 6 unidirectional cable
+    groups (Addendum A).
+
+    F7 fix: jump 'a' MUST be coprime to n (gcd(a,n)=1) for connectivity.
+    A connectivity assertion verifies the result is a single component.
+    """
+    n = int(n)
+    a = int(a)
+    if n <= 0 or n % 2 != 0:
+        raise ValueError("undirected_cubic needs even n>0")
+    half = n // 2
+    jumps = (a % n, (n - a) % n, half)
+    if len(set(jumps)) != 3 or 0 in jumps:
+        raise ValueError("undirected_cubic: jumps %r degenerate for n=%d" % (jumps, n))
+    # F7 fix: verify coprimality for connectivity
+    import math as _math
+    if _math.gcd(_math.gcd(a % n, half), n) != 1:
+        raise ValueError(
+            "undirected_cubic: gcd(jumps, n) = %d != 1; graph would be "
+            "disconnected. Use coprime jump (e.g. a=1)." % _math.gcd(_math.gcd(a % n, half), n))
+    out_adj = []
+    for u in range(n):
+        nbrs = set()
+        for j in jumps:
+            v = (u + j) % n
+            if v != u:
+                nbrs.add(v)
+        out_adj.append(sorted(nbrs))
+    # Verify undirected: every arc has its reverse
+    for u in range(n):
+        for v in out_adj[u]:
+            if u not in out_adj[v]:
+                raise ValueError("undirected_cubic: arc (%d,%d) lacks reverse" % (u, v))
+    # F7 fix: connectivity assertion (BFS from 0 must reach all nodes)
+    visited = [False] * n
+    stack = [0]
+    visited[0] = True
+    count = 1
+    while stack:
+        u = stack.pop()
+        for v in out_adj[u]:
+            if not visited[v]:
+                visited[v] = True
+                count += 1
+                stack.append(v)
+    if count != n:
+        raise ValueError(
+            "undirected_cubic(%d, a=%d): graph DISCONNECTED (%d/%d nodes "
+            "reachable from 0)" % (n, a, count, n))
+    link_groups = _duplex_link_groups(n, out_adj)
+    meta = {
+        "construction": "undirected_cubic_circulant",
+        "source_file": None,
+        "jumps": list(jumps),
+        "degree": 3,
+        "undirected": True,
+        "budget_matched": True,
+    }
+    return Topology("undirected_cubic_n%d_a%d" % (n, a), n, False,
+                    out_adj, link_groups, meta)
+
+
+def undirected_cubic_random(n, seed):
+    """Deterministic seeded random 3-regular UNDIRECTED graph.
+
+    Uses a local LCG. Constructs via random perfect-matchings union:
+    three disjoint perfect matchings give a 3-regular undirected graph.
+    Per node: 3 TX + 3 RX, 6 wire pairs, 3 cable groups (budget-matched).
+    """
+    n = int(n)
+    seed = int(seed)
+    if n <= 0 or n % 2 != 0:
+        raise ValueError("undirected_cubic_random needs even n>0")
+    if n < 4:
+        raise ValueError("undirected_cubic_random needs n>=4")
+    state = (seed * 2654435761 + 12345) & 0x7FFFFFFF
+
+    def _rand():
+        nonlocal state
+        state = (1103515245 * state + 12345) & 0x7FFFFFFF
+        return state
+
+    adj = [set() for _ in range(n)]
+    for _round in range(3):
+        # Build a random perfect matching on remaining degree capacity
+        max_tries = 5000
+        matched = False
+        for _try in range(max_tries):
+            nodes = [u for u in range(n) if len(adj[u]) < 3]
+            if not nodes:
+                matched = True
+                break
+            # shuffle
+            for i in range(len(nodes) - 1, 0, -1):
+                j = _rand() % (i + 1)
+                nodes[i], nodes[j] = nodes[j], nodes[i]
+            used = set()
+            pairing = []
+            ok = True
+            for idx in range(0, len(nodes) - 1, 2):
+                u, v = nodes[idx], nodes[idx + 1]
+                if v in adj[u]:
+                    ok = False
+                    break
+                pairing.append((u, v))
+                used.add(u)
+                used.add(v)
+            if not ok:
+                continue
+            # leftover node (odd count) — retry
+            if len(used) != len(nodes):
+                continue
+            for u, v in pairing:
+                adj[u].add(v)
+                adj[v].add(u)
+            matched = True
+            break
+        if not matched:
+            raise RuntimeError("undirected_cubic_random failed to place matching")
+    if any(len(adj[u]) != 3 for u in range(n)):
+        raise RuntimeError("undirected_cubic_random: degree != 3 after construction")
+    out_adj = [sorted(s) for s in adj]
+    link_groups = _duplex_link_groups(n, out_adj)
+    meta = {
+        "construction": "undirected_cubic_random",
+        "source_file": None,
+        "degree": 3,
+        "seed": seed,
+        "undirected": True,
+        "budget_matched": True,
+    }
+    return Topology("undirected_cubic_rand_n%d_s%d" % (n, seed), n, False,
+                    out_adj, link_groups, meta)
+
+
+def baseline_suite(n=432):
+    """Matched-N baseline suite per Addendum A.
+
+    Returns dict name -> Topology. Every entry has n nodes.
+    meta['budget_matched'] is True only for topologies with exactly
+    3 TX + 3 RX lanes and 6 wire pairs per node (the locked matched budget).
+    Unmatched topologies (torus/mesh with 6TX+6RX/12wp or irregular degree)
+    carry meta['reference_unmatched'] = True — visible, never gate-counted.
     """
     n = int(n)
     suite = {}
 
-    # 1. Cayley AGL(2,3) — only available at n=432
+    # --- Budget-matched (3 TX + 3 RX / 6 wire pairs per node) ---
+
+    # 1. Cayley AGL(2,3) — only available at n=432; 6 unidirectional cables
     if n == 432:
-        suite["cayley_agl23"] = cayley_agl23()
+        t = cayley_agl23()
+        t.meta["budget_matched"] = True
+        suite["cayley_agl23"] = t
 
-    # 2. Generalized Kautz (matched out-degree 3)
-    suite["kautz_gen"] = kautz_generalized(n, 3)
+    # 2. Generalized Kautz (directed, out-degree 3, 6 unidirectional cables)
+    t = kautz_generalized(n, 3)
+    t.meta["budget_matched"] = True
+    suite["kautz_gen"] = t
 
-    # 3. 3D torus — find dims that multiply to n
+    # 3. Undirected cubic circulant — 3 full-duplex cables (3 cable groups),
+    #    the true 6-unidirectional-vs-3-full-duplex matched comparator.
+    if n % 2 == 0:
+        suite["undirected_cubic"] = undirected_cubic(n, a=1)
+        suite["undirected_cubic_rand"] = undirected_cubic_random(n, seed=42)
+
+    # 4. Directed circulant Z_n with 3 jumps (6 unidirectional cables)
+    t = circulant(n, (1, 7, 63))
+    t.meta["budget_matched"] = True
+    suite["circulant"] = t
+
+    # 5. Random regular directed (seeded, 6 unidirectional cables)
+    t = random_regular(n, 3, seed=42)
+    t.meta["budget_matched"] = True
+    suite["random_regular"] = t
+
+    # --- Reference only (NOT budget-matched, Addendum A) ---
+
     dims_3d = _find_dims(n, 3)
     if dims_3d is not None:
-        suite["torus3d"] = torus(dims_3d)
+        t = torus(dims_3d)
+        t.meta["budget_matched"] = False
+        t.meta["reference_unmatched"] = True
+        suite["torus3d"] = t
+        t = mesh(dims_3d)
+        t.meta["budget_matched"] = False
+        t.meta["reference_unmatched"] = True
+        suite["mesh3d"] = t
     dims_2d = _find_dims(n, 2)
     if dims_2d is not None:
-        suite["torus2d"] = torus(dims_2d)
-        suite["mesh2d"] = mesh(dims_2d)
-    if dims_3d is not None:
-        suite["mesh3d"] = mesh(dims_3d)
-
-    # 4. Circulant Z_n with 3 jumps (deterministic expander baseline)
-    suite["circulant"] = circulant(n, (1, 7, 63))
-
-    # 5. Random regular directed (seeded, deterministic)
-    suite["random_regular"] = random_regular(n, 3, seed=42)
+        t = torus(dims_2d)
+        t.meta["budget_matched"] = False
+        t.meta["reference_unmatched"] = True
+        suite["torus2d"] = t
+        t = mesh(dims_2d)
+        t.meta["budget_matched"] = False
+        t.meta["reference_unmatched"] = True
+        suite["mesh2d"] = t
 
     return suite
 
