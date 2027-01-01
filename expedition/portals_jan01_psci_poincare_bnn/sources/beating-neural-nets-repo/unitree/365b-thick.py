@@ -1,0 +1,1 @@
+play=lambda e:([],[[((ord(c)+26)%226-127)*.014 for c in'Æƌx¤sUžŲ|Ŧ®kcLXq[2S<ûS=9<0=^QU79nŬng%UJYC;6/839<4Jsţ_^dEţ5):Y-1F3*IPCVA@ÇŻƀŻ|gwų|šckw[bL_ 56PG7V-#D?=`HbŲ~`Ű£ƁŷbfFhdp|ŦpP>ÛE?[?8K.5IK@K<%4%þ%F×â-c]#:AH7ɡūqŹwr¢ŰQ0viW> Zëfohq"Èâ'[int((((e[3]+1j*e[4])**1e-6).imag*-15278875-139.94*e[2]+18.299+i)%48/6)::8]]for i in range(48)])

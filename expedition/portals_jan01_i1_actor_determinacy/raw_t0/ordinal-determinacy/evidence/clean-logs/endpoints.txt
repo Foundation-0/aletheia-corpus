@@ -1,0 +1,380 @@
+def UniversalDet.Separates : Z → Prop :=
+fun W =>
+  ∀ (n : ℕ) (p : Form (Option (Fin n))) (v : Fin n → Z),
+    InModel W v → ∀ a ∈ W, ZFSet.sep (fun x => Holds W p (bindVar x v)) a ∈ W
+def UniversalDet.Replaces : Z → Prop :=
+fun W =>
+  ∀ (n : ℕ) (p : Form (Option (Option (Fin n)))) (v : Fin n → Z),
+    InModel W v →
+      ∀ a ∈ W,
+        (∀ x ∈ a, ∃! y, y ∈ W ∧ Holds W p (bindVar y (bindVar x v))) →
+          ∃ b ∈ W, ∀ (y : Z), y ∈ b ↔ y ∈ W ∧ ∃ x ∈ a, Holds W p (bindVar y (bindVar x v))
+structure UniversalDet.ModelsZF (W : Z) : Prop
+number of parameters: 1
+fields:
+  UniversalDet.ModelsZF.trans : ZFSet.IsTransitive W
+  UniversalDet.ModelsZF.empty : ∅ ∈ W
+  UniversalDet.ModelsZF.pair : ∀ x ∈ W, ∀ y ∈ W, {x, y} ∈ W
+  UniversalDet.ModelsZF.union : ∀ a ∈ W, a.sUnion ∈ W
+  UniversalDet.ModelsZF.power : ∀ a ∈ W, a.powerset ∩ W ∈ W
+  UniversalDet.ModelsZF.infinity : ZFSet.omega ∈ W
+  UniversalDet.ModelsZF.sep : Separates W
+  UniversalDet.ModelsZF.repl : Replaces W
+constructor:
+  UniversalDet.ModelsZF.mk {W : Z} (trans : ZFSet.IsTransitive W) (empty : ∅ ∈ W) (pair : ∀ x ∈ W, ∀ y ∈ W, {x, y} ∈ W)
+    (union : ∀ a ∈ W, a.sUnion ∈ W) (power : ∀ a ∈ W, a.powerset ∩ W ∈ W) (infinity : ZFSet.omega ∈ W)
+    (sep : Separates W) (repl : Replaces W) : ModelsZF W
+def UniversalDet.ModelsZFC : Z → Prop :=
+fun W => ModelsZF W ∧ ChoiceIn W
+def UniversalDet.ChoiceIn : Z → Prop :=
+fun W => ∀ a ∈ W, (∀ x ∈ a, x.Nonempty) → ∃ f ∈ W, a.IsFunc a.sUnion f ∧ ∀ x ∈ a, ∀ (y : Z), x.pair y ∈ f → y ∈ x
+def UniversalDet.Boundary.RealInner : Z → Z → Prop :=
+fun W D => ModelsZF D ∧ D ⊆ W ∧ (∀ i ∈ W, i.IsOrdinal → i ∈ D) ∧ Cantor W ⊆ D
+def UniversalDet.Boundary.IsLR : Z → Z → Prop :=
+fun W D => RealInner W D ∧ ∀ (E : Z), RealInner W E → D ⊆ E
+def UniversalDet.Forcing.DC : Z → Prop :=
+fun M =>
+  ∀ B ∈ M,
+    ∀ E ∈ M,
+      (∀ x ∈ B, ∃ y ∈ B, x.pair y ∈ E) →
+        ∀ (a : Letter B), ∃ f, playZ f ∈ M ∧ f 0 = a ∧ ∀ (i : ℕ), ZFSet.pair ↑(f i) ↑(f (i + 1)) ∈ E
+def UniversalDet.worldGames : Z → (X : Z) → UniversalDet.Scope (Letter X) :=
+fun W X => { play := fun x => playZ x ∈ W, strategy := fun s => strategyZ s ∈ W }
+def UniversalDet.Scope.Can.{u} : {X : Type u} → UniversalDet.Scope X → Seat → (Play X → Prop) → Prop :=
+fun {X} M seat B => ∃ s, M.strategy s ∧ ∀ (x : Play X), M.play x → Follows seat s x → B x
+def UniversalDet.Scope.Determined.{u} : {X : Type u} → UniversalDet.Scope X → (Play X → Prop) → Prop :=
+fun {X} M A => M.Can Seat.first A ∨ M.Can Seat.second fun x => ¬A x
+def UniversalDet.Boundary.AD : Z → Prop :=
+fun D => ∀ (A : Z), IsPayoff D omegaZ A → WinnerIn D omegaZ A
+def UniversalDet.IsPayoff : Z → Z → Z → Prop :=
+fun W X A => A ∈ W ∧ ∀ p ∈ A, ∃ x, playZ x = p
+def UniversalDet.WinnerIn : Z → Z → Z → Prop :=
+fun W X A => (worldGames W X).Determined fun x => playZ x ∈ A
+structure UniversalDet.Measure.Ultra (V I C U : Z) : Prop
+number of parameters: 4
+fields:
+  UniversalDet.Measure.Ultra.onAlgebra : U ⊆ C
+  UniversalDet.Measure.Ultra.unit : I ∈ U
+  UniversalDet.Measure.Ultra.proper : ∅ ∉ U
+  UniversalDet.Measure.Ultra.upward : ∀ A ∈ U, ∀ B ∈ C, A ⊆ B → B ∈ U
+  UniversalDet.Measure.Ultra.inter : ∀ A ∈ U, ∀ B ∈ U, A ∩ B ∈ U
+  UniversalDet.Measure.Ultra.decides : ∀ A ∈ C, A ∈ U ∨ I \ A ∈ U
+  UniversalDet.Measure.Ultra.complete : ∀ (x : ℕ → Z), seqZ x ∈ V → (∀ (n : ℕ), x n ∈ U) → meet I x ∈ U
+constructor:
+  UniversalDet.Measure.Ultra.mk {V I C U : Z} (onAlgebra : U ⊆ C) (unit : I ∈ U) (proper : ∅ ∉ U)
+    (upward : ∀ A ∈ U, ∀ B ∈ C, A ⊆ B → B ∈ U) (inter : ∀ A ∈ U, ∀ B ∈ U, A ∩ B ∈ U)
+    (decides : ∀ A ∈ C, A ∈ U ∨ I \ A ∈ U)
+    (complete : ∀ (x : ℕ → Z), seqZ x ∈ V → (∀ (n : ℕ), x n ∈ U) → meet I x ∈ U) : Ultra V I C U
+def UniversalDet.TA.powers : Z → Z → ZFSet.{0} :=
+fun D A => ZFSet.powerset A ∩ D
+structure UniversalDet.TA.IsMeasure (D I U : Z) : Prop
+number of parameters: 3
+parents:
+  UniversalDet.TA.IsMeasure.toUltra : Ultra D I (powers D I) U
+fields:
+  UniversalDet.Measure.Ultra.onAlgebra : U ⊆ powers D I
+  UniversalDet.Measure.Ultra.unit : I ∈ U
+  UniversalDet.Measure.Ultra.proper : ∅ ∉ U
+  UniversalDet.Measure.Ultra.upward : ∀ A ∈ U, ∀ B ∈ powers D I, A ⊆ B → B ∈ U
+  UniversalDet.Measure.Ultra.inter : ∀ A ∈ U, ∀ B ∈ U, A ∩ B ∈ U
+  UniversalDet.Measure.Ultra.decides : ∀ A ∈ powers D I, A ∈ U ∨ I \ A ∈ U
+  UniversalDet.Measure.Ultra.complete : ∀ (x : ℕ → Z), seqZ x ∈ D → (∀ (n : ℕ), x n ∈ U) → meet I x ∈ U
+  UniversalDet.TA.IsMeasure.internal : U ∈ D
+constructor:
+  UniversalDet.TA.IsMeasure.mk {D I U : Z} (toUltra : Ultra D I (powers D I) U) (internal : U ∈ D) : IsMeasure D I U
+field notation resolution order:
+  UniversalDet.TA.IsMeasure, UniversalDet.Measure.Ultra
+def UniversalDet.Boundary.AE : Z → (Z → Prop) → Prop :=
+fun U p => ∃ a ∈ U, ∀ i ∈ a, p i
+def UniversalDet.Boundary.Family : Z → Z → Z → Z → Prop :=
+fun D I J Q => Q ∈ D ∧ ZFSet.IsFunc I (measures D J) Q
+def UniversalDet.Boundary.Law : Z → Z → Z → Z → (Z → Z → Prop) → Prop :=
+fun U Q V P E => (AE U fun i => AE (ev Q i) fun j => E i j) ↔ AE V fun j => AE (ev P j) fun i => E i j
+structure UniversalDet.Boundary.Coupling (D I J U V Q P : Z) : Prop
+number of parameters: 7
+fields:
+  UniversalDet.Boundary.Coupling.row : Family D I J Q
+  UniversalDet.Boundary.Coupling.col : Family D J I P
+  UniversalDet.Boundary.Coupling.tests : ∀ E ∈ powers D (ZFSet.prod I J), Law U Q V P fun i j => ZFSet.pair i j ∈ E
+constructor:
+  UniversalDet.Boundary.Coupling.mk {D I J U V Q P : Z} (row : Family D I J Q) (col : Family D J I P)
+    (tests : ∀ E ∈ powers D (ZFSet.prod I J), Law U Q V P fun i j => ZFSet.pair i j ∈ E) : Coupling D I J U V Q P
+def UniversalDet.Boundary.ProductTest : Z → Z → Z → Z → Z → Prop :=
+fun D I J U V => ∃ Q P, Coupling D I J U V Q P
+structure UniversalDet.Boundary.Step (D I U : Z) : Type 1
+number of parameters: 3
+fields:
+  UniversalDet.Boundary.Step.base : IsMeasure D I U
+  UniversalDet.Boundary.Step.Y : Z
+  UniversalDet.Boundary.Step.W : Z
+  UniversalDet.Boundary.Step.hy : self.Y ∈ D
+  UniversalDet.Boundary.Step.hw : self.W ∈ D
+  UniversalDet.Boundary.Step.fiber : ∀ i ∈ I, IsMeasure D (ev self.Y i) (ev self.W i)
+constructor:
+  UniversalDet.Boundary.Step.mk {D I U : Z} (base : IsMeasure D I U) (Y W : Z) (hy : Y ∈ D) (hw : W ∈ D)
+    (fiber : ∀ i ∈ I, IsMeasure D (ev Y i) (ev W i)) : Step D I U
+structure UniversalDet.Boundary.Pt (D : Z) : Type 1
+number of parameters: 1
+fields:
+  UniversalDet.Boundary.Pt.val : Z → Z → Z
+  UniversalDet.Boundary.Pt.code : Tm D fun v => self.val (v (some ())) (v none)
+constructor:
+  UniversalDet.Boundary.Pt.mk {D : Z} (val : Z → Z → Z) (code : Tm D fun v => val (v (some ())) (v none)) : Pt D
+structure UniversalDet.Boundary.Over {D I J U V : Z} (S : Step D I U) (T : Step D J V) : Type 1
+number of parameters: 7
+fields:
+  UniversalDet.Boundary.Over.link : Pt D → Pt D → Prop
+  UniversalDet.Boundary.Over.forth : ∀ (a : Pt D), ∃ b, self.link a b
+  UniversalDet.Boundary.Over.back : ∀ (b : Pt D), ∃ a, self.link a b
+  UniversalDet.Boundary.Over.eq : ∀ {a b c d : Pt D}, self.link a b → self.link c d → (S.eq a c ↔ T.eq b d)
+  UniversalDet.Boundary.Over.mem : ∀ {a b c d : Pt D}, self.link a b → self.link c d → (S.mem a c ↔ T.mem b d)
+  UniversalDet.Boundary.Over.ground : ∀ {x : Z} (h : x ∈ D), self.link (Pt.const h) (Pt.const h)
+constructor:
+  UniversalDet.Boundary.Over.mk {D I J U V : Z} {S : Step D I U} {T : Step D J V} (link : Pt D → Pt D → Prop)
+    (forth : ∀ (a : Pt D), ∃ b, link a b) (back : ∀ (b : Pt D), ∃ a, link a b)
+    (eq : ∀ {a b c d : Pt D}, link a b → link c d → (S.eq a c ↔ T.eq b d))
+    (mem : ∀ {a b c d : Pt D}, link a b → link c d → (S.mem a c ↔ T.mem b d))
+    (ground : ∀ {x : Z} (h : x ∈ D), link (Pt.const h) (Pt.const h)) : Boundary.Over S T
+def UniversalDet.Boundary.Internal : Z → Z → Z → Z → Z → Prop :=
+fun D I J U V => ∃ S T, Nonempty (Boundary.Over S T)
+structure UniversalDet.Boundary.Raw (D I U : Z) : Type 1
+number of parameters: 3
+fields:
+  UniversalDet.Boundary.Raw.base : IsMeasure D I U
+  UniversalDet.Boundary.Raw.Y : Z
+  UniversalDet.Boundary.Raw.W : Z
+  UniversalDet.Boundary.Raw.hy : self.Y ∈ D
+  UniversalDet.Boundary.Raw.hw : self.W ∈ D
+  UniversalDet.Boundary.Raw.good : AE U fun i => IsMeasure D (ev self.Y i) (ev self.W i)
+constructor:
+  UniversalDet.Boundary.Raw.mk {D I U : Z} (base : IsMeasure D I U) (Y W : Z) (hy : Y ∈ D) (hw : W ∈ D)
+    (good : AE U fun i => IsMeasure D (ev Y i) (ev W i)) : Boundary.Raw D I U
+structure UniversalDet.Boundary.Upper {D I U : Z} {N : Type 1} (R : N → N → Prop) (r : Boundary.Raw D I U) : Type 1
+number of parameters: 6
+fields:
+  UniversalDet.Boundary.Upper.toTarget : Pt D → N
+  UniversalDet.Boundary.Upper.onto : Function.Surjective self.toTarget
+  UniversalDet.Boundary.Upper.eq : ∀ (a b : Pt D),
+      self.toTarget a = self.toTarget b ↔ r.test fun i x => a.val i x = b.val i x
+  UniversalDet.Boundary.Upper.mem : ∀ (a b : Pt D),
+      R (self.toTarget a) (self.toTarget b) ↔ r.test fun i x => a.val i x ∈ b.val i x
+constructor:
+  UniversalDet.Boundary.Upper.mk {D I U : Z} {N : Type 1} {R : N → N → Prop} {r : Boundary.Raw D I U}
+    (toTarget : Pt D → N) (onto : Function.Surjective toTarget)
+    (eq : ∀ (a b : Pt D), toTarget a = toTarget b ↔ r.test fun i x => a.val i x = b.val i x)
+    (mem : ∀ (a b : Pt D), R (toTarget a) (toTarget b) ↔ r.test fun i x => a.val i x ∈ b.val i x) : Upper R r
+def UniversalDet.Boundary.Square : Z → Z → Z → Z → Z → Prop :=
+fun D I J U V => ∃ N R r s a b, ∀ (x : Z) (h : x ∈ D), a.arrow (Unary.ground h) = b.arrow (Unary.ground h)
+def UniversalDet.Boundary.OrdinalUA : Z → Prop :=
+fun D => ∀ X ∈ D, X.IsOrdinal → ∀ (U V : Z), IsMeasure D X U → IsMeasure D X V → Square D X X U V
+def UniversalDet.TA.Square.Commute : Z → Z → Z → Z → Z → Prop :=
+fun D I P U V =>
+  ∀ x ∈ D,
+    (∃ K f, Rep D I K f ∧ ConstantClass U f x) ∧
+      (∃ L g, Rep D I L g ∧ ConstantClass V g x) ∧
+        ∀ (K f L g : Z),
+          Rep D I K f →
+            Rep D I L g →
+              ConstantClass U f x →
+                ConstantClass V g x →
+                  Square.Sat Square.Atom.eq P (Square.pull I K f Square.Axis.fst) (Square.pull I L g Square.Axis.snd)
+def UniversalDet.TA.Square.UAAt : Z → Z → Prop :=
+fun D I =>
+  ∀ (U V : Z),
+    IsMeasure D I U →
+      IsMeasure D I V →
+        ∃ P F G,
+          IsMeasure D (ZFSet.prod I I) P ∧
+            Square.Internal D I P U F Square.Axis.fst ∧
+              Square.Internal D I P V G Square.Axis.snd ∧ Square.Commute D I P U V
+def UniversalDet.TA.UA : Z → Prop :=
+fun D => ∀ I ∈ D, I.IsOrdinal → Square.UAAt D I
+def UniversalDet.Boundary.enlargeTo : Z → Z → Z → ZFSet.{0} :=
+fun D X U => push D X U id
+def UniversalDet.Boundary.ImageOf : Z → Z → Z → Prop :=
+fun D X Y => ∃ F ∈ D, ZFSet.IsFunc X Y F ∧ ∀ y ∈ Y, ∃ x ∈ X, ev F x = y
+def UniversalDet.Boundary.RealUA : Z → Prop :=
+fun D => ∀ X ∈ D, ImageOf D (Cantor D) X → ∀ (U V : Z), IsMeasure D X U → IsMeasure D X V → Square D X X U V
+def UniversalDet.Boundary.ArbitraryUA : Z → Prop :=
+fun D => ∀ X ∈ D, ∀ (U V : Z), IsMeasure D X U → IsMeasure D X V → Square D X X U V
+def UniversalDet.Boundary.Goldberg420 : Prop :=
+∀ (W D : Z),
+  ModelsZFC W →
+    IsLR W D → AD D → ∀ I ∈ D, I.IsOrdinal → ∀ (U V : Z), IsMeasure D I U → IsMeasure D I V → ProductTest D I I U V
+def VerificationMaster.Sample.tuples : Z → Z → ZFSet.{0} :=
+fun D T => ZFSet.sep (fun x => ∀ z ∈ Cantor D, Sample.pt x z ∈ Literature.left x) (Sample.domain D T)
+def VerificationMaster.Sample.tests : Z → ZFSet.{0} :=
+fun D =>
+  have c := Cantor D;
+  c.prod ((c.prod c).prod (c.prod (Search.Code.Small.CountableIn D c)))
+def VerificationMaster.Sample.check : Z → Z → Z → Z → Z → Z → Prop :=
+fun x j a b c t =>
+  j = natZ 0 ∧ Sample.lt x a b ∨
+    j = natZ 1 ∧ Sample.neg x a b ∨
+      j = natZ 2 ∧ Sample.void x t ∨ j = natZ 3 ∧ Sample.across x a b c ∨ j = natZ 4 ∧ Sample.down x a b c
+def VerificationMaster.Sample.Fits : Z → Z → Z → Prop :=
+fun D T K => RealTest.Approximates D K (Sample.tuples D T) (Sample.tests D) Sample.test Literature.left
+def VerificationMaster.RealTest.Approximates : Z → Z → Z → Z → (Z → Z → Prop) → (Z → Z) → Prop :=
+fun D K X Y test size =>
+  ∀ x ∈ X,
+    ∃ M,
+      IsMeasure D K M ∧
+        ∃ L ∈ D, (AE M fun i => ev L i ∈ X ∧ size (ev L i) ∈ i) ∧ ∀ y ∈ Y, AE M fun i => test (ev L i) y ↔ test x y
+theorem VerificationMaster.Goldberg.from_first_fits : ∀ {W D K : Z},
+  ModelsZFC W →
+    IsLR W D →
+      AD D →
+        Theta D K →
+          Sample.Fits D K (firstSup D K) →
+            (∀ X ∈ D, X.IsOrdinal → ∀ (U V : Z), IsMeasure D X U → IsMeasure D X V → ProductTest D X X U V) ∧
+              UA D ∧ OrdinalUA D ∧ ¬RealUA D ∧ ¬ArbitraryUA D ∧ MartinPart D :=
+fun {W D K} w lr ad t q =>
+  Sample.from_base w lr ad t (firstSup_below lr.left.left (Sample.dependent w lr) ad t) (first_initial w lr ad t)
+    (first_small w lr ad t) (first_total w lr ad t) q
+theorem VerificationMaster.Goldberg.first_fits : ∀ {W D K : Z},
+  ModelsZFC W → IsLR W D → AD D → Theta D K → Sample.Fits D K (firstSup D K) :=
+fun {W D K} w lr ad t =>
+  dense_fits lr.left.left ad (firstSup_old lr.left.left t.left) (firstSup_ord lr.left.left (Sample.dependent w lr) ad t)
+    t.left (query_old lr.left.left) (query_func lr.left.left) (fun x => query_onto lr.left.left) fun x =>
+    first_lists w lr ad t
+theorem VerificationMaster.Goldberg.all_ordinals : ∀ {W D : Z},
+  ModelsZFC W →
+    IsLR W D →
+      AD D →
+        (∀ X ∈ D, X.IsOrdinal → ∀ (U V : Z), IsMeasure D X U → IsMeasure D X V → ProductTest D X X U V) ∧
+          UA D ∧ OrdinalUA D ∧ ¬RealUA D ∧ ¬ArbitraryUA D ∧ MartinPart D :=
+fun {W D} w lr ad =>
+  Exists.casesOn (theta_exists lr.left.left) fun w_1 h =>
+    And.casesOn h fun t right => from_first_fits w lr ad t (first_fits w lr ad t)
+theorem VerificationMaster.Goldberg.goldberg420 : Goldberg420 :=
+fun x x_1 w lr ad => (all_ordinals w lr ad).left
+theorem VerificationMaster.Goldberg.ordinal_ua : ∀ {W D : Z}, ModelsZFC W → IsLR W D → AD D → OrdinalUA D :=
+fun {W D} w lr ad => (all_ordinals w lr ad).right.right.left
+theorem VerificationMaster.Goldberg.ordinal_pair : ∀ {W D I J U V : Z},
+  ModelsZFC W →
+    IsLR W D →
+      AD D →
+        ZFSet.IsOrdinal I →
+          ZFSet.IsOrdinal J →
+            IsMeasure D I U → IsMeasure D J V → ProductTest D I J U V ∧ Square D I J U V ∧ Internal D I J U V :=
+fun {W D I J U V} w lr ad a b u v =>
+  have m := lr.left.left;
+  have k :=
+    Or.elim (ZFSet.IsOrdinal.subset_total a b) (fun s => Exists.intro J ⟨dom v, ⟨b, ⟨s, fun x h => h⟩⟩⟩) fun s =>
+      Exists.intro I ⟨dom u, ⟨a, ⟨fun x h => h, s⟩⟩⟩;
+  Exists.casesOn k fun w_1 h =>
+    And.casesOn h fun e right =>
+      And.casesOn right fun o right =>
+        And.casesOn right fun i j =>
+          CommonBase.lift m e (goldberg420 W D w lr ad w_1 e o) u v
+            (Exists.intro I ⟨u.unit, emb_of_fn m (dom u) (Tm.var ()) (fun x h => i h) fun x x_1 x_2 x_3 t => t⟩)
+            (Exists.intro J ⟨v.unit, emb_of_fn m (dom v) (Tm.var ()) (fun x h => j h) fun x x_1 x_2 x_3 t => t⟩)
+theorem VerificationMaster.Goldberg.relative : ∀ {W D : Z},
+  ModelsZFC W → IsLR W D → AD D → UA D ∧ OrdinalUA D ∧ ¬RealUA D ∧ ¬ArbitraryUA D ∧ MartinPart D :=
+fun {W D} w lr ad => (all_ordinals w lr ad).right
+theorem VerificationMaster.Goldberg.single_image : ∀ {D K : Z},
+  ModelsZF D →
+    AD D →
+      OmegaOne D K →
+        have X := K ∪ degrees D;
+        have U := enlargeTo D X (clubFilter D K);
+        have V := enlargeTo D X (martin D);
+        X ∈ D ∧
+          ImageOf D (Cantor D) X ∧
+            IsMeasure D X U ∧ IsMeasure D X V ∧ ¬ProductTest D X X U V ∧ ¬Square D X X U V ∧ ¬Internal D X X U V :=
+fun {D K} m ad a =>
+  And.casesOn (Literature.joined_club m ad a) fun e right =>
+    And.casesOn right fun h right =>
+      And.casesOn h fun x right =>
+        And.casesOn right fun u right =>
+          And.casesOn right fun v right =>
+            And.casesOn right fun f g => ⟨x, ⟨e, ⟨u, ⟨v, ⟨f, ⟨g, fun j => f ((internal_iff m u v).mp j)⟩⟩⟩⟩⟩⟩
+theorem VerificationMaster.Goldberg.commonreal : ∀ {W D : Z},
+  ModelsZFC W →
+    IsLR W D →
+      AD D →
+        UA D ∧
+          OrdinalUA D ∧
+            (∀ (I J U V : Z),
+                ZFSet.IsOrdinal I →
+                  ZFSet.IsOrdinal J →
+                    IsMeasure D I U → IsMeasure D J V → ProductTest D I J U V ∧ Square D I J U V ∧ Internal D I J U V) ∧
+              ¬RealUA D ∧
+                ¬ArbitraryUA D ∧
+                  MartinPart D ∧
+                    ClubPart D ∧
+                      ∃ K,
+                        OmegaOne D K ∧
+                          push D K (martin D) (ck D K) = clubFilter D K ∧
+                            Literature.Obstruction D K (clubFilter D K) ∧
+                              have X := K ∪ degrees D;
+                              have U := enlargeTo D X (clubFilter D K);
+                              have V := enlargeTo D X (martin D);
+                              X ∈ D ∧
+                                ImageOf D (Cantor D) X ∧
+                                  IsMeasure D X U ∧
+                                    IsMeasure D X V ∧
+                                      ¬ProductTest D X X U V ∧ ¬Square D X X U V ∧ ¬Internal D X X U V :=
+fun {W D} w lr ad =>
+  have m := lr.left.left;
+  And.casesOn (Goldberg.relative w lr ad) fun a right =>
+    And.casesOn right fun b right =>
+      And.casesOn right fun c right =>
+        And.casesOn right fun d e =>
+          Exists.casesOn (first_uncountable m) fun w_1 k =>
+            And.casesOn (Literature.clubexample m ad k) fun p right =>
+              And.casesOn right fun left h =>
+                ⟨a,
+                  ⟨b,
+                    ⟨fun x x_1 x_2 x_3 => ordinal_pair w lr ad,
+                      ⟨c, ⟨d, ⟨e, ⟨Literature.club m ad, Exists.intro w_1 ⟨k, ⟨p, ⟨h, single_image m ad k⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+PROOF VerificationMaster.Goldberg.goldberg420 reaches 14973 constants, 21 required. Axioms [Quot.sound,
+ Classical.choice,
+ propext].
+PROOF VerificationMaster.Goldberg.ordinal_ua reaches 14973 constants, 21 required. Axioms [Quot.sound,
+ Classical.choice,
+ propext].
+PROOF VerificationMaster.Goldberg.ordinal_pair reaches 14976 constants, 21 required. Axioms [Quot.sound,
+ Classical.choice,
+ propext].
+PROOF VerificationMaster.Goldberg.relative reaches 14973 constants, 21 required. Axioms [Quot.sound,
+ Classical.choice,
+ propext].
+PROOF VerificationMaster.Goldberg.commonreal reaches 15125 constants, 25 required. Axioms [Quot.sound,
+ Classical.choice,
+ propext].
+
+POSITIVE CONTROL accepted
+ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+
+FIVE EXPECTED REJECTIONS
+<stdin>:4: error: Type mismatch
+  Goldberg.ordinal_ua
+has type
+  ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+but is expected to have type
+  IsLR W D → AD D → OrdinalUA D
+<stdin>:5: error: Type mismatch
+  Goldberg.ordinal_ua
+has type
+  ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+but is expected to have type
+  ModelsZFC W → AD D → OrdinalUA D
+<stdin>:6: error: Type mismatch
+  Goldberg.ordinal_ua
+has type
+  ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+but is expected to have type
+  ModelsZFC W → IsLR W D → OrdinalUA D
+<stdin>:7: error: Type mismatch
+  Goldberg.ordinal_ua
+has type
+  ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+but is expected to have type
+  ModelsZFC W → IsLR W D → AD D → RealUA D
+<stdin>:8: error: Type mismatch
+  Goldberg.ordinal_ua
+has type
+  ModelsZFC W → IsLR W D → AD D → OrdinalUA D
+but is expected to have type
+  ModelsZFC W → IsLR W D → AD D → ArbitraryUA D

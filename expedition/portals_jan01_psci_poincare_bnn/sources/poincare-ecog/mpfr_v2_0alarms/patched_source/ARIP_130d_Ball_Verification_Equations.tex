@@ -1,0 +1,344 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[letterpaper,left=0.5in,right=0.5in,top=0.35in,bottom=0.35in,includeheadfoot,headheight=20pt,headsep=6pt,footskip=12pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[colorlinks=true,linkcolor=navy,urlcolor=navy,citecolor=navy]{hyperref}
+
+\definecolor{navy}{HTML}{1B365D}
+\definecolor{slate}{HTML}{4A5D75}
+\definecolor{softbg}{HTML}{F3F6FA}
+\definecolor{rulecol}{HTML}{B8C7D9}
+\definecolor{warnbg}{HTML}{FDF6EC}
+\definecolor{warnborder}{HTML}{C68B3A}
+
+\renewcommand{\baselinestretch}{0.94}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{1.5pt}
+\setlength{\abovedisplayskip}{2.5pt plus 1pt minus 1pt}
+\setlength{\belowdisplayskip}{2.5pt plus 1pt minus 1pt}
+\setlength{\abovedisplayshortskip}{1.5pt plus 1pt minus 1pt}
+\setlength{\belowdisplayshortskip}{1.5pt plus 1pt minus 1pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=0.4pt,topsep=0.8pt,parsep=0pt}
+\renewcommand{\arraystretch}{0.92}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\color{slate}\textsc{ARIP 130+ Digit Ball-Verified Solver}}
+\fancyhead[R]{\footnotesize\color{slate}Equation Specification}
+\fancyfoot[C]{\footnotesize\color{slate}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulecol}\leaders\hrule height \headrulewidth\hfill}}
+
+\makeatletter
+\renewcommand{\section}{\@startsection{section}{1}{\z@}%
+  {-0.85em \@plus -0.15em \@minus -0.1em}%
+  {0.3em \@plus 0.08em}%
+  {\normalfont\large\bfseries\color{navy}}}
+\renewcommand{\subsection}{\@startsection{subsection}{2}{\z@}%
+  {-0.6em \@plus -0.12em \@minus -0.1em}%
+  {0.2em \@plus 0.05em}%
+  {\normalfont\normalsize\bfseries\color{slate}}}
+\makeatother
+
+\tcbset{
+  boxsep=4pt,
+  left=7pt,
+  right=7pt,
+  top=4pt,
+  bottom=4pt,
+  arc=2pt,
+  boxrule=0.6pt
+}
+
+\DeclareMathOperator{\Tr}{Tr}
+\DeclareMathOperator{\Res}{Res}
+\DeclareMathOperator{\sgn}{sgn}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator{\re}{Re}
+\DeclareMathOperator{\im}{Im}
+\newcommand{\cball}[1]{\mathbf{#1}}
+\newcommand{\Ksp}[1]{K_{\mathrm{sp},#1}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+
+\begin{document}
+
+% =============================================================================
+% Header Banner
+% =============================================================================
+{\color{navy}\hrule height 1.5pt}\vspace{6pt}
+{\LARGE\bfseries\color{navy} ARIP 130+ Digit Ball-Verified Solver: Equation Specification}\\[2pt]
+{\normalsize\color{slate} Exact Mathematical Operations Executed by \code{libarip\_ball\_solver.so} and \code{arip\_130d\_sweep.py}}\vspace{5pt}
+{\color{rulecol}\hrule height 0.6pt}\vspace{6pt}
+
+\begin{tcolorbox}[colback=warnbg,colframe=warnborder,leftrule=3pt]
+\small\textbf{Honest Scope (Strict \code{v3.tex} + Phase IV Framing).}
+This document summarizes the equations that the solver \emph{executes} when built and run on a collaborator CPU; no C/Python solver code has been executed in preparing this sheet.
+\begin{itemize}
+  \item \textbf{Unconditional Lean~4 base:} The 13 Lean~4 theorems (\code{Method2PrimeSieve}, \code{KalmarMobiusDuality}, and \code{PrimeTensionLaplacian}) are proved for all $n \ge 2$ and $x > 0$ (zero \code{sorry}s).
+  \item \textbf{VCU118 S2 report role:} Hardware rulebook guardrail audit only---it did \emph{not} analytically prove \S\S 1.1--2.13.
+  \item \textbf{Finite-$L$ enclosures only:} Default targets are \code{cert\_digits = 130}, \code{work\_digits = 190} up to $L = 1.25$ (\code{--extend-L} tests $L = 1.35,\,1.50$). \textbf{$L \to \infty$ remains OPEN (equivalent to RH).}
+  \item \textbf{Strict separation:} Pole-bearing $\zeta(s)$ and pole-free non-principal $L(s,\chi_5)$ are never conflated. Phase IV permanent quarantines (\S 2.1--\S 2.6, \S 2.8, \S 2.9, \S 2.11) and revivable scopes (\S 2.7, \S 2.10, \S 2.12 Part~2) are tagged explicitly.
+\end{itemize}
+\end{tcolorbox}
+
+% =============================================================================
+% Section 1
+% =============================================================================
+\section{Directed-Rounding Ball Layer \& Verification Primitives}
+
+Every real quantity in \code{mpfr\_ball.h} is stored as a closed outward-rounded MPFR interval $x \in [x_{\mathrm{lo}}, x_{\mathrm{hi}}]$ with $x_{\mathrm{lo}}$ rounded down (\code{MPFR\_RNDD}) and $x_{\mathrm{hi}}$ rounded up (\code{MPFR\_RNDU}); complex balls are rectangular enclosures $z = [a_{\mathrm{lo}}, a_{\mathrm{hi}}] + i[b_{\mathrm{lo}}, b_{\mathrm{hi}}]$. Decimal string inputs are parsed twice (\code{RNDD} and \code{RNDU}) for zero input loss. Domain violations, divisions by zero, or non-finite values propagate $[-\infty,+\infty]$ and set status flags.
+
+\textbf{Certified decimal precision.} Computed strictly via \code{mpfr\_log10} (immune to \code{float64} underflow below $10^{-308}$):
+\[
+  d_{\mathrm{abs}}(x) = -\log_{10}\!\bigl(x_{\mathrm{hi}} - x_{\mathrm{lo}}\bigr),
+  \qquad
+  d_{\mathrm{rel}}(x) = -\log_{10}\!\left(\frac{x_{\mathrm{hi}} - x_{\mathrm{lo}}}{\min(|x_{\mathrm{lo}}|, |x_{\mathrm{hi}}|)}\right)
+  \quad \bigl(0 \notin [x_{\mathrm{lo}}, x_{\mathrm{hi}}]\bigr).
+\]
+A ball passes absolute certification when $d_{\mathrm{abs}} \ge d_{\mathrm{cert}}$ (and relative certification when $d_{\mathrm{rel}} \ge d_{\mathrm{cert}}$).
+
+\textbf{Interval-Newton Gauss--Legendre.} From a high-precision midpoint $\hat{x}_i$, a 1-step Interval-Newton enclosure certifies each node $X_1$ and weight $w_i$ on $[-1,1]$ (with singularity-free recurrence $P_k'(x) = P_{k-2}'(x) + (2k-1)P_{k-1}(x)$):
+\[
+  X_1 = \hat{x}_i - \frac{P_n(\hat{x}_i)}{P_n'(X_0)} \subsetneq X_0,
+  \qquad
+  w_i \in \frac{2}{(1 - X_1^2)\,P_n'(X_1)^2}.
+\]
+
+\textbf{Analytic Bernstein lag-quadrature bound.} For composite subpanels of width $h = 2L / n_{\mathrm{sub}}$ and $n_q$ Gauss--Legendre nodes per subpanel, \code{plan\_lag\_quadrature} chooses a Bernstein ellipse of parameter $\rho > 1$ clamped so that the vertical semi-axis satisfies $b_\rho = \frac{h}{4}(\rho - \rho^{-1}) \le \frac{\pi}{2}$ (keeping a clean floor away from the $t = \pm i\pi$ poles of $1/\sinh t$). It computes an explicit \code{MPFR\_RNDU} error envelope and folds it directly into every matrix entry:
+\[
+  E_{\mathrm{Bern}} \le (2L)\,\frac{64}{15}\,\frac{M_\rho}{\rho^{2n_q}(\rho^2 - 1)},
+  \qquad
+  E_{\mathrm{Bern}}^{(1)} = (2L)\,E_{\mathrm{Bern}},
+  \qquad
+  E_{\mathrm{Bern}}^{(2)} = (2L)^2 E_{\mathrm{Bern}}.
+\]
+
+\textbf{Rump verified complex matrix inversion.} Given an approximate inverse $R$ of a ball matrix $A$ (midpoint Gauss--Jordan with partial pivoting), form $E = I - RA$ in complex ball arithmetic. Whenever $\theta_\infty = \|E\|_\infty < 1$, $A$ is proved nonsingular and its inverse is enclosed columnwise by
+\[
+  (A^{-1})_{ij} \in (R + ER)_{ij} + \bigl[-r_j,\,+r_j\bigr](1 + i),
+  \qquad
+  r_j = \frac{\theta_\infty^2}{1 - \theta_\infty}\,\max_k |R_{kj}|_{\mathrm{up}}.
+\]
+
+\textbf{Rump preconditioned congruence SPD/HPD certificate.} Compute a midpoint Cholesky factor $L$ of the symmetrized/Hermitianized midpoint of $B$ ($L L^* \approx B_{\mathrm{mid}}$), invert $Y = L^{-1}$, and evaluate the congruence $M = Y B Y^*$ strictly in ball arithmetic. By Sylvester's law of inertia and Gershgorin's circle theorem, every matrix in the ball $B$ is rigorously positive definite whenever
+\[
+  B \succ 0
+  \;\;\Longleftarrow\;\;
+  \min_{1 \le i \le n}\!\left(\re(M_{ii})_{\mathrm{lo}} - \sum_{j \ne i} |M_{ij}|_{\mathrm{up}}\right) > 0.
+\]
+Extremal eigenvalues of symmetric/Hermitian balls use Householder reduction plus the hardened Sturm--Newton tridiagonal solver (\code{tridiag\_newton.c}, tolerance $2^{-(p-16)}$, bisection cap $p + 128$), combining a ball Rayleigh quotient upper bound with Rump SPD/HPD shifting $B - \mu_{\mathrm{lo}} I \succ 0$ for the lower bound.
+
+% =============================================================================
+% Section 2
+% =============================================================================
+\section{Core Constants, Kernels, \& Suite~0 Self-Tests}
+
+The archimedean constants and continuum kernels (with sign $+$ for pole-bearing $q=1$ modes and $-$ for pole-free $q=5$ modes) are constructed directly in outward-rounded ball arithmetic:
+\begin{align*}
+  c_0(\zeta) &= \gamma_{\mathrm{EM}} + \frac{\pi}{2} + \ln(8\pi), &
+  c_0(\chi_5) &= \gamma_{\mathrm{EM}} - \frac{\pi}{2} + \ln\!\left(\frac{8\pi}{5}\right), &
+  \tan\theta_{\mathrm{DH}} &= \frac{\sqrt{10 - 2\sqrt{5}} - 2}{\sqrt{5} - 1}, \\
+  F_\pm(x) &= \ln\!\left(\frac{1 + e^{-x/2}}{1 - e^{-x/2}}\right) \pm 2\arctan(e^{-x/2}), &
+  \Ksp{\pm}(t) &= \frac{e^{\pm t/2}}{2\sinh t}, &
+  F_+'(x) &= -2\,\Ksp{+}(x).
+\end{align*}
+The root number of $\chi_5$ ($\chi_5(2) = i$) is $\varepsilon(\chi_5) = e^{2i\theta_{\mathrm{DH}}}$. Suite~0 runs the following foundational checks:
+\begin{itemize}
+  \item \textbf{C self-test (\code{arip\_ball\_self\_test}):} Certifies $c_0(\zeta)$, $c_0(\chi_5)$, $\tan\theta_{\mathrm{DH}}$, $1/\sqrt{2}$, $F_+(2.5)$, the zero-prime wall $F_+(L_{\mathrm{wall}}) = c_0(\zeta)$ via Interval Newton, the Lean~4 convexity gap $\frac{1}{2}\bigl(F_+(L-u)+F_+(L+u)\bigr) - F_+(L) > 0$ at $(L,u)=(0.5,0.25)$, GL-32 weight normalization $\sum_{i=1}^{32} w_i - 2 = 0$, and lowest eigenvalues $\chi_0$ ($k=0\ldots 3$) of the even/odd Slepian tridiagonal operators $\mathcal{L}_c = -\frac{d}{dt}((1-t^2)\frac{d}{dt}) + c^2 t^2$ at $N=136$, $c=180$.
+  \item \textbf{Lean~4 arithmetic sanity (\code{mp.iv}):} Verifies \code{method2}$(n) = 0 \iff n$ prime and divisor-sum gap $d(n)-2 \ge 2$ for composites ($2 \le n \le 60$); Kalm\'ar values $f(p^k)=2^{k-1}$ and non-multiplicativity $f(6)=3 \ne f(2)f(3)$; and strict positivity/monotonicity of $F_+$.
+  \item \textbf{Zero anchors \& Theorem~F1.6 (\code{work\_digits + 20}):} Brackets $\gamma_1,\ldots,\gamma_5$ of $\zeta(\frac{1}{2}+it)$ via Hardy $Z(t)$ sign changes and $\gamma_1^{\mathrm{DH}}$ of $f_{\mathrm{DH}}(\frac{1}{2}+it)$ via completed real phase sign change (evaluated in \code{mp.mp} with endpoint checks, not pure \code{mp.iv} $\zeta$/$L$). Locates an off-line zero $\rho_{\mathrm{off}}$ of $f_{\mathrm{DH}}$ with $\re(\rho_{\mathrm{off}}) > 1$, checks complex Krawczyk contraction
+  \[
+    \left|\frac{f_{\mathrm{DH}}(z_0)}{f_{\mathrm{DH}}'(z_0)}\right| + 2\left|\frac{f_{\mathrm{DH}}''(z_0)}{f_{\mathrm{DH}}'(z_0)}\right| r_{\mathrm{box}}^2 < r_{\mathrm{box}},
+  \]
+  and verifies the Theorem~F1.6 negative-lobe ratio $2\bigl(\cosh(\delta_{\mathrm{off}} v)-1\bigr)/\Ksp{+}(v) > 1$ at integer cycle $v = 2\pi m / \im(\rho_{\mathrm{off}})$.
+  \item \textbf{Optional FLINT/Arb cross-check:} When \code{python-flint} is installed, confirms interval overlap between \code{arb} and \code{mp.iv} enclosures of $c_0(\zeta)$ and $c_0(\chi_5)$.
+\end{itemize}
+
+% =============================================================================
+% Section 3
+% =============================================================================
+\section{Suite~1: Finite-\texorpdfstring{$L$}{L} Ground-State Certification}
+
+Suite~1 uses formula-driven witness parameters (zero hardcoded tables) across finite $L$ (baseline up to $L=1.25$; $L=1.35, 1.50$ with \code{--extend-L}), executing both parity sectors $p \in \{0\text{ (even)},\,1\text{ (odd)}\}$ and a full chord cross-check (\code{arip\_ball\_operator\_audit}).
+
+\subsection{Step~1: Pure Markovian Slepian--Schur (\code{arip\_ball\_step1\_markovian\_slepian})}
+
+On $[-L, L]$ with bandwidth $W_1$ ($c = W_1 L$), the orthonormal prolate spheroidal basis $\{\Phi_a\}_{a=0}^{D-1}$ of parity $p$ is built from the hardened Slepian tridiagonal eigenvectors expanded in normalized Legendre modes $P_{2k+p}(u/L)$. To evaluate the archimedean symbol $a(\omega) = \re\psi(\frac{1}{4}+i\frac{\omega}{2}) - \psi(\frac{1}{4})$ without subtractive cancellation, the solver builds even Bernoulli numbers from tangent numbers $T_m$,
+\[
+  |B_{2m}| = \frac{2m\,T_m}{4^m(4^m - 1)}, \qquad B_{2m} = (-1)^{m-1}|B_{2m}|,
+\]
+shifts $w = \frac{1}{4} + K_{\mathrm{sh}} + i\frac{\omega}{2}$, and bounds the asymptotic digamma remainder via Olver/DLMF~5.11.2:
+\[
+  |R_{M_B}(w)| \le \frac{2^{M_B+1}\,|B_{2M_B+2}|}{(2M_B+2)\,|w|^{2M_B+2}}.
+\]
+Fourier transforms $\widehat{\Phi}_a(\omega)$ use Miller backward recurrence plus Neumann normalization for spherical Bessel $j_m(\omega L)$, inflated by exact $j_0, j_1$ defects, the 3-term recurrence residual, and 1-Lipschitz input radius propagation. With frequency weight $\frac{1}{\pi}\bigl(a(W_1) - a(\omega)\bigr)$, $m = a(W_1) - c_0(\zeta)$, full band-limited trace $\Tr_{\mathrm{full}}(B) = \frac{1}{\pi}\int_0^{W_1} (a(W_1)-a(\omega))\bigl(L + (-1)^p \frac{\sin(2\omega L)}{2\omega}\bigr)d\omega$, and \code{mp.iv} Perron--Krylov tail bound
+\[
+  \Pi_L(W_1) = \frac{2L}{\pi W_1}\left(1 + \frac{\ln(1+W_1)}{2W_1}\right) + \frac{1}{\pi W_1^2} + \frac{2^{-k}}{W_1^2},
+\]
+the solver forms $B_{DD} = \widehat{\Phi}^T \diag(w_{\mathrm{def}})\widehat{\Phi}$, the real-space operators $A_{DD}$ and $A_{DD}^{(2)}$ on prime-breakpoint panels of $[0,L]$ (adding the discrete prime shifts $\Lambda(n)n^{-1/2}[\Phi(u-\ln n)+\Phi(u+\ln n)]$), and verifies:
+\[
+  m_\perp = m - \bigl(\Tr_{\mathrm{full}}(B) - \Tr(B_{DD})\bigr) - \Pi_L(W_1) > \tau,
+  \qquad
+  S = (m - \tau) I_D - A_{DD} - \frac{A_{DD}^{(2)} - A_{DD}^2}{m_\perp - \tau}.
+\]
+A Courant--Fischer Rump SPD certificate checks $H = V_{\mathrm{hi}}^T S V_{\mathrm{hi}} \succ 0$, where $V_{\mathrm{hi}}$ spans the top $D - \mathrm{idx}$ eigenvectors of $S$ ($\mathrm{idx} = r_{\mathrm{sub}}$ for even, $r_{\mathrm{sub}}-1$ for odd), certifying $\lambda_{\mathrm{idx}}(S) > 0$.
+
+\subsection{Step~2: Parity-Complete Lehmann--Temple Pencil (\code{arip\_ball\_step2\_certify})}
+
+In the $M$-mode parity Legendre basis $\{e_k\}$ on $[-L,L]$, the solver constructs $W_{\mathrm{mat}}$ from the pole rank-1 term $\pm 2\,\mathrm{pole}\,\mathrm{pole}^T$ (with $\mathrm{pole}_k = 2\int_0^L \{\cosh,\sinh\}(u/2) e_k(u)\,du$), diagonal $F_+(2L)-c_0(\zeta)$, the continuum lag integral with shift overlaps $S(t)$ (folding $E_{\mathrm{Bern}}$), and prime-orbit subtractions $2\Lambda(n)n^{-1/2}S(\ln n)$.
+
+After partitioning $[0,L]$ at all prime breakpoints $L - \ln n$, the near-wall panel is geometrically bisected until every interior panel satisfies Bernstein parameter $\rho \ge 2 + \sqrt{3}$. On the singular endpoint panel $x = L - u \in [0, w_{\mathrm{last}}]$, $F_+(x)$ is split as $F_{\mathrm{reg}}(x) + \ln(w_{\mathrm{last}}/x)$ and integrated against exact rational Legendre $\ln$ and $\ln^2$ moments ($k \ge 1$):
+\[
+  m_0^{(1)} = 2, \quad m_k^{(1)} = \frac{2}{k(k+1)},
+  \qquad
+  m_0^{(2)} = 4, \quad m_k^{(2)} = \frac{4}{k(k+1)}\left(2 H_k - \frac{1}{k(k+1)}\right),
+  \quad H_k = \sum_{j=1}^k \frac{1}{j}.
+\]
+On the $r$-dimensional Ritz subspace (with an optional higher-order quadrature cross-check and optional full-space $M \times M$ Lehmann pencil), the solver forms $(G_r, W_r, W_r^{(2)})$ and certifies the generalized symmetric pencil:
+\[
+  A_r = \tau G_r - W_r \succ 0,
+  \qquad
+  B_r = \tau^2 G_r - 2\tau W_r + W_r^{(2)},
+  \qquad
+  B_r c = \gamma A_r c.
+\]
+Rump SPD certificates confirm both $A_r \succ 0$ and $\gamma_{\mathrm{hi}} A_r - B_r \succ 0$, giving the rigorous ground-state enclosure $\mu_0(L, p) \in [\tau - \gamma_{\mathrm{hi}},\,(W_r)_{00,\mathrm{hi}}]$ and certifying all $r$ lowest modes strictly positive whenever $\tau - \gamma_{\mathrm{hi}} > 0$.
+
+% =============================================================================
+% Section 4
+% =============================================================================
+\section{Suites~2 \& 3: 7-Mode Operator Audit, Dual-Descent, \& Phase IV}
+
+The unified ball engine \code{arip\_ball\_operator\_audit} operates on the $K$-mode orthonormal Legendre basis on $[-L,L]$, $e_k(u) = \sqrt{(2k+1)/(2L)}\,P_k(u/L)$. Let $S(\ell)_{ij} = \int_{-L+\ell}^L e_i(u) e_j(u-\ell)\,du$ and let $H_{\mathrm{Hilb}}$ be the exact Legendre--Hilbert matrix
+\[
+  (H_{\mathrm{Hilb}})_{ab} = -\frac{\sqrt{(2a+1)(2b+1)}}{2(a-b)(a+b+1)} \quad (a + b \text{ odd}),
+  \qquad
+  (H_{\mathrm{Hilb}})_{ab} = 0 \quad (a + b \text{ even}).
+\]
+With shift parameter $z = \sigma + i\gamma_0$, pole kernel $K_{\mathrm{pole}}(t) = 2\mathbf{1}_{\mathrm{pole}}\cosh(t/2)$, and optional Gate~2a quartet kernel $K_{\mathrm{off}}(t) = 2\mathbf{1}_{\mathrm{mode}=5}(\cosh(\delta t) - 1)\cos(\gamma_{\mathrm{off}}t)$, the solver assembles the causal operator $K_M$, its $\sigma$-derivatives $\partial_\sigma K_M, \partial_\sigma^2 K_M$, and the M\"obius operator $M_M$:
+\begin{align*}
+  K_M &= \frac{F_\pm(2L)-c_0}{2}I + H_{\mathrm{Hilb}}
+       + \int_0^{2L}\!\left[\Ksp{\pm}(t)I - \frac{S(t)+S(t)^T}{4t}
+         + \left(\frac{1}{2t} + e^{-zt}\bigl(K_{\mathrm{pole}}(t) + K_{\mathrm{off}}(t) - \Ksp{\pm}(t)\bigr)\right)S(t)\right]dt \\
+      &\qquad - \sum_{\ln g < 2L} \Lambda(g)\,g^{-(1/2+z)}\,S(\ln g), \qquad
+  M_M = I + \sum_{\ln g < 2L} \mu(g)\,g^{-(1/2+z)}\,S(\ln g).
+\end{align*}
+The continuum derivatives differentiate $e^{-zt}$ by $-t$ and $t^2$, and discrete shifts differentiate $g^{-(1/2+z)}$ by $-\ln g$ and $(\ln g)^2$. From $(K_M, \partial_\sigma K_M, \partial_\sigma^2 K_M, M_M)$, the solver constructs and rigorously certifies:
+\begin{align*}
+  W_M &= K_M + K_M^*, &
+  T_M &= W_M - \sigma\,\partial_\sigma W_M, &
+  R_M &= (K_M + I)^{-1}\;\text{(Rump)}, \\
+  S_M &= I - 2 R_M, &
+  D_M &= I - S_M^* S_M = 2 R_M^* W_M R_M, &
+  \|S_M\| &= \sqrt{1 - \lambda_{\min}(D_M)},
+  \quad
+  \|Z^{-1}\| = \sqrt{\lambda_{\max}(M_M^* M_M)}.
+\end{align*}
+Every call audits four structural invariants:
+\begin{enumerate}[leftmargin=1.5em,itemsep=1pt,topsep=1pt]
+  \item \textbf{Dual-descent sign agreement:} $\sgn\bigl(\lambda_{\min}(W_M)\bigr) \stackrel{!}{=} \sgn\bigl(1 - \|S_M\|\bigr)$.
+  \item \textbf{Defect identity:} $\|D_M - 2 R_M^* W_M R_M\|_{\max} / \|D_M\|_{\max}$.
+  \item \textbf{Sub-block PDE \& commutator identities} using the Jacobi matrix $(M_u)_{k,k+1} = L(k+1)/\!\sqrt{(2k+1)(2k+3)}$:
+  \[
+    \partial_\sigma^2 W_M = \bigl[M_u,[M_u, W_M]\bigr] \quad (\text{on } (K-2)\times(K-2)),
+    \qquad
+    \partial_\sigma M_M = [M_M, M_u] \quad (\text{on } (K-1)\times(K-1)).
+  \]
+  \item \textbf{Arithmetic factorization identity:} $\max_{\ln g < 2L}\bigl|\sum_{d \mid n} \mu(d)\,c(n/d)\ln g(n/d) - \Lambda(n)\bigr|$.
+\end{enumerate}
+
+\textbf{Sweep coverage.} Suite~2 sweeps $(L, \sigma, \gamma_0, K_{\mathrm{leg}})$ for $\zeta(s)$ (\code{mode=0}) and $L(s,\chi_5)$ (\code{mode=1}) alongside the open-interior anchor $\sigma_{\mathrm{pen}} = \frac{1}{2}$ and zero-prime wall $L_{\mathrm{wall}}$ (explicitly scoped away from $\sigma = 0$, $L \to \infty$). Suite~3 runs the decontaminated Phase~IV matrix below:
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}c l c c c X@{}}
+\toprule
+Mode & Object & $q$ & Pole & Euler / FE & Definition \& Phase IV Audit Role \\
+\midrule
+0 & TRUE $\zeta(s)$ & 1 & Yes & Yes / Yes & $c(n)=1$, $\Lambda(p^k)=\ln p$ (RH open; primary target). \\
+1 & $L(s, \chi_5)$ & 5 & No & Yes / Yes & $\chi_5(1,2,3,4)=(1,i,-i,-1)$ (GRH open; pole-free). \\
+2 & Authentic $f_{\mathrm{DH}}(s)$ & 5 & No & No / Yes & $c(1,2,3,4)=(1,\kappa,-\kappa,-1)$, $\kappa=\tan\theta_{\mathrm{DH}}$; $\re\rho>1$ zeros. \\
+3 & Gate~1a ($\Lambda \mapsto 1$) & 1 & Yes & No / No & $\Lambda(n)=1$, $c(n)=\frac{1}{\ln n}\sum_{d\mid n,\,d\ge 2}c(n/d)$; $1/F_{1a}$ entire. \\
+4 & Gate~1b-toy $(2.1,2.9)$ & 1 & Yes & Yes / No & Perturbs primes $2 \to 2.1,\,3 \to 2.9$ (contaminated control). \\
+5 & Gate~2a (quartet) & 1 & Yes & Yes / Yes & Injects $1/2 \pm \delta \pm i\gamma_{\mathrm{off}}$; bisects $\sigma_1(\delta)$, checks $|\delta|=\frac{1}{2\sqrt{2}}$. \\
+6 & Gate~1b-clean Beurling & 1 & Yes & Yes / No & Genuine zeros $\rho = 0.65 \pm 6i$ (tested at $\gamma_0 = 6.0$; see below). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+For \code{mode=6}, generalized prime logarithms $U_k = \ln g_k$ are enclosed by solving
+\[
+  P_B(e^U) = \int_{\ln 2}^{U} \frac{e^u}{u}\,du - 2\,\mathbf{1}_{U > \ln 8}\int_{\ln 8}^{U} \frac{e^{0.65\,u}\cos(6u)}{u}\,du = k - \frac{1}{2}
+\]
+via bisection plus safeguarded Interval Newton, then enumerating generalized integers $\sum e_i U_i < 2L$. For real modes ($0,2,3,4,5,6$), enabling \code{do\_parity\_split} executes an unconditionally stable Nyquist-subpanel ball even/odd split on the modulated basis $\{\cos(\gamma_0 u)P_{\mathrm{even}},\,\sin(\gamma_0 u)P_{\mathrm{odd}}\}$ vs.\ $\{\sin(\gamma_0 u)P_{\mathrm{even}},\,\cos(\gamma_0 u)P_{\mathrm{odd}}\}$, certifying $\lambda_0^{\mathrm{even}}, \lambda_0^{\mathrm{odd}}, \lambda_0^{\mathrm{odd}}-\lambda_0^{\mathrm{even}}$ and Rayleigh slopes $\lambda_0' = v_0^T(\partial_\sigma W_p)v_0 / (v_0^T G_p v_0)$ via Cholesky congruence $C = Y W_p Y^T$. Suite~3 also bisects the Gate~2a parity crossing $\sigma_1(0.25)$ and the Gate~2b critical threshold $L_{\mathrm{crit}}^{\mathrm{DH}}$ at $\gamma_0 = 80.5$, stopping cleanly if a sign ball hits~$0$.
+
+% =============================================================================
+% Section 5
+% =============================================================================
+\section{Suite~4 (Phase~V Branches 5A/5B/5C) \& Suite~5 Audit Gate}
+
+\textbf{Branch 5A ($\zeta$, pole-bearing, \code{mp.iv}).} Certifies that naive primorial truncation fails even under RH because of the $s=1$ pole: for $P \in \{2,3,5,7,11\}$, the residue $\Res_{s=1}\bigl(\mathcal{E}_P(s)\zeta(s)\bigr) = \prod_{p\le P}(1 - p^{-1}) > 0$ is strictly nonzero, so $\mathcal{E}_P(1+\varepsilon)\zeta(1+\varepsilon) \sim \varepsilon^{-1}\prod_{p\le P}(1-p^{-1})$ diverges as $\varepsilon \to 0^+$. By contrast, the M\"obius partial sum $\mathcal{M}_N(s) = \sum_{n=1}^N \mu(n)n^{-s}$ is checked at $s=2$ against $1/\zeta(2) = 6/\pi^2$, alongside an explicit pole-cancelling multiplier $C(s) = 1 - 2^{1-s}$ satisfying $C(1) = 0$.
+
+\textbf{Branch 5B (pole-free $L(s,\chi_5)$, \code{arip\_ball\_global\_wake\_and\_dpe}).} Using the exact archimedean Jacobi-theta kernels
+\[
+  G_{\mathrm{arch}}^{(1)}(v) = 2\bigl(2\pi^2 e^{4.5 v} - 3\pi e^{2.5 v}\bigr)e^{-\pi e^{2v}},
+  \qquad
+  G_{\mathrm{arch}}^{(5)}(v) = 2\sqrt{\frac{\pi}{5}}\,e^{1.5 v}e^{-(\pi/5)e^{2v}},
+\]
+and the ball-enclosed rough kernel $\Phi_{>P}(u) = \sum_{m=1,\,(m,P\#)=1}^{M_{\mathrm{det}}} c(m)\,m^{-1/2}\,G_{\mathrm{arch}}^{(q)}(u + \ln g_m) \pm \varepsilon_{\mathrm{tail}}$, with tail bound $\varepsilon_{\mathrm{tail}} = \max\!\bigl\{10^{-(d_{\mathrm{work}}+8)},\,16\max_{M_{\mathrm{det}}-9 \le m \le M_{\mathrm{det}}} |\text{term}_m|\bigr\}$. At $u = -0.25$, the solver evaluates the Poisson parity defect and multi-prime reflected commutator across $P \in \{2,3,5,7,11\}$ (with $J_F\Phi(v) = \varepsilon(\chi_5)\overline{\Phi(-v)}$ for \code{mode=1} and $J_F\Phi(v)=\Phi(-v)$ for real modes; \code{mode=6} explicitly returns \code{supported: false}, \code{rc = -3}):
+\[
+  \delta_{\mathrm{par}} = \frac{\bigl|\Phi(u) - (J_F\Phi)(u)\bigr|}{|G_{\mathrm{arch}}^{(q)}(u)|},
+  \qquad
+  \mathcal{D}_{\mathrm{PE}}^{(\le P)}(u) = \frac{\bigl|\Phi_{>P}(u) - \sum_{d \mid P\#} \mu(d)\,c(d)\,d^{-1/2}\,(J_F\Phi)(u + \ln d)\bigr|}{|G_{\mathrm{arch}}^{(q)}(u)|}.
+\]
+
+\textbf{Branch 5C (exterior wake \& smooth window, \S 2.10 revival).} Computes the Riemann--Siegel conductor-scaling ratio $R_{\mathrm{RS}} = \frac{1}{L}\ln\bigl(\frac{q|\gamma_0|}{2\pi}\bigr)$ and deterministic horizon $U_{\max} = L + \max(0,\ln\frac{q|\gamma_0|}{2\pi}) + \frac{4\ln 10}{2p_{\mathrm{bump}}-1}$ on geometric Bernstein panels (ratio $1.45$, explicitly flagging \code{M\_ext\_truncated} if $M_{\mathrm{ext}} > 50{,}000$). The sharp cut at $u=L$ ($\varepsilon_{\mathrm{sm}} = 0$) is compared against a raised-cosine exterior mask ($\varepsilon_{\mathrm{sm}} \in \{L/8, L/4, L/2\}$):
+\[
+  w_{\mathrm{ext}}(u) =
+  \begin{cases}
+    0, & u \le L - \varepsilon_{\mathrm{sm}}, \\
+    \frac{1}{2}\!\left(1 - \cos\dfrac{\pi\bigl(u - (L - \varepsilon_{\mathrm{sm}})\bigr)}{2\varepsilon_{\mathrm{sm}}}\right), & |u - L| < \varepsilon_{\mathrm{sm}}, \\
+    1, & u \ge L + \varepsilon_{\mathrm{sm}}.
+  \end{cases}
+\]
+With $C_c^{p_{\mathrm{bump}}}$ Legendre bump basis vectors $h_k(u) = \sum_{m=1}^{M_{\mathrm{ext}}} c(m)m^{-1/2}\bigl(1 - x_m^2\bigr)^{p_{\mathrm{bump}}} e^{i\gamma_0(u-\ln m)} P_k(x_m)$ ($x_m = \frac{u-\ln m}{L} \in (-1,1)$) and weighted partner $\tilde{h}_k(u)$ (inserting $\ln m$), the solver assembles the Hermitian matrices
+\[
+  (M_{\mathrm{out}})_{ij} = \int w_{\mathrm{ext}}(u)\,\overline{h_i(u)}\,h_j(u)\,du,
+  \qquad
+  (G_{\mathrm{gap}})_{ij} = \int w_{\mathrm{ext}}(u)\,\bigl(\overline{h_i}\tilde{h}_j + \overline{\tilde{h}_i}h_j - c_0\,\overline{h_i}h_j\bigr)\,du,
+\]
+certifies $M_{\mathrm{out}} \succ 0$ via Rump HPD, reduces the pencil $G_{\mathrm{gap}} c = \mu M_{\mathrm{out}} c$ via midpoint Hermitian Cholesky congruence $C = L^{-1} G_{\mathrm{gap}} L^{-*}$, back-solves $x_0 = L^{-*} v_0$ for a rigorous ball Rayleigh quotient upper bound $\mu_{\mathrm{hi}}$, and certifies the lower bound via Rump HPD of $G_{\mathrm{gap}} - \mu_{\mathrm{lo}} M_{\mathrm{out}} \succ 0$.
+
+\subsection{Suite~5: ARIP Audit Gate \& Receipt Summary}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}c l X l@{}}
+\toprule
+Suite & Entry Point(s) & Primary Equations Certified & Key Audit / Alarm Checks \\
+\midrule
+0 & \code{self\_test} + \code{mp.iv}/Arb & Constants, $L_{\mathrm{wall}}$, Lean~4 gaps, Slepian $\chi_0$, $\gamma_1$--$\gamma_5$, $f_{\mathrm{DH}}$ Krawczyk & \code{gl32\_rc=0}, sign changes, F1.6 lobe \\
+1 & \code{step1} + \code{step2} + \code{op\_audit} & $m_\perp > \tau$, $H = V_{\mathrm{hi}}^T S V_{\mathrm{hi}} \succ 0$, $B_r c = \gamma A_r c$, chord split & CF-SPD, $A_r \succ 0$, $\mu_0 > 0$ (finite $L$) \\
+2 & \code{operator\_audit} + \code{mp.iv} & $(L,\sigma,\gamma_0,K)$ grid on $\zeta$ \& $L(s,\chi_5)$, $\sigma_{\mathrm{pen}}=\frac{1}{2}$ anchor & HPD certs, $\sgn W = \sgn(1-\|S\|)$ \\
+3 & \code{operator\_audit} (7 modes) & Decontaminated $7\times 3$ matrix, parity split, $\sigma_1(\delta)$, $L_{\mathrm{crit}}^{\mathrm{DH}}$ & Defect, PDE, commutator, factor. \\
+4 & \code{mp.iv} + \code{global\_wake\_dpe} & 5A pole residue; 5B $\delta_{\mathrm{par}}, \mathcal{D}_{\mathrm{PE}}^{(\le P)}$; 5C $R_{\mathrm{RS}}, w_{\mathrm{ext}}, \mu_0^{\mathrm{gap}}$ & \code{wake\_gap\_hpd}, \code{M\_ext\_trunc.} \\
+5 & \code{run\_suite\_5\_audit} & Exact \code{Decimal} scan across all recorded balls & Alarms below + SHA-256 manifest \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Suite~5 streams every case to \code{arip\_130d\_cases.jsonl} and emits \code{arip\_130d\_sweep\_receipt.json} tracking $d_{\mathrm{abs}}^{\min}$, $d_{\mathrm{rel}}^{\min}$, worst backward residual, worst $\theta_\infty$, worst PDE/defect/factorization error, $\sgn W$ vs.\ $\sgn(1-\|S\|)$ agreement, and SHA-256 digests of all sources and \code{libarip\_ball\_solver.so}. It raises alarms on any: \code{INVALID\_OR\_INFINITE\_BALL}, \code{BELOW\_CERT\_ABS\_DIGITS}, \code{BELOW\_CERT\_REL\_DIGITS} (under \code{--strict-rel}), \code{SIGN\_DISAGREEMENT\_W\_VS\_S}, or \code{M\_EXT\_TRUNCATED}, exiting~\code{0} iff \code{degeneration\_free} is true.
+
+\end{document}

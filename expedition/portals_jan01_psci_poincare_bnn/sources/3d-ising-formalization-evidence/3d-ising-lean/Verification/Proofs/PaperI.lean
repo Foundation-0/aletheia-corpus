@@ -1,0 +1,8 @@
+import Ising.PaperI.Anisotropic.Functions.DifferentialTranscendence
+import Ising.Shared.Consequences.DifferentialEquations.Specialization
+import Ising.PaperI.Anisotropic.Functions.CyclotomicPole
+import Ising.Shared.LowTemperature.Expansion.FormalObstruction
+import Ising.PaperI.LowTemperature.ThermodynamicFunctions
+import Ising.Shared.Isotropic.Partition.PartitionSpan
+import Ising.PaperI.Isotropic.Independence.IndependenceAndTranscendence
+import Ising.Shared.Theta.Growth.GrowthTheorem

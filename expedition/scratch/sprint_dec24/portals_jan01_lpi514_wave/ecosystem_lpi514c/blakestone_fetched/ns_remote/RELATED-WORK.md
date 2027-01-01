@@ -1,0 +1,5 @@
+# Primary dependency and scope
+
+OpenAI math family 388, December 31, 2026 release, pinned at a2bbc6fd79ca59f967fa6599169d1e688ca75185. Paper IV, *Robust blowup in unforced 3D Navier–Stokes IV: Stability of a self-sustaining cascade*, actual Theorem 1.1: smooth compact center, open L-infinity basin, uniform finite lifespan and unique first singular site. Paper V, *Returning profiles and control across viscosities*, Theorems 1.1, 1.3 and Corollary 1.4: preparation and prescribed event observations. Direct immutable source links in paper.md.
+
+The result is conditional on the exact uniform L-infinity basin reported in IV. Its proof uses ordinary scaling, translations, and a finite-dimensional right inverse to impose exact finite initial probe and moment constraints with an entirely remote perturbation small in specified subcritical norms. It does not reprove or independently validate the founding unforced singularity claim. It is a static initial observation result, not invisibility to a full time history or a hardware/experiment assertion. No Lean formalization is asserted.

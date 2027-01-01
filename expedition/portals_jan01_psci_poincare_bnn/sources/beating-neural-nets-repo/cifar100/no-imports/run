@@ -1,0 +1,95 @@
+#!/bin/sh
+set -eu
+src=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+show_usage() {
+    cat >&2 <<'USAGE'
+run data test|val /path/to/cifar-100-python    Prepare raw pixels in the current directory.
+run export MODEL NEW_DIRECTORY [--fit]         Export exactly the files needed for inference.
+run predict DIRECTORY PIXEL_FILE              Write one byte per image to stdout.
+run score PREDICTION_FILE                      Grade previously generated predictions.
+run check                                     Recount all published results without CIFAR.
+run check MODEL [--fit]                        Reproduce one row from the official dataset.
+USAGE
+    exit 64
+}
+[ "$#" -gt 0 ] || show_usage
+action=$1; shift
+case ${JOBS:=1} in 0*|*[!0-9]*) echo 'JOBS must be a positive decimal integer.' >&2; exit 64 ;; esac
+export JOBS
+absolute_path() {
+    case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac
+}
+
+tmp=$(mktemp -d)
+tmp=$(CDPATH='' cd -- "$tmp" && pwd)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+case $action in
+    data)
+        [ "$#" = 2 ] || show_usage
+        case $1 in test|val) ;; *) show_usage ;; esac
+        dataset=$(CDPATH='' cd -- "$2" && pwd)
+        printf '%s\n' "$1" "$dataset" | python3 -I -S "$src/data.py"
+        ;;
+    export)
+        case $# in 2) fit=no ;; 3) [ "$3" = --fit ] || show_usage; fit=yes ;; *) show_usage ;; esac
+        dest=$(absolute_path "$2")
+        if [ -e "$dest" ] || [ -L "$dest" ]; then echo "Already exists: $dest" >&2; exit 1; fi
+        if [ -f .split ] && [ "$(cat .split)" = val ]; then fit=yes; fi
+        ln -s "$PWD/train.x" "$PWD/train.y" "$tmp"
+        (cd "$tmp" && sh "$src/payload.sh" "$1" "$fit")
+        mkdir "$dest"
+        mv "$tmp"/deploy/* "$dest/"
+        ;;
+    predict)
+        [ "$#" = 2 ] || show_usage
+        d=$(absolute_path "$1")
+        query=$(absolute_path "$2")
+        [ -f "$query" ] && [ -r "$query" ] || { echo "Cannot read $query" >&2; exit 1; }
+        n=$(wc -c <"$query")
+        if [ "$n" -eq 0 ] || [ "$n" -gt 30720000 ] || [ $((n%3072)) -ne 0 ]; then
+            echo 'Supply 1 to 10,000 complete planar RGB images.' >&2; exit 1
+        fi
+        if [ -x "$d/run" ]; then
+            if [ -f "$d/train.x" ]; then
+                "$d/run" <"$d/train.x" 3<"$d/train.y" 4<"$query"
+            elif [ -f "$d/model" ]; then
+                "$d/run" <"$query" 3<"$d/model"
+            else
+                "$d/run" <"$query"
+            fi
+        elif [ -f "$d/predict.wasm" ]; then
+            cat "$d/predict.wasm" "$query" | node "$src/wasm/cli.cjs" "$(wc -c <"$d/predict.wasm")"
+        else
+            cd "$tmp"
+            ln -s "$query" query.x
+            ln -s "$d/predict.py" .
+            if [ -f "$d/batch.sh" ]; then
+                ln -s "$d/model" .
+                bash "$d/batch.sh" "$JOBS"
+            else
+                ln -s "$d/m" .
+                python3 -I -S predict.py
+            fi
+            cat pred
+        fi
+        ;;
+    score)
+        [ "$#" = 1 ] || show_usage
+        printf '%s\n' score "$1" | python3 -I -S "$src/data.py"
+        ;;
+    check)
+        if [ "$#" = 0 ]; then
+            sh "$src/results/compare.sh" "$tmp"
+        else
+            name=$1; shift
+            split=$(cat .split) || { echo 'Run the data command first.' >&2; exit 1; }
+            "$src/run" export "$name" "$tmp/payload" "$@"
+            (cd "$tmp/payload" && wc -c ./*)
+            "$src/run" predict "$tmp/payload" query.x >"$tmp/pred"
+            "$src/run" score "$tmp/pred"
+            sh "$src/results/compare.sh" "$tmp" "$split" "$name"
+        fi
+        ;;
+    *) show_usage ;;
+esac

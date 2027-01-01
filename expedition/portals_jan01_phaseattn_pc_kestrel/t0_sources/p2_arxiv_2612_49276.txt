@@ -1,0 +1,2972 @@
+Scaling Predictive Coding to Large Language Models
+Matteo Forasassi1,2 , Chang Qi2 , Tommaso Salvatori1,2
+1
+
+Relational Intelligence, Inc
+
+2
+
+TU Wien
+
+arXiv:2612.49276v1 [cs.LG] 30 Dec 2026
+
+{Matteo,Tommaso}@rel-int.ai
+
+Abstract. Predictive coding (PC) is a brain-inspired learning algorithm that approximates gradients by
+letting the activities of a neural network settle to a minimum of an energy, using only local computations.
+In deep models, however, this relaxation does not converge in practical time, making predictive codingbased transformers limited to two-layer toy models. We address this by noting that (i) the prediction
+error of every layer can be weighted by any positive factor without changing the update at convergence,
+allowing us to set these factors from how much the network amplifies the signal up to each layer, computed
+with local information; and (ii) heavy-ball momentum allows settling to converge with a number of steps
+that grows at most linearly with depth, making convergence feasible. However, in single precision, the
+small changes reaching early layers are still lost to rounding. To this end, we show that (iii) storing the
+response of each layer to the nudge separately from its activity avoids this, either by solving the linearized
+problem directly (TanPC) or online, without a frozen copy of the forward pass (∆PC). Both allow the
+use of PC to pretrain a Qwen3-0.6B language model on 1B tokens to the perplexity of backpropagation,
+and to train a vision transformer on ImageNet to the same accuracy: by far the largest transformer
+models trained with PC to date. We also study the performance under hardware non-idealities, and show
+that this settling also tolerates asynchronous updates, device mismatch, saturation and 3-bit weights.
+Code: github.com/rel-int/ScalingPCtoLLMs
+
+1
+
+Demo: rel-int.github.io/ScalingPCtoLLMs
+
+Introduction
+
+Deep neural networks underlie many recent advances in machine learning, from image recognition and generation
+(Dosovitskiy et al., 2021; Peebles and Xie, 2023) to large language models, and their progress has come mostly
+from scale: state-of-the-art models range from billions (Touvron et al., 2023) to trillions (Kimi Team, 2025) of
+parameters, and training them consumes vast computational resources. This makes energy-efficient hardware,
+and learning algorithms that can run on it, an important research direction. Predictive coding is one such
+algorithm: its learning rule is local and its inference is the relaxation of an energy, which makes it a candidate
+for analog and other physical hardware. Initially developed in the neurosciences as a model of learning and
+information processing in the brain (Rao and Ballard, 1999; Friston, 2005), this algorithm was later shown
+to approximate backpropagation when used to train neural networks (Whittington and Bogacz, 2017). This
+approximation becomes exact in an infinitesimal inference limit, in which the equilibrium reached after the label
+is presented stays close to the feedforward state (Millidge et al., 2023), and can be made arbitrarily precise using
+finite differences and equilibrium propagation (Scellier and Bengio, 2017; Zucchet and Sacramento, 2022).
+While in practice predictive coding has been successfully used to train medium-sized image classification models
+(Qi et al., 2026), recent works reveal a persistent problem: as networks become deeper, performance degrades
+abruptly due to the ill-conditioning of inference (Innocenti et al., 2025). Consequently, performance on deep
+models remains poor, with no work successfully training transformers beyond two layers via relaxation (Salvatori
+et al., 2024; Pinchetti et al., 2022). To address this, multiple works either run the relaxation for only a small
+number of steps (Pinchetti et al., 2025), or avoid the relaxation altogether, performing a single backprop-like
+backward pass (Baskakovs et al., 2026). This gives up, partially or totally, the advantages of the relaxation in
+terms of convergence and hardware suitability (Song et al., 2024). Why, then, is training with predictive coding
+so hard, if at equilibrium its update approximates backpropagation arbitrarily well?
+The answer is that these results assume the equilibrium is reached, and at depth it rarely is. We study this in the
+case where the label enters through a small nudge of the output rather than a clamp. For small nudges, inference
+1
+
+reduces to a linear system whose matrix depends on the network only through the Jacobians of every layer at the
+feedforward state, so the conditioning analysis that Innocenti et al. (2025) developed for deep linear networks
+extends to any differentiable network. We show that the condition number, which sets the number of relaxation
+steps, grows with the gains between layers, and hence with depth and during training. Our experiments show
+that on a 6-block transformer (Vaswani et al., 2017), even 1000 relaxation steps leave the update with a cosine
+of at most 0.6 with the backpropagation gradient. As most recent works run inference for far fewer than 100
+steps, the update that such models compute in practice is not the one the theory describes.
+Since the condition number already exceeds 105 on a 6-block transformer, running that many steps at every batch
+is infeasible, so we make two changes. First, we extend the observation of Rosenbaum (2022), who showed that
+the weight update does not depend on the precisions of the individual layers. Such precisions can therefore be set
+from the gain of the network up to that layer, computed at every training step with local messages. This puts
+all layers on the same scale, and bounds the condition number by the square of the depth, independently of the
+weights. To reduce this dependence further, we relax with heavy-ball momentum (Polyak, 1964), which allows
+us to reach the equilibrium in a number of steps that now grows at most linearly with depth. With these two
+changes, 50 relaxation steps in double precision train a 6-block transformer to the perplexity of backpropagation,
+with an update whose cosine with the backpropagation gradient stays above 0.98. In single precision, however,
+the same method falls far short of both backpropagation and standard PC, and training very large models at
+scale in double precision is impractical.
+The cause of this collapse is the rescaling itself: giving each layer its own scale makes early layers move orders of
+magnitude less than the output, so that they fall below the resolution of single precision and are rounded away.
+We propose two novel variations of predictive coding that address this problem: the first, TanPC, relaxes the
+linearised energy directly, hence using the Jacobians evaluated at the feedforward state. It is exact, but it breaks
+locality in time, as it stores the feedforward pass. An online variant, ∆PC, evaluates every derivative at the
+moving state instead of the feedforward one, so that no layer keeps a frozen copy of its activity, and recovers
+TanPC as the nudge vanishes. In single precision, TanPC and ∆PC largely outperform every other predictive
+coding variant we test, allowing, for the first time, the training of large-scale transformer models by relaxing an
+energy, rather than by a backward pass. We show this by training a 12-block vision transformer (Dosovitskiy
+et al., 2021) on ImageNet-1k (Deng et al., 2009) and pretraining a Qwen3-0.6B language model (Yang et al.,
+2025) on 1B tokens of FineWeb-Edu (Penedo et al., 2024), in both cases reaching the same performance as
+backpropagation in terms of top-1 accuracy and perplexity, respectively. In short, our contributions are as
+follows:
+• We show that, for small nudges, inference in any differentiable network is a linear system whose condition
+number grows with the layer gains. Setting the precisions from these gains bounds it by the squared depth
+without changing the update, and heavy-ball momentum makes the number of relaxation steps grow at
+most linearly with depth: in double precision, 50 steps train a 6-block transformer to the perplexity of
+backpropagation.
+• We propose TanPC and ∆PC, which store each layer’s response to the nudge separately from its activity,
+so that it is not rounded away in single precision. This allows us to pretrain Qwen3-0.6B on 1B tokens
+(perplexity 26.49 and 26.69, against 26.38 for backpropagation) and to train a ViT-Ti/16 on ImageNet-1k: to
+our knowledge, by far the largest transformer models trained by relaxing an energy.
+• We show that TanPC and ∆PC meet the requirements of physical hardware: they need no global clock, as
+the final perplexity is unchanged when layers update asynchronously with probability as low as 0.25 per step.
+On a simulated analog chip combining device mismatch, saturation and 3-bit weights, learning on the chip
+stays within 16 perplexity points of the ideal chip, against 62 for physics-aware training and 182 for a network
+trained with backpropagation and deployed on the chip.
+
+2
+
+Background
+
+A predictive coding network (PCN) is a chain of L vertices, in which each vertex i carries a value node xi , a
+prediction x̂i = gi−1,i (xi−1 ) of that value node from the vertex below, computed by a parametric map gi−1,i
+with parameters θi , the resulting error node εi = xi − x̂i , and a precision Πi that weights the error. Collecting
+2
+
+(a) One vertex
+
+xi−1
+
+(b) Free phase
+
+value node xi
+
+P 1
+i 2
+
+xi
+
+εi
+
+J⊤ Πi εi
+
+E=
+
+x1
+
+vertex i
+
+gi−1,i
+
+x2
+
+input
+u
+
+−Πi εi
+error node εi = xi − x̂i
+ε⊤
+i Πi εi
+
+ẋi = −∂E/∂xi
+
+(c) Nudged phase
+xL
+
+···
+
+x1
+input
+u
+
+y
+label
+
+x2
+
+xL
+···
+
+nudge
+y
+β label
+
+forward pass: errors vanish
+
+errors carry the mismatch down
+
+x∗ : equilibrium of E
+xi = x̂i , εi = 0
+
+xβ : equilibrium of Fβ = E + β C
+
+x̂i ⊤
+∆θi ∝ ∂∂θ
+Πi εi β
+i
+
+x
+
+Figure 1 Predictive coding. (a) Each vertex holds a value node and an error node, the latter computed as the difference
+between value and prediction; (b) Free phase: with the input clamped, every value node matches its prediction, all errors
+vanish, and the network sits at its forward pass; (c) A weak spring of strength β pulls the output towards the label; the
+errors it creates travel down the network, and each weight is updated from the error of its own vertex.
+
+all value nodes into x and all parameters into θ, the network is described by the energy on the left-hand side of
+(1), and its value nodes descend it as on the right-hand side,
+E(θ, x) =
+
+L
+∑︂
+
+1 ⊤
+2 εi Πi εi ,
+
+i=1
+
+ẋi = −
+
+∂E
+= −Πi εi + Jgi,i+1 (xi )⊤ Πi+1 εi+1 ,
+∂xi
+
+(1)
+
+where Jg denotes the Jacobian of g. Each value node is pulled towards its own prediction and, through J⊤
+gi,i+1 ,
+by the error it causes in the vertex above (the second term is absent for i = L).
+Inference. Given a sample (u, y), the weights are fixed and the free value nodes relax under (1). In the free
+phase, the input vertex is clamped, x0 = u, and every value node is set to its incoming prediction, xi = x̂i : all
+errors vanish, and the resulting free equilibrium x∗ is the forward pass of the underlying network (Whittington
+and Bogacz, 2017). In standard PC, the value node of the output vertex O = {L} is then clamped to the label,
+xO = y. In this work, we follow instead Kerjan et al. (2026), who apply equilibrium propagation (EP) (Scellier
+and Bengio, 2017) to the PC energy (1), which we call PC-EP: the clamp is replaced with a nudge.
+Learning. Once the free equilibrium x∗ is reached, the label enters through a cost C on the output vertex,
+weighted by a small constant β > 0,
+Fβ (θ, x, y) = E(θ, x) + β C(xO , y),
+
+(2)
+
+and all value nodes, output included, relax on Fβ from x∗ to the nudged equilibrium xβ , at which the errors carry
+the mismatch with the label down the hierarchy. Since C does not depend on θ, the weight update contrasts the
+two equilibria of E,
+GEP (β) =
+
+)︂ β→0
+1 (︂ ∂E
+∂E
+(θ, xβ ) −
+(θ, x∗ ) −−−−→ ∇θ L(θ),
+β ∂θ
+∂θ
+
+(︁ ∗
+)︁
+L(θ) = C xO
+(θ), y ,
+
+(3)
+
+and the parameters are updated as θ ← θ − η GEP (β), with learning rate η: ∇θ L is the backpropagation gradient
+of the cost. Because the errors vanish at the free equilibrium, the second term of (3) is zero: with the value
+nodes held at xβ , the weights take a step of gradient descent on the energy, scaled by 1/β,
+∆θi = −
+
+⃓
+η
+η (︂ ∂ x̂i )︂⊤
+⃓
+∇θi E(θ, xβ ) =
+Πi εi ⃓
+.
+β
+β ∂θi
+x=xβ
+
+(4)
+
+Since θi enters the energy only through the prediction x̂i , this gradient is the product of the precision-weighted
+error of vertex i and the sensitivity of its prediction to its own weights. Both the relaxation (1) and the update
+(4) use only quantities of a vertex and its neighbours.
+
+3
+
+Relation to backpropagation. At the nudged equilibrium, the errors carry the backpropagated errors. For
+the cost C, backpropagation assigns to each vertex the error δ i , computed as δ L = ∇xL C and δ i = J⊤
+gi,i+1 δ i+1 .
+Π
+Relaxing the energy to zero gives the same recursion for the precision-weighted errors, Πi εi = J⊤
+gi,i+1 i+1 εi+1 ,
+β
+with the Jacobians evaluated at x instead of the forward pass. When the nudge is small, the two coincide
+up to a factor −β, and (4) approximates the backpropagation gradient (Whittington and Bogacz, 2017); the
+correspondence holds on arbitrary computation graphs (Millidge et al., 2022) and becomes exact in the limit of
+an infinitesimal nudge (Millidge et al., 2023). The one-sided estimator (3) has a bias of order β; contrasting the
+equilibria at +β and −β instead reduces it to order β 2 (Laborieux et al., 2021).
+Speed of relaxation. How fast the relaxation reaches the nudged equilibrium is set, near the equilibrium, by
+the Hessian of the energy in the value nodes and by its condition number,
+H = ∇2x E,
+
+κ(H) =
+
+λmax (H)
+.
+λmin (H)
+
+(5)
+
+On a quadratic, gradient descent with step 1/λmax contracts the distance to the minimiser by a factor (1 − 1/κ)
+per step, so reaching a relative accuracy τ takes T ≈ κ ln(1/τ ) steps. In deep linear networks, the PC energy
+is exactly quadratic in the value nodes, and Innocenti et al. (2025) show that κ grows with depth and during
+training, progressively slowing inference.
+
+3
+
+Methods
+
+We now analyse why PC-EP fails to reach its equilibrium in deep networks, and derive from this analysis a
+principled fix for each obstacle. We show that for small nudges, inference is a linear system whose condition
+number grows with the gains of the layers (Observation 1). Since the precisions do not change the weight update
+at equilibrium (Observation 2), they can be chosen to bound the condition number by the squared depth (Fix 1),
+and heavy-ball momentum then makes the number of relaxation steps linear in depth (Fix 2). In single precision
+one obstacle remains: the small displacements caused by the nudge are rounded away (Observation 3). TanPC
+and ∆PC remove it by storing the displacement as a separate variable (Fixes 3 and 4). We illustrate each step
+using a stack of 6 transformer blocks with three vertices each (Figure 8, Appendix D).
+Observation 1 For small nudges, inference is a linear system whose condition number grows with the
+layer gains.
+We write the nudged state as the free equilibrium plus a displacement, x = x∗ + ∆x, and expand the nudged
+energy (2) around x∗ . For every parent j of vertex i, let Jij (xj ) := Jgj,i (xj ) be the Jacobian of the prediction
+along the edge, and Jij = Jij (xj∗ ) its value at the free equilibrium; J is the matrix with blocks Jij , and D = I − J.
+Since every error vanishes at x∗ , to first order in the displacement the errors are ε = D ∆x, and the nudged
+energy is, up to a constant, the quadratic
+Qβ (∆x) = 12 ∆x⊤ H ∆x + β ∇x C · ∆x,
+
+H = D⊤ Π D.
+
+(6)
+
+The terms it neglects, from the curvature of the predictions and of the cost, are O(∥∆x∥3 ) + O(β∥∆x∥2 )
+(Appendix I.2), with ∆x itself O(β). Its minimiser ∆x̄ solves the linear system
+H ∆x̄ = −β ∇x C,
+
+(7)
+
+and agrees with the exact nudged displacement up to O(β 2 ) (Appendix I.2): for small nudges, the relaxation is
+an iterative solver for (7), and the non-linearities of the network enter only through the Jacobians in D.
+How fast the relaxation reaches this minimiser is set by the condition number of H. Ordering the vertices from
+input to output makes J strictly block-lower-triangular, so D has identity blocks on its diagonal and is invertible,
+and H is positive definite: the inference landscape is a strictly convex quadratic with a single minimum, and
+gradient descent needs about κ ln(1/τ ) steps to reach it. Hence, the condition number governs the convergence
+of the nudged phase for small β. On the reference model with uniform precisions, κ already exceeds 105 and
+4
+
+(a) Reaching equilibrium
+
+(b) PC with a small nudge
+x1
+
+early layer →
+
+uniform precisions
+equilibrium
+
+x∗
+
+input
+
+late layer →
+
+a long, ﬂat valley
+
+x1
+nudge
+y
+β label
+
+input
+
+the error of early layers is lost
+
+Steps: exponential in depth
+equilibrated precisions
+
+x2 ··· xL−1 xL
+···
+
+x∗
++s
+
+(d) ∆PC
+
+(c) TanPC
+
+x∗ and ∆x share one number
+
+x1
+nudge
+y
+β label
+
+···
+
+input
+
+the error reaches every layer
+
+x∗ 0. 7 3 1 4 5 9 2
+
+∆x
+
+x 0. 7 3 1 4 5 9 2 0 1 8 0 . . .
+rounded away
+
+x2 ··· xL−1 xL
+
++s
+
+x2 ··· xL−1 xL
+nudge
+y
+β label
+
+···
+
+the error reaches every layer
+
+frozen
+
+∆x 0. 1 8 0 3 2 7 6 ×10−8
+
+∆x has its own number, x∗ is frozen
+
++s
+
+x 0. 7 3 1 4 5 9 2 moves
+∆x 0. 1 8 0 3 2 7 6 ×10−8
+
+∆x has its own number, x moves too
+
+εi
+a rounder valley
+
+g
+
+εi
+
+Steps: depth squared
+
+εi = xi − g(xi−1 )
+a tiny gap between two large numbers
+a ball with momentum
+
+Value neuron
+
+xi−1
+
+0
+
+∗
+εi = ∆xi − J(xi−1
+) ∆xi−1
+one ﬁxed tangent, taken at x∗
+
+Single precision: fails
+Frozen forward pass: none
+Frozen value
+
+∆xi−1
+
+∆xi−1
+xi−1
+
+0
+
+Displacement ∆x
+
+Single precision: works
+Frozen forward pass: needed
+Error neuron
+
+Lost error
+
+g
+
+εi
+
+∆xi
+
+xi
+
++ heavy ball
+
+Steps: linear in depth
+
+g
+
+∆xi
+
+xi−1
+
+0
+
+εi = ∆xi − J(xi−1 ) ∆xi−1
+the tangent follows the state x
+
+Single precision: works
+Frozen forward pass: none
+s Relaxation step, as in (a)
+
+Figure 2 Reaching the equilibrium, and keeping it in single precision. (a) With uniform precisions, the energy landscape
+is long and flat, slowing descent. Equilibrated precisions make it rounder, and heavy-ball momentum further accelerates
+convergence. (b–d) With the resulting step s, a small output nudge displaces every layer, but the signal struggles to
+reach early ones. (b) PC stores the state and displacement together: in early layers, rounding erases the displacement
+and hence the error (red); (c) TanPC freezes the forward pass (gray) and stores ∆x separately (dark green). The error
+reaches every layer, yielding the exact backpropagation gradient, but requiring storage of the forward pass; (d) ∆PC also
+stores the displacement separately, but lets the state (light green) evolve. Nothing is frozen, at the cost of a small bias
+that vanishes with the nudge. Step counts are worst-case; digits and displacements are illustrative.
+
+grows during training (Figure 3d), and with 50 relaxation steps the update keeps a cosine of at most 0.32 with
+the backpropagation gradient, with a final perplexity of 99.8 against 55.1 for backpropagation (Figure 3a,c);
+more relaxation steps narrow the gap but do not close it (Appendix B.2).
+Observation 2 At the nudged equilibrium, the precision-weighted errors are the backpropagated errors
+scaled by β, for any choice of the precisions.
+For small nudges this correspondence (Section 2) is exact to first order in β, and it holds for any choice of the
+precisions. Substituting H = D⊤ ΠD into (7) and writing ε̄ = D∆x̄ for the errors at its minimiser gives
+(︁ )︁
+D⊤ Πε̄ = −β ∇x C =⇒ Πi ε̄i = −β δ i .
+(8)
+
+Since D is invertible, the first equation fixes the weighted errors Πε̄ from the Jacobians and the cost alone,
+whatever Π is; row by row, it is the backpropagation recursion of Section 2 (Lemma 1), which gives the second
+equation in (8). The precisions change ε̄ and ∆x̄, but not the weighted errors that the weight update (4) reads.
+Fix 1 Equilibrated precisions bound the condition number by the squared depth.
+With uniform precisions, κ is bounded below by the square of the largest forward sensitivity between two vertices,
+⃦ ∂x ⃦2
+⃦ i⃦
+κ ≥ max ⃦
+(9)
+⃦ ,
+i>j
+∂xj
+5
+
+Figure 3 PC-EP on the 6-block transformer, with 50 relaxation steps per update for 1000 training steps, in fp64 (a, c, d)
+and fp32 (b). (a, b) Validation perplexity. (c) Cosine between the PC-EP update and the backpropagation gradient.
+(d) Condition number of the Hessian with uniform and equilibrated precisions; heavy ball, TanPC and ∆PC use the same
+equilibrated precisions. In fp32, only TanPC and ∆PC match backpropagation.
+
+and each sensitivity is a sum, over the paths between the two vertices, of products of Jacobians, which compound
+with depth (Lemma 2, Appendix I.3). This growth comes from measuring all vertices on the same scale, although
+the network amplifies displacements by the gains in between, and Observation 2 leaves the precisions free to
+correct it. At every update we can have each vertex measure the gain ∥Jij ∥ of its incoming edges at the free
+equilibrium with a few iterations of power iteration or Lanczos (Appendix I.4). Starting from σ0 = 1 at the
+input, each vertex then computes its scale from those of its parents, and its precision from its scale,
+∑︂
+σi =
+∥Jij ∥ σj ,
+Πi = σi−2 I.
+(10)
+j∈pa(i)
+
+The scale is thus the cumulative gain from the input, summed over paths; we then divide every scale by σL ,
+so that σL = 1 at the output, which does not change the spectrum (Appendix I.4). The scales are held fixed
+during the relaxation. The relaxation runs in the rescaled coordinates vi = ∆xi /σi , that is, with a step size
+1/2
+proportional to σi2 at vertex i, and in these coordinates each rescaled error Πi εi reads
+∑︂ σj
+εi
+= vi −
+Jij vj ,
+(11)
+σi
+σi
+j∈pa(i)
+
+so every edge has a gain of at most one. Whatever the weights, if no gain is underestimated, the condition
+number is bounded by the depth and by the largest number of children of a vertex (Proposition 2, Appendix I.3):
+√
+√
+λmax ≤ (1 + c)2 ,
+λmin ≥ L−2 ,
+κ ≤ (1 + c)2 L2 ,
+(12)
+
+where c is the largest number of children
+of a vertex (c = 1 for a feed-forward stack, λmax ≤ 4; c = 2 with
+√
+residual connections, λmax ≤ (1 + 2)2 ≈ 5.8). Unlike (9), this bound does not grow with the gains of the
+layers and it grows only quadratically with depth. On the reference model, equilibration brings κ to about 20
+throughout training (Figure 3d); with the same 50 steps of gradient descent, the cosine rises to between 0.33 and
+0.68 and the final perplexity improves to 68.6 (Figure 3a,c).
+Fix 2 Heavy ball on the known spectral band makes the number of relaxation steps linear in depth.
+With equilibrated precisions, gradient descent still needs
+√ a number of steps proportional to κ, that is, of order
+L2 . Momentum reduces this dependence from κ to κ, provided that its constants are set from the extreme
+eigenvalues of the Hessian (Polyak, 1964). Without equilibration these are unknown√and change during training;
+with it, they are bounded by (12), and we can use λmin = L−2 and λmax = (1 + c)2 . Since in practice λmin
+stays far above this worst case, on the reference model we use the band [0.1, 8], which contains the spectrum
+with a margin at both ends (Appendix B.1). We relax with heavy-ball momentum in the rescaled coordinates,
+(︂ √κ − 1 )︂2
+4
+vt+1 = vt + µ (vt − vt−1 ) − α ∇v Qβ (vt ),
+α = (︁√
+.
+(13)
+)︁2 , µ = √
+√
+κ+1
+λmax + λmin
+6
+
+With a fixed band, both constants depend only on the depth and on the graph, not on the weights, so choosing
+them with (13) ensures convergence throughout training. To leading order, the number of steps to reach a
+relative accuracy τ becomes (Appendix I.5, where we give a strict bound)
+√
+√
+(14)
+T ≈ 12 κ ln(1/τ ) ≤ 1+2 c L ln(1/τ ),
+linear in the depth instead of quadratic, up to a logarithmic factor in the strict bound. In practice the number of
+steps grows even more slowly with depth, since the spectrum is far from the worst case of (12) (Appendix B.1).
+With the same 50 steps, heavy ball reaches the equilibrium: the cosine with the backpropagation gradient stays
+above 0.98, and the reference model trains to the perplexity of backpropagation in double precision (54.7 against
+55.1; Figure 3a,c; Figure 2a shows both fixes on the energy landscape).
+Observation 3 In single precision, the nudged state cannot be stored next to the free state.
+The analysis so far assumes exact arithmetic. Equilibration, however, conditions the spectrum by giving each
+vertex its own scale, and the price is paid in dynamic range. Since v is balanced by construction, the displacement
+of vertex i is ∆xi = σi vi , so its response to the nudge is proportional to σi . With σL = 1 at the output, the
+scales decrease towards the input by the gain of each edge, and the early vertices respond to the nudge by orders
+of magnitude less than the output. When the nudged state is stored as x∗ + ∆x, any displacement below the
+resolution of the mantissa relative to the free state, about 6 · 10−8 ∥xi∗ ∥ in single precision, is rounded away
+(Figure 2b). The rounding error is then larger than the error ε̄i it perturbs, and since Πi scales both alike in the
+weight update (4), the backpropagated error of the early vertices is replaced by noise (Appendix I.6).
+Fix 3 Relaxing the linearised energy (TanPC) keeps inference exact and unbiased in single precision.
+A possible solution consists in computing directly the limit of the update (3) as β → 0, which only requires
+the displacement ∆x and never the nudged state itself. This can be done by relaxing the quadratic (6) in the
+displacements, with the Jacobians held at the free state: each vertex stores its displacement ∆xi as its own
+variable, separate from its activity (Figure 2c), and computes its error from the displacements of its parents,
+∑︂
+εi = ∆xi −
+Jij (xj∗ ) ∆xj ,
+(15)
+j∈pa(i)
+
+so that ε = D∆x exactly. We call this method Tangent PC (TanPC), as it performs inference directly on
+the linearised model of the network; the full algorithm is given in Appendix A (Algorithm 2). This has two
+consequences. First, the minimiser solves (7) exactly, for any β: the terms that (6) neglects are absent rather
+than approximated, ∆x is linear in β, and β cancels in the weight update, which is therefore the backpropagation
+gradient with no bias and no second phase. Second, no displacement is ever added to the free state: each vertex
+stores its displacement on its own, in the rescaled coordinates vi = ∆xi /σi of Fix 1, which are balanced across
+vertices, so nothing is rounded away in single precision. In single precision, TanPC trains the reference model to
+the perplexity of backpropagation (Figure 3b).
+Fix 4 Evaluating every derivative at the live state (∆PC) gives an online counterpart of TanPC that holds
+no frozen feedforward state.
+
+TanPC is local in space but not entirely in time: derivatives are evaluated at the free state, requiring each
+vertex to retain its feedforward value xi∗ throughout relaxation. This is undesirable for physical hardware,
+where local derivatives are available at the current rather than a past state. ∆PC removes this requirement
+by evaluating derivatives at the current state. Each vertex holds its value xi , initialized at xi∗ , and its
+displacement ∆xi , initialized at zero. Each relaxation step is added to both (Figure 2d), tracking the displacement
+without storing the reference state. Computing the error as xi − x̂i subtracts two activation-scale quantities,
+reintroducing
+the rounding errors of Observation 3. Since errors vanish at free equilibrium, the error is exactly
+∑︁
+∆xi − j [ gj,i (xj ) − gj,i (xj − ∆xj ) ], but each bracket still involves such a subtraction. ∆PC retains only the
+first-order term, computed from the displacements, with an approximation error of O(β 2 ).
+∑︂
+εi = ∆xi −
+Jij (xj ) ∆xj ,
+(16)
+j∈pa(i)
+
+7
+
+Table 1 Validation perplexity of Qwen3-0.6B on FineWeb-Edu and top-1 accuracy (%) of ViT-Ti/16 on ImageNet-1k
+along training, for ∆PC, TanPC and the backpropagation twin (BP). In brackets, the mean number of relaxation steps
+per update, over the last 250 updates (Qwen3-0.6B) or the epoch (ViT).
+Qwen3-0.6B: perplexity
+Tokens
+
+∆PC
+
+TanPC
+
+ViT-Ti/16: top-1 accuracy (%)
+BP
+
+Epoch
+
+∆PC
+
+TanPC
+
+BP
+
+6.69 (65)
+
+6.47
+
+49M
+
+57.13 (92) 57.28 (91) 56.92 1
+
+6.47 (65)
+
+98M
+
+43.04 (85) 43.13 (85) 43.60 10
+
+28.66 (44) 30.61 (44) 29.61
+
+246M
+
+35.13 (86) 34.86 (84) 34.95 25
+
+34.03 (47) 33.89 (44) 33.92
+
+492M
+
+30.85 (85) 30.92 (86) 30.91 50
+
+42.89 (46) 42.55 (45) 43.19
+
+737M
+
+28.25 (88) 28.66 (89) 28.72 75
+
+54.72 (48) 55.15 (48) 54.94
+
+1.00B
+
+26.69 (89) 26.49 (91) 26.38 100
+
+62.64 (49) 62.71 (48) 62.48
+
+These are the errors (15) of TanPC, with each Jacobian taken at the live state of the parent instead of the free
+state; the gradient of the cost and the sensitivities ∂ x̂i /∂θi of the weight update are also taken at the live state
+(Algorithm 3). The relaxation is therefore descent on the nudged energy (2) up to O(β 2 ), the analysis of Fixes 1
+and 2 carries over, and the weight update is the PC-EP update, which matches the backpropagation gradient up
+to the O(β) bias of the EP estimator. As β → 0 the live state stays at the free state, and ∆PC becomes TanPC.
+Since every term of (16) is proportional to a displacement, ∆PC loses nothing to rounding in single precision,
+for the same reason as TanPC, and the only memory it adds to the vertex is the displacement, a running sum of
+its own updates. In single precision it matches backpropagation as well (54.6; Figure 3b).
+
+4
+
+Experiments
+
+We test TanPC and ∆PC at large scale by pretraining a Qwen3-0.6B language model on 1B tokens of FineWebEdu (Penedo et al., 2024) and training a vision transformer on ImageNet-1k (Deng et al., 2009). We ask three
+questions: whether the trained model reaches the backpropagation performance, whether the update stays
+aligned with the backpropagation gradient throughout training, and whether the number of relaxation steps
+stays bounded. Every run uses single precision and is compared with a backpropagation twin: the same network
+trained with backpropagation. Each block carries three vertices (Appendix C). Implementation details and
+design choices are given in Appendices E and G.
+
+4.1
+
+Qwen3-0.6B on FineWeb-Edu
+
+Setup. We pretrain the Qwen3-0.6B architecture (Yang et al., 2025), with 28 blocks of width 1024, groupedquery attention with 16 query and 8 key-value heads, rotary embeddings and tied embeddings (596M parameters),
+for L = 84 vertices. We train on 1B tokens of FineWeb-Edu with a context of 512 tokens and a batch of 192
+sequences (98k tokens per step), for 10,173 steps. All settings are listed in Appendix E.
+Results. After 1B tokens, ∆PC and TanPC reach validation perplexities of 26.69 and 26.49, respectively,
+compared to 26.38 for the backpropagation twin (Table 1). Both updates are indistinguishable in direction
+from the backpropagation gradient throughout training, as measured by cosine similarity on a held-out batch
+(Figure 9b). After the first few hundred training steps, relaxation requires 84–92 steps on average (Table 1),
+remaining bounded throughout training. GPU computational costs are discussed in Appendix F.
+
+4.2
+
+ViT on ImageNet
+
+Setup. To evaluate the methods on image classification, we train a ViT-Ti/16 (Dosovitskiy et al., 2021) (12
+blocks of width 192, 5.7M parameters, L = 36 vertices) on ImageNet-1k (Deng et al., 2009) for 100 epochs, with
+a batch of 516 images and a standard augmentation recipe. To limit the cost of training, images are cropped to
+112 × 112 pixels. All settings are listed in Appendix G.
+
+8
+
+Asynchronous updates
+
+Local stopping (tol 10−2)
+6
+
+−4
+
+10−6
+0
+
+25
+
+4
+
+0.6
+
+3
+
+0.4
+
+2
+
+Synchronous
+Async, p = 0.5
+Async, p = 0.25
+
+0.2
+
+1
+50
+
+75
+
+Expected updates per vertex
+
+c
+1.0
+0.8
+
+5
+
+10−2
+10
+
+b
+
+Block
+
+1 − cos(gEP, gBP)
+
+100
+
+20
+
+40
+
+Relaxation step
+
+60
+
+0.0
+
+Active fraction of samples
+
+a
+
+Non-ideality
+
+TanPC ∆PC
+
+None (ideal)
+Mismatch
+Two branches
+Saturation
+Weight bits
+Combined
+Weight noise
+
+53.91
+55.44
+55.91
+66.86
+56.99
+69.04
+54.70
+
+PAT
+
+Twin
+
+54.22 53.91 54.22
+55.72 57.09 98.62
+56.22 58.18 116.13
+68.36 192.00 229.46
+57.43 57.83 92.79
+69.58 115.84 236.65
+54.93 54.65 54.51
+
+Figure 4 Hardware experiments on the 6-block transformer after 1000 steps of training. (a) Convergence of the update
+to the backpropagation gradient when each vertex updates with probability p. (b) Fraction of samples in which each
+vertex (three per block) is active, with local stopping at tolerance 10−2 . (c) Validation perplexity on the simulated chip
+at the strongest setting of each non-ideality, mean over three runs; settings and standard deviations are in Table 6.
+
+Results. TanPC ends at 62.71% top-1 accuracy and ∆PC at 62.64%, against 62.48% for the backpropagation
+twin. The difference in top-1 accuracy to the twin stays between −0.8 and +1.1 points for TanPC and between
+−1.3 and +1.4 for ∆PC (Figure 10a). Both forms need between 44 and 49 relaxation steps on average from the
+second epoch on (Table 1). Their update stays aligned with the backpropagation gradient, with a median cosine
+of 0.9999 over training (Figure 10b); late in training a few batches have a lower cosine, which brings the epoch
+mean down to 0.90 for ∆PC and 0.94 for TanPC. Both methods train a vision transformer to the accuracy of
+backpropagation, with a bounded number of relaxation steps.
+
+5
+
+Towards deployment on physical hardware
+
+TanPC and ∆PC train transformer models with predictive coding, but to be deployable on physical hardware
+they must also suit the local and asynchronous nature of physical devices, in which each vertex relaxes as an
+independent unit, and be robust to the non-idealities of analog hardware, such as device mismatch, saturation
+and weights stored with only a few bits. We test these properties on the reference model (Appendix H).
+
+5.1
+
+Asynchronous updates and local stopping
+
+Asynchronous updates. On physical hardware each vertex is an independent device, with no shared clock:
+its updates may arrive late, out of order, or not at all. The relaxation must therefore converge without relying
+on every vertex updating at every step, or in step with the others. We model this by letting each vertex, at
+every relaxation step, update with probability p and otherwise keep its state and its momentum. For the same
+expected updates per vertex, asynchronous relaxation converges to the backpropagation gradient at a rate
+comparable to synchronous relaxation (Figure 4a). At 50 expected updates per vertex (Figure 3), final validation
+perplexity for both TanPC and ∆PC with p = 0.5 and p = 0.25 remains within 0.02 of the synchronous baseline.
+Performance thus depends primarily on the number of updates rather than their order.
+Local stopping. Each vertex should stop independently without central coordination. We test this by letting
+each vertex stop once its residual falls below a tolerance. Relaxation ends when all vertices have stopped. At a
+tolerance of 10−2 , the update matches the backpropagation gradient and final perplexity stays within 0.01 of the
+fixed budget for both TanPC and ∆PC. Switching off idle vertices on physical hardware can save about 30% of
+updates and their associated energy consumption without compromising accuracy (Figure 4b).
+
+5.2
+
+Analog non-idealities
+
+Following the non-ideality models of Jeong et al. (2026), we simulate an analog chip where each weight is stored
+as device conductances, and train the reference model on it with 100 relaxation steps. We compare TanPC and
+∆PC with a digital twin, trained by backpropagation on the ideal network and deployed on the chip, and with
+physics-aware training (PAT; Wright et al., 2022), which runs the forward pass on the chip and backpropagates
+through the ideal network (Figure 4c; Appendix H.2). A fixed mismatch of the gains, never observed by the
+learner, costs TanPC and ∆PC at most 2 perplexity, while the twin degrades to 99 with one device per weight
+9
+
+and 116 with two. Saturation of the conductances costs TanPC and ∆PC at most 14, while PAT shows a
+substantial degradation. Weights stored using 2 bits cost TanPC and ∆PC 3 perplexity, against 39 for a network
+trained at full precision and rounded. With all three combined, TanPC and ∆PC stay within 16 perplexity of
+the ideal chip, against 62 for PAT and 182 for the twin. Under weight noise, a fresh fluctuation of each weight
+at every use, both forms compute their errors from displacements, (15) and (16), so the noise multiplies the
+displacement rather than the activity (Appendix H.2): at 5%, TanPC and ∆PC lose 0.8 and 0.7 perplexity.
+
+6
+
+Related Works
+
+Predictive coding was introduced as a model of hierarchical processing in the visual cortex (Rao and Ballard,
+1999) and developed into a general theory of cortical function (Friston, 2005). It was later shown to approximate
+backpropagation when used to train neural networks (Whittington and Bogacz, 2017). The approximation
+becomes exact with scheduled updates (Song et al., 2020; Salvatori et al., 2022) or under the fixed prediction
+assumption (Millidge et al., 2022), and both PC and EP approximate backpropagation in the limit of an
+infinitesimal nudge (Millidge et al., 2023). All these results assume that inference reaches its equilibrium.
+In practice, a recent benchmark showed that PC degrades beyond five to seven layers (Pinchetti et al., 2025).
+Applied works approach this problem by rebalancing the energy across layers (Qi et al., 2026), by linearising
+inference with a meta-prediction loss (Ha et al., 2026), or by relaxing the prediction errors instead of the states,
+which converges faster but needs global signaling (Goemaere et al., 2026). PC networks have also been trained
+with EP on ImageNet (Kerjan et al., 2026), and applied to deep equilibrium models to reach a large effective
+depth (Salvatori and Forasassi, 2026). A more theoretical line traces the failure to the ill-conditioning of inference
+(Innocenti et al., 2025), bypasses the chain of Jacobians with feedback from the output error (Mohammadi and
+Ororbia, 2026), or adds layer-local Lagrange multipliers (Seely and Gould, 2026), matching backpropagation
+on very deep networks but only on MNIST and Fashion-MNIST. We extend the conditioning analysis to any
+differentiable network and scale our method to large language models.
+Precision engineering is rooted in the brain-plausible formulation of PC (Friston, 2008) and has recently been
+identified as a main open challenge for its implementation (Salvatori et al., 2026), yet most PC literature in
+machine learning uses uniform precisions (Whittington and Bogacz, 2017; Salvatori et al., 2021; Pinchetti et al.,
+2026). Some recent works use them to balance the energy across layers (Qi et al., 2026), or track them online
+with hierarchical Gaussian filters to replace the relaxation with closed-form updates (Baskakovs et al., 2026).
+Closest to our work, it has been shown that under the fixed prediction assumption the hidden-layer precisions
+leave the weight update unchanged (Rosenbaum, 2022). We prove that the same holds without this assumption,
+at the equilibrium of the relaxation for a small nudge, which leaves the precisions free to condition inference.
+
+7
+
+Conclusions
+
+We have shown that, in the small-nudge regime of PC-EP, inference in any differentiable network is a linear
+system whose condition number is set by the gains of the layers. Since the precisions change the speed of
+inference but not the update, they can be set from these gains to bound the condition number by the squared
+depth, and heavy ball then converges in a number of steps linear in depth. This rescaling, however, makes the
+response of early layers to the nudge orders of magnitude smaller than their activity, so that in single precision it
+is rounded away. We propose TanPC and ∆PC, which solve this by storing each layer’s displacement apart from
+its activity: TanPC keeps a frozen copy of the forward pass to evaluate its derivatives, while ∆PC evaluates
+them at the current state. Unlike previous works, which truncate the relaxation or replace it with a backward
+pass, we relax to convergence, reaching the equilibrium at which the PC update matches the backpropagation
+gradient. In this way, PC-EP trains a ViT-Ti/16 on ImageNet and a Qwen3-0.6B language model on 1B tokens
+to the performance of backpropagation, to our knowledge the largest models trained with predictive coding. As
+a first step towards deployment, simulations show that this relaxation needs no global clock and tolerates analog
+non-idealities far better than backpropagation, although it remains to be tested on physical devices. Finally,
+exploring the optimisation opportunities and limitations that only appear at scale requires large computational
+resources, and we leave it to future work.
+
+10
+
+References
+Aleksandrs Baskakovs, Sylvain Estebe, Kenneth Enevoldsen, Kristoffer Nielbo, Chris Mathys, and Nicolas
+Legrand. Closed-form predictive coding via hierarchical Gaussian filters. arXiv preprint arXiv:2605.20293,
+2026. (pages 1, 10)
+Jia Deng, Wei Dong, Richard Socher, Li-Jia Li, Kai Li, and Li Fei-Fei. ImageNet: A large-scale hierarchical
+image database. In IEEE Conference on Computer Vision and Pattern Recognition, 2009. (pages 2, 8, 20)
+Alexey Dosovitskiy, Lucas Beyer, Alexander Kolesnikov, Dirk Weissenborn, Xiaohua Zhai, Thomas Unterthiner,
+Mostafa Dehghani, Matthias Minderer, Georg Heigold, Sylvain Gelly, Jakob Uszkoreit, and Neil Houlsby. An
+image is worth 16x16 words: Transformers for image recognition at scale. In International Conference on
+Learning Representations, 2021. (pages 1, 2, 8)
+Ronen Eldan and Yuanzhi Li. TinyStories: How small can language models be and still speak coherent English?
+arXiv preprint arXiv:2305.07759, 2023. (page 17)
+Karl Friston. A theory of cortical responses. Philosophical Transactions of the Royal Society B: Biological
+Sciences, 2005. (pages 1, 10)
+Karl Friston. Hierarchical Models in the Brain. PLOS Computational Biology, 2008. (page 10)
+Cédric Goemaere, Gaspard Oliviers, Rafal Bogacz, and Thomas Demeester. ePC: Fast and deep predictive
+coding in digital simulation. In International Conference on Machine Learning, 2026. (page 10)
+Myoung Hoon Ha, Hyunjun Kim, Yoondo Sung, Youngha Jo, Min Kang, and Sang Wan Lee. Stable and
+scalable deep predictive coding networks with meta-prediction errors. In International Conference on Learning
+Representations, 2026. (page 10)
+Francesco Innocenti, El Mehdi Achour, and Christopher L. Buckley. µPC: Scaling predictive coding to 100+
+layer networks. In Advances in Neural Information Processing Systems, 2025. (pages 1, 2, 4, 10)
+Hyowon W Jeong, Jingxu Xie, Aikaterini Papadopoulou, Jiahui Nie, Qixin Feng, Ruishi Qi, Maurice GarciaSciveres, and Feng Wang. Circuit-inspired incremental predictive coding for robust learning under analog
+hardware non-idealities. Neuromorphic Computing and Engineering, 2026. (pages 9, 23)
+Keller Jordan, Yuchen Jin, Vlado Boza, Jiacheng You, Franz Cesista, Laker Newhouse, and Jeremy Bernstein.
+Muon: An optimizer for hidden layers in neural networks. https://kellerjordan.github.io/posts/muon/, 2024.
+(pages 18, 21)
+Tugdual Kerjan, Rasmus Høier, and Benjamin Scellier. Training a predictive coding network on ImageNet using
+equilibrium propagation. arXiv preprint arXiv:2606.03584, 2026. (pages 3, 10)
+Kimi Team. Kimi K2: open agentic intelligence. arXiv preprint arXiv:2507.20534, 2025. (page 1)
+Axel Laborieux, Maxence Ernoult, Benjamin Scellier, Yoshua Bengio, Julie Grollier, and Damien Querlioz.
+Scaling equilibrium propagation to deep ConvNets by drastically reducing its gradient estimator bias. Frontiers
+in Neuroscience, 2021. (page 4)
+Beren Millidge, Alexander Tschantz, and Christopher L. Buckley. Predictive coding approximates backprop
+along arbitrary computation graphs. Neural Computation, 2022. (pages 4, 10)
+Beren Millidge, Yuhang Song, Tommaso Salvatori, Thomas Lukasiewicz, and Rafal Bogacz. Backpropagation at
+the infinitesimal inference limit of energy-based models: Unifying predictive coding, equilibrium propagation,
+and contrastive Hebbian learning. In International Conference on Learning Representations, 2023. (pages 1, 4,
+10)
+Amirhossein Mohammadi and Alexander G. Ororbia. Error highways: Scaling predictive coding to very deep
+networks. arXiv preprint arXiv:2606.22744, 2026. (page 10)
+William Peebles and Saining Xie. Scalable diffusion models with transformers. In IEEE/CVF International
+Conference on Computer Vision, 2023. (page 1)
+
+11
+
+Guilherme Penedo, Hynek Kydlíček, Loubna Ben Allal, Anton Lozhkov, Margaret Mitchell, Colin A. Raffel,
+Leandro von Werra, and Thomas Wolf. The FineWeb datasets: Decanting the web for the finest text data at
+scale. In Advances in Neural Information Processing Systems, 2024. (pages 2, 8, 17)
+Luca Pinchetti, Tommaso Salvatori, Yordan Yordanov, Beren Millidge, Yuhang Song, and Thomas Lukasiewicz.
+Predictive coding beyond Gaussian distributions. In Advances in Neural Information Processing Systems,
+2022. (page 1)
+Luca Pinchetti, Chang Qi, Oleh Lokshyn, Cornelius Emde, Amine M’Charrak, Mufeng Tang, Simon Frieder,
+Bayar Menzat, Gaspard Oliviers, Rafal Bogacz, Thomas Lukasiewicz, and Tommaso Salvatori. Benchmarking
+predictive coding networks – made simple. In International Conference on Learning Representations, 2025.
+(pages 1, 10)
+Luca Pinchetti, Simon Frieder, Thomas Lukasiewicz, and Tommaso Salvatori. Faster predictive coding networks
+via better initialization. arXiv preprint arXiv:2601.20895, 2026. (page 10)
+B. T. Polyak. Some methods of speeding up the convergence of iteration methods. USSR Computational
+Mathematics and Mathematical Physics, 1964. (pages 2, 6)
+Chang Qi, Matteo Forasassi, Thomas Lukasiewicz, and Tommaso Salvatori. Towards the training of deeper
+predictive coding neural networks. In Forty-third International Conference on Machine Learning, 2026. URL
+https://openreview.net/forum?id=klUTVUyqw7. (pages 1, 10)
+Rajesh P. N. Rao and Dana H. Ballard. Predictive coding in the visual cortex: a functional interpretation of
+some extra-classical receptive-field effects. Nature Neuroscience, 1999. (pages 1, 10)
+Robert Rosenbaum. On the relationship between predictive coding and backpropagation. PLoS ONE, 2022.
+(pages 2, 10)
+Tommaso Salvatori and Matteo Forasassi. Circular predictive coding unlocks effective depth. arXiv preprint
+arXiv:2611.27610, 2026. (page 10)
+Tommaso Salvatori, Yuhang Song, Yujian Hong, Lei Sha, Simon Frieder, Zhenghua Xu, Rafal Bogacz, and
+Thomas Lukasiewicz. Associative memories via predictive coding. In Advances in Neural Information
+Processing Systems, 2021. (page 10)
+Tommaso Salvatori, Yuhang Song, Zhenghua Xu, Thomas Lukasiewicz, and Rafal Bogacz. Reverse differentiation
+via predictive coding. In Proceedings of the AAAI Conference on Artificial Intelligence, 2022. (page 10)
+Tommaso Salvatori, Yuhang Song, Yordan Yordanov, Beren Millidge, Lei Sha, Cornelius Emde, Zhenghua Xu,
+Rafal Bogacz, and Thomas Lukasiewicz. A stable, fast, and fully automatic learning algorithm for predictive
+coding networks. In International Conference on Learning Representations, 2024. (page 1)
+Tommaso Salvatori, Ankur Mali, Christopher L. Buckley, Thomas Lukasiewicz, Rajesh P. N. Rao, Karl Friston,
+and Alexander Ororbia. A survey on neuro-mimetic deep learning via predictive coding. Neural Networks,
+2026. (page 10)
+Benjamin Scellier and Yoshua Bengio. Equilibrium propagation: bridging the gap between energy-based models
+and backpropagation. Frontiers in Computational Neuroscience, 2017. (pages 1, 3)
+Jeffrey Seely and Julian Gould. Augmented Lagrangian predictive coding. arXiv preprint arXiv:2605.31022,
+2026. (page 10)
+Yuhang Song, Thomas Lukasiewicz, Zhenghua Xu, and Rafal Bogacz. Can the brain do backpropagation? —
+exact implementation of backpropagation in predictive coding networks. In Advances in Neural Information
+Processing Systems, 2020. (page 10)
+Yuhang Song, Beren Millidge, Tommaso Salvatori, Thomas Lukasiewicz, Zhenghua Xu, and Rafal Bogacz.
+Inferring neural activity before plasticity as a foundation for learning beyond backpropagation. Nature
+Neuroscience, 2024. (page 1)
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix,
+Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurélien Rodriguez, Armand Joulin, Edouard
+12
+
+Grave, and Guillaume Lample. LLaMA: Open and efficient foundation language models. arXiv preprint
+arXiv:2302.13971, 2023. (page 1)
+Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit, Llion Jones, Aidan N. Gomez, Lukasz Kaiser,
+and Illia Polosukhin. Attention is all you need. In Advances in Neural Information Processing Systems, 2017.
+(page 2)
+James C. R. Whittington and Rafal Bogacz. An approximation of the error backpropagation algorithm in a
+predictive coding network with local Hebbian synaptic plasticity. Neural Computation, 2017. (pages 1, 3, 4,
+10)
+Logan G. Wright, Tatsuhiro Onodera, Martin M. Stein, Tianyu Wang, Darren T. Schachter, Zoey Hu, and
+Peter L. McMahon. Deep physical neural networks trained with backpropagation. Nature, 2022. (pages 9, 23)
+An Yang et al. Qwen3 technical report. arXiv preprint arXiv:2505.09388, 2025. (pages 2, 8)
+Nicolas Zucchet and João Sacramento. Beyond backpropagation: Bilevel optimization through implicit differentiation and equilibrium propagation. Neural Computation, 2022. (page 1)
+
+13
+
+A
+
+Algorithms
+
+Algorithm 1 computes the equilibrated precisions at the free state, and Algorithms 2 and 3 give one training
+step with TanPC and with ∆PC, with a fixed number T of relaxation steps. Here J collects the Jacobians Jij of
+all edges, so that (I − J)∆x and (I − J)⊤ Πε are computed vertex by vertex with one Jacobian-vector and one
+vector-Jacobian product per edge, ∇C is the gradient of the cost at the output, and σ 2 ⊙ multiplies the entries of
+vertex i by σi2 . The two methods differ only in the point at which the derivatives are evaluated: TanPC evaluates
+them once, at the free state x∗ , while ∆PC evaluates them at the live state x, which moves with the relaxation.
+For readability, the algorithms are written in the displacements and the precisions; in practice the relaxation
+runs in the rescaled coordinates v, each edge is weighted by the ratio σj /σi , and the scales are kept in log space,
+so that no quantity leaves the range of single precision when the scales span many decades (Appendix E).
+Algorithm 1 Equilibrated precisions
+1: procedure Precisions(x∗ )
+2:
+for each edge j → i do
+
+▷ gain of the edge by power iteration or Lanczos
+
+w ← random unit vector
+for k = 1, . . . , K do
+⊤
+w ← J⊤
+ij Jij w / ∥Jij Jij w∥
+end for
+∥Jij ∥ ← ∥Jij w∥
+8:
+end for
+9:
+σ0 ← 1
+10:
+for i = 1,∑︁
+. . . , L do
+11:
+σi ← j∈pa(i) ∥Jij ∥ σj
+12:
+end for
+13:
+σ ← σ/σL ; Πi ← σi−2 I for every i
+14:
+return σ, Π
+15: end procedure
+3:
+4:
+5:
+6:
+7:
+
+▷ Jij at xj∗
+
+▷ scales, from the input to the output
+▷ output at scale one
+
+Algorithm 2 One training step of PC-EP with TanPC
+1: procedure TanPCStep(θ, u, y)
+2:
+x∗ ← forward pass from u
+3:
+σ, Π ← Precisions(x∗ )
+
+▷ free phase
+▷ Algorithm 1
+
+α, µ ← (13); ∆x, s ← 0
+J, ∇C ← at the free state x∗
+for t = 1, . . . , T do
+ε ← (I − J) ∆x [︁
+]︁
+s ← µ s − α σ 2 ⊙ (I − J)⊤ Π ε + β ∇C
+∆x ← ∆x + s
+10:
+end for
+(︁
+)︁⊤
+11:
+return θ + βη ∂ x̂/∂θ Π ε, with ∂ x̂/∂θ at x∗
+12: end procedure
+4:
+5:
+6:
+7:
+8:
+9:
+
+▷ fixed during the relaxation
+▷ nudged phase
+▷ errors
+▷ heavy ball
+▷ weight update
+
+14
+
+Algorithm 3 One training step of PC-EP with ∆PC
+1: procedure ∆PCStep(θ, u, y)
+2:
+x∗ ← forward pass from u
+
+▷ free phase
+▷ Algorithm 1
+
+σ, Π ← Precisions(x∗ )
+α, µ ← (13); ∆x, s ← 0; x ← x∗
+for t = 1, . . . , T do
+J, ∇C ← at the live state x
+ε ← (I − J) ∆x [︁
+]︁
+8:
+s ← µ s − α σ 2 ⊙ (I − J)⊤ Π ε + β ∇C
+9:
+∆x ← ∆x + s; x ← x + s
+10:
+end for
+(︁
+)︁⊤
+11:
+return θ + βη ∂ x̂/∂θ Π ε, with ∂ x̂/∂θ at x
+12: end procedure
+3:
+4:
+5:
+6:
+7:
+
+B
+
+▷ nudged phase
+▷ change with x
+▷ errors
+▷ heavy ball
+▷ weight update
+
+Empirical validation of the theory
+
+This appendix checks two predictions of Section 3 on the reference model (Appendix D): that heavy ball with
+equilibrated precisions needs a number of relaxation steps that grows at most linearly with depth (Fix 2),
+and that more relaxation steps alone do not bring PC-EP with uniform precisions to backpropagation, while
+equilibrated precisions do (Observation 1 and Fix 1).
+
+B.1
+
+Relaxation steps across depth
+
+We test the depth dependence of (14) on the reference model with 2 to 18 blocks (L = 6 to 54 vertices) at
+fixed width, after 1000 steps of backpropagation. At each depth we relax the tangent model with equilibrated
+precisions in double precision, on four held-out batches, and count the steps until the update is within a relative
+error of 10−4 of the backpropagation gradient (Figure 5a). The scales follow the per-edge rule (10), so that
+Proposition 2 applies. With the band [0.1, 8], the number of steps grows sublinearly, from 55 at L = 6 to 150 at
+L = 54 after training (a fitted exponent of about 0.5), while a local relaxation, which moves information by
+one vertex per step, needs at least about L. The spectrum is far better than the worst
+√ case of Proposition 2
+(Figure 5b,c): λmax stays between 3.0 and 3.4 at every depth, below the bound (1 + 2)2 ≈ 5.8, while λmin
+decreases only from 0.19 to 0.11, more than two orders of magnitude above L−2 at L = 54, so that κ grows only
+from about 16 to 31. Tuning heavy ball to the worst-case band [L−2 , 8] is conservative: it converges, but needs
+up to 18 times more steps, and, from L ≈ 20 onwards, more steps than gradient descent.
+Solver (a)
+Heavy ball, [L −2, 8]
+
+b
+
+Relaxation steps
+
+101
+
+1000
+
+100
+
+300
+100
+
+λmin
+
+10−1
+10−2
+
+L −2
+
+L
+
+6
+
+12
+
+24
+
+Vertices L
+
+54
+
+6
+
+12
+
+24
+
+Vertices L
+
+Condition number
+
+100
+λmax
+
+10−3
+
+30
+
+c
+
+Spectrum
+
+3000
+
+Eigenvalue
+
+Steps to error 10−4
+
+a
+
+Gradient descent
+
+54
+
+κ = λmax /λmin
+
+Heavy ball, [0.1, 8]
+
+50
+30
+20
+
+10
+
+6
+
+12
+
+24
+
+Vertices L
+
+54
+
+Figure 5 Relaxation across depth: the reference transformer with 2 to 18 blocks (L vertices, three per block), tangent
+model with equilibrated precisions, fp64. (a) Relaxation steps until the relative error of the update to the backpropagation
+gradient falls below 10−4 , for heavy ball on the band [0.1, 8], heavy ball on the worst-case band [L−2 , 8], and gradient
+descent; median and range over four batches. The dotted line is L. (b) Extreme eigenvalues of the equilibrated Hessian
+(Lanczos); the dotted line is the lower bound L−2 of Proposition 2. (c) Condition number. Networks after 1000 steps of
+backpropagation.
+
+15
+
+B.2
+
+More relaxation steps with uniform and equilibrated precisions
+
+With uniform precisions, increasing the number of relaxation steps improves PC-EP, but it remains below
+backpropagation (Figure 6); with equilibrated precisions, 100 steps of gradient descent reach it (Figure 7).
+0.6
+
+100
+
+cos(GEP, ∇θ)
+
+Validation perplexity
+
+140
+
+0.5
+
+80
+
+0.4
+
+60
+BP
+PC-EP, 50 steps
+PC-EP, 100 steps
+PC-EP, 250 steps
+PC-EP, 1000 steps
+
+50
+40
+0
+
+200
+
+0.3
+
+400
+
+600
+
+800
+
+Training step
+
+0.2
+
+1000
+
+0
+
+200
+
+400
+
+600
+
+800
+
+Training step
+
+1000
+
+Figure 6 PC-EP with uniform precisions on the 6-block transformer, fp64, with 50, 100, 250 and 1000 relaxation steps
+per nudged phase. Left: validation perplexity; right: cosine between the PC-EP update and the backpropagation gradient.
+More relaxation steps improve both (final perplexity 99.8, 96.1, 83.4 and 76.3, against 55.1 for backpropagation), but the
+cosine stays below 0.6, and below 0.4 at the end of training.
+
+Language-modelling loss
+
+0.8
+100
+
+cos(GEP, ∇θ)
+
+Validation perplexity
+
+Alignment with BP
+
+0.9
+
+140
+
+0.7
+
+80
+
+0.6
+
+60
+
+0.5
+
+50
+
+0.4
+
+BP
+PC-EP
+
+40
+
+0.3
+
++ eq. precisions
+
+0
+
+200
+
+400
+
+600
+
+800
+
+Training step
+
+1000
+
+0
+
+200
+
+400
+
+600
+
+Training step
+
+800
+
+1000
+
+Figure 7 Equilibrated against uniform precisions with 100 relaxation steps of gradient descent, fp64. With equilibrated
+precisions PC-EP reaches the perplexity of backpropagation (54.2 against 55.1; uniform precisions: 96.1), and the cosine
+with the backpropagation gradient rises from about 0.28 to about 0.80.
+
+C
+
+Vertices of a transformer block
+
+gatt
+
+gup
+
+gdown
+
+√
+softmax(QK⊤/ d) V
+
+ϕ(LN(al )W1 )
+
+hl W2
+
+fl−1
+
+al
+
+hl
+
+1 ⊤
+ε Πε
+2
+
+1 ⊤
+ε Πε
+2
+
+fl
+
+1 ⊤
+ε Πε
+2
+
+Figure 8 Vertices of transformer block l. Each vertex holds a value node and an error node, as in Figure 1, and adds
+1 ⊤
+ε Πε to the energy. Straight arrows are the edges of attention and of the two MLP projections; curved arrows are the
+2
+residual connections.
+
+All our transformers are predictive coding networks with three vertices per block (Figure 8): the residual stream
+16
+
+after attention al , the hidden activation of the MLP hl , and the residual stream after the MLP fl , which is the
+input of the next block. Their predictions are
+(︁
+)︁
+âl = fl−1 + gatt (fl−1 ),
+ĥl = gup (al ) = ϕ LN(al )W1 ,
+f̂l = al + gdown (hl ) = al + hl W2 .
+
+The residual connections are edges of gain one, so fl has two parents, al and hl , and al two children, hl and fl ;
+hence c = 2 in (12). Attention, with its queries, keys and scores, and the layer norms lie inside the edges: they
+are evaluated as part of the prediction and are not relaxed. A network of B blocks thus has L = 3B vertices.
+
+D
+
+Reference model: experimental details
+
+The reference model is used in Section 3, in Section 5 and in Appendix B.
+Data and evaluation. TinyStories (Eldan and Li, 2023) (the GPT-4 version), tokenised with a byte-level
+BPE of 8192 tokens trained on the first 200 MB of the training split, which form the training stream. Every run
+has its own initialisation and reads batches of 32 sequences of 64 tokens from its own disjoint slice of about
+3M tokens of the stream. Validation perplexity is measured every 100 steps on a fixed set of 20 batches of
+16 sequences of 64 tokens of the validation split, and the cosine between the update and the backpropagation
+gradient on the first of these batches.
+Architecture. A pre-norm transformer with 6 blocks of width 128, 4 attention heads and a GELU MLP of
+width 512, with residual connections and a context of 64 tokens. The embedding is normalised, queries and keys
+are normalised with a logit scale of 4, and the layer norms have a variance floor of 0.1. Each block has three
+vertices (L = 18): the stream after attention, the MLP hidden layer and the stream after the MLP. The output
+layer, which maps the last vertex to the logits, is part of the cost C; as in EP, its gradient is computed locally at
+the output, from the free state and the label.
+Training. AdamW with learning rate 2.5 · 10−4 , warm-up of 200 steps and cosine decay to zero, weight decay
+0.01 and gradient clipping at 0.25, for 1000 steps; backpropagation uses the same settings.
+Inference. All methods use β = 0.05. Standard PC-EP relaxes the two nudges +β and −β by gradient descent
+with step 1/(1.3 λ̂max ), where λ̂max is estimated by power iteration; with equilibrated precisions the step is 1/8.
+Equilibrated precisions use the per-edge rule (10) on the graph of a block: the stream after attention has the
+previous stream as its only parent, the MLP hidden layer the stream after attention, and the stream after the
+MLP has two parents, the stream after attention through the residual connection (gain one) and the hidden
+layer through the output projection. The other gains are estimated per sample with 10 steps of power iteration
+(Appendix I.4) and floored at 10−6 , which only enlarges the scales and leaves Proposition 2 unchanged. Heavy
+ball uses the constants (13) on the band [0.1, 8]; TanPC and ∆PC use heavy ball on the same band with a
+one-sided nudge. All runs are in double precision, except those of Figure 3b, in single precision.
+
+E
+
+Qwen3-0.6B on FineWeb-Edu: experimental details
+
+This appendix gives the setup of Section 4.1 and the training curves of its runs.
+Data and evaluation. FineWeb-Edu (Penedo et al., 2024) (the 10B-token sample), tokenised with the Qwen3
+tokenizer: the first 100M tokens form the validation stream and the following tokens the training stream.
+Validation perplexity is measured every 250 steps on a fixed set of 64 held-out sequences of 512 tokens, and the
+cosine between the PC-EP update and the backpropagation gradient on a fixed held-out batch every 500 steps.
+
+17
+
+Table 2 Settings of the Qwen3-0.6B runs. All settings except the inference rows are shared by the backpropagation twin.
+Architecture
+
+Architectural changes
+Vertices
+Optimiser
+
+Spectral cap
+Batch
+Inference
+Scales
+
+Qwen3-0.6B, 28 blocks, width 1024, grouped-query attention (16 query and 8
+key-value heads of size 128), SwiGLU MLP of width 3072, RMSNorm, query-key
+normalisation, rotary embeddings (base 106 ), context 512, vocabulary 151,936, tied
+embeddings
+(596M parameters)
+√
+1/ 28 scale on both residual branches (one over the square root of the number of
+blocks)
+3 per block (L = 84): stream after attention, MLP hidden, stream after MLP
+Muon (Jordan et al., 2024) (lr 0.02) on block matrices; AdamW (lr 6 · 10−4 , weight
+decay 0.1) on embeddings and normalisation gains; gradient clipping 1.0, warm-up
+100 steps, cosine decay to a tenth over 25,431 steps, of which the first 10,173 are
+run
+largest singular value ≤ 8 on every block matrix after each update
+192 sequences of 512 tokens (98k tokens), 10,173 steps (1B tokens), in data parallel
+on 6 (∆PC), 8 (TanPC) and 3 (backpropagation) GPUs
+∆PC (Fix 4) and TanPC (Fix 3), equilibrated precisions, heavy ball, β = 0.05
+per-edge rule (10) with the maximum over the parents in place of the sum, so
+that each row of rescaled gains sums to at most twice the cap (Remark 3); the
+attention gain floored at 1 and the other gains at 10−3 ; every rescaled edge, residual
+connection included, of gain at most 0.6, and the range capped at 62 decades; in
+log space, with edge ratios σj /σi in∑︁
+place of the precisions
+the step of vertex i divided by 1 + k (σi ∥Jki ∥/σk )2 over its children k, a bound
+on the diagonal block of the rescaled matrix
+[0.38, 0.88 λ̂max ], λ̂max an upper bound on λmax computed at every step from the
+norms of the blocks
+largest change of the errors below 1%, checked every 4 steps after a minimum of
+68; ceiling 500 steps
+fp32 state and errors; bf16 matrix products, except the feedforward pass, the
+attention scores of the relaxation (∆PC) and the output head (TF32); TanPC
+keeps a bf16 copy of the free state and its attention probabilities in fp16; validation
+with fp32 attention for ∆PC and backpropagation, bf16 for TanPC
+samples whose relaxation does not contract, or is not finite, are dropped from the
+update
+
+Preconditioner
+Band
+Stopping
+Numerics
+
+Gate
+
+Method
+BP twin
+
+b
+
+Perplexity
+100
+
+Alignment with BP
+
+1.0000
+
+60
+
+0.9995
+
+40
+30
+25
+0.0
+
+ΔPC
+
+cos(GEP, ∇θ)
+
+Validation perplexity
+
+a
+
+TanPC
+
+0.5
+
+Tokens (billions)
+
+0.9990
+0.0
+
+1.0
+
+0.5
+
+Tokens (billions)
+
+1.0
+
+Figure 9 Training curves of the Qwen3-0.6B runs. (a) Validation perplexity of ∆PC, TanPC and the backpropagation
+twin (BP). (b) Cosine between the PC-EP update and the backpropagation gradient on a held-out batch every 500 steps.
+
+18
+
+Spectral cap. At the scale of the Qwen3-0.6B and ViT experiments, each run is expensive, and we could not
+explore thoroughly the issues and optimisation opportunities that only appear at scale. As a safeguard, in both
+experiments we rescale every block matrix after each optimiser step so that its largest singular value is at most
+8, in all runs, backpropagation included, so that all runs train the same model. The analysis does not require it:
+Proposition 2 bounds λmax for any weights. What depends on the gains of the layers is the range of the scales
+σi , and the cap prevents a possible drift of the gains over long training from widening it beyond the range of
+single precision. The largest gain product of a block reaches the cap 82 within the first 0.15B tokens in both
+runs, and λ̂max then stays between 1.7 and 1.9 with both methods. The relaxation is stable as long as λmax
+is below the sum of the edges of the band, 0.38 + 0.88 λ̂max (Remark 4); since λ̂max bounds λmax from above,
+this holds whenever λ̂max < 0.38/0.12 ≈ 3.2, as it does throughout training. We ablate the cap on Qwen3-0.6B
+trained with backpropagation (Table 3): at 250M tokens it costs about 2 perplexity points.
+Table 3 Ablation of the spectral cap on Qwen3-0.6B trained with backpropagation: validation perplexity at 250M tokens
+(2543 steps of a schedule set for 2.5B tokens; batch 192 × 512; one run per setting). The branch scale multiplies the
+output of every attention and MLP branch.
+
+Spectral cap
+none
+8 (ours)
+4
+8
+
+Branch scale
+√
+1/√28
+1/√28
+1/ 28
+1
+
+Perplexity
+32.36
+34.64
+39.46
+34.56
+
+Range of the scales. The range of the scales grows as the gains reach the cap, to 62 decades, the cap of the
+range, with both methods. It is representable in single precision only in log space.
+Per-sample gate. Sequences whose relaxation does not contract, or is not finite, are dropped from the update.
+Over the 1.95M sequences of the run, the gate dropped 14 sequences with ∆PC and 8 with TanPC, at most two
+in a batch of 192.
+
+F
+
+Computational cost
+
+This appendix measures the cost of a training step of TanPC and ∆PC on Qwen3-0.6B (Appendix E), in
+floating-point operations (FLOPs) and in wall-clock time, against backpropagation. All numbers are taken at
+the checkpoint after 0.5B tokens.
+Setup. FLOPs are counted analytically for one sequence of 512 tokens, counting the matrix products and the
+element-wise operations of every phase of a step, with the causal half of the attention scores. The count of the
+matrix products agrees with the one read from the compiled program to within 0.3%. The number of relaxation
+steps is the one the stopping rule of Table 2 reaches on FineWeb-Edu batches at this checkpoint: 85.6 on average
+(between 84 and 92), for both methods. The first step is computed in closed form, at no cost, since only the
+output vertex has a non-zero gradient. In each of the others, a vertex that the nudge has not yet reached is
+skipped, since its displacement and its error are still zero (Section 5). Wall-clock times are measured on 6 H100
+GPUs in data parallel, with the same weights, batches of 192 sequences and the same data for the three methods.
+Where the cost goes. The relaxation accounts for 90% of the FLOPs of TanPC and 93% of those of ∆PC
+(Table 4). The precisions cost 8% and 5%, and the free phase and the readout about 1% each. A step of TanPC
+applies one Jacobian-vector and one vector-Jacobian product to every edge (Appendix I.2), about 1.02 TF per
+sequence when every vertex is active, of which 53% goes to the feed-forward blocks and 47% to attention. A
+step of ∆PC applies the same products, and also evaluates the forward pass and the gradient of the cost at
+the live state, since it holds no frozen activations: 1.70 TF per step, 1.8 times that of TanPC. A quarter of
+the relaxation of ∆PC goes to the output head, whose vocabulary of 152k tokens is evaluated at every step.
+
+19
+
+Table 4 FLOPs per sequence of 512 tokens on Qwen3-0.6B, by phase of the training step, and wall-clock time of a step
+of 192 sequences on 6 H100 GPUs. For backpropagation, the relaxation row is the backward pass through the activations
+and the readout row the gradient of the weights.
+Backpropagation
+
+TanPC
+
+∆PC
+
+Free phase (forward pass)
+Precisions (edge gains)
+Relaxation
+Readout (weight update)
+
+0.64 TF
+–
+0.72 TF
+0.61 TF
+
+0.98 TF
+5.16 TF
+60.38 TF
+0.89 TF
+
+0.80 TF
+5.76 TF
+108.39 TF
+1.57 TF
+
+Total per sequence
+FLOPs relative to backpropagation
+
+1.97 TF
+1×
+
+67.40 TF
+34.2×
+
+116.53 TF
+59.2×
+
+Time per step
+Time relative to backpropagation
+Throughput per GPU
+
+0.60 s
+1×
+105 TF/s
+
+7.15 s
+11.9×
+302 TF/s
+
+13.68 s
+22.7×
+273 TF/s
+
+Skipping the vertices that the nudge has not reached saves 30% of the FLOPs of the relaxation with TanPC and
+25% with ∆PC, less in the latter because the output head is active from the first step.
+FLOPs and wall-clock time. The ratio of wall-clock time to backpropagation, 11.9 for TanPC and 22.7 for
+∆PC, is about three times smaller than the ratio of FLOPs. The relaxation consists of large matrix products
+repeated with the same weights, and runs at 2.6 to 2.9 times the throughput per GPU of backpropagation.
+
+G
+
+ViT-Ti/16 on ImageNet-1k: experimental details
+
+This appendix gives the setup of the ImageNet experiment of Section 4 and the training curves of its runs.
+Data and evaluation. ImageNet-1k (Deng et al., 2009): 1.28M training images and the 50,000 validation
+images. Top-1 accuracy is measured on the full validation set after every epoch. The cosine between the PC-EP
+update and the backpropagation gradient is measured on the training batch every 500 steps.
+Method
+BP twin
+
+a
+
+b
+
+60
+
+Alignment with BP (epoch mean)
+1.00
+
+cos(GEP, ∇θ)
+
+Validation top-1 (%)
+
+Accuracy
+
+0.98
+
+40
+
+0.96
+0.94
+
+20
+0
+
+ΔPC
+
+TanPC
+
+0.92
+
+0
+
+50
+
+Epoch
+
+0.90
+
+100
+
+0
+
+50
+
+Epoch
+
+100
+
+Figure 10 Training curves of the ImageNet runs. (a) Top-1 validation accuracy of TanPC, ∆PC and the backpropagation
+twin (BP) after every epoch. (b) Cosine between the PC-EP update and the backpropagation gradient on the training
+batch every 500 steps, mean over each epoch.
+
+Conditioning. As in Qwen3-0.6B, the spectral cap bounds the gains of the layers: the MLP branch of every
+block reaches the cap within the first five epochs, and the attention branches of most blocks follow. With the
+per-edge rule, λ̂max stays between 1.7 and 1.9 with both forms, and the range of the scales σi grows to 24 decades
+20
+
+Table 5 Settings of the ImageNet runs. TanPC and ∆PC share all settings; all settings except the inference rows are
+shared by the backpropagation twin.
+Architecture
+Architectural changes
+Vertices
+Augmentation
+Optimiser
+
+Spectral cap
+Batch
+Inference
+Scales
+
+Preconditioner
+Band
+Stopping
+Numerics
+Gate
+
+ViT-Ti/16: 12 blocks, width 192, 3 heads, MLP width 768, 16 × 16 patches at
+112 × 112 pixels (49 tokens), fixed 2-D sine-cosine positions, classifier on the mean
+of the patch tokens (5.7M parameters)
+embedding normalised
+to unit RMS; query-key normalised attention with learned
+√
+temperature; 1/ 12 scale on both residual branches
+3 per block (L = 36): stream after attention, MLP hidden, stream after MLP
+random resized crop and horizontal flip, RandAugment (2 operations, magnitude
+9), mixup 0.8 or cutmix 1.0, label smoothing 0.1; evaluation on a 112 × 112 centre
+crop
+Muon (Jordan et al., 2024) (lr 0.02) on block matrices; AdamW (lr 5·10−4 ×516/512,
+β2 = 0.999) on embeddings, head and vectors, with weight decay 0.05 on the
+embedding and head matrices
+gradient clipping 1.0, warm-up 5 epochs, cosine decay to 2% of the peak
+largest singular value ≤ 8 on every block matrix after each update
+516 images on 6 GPUs in data parallel, 100 epochs (248,200 steps)
+TanPC (Fix 3) and ∆PC (Fix 4), equilibrated precisions, heavy ball, β = 0.05
+per-edge rule (10) with the maximum over the parents in place of the sum, so
+that each row of rescaled gains sums to at most twice the cap (Remark 3); the
+attention gain floored at 1 and the other gains at 10−3 ; every rescaled edge, residual
+connection included, of gain at most 0.6, and the range capped at 62 decades; in
+log space
+∑︁
+the step of vertex i divided by 1 + k (σi ∥Jki ∥/σk )2 over its children k, a bound
+on the diagonal block of the rescaled matrix
+[0.28, 0.90 λ̂max ], λ̂max an upper bound on λmax computed at every step from the
+norms of the blocks
+largest change of the errors below 1%, checked every 4 steps after a minimum of
+32; ceiling 300 steps
+fp32 state and errors; bf16 matrix products in the relaxation, TF32 in the feedforward pass and the readout; TanPC keeps a bf16 copy of the free state
+samples whose relaxation does not contract, or is not finite, are dropped from the
+update
+
+by the end of training. As for Qwen3-0.6B, the band [0.28, 0.90 λ̂max ] is stable whenever λ̂max < 0.28/0.10 = 2.8
+(Remark 4), which holds throughout training.
+
+H
+
+Physical hardware: experimental details
+
+On physical hardware, each vertex of the network would relax as an independent unit, without a clock shared by
+the whole network and without a central process deciding when inference is over, and the devices that store the
+weights are imperfect. This appendix gives the setup and the full results of both parts of Section 5.
+
+H.1
+
+Asynchronous updates and local stopping
+
+We test both relaxations on the reference model (Appendix D), with equilibrated precisions and heavy ball,
+in single precision and with β = 0.05. Probes use four held-out batches of 16 sequences, on the network at
+initialisation and after 1000 steps of backpropagation. Training runs last 1000 steps and share the seed, the
+initialisation and the data of the TanPC run of Figure 3b, so that only the relaxation schedule differs; one run
+per schedule. The same training runs with ∆PC share the seed, the initialisation and the data of its run in
+Figure 3b; the figures of this appendix show TanPC.
+Asynchronous updates. At every relaxation step, each vertex of each sample updates with probability p and
+otherwise keeps its state and its momentum; p = 1 is the synchronous relaxation. Measured against the expected
+21
+
+number of updates per vertex, p t, the asynchronous relaxations converge to the backpropagation gradient at
+a similar rate, slightly slower than the synchronous one (Figure 11a). At the budget of Figure 3, 50 expected
+updates per vertex, training is unchanged: the final validation perplexity is 54.41 with synchronous updates,
+54.39 with p = 0.5 and 54.40 with p = 0.25, while halving the budget raises it to 56.19 and lowers the alignment
+with backpropagation to about 0.93 (Figure 11b,c). The number of updates each vertex receives matters; their
+order does not. With ∆PC the final perplexity is 54.63 with synchronous updates, 54.61 with p = 0.5 and 54.61
+with p = 0.25, while halving the budget raises it to 56.08 and lowers the alignment to about 0.92.
+Synchronous
+
+a
+
+Validation perplexity
+
+1 − cos(gEP, gBP)
+
+10
+
+b
+
+Convergence
+
+100
+
+Async, p = 0.5
+
+−2
+
+10−4
+10−6
+0
+
+25
+
+50
+
+75
+
+Expected updates per vertex
+
+Async, p = 0.25
+
+c
+
+Perplexity
+58
+
+500
+56
+54
+
+700
+
+1000
+
+100
+50
+0
+
+500
+
+Training step
+
+Alignment with BP
+
+10−1
+
+1000
+
+200
+
+Async, p = 0.5, half budget
+
+1000
+
+1 − cos(gEP, gBP)
+
+BP
+
+10−2
+10−3
+10−4
+10−5
+
+0
+
+500
+
+Training step
+
+1000
+
+Figure 11 Asynchronous relaxation: at every step each vertex updates with probability p. (a) Convergence of the update
+to the backpropagation gradient against the expected number of updates per vertex, on the trained network; median and
+range over four batches and three random update patterns. (b) Validation perplexity during training; the inset zooms on
+the last 300 steps, where the synchronous run and the run with p = 0.5 lie under the run with p = 0.25. (c) Alignment
+of the update with the backpropagation gradient during training. Synchronous, p = 0.5 and p = 0.25 use 50 expected
+updates per vertex (50, 100 and 200 relaxation steps); the half-budget run uses 25. The BP curve is the backpropagation
+run of Figure 3, with its own seed and data.
+
+Local stopping. Each vertex of each sample stops updating once its residual ∥∇vi Qβ ∥ falls below a tolerance
+times the largest residual it has reached so far; the comparison with its own peak keeps a vertex that the
+nudge has not reached yet from stopping. A sample ends when all its vertices have stopped. The rule uses
+only quantities of the vertex itself, and it is sound because, with equilibrated precisions, the spectrum of the
+Hessian lies in a known band, so that a small residual implies a small error. The tolerance sets the accuracy of
+the update (Figure 12a): at 10−3 the update matches the backpropagation gradient after about 78 relaxation
+steps, during which each vertex performs about 46 updates, fewer than the 50 of Figure 3 (Figure 12b). The
+saving follows from the way the nudge travels (Figure 12c): it enters at the output and reaches each vertex one
+step after the vertex above, and the vertices close to the output settle first, so each vertex is idle for about 40%
+of the relaxation. Training with the local rule matches the fixed budget, and its cost stays constant during
+training (Figure 12d–f). At 10−2 , the sample ends after about 65 relaxation steps and each vertex performs
+about 35 updates, 30% fewer than the fixed budget, while 1 − cos stays below 10−4 , against 7 × 10−4 with the
+fixed budget (Figure 12a); the vertices closest to the input, which the nudge reaches last, still perform about 50.
+Training at 10−2 reaches 54.40, against 54.41 with the fixed budget. With ∆PC, training with the local rule
+reaches 54.60 at a tolerance of 10−3 and 54.62 at 10−2 , against 54.63 with the fixed budget.
+
+H.2
+
+Analog non-idealities
+
+Table 6 gives the results for every setting; Figure 4c in Section 5.2 shows the strongest setting of each non-ideality.
+Model, training and metrics. The reference model is trained for 1000 steps with AdamW, with TanPC and
+with ∆PC, both with equilibrated precisions and heavy-ball relaxation, 100 relaxation steps and β = 0.05 unless
+stated. TanPC is run three times with independent data, chip and initialisation; ∆PC and the twin are run three
+times with independent data and chip from a shared initialisation; Table 6 gives the mean and the standard
+deviation. Every phase runs on the simulated chip: the free phase, the relaxation and the readout of the update.
+We report the validation perplexity of the network as it exists on the chip, and the cosine between each update
+22
+
+10−4
+10−6
+10−8
+10−1
+
+10−2
+
+10−3
+
+c
+
+Cost
+To the end
+
+80
+
+Vertex updates
+
+60
+40 Fixed budget
+20
+0
+10−1
+
+10−4
+
+Tolerance
+
+10−2
+
+10−4
+
+10−3
+
+Tolerance
+Training (d, e, f)
+
+BP
+
+e
+
+1000
+57.0
+
+500
+
+55.5
+
+200
+
+700
+
+1000
+
+100
+50
+
+0
+
+500
+
+Training step
+
+1000
+
+Local stop, 10−3
+
+Alignment with BP
+
+10−4
+10
+
+−5
+
+10−6
+0
+
+500
+
+Training step
+
+1000
+
+1.0
+0.8
+
+5
+4
+
+0.6
+
+3
+
+0.4
+
+2
+
+0.2
+
+1
+25
+
+50
+
+Relaxation step
+
+0.0
+
+75
+
+Local stop, 10−2
+
+f
+Relaxation steps
+
+Perplexity
+
+1 − cos(gEP, gBP)
+
+Validation perplexity
+
+d
+
+Fixed 50 steps
+
+Active vertices (tol 10−3)
+6
+
+Fraction of samples
+
+b
+
+Accuracy
+
+Relaxation steps
+
+1 − cos(gEP, gBP)
+
+a
+
+Vertex, by block (input to output)
+
+Probe network (a, b)
+Initialisation
+Trained
+
+Cost during training
+
+80
+60
+40
+20
+0
+
+To the end
+Vertex updates
+
+0
+
+500
+
+Training step
+
+1000
+
+Figure 12 Local stopping: each vertex stops once its own residual falls below a tolerance times its peak residual.
+(a) Alignment of the update with the backpropagation gradient against the tolerance, on the network at initialisation
+and after training; median and range over four batches. (b) Relaxation steps until every vertex has stopped (solid) and
+updates performed per vertex (dashed); the dotted line is the fixed budget of Figure 3. (c) Fraction of samples in which
+each vertex is active at each relaxation step, trained network, tolerance 10−3 , vertices ordered from input to output.
+(d) Validation perplexity during training; the inset zooms on the last 300 steps. (e) Alignment with the backpropagation
+gradient during training. (f) Relaxation steps (solid) and updates per vertex (dashed) during training, on a held-out
+batch. The BP curve is the backpropagation run of Figure 3, with its own seed and data.
+
+and the backpropagation gradient of the loss of that network with respect to the stored weights. Unlike Jeong
+et al. (2026), whose twin is a circuit-matched backpropagation model with non-negative branches, our twin is the
+ideal network. Our PAT uses the ideal network for its backward pass, gx = W⊤ gy and gW = gy x⊤ evaluated at
+the inputs that the chip actually produces, whereas Wright et al. (2022) fit a digital model of the devices; it is a
+lower bound on theirs. The cosines of PAT are 0.986, 0.946, 0.888 and 0.763 under static mismatch, 0.963 and
+0.783 with two branches, 0.895, 0.515 and 0.275 under saturation, 0.887 with two-bit weights, 0.426, 0.342, 0.455
+and 0.378 in the combined regime, and 0.999, 0.994, 0.970 and 0.378 under weight noise.
+Static mismatch. For every weight of the attention and MLP matrices (embeddings and head excluded)
+we draw once m = 1 + σξ, ξ ∼ N (0, 1), clipped at m ≥ 0.01, with σ ∈ {0.1, 0.2, 0.3, 0.5}, the range of Jeong
+et al. (2026). The chip computes with W ⊙ m; the learner stores and updates W . Jeong et al. draw m for each
+non-negative branch, we draw it on the signed weight.
+Two branches. A conductance cannot be negative, so a signed weight is built from two devices, W = W + −W − ,
+and the circuit subtracts the two currents. We set W + = max(W, 0) + c and W − = max(−W, 0) + c, where the
+common-mode conductance c = mean|W | of the matrix stands in for the baseline that both devices of a pair
+carry, and give each branch an independent static mismatch: Wchip = W + m+ − W − m− , with σ ∈ {0.1, 0.3}.
+The error then scales with W + + W − rather than |W |. Jeong et al. train the two branches independently with a
+non-negativity projection; we derive them from W .
+Saturation. A device’s current is proportional to voltage times conductance only for small signals, so each
+synapse is a bounded nonlinear function applied before the summation on the wire: the prediction becomes x̂i =
+23
+
+Table 6 Validation perplexity of the network as it exists on the simulated chip, after 1000 steps of training, for every
+setting (mean ± standard deviation over three runs; lower is better). TanPC, ∆PC and PAT learn on the chip; the twin
+is trained by backpropagation on the ideal network and deployed on the chip. TanPC uses independent runs, ∆PC and
+the twin a shared initialisation, so each column should be read against its own first row. The last column is the cosine
+between the TanPC update and the backpropagation gradient of the network on the chip; ∆PC matches it to within
+0.003. The cosines of PAT are given in the text.
+Non-ideality
+
+Setting
+
+PAT
+
+Twin
+
+cos
+
+53.91±0.16 54.22±0.05
+
+53.91±0.16
+
+54.22±0.05
+
+1.000
+
+Static mismatch
+
+σ = 0.1
+σ = 0.2
+σ = 0.3
+σ = 0.5
+
+53.87±0.19
+54.04±0.23
+54.35±0.28
+55.44±0.30
+
+54.20±0.15
+54.37±0.20
+54.72±0.25
+55.72±0.14
+
+53.96±0.18
+54.36±0.22
+55.09±0.26
+57.09±0.32
+
+55.74±0.28
+60.46±0.60
+69.14±1.24
+98.62±2.60
+
+0.995
+0.981
+0.959
+0.902
+
+Two branches
+
+σ = 0.1
+σ = 0.3
+
+54.15±0.17 54.46±0.20
+55.91±0.37 56.22±0.21
+
+54.57±0.22
+58.18±0.45
+
+60.12±0.49
+116.13±1.58
+
+0.995
+0.959
+
+Saturation
+
+1% saturated
+10% saturated
+26% saturated
+
+55.73±0.30 55.84±0.07 58.83±0.18
+60.29±0.54 60.55±0.09 88.46±0.95
+66.86±0.70 68.36±0.06 192.00±11.96
+
+67.65±0.33
+154.38±6.29
+229.46±6.51
+
+1.000
+1.000
+1.000
+
+Weight bits
+
+2 bits
+3 bits
+4 bits
+
+56.99±0.68 57.43±0.04
+54.92±0.25 54.93±0.03
+54.15±0.24 54.47±0.09
+
+57.83±0.27
+54.89±0.43
+54.13±0.18
+
+92.79±5.25a
+58.54±0.45a
+54.83±0.22a
+
+1.000
+1.000
+1.000
+
+Combined
+
+3 bits, σ = 0.3
+3 bits, σ = 0.5
+4 bits, σ = 0.3
+4 bits, σ = 0.5
+
+63.90±0.54
+69.04±0.62
+62.24±0.46
+65.75±0.52
+
+64.39±0.49
+69.58±0.54
+62.64±0.29
+66.06±0.28
+
+99.10±2.44
+115.84±3.95
+93.56±1.68
+103.17±1.87
+
+186.16±3.20
+236.65±0.52
+167.09±6.76
+215.21±9.36
+
+0.957
+0.892
+0.958
+0.892
+
+Weight noise
+
+σd = 1%
+σd = 2%
+σd = 5%
+Combined +5%
+
+53.95±0.16
+54.05±0.15
+54.70±0.08
+67.07±0.47
+
+54.24±0.05
+54.33±0.05
+54.93±0.06
+67.44±0.26
+
+53.93±0.14
+54.02±0.12
+54.65±0.08
+103.78±2.06
+
+54.22±0.05b
+54.26±0.05b
+54.51±0.06b
+218.79±9.21b
+
+0.999
+0.994
+0.969
+0.848
+
+None (ideal chip) –
+
+TanPC
+
+∆PC
+
+a TanPC network trained at full precision and rounded after training. b Trained without noise, evaluated with noise.
+
+∑︁
+
+j φ(xj Wij ) instead of
+
+∑︁
+
+j xj Wij . In the two MLP matrices of every block we use φ(u) = φmax tanh(u/φmax ),
+with attention left ideal, and set φmax per matrix at initialisation so that 1%, 10% or 26% of the products exceed
+it, the levels of Jeong et al. Their activities are non-negative and their φ is one-quadrant, in every layer; ours
+are signed, so φ is four-quadrant and applied to the MLPs only.
+
+Weight bits. Each branch is rounded to N ∈ {2, 3, 4} bits, with uniform levels between 0 and the largest |W |
+of the matrix, and the chip computes with the rounded weights throughout learning. Since a single update is
+usually smaller than one level, a full-precision copy of the weights accumulates the updates, and the rounding is
+treated as the identity when computing them (straight-through estimator), as in Jeong et al.; the cosine of 1.000
+is measured against backpropagation with the same estimator. This baseline rounds the weights of the TanPC
+network trained at full precision after training, with no further learning. At 8 and 16 bits all methods match the
+ideal chip.
+Combined regime. Moderate (10%) saturation, N ∈ {3, 4} bits during learning and static mismatch
+σ ∈ {0.3, 0.5} together, the recipe of Jeong et al., who sweep 2 to 16 bits and σ ∈ [0, 0.5]. The costs are
+superadditive: the excess over the sum of the individual costs grows from 1.3 perplexity (4 bits, σ = 0.3) to 6.2
+(3 bits, σ = 0.5), and saturation contributes most of the total.
+Weight noise. At every use of the network (the free phase, each relaxation step, the readout and the validation),
+each weight is multiplied by a fresh factor n = 1 + σd ζ, ζ ∼ N (0, 1), clipped at n ≥ 0, with σd ∈ {1, 2, 5}%, the
+range of Jeong et al., and, for TanPC, β ∈ {0.05, 0.5, 5}; we also test σd = 5% inside the combined regime (4
+24
+
+bits, σ = 0.5). The results do not depend on β. Both forms compute their errors as a Jacobian-vector product
+with the displacement, (15) and (16), with the weights of each step, so the noise multiplies the displacement.
+The twin, trained without noise, loses only 0.3 perplexity under it, so noise harms the learning signal more than
+the deployed network, and TanPC pays about 0.5 perplexity more than the twin for learning through it. Jeong
+et al. sweep σd only inside their combined regime, where incremental PC tolerates up to 5%; its clamped output
+keeps the errors of order one, so the noise is a small fraction of them.
+
+I
+
+Formal statements and proofs
+
+This appendix gives the precise versions of the statements of Section 3, together with their proofs.
+
+I.1
+
+Setting
+
+We write the network as a directed acyclic graph whose free vertices 1, . . . , L are numbered in topological order,
+with the input vertex 0 clamped,
+∑︁ x0 = u, and the output vertex O = {L} the only vertex read by the cost. Each
+vertex has a prediction x̂i = j∈pa(i) gj,i (xj ) from its parents pa(i), with θi the parameters of the maps into i,
+∑︁
+an error εi = xi − x̂i and a precision Πi ≻ 0, and E = i 12 ε⊤
+i Πi εi ; we drop the arguments θ and y of E and
+Fβ when they are held fixed. At the free equilibrium x∗ we write Jij = Jgj,i (xj∗ ) = ∂ x̂i /∂xj for j ∈ pa(i), j ≥ 1.
+The additive form of x̂i is not needed: for a prediction that depends jointly on its parents, x̂i = gi (xpa(i) ), all
+the results below hold with Jij = ∂ x̂i /∂xj . We collect these blocks in the strictly block-lower-triangular matrix
+J, and set D = I − J, Π = diag(Πi ) and H = D⊤ ΠD; we write ∇x C for the gradient of C(xO , y) at x∗ , which
+is non-zero only on the output∑︁block. Since J is strictly block-lower-triangular, D is unit block-lower-triangular,
+L−1
+hence invertible, with D−1 = m=0 Jm . The block (D−1 )ij is the sum over all paths from j to i of the products
+of the Jacobians along the path, that is, the total derivative ∂xi /∂xj of the forward pass with respect to a
+perturbation added at vertex j.
+
+I.2
+
+The tangent model and the small-nudge limit
+
+Expansion of the nudged energy. Let x = x∗ +∆x. Since the maps gj,i are twice differentiable, ε(x∗ +∆x) =
+D ∆x − ν(∆x) with ν(∆x) = x̂(x∗ + ∆x) − x̂(x∗ ) − J ∆x = O(∥∆x∥2 ), where we used ε(x∗ ) = 0. Expanding
+∗
+the cost around xO
+in the same way gives
+∗
+Fβ (x∗ + ∆x) = β C(xO
+, y) + 12 ∆x⊤ H ∆x + β ∇x C ⊤ ∆x + O(∥∆x∥3 ) + O(β∥∆x∥2 ),
+⏟⏟
+⏞
+⏞
+⏞
+⏟⏟
+⏞
+Qβ (∆x)
+
+(17)
+
+R(∆x,β)
+
+where the first remainder collects the cross term −∆x⊤ D⊤ Π ν(∆x) and the higher-order terms of E, and the
+second collects the curvature of C. The tangent model (6) keeps Qβ and drops R.
+Proposition 1 (Small-nudge limit) Let Fβ be three times continuously differentiable in x near x∗ . For
+|β| small enough, the nudged energy has a unique stationary point x∗ + ∆x(β) near x∗ , the map β ↦→ ∆x(β)
+is twice continuously differentiable, and
+∆x(β) = ∆x̄ + O(β 2 ),
+
+∆x̄ = −β H−1 ∇x C,
+
+(18)
+
+where ∆x̄ is the minimiser of Qβ , i.e. the solution of (7).
+Proof. Let Γ(∆x, β) = ∇∆x Fβ (x∗ + ∆x). Since all errors vanish at x∗ , ∇x E(x∗ ) = D⊤ Π ε(x∗ ) = 0, so
+Γ(0, 0) = 0; and in the Hessian ∇2x E(x∗ ) every term containing a second derivative of the maps gj,i is multiplied
+by an error, so ∂∆x Γ(0, 0) = H, which is positive definite because D is invertible and Π ≻ 0. The implicit
+function theorem gives a unique C 2 branch ∆x(β) with ∆x(0) = 0 and ∆x′ (0) = −H−1 ∂β Γ(0, 0) = −H−1 ∇x C.
+A Taylor expansion of order two concludes.
+□
+Lemma 1 (Formal version of Observation 2) Let ε̄ = D ∆x̄ be the errors of the tangent model at its
+
+25
+
+minimiser. Then, for any precisions,
+Πi ε̄i = −β δ i ,
+
+δi =
+
+(︂ ∂x )︂⊤
+O
+
+∂xi
+
+∇xO C,
+
+(19)
+
+and the weight update of the tangent model, which we call its readout,
+Gtan :=
+
+⃓
+1 d ∂E
+⃓
+(θ, x∗ + t ∆x̄)⃓ ,
+β dt ∂θ
+t=0
+
+(20)
+
+∗
+equals the backpropagation gradient ∇θ L(θ) = ∇θ C(xO
+(θ), y) exactly, for every β ̸= 0.
+
+Proof. By (7), D⊤ (ΠD ∆x̄) = −β∇x C, hence Πε̄ = −βD−⊤ ∇x C; D is invertible because, with the vertices
+ordered from input to output, J is strictly block-lower-triangular. The
+δ = D−⊤ ∇x C solves D⊤ δ = ∇x C,
+∑︁vector
+⊤
+which row by row is the backpropagation recursion δ i = ∇xi C + k Jki δ k over the vertices k that vertex i
+feeds into. Since ∇x C is non-zero only on the output block, (D−⊤ ∇x C)i = ((D−1 )Li )⊤ ∇xO C = δ i . For the
+readout, ∇θi E = −(∂ x̂i /∂θi )⊤ Πi εi . Differentiating along ∆x̄ at x∗ , the term that differentiates ∂ x̂i /∂θi is
+multiplied
+by εi (x∗ ) = 0, and the remaining term is −(∂ x̂i /∂θi )⊤ Πi ε̄i = β (∂ x̂i /∂θi )⊤ δ i . Dividing by β gives
+∑︁
+⊤
+i (∂ x̂i /∂θi ) δ i , which is the chain rule for ∇θ L(θ). Since ∆x̄ is linear in β, the result does not depend on β. □
+The EP contrast. With the exact nudged states, let ψ(β) = ∇θ E(x∗ + ∆x(β)). Then ψ(0) = 0 and
+ψ ′ (0) = ∂x ∇θ E(x∗ ) [∆x′ (0)]. By Proposition 1, ∆x′ (0) = ∆x̄/β, so the computation in the proof of Lemma 1
+gives ψ ′ (0) = ∇θ L. The one-sided contrast ψ(β)/β equals ∇θ L + O(β), and, if Fβ is four times continuously
+differentiable jointly in (x, θ), so that ψ is C 3 , the centred contrast (ψ(β) − ψ(−β))/(2β) equals ∇θ L + O(β 2 ), the
+even-order terms cancelling. The tangent readout (20) has no such bias, because it differentiates the quadratic
+model, in which the remainder R of (17) is absent.
+
+Cost of a relaxation step. The gradient of Qβ is D⊤ ΠD ∆x + β∇x C. Computing D ∆x = ∆x − J ∆x
+takes one Jacobian-vector product per edge, and applying D⊤ = I − J⊤ to ΠD ∆x takes one vector-Jacobian
+product per edge. Both are local to the edge, as are the messages of the non-linear relaxation, which instead
+evaluates every prediction x̂i at the current state and then applies one vector-Jacobian product per edge. The
+Jacobians of the tangent model are those of the free equilibrium, so they can be computed once per training step
+and reused at every relaxation step.
+
+I.3
+
+Conditioning of the nudged phase
+
+We use the notation of Appendix I.1. For block matrices we write ∥M∥ for the spectral norm, and use the
+following fact: if ∥Mij ∥ ≤ Nij for every
+matrix, then ∥M∥ ≤ ∥N∥. Indeed, for
+∑︁ block,
+∑︁ with N a non-negative
+∑︁ ∑︁
+w = (wj ) and ξj = ∥wj ∥, ∥Mw∥2 = i ∥ j Mij wj ∥2 ≤ i ( j Nij ξj )2 = ∥Nξ∥2 and ∥ξ∥ = ∥w∥. We also
+√︁
+use the Schur bound ∥N∥ ≤ ∥N∥1 ∥N∥∞ , where ∥N∥1 and ∥N∥∞ are the largest column and row sums.
+Lemma 2 (Conditioning with uniform precisions) Let Πi = πI for every i. Then
+λmax (H) ≥ π,
+
+λmin (H) ≤ π
+
+/︂
+
+⃦ ∂x ⃦2
+⃦ i⃦
+max ⃦
+⃦ ,
+i>j
+∂xj
+
+⃦ ∂x ⃦2
+⃦ i⃦
+κ(H) ≥ max ⃦
+⃦ .
+i>j
+∂xj
+
+(21)
+
+Proof. Here H = πD⊤ D, so λmax (H) = π∥D∥2 and λmin (H) = π/∥D−1 ∥2 . The output vertex has no children, so
+the last block column of J vanishes and Dw = w for every w supported on the output block; hence ∥D∥ ≥ 1. The
+norm of a matrix is at least the norm of any of its blocks, and (D−1 )ij = ∂xi /∂xj , so ∥D−1 ∥ ≥ maxi>j ∥∂xi /∂xj ∥.
+The bound on κ is the ratio of the first two.
+□
+Remark 1 (Sensitivities and gains) Lemma 2 bounds κ from below by the sensitivities, and the gains
+bound the sensitivities from above: ∥∂xi /∂xj ∥ is at most the sum, over the paths from j to i, of the products
+of the gains ∥Ji′ j ′ ∥ along the path. Large gains therefore allow large sensitivities but do not force them:
+
+26
+
+when the Jacobians along a path are misaligned, their product can be much smaller than the product of
+their norms. In the networks we train the sensitivities do grow, and the condition number with uniform
+precisions exceeds 105 on the 6-block transformer (Figure 3d). The exponential step count of Figure 2a is
+likewise the worst case, attained when the Jacobians align.
+Proposition 2 (Formal version of Fix 1) Let Πi = σi−2 I with scales σi > 0 that satisfy
+∑︂
+σi ≥
+∥Jij ∥ σj
+
+(22)
+
+j∈pa(i)
+
+at every vertex, as the scales (10) do with equality, and let c be the largest number of children of a vertex.
+In the coordinates vi = ∆xi /σi the Hessian of Qβ is H̃ = D̃⊤ D̃, with D̃ = I − J̃ and J̃ij = (σj /σi )Jij , and
+√
+√
+λmax (H̃) ≤ (1 + c)2 ,
+λmin (H̃) ≥ L−2 ,
+κ(H̃) ≤ (1 + c)2 L2 ,
+(23)
+The same holds for any common rescaling of the scales.
+Proof. With ∆x = Σv, Σ = diag(σi I) and Π = Σ−2 , the quadratic term of Qβ is 12 ∥Σ−1 DΣv∥2 , and
+Σ−1 DΣ = I − J̃, which gives H̃. A common factor in the scales cancels in σj /σi , which proves the last claim.
+∑︁
+Upper bound. Let ω̃ij = σj ∥Jij ∥/σi , so that ∥J̃ij ∥ = ω̃ij . By (22), j ω̃ij ≤ 1 for every i, so every ω̃ij ≤ 1, every
+row of Ω̃ = (ω̃ij ) sums to at most
+having at most c entries, sums
+√ one, and every column,
+√
+√ to at most c. By the
+two facts above, ∥J̃∥ ≤ ∥Ω̃∥ ≤ c, hence ∥D̃∥ ≤ 1 + c and λmax (H̃) = ∥D̃∥2 ≤ (1 + c)2 .
+∑︁L−1 m
+−1
+Lower bound. D̃−1 =
+m=0 J̃ , so the block (D̃∑︁ )ij is the
+∏︁sum over paths from j to i of products of
+rescaled Jacobians, and its norm is at most Nij = paths j→i edges (j ′ →i′ ) ω̃i′ j ′ = (σj /σi ) Pj→i , where Pj→i
+is the sum over paths of the products of ∥Ji′ j ′ ∥ (the ratios telescope along a path), with Pj→j = 1 and
+Pj→i = 0 if∑︁there is no path. Then σ∑︁
+j Pj→i ≤ σi , by induction on i in topological order: for i ̸= j, by (22),
+σj Pj→i =
+∥
+σ
+P
+≤
+∥J
+ik
+j j→k
+k∈pa(i) ∥Jik ∥ σk ≤ σi , i.e. Nij ≤ 1. N is an L × L lower-triangular
+k∈pa(i)
+matrix with entries at most one, so its row and column sums are at most L, and ∥D̃−1 ∥ ≤ ∥N∥ ≤ L. Hence
+λmin (H̃) = ∥D̃−1 ∥−2 ≥ L−2 .
+□
+Remark 2 The upper bound uses only that each row of Ω̃ sums to at most one, and the lower bound only
+that the path sums are dominated by the scales; both follow from (22), not from the weights. The inequality
+covers the floor at 10−6 on the gains of the reference model (Appendix D), which only enlarges the scales,
+and the division by σL . It requires the gains not to be underestimated, whereas Lanczos and power iteration
+approach them from below (Appendix I.4). For a chain (p = c = 1), the lower bound is attained up to a
+constant when every edge has unit gain, since D̃ is then the bidiagonal difference matrix, whose smallest
+singular value is of order 1/L.
+Remark 3 (Per-edge cap) On Qwen3-0.6B and the ViT the scales are set so that each rescaled edge has
+gain at most ρ = 0.6 (Appendices E and G). This bounds each ω̃ij rather than each row sum: the stream
+after the MLP has two parents, so its row can sum to 2ρ > 1 and (22) can fail there. Both bounds still
+hold in a modified form as long as the cap on the range of the scales does not bind. With p the largest
+number of parents of a vertex, every row of Ω̃ sums to at most pρ and every column to at most cρ, so,
+√
+√
+as in the proof above, ∥J̃∥ ≤ ρ pc and λmax (H̃) ≤ (1 + ρ pc)2 ; in a transformer block p = c = 2, which
+gives (1 + 2ρ)2 = 4.84, again independent of the weights. The top of the band is set from the tighter λ̂max ,
+computed at every step from the norms of the blocks. For the lower bound, within a block, the paths from
+the stream after attention to the stream after the MLP have rescaled gain at most ρ + ρ2 < 1, and every
+other edge at most ρ, so every path sum Nij is at most one, and λmin (H̃) ≥ L−2 as above. The diagonal
+preconditioner of Tables 2 and 5 divides the step of vertex i by Di ∈ [1, 1 + cρ2 ], so it can only lower λmax ,
+and lowers λmin by at most a factor 1 + cρ2 = 1.72.
+
+27
+
+These bounds assume exact gains; with the Lanczos estimates they hold up to the accuracy of the estimates,
+for which the cap ρ = 0.6 leaves a margin. On Qwen3-0.6B the cap on the range of the scales binds in the
+second half of both runs (Appendix E), and then reduces the contraction of every edge: each rescaled gain
+√
+is still at most one, so λmax (H̃) ≤ (1 + pc)2 = 9, but the lower bound on λmin is no longer guaranteed,
+and convergence there is observed rather than proven. Over that part of the runs, λ̂max stays at 1.72–1.73,
+the mean number of relaxation steps moves from 84–87 to 85–92, and the cosine with the backpropagation
+gradient stays above 0.99999.
+
+I.4
+
+Local computation of the precisions
+
+The scales (10) are computed at the free equilibrium, before the nudged phase, with messages along the edges of
+the network only.
+(a) Edge gains. The gain ∥Jij ∥ of an edge is the square root of the largest eigenvalue of J⊤
+ij Jij , which we
+estimate with the Lanczos algorithm. Starting from a random unit vector w1 , each iteration applies J⊤
+ij Jij to
+the current vector wk and orthogonalises the result against wk and wk−1 , which gives the next vector wk+1
+and the entries of a tridiagonal matrix Tk . The estimate ∥Jij ∥2 is the largest eigenvalue of Tk ; on Qwen3-0.6B
+and on the ViT we use k = 6 iterations. Each iteration is one Jacobian-vector and one vector-Jacobian product
+through the map of that edge, the same operations as a step of the tangent relaxation (Appendix I.2). Power
+⊤
+iteration, w ← J⊤
+ij Jij w/∥Jij Jij w∥, uses the same products, but Lanczos converges faster for the same number
+of iterations; on the reference model, which is small, we use 10 iterations of power iteration. The eigenvalues of
+the 6 × 6 matrix T6 cost nothing in comparison. Like power iteration, Lanczos approaches the gain from below;
+on Qwen3-0.6B and the ViT the cap of 0.6 on every rescaled gain leaves a margin for this underestimate, and on
+the reference model the upper edge of the band lies above the bound of Proposition 2. The cost of this step on
+Qwen3-0.6B is given in Appendix F.
+(b) Scale propagation. The scales are then computed in one sweep in topological order: each vertex receives
+the messages ∥Jij ∥σj from its parents, sums them, and sends ∥Jki ∥σi to each child k, starting from σ0 = 1 at
+the input. This is the same message pattern as the forward pass. The normalisation σL = 1 of the main text
+divides every scale by σL , which requires broadcasting one number; by Proposition 2 it does not change the
+spectrum of the rescaled problem.
+
+I.5
+
+Convergence rates
+
+This section derives the number of relaxation steps for gradient descent (Section 2) and for heavy ball, (14)
+(Fix 2). Relaxation on the quadratic Qβ is a linear iteration, so its error χt to the minimiser can be analysed in
+the eigenbasis of the Hessian (H̃ in rescaled coordinates), where each eigenvalue λ ∈ [λmin , λmax ] gives a scalar
+recurrence.
+Gradient descent. With step α = 1/λmax , χt+1 = (1−αλ)χt , and the slowest factor is 1−λmin /λmax = 1−1/κ.
+Reaching a relative accuracy τ takes T = ln(1/τ )/(− ln(1 − 1/κ)) ≈ κ ln(1/τ ) steps, as stated in Section 2.
+Heavy ball.
+polynomial X 2 −(1+µ−αλ)X +µ.
+√ Eq. (13) gives χ√t+1 = (1+µ−αλ)χt −µχt−1 , with characteristic
+√
+2
+Let Λ+ = λmax and Λ− = λmin , so that (13) reads α = 4/(Λ+ + Λ− ) and µ = (Λ+ − Λ− )/(Λ+ + Λ− ).
+Then
+2(Λ2+ + Λ2− ) − 4λ
+1 + µ − αλ =
+,
+(24)
+(Λ+ + Λ− )2
+√
+√
+√
+which is linear in λ and equals 2 µ at λ = Λ2− and −2 µ at λ = Λ2+ . Hence |1 + µ − αλ| ≤ 2 µ on the whole
+√
+band, the two roots
+conjugate (or double), and both have modulus µ. Every mode contracts at the
+√ are complex
+√
+√
+rate ρ = µ = ( κ − 1)/( κ + 1), up to a factor linear in t at the two ends of the band where the root is double.
+This factor can be bounded uniformly over the band. Write 1 + µ − αλ = 2ργ with γ ∈ [−1, 1] and χt = ρt yt ; the
+recurrence becomes the Chebyshev recurrence yt+1 = 2γ yt − yt−1 , whose solution is yt = y0 Ut (γ) − y−1 Ut−1 (γ),
+with Ut the Chebyshev polynomials of the second kind. The relaxation starts at rest, χ−1 = χ0 , so y−1 = ρ χ0 ,
+28
+
+and |Ut (γ)| ≤ t + 1 on [−1, 1]; hence |χt | ≤ ρt (t + 1 + ρ t) |χ0 | ≤ (2t + 1) ρt |χ0 | for every mode, double roots
+included. The modes are orthogonal, so, with v0 = v−1 = 0 and v̄ the minimiser,
+∥vt − v̄∥ ≤ (2t + 1) ρt ∥v̄∥
+
+for every t ≥ 0.
+
+(25)
+
+√
+√
+√
+1+1/ κ
+√ ≥ 2/ κ, ρt ≤ e−2t/ κ , and a relative accuracy τ in (25) is guaranteed after any number
+Since − ln ρ = ln 1−1/
+κ
+of steps T with
+]︁
+(︁√
+)︁
+√ [︁
+√
+√
+(26)
+T ≥ 12 κ ln(1/τ ) + ln(2T + 1) , that is, T = 12 κ ln(1/τ ) + O κ ln( κ ln(1/τ )) .
+√
+
+The leading term is (14), and Proposition 2 bounds it by 1+2 c L ln(1/τ ): the worst-case number of steps is linear
+in the depth, up to a logarithmic factor.
+Remark 4 The constants need only a band [λ̂min , λ̂max ] that is used in place of the true extremes. A
+mode of eigenvalue λ is stable if and only if αλ < 2(1 + µ), that is, λ < λ̂min + λ̂max , so the iteration is
+stable as long as λmax < λ̂min + λ̂max , in particular whenever λ̂max ≥ λmax . If λ̂min is larger than some
+eigenvalues, those modes are outside the band: the roots are real and below one, so they still converge, but
+more slowly than ρ. A band tighter than the worst-case bounds of Proposition 2 is safe at the top as long as
+λmax < λ̂min + λ̂max , and costs speed, not stability, at the bottom.
+
+∆PC. TanPC relaxes a fixed quadratic, and the analysis above applies to it exactly. ∆PC takes every Jacobian
+at the live state, so its iteration changes as the state moves. In the rescaled coordinates, with x = x∗ + Σv, it
+reads
+vt+1 = vt + µ(vt − vt−1 ) − α gβ (vt ),
+gβ (v) = D̃(v)⊤ D̃(v) v + β Σ ∇x C(x∗ + Σv),
+(27)
+where D̃(v) = I − J̃(v) is built from the rescaled Jacobians at the live state, J̃ij (v) = (σj /σi ) Jgj,i (xj∗ + σj vj ),
+and v0 = v−1 = 0. With the Jacobians frozen at v = 0, (27) is the heavy-ball relaxation of TanPC.
+Proposition 3 (Convergence of ∆PC for a small nudge) Let the maps gj,i and the cost have Lipschitz-continuous second derivatives near x∗ , and let α and µ be set by (13) on a band for which the iteration
+√
+matrix M0 of TanPC (below) has spectral radius ρ0 < 1, which Remark 4 guarantees, with ρ0 = µ when
+the band contains the spectrum of H̃. For every η ′ ∈ (0, 1 − ρ0 ) there is β0 > 0 such that, for every nudge
+|β| ≤ β0 , the iteration (27) converges from the free state to a fixed point v̂(β), with
+∥vt − v̂(β)∥ ≤ cη′ (ρ0 + η ′ )t ∥v̂(β)∥,
+
+v̂(β) = v̄ + O(β 2 ),
+
+(28)
+
+where v̄ = Σ−1 ∆x̄ is the solution of TanPC and cη′ depends on η ′ and on M0 , hence on the band and on
+the spectrum of H̃, but not on β.
+Proof. Fixed point. At β = 0, g0 (0) = 0. In the derivative of gβ at v = 0, every term that differentiates a
+Jacobian is multiplied by v or by β, so ∂v g0 (0) = H̃, which is invertible. As in Proposition 1, the implicit
+function theorem gives, for a small nudge, a unique zero v̂(β) of gβ near the origin, with v̂′ (0) = −H̃−1 Σ∇x C;
+hence v̂(β) = v̄ + O(β 2 ) and ∥v̂(β)∥ = O(β).
+Linearisation. Write z = (vt , vt−1 ) and Φβ for the map z ↦→ (vt+1 , vt ) of (27). Its derivative is
+(︃
+)︃
+(1 + µ)I − α ∂v gβ (vt ) −µI
+DΦβ (z) =
+,
+I
+0
+
+(29)
+
+and M0 = DΦ0 (0) is the iteration matrix of TanPC. By the assumed smoothness, there are r0 , K > 0 such that
+∥∂v gβ (v) − H̃∥ ≤ K(|β| + ∥v∥) for ∥v∥ ≤ r0 , hence ∥DΦβ (z) − M0 ∥ ≤ αK(|β| + ∥z∥).
+Contraction. Every eigenvalue of M0 has modulus at most ρ0 . For every η ′ > 0 there is therefore a norm
+∥ · ∥η′ on the pairs z with ∥z∥ ≤ ∥z∥η′ ≤ cη′ ∥z∥, in which ∥M0 ∥η′ ≤ ρ0 + η ′ /2; the induced operator norms
+then satisfy ∥A∥η′ ≤ cη′ ∥A∥. Choose a radius r ≤ r0 and then β0 so that cη′ αK(β0 + r) ≤ η ′ /2. On the ball
+B = {∥z∥η′ ≤ r}, which lies in {∥z∥ ≤ r0 }, Φβ is then Lipschitz with constant q = ρ0 + η ′ < 1 in ∥ · ∥η′ , by the
+29
+
+mean value inequality. Moreover ∥Φβ (z)∥η′ ≤ q∥z∥η′ + ∥Φβ (0)∥η′ , and Φβ (0) = (−αβΣ∇x C(x∗ ), 0) is of order
+β, so Φβ maps B into itself once β0 is also chosen so that ∥Φβ (0)∥η′ ≤ (1 − q)r. By the contraction mapping
+theorem, Φβ has a unique fixed point in B, which is (v̂(β), v̂(β)), and the iterates started from the free state,
+z0 = 0 ∈ B, converge to it at the rate q. Returning to the Euclidean norm costs the constant cη′ .
+□
+Remark 5 The threshold β0 is not explicit, but the size of the perturbation is. By the mean value theorem, the
+motion of the state changes the rescaled edge j → i by at most (σj /σi ) Lipij σj ∥vj ∥ ≤ (Lipij /∥Jij ∥) ∥∆xj ∥,
+where Lipij is the Lipschitz constant of the Jacobian of the edge and the inequality uses σj ∥Jij ∥ ≤ σi , from
+(10). This is the relative change of the Jacobian over the displacement the edge actually sees, and it does
+not grow with√the range of the scales. The perturbation must however stay below the margin 1 − ρ0 , which is
+√
+1 − µ ≈ 2/ κ when the band contains the spectrum, of order 1/L by Proposition 2, and cη′ grows near
+the ends of the band, where the roots of the heavy-ball recurrence are double. A deeper network therefore
+needs a smaller nudge, which is consistent with the guarantee being local: on Qwen3-0.6B, the gate dropped
+14 of 1.95M sequences with ∆PC, against 8 with TanPC (Appendix E).
+
+I.6
+
+Dynamic range in single precision
+
+This section gives an estimate, not a bound, that makes Observation 3 quantitative. Let ρf be the unit roundoff of
+the format, 2−24 ≈ 6 · 10−8 in single precision and 2−53 ≈ 1.1 · 10−16 in double precision. When the nudged state
+is stored as xi∗ + ∆xi , rounding perturbs the displacement by ζ i with ∥ζ i ∥ ≲ ρf ∥xi∗ ∥ whenever ∥∆xi ∥ ≪ ∥xi∗ ∥.
+−2
+The error ζ i enters εi directly, so the precision-weighted error
+∑︁ read out at vertex i is perturbed by Πi ζ i = σi ζ i .
+By (8), the signal is Πi ε̄i = −βδ i , and since ε̄i = σi (v̄i − j J̃ij v̄j ), it has size ∥v̄∥/σi up to a factor of order
+one if v̄ is balanced, that is, if σi ∥δ i ∥ is comparable across vertices. What holds in general is the one-sided
+bound σi ∥δ i ∥ ≤ ∥∇x C∥, since ∥∂xL /∂xi ∥ ≤ Pi→L ≤ σL /σi with σL = 1 (proof of Proposition 2); the signal can
+therefore be smaller, and the estimate below then underestimates the error. The relative error of the readout at
+vertex i is therefore of order
+erri ≈
+
+σi−2 ρf ∥xi∗ ∥
+∥xi∗ ∥
+∥xi∗ ∥
+= ρf
+≈ ρf
+,
+∥v̄∥/σi
+σi ∥v̄∥
+∥∆x̄i ∥
+
+(30)
+
+the ratio between the resolution of the stored state and the displacement it has to carry. Since v̄ = βv(1) with
+v(1) independent of β, keeping every erri small requires
+β ≫ βmin = ρf max
+i
+
+∥xi∗ ∥
+,
+σi ∥v(1) ∥
+
+(31)
+
+which, with σL = 1, grows in proportion to 1/ mini σi , the range of the scales. On the other hand, the contrast
+of the non-linear relaxation has a relative bias of order β 2 (centred) or β (one-sided) (Appendix I.2), which
+requires β ≪ βmax , with βmax set by the curvature of the energy and of the cost and independent of the format.
+A single β serves every vertex only if βmin ≪ βmax . Each decade in the range of the scales raises βmin by a
+decade; double precision moves βmin down by about nine decades with respect to single precision, which is why
+the window closes far sooner in single precision.
+
+30
+
+

@@ -1,0 +1,117 @@
+import Ising.PaperII
+
+/-!
+# Reading the numerical estimates in Paper II
+
+This check imports the proof library. It checks that the selected targets
+do not use the Appendix D data or fits and that the example estimates do use
+the data. Each search follows local constant types and values, including proofs.
+-/
+
+open Lean
+
+private def localModule? (env : Environment) (n : Name) : Option Name := do
+  let i ← env.getModuleIdxFor? n
+  let m := env.header.moduleNames[i.toNat]!
+  if (`Ising).isPrefixOf m then some m else none
+
+private def localReferences (env : Environment) (start : Name) : NameSet := Id.run do
+  let mut todo := #[start]
+  let mut seen : NameSet := {}
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n then continue
+    let some _ := localModule? env n | continue
+    let some c := env.find? n | continue
+    seen := seen.insert n
+    for dep in c.getUsedConstantsAsSet do
+      if !(seen.contains dep) && (localModule? env dep).isSome then todo := todo.push dep
+  return seen
+
+set_option maxHeartbeats 0 in
+run_cmd do
+  let env ← getEnv
+  let appendix : Array Name := #[
+    `IsingGalois.data_table_rows,
+    `IsingGalois.susceptibility_coefficients,
+    `IsingGalois.specific_heat_series,
+    `IsingGalois.critical_coupling_estimate,
+    `IsingGalois.critical_temperature_range,
+    `IsingGalois.specific_heat_exponent_fit,
+    `IsingGalois.specific_heat_range_endpoints,
+    `IsingGalois.hyperscaling_pade_estimate,
+    `IsingGalois.hyperscaling_range_endpoints,
+    `IsingGalois.rushbrooke_arithmetic,
+    `IsingGalois.comparison_arithmetic,
+    `IsingGalois.specific_heat_range,
+    `IsingGalois.hyperscaling_range,
+    `IsingGalois.data_table_rows_ten,
+    `IsingGalois.dataTable,
+    `IsingGalois.dataCoeff,
+    `IsingGalois.dataB,
+    `IsingGalois.thermalRow,
+    `IsingGalois.heatOf,
+    `IsingGalois.afCoeffs,
+    `IsingGalois.chi2V,
+    `IsingGalois.chi4V,
+    `IsingGalois.tanhKcEst,
+    `IsingGalois.heatProfile,
+    `IsingGalois.heatFits,
+    `IsingGalois.heatExponents,
+    `IsingGalois.roskiesSeries,
+    `IsingGalois.PadeAtOne,
+    `IsingGalois.yFits,
+    `IsingGalois.yExponents]
+  let targets : Array (String × Name) := #[
+    ("C8", `IsingGalois.divisibility_and_degree),
+    ("C9", `IsingGalois.partition_function_and_coefficient_traces),
+    ("C13", `IsingGalois.pressure_in_magnetic_field),
+    ("C16", `IsingGalois.pressure_germ_and_recovery),
+    ("C69", `IsingGalois.magnetic_transcendence_and_block_support),
+    ("C18", `IsingGalois.magnetization_and_zero_field_remainder),
+    ("C65", `IsingGalois.critical_temperature_bounds),
+    ("C67", `IsingGalois.heat_difference_error),
+    ("C110", `IsingGalois.critical_exponent_from_differences_power_law),
+    ("C106", `IsingGalois.heat_three_terms_from_finite_rows)]
+  let families : Array Name := #[`Ising.PaperII.Numerics.CoefficientTables,
+    `Ising.PaperII.Numerics.Estimates, `Ising.PaperII.Numerics.HeatFits,
+    `Ising.PaperII.Numerics.PadeFits]
+  for n in appendix do
+    unless (localModule? env n).isSome do throwError "Missing reference declaration {n}"
+  for (label, n) in targets do
+    let some c := env.find? n | throwError "Missing target {n}"
+    unless c.isTheorem && (c.value? (allowOpaque := true)).isSome do
+      throwError "Missing theorem value for {n}"
+    let used := localReferences env n
+    unless used.contains n && used.toList.length > 1 do throwError "Empty traversal at {n}"
+    for k in appendix do
+      if used.contains k then throwError "Unexpected Appendix D dependency {k} in {n}"
+    for k in used do
+      let some m := localModule? env k | throwError "Missing local module for {k}"
+      if families.any (fun f => f.isPrefixOf m) then throwError "Unexpected dependency {m} in {n}"
+    IO.println s!"{label} checked {used.toList.length} local declarations including its proof."
+  for (n, fit) in #[(`IsingGalois.specific_heat_exponent_fit, `IsingGalois.heatProfile),
+                      (`IsingGalois.hyperscaling_pade_estimate, `IsingGalois.PadeAtOne)] do
+    let used := localReferences env n
+    unless used.contains fit && used.contains `IsingGalois.dataTable do
+      throwError "Positive control failed for {n}"
+    IO.println s!"{n} uses {fit} and the embedded coefficient table."
+  IO.println "No selected Paper II proof reaches the listed Appendix D inputs, numerical results or fit modules."
+
+/-! ## Appendix D estimates and the coefficient check -/
+
+#print axioms IsingGalois.data_table_rows
+#print axioms IsingGalois.susceptibility_coefficients
+#print axioms IsingGalois.specific_heat_series
+#print axioms IsingGalois.critical_coupling_estimate
+#print axioms IsingGalois.critical_temperature_range
+#print axioms IsingGalois.specific_heat_exponent_fit
+#print axioms IsingGalois.specific_heat_range_endpoints
+#print axioms IsingGalois.hyperscaling_pade_estimate
+#print axioms IsingGalois.hyperscaling_range_endpoints
+#print axioms IsingGalois.rushbrooke_arithmetic
+#print axioms IsingGalois.comparison_arithmetic
+#print axioms IsingGalois.specific_heat_range
+#print axioms IsingGalois.hyperscaling_range
+#print axioms IsingGalois.data_table_rows_ten

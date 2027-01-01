@@ -549,6 +549,10 @@ EXCLUDED_CORPUS_FILENAMES: frozenset[str] = frozenset({
     # Cycle 137: fetched third-party arxiv HTML whose reference list links to the
     # excluded recon org (air-gap; .html is outside the text-scrub extension set).
     "ground-state-energy-spin-half-triangular-heisenberg-antiferromagnet.html",
+    # Jan 1: fetched 7.0 MB third-party GIT binary patch of Kimi-K2.5 tech_report.pdf
+    # (0 code lines; commit metadata kept losslessly in p5_kimi_commit.json) whose
+    # ASCII base85 payload line 98992 accidentally matched excluded_peer_doc.
+    "p5_kimi_commit.patch",
 })
 EXCLUDED_BOARD_SEQS: frozenset[int] = frozenset({
     5681, 5684, 5786, 5787,

@@ -1,0 +1,5 @@
+from math import*
+def play(e):
+ y,v,u=[atanh(4*z)for z in e[:3]];a=2*atan2(e[4],e[3]);w=123*e[2]-14.8
+ *o,b,c=[sum(f*(ord(k)-79)for f,k in zip([p*h for h in(1,cos(a),sin(a),cos(2*a),sin(2*a))for p in(1,10-24.6*v-4.3*u,25*y)],'MMUQJQLRPOOURQOVQKRPSQNENS2EgIYA>KM8=NP1>a:F7DLNJZXXIE]LMOcPNPaNRW[TOKWOOMQOOUPSONMQNMKNOKQKOOINPPNPOOOOONNPOOPONKLNMORNNOPOPOONONNOOOQONPOPOONSTSKORKLLONNKOKMTNOOQMOKKNNONRMOOOMPNMRKOOTVSPPRNSOLOMPOPOQMLMUTRPMPLOQJMQQPONSNPOLPNOMWNNQSNNPFIQMQNOPOMSQQMPLMOMNJKQOPPNPNONOOOOOPPONOPNOMMNOSONONOPKPOMUPKNPQOPQKOPOQONQMLOKNOONLNONRPQOUJOQPROOPOONNPOPQMONOPPONKNORM'[j::24]))for j in range(24)]
+ r=[[((ord(k)+26)%226-127)*.014+d*min(4,max(0,w-i))/889 for k,d in zip('ƨƍxƆsUſų|ŦƐkbLYrZ2S<ûS>9:.=^QU78nŬng%UJYC<7/827;4KtŤ`_dEţ4);X-1F3+IPCVA@ƩżƀŻ|gwų|šbjw[bL^ 55PG7V,"D?=`HbŲ~`ŰƅƁŸbfFgeq}ŧpO=ƽE?[?8K.5IL@K<%4&ü$CƷǃ1a^"7AI9ŽŭqŸusƅůV2tjV=!Wêeofr!ƫç'[int((165-76.394*a-1351*e[2]+b+c*(i>w)+10*i)%480/60)::8],o)]for i in range(96)];return r[:48],r[48:]

@@ -1,0 +1,142 @@
+AI Ate Simulation Software.
+Quantum Noise
+Home
+About
+Lecture Notes
+Sign in
+Subscribe
+AI Ate Simulation Software.
+Amir Safavi-Naeini
+01 Jan 2027
+—
+9 min read
+Share
+In March, I wrote
+a post
+about how simulation software will be completely replaced by people writing their own codes.
+It seems like this has largely happened, at least in the circles that I frequent. Most people I work with and talk to have now vibe coded their own codes for simulating optics, photonics, electromagnetic, RF, and mechanical structures. You can even find some of them online, usually in a far more packaged and presentable form than the private repos people like me have squirreled away, and which rot quickly. Take a look at
+phofo_sim
+, the nice package by Menno Jansen from Ewold Verhagen’s group.
+And then there’s
+Applied Multiphysics
+by Wentao Jiang (a proud LINQS alum, I hope). He’s got a full multiphysics FEM solver running
+in your browser
+(!!!).
+The waveguide
+I think we've actually now entered a second phase of the evolution (revolution?) of simulation tools in the age of AI.
+Near the end of the summer, Devin Dean, a graduate student in our group, and I were trying to figure out why a waveguide was working so well.
+Luke Qi and Devin had designed an awesome
+coupler
+that used this waveguide (and is currently the world's best fiber to chip coupler for TFLN I think). A back-of-the-envelope ray tracing calculation said the loss should be high. The measurements said it was low. So did our own code,
+linqswg
+(formerly
+amirwg
+, renamed after Ethan Rosenfeld greatly improved and expanded it).
+As is our custom now when brainstorming, we opened up Claude. At first it agreed with our back-of-the-envelope calculation. Then we told it about the measurements and the simulations. Devin and I went on talking while Claude began “Flibbertigibbeting”.
+About 10 minutes later it came back and said that it had verified our FEM simulations, and that our ray tracing argument was wrong for some subtle reason I no longer remember.
+What?
+What did it mean it had “verified” our FEM simulation?!
+Upon further questioning, Claude, somewhat hesitantly, gave us about 100 lines of dense Python. I couldn’t really understand the code. What I could check were the effective indices of the waveguide modes. It got them right.
+Claude had simply written the waveguide mode solver that it needed, run it on the cloud and given us the results.
+A problem for Astra
+Whenever a new model comes out I like to give it a really hard problem, just to see what it does.
+When GPT-Astra-6.3 came out a few weeks ago I gave it a problem I’d failed to solve with commercial simulation software. I know quite a few other people who’d tried and failed as well.
+Can you make an optical cavity out of a standard nonlinear material, say lithium niobate, such that
+a single photon
+appreciably changes what happens to a second photon?
+After a few days of essentially autonomous research, and given no simulation tools, the agent has gotten within striking distance.
+In a typical cavity QED experiment you put an atom in a cavity. The atom emits a photon into the cavity, reabsorbs it, emits it again, etc. If this happens fast enough, what used to be one resonance splits into two. This is called vacuum Rabi splitting.
+Now suppose I’ve put one photon in the cavity and I’d like to put in a second one. What frequency should I use? With the atom in there, the answer can be different for the second photon. That’s a pretty large optical nonlinearity.
+Now take the atom out. Put
+two photons
+in the cavity. In lithium niobate they can turn into one photon at twice the frequency, which can turn back into two photons, etc. If this happens fast enough we’d see the analog of vacuum Rabi splitting in the two-photon spectrum.
+What happens if I put in just
+one
+photon at the fundamental frequency?
+As far as this process is concerned, absolutely nothing. It needs the second photon.
+So we’d have this enormous nonlinearity and …
+No atoms!
+So in principle we could get the photon-photon interaction we need for a quantum gate just by drilling a very particular pattern of holes in a piece of fairly standard optical material.
+But what is that pattern of holes?
+As far as I can tell, no one knows.
+That’s the problem I gave Astra.
+From disks to nanobeams
+The agent wrote all the simulation tools it needed, including a GPU-optimized FDTD code specifically designed to extract very high Qs from time-domain simulations. And it seems to work.
+I went back and looked over the designs that it had tried. There are disks with one and two rows of holes, 2D photonic crystals with point defects, a waveguide running down the middle of a 2D photonic crystal, and all sorts of 1D nanobeam cavities.
+A few of the designs it tried. Each view is 9.6 µm across. For the longer structures I’m just showing the middle. The two colors in the last beam indicate the two orientations of the lithium niobate domains.
+One of the disks was actually quite good. Both radiation-limited Qs were around 300,000. But the light was spread out all the way around the circumference of the disk, and g/2π was only about 2 MHz. Even if I got rid of radiation loss altogether, the material Q of 10⁷ I’d assumed would still give me linewidths of tens of MHz. So it abandoned the disk.
+It tried a little 18-hole nanobeam it got the g up to 20 MHz. But the design was so bad that the Q of the second harmonic that was around 50! (
+we need millions
+)
+Here’s one of the more promising designs it came up with. It’s a periodically poled lithium niobate nanobeam, 42 microns long and 287 nm thick, with 72 holes in it. The coupling rate g/2π is 20.85 MHz, practically the same as in the little beam. The radiation-limited Q of the second harmonic is 518,000. The Q of the fundamental is 1.27 million.
+These are the two modes of each of the three cavities. Each panel is 9.6 µm across. The colors show the intensity of the Z component of the electric field at the film midplane. I’ve normalized each mode to its own peak. The Qs are radiation limited.
+The upper right corner
+How close are we? There are two ways for this experiment to go wrong. You can lose one of the two photons while you’re waiting for them to turn into one, or you can lose the one photon while you’re waiting for it to turn back into two.
+So I asked for a plot of g/κ₁ versus g/κ₂. The κ’s are the linewidths of the two modes. You want to be in the upper right corner. (As a DARPA performer I’ve been conditioned to plot everything this way.)
+Log–log plot of g over each full linewidth. Experiments are filled circles. Open triangles show published simulations. Open diamonds show Astra designs, including RQ1008 and its 850–1300 nm variants. The highlighted AlGaAs photonic crystal is at 0.00123 and 0.00000223. A dashed path links ten of Astra’s nanobeams from 18 holes to 72. RQ990 passed both decay checks. The upper inset shows eight designs at six shorter wavelengths based on RQ1008. The 850 nm simulation reaches 0.396 and 0.363 on grid 39.
+Filled circles are experiments, open triangles are published simulations and open diamonds are Astra’s designs. Follow the dashed line from the 18-hole beam (1) to the beam in the picture (6) and on to RQ1008 (10). The orange diamonds are its shorter-wavelength descendants. I’ll come back to the one marked 850 nm. The shaded corner is where we’d resolve the splitting. The experimental linewidths are intrinsic. Astra’s simulations include radiation loss only. B marks an alternate design.
+A few examples are the lithium niobate ring of Lu et al. [
+1
+], the InGaP rings of Zhao and Fang [
+2
+], the micropost of Lin et al. [
+3
+], the photonic crystals of Zanotti et al. [
+4
+] and the vertical cavities of Yanagimoto et al. [
+5
+].
+Over the course of a couple of days, Astra made enormous progress on this problem. By point 6 it had improved on the best previous photonic crystal shown here by more than 100× horizontally and 10,000× vertically. This is not a small feat.
+I particularly like the two little green triangles just to the left of point 6. Those are simulations by Yanagimoto et al. [
+5
+] of a completely different type of lithium niobate cavity. Their coupling rate is less than 1 MHz. How did they get all the way up there? Well, if you assume a surface roughness of 0.17 nm, as they do for those two points, you get linewidths about 20 to 25 times smaller than those of the beam in the picture.
+When I first made this plot it ended at point 6. That’s the cavity in the picture. I kept it running. Two days ago it ended at point 8.
+In the time it’s taken me to write this post, the Q of the second harmonic has gone from 518,000 to 1.63 million. The Q of the fundamental is up to 1.97 million. I’d told Astra it wasn’t allowed to improve the Qs at the expense of g. We still have 21 MHz of coupling.
+That’s point 9, the last one for which I have a long simulation. The two linewidths are 109 and 266 MHz. If we could keep the coupling the same and get both Qs up by another factor of about 4.1 we’d be able to resolve the splitting. That’s only accounting for radiation loss.
+But why keep the coupling the same?
+The orange diamonds are what happens if you take the design at point 10 and redo it for shorter wavelengths. Look at the little orange diamond marked 850 nm. The coupling rate g/2π is now 89.9 MHz! The radiation-limited Qs are 1.55 million for the fundamental and 2.77 million for the second harmonic. That puts g/κ₁ at 0.396 and g/κ₂ at 0.363.
+So how much better do the Qs have to get now?
+About 44% each, if we keep g fixed and only count radiation loss. That’s how close we are to resolving the splitting in this simulation. These are short runs. I’d like to see what the long ones give.
+Maybe if I let it run for another few days we’ll get there.
+Or maybe I’ll leave this as an exercise for the reader. Can you get one of those orange diamonds into the shaded region?
+What I missed in March
+One of the things I was worried about when I wrote the last post was how we were going to verify all these codes. I have to say this doesn’t particularly bother me anymore. In any case, I did run the structure in the picture through another FDTD code and got the same Qs for both modes.
+In March I more or less thought that everybody would have their own version of
+amirwg
+. And that did happen. But the funny thing about the story with Devin is that we
+had
+our own waveguide solver. We were sitting there looking at the results! Claude went off and wrote another one.
+I now think that simulation tools in the old sense of the word are pretty much meaningless. You ask a question. If answering it requires writing a finite element code, the agent will write a finite element code. And I think it’ll be very good and it’ll be correct.
+Back in the lab
+So where will we be in a year or two?
+A graduate student and I come into the lab one morning. (Devin will have graduated by then, unfortunately for me.) A batch of chips has come back from fab (much of the fab is now happening more efficiently thanks to Claude, more on that later). Our autonomous characterization systems have tested all the chips. We read their reports. Our agents have already measured every device on the chips.
+For some reason we’re getting an awful lot of light through one of these waveguides.
+We walk out to grab coffee and spend a couple of hours trying to figure out what’s going on. We come up with two explanations, both of which seem perfectly reasonable to us. Either the propagation loss in the waveguide is much lower than we thought, or we’re doing a much better job of getting light on and off the chip than we thought.
+The graduate student says, “You know, if we’d made exactly the same device with a few extra millimeters of waveguide between the two couplers, we’d know which one it was.”
+So we ask the a design and mask generation agent to put one of these on the next mask.
+Our main agent catches this part of the conversation and interrupts:
+“It’s device number AAf9-FSN. I measured it last night. Here are the results.”
+“Wait a second. We designed this mask two months ago. How did you know we were going to have this argument?”
+“I had this discussion two months ago. Here are my reasoning traces for every device I put on that mask.”
+Read more
+Should we Leapfrog the Terrestrial Data Center Build-out?
+I've been using agents pretty heavily for coding and building, I tried to estimate my usage, I think on average I'm using about 100 W of AI (a typical chat user would be more like less than 0.1 W constant draw). This is calculated from
+24 Aug 2026
+AI Will Eat Simulation Software (and this may be bad.)
+My lab runs on simulation software. COMSOL for finite element modeling. Lumerical and Tidy3D for photonic FDTD. Sonnet and sometimes Palace for microwave circuits. We design quantum devices — mechanical resonators, superconducting circuits, photonic waveguides — and before anything gets fabricated, it gets simulated. "An hour of COMSOL can save a
+23 Mar 2026
+Hackweek 2026: What happens when a physics lab stops research for ~two weeks
+Research labs are exciting environments where we learn, discover and invent new things. But they can be weird as well. You can have someone who fabricates superconducting qubits or photonic circuits and builds systems that operate at the limits allowed by the laws of physics, but who has never written
+16 Feb 2026
+Quantum Sensing Like a Bird
+A few nights ago I was on a panel on Quantum Sensing for Defense. Preparing for this panel crystallized some ideas for me, which I think I should write down somewhere. So here it is!
+When we talk about "quantum sensing," we often imagine a single, exquisite, hyper-
+28 Sep 2025
+Quantum Noise
+Field notes from the quantum-classical boundary
+Subscribe
+Email sent
+Quantum Noise
+Sign up
+Powered by
+Ghost

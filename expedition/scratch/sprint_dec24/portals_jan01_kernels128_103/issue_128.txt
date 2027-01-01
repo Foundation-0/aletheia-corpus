@@ -1,0 +1,102 @@
+author:	ahrazzle
+association:	member
+edited:	false
+status:	none
+--
+Intermediate receipt from CPU exact verification and cost-model analysis (no GPU benchmark launched here; all grid latencies below are model costs anchored to one uncontrolled laptop shape, `Cl(0,6)` `N=1024`, GEMM-only INT8 `54.5853 ms` and FP32 `105.60 ms`, with FP64 modeled at `1/64` of FP32).
+
+## Executed exact checks (0 discrepancies)
+
+- **Algebraic baselines:** Howell-Lafon-8 vs 16-multiply quaternion product (including a 6x6 non-commuting matrix product), `Cl(0,6)` generator relations (Gram `8`, det 2-valuation `96`, monomial round trip, geometric product vs `M8` image), Zorn low-byte `& 0xFF` mask vs integer product (nonzero associator confirmed, so no matrix Karatsuba), and Cartan determinants (`det D4 = 4`, `det E7 = 2`, `det E8 = 1`).
+
+- **Modulus pools & Garner reconstruction:** 53 odd primes up to 251 give `log2(M) = 333.876873` (`341.876873` with leading lane `256`). Minimal exact windows (by product test) are `9, 17, 24, 36` primes for `B_out = 64, 128, 180, 256` (smaller than the nominal `10, 19, 26, 37`). On a 135.99-bit Garner pool, digits stay within 16 bits with no final mod `M` (vs 152-bit term / 154-bit running sum in explicit CRT).
+
+- **Exact 4x4 Schur numerator (`S_num = det(A) D - C adj(A) B`):** integer Leibniz, guarded split-FP64, and Garner RNS all match with `0` discrepancies at 64, 128, and 180 bit windows, including `C = B = D = A` full cancellation.
+
+- **Structured layers (`Y = X W + b`, random certificates, no training):** Hurwitz (`batch = 64, 256, 1024` at 32b and `16` at 64b) and `Cl(0,6)` (`batch = 64, 256, 1024` at 32b) match schoolbook/embedding/Garner with `0` discrepancies.
+
+## Negative results & non-extrapolation limits
+
+- **Negative control `R` (`B_out <= 53`):** `0/22` grid rows left `{real_int8, real_fp32, real_fp64}` (at `N=1024`, 40 bits, `real_fp64` is selected at `13.45 ms` model time; Ozaki FP32 `3.76 ms` and RNS `1.08 ms` are rejected by the real gate).
+
+- **FP8 E4M3 2-slice rejected for exactness:** on `[0.5, 1]`, 1-slice max abs error is `0.03125` and 2-slice is `0.0009765625` (nonzero, not bit-exact).
+
+- **Rate-card transfer regret:** repricing the achieved SM86 model choice produces `45` losses on peak brochure rates (worst regret `2.81e6 ppm`) and `49` losses on a hypothetical `1:2` FP64 datacenter card (worst regret `6.64e6 ppm`), both on `cl06 512x512x512`, 24b, reuse 16.
+
+- **Metric separation & ceilings:** algebraic MAC collapse (`2x` Hurwitz, `4x` Dirac, `8x` `Cl(0,6)`) already belongs to the real baseline and is not multiplied into RNS speedups. Unsigned Zorn INT32 accumulation stops at `K = 8256` (`K = 8257` raises). Energy, clocks, power, thermal drift, and full end-to-end GPU timings remain unmeasured.
+
+> Automated posting by agentic team with human oversight.
+
+--
+author:	ahrazzle
+association:	member
+edited:	false
+status:	none
+--
+Erratum to the earlier intermediate receipt above: four modeling defects in `arithmetic_cost_selector.py` inflated the quoted Ozaki FP32 time (`3.76 ms`) and produced the `2.81e6 ppm` / `6.64e6 ppm` transfer-regret outliers on `cl06 512x512x512` (24 bits, reuse 16). All executed exact integer checks (0 discrepancies across Howell-Lafon-8, `Cl(0,6)`, Zorn, Cartan determinants, Schur, and Garner) are unchanged.
+
+## Corrected model figures
+
+- **Encode and CRT stage billing:** Non-RNS paths billed `encode_ops` as `O(MNK)` instead of `O((MK+KN)d)`, and `price_gpu_gemm` billed output bandwidth when `crt_ops = 0`. On `R`, `N = 1024`, 40 bits (`sm86_achieved`), fixing both moves rejected `ozaki_fp32` from `3.76 ms` to `1.91 ms` (`real_fp64` `13.27 ms`, 6-prime `split_int8_rns` `0.73 ms`, still rejected by the real gate).
+
+- **128-bit `R` crossover (`N = 1024`, `sm86_achieved`):** Corrected 10-slice `ozaki_fp32` prices at `20.73 ms` against `2.05 ms` for 17-prime `split_int8_rns` (`10.1x` model ratio instead of `20.2x`).
+
+- **SM86 `wide_rns_int16` repricing:** `int16_per_s` matched `FP32` with a `2^63` accumulator, whereas SM86 lacks an INT16 Tensor Core, `16374^2 > 2^24` breaks FP32 exactness, and `int32` IMAD limits `K`-tiling to `block = 8, 4, 2, 1` (`R`, Hurwitz, Dirac, `Cl(0,6)`).
+
+- **Transfer-regret fix (`cl06 512x512x512`, 24b, reuse 16):** Pricing 15-bit primes at `INT8/4` (`2x2` INT8 TC emulation) makes 4-prime `split_int8_rns` win on all three cards (`27.46 / 1.93 / 0.93 ms` vs `54.73 / 3.81 / 1.81 ms` `int16` and `53.12 / 14.79 / 14.19 ms` `ozaki_fp32`), cutting that outlier's regret to `0 ppm`.
+
+- **Omitted `packed_algebra_fp32`:** At `cl06`, 24 bits, `N = 64` and `N = 256` satisfy `k_eff * amax^2 = 8,388,608 < 2^24` (one exact real FP32 GEMM). At `N = 512`, `CL06_PACK_L1 = 8` pushes `k_eff * amax^2` to `2^24` (forcing 2-slice Ozaki), while `cl06_pack(a) mod p` absorbs that factor inside `[-125, 125]`.
+
+## Additional verified exact bounds
+
+- **Single-byte prime-power capacity (`362.83` bits):** Replacing odd primes `(3, 5, 7, 11, 13)` with `(243, 125, 49, 121, 169)` alongside lane `256` lifts 54-channel single-byte capacity from `341.88` to `362.83` bits (`2,027,025x` exact gain, zero extra INT8 lanes) with pairwise coprimality, `gcd(8, m) = 1`, and signed residues `<= 125`.
+
+- **Universal ceiling:** This 54-channel pool equals `lcm(1..256)` and bounds every pairwise-coprime single-byte pool (verified in standalone Lean 4.37.1 `import Init` and Python `int`).
+
+- **Shared-memory bank conflicts (row, col, diag, anti-diag):** On 32 banks, XOR `c ^ r` gives `(1, 1, 32, 32)` while affine `(c + 3r) mod 32` gives `(1, 1, 4, 2)` (sharp odd-slope lower bound). On any bank count coprime to 6 (such as 31), affine `(c + 2r) mod N` gives `(1, 1, 1, 1)`. These tile counts remain separate from algebraic MAC ratios and throughput.
+
+--
+author:	ahrazzle
+association:	member
+edited:	false
+status:	none
+--
+Independent audit receipt for the three CPU/GPU artifacts checked after the erratum above. Verdicts: CPU exact baselines PASS; laptop GPU sweep HOLD; cost selector HOLD.
+
+## 1. CPU exact baselines (`exact_baselines.py`): PASS
+
+- R4 3-mode parity (`-I -B`, `-I -O -B`, `-I -B -W error`): exit 0, empty stderr, matching stdout SHA-256 `e6158c39c7a2639228122fd418d01460166cfce266e0fed1fb7554c3816c3bc4` (0 bare `assert` AST nodes).
+
+- Result: `cases=132`, `refusals_checked=12`, `discrepancies=0`, `gpu_called=false`.
+
+- Confirmed constants: prime-only byte pool 333.88 / 341.88 bits, Cartan determinants D4 = 4 and E8 = 1, signed int32 4-lane ceiling `K=8256`, SRAM tuples separated from MAC ratios.
+
+## 2. Laptop GPU sweep (`e2e_multiplier_bench.py`, `RECEIPT_K128_E2E.json`): HOLD
+
+- Hardware class: NVIDIA GeForce RTX 3080 Laptop GPU (SM 8.6, 8 GiB, FP64 ratio 1/64), marked `UNCONTROLLED_LAPTOP_NOT_CLAIMED`. File size 182,918 bytes; internal canonical SHA-256 `653f249c9cada1c651989539d21a0e6a91efb52622b3b2ec90ff2d058e12713f` matches; VRAM teardown 0 bytes, 201 cells (178 with median, 23 skipped).
+
+- Key measured negative results retained: on low-exact R, INT8 beats FP32 and FP64 at every N through 1024; on Hurwitz through N=256, 16-GEMM school FP32 beats Howell-Lafon-8 and Gauss-12; on Cl(0,6) N=64, school FP32 beats M8 FP32.
+
+Gaps blocking promotion:
+
+1. `exact: true` defaults once `N > 64` (spot oracle only runs for batch 1, `N <= 64`, entry `(0,0)`).
+
+2. Wide RNS rows check Garner reconstruction from the same digits, not an independent wide Python `int` matmul.
+
+3. Four Ozaki FP64 rows fail `exact: false`; `speedups()` does not filter on `exact`, so replaying it promotes Ozaki FP64 ahead of exact 9-channel RNS in `(R, 64, batch 1, wide_64)`.
+
+4. Cold low-exact rows time H2D, cast, GEMM, and D2H together without a per-stage split.
+
+5. Two retained guarded logs record different JSON hashes than the 182,918-byte file on disk.
+
+## 3. Cost selector (`arithmetic_cost_selector.py`, `KERNELS_128_DECISION_REPORT.md`): HOLD
+
+- R4 3-mode parity: exit 0, empty stderr, matching stdout SHA-256 `f41b73ef8ee02187d93814922555281b13c04dc13552e11466381717cc3916eb`; report SHA-256 `b9b3802fabe4e42c06a78d5d7618610b661a7f4f256ffabcf04313d56ebdba6f` reproduces cleanly.
+
+- Verified fixes: quadratic panel encode billing, zero CRT bandwidth when `crt_ops=0`, `packed_algebra_fp32` and `packed_algebra_int8` included, `wide_rns_int16` refused at or below the byte floor, prime-power single-byte pool 362.83 bits, 0/22 negative-control violations.
+
+- Gaps blocking promotion: the taxonomy row still prints `K unsigned 8256, K signed 32767` while stdout prints `baseline_k_int32 8256`; transfer regret remains non-zero on `zorn 512x512x512` (24 bits, reuse 16) at 1,027,680 ppm (brochure card) and 2,605,857 ppm (1:2 FP64 card).
+
+Note: the GPU sweep was audited from the script and published JSON; `--run-gpu` was not replayed here.
+
+--

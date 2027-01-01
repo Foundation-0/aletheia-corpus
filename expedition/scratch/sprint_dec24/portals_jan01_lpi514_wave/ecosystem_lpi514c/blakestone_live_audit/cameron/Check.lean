@@ -1,0 +1,84 @@
+import H92Num
+import H92Inc
+import H92Shape
+import H92Close
+import H92Recognize
+import H92Mono
+import H92Orient
+#print axioms CameronH92.comparable_primes
+#print axioms CameronH92.middle_comparable_primepowers
+#print axioms CameronH92.primepow_divisor
+#print axioms CameronH92.same_prime_of_pow_eq
+#print axioms CameronH92.totient_mono_dvd
+#print axioms CameronH92.CyclicIncidence
+#print axioms CameronH92.ord
+#print axioms CameronH92.Adj
+#print axioms CameronH92.Twin
+#print axioms CameronH92.Universal
+#print axioms CameronH92.UniqueUniversal
+#print axioms CameronH92.TClass
+#print axioms CameronH92.GClass
+#print axioms CameronH92.Double
+#print axioms CameronH92.ord_pos
+#print axioms CameronH92.ord_identity
+#print axioms CameronH92.ord_one_iff
+#print axioms CameronH92.ord_dvd
+#print axioms CameronH92.ord_le
+#print axioms CameronH92.subset_of_adj_order
+#print axioms CameronH92.subset_inside_iff
+#print axioms CameronH92.adj_inside_iff
+#print axioms CameronH92.adj_refl
+#print axioms CameronH92.adj_sym
+#print axioms CameronH92.twin_refl
+#print axioms CameronH92.twin_sym
+#print axioms CameronH92.twin_trans
+#print axioms CameronH92.twin_adj
+#print axioms CameronH92.equal_C_twin
+#print axioms CameronH92.identity_universal
+#print axioms CameronH92.twin_nonidentity
+#print axioms CameronH92.tclass_mem
+#print axioms CameronH92.gclass_mem
+#print axioms CameronH92.double_mem
+#print axioms CameronH92.tclass_eq_of_twin
+#print axioms CameronH92.double_eq_of_twin
+#print axioms CameronH92.gclass_subset_tclass
+#print axioms CameronH92.gclass_card
+#print axioms CameronH92.generator_card_le_twin
+#print axioms CameronH92.twins_between_orders
+#print axioms CameronH92.primepow_neighborhood_nested
+#print axioms CameronH92.all_intermediate_twins
+#print axioms CameronH92.Compound
+#print axioms CameronH92.Plain
+#print axioms CameronH92.plain_iff_gclass
+#print axioms CameronH92.compound_extrema
+#print axioms CameronH92.compound_shape
+#print axioms CameronH92.compound_card
+#print axioms CameronH92.exists_other_prime
+#print axioms CameronH92.containing_compound_is_primepower
+#print axioms CameronH92.compound_closure_bounds
+#print axioms CameronH92.compound_closure
+#print axioms CameronH92.card_of_shape
+#print axioms CameronH92.compound_signature
+#print axioms CameronH92.ArithmeticSignature
+#print axioms CameronH92.compound_has_signature
+#print axioms CameronH92.tclass_subset_double
+#print axioms CameronH92.identity_in_double
+#print axioms CameronH92.gclass_subset_double_of_mem
+#print axioms CameronH92.signature_big
+#print axioms CameronH92.plain_signature_inside
+#print axioms CameronH92.plain_signature_not_primepower
+#print axioms CameronH92.plain_signature_critical
+#print axioms CameronH92.gclass_strict_tclass
+#print axioms CameronH92.compound_lower_order
+#print axioms CameronH92.plain_to_compound
+#print axioms CameronH92.twinclass_monotone
+#print axioms CameronH92.critical_plain_iff_neighbor
+#print axioms CameronH92.ExteriorSmallNeighbor
+#print axioms CameronH92.GraphCompound
+#print axioms CameronH92.graph_compound_iff
+#print axioms CameronH92.orientation_unequal_sizes
+#print axioms CameronH92.singleton_generator_iff_involution
+#print axioms CameronH92.adjacent_involution_iff
+#print axioms CameronH92.generator_count_gt_one_order_gt_two
+#print axioms CameronH92.equal_generator_orders
+#print axioms CameronH92.orientation_equal_sizes

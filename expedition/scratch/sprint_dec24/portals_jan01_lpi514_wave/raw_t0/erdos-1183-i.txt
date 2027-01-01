@@ -1,0 +1,1251 @@
+A LINEAR BOUND FOR
+MONOCHROMATIC SUBLATTICES
+JACOB BUDNITZ
+
+Compute sponsored by Luminal
+Abstract. How large a family closed under union and intersection must occur in one colour in every
+two-colouring of the subsets of an n-element set? We prove that the answer is Θ(n), resolving Erdős–
+Ulam problem 1183(i). One infinite binary sequence suﬀices for the upper bound. Giving each set the
+colour at its cardinality bounds every monochromatic sublattice by C(n + 1) in every dimension. The
+proof represents sets by ideals of a weighted poset and counts all the ideals even when their weights
+coincide. We construct finite colourings with costs on the ranks that bound each count on its own
+interval. We also obtain one sequence attaining the optimal linear coeﬀicient for the sum of the two
+colour maxima, with additive term one on every prefix. The proof is formalized in Lean 4.
+
+The extremal question
+Write N = {0, 1, . . .} and [n] = {1, . . . , n}, with [0] = ∅. A sublattice of P([n]) is a family L such
+that A ∪ B, A ∩ B ∈ L whenever A, B ∈ L. Neither ambient endpoint is required. A colouring assigns
+either of two colours to every subset, including the empty set. Put
+f (n) =
+
+min
+χ:P([n])→{0,1}
+
+max{|L| : L is a monochromatic sublattice for χ}.
+
+Erdős and Ulam asked for the order of f [7, p. 39]. It is the first part of problem 1183 in Bloom’s
+collection [3] and has a precise asymptotic statement in Formal Conjectures [8].
+Theorem 1: There exist a positive integer C and a word w : N → {0, 1} such that, for every n ≥ 0,
+the colouring χ(A) = w(|A|) satisfies
+|L| ≤ C(n + 1)
+for every monochromatic sublattice L of P([n]).
+Corollary 2: We have d(n + 1)/2e ≤ f (n) ≤ C(n + 1). In particular, f (n) = Θ(n).
+Proof. The n + 1 initial segments of [n] form a chain. At least half have the same colour. Any two
+members of this subchain have their union and intersection among the two members themselves. This
+is the chain argument of Erdős [7]. The upper bound follows by using the colouring in Theorem 1.
+For n ≥ 1 we have n + 1 ≤ 2n.
+□
+The order also holds for a guarantee of exactly the prescribed size. Take any smaller subchain in the
+lower bound. The upper bound excludes all larger sizes at once. Requiring both colours to occur
+gives the same conclusion for n ≥ 1. In fact any family obtained for one surjective colouring is
+monochromatic for a constant colouring.
+January 1, 2027
+
+1
+
+The diﬀiculty with colouring by size
+Consider a word assigning red to every even rank. Group 2m coordinates into m pairs. All 2m unions
+of whole pairs are red and form a sublattice. More generally, a monochromatic progression of ranks
+a, a + d, . . . , a + md supports 2m sets by using m disjoint blocks of size d and a common base of size
+a. In particular the four ranks 0, 2, 4, 6 can support eight sets. Their multiplicities are 1, 3, 3, 1.
+The same argument works for many translates of a short progression [4, Proposition 2]. Fix positive
+m, d with md ≤ n. In a word on 0, . . . , n, let sb count starts of progressions with the same m, d
+and colour b. Reserve the same m blocks for all starts. On the other n − md coordinates choose a
+chain with one set at each starting rank of colour b. Its product with the block choices gives a single
+sublattice of size 2m sb . This explains why even a bound on the longest progression at each step would
+leave a counting problem.
+Our construction treats the cost of every possible interval of ranks at once. We split families into
+products on shorter intervals and use the extra costs to account for exceptional patterns. The sum
+of those costs grows only linearly. The main point of the proof is to keep their contributions under
+control when several products use the same ranks.
+
+Prior work and scope
+Bhattacharjee, Mandal and Bhattacharya [1, Question 9.3] ask whether f (n) = O(n) and whether
+f (n) = d(n + 1)/2e always holds. Corollary 2 answers the first question aﬀirmatively. Earlier lower
+bounds already answer the second negatively. The same authors settled the two growth conjectures
+about families closed under union alone. That problem has a different order of growth.
+Tang [10] and Chojecki [5] gave upper estimates of order n log2 n. Yu [12] reports that for independent
+fair colours on all subsets the maximum is asymptotic to n log2 n in probability. Our construction
+uses strongly dependent colours, even between ranks. Davis’s work on Cohen’s question [6] provides a
+precedent for controlling monochromatic progressions with sparse changes at many scales. Products
+of chains and repeated ranks require additional estimates here.
+Uyar [11, Theorems 1 and 2] proved f (n) ≥ 53n/88 − O(1) and a criterion for linear growth. Martini
+[9] proved the lower bound 611n/1000 − O(1) and upper bounds for prescribed rank sets. The earlier
+note [4] gives 9n/14 − O(1) by a finite calculation and Ramsey thinning. The proof of Corollary 2 uses
+only the elementary chain bound.
+For a word v, let Pv (n) be the sum of the largest red and largest blue sublattice sizes in dimension n,
+with colour v(|A|) on A. The two families are chosen independently, and a missing colour contributes
+zero. Put
+prk (n) = min Pv (n),
+v
+
+prk (n)
+.
+n≥0 n + 1
+
+Γ = sup
+
+Uyar proved that this supremum is the common extended limit of the normalized paired minima for
+rank colourings and arbitrary colourings. Theorem 1 gives Γ ≤ 2C < ∞. We will show that one word
+attains the coeﬀicient Γ on every prefix with additive term one. The value of Γ and the convergence
+of f (n)/n remain open.
+
+2
+
+How to read the proof
+The formal supplement is part of this paper. The argument through the paired bound needs only
+the finite interval estimate stated in Proposition 4. Its exact quantified statement and proof are in
+validation/Corollaries.lean. The rest of the paper develops the product decomposition, summation
+and probability estimates behind that result. We use the formal proof for the construction of the
+random tables and the detailed scale and counting inequalities. Blue file names open the relevant
+Lean source in the proof reader.
+
+Counting ideals with multiplicity
+For a finite partially ordered set P , let J (P ) be its set of order ideals, including ∑
+∅. Thus y ∈ I and
+x ≤ y imply x ∈ I. Give each element a positive integer weight and set wt(I) = x∈I wt(x). For an
+offset a ∈ N, the associated rank of I is a + wt(I).
+Lemma 3: Every nonempty sublattice L ⊆ P([n]) is in bijection with J (P ) for some such P , with
+a + wt(P ) ≤ n. The set corresponding to I has cardinality a + wt(I). Conversely, every such weighted
+poset and offset give a sublattice with these cardinalities.
+Proof. For each x ∈ [n] form the column Dx = {A ∈ L : x ∈ A}. Delete empty columns and count the
+columns equal to L in a. The distinct remaining columns, ordered by reverse inclusion, form P . The
+weight of a column is its multiplicity. Hence a + wt(P ) is the size of the union of all members of L.
+For A ∈ L put IA = {D ∈ P : A ∈ D}. This is an ideal. The constant columns and IA recover A,
+and the count of coordinates gives the rank identity. To prove surjectivity, intersect the members of
+L belonging to a column D ∈ P . This is a nonempty collection, so binary intersection closure suﬀices.
+The variable columns of the resulting member of L are precisely those containing D, the principal
+ideal∩of D. Take unions of these representatives to obtain any nonempty ideal. For the empty ideal
+use A∈L A.
+Conversely, take disjoint blocks Bx , x ∈ P , with |Bx | = wt(x), and a disjoint base B0′ of size a. Send
+I 7−→ B0′ ∪
+
+∪
+
+Bx .
+
+x∈I
+
+The blocks are nonempty, so this map is injective. It preserves both operations, and the rank formula
+follows by disjointness.
+□
+This weighted form of distributive lattice representation has close antecedents in [2, 9]. In particular
+the reduction is exact for each fixed word. For b ∈ {0, 1} the largest size of a sublattice of colour b is
+the maximum of
+|J (P )|
+
+subject to a + wt(P ) ≤ n,
+
+v(a + wt(I)) = b
+
+(I ∈ J (P )),
+
+with maximum zero if the colour is absent. See validation/Blocks.lean. Positive weights ensure there
+are only finitely many possibilities up to isomorphism. A one-set family corresponds to the empty
+poset. An antichain gives the block example above. A disjoint union of s two-element chains of unit
+weights gives 3s ideals on just 2s + 1 ranks.
+
+3
+
+The finite interval estimate
+The main construction associates a nonnegative cost to each position of a finite word. The cost works
+for all posets simultaneously. Both ends of each integer interval are included.
+Proposition 4: There is an absolute constant K > 0 such that for every N ≥ 0 there exist wN :
+{0, . . . , N } → {0, 1} and g : {0, . . . , N } → [0, ∞) satisfying
+N
+∑
+
+g(z) ≤ 64(N + 1).
+
+(1)
+
+z=0
+
+Let P be any finite poset with positive integer weights, W = wt(P ), and a ∈ N with a + W ≤ N . If
+wN (a + wt(I)) has the same value for every I ∈ J (P ), then
+|J (P )| ≤ (4 + 5K)(W + 1) + 2K
+
+W
+∑
+
+g(a + z).
+
+(2)
+
+z=0
+
+The bound in (2) uses only the part of the cost on the actual interval occupied by the model. In
+particular, (1) and W ≤ N immediately give
+|J (P )| ≤ (4 + 133K)(N + 1).
+By Lemma 3, this already supplies a suitable colouring for each dimension. To obtain one word for
+all dimensions we use the more precise local form.
+For the precise quantifiers in Proposition 4, see the theorem FurtherChecks.intervals in the validation
+file Corollaries.lean. We fix the constants by choosing a single integer L before the dimension and
+taking K = 2L + 1. The values 64 and 4 are allowances in the proof. There is no claim of numerical
+sharpness.
+
+One word for every dimension
+Lemma 5: Let g(0), . . . , g(2m + 1) ≥ 0 have sum at most 64(2m + 2). There is an integer j with
+0 ≤ j ≤ m + 1 such that
+n
+∑
+
+g(j + z) ≤ 128(n + 1)
+
+(0 ≤ n ≤ m).
+
+z=0
+
+Proof. Choose j maximizing
+E(t) =
+
+t−1
+∑
+
+g(z) − 128t,
+
+0 ≤ t ≤ 2m + 2.
+
+z=0
+
+Since E(j) ≥ E(0) = 0, nonnegativity gives 128j ≤ 64(2m+2). Hence j ≤ m+1. For n ≤ m the index
+j + n + 1 lies in the maximization range. Subtracting E(j) from E(j + n + 1) proves the assertion. □
+
+4
+
+Proof of Theorem 1 from Proposition 4. Fix an integer C > 4 + 261K. For each m apply the proposition at N = 2m + 1, choose the cut in Lemma 5, and put um (z) = wN (j + z) for 0 ≤ z ≤ m. Extend
+um arbitrarily to N. Suppose n ≤ m, a + W ≤ n, and all the ideal ranks a + wt(I) have one colour
+under um . Their translates have one colour under wN at offset j + a. By nonnegativity,
+W
+∑
+z=0
+
+g(j + a + z) ≤
+
+n
+∑
+
+g(j + z) ≤ 128(n + 1).
+
+z=0
+
+Applying (2) yields
+|J (P )| ≤ (4 + 5K)(n + 1) + 256K(n + 1) ≤ C(n + 1).
+This applies simultaneously to all n ≤ m, to both colours and to every legal offset.
+The space {0, 1}N with the product topology is sequentially compact. Choose a convergent subsequence
+umi and write w for its limit. Given n, choose i large enough that mi ≥ n and that the first n + 1
+entries agree with w. The inequality therefore holds for every instance with a + W ≤ n under w.
+Apply Lemma 3 to any nonempty monochromatic sublattice. The empty family satisfies the bound
+directly.
+□
+The cut is the step that makes compactness applicable. A bound for the full word of length m + 1
+alone would only give C(m + 1) on a short initial segment. After the cut, each segment has its own
+linear bound. See PrefixShift.lean, UniformPrefixes.lean and UniformTree.lean. The conclusion is
+existential. It does not supply an eﬀicient algorithm for the letters of w.
+
+A sharp prefix bound for the two colours together
+The finite estimate has a second consequence. For the paired score Pv (n), we can take the best possible
+slope simultaneously at all lengths. This time only the finiteness of Γ is needed. The construction of
+the word can therefore begin with any sequence of minimizers for the finite paired problems.
+Theorem 6: There is a word v : N → {0, 1} such that
+Pv (n) ≤ Γn + 1
+
+(n ≥ 0).
+
+The coeﬀicient Γ is the least possible for this inequality. For this word Pv (n)/(n + 1) → Γ.
+Proof. Write T j v for the word beginning at position j. The shared endpoint argument of Uyar [11]
+gives
+Pv (j) + PT j v (n) ≤ Pv (j + n) + 1.
+
+(3)
+
+Indeed, work on disjoint blocks of j and n coordinates. For each colour, take a largest family on the
+first block and a largest family for the shifted word on the second block. Add the entire first block
+to each member of the second family. Their union as families is closed, since each member from the
+first family lies below each member from the second. Only the entire first block can occur twice, and
+it has just one colour. This proves (3). Since PT j v (n) ≥ 1, the function Pv is nondecreasing.
+
+5
+
+Given ε > 0 and m, take N large enough that εN > (Γ + ε)m + Γ. Choose u with Pu (N ) = prk (N ).
+Maximize
+Pu (j) − (Γ + ε)j
+
+(0 ≤ j ≤ N ).
+
+The value at zero is one. Consequently (Γ + ε)j ≤ Pu (N ) ≤ Γ(N + 1), so j + m ≤ N . Maximality and
+(3) now imply
+PT j u (n) ≤ Pu (j + n) − Pu (j) + 1 ≤ (Γ + ε)n + 1
+
+(0 ≤ n ≤ m).
+
+Take ε = 1/(m + 1) and a convergent subsequence as m → ∞. For each fixed n, the score depends on
+finitely many letters and is eventually constant along that subsequence. This proves the desired prefix
+bound.
+For optimality, the two members of a chain on one coordinate give Pv (1) ≥ 2. Any admissible coeﬀicient
+C is thus at least one, and prk (n) ≤ Cn + 1 ≤ C(n + 1) implies Γ ≤ C.
+For the limit, apply (3) twice with a one-coordinate block between the two intervals. The middle block
+contributes at least two, cancelling both subtractions. Minimizing gives
+prk (k + 1 + m) ≥ prk (k) + prk (m).
+Hence for fixed k the lower limit of prk (n)/(n + 1) is at least prk (k)/(k + 1), by using bn/(k + 1)c full
+blocks. Take the supremum over k. The prefix bound supplies the matching upper limit for the chosen
+word.
+□
+The shared endpoint and the extended limit for the finite paired optima are due to Uyar. The extra
+conclusion is simultaneous attainment of the finite slope. The additive one is forced by Pv (0) = 1.
+The assertion concerns the sum. It leaves open the behaviour of either maximum separately. See
+validation/Paired.lean.
+An intrinsic cost on intervals
+The construction in Proposition 4 uses a function g selected along with the word. Once a word is
+known, one can recover a different cost directly from its paired scores. The earlier note [4] uses
+increments of the paired score on sites with disjoint concatenation. Sharing an endpoint puts the
+increments on the steps between sites and gives an exact formula on every prefix.
+Proposition 7: For any word v, the positive integers di = Pv (i + 1) − Pv (i) satisfy
+PT a v (m) ≤ 1 +
+
+a+m−1
+∑
+
+di
+
+(a, m ≥ 0).
+
+(4)
+
+i=a
+
+Equality holds when a = 0. Thus these costs simultaneously
+∑m−1minimize every prefix total among all
+costs satisfying (4). For the word in Theorem 6 one has i=0 di ≤ Γm for all m.
+Proof. Apply (3) with n = 1 to obtain di ≥ 1. For arbitrary m the sum telescopes to Pv (a+m)−Pv (a),
+which gives (4) by the same inequality. Since Pv (0) = 1, this is equality at a = 0. Any other costs must
+cover that same left side. The final assertion follows by subtracting one from the prefix bound.
+□
+6
+
+By Lemma 3, the right side of (4) also bounds the number of ideals of any monochromatic model
+fitting inside ranks a, . . . , a + m. The linear bound on the cost sum in Proposition 7 is specific to
+prefixes. A translated interval uses its own sum of increments. See validation/Intervals.lean.
+
+Products inside an interval of ideals
+It remains to prove Proposition 4. The goal is to count a large set of ideals by cutting it into smaller
+pieces. A cut at a given weight can pass through many different ideals. Instead we isolate elements
+whose membership can vary throughout a long range of ideal sizes. Under a margin condition they
+form an independent factor, so the count splits as a product.
+The construction keeps two different parameters for an ideal I. Its time is the number of elements |I|,
+while its rank in the word is determined by wt(I). A cut in time is useful because it produces actual
+products of smaller posets. Their copies can be counted even when several have the same starting
+rank.
+For x ∈ P , define
+px = |{y : y ≤ x}|,
+
+qx = |{y : x 6≤ y}|.
+
+The earliest time at which an ideal can contain x is px . The latest time at which an ideal can omit x
+is qx . Indeed, the principal ideal and the complement of the principal filter realize these two bounds.
+Removing maximal elements or adjoining minimal missing elements gives every intervening size in the
+appropriate interval of ideals. In particular px ≤ qx + 1. Both px and qx increase strictly along any
+strict comparison. Write
+Ut = {x : px ≤ t},
+
+Ct = {x : qx < t}.
+
+These are ideals. Every ideal of time t lies between Ct and Ut . Each element of Ut \ Ct occurs in some
+ideal of time t and is absent from another.
+Lemma 8: Fix a time interval [b, c] of length D = c − b + 1 within [0, |P |]. Split Uc \ Cb as R ∪ Q,
+taking x ∈ R if qx + 1 − px ≥ D, and x ∈ Q otherwise. Suppose that every x ∈ R satisfies
+px + D ≤ b,
+
+c + D ≤ qx .
+
+Then R and Q are mutually incomparable, and the ideals between Cb and Uc are precisely the sets
+Cb ∪ J ∪ I,
+
+J ∈ J (R),
+
+I ∈ J (Q).
+
+In particular this product contains all ideals with time in [b, c].
+Proof. Fix x ∈ R, y ∈ Q. If x < y, then qy > qx ≥ c + D, whereas py ≤ c. If y < x, then
+py < px ≤ b − D, whereas qy ≥ b. Either case contradicts qy + 1 − py < D. Since Cb ⊆ Uc are
+ideals, deleting Cb identifies their interval with the ideals of the induced order on Uc \ Cb . The absence
+of comparisons across the two parts gives the product. Finally Cb ⊆ Ct and Ut ⊆ Uc whenever
+b ≤ t ≤ c.
+□
+
+7
+
+The formal test Tile.Clean asks for the displayed margins also for certain nearby elements. This allows
+one test to control neighbouring intervals. See TreeClock.lean, TreeTile.lean and TreeBranch.lean.
+At a vertex v of the construction we have a base av , a previously separated factor Rv and a remaining
+poset Qv . There are no comparisons between the two factors. All the following ranks must lie in [0, N ]
+and have the chosen colour.
+J ∈ J (Rv ),
+
+av + wt(J) + wt(I),
+
+I ∈ J (Qv ).
+
+For a time interval in Qv satisfying Lemma 8, the new base is av + wt(Cb ), the new separated factor
+is Rv t R, and the remaining factor is Q. Every pair of ideals at the child comes from a pair at the
+parent. Thus every child inherits the invariant.
+Put Mv = |J (Rv )|. Define the score Sv , length nv and cost Φv by
+Sv = Mv |J (Qv )|,
+Φv =
+
+1
+Mv2
+
+nv = 1 + wt(Qv ),
+
+∑
+
+nv
+−1
+∑
+
+g(av + wt(J) + t).
+
+J∈J (Rv ) t=0
+
+The outer sum counts each ideal separately, even at repeated shifts. One factor Mv−1 averages the
+translated costs. The other reduces the cost when a new product factor is formed. At the root o we
+have Ro = ∅, Qo = P and ao = a, so the root cost is precisely the interval sum in (2).
+To see which part of the score still needs control, choose a family of such intervals in Qv . Each ideal
+whose time is covered occurs in at least one of the resulting products. Consequently
+∑
+
+Sv ≤ Mv #{I ∈ J (Qv ) : |I| is uncovered} +
+
+Schild of T .
+
+chosen intervals T
+
+This inequality does not require a disjoint partition of the ideals. The possible overcount in the child
+lengths and costs is handled by averaging the choices of intervals.
+Example 9: Take an eighteen-element chain y1 < · · · < y18 and one element x incomparable with
+the entire chain. Give them all weight one and take offset zero. Here pyj = qyj = j, whereas px = 1
+and qx = 18. The interval [7, 11] has length five and satisfies Lemma 8. The fixed ideal is {y1 , . . . , y6 },
+the separated factor is {x} and the remaining factor is the five-element chain from y7 to y11 . The two
+rows show the product of the ideal sets. Moving right adds a chain element. A diagonal edge adds x.
+Filled points mark the ten ideals at the chosen times.
+
+x present
+
+u
+
+
+
+
+
+
+
+
+x absent
+rank
+
+u
+
+
+
+
+
+
+
+
+u
+
+
+
+
+
+
+
+
+u
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+v
+t
+
+
+u
+
+
+u
+
+
+u
+
+
+u
+
+
+u
+
+6
+
+7
+
+8
+
+9
+
+10
+
+11
+
+8
+
+tv
+
+
+
+
+
+
+
+
+
+
+
+u
+
+
+
+
+12
+
+The product includes both open points, at times six and twelve. Its score is twelve, its length is six
+and its cost is
+( 11
+)
+12
+∑
+1 ∑
+g(z) +
+g(z) .
+4
+z=6
+
+z=7
+
+Thus even a single interval can introduce extra ideals, and the two translated intervals can cover the
+same cost at an interior site.
+
+Summing the local inequalities
+The product identity explains the score, but the longer translated intervals in Example 9 show a second
+diﬀiculty. If the sum of the child lengths or costs increased by a fixed factor at every stage, iterating
+the product estimate would lose the linear bound. We first show which local inequalities suﬀice, and
+then prove the bounds on these increases.
+For each expanding vertex average over the choices of origin and label in its grid. Denote by Avu the
+mean number of immediate children labelled u in an expansion of v. These numbers are∑nonnegative.
+They need not sum to one. For a terminal vertex all of them are zero. Write (AF )v = u Avu Fu .
+The vertices form a finite directed acyclic graph rooted at o. Define visit weights and their associated
+sum by
+du = 1{u=o} +
+
+∑
+
+dv Avu ,
+
+TF =
+
+v
+
+∑
+
+d v Fv .
+
+v
+
+The weights exist and are nonnegative by recursion in a topological order. Changing the order of
+summation gives the identity
+(5)
+
+TF = Fo + T(AF ).
+
+We only use the mean number of children at each vertex. The choices in distinct expansions need no
+independence assumption.
+Let 0 ≤ ρv ≤ 1/2. For a quantity F on vertices define
+{
+(πF )v =
+
+Fv
+ρv F v
+
+at a terminal vertex,
+otherwise.
+
+{
+Fv◦ =
+
+0
+Fv
+
+at a terminal vertex,
+otherwise.
+
+These two operators distinguish final costs from the losses incurred when passing to smaller intervals.
+Lemma 10: Suppose ρu ≥ 4ρv on every edge with Avu > 0, and suppose F ≥ 0 satisfies (AF )v ≤
+(1 + ρv )Fv for all v. Then T(πF ) ≤ 2Fo .
+Proof. Let Bv = (2 − ρv )Fv . At an expanding vertex,
+(πF )v + (AB)v ≤ ρv Fv + (2 − 4ρv )(1 + ρv )Fv
+= (2 − ρv − 4ρ2v )Fv ≤ Bv .
+
+9
+
+Here 2 − 4ρv ≥ 0, which allows the upper bound on AF . At a terminal vertex the left side reduces to
+Fv ≤ Bv . Summing with the weights dv and applying (5) to B gives T(πF ) ≤ Bo ≤ 2Fo .
+□
+Proposition 11: On the finite acyclic graph suppose 0 ≤ ρv ≤ 1/2 and ρu ≥ 4ρv whenever Avu > 0.
+Suppose n, Φ ≥ 0 and K ≥ 0. Assume the following inequalities, where all vertex inequalities are
+componentwise.
+(An)v ≤ (1 + ρv )nv ,
+◦
+
+(AΦ)v ≤ (1 + ρv )Φv ,
+
+◦
+
+U + A(n ) ≤ n + πn,
+
+(6)
+(7)
+
+S ≤ X + K(U + πn + πΦ) + AS,
+TX ≤ 4no .
+
+(8)
+(9)
+
+Then So ≤ (4 + 5K)no + 2KΦo .
+Proof. By Lemma 10 and (6) the two totals T(πn) and T(πΦ) are at most 2no and 2Φo , respectively.
+Sum (7) and cancel the ongoing terms via (5). This gives
+TU ≤ n◦o + T(πn) ≤ 3no .
+Apply the same identity to the scores in (8). The result is
+(
+)
+So ≤ TX + K TU + T(πn) + T(πΦ) .
+□
+
+Substitution and (9) prove the assertion.
+
+Here Uv is the mean weight missed by the intervals designated to cover a reference chain in Qv .
+The reference chain adds one element at each step. An element is missed when its time of entry
+lies outside the designated intervals. Every child that continues to expand must be designated, but
+children that stop can be omitted from the designation. This explains the ongoing length n◦ in (7).
+The term Xv accounts for scores that can be controlled after summing over several levels. Paying
+them independently at every vertex would forfeit (9).
+The proof takes
+ρv =
+
+1
+√
+.
+max{2, b blog2 nv cc}
+
+Each selected child satisfies n16
+u ≤ nv . Expansion occurs only above a fixed size threshold. In particular the denominator at an expanding vertex is at least eight. The contraction implies the required
+quadrupling of the rate, including the rounding and the cutoff at two. This also proves acyclicity since
+the rates are positive.
+The relevant formal results are Step.contracts and Step.grows in TreeStep.lean, Network.generate in
+TreeNetwork.lean, and Rates.assembly in TreeFlow.lean. The resulting inequality for the ideal count
+is RootCertificate.estimate in TreeWord.lean.
+
+10
+
+Why the averaged lengths and costs stay small
+This section proves the geometric bounds (6) and (7). Fix an expanding vertex and work on its
+remaining poset Qv . Temporarily suppress v. Let the integer A bound |Ut \ Ct | at every time. Fix a
+positive integer r. The grid has s levels with lengths D0 , . . . , Ds−1 , each dividing D0 , with 2Di+1 ≤ Di .
+It uses a common origin chosen uniformly modulo D0 . At each level the time intervals are aligned with
+this origin. Only some whole intervals are retained. Each has a label in {0, . . . , r − 1}, and intervals
+with the same label are disjoint in time, even across levels. Select one label uniformly. Each retained
+interval thus contributes with factor 1/r.
+At every level we have Di ≥ max{2A + 1, A + r + 1}. For a retained interval T = [b, c] of length Di ,
+write RT , QT for the two parts in Lemma 8. The strengthened margin condition used by the grid is
+qx + 1 − px ≥ Di , px ≤ c + 2Di , b ≤ qx + 2Di
+=⇒ px + Di ≤ b,
+c + D i ≤ qx .
+
+(10)
+
+The construction arranges a positive integer delay B and an error ε with
+2Di+B + 2A + 1
+≤ ε,
+Di
+
+4B + 3sε
+≤ ρv ,
+r
+
+(
+
+1
+1+
+r
+
+)(
+
+4
+1+
+r
+
+)
+≤ 1 + ρv .
+
+(11)
+
+We take Dj = 0 for j ≥ s.
+Here is
+√ the arithmetic that permits these three bounds to hold together. Write λ = blog2 nv c and
+h = b λc. The band used in TreeBand.lean and TreeRate.lean has a positive integer parameter c0
+and satisfies
+(64c0 )2 ≤ h,
+
+s ≤ λ ≤ c0 s,
+
+Di+k 512k ≤ Di ,
+
+(2A + 1)512h ≤ Ds−1 .
+
+These are conditions on the band supplied by the construction. Put
+⌊
+B=
+
+⌋
+h
+,
+64c0
+
+r = bs/4c,
+
+ε = 3/512B .
+
+The first ratio in (11) is at most 3/512B by the two bounds on the lengths. Also B ≥ 64c0 , so
+h + 1 ≤ 64c0 (B + 1) ≤ (B + 1)2 . It follows that
+s ≤ λ < (h + 1)2 ≤ (B + 1)4 ≤ 16B ≤ 512B .
+Since 4(4B + 9)c0 ≤ 64Bc0 ≤ h, we have 4(4B + 9)c0 h ≤ h2 ≤ c0 s, giving (4B + 9)h ≤ r. Thus
+4B + 3sε ≤ 4B + 9 and (1 + 1/r)(1 + 4/r) ≤ 1 + 9/r. As ρv = 1/h, this proves the other two bounds
+in (11).
+Length and uncovered weight
+Take a maximal chain of ideals in Qv and let ex be the step at which x enters. Necessarily px ≤ ex ≤
+qx + 1. For any designated subset of the selected intervals, count each element once if its entry is
+missed and once for each designated T with x ∈ QT . The total count for x is at most one plus the
+number of selected T with x ∈ QT and ex ∈
+/ T.
+
+11
+
+Write h = qx + 1 − px . At level i such an extra occurrence requires h < Di and a left or right endpoint
+of an interval in [px , qx ]. Each kind of endpoint lies on a uniformly shifted grid. Thus the mean number
+before selection of the label is at most 2h/Di , including the case h = 0. Geometric decrease of Di
+gives
+1 ∑ 2h
+4
+≤ .
+r
+Di
+r
+i: Di >h
+
+Multiplying by the weights and summing bounds the missed weight plus the mean sum of wt(QT )
+over designated intervals by (1 + 4/r) wt(Qv ).
+Furthermore |Uc | ≥ c, |Cb | ≤ b, and RT ⊆ Ub \ Cb . Hence |QT | ≥ Di − 1 − A ≥ r. Positive weights
+give 1 + wt(QT ) ≤ (1 + 1/r) wt(QT ). The last inequality of (11) gives the length bound when all
+selected intervals are designated. For the actual designation it gives (7), since every continuing child
+is included. This estimate holds even if the designation depends on the two random choices.
+Coupling the intervals of ideals
+For ideals C ⊆ U let [C, U ] denote the interval of ideals between them. We need a random increasing
+path Yt whose marginal at time t is uniform on the full interval [Ct , Ut ]. A path can move by several
+elements in a single step.
+Lemma 12: If Ct and Ut increase by inclusion and Ct ⊆ Ut for each of finitely many times, such a
+path exists.
+Proof. For successive times take independent uniform ideals X ∈ [C, U ] and Y ∈ [C ′ , U ′ ], with C ⊆ C ′
+and U ⊆ U ′ . On X4Y join two elements when they are comparable. Switch the memberships of
+X and Y on each connected component lying entirely in U \ C ′ , obtaining X ′ , Y ′ . Each component
+lies on just one side of the difference. Indeed two comparable elements on opposite sides contradict
+downward closure. Switching a component preserves downward closure, since any predecessor outside
+the component of an element on that side belongs to both ideals. The switch respects the interval
+restrictions.
+The rule is an involution, as it keeps the difference and the eligible components unchanged. Thus Y ′
+is uniform on the second interval. All components of X \ Y are switched, giving X ⊆ Y ′ . Starting
+with the first marginal, take X to be the current path value and append Y ′ using a fresh independent
+Y at each step.
+□
+A bound at a single rank
+Fix a relative rank 0 ≤ z ≤ wt(Qv ). For a retained T = [b, c], let mT = |J (RT )|. The coeﬀicient of g
+at this relative rank, for one old translation and before the old normalization, is
+hT (z) =
+
+1
+m2T
+
+∑
+
+1{wt(Cb ) + wt(J) ≤ z ≤ wt(Cb ) + wt(J) + wt(QT )}.
+
+J∈J (RT )
+
+We claim that the mean sum of hT (z) over selected T is at most 1 + ρv . For the path in Lemma 12,
+J = Yb ∩ RT is uniform on J (RT ). Indeed the variable elements at time b are RT and an induced
+subset of QT , with no comparison between the parts. Therefore hT (z) is the expectation of 1/mT
+12
+
+if this J satisfies the displayed inequalities, and zero otherwise. Call an interval satisfying them a
+contributor for the path.
+Fix the path, and let t be the first time at which wt(Yt ) ≥ z. This time exists because the last
+path value is the whole poset. The contributors containing t total at most r before division by r, by
+disjointness for a fixed label. Set u = t + 2A + 1. Consider a contributor T of length Di missing t.
+• If c < t, its lower endpoint ideal Cb ∪ J lies in Yt−1 . Its upper endpoint ideal Cb ∪ J ∪ QT has
+weight at least z, so some x ∈ QT is missing from Yt−1 . Thus qx + 1 ≥ t.
+• If b > u, then |Yu | ≥ u − A > t + A ≥ |Yt |. Positive weights imply wt(Yu ) > z. Some x ∈ Yu lies
+outside Cb ∪ J. It is in QT , since Yu ⊆ Yb and J = Yb ∩ RT . Here px ≤ u.
+In the first case px ≤ c, so t ≤ qx + 1 < px + Di ≤ c + Di . In the second case qx ≥ b, so b < px + Di ≤
+u + Di . Together with the ordering of the intervals these observations give t < c + Di and b < u + Di .
+These inequalities also hold in the remaining case t < b ≤ u. Consequently at most three such intervals
+occur per level, one in each of these cases. The reason is that endpoints of the same kind at this level
+are spaced by Di .
+Call a level safe for this t and origin if every interval strictly to the left satisfies c + Di+B ≤ t, and
+every interval strictly to the right satisfies b > u + Di+B . The proportion of unsafe origins is at most
+(2Di+B + 2A + 1)/Di , by counting the boundary residues. At a safe level only the first two cases can
+contribute. To control them put
+Pi∗ = {x : qx + 1 − px ≥ Di , px ≤ u, t ≤ qx + 1},
+
+ai = |J (Pi∗ )|−1 .
+
+For i ≥ s put ai = 0. The sets before the cutoff are increasing. Any ideal of an induced suborder
+extends by downward closure, so the ai decrease weakly. For a contributing interval, the two distance
+inequalities just proved and (10) give Pi∗ ⊆ RT , hence 1/mT ≤ ai .
+If a safe level has an extra contributor, the witness x ∈ QT above has span at least Di+B , by the safe
+∗
+when i + B < s, and is incomparable with all of Pi∗ . Thus there are at
+separation. It belongs to Pi+B
+least twice as many ideals after the delay, by extending ideals from Pi∗ t{x}. In either case 2ai+B ≤ ai .
+The contribution from intervals missing t at a safe level is consequently at most 2ai ≤ 4(ai − ai+B )
+when positive. When it vanishes the last upper bound still holds. Summation gives at most 4B.
+Unsafe levels add at most 3sε on average. After division by r and averaging over the path, the total
+is at most 1 + (4B + 3sε)/r, as claimed. Multiply this pointwise bound by the nonnegative cost
+of each site and sum, first over relative ranks and then over old translations with factor Mv−2 . This
+proves the second part of (6). The formal proof is in TreeCoupling.lean, TreePath.lean, TreeHit.lean,
+TreeCharge.lean, TreeIncidence.lean and TreePotential.lean.
+
+Transferring a charge to the first crossing
+We explain how the proof obtains (9). Some constraints are most economical to detect on short
+intervals, while the estimate on their frequency uses a longer interval. A single sum over the vertices
+where detection is possible would use the same estimate repeatedly. Instead, fix a threshold and
+charge the first transition from a long interval to a short one. We give the calculation for graphs with
+arbitrary nonnegative edge weights.
+
+13
+
+∑
+Suppose Xv ≤ i ci (v) for a finite family of nonnegative charges. Each i has a threshold 0 < Ti ≤ no ,
+and ci (v) = 0 unless nv < Ti . Call the vertices with nv < Ti short for i. Since lengths decrease, every
+descendant of a short vertex is short. For each i define Bi by backward recursion and restrict it to the
+short vertices,
+Bi = ci + ABi ,
+
+Fi (v) = 1{nv <Ti } Bi (v).
+
+At a vertex that is still long consider the part contributed by its short children. Set
+ei (v) = 1{nv ≥Ti } (AFi )v .
+A direct check on the two kinds of vertices gives ci + AFi = Fi + ei . The root is long, so Fi (o) = 0.
+Equation (5) gives
+(12)
+
+Tci = Tei .
+
+This counts the accumulated charge of an entire short subtree once for every way it is entered, with
+exactly the weight of that entry. It also applies when different paths reach the same vertex.
+In the construction there are two families of charges indexed by places in a system of mixed radices.
+One records certain repeated labels among translated intervals. The other measures the portion of
+each copy on which a pair of positions passes an arithmetic comparison. For each family the formal
+proof produces nonnegative allowances αi (v) satisfying
+∑
+
+ei (v) ≤ αi (v)nv ,
+
+αi (v) ≤ ρv .
+
+i in the family
+
+Only thresholds that separate v from at least one immediate child require the first estimate. Thus for
+both families together,
+TX ≤
+
+∑
+
+Tei ≤ 2T(πn) ≤ 4no
+
+i
+
+by Lemma 10. This proves (9) given the two local allowance estimates.
+In the source, Flow.Acyclic.total_release in TreeCrossing.lean proves (12). The two families
+are constructed in TreeKitMenu.lean and TreeMeterMenu.lean. The functions Portion.combine and
+Settlement.budget in TreePortion.lean and TreeFinish.lean implement the final summation.
+
+How the finite construction supplies the inequalities
+This section describes the remaining part of the proof in Lean. We give its inputs and outputs, the
+estimates that connect them and the quantifier order in which they are obtained. In particular, there
+is a single random word on which the different local estimates hold with their stated probabilities.
+Paying for ideals at one vertex
+Fix a time interval in the remaining poset. A useful distinction is between ideals having many maximal
+elements of the same weight and all other ideals. Call I high at threshold h if it has h distinct maximal
+
+14
+
+elements of a common weight d > 0. This is the predicate HighFamily in TerminalLowTime.lean. It
+forces each of the progressions
+av + wt(J) + wt(I) − jd,
+
+0 ≤ j ≤ h,
+
+J ∈ J (Rv ),
+
+to have the prescribed colour. Indeed one can delete any subset of the indicated maximal elements.
+Repeating this observation with several weights produces grids of ranks. These progressions and grids
+are what the word is tested against.
+For one choice of origin and label, let u be the missed weight on the reference chain and let b be the
+number of times missed by all selected intervals. Suppose there are at most l low ideals at any one
+time. The number of ideals missed by the selected intervals is at most bl plus the number of high
+ideals missed by the designated intervals, since the latter intervals are a subset of the selected ones.
+The parameters are chosen to give
+Mv bl ≤ ρv nv ,
+Mv #{high ideals missed by the designation} ≤ Xv + 2L (u + ρv nv ).
+Here L is a fixed lower cutoff for expansion. In the first estimate the same-time count uses restrictions
+on products of chains, and the bound on b uses the grid after the rejected children have been removed.
+The second estimate uses the tests for repeated weights. With K = 2L + 1, adding the two inequalities
+pays for all missed ideals. Adding the child scores and averaging gives (8) at an expanding vertex. See
+TreePaid.lean and TreeExpansion.lean.
+Small remaining orders or suﬀiciently large charges allow the construction to stop. For example,
+suppose that for some J ∈ J (Rv ) a failed test puts a charge at least Mv2 Sv at av + wt(J). Then
+Φv ≥ Sv by its definition. This explains both the square in the charge and why one actual site in the
+interval suﬀices. In general the stopping test gives Sv ≤ Xv + K(nv + Φv ), which implies (8) there.
+The random word
+At dimension N it is convenient to work on the larger set of integer sites 0 ≤ x ≤ N + (N + 1)4 . The
+extra sites allow tests past an interval boundary. Only the first N + 1 sites are used in the conclusion.
+Each site is read in several ways. In Layout.lean the place values satisfy
+D0′ = 1,
+
+′
+Dj+1
+= Dj′ Pj Rj .
+
+At place j the two digits have radices Pj , Rj . In addition to the second digit, the construction reads
+functions of the quotient bx/Dj′ c. The first digit is the residue of this quotient modulo Pj , and the
+second is the next digit, modulo Rj . The additional functions can identify different values of the first
+digit. A label in WordKey.lean retains the quotient above the top place, the second digit and a coarse
+observation in a band of places, a finer observation above a prescribed level in that band, and exact
+first digits below another level. Some tests can therefore use a refinement of a label already available
+to another test.
+
+15
+
+The word is obtained from tables of bits. With ⊕ denoting addition modulo two, an intermediate read
+has the form
+b(x) ⊕
+
+⊕
+
+sj (x) ⊕
+
+τ <j<g
+
+⊕
+
+∏
+
+k(j)
+
+ej (x),
+
+ej (x) = aJ(j) (x)
+
+τ <j<t
+
+tj,ℓ (x).
+
+ℓ=0
+
+Here b is the initial table, sj a sign table, aJ(j) an enabling bit shared across the group of stages
+containing j, and tj,ℓ the individual trial bits. The indices g, t specify which tables have been included. Each table gives one value per label at its own resolution, so that nearby sites can use
+the same random bit. The precise equality conditions and the last read in a group of stages are
+Record.Legal and Record.output in WorldRecord.lean. The construction of a common finite law ends
+in WorldSupply.lean.
+How a row of positions is tested
+Write ℓ(n) = blog2 nc and i(n) = ℓ(ℓ(n)) for large local lengths n. A trial, as defined in
+WorldTrial.lean, fixes a finite set of sites U , an event E and a random set X with X ⊆ U on
+E. It uses a coarse label G and a finer label W ′ , so equality of the latter implies equality of the
+former. The trial hypotheses also impose the prescribed size and location restrictions on U and
+exclude certain short patterns in X on E. The following probability bound is an input to a trial.
+Proving it for the random tables is a separate step. At the prescribed stage J it reads
+Pr(E and Y ⊆ X) ≤ 2 · 2−|Z| exp{−ηJ (|Y | − |Z|)}.
+
+(13)
+
+Here Z ⊆ Y ⊆ U , |Y | ≤ 216i(n) , W ′ is injective on Y , and G is injective on Z. Here ηJ =
+bJ J 8 /2J+1 , where bJ is the integer assigned to the group containing J by the function budget in
+GrowthSchedule.lean. See TerminalSamples.lean and CleanDensity.lean. Taking Z = Y gives a factor 1/2 per distinct coarse label, with a factor two overall. Taking one representative per coarse label
+and retaining the remaining distinct fine labels gives the additional exponential factor. The estimate
+is on the joint event, so there is no division by Pr(E).
+The distinction between the two labels matters for a long progression. For example, if an arithmetic
+progression contains q + 1 sites with distinct coarse labels and the sample is within the size cap, (13)
+bounds the probability of its presence on E by 2−q . A progression of fixed length at least two inside U
+is determined by its first two sites. Thus a union bound for such progressions costs at most |U |2 2−q ,
+even if the ambient dimension is very large. For instance, if |U | ≤ na , then q ≥ (2a + d) log2 n makes
+this at most n−d . More generally, to reach a bound 21−q on a particular row with z distinct coarse
+labels and y distinct fine labels, it suﬀices that
+z+
+
+ηJ
+(y − z) ≥ q.
+log 2
+
+Here log is natural. Choose one representative for each fine label, then one per coarse label among
+these, and apply (13) within the size cap. This is the trade between the two counts used by the row
+tests.
+In WorldLongRows.lean a bound on the number of repeats gives the requisite distinct labels. For the
+shorter progression test on the intermediate range of differences there may be too few distinct labels
+for this argument. In that range WorldCrowdBound.lean uses a bound on the number of starts in each
+class. A successful row would give a nonempty class whose allowed size is zero.
+16
+
+Two probability calculations behind the sample bound
+Two steps in the proof of (13) handle the dependence between observations. The first recovers the
+factor 1/2 from a fair sign even when a later edit can change the value. The second controls the cost
+of having to avoid many edits together.
+For the first step, take independent bits indexed by a finite set. At the sites x of a set H, select distinct
+fair bits. Fix an initial assignment f and vary only those selected bits. Suppose that every variation
+lying in an event A must take a prescribed value at each selected bit, except possibly for sites x at
+which f belongs to one of the events Mxu , u ∈ T . The prescribed values may depend on f . Then
+Pr(A) ≤ 2−|H| Ef
+
+∏
+
+(
+1+
+
+x∈H
+
+∑
+
+)
+1Mxu (f ) .
+
+u∈T
+
+Indeed, for fixed f each constrained bit admits at most one choice. Each exceptional bit admits at
+most two, and its factor in the product is at least two. Divide the count by 2|H| and average. Replacing
+the selected bits by fresh fair bits preserves the original law. See Scan.toss in WorldRetoss.lean. The
+terms Mxu allow a possible edit at site x from a later stage u.
+For the second step, let Bi be indicators of edits on a finite index set I. Suppose for some 0 ≤ R ≤ 1
+and all J ⊆ I that Pr(Bi = 0 for all i ∈ J) ≤ (1 − R)|J| . Then for arbitrary 0 ≤ ui ≤ 1,
+E
+
+∏
+
+(1 − ui Bi ) ≤
+
+i∈I
+
+∏
+
+(1 − ui R).
+
+i∈I
+
+Write 1−ui Bi = (1−ui )+ui 1{Bi =0} , expand, and apply the hypothesis term by term. Every coeﬀicient
+is nonnegative. An upper bound on the probability of each individual edit would give no such estimate
+for their simultaneous absence. See Controls.miss and Remote.relax in PlaneAvoid.lean.
+The formal proof bounds the product arising from later edits in WorldMasked.lean and iterates
+estimates on simultaneous misses through PlaneRich.lean. The finite set of sites used at each
+stage and the bounds on the accumulated errors are essential here. The passage to (13) is in
+TerminalSharedQuote.lean and TerminalAllowance.lean. In particular, a remaining factor ec|Y | with
+c ≥ 0 and 4c 216i(n) ≤ 1 is at most e1/4 < 2. This is the slack allowed in samples_of_balance.
+Five estimates for the same event
+Let c be the integer parameter of the chosen profile, d = 4c + 20, a = c + 3, and put
+q = (d + 256a + 256)(ℓ(n) + 1),
+
+A = n200a+200 .
+
+For each of five tests Tj , the formal obligation is
+2q Pr(E and Tj fails) ≤ A.
+The five requirements cover local patterns for continued expansion, local patterns for stopping, an
+additional stopping condition, the remaining grids and comparisons at distant places. The predicate
+Trial.Passing in WorldPassing.lean states the five estimates with all their hypotheses.
+
+17
+
+When E records failure of the combined requirement, every outcome in E fails at least one test. The
+union bound gives, for n ≥ 5,
+Pr(E) ≤ 5A 2−q ≤ n−d .
+Indeed 5A ≤ n200a+201 and nd+256a+256 ≤ 2q . All five estimates use the same probability space and
+event. No independence between the five is required.
+The two local estimates use TerminalFullChecks.lean and CleanShortChecks.lean with different parameters. The other three come from TreeCrossBill.lean, WorldGridFinal.lean and the comparison
+in TreeTariffFar.lean. One can follow the deduction from Trial.tests to Trial.Passing.charge in
+the files WorldAssembly.lean and WorldPassing.lean. In Solution.lean the theorem World.all_trials
+combines the five estimates.
+The cost of a single word
+The formal construction supplies nonnegative random charges rω (x, n) and deterministic charges
+q0 (x, n) for 0 ≤ x ≤ N , 1 ≤ n ≤ N + 1. It proves
+Erω (x, n) ≤
+
+30
+,
+n(n + 1)
+
+N N
++1
+∑
+∑
+
+q0 (x, n) ≤ N + 1.
+
+(14)
+
+x=0 n=1
+
+Only the random part requires a separate estimate at every site. The deterministic part can be large
+at sites where a change of a digit takes several nearby positions across a boundary.
+The constant 30 is the sum of five contributions to the mean cost. The first three are 8 for local tests, 8
+for too many starts and 4 for rectangles. The other two are 2(2 + 1) for failures charged at a root and 4
+for failures of later checks on a copy. A deterministic cost covers sites near certain quotient boundaries.
+Its estimate is a sum over sites. These figures are in TreeStation.lean, TreeGuardTransfer.lean and
+TreeWorldGood.lean.
+For an outcome with positive mass, set
+gω (x) =
+
+N
++1
+∑
+
+(
+
+)
+rω (x, n) + q0 (x, n) .
+
+n=1
+
+The deterministic consequence of the tests, including the charges when they fail, is a certificate for
+every feasible weighted poset and offset for this word. A certificate consists of a graph as in the section
+on summing local inequalities, with the local score, length and cost inequalities and the total crossing
+estimate. The graph may depend on the instance. The charges defining gω are already fixed before
+any instance is chosen. Thus the choice of a word requires only a bound on one sum, independent of
+the number of posets.
+More precisely, GoodWord in TreeWord.lean requires a word and a nonnegative function before quantifying over the poset, its weights, the offset and the colour. Under the rank and colour conditions it
+requires a RootCertificate for that instance. The certificate contains a finite network, the inequalities
+at its vertices and the crossing bound for every flow with the specified root and edges. The definition
+does not assume an upper bound on the number of ideals.
+
+18
+
+To follow the formal construction from the probability estimates, Trial.Passing.charge bounds the
+failure probability for the five requirements. In Solution.lean the proofs of World.all_trials and
+World.ready_for_trials verify them uniformly. In TreeWorldGood.lean the proofs of Labels.encoded
+and Labels.priced transfer the bounds to the costs. Finally Setup.Samples.good_word and Supply.good
+in TreeWorldGood.lean and WorldPhysical.lean combine the deterministic construction and the choice
+of a word. These are the formal steps used below.
+Deduction of Proposition 4 from the formal construction. First choose the profile with parameter 64,
+the two sets of test parameters and the scale hierarchy. Fix its starting stage τ . The local estimates
+hold beyond a common threshold in the local length, uniformly in the ambient dimension and the
+location of the trial. Choose L at least this threshold and the cutoffs of the deterministic estimates.
+Only then choose N and form the finite law. This order is explicit in World.certified_words_of_price
+in WorldPhysical.lean.
+By (14) and the telescoping sum of 1/n − 1/(n + 1),
+E
+
+N
+∑
+x=0
+
+(
+gω (x) ≤
+
+30
+
+N
++1
+∑
+n=1
+
+)
+1
++ 1 (N + 1) ≤ 31(N + 1).
+n(n + 1)
+
+In particular an outcome of positive mass satisfies (1). The selection lemma in TreeMixed.lean uses
+the more generous allowance 2(30 + 1 + 1) = 64 because it is formulated to allow a further exceptional
+event. That event is empty here.
+Fix this outcome. For any feasible instance use its certificate and apply Proposition 11 with K = 2L +1.
+∑
+The root has score |J (P )|, length W + 1 and cost W
+□
+z=0 gω (a + z). This proves (2).
+
+Formal verification and reproducibility
+The proof reader opens at Solution.lean. Its theorem erdos_1183.parts.i gives the asymptotic statement of Formal Conjectures [8] with answer n. The separate theorem explicit_order writes out both
+closure operations in the definition of the guarantee. In Universal.lean, one_rank_colouring places
+both the word and the constant before the dimension and quantifies directly over families of finite
+sets.
+The statement checks are useful independently of the type checking. validation/Endpoints.lean recovers the minimum of attained maxima. validation/StatementReview.lean tests the supremum formulation and spells out closure in terms of membership of individual elements. validation/Original.lean
+treats the four conventions obtained by varying exact versus minimum size and allowing or excluding
+constant colourings.
+The source archive contains the pinned project, companion results and verification logs. Lean 4.36.0
+checked all 1,437 proof modules. An independent build from the extracted sources used cached copies
+of the nine pinned dependencies. The 46 axiom reports list only propext, Classical.choice and
+Quot.sound. A fresh kernel replay included the imported libraries. Nanoda and lean4lean checked
+separate exports of the three main statements and of 24 statements including the additional results.
+Both also rejected a control in which the type of a valid proof was changed to false.
+
+19
+
+The single Lean file needs only the pinned Mathlib installation. It contains the proof of the order
+of growth, the uniform word and the independent statement review. The paired and interval results
+are in the modular project. The verification record distinguishes the builds, replays and supplemental
+comparison. The latter used trusted local exports on macOS without the Linux sandbox.
+
+Contributions and use of artificial intelligence
+Jacob Budnitz selected the problem, directed the search toward a resolution of part (i), requested
+independent lines of work and a review of earlier results, and specified Lean verification and the
+editorial standards for this manuscript.
+OpenAI Codex and its parallel AI assistants developed the mathematical arguments and the Lean
+formalization. Codex integrated the proofs, compared the statements with the original problem and
+the literature, ran the verification checks, and drafted the manuscript. The kernel checks apply to the
+formal statements and proofs. The historical assessment and the exposition require separate review.
+
+References
+[1] D. Bhattacharjee, P. Mandal and U. Bhattacharya, Resolving Erdős–Ulam monochromatic union-closed family conjectures, arXiv:2610.02833, 2026. See also the authors’ later repository.
+[2] Anaxia Research, A chain reaction of constructions, section on level colourings for problem 1183 in the eBLLM
+repository, 2026.
+[3] T. F. Bloom, Erdős Problems, problem 1183, online collection, accessed 1 January 2027.
+[4] J. Budnitz, A lower bound for monochromatic sublattices, 18 December 2026, revised 19 December 2026.
+[5] P. Chojecki, Monochromatic union-closed and lattice subfamilies of the Boolean lattice, 18 March 2026.
+[6] C. Davis, Cohen’s logarithmic question on monochromatic progressions, proof collection for Erdős problem 187.
+[7] P. Erdős, Problems and results in combinatorial analysis and combinatorial number theory, 1978, p. 39.
+[8] Google DeepMind and contributors, Formal Conjectures, Erdős problem 1183, Lean statement.
+[9] N. F. Martini, Sublattice bounds for Erdős problem 1183, Lean development, 2026.
+[10] Q. Tang, Erdős problem 1183, solution notes and accompanying discussion, March 2026.
+[11] A. Uyar, Rank words and a lower bound for monochromatic sublattices, 15 December 2026.
+[12] Y. Yu, Monochromatic sublattices in Erdős problem 1183, 1 December 2026. See also the author’s Partial results on
+Erdős problems, Part V , entry for problem 1183.
+
+20
+
+

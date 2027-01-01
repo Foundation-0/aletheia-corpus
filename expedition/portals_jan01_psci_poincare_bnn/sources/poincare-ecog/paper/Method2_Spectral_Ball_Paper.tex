@@ -1,0 +1,1102 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage{iftex}
+\usepackage[margin=0.85in, top=0.8in, bottom=0.8in]{geometry}
+\usepackage{amsmath,amsthm,mathtools}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{amssymb}
+  \usepackage{mathptmx}
+  \usepackage{tgtermes}
+  \DeclareMathAlphabet{\mathcal}{OMS}{cmsy}{m}{n}
+  \renewcommand{\ttdefault}{lmtt}
+\else
+  \usepackage{fontspec}
+  \usepackage{unicode-math}
+  \setmainfont{TeX Gyre Termes}
+  \setmathfont{TeX Gyre Termes Math}
+  \setmonofont[Scale=0.86]{Liberation Mono}
+\fi
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,decorations.pathmorphing,positioning}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\DeclareMathOperator{\Tr}{Tr}
+
+% Divisor wave: edited wavefunction symbol (Laplace multiplier)
+\newcommand{\dw}{\widetilde{\Psi}}
+
+% Pure black-and-white box (zero gray fill) for end-of-section layman explanations
+\newcommand{\laymanbox}[2]{%
+  \par\vspace{0.35em}\noindent%
+  \begin{tikzpicture}%
+    \node[
+      draw=black,
+      line width=0.65pt,
+      fill=white,
+      rounded corners=2pt,
+      inner sep=8pt,
+      outer sep=0pt,
+      text width=\dimexpr\textwidth-18pt\relax
+    ] {%
+      {\bfseries #1}\par\vspace{0.25em}%
+      {\small #2}%
+    };%
+  \end{tikzpicture}%
+  \par\vspace{0.3em}%
+}
+
+\setlength{\parskip}{0.42em}
+\setlength{\parindent}{0pt}
+
+\title{\vspace{-1.1em}{\LARGE\bfseries
+The Divisor Wave, Method~2, and Finite-Horizon Spectral Ball Certification}\\[0.35em]
+{\large\normalfont
+Geometric Structure, Weil Positivity \& the Riemann Hypothesis, Certified Bounds, and Engineering Applications}}
+\author{\textbf{P.~S.~H.~S}\thanks{Primary author: divisor-wave formulation (following 2023 anterior private notes and 2025--2026 PSCI commits), Method~2, Dual Method~2, and Prime-Tension spectral program.}
+\and
+\textbf{Cole Studer}\thanks{Secondary author: Lean~4 formalization expansion ($16 \to 88$ kernel-checked theorems), C99/MPFR ball-solver verification and bugfixes ($9$ fixes, $0$ alarms), and FPGA dependency-guardrail audits (Section~\ref{sec:history}).}}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+\vspace{-0.9em}
+
+\begin{abstract}
+\noindent
+Here we describe a fractional Laplace divisor wave whose output is a power-law pulse in time. Feeding periodic divisor combs through it defines ``Method~2,'' producing a phase resonator $\Phi(n)$ where regular-polygon cancellation makes primes exactly the zero points, and at $\gamma = 1/2$ extracts prime-orbit weights. Plugging those weights into Weil's quadratic form~\cite{Weil1952} links the construction to the Riemann Hypothesis.
+
+\vspace{0.45em}\noindent
+We report two verified milestones: $88$ Lean~4 theorems with no \texttt{sorry}s, including an infinite-dimensional confining-wall gap and Rump/Lehmann--Temple bounds; and a zero-alarm $220$-digit directed-rounding numerical sweep certifying finite-horizon positivity up to $L = 1.35$--$1.50$ while rejecting synthetic off-line spectra. The sharp open problem is proving uniform-in-$L$ positivity as $L \to \infty$, which is equivalent to RH in this framework. We supply an exterior-wake Dirichlet spillover obstruction to compute it at that limit and publish code and receipts. So this is substantial partial formal/numerical support of spectral primes, not a proof of RH to infinity.
+\end{abstract}
+
+% =============================================================================
+\section{Introduction: Archival Evolution, the Divisor Wave, and Prime Geometry}
+% =============================================================================
+
+The mathematical object driving Method~2 is the \textbf{divisor wave} $\dw(s) = (K/s)^{\gamma} = K^{\gamma} s^{-\gamma}$, whose exact factorized form is derived in Section~\ref{sec:divwave} from a causal Gr\"unwald--Letnikov pulse comb. Before stating that formal derivation, we record the exact chronological provenance of the earlier unfactorized source equations in the public GitHub repository \texttt{contanpe/PSCI} (\href{https://github.com/contanpe/PSCI/blob/main/Theory%20Paper.md}{\texttt{github.com/\allowbreak contanpe/\allowbreak PSCI/\allowbreak blob/\allowbreak main/\allowbreak Theory\%20Paper.md}}), noting their commit dates, years, structural errors, how their forms changed, and which steps remain unproved.
+
+\textbf{Anterior Drafting (2023) and Scope Note.} Exploratory private notes drafted in \textbf{2023} sketched a causal fractional-order Laplace pulse paired with an additive wavefunction-noise sector. That drafting is anterior to the public record and is not counted as the first appearance of the unfactorized form explained below. \emph{Scope note:} in that unreleased private theory (not disclosed here), the temporal pulse $\tau$ is treated strictly as an undisclosed primitive---no numerical value or physical scale is assigned to it here, other than treating it as a pulse, as it is unproved and a work in progress---and the wavefunction-noise sector carries separate assumptions compressed here into $\widetilde{\eta}(s)$. That early equation was abandoned at the time because no proof was found for the temporal-pulse component and was never then applied standalone to noise filtering.
+
+\textbf{Public GitHub Record (\texttt{contanpe/PSCI}, 2025--2026).} Excluding the 2023 anterior drafting, the first appearance of the unfactorized equation with the erroneous $\varphi$ term is \textbf{24 January 2025}. Across the repository commits, the \emph{Self-Referential Equation} and the \emph{Manifesting Wavecenter} construction evolved through the following dated forms:
+
+\begin{enumerate}[leftmargin=1.35em, itemsep=0.28em]
+\item \textbf{24 January 2025} (commit \texttt{629abd9}, 2025-01-24, file \texttt{Self Referential Order equation}; copied into \texttt{Theory Roadmap and Abstract.md} on \textbf{25 January 2025}, commit \texttt{04534d9}). First public appearance of the unfactorized self-referential integral with the erroneous $\varphi$ term:
+\begin{equation}\label{eq:sr_2025jan24}
+  O(t) \;=\; \int_{0}^{\infty} \mathrm{Novelty}(t')\, e^{i\varphi(t-t')}\, dt'.
+\end{equation}
+\emph{Gist and errors:} intended to accumulate past novelty into a coherent present state with golden-ratio phase weighting ($\varphi = (1+\sqrt{5})/2$), the integral is unfactorized and commits two explicit errors: the upper limit $\infty$ integrates non-causally over future times (allowing $e^{i\varphi t}$ to factor outside), and the dimensionless constant $\varphi$ multiplies dimensional time $t - t'$ in the exponent as an angular frequency. The temporal pulse is not yet introduced or proved.
+
+\item \textbf{26 January 2025} (commits \texttt{a137c64} and \texttt{6c0cd9b}, 2025-01-26, file \texttt{Theory Roadmap and Abstract.md}). Commit \texttt{6c0cd9b} rewrites the self-referential equation in wavefunction notation $\psi(t)$ with a pulse-scaled band-limiting kernel:
+\begin{equation}\label{eq:sr_2025jan26}
+  \psi(t) \;=\; \int_{0}^{\infty} \kappa(t')\, e^{i\varphi(t-t')}\, \operatorname{sinc}\!\left(\frac{\pi(t-t')}{\tau}\right)\, dt',
+\end{equation}
+where $\tau$ denotes the unproved temporal pulse (no numerical value is asserted here). Earlier the same day, commit \texttt{a137c64} wrote a separate memory integral $\int_{0}^{\infty} \psi(t)\, \varphi^{t/\tau} e^{-t/\tau}\, dt$ placing the dimensionless ratio $t/\tau$ in the exponent of $\varphi$. Both the phase-rate error in $e^{i\varphi(t-t')}$ and the non-causal upper limit $\infty$ remain unresolved, and no proof equates the two writings.
+
+\item \textbf{20 February 2025} (commit \texttt{2910bd6}, 2025-02-20, file \texttt{Theory Paper.md}, heading \emph{``Self-Referential Equation --- Consciousness through time''}). The decay and golden-ratio memory factors enter \texttt{Theory Paper.md} inside a single unfactorized integral:
+\begin{equation}\label{eq:sr_2025feb20}
+  \psi(t) \;=\; \int_{0}^{\infty} \Bigl[\psi_{0} \cdot e^{-t'/\tau} \cdot \varphi^{t'} \cdot e^{i\varphi(t-t')}\Bigr]\, dt'.
+\end{equation}
+Two $\varphi$-dimension errors appear explicitly alongside non-causal future integration ($\int_{0}^{\infty}$): $\varphi^{t'}$ places a dimensional time in an exponent instead of the dimensionless ratio $t'/\tau$, and $e^{i\varphi(t-t')}$ again treats $\varphi$ as a frequency rate.
+
+\item \textbf{23 February 2025} (commits \texttt{1e33c8f}, \texttt{01d406a}, and \texttt{22fb545}, 2025-02-23, file \texttt{Theory Paper.md}; restated \textbf{6 March 2025}, commit \texttt{d3e3ed5}, \texttt{Ramblings to add.md}). Introduction of the two-term \emph{Standing Wave Equation} pairing a static standing-wave field with a periodic $\tau$-pulse train (first uploaded as an image in \texttt{1e33c8f}, transcribed with $1/\tau$ in \texttt{01d406a}, and written with $\tau^{-1}$ in \texttt{22fb545}):
+\begin{equation}\label{eq:sw_2025feb23}
+  \psi(x, t) \;=\; A\sin(kx)\,e^{i\varphi t} \;+\; \tau^{-1}\ln\varphi \cdot \delta(t - n\tau).
+\end{equation}
+Both the pulse $\tau$ and its physical coupling to the standing-wave term are unproved.
+
+\item \textbf{30 December 2026} (commit \texttt{ea639e7}, 2026-12-30, file \texttt{Theory Paper.md}, recording an inline correction dated \textbf{18 December 2026} and the passage \emph{``K here: MANIFESTING WAVECENTER''}). First, the 18~December 2026 correction replaces $\varphi^{t'}$ by the dimensionless $\varphi^{t'/\tau} = e^{(t'/\tau)\ln\varphi}$, replaces the dimensional phase parameter by a carrier angular frequency $\omega_{\varphi}$, and causalizes Eq.~\eqref{eq:sr_2025feb20} from $\int_{0}^{\infty}$ to $\int_{0}^{t}$. Under the Laplace transform, this single-scale convolution becomes the exact two-pole rational filter
+\begin{equation}\label{eq:sr_2026fix}
+  \widetilde{\psi}_{\text{1-level}}(s) \;=\; \frac{\psi_{0}}{(s + \mu_{0})(s - i\omega_{\varphi})},
+  \qquad
+  \mu_{0} \;\equiv\; \frac{1 - \ln\varphi}{\tau} \;>\; 0,
+\end{equation}
+separating a dynamic decay pole ($-\mu_{0}$) from a static oscillatory carrier pole ($i\omega_{\varphi}$). Second, in \emph{``MANIFESTING WAVECENTER''} (introducing a wavecenter scale $K > 0$), the periodic pulse comb of Eq.~\eqref{eq:sw_2025feb23} is replaced by a causal discrete clock at $t_n = \tau_0 + n\tau$ ($n \ge 0$, onset $\tau_0 = n_0\tau$) weighted by Gr\"unwald--Letnikov recursive multiplicities $c_n^{(\gamma)} = (-1)^n\binom{-\gamma}{n}$ with decay $\mu$ and carrier $\omega_{\varphi}$, while the standing-wave field is absorbed into a delayed additive sector $\eta(t - \tau_0)\Theta(t - \tau_0)$. Passing to the continuum pulse limit $\tau \to 0^+$, demodulating the static carrier, and taking critical memory balance $\mu \to 0^+$ yields a fractional Laplace pulse image whose clean, parameter-minimal factorization is formalized in Section~\ref{sec:divwave}.
+\end{enumerate}
+
+\textbf{Explicit Status of What Remains Unproved.} The temporal pulse $\tau$ itself is \textbf{unproved} and a work in progress (no numerical value is asserted or derived here). Equally, the speculative physical interpretation of the self-referential consciousness integral and standing-wave collapse, the identification of the additive standing-wave background with $\widetilde{\eta}(s)$, the passage from discrete pulse ticks to $\tau \to 0^+$, the carrier demodulation, and the critical-balance limit $\mu \to 0^+$ are \textbf{unproved modeling assumptions}. By contrast, once the causal Gr\"unwald--Letnikov pulse comb is written down (Section~\ref{sec:divwave}), its Laplace transform, continuum limit, and factorization into the standalone \textbf{divisor wave} $\dw(s)$ are exact mathematical identities, and everything from Method~2 onward (Sections~3--8 and Appendices~A--B) depends strictly on $\dw(s)$ alone.
+
+Recognizing later that the standalone \textbf{divisor wave} $\dw(s) = (K/s)^{\gamma} = K^{\gamma} s^{-\gamma}$ isolates the exact factorized transfer core of the causal pulse image~\eqref{eq:pulse_causal}, P.~S.~H.~S proposed and developed \textbf{Method~2}: a divisor-channel bank weighting each discrete indicator comb $C_d(n)$ by the scalar fundamental gain $\bigl|\dw(i 2\pi/d)\bigr|$. Composite numbers align constructively, prime numbers cancel into closed regular polygons ($\Phi(p)=0$), and the half-order point $\gamma = \frac{1}{2}$ extracts the exact prime-power weights entering Riemann's explicit formula~\cite{Riemann1859} and Weil's positivity criterion~\cite{Weil1952}. This recasts finite-horizon Weil positivity as a quadratic-form inequality verified via directed-rounding metric balls~\cite{Rump2010} and Lean~4 formal proofs.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % Stage 1: divisor wave
+  \begin{scope}[shift={(-4.95,0)}]
+    \draw[thick, rounded corners=3pt] (-2.18,-1.45) rectangle (2.18,1.55);
+    \node[font=\bfseries\scriptsize] at (0,1.25) {1.\ Divisor Wave $\dw(s)$};
+    \draw[thin] (-1.88,-0.15) -- (-1.65,0.45) -- (-1.48,0.05) -- (-1.32,0.72) -- (-1.15,-0.25) -- (-0.98,-0.45) -- (-0.82,0.0);
+    \draw[very thick] (0,0) circle (0.50);
+    \node[font=\scriptsize] at (0,-0.02) {$\dw(s)$};
+    \fill (0,0.50) circle (1.8pt);
+    \draw[->, thin] (-0.78,0) -- (-0.56,0);
+    \draw[->, thin] (0.56,0) -- (0.78,0);
+    \draw[very thick] (0.85,-0.25) -- (1.15,-0.25) -- (1.35,0.62) .. controls (1.5,0.1) and (1.65,-0.18) .. (1.92,-0.25);
+    \node[font=\scriptsize, align=center] at (0,-1.05) {Power-law pulse from\\$\dw(s) = (K/s)^{\gamma}$};
+  \end{scope}
+
+  \draw[->, very thick] (-2.68,0.05) -- (-2.26,0.05);
+
+  % Stage 2: Polygon prime sieve
+  \begin{scope}[shift={(0,0)}]
+    \draw[thick, rounded corners=3pt] (-2.18,-1.45) rectangle (2.18,1.55);
+    \node[font=\bfseries\scriptsize] at (0,1.25) {2.\ Method~2 Polygon Sieve};
+    \draw[dashed] (0,0.12) circle (0.68);
+    \foreach \a in {90, 210, 330} {
+      \draw[thick, ->] (0,0.12) -- ({0.68*cos(\a)},{0.12+0.68*sin(\a)});
+    }
+    \draw[thick]
+      ({0.68*cos(90)},{0.12+0.68*sin(90)}) --
+      ({0.68*cos(210)},{0.12+0.68*sin(210)}) --
+      ({0.68*cos(330)},{0.12+0.68*sin(330)}) -- cycle;
+    \fill (0,0.12) circle (2.2pt);
+    \node[font=\scriptsize, align=center] at (0,-1.05) {Weights $|\dw(i\omega_d)|$; polygons\\cancel at primes ($\Phi(p)=0$)};
+  \end{scope}
+
+  \draw[->, very thick] (2.26,0.05) -- (2.68,0.05);
+
+  % Stage 3: Finite-Horizon Spectral Ball Certification
+  \begin{scope}[shift={(4.95,0)}]
+    \draw[thick, rounded corners=3pt] (-2.18,-1.45) rectangle (2.18,1.55);
+    \node[font=\bfseries\scriptsize] at (0,1.25) {3.\ Finite-$L$ Ball Certification};
+    \draw[very thick] (0,0.12) circle (0.72);
+    \draw[thick] (0.18,0.20) circle (0.25);
+    \fill (0.18,0.20) circle (1.5pt);
+    \draw[<->, thin] (0.36,0.38) -- (0.51,0.63);
+    \node[font=\scriptsize, align=center] at (0,-1.05) {MPFR safety ball certified\\inside unit disk (finite $L$)};
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Three-Stage Geometric Overview.} (1)~The divisor wave returns a power-law pulse about a fixed circular pivot; (2)~Method~2 weights divisor combs by $|\dw(i2\pi/d)|$, isolating primes via balanced polygons and extracting $\Lambda_{1/2}(p^m)$; (3)~finite-horizon MPFR balls certify infinite-dimensional ground-state positivity through $L = 1.00$, Step~1 infinite-dimensional spectral-gap ceilings through $L = 1.50$, and finite-$K$ Galerkin disk contraction through $L = 1.50$ (with $L \to \infty$ open).}
+\label{fig:intro_arc}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:intro_arc})}{%
+Read Figure~\ref{fig:intro_arc} from left to right. \textbf{Box~1} shows the divisor wave: the trace that enters is returned as a power-law pulse, and the circular pivot holds the reference gain fixed. \textbf{Box~2} shows \emph{Method~2}: weighting each repeating divisor comb by that fundamental gain turns prime numbers into balanced polygons whose pulls cancel at the center dot. \textbf{Box~3} shows the verification: an outward-rounded ``safety ball'' locks finite-mode stability strictly inside the unit circle (alongside infinite-dimensional bounds up to $L = 1.00$--$1.50$; extending a uniform proof to $L \to \infty$ remains an open mathematical problem).}
+
+% =============================================================================
+\section{Formalized Step-by-Step Derivation and Factorization of the Divisor Wave}\label{sec:divwave}
+% =============================================================================
+
+Let $s = \sigma + i\omega$ denote the complex Laplace variable, normalized so $\omega = 2\pi f = 1$ marks the \emph{unit-pivot frequency} ($f_{\mathrm{pivot}} = \frac{1}{2\pi}$, locating $s = i$ on the unitary pivot circle $|s| = 1$). Rather than assuming any factorized form or introducing redundant auxiliary exponents, we carry out the complete step-by-step algebraic and analytic derivation from the corrected self-referential integral and the \emph{Manifesting Wavecenter} pulse comb of Section~1 to the exact factorized divisor wave $\dw(s)$, accounting explicitly for both the separation of the wavecenter scale $K$ from the wavefunction symbol $\Psi$ and the exact semigroup origin of the fractional order $\gamma$.
+
+\textbf{Step~0 (Exact Laplace Factorization of the Causalized Single-Scale Integral and Separation of $K$ from $\Psi$).} Starting from the 18~December 2026 correction to Eq.~\eqref{eq:sr_2025feb20}---replacing $\varphi^{t'}$ with the dimensionless $\varphi^{t'/\tau}$, replacing the phase rate by $\omega_{\varphi}$, and causalizing the upper limit to $t$---we rewrite $\varphi^{t'/\tau} = e^{(t'/\tau)\ln\varphi}$ and combine the two real exponentials:
+\begin{equation}\label{eq:step0_comb}
+  e^{-t'/\tau}\,\varphi^{t'/\tau}
+  \;=\;
+  \exp\!\left(-\frac{1 - \ln\varphi}{\tau}\,t'\right)
+  \;=\;
+  e^{-\mu_{0} t'},
+  \qquad
+  \mu_{0} \;\equiv\; \frac{1 - \ln\varphi}{\tau} \;>\; 0,
+\end{equation}
+where $\mu_{0} > 0$ follows solely from $1 < \varphi < e$ (hence $0 < \ln\varphi < 1$) and $\tau > 0$, without assigning any numerical value to the pulse $\tau$. The causalized integral is therefore an exact unilateral convolution,
+\begin{equation}\label{eq:step0_conv}
+  \psi_{\text{1-level}}(t)
+  \;=\;
+  \psi_{0}\int_{0}^{t} e^{-\mu_{0} t'}\,e^{i\omega_{\varphi}(t - t')}\,dt'
+  \;=\;
+  \psi_{0}\,\bigl(e^{-\mu_{0}(\cdot)} * e^{i\omega_{\varphi}(\cdot)}\bigr)(t).
+\end{equation}
+Applying the Laplace convolution theorem $\mathcal{L}\{f * g\}(s) = \mathcal{L}\{f\}(s)\,\mathcal{L}\{g\}(s)$ for $\operatorname{Re}(s) > 0$, using $\mathcal{L}\{e^{-\mu_{0} t}\}(s) = (s + \mu_{0})^{-1}$ and $\mathcal{L}\{e^{i\omega_{\varphi} t}\}(s) = (s - i\omega_{\varphi})^{-1}$, gives the exact two-pole factorization of Eq.~\eqref{eq:sr_2026fix}:
+\begin{equation}\label{eq:step0_laplace}
+  \widetilde{\psi}_{\text{1-level}}(s)
+  \;=\;
+  \psi_{0}\cdot\frac{1}{s + \mu_{0}}\cdot\frac{1}{s - i\omega_{\varphi}}
+  \;=\;
+  \frac{\psi_{0}}{(s + \mu_{0})(s - i\omega_{\varphi})}.
+\end{equation}
+\emph{Why the scalar prefactor from $\Psi$ is now written as $K$:} in Eqs.~\eqref{eq:sr_2025feb20} and~\eqref{eq:step0_conv}--\eqref{eq:step0_laplace}, the wavefunction symbol $\psi$ is overloaded across two mathematically distinct roles---$\psi(t)$ denotes the evolving time-domain wavefunction, whereas $\psi_{0}$ acts as a constant scalar amplitude multiplying the kernel. In the \emph{Manifesting Wavecenter} passage of \texttt{Theory Paper.md} (30~December 2026, commit \texttt{ea639e7}), once the pulse interaction localizes into a manifested wavecenter, that constant scalar amplitude scale is separated cleanly from the wavefunction symbol and written as a positive real parameter $K > 0$ (the wavecenter constant $K$ of \emph{``K here: MANIFESTING WAVECENTER''}). This removes the self-referential symbol collision: $K > 0$ denotes the scalar wavecenter amplitude per stage, $\Psi_{\mathrm{clock}}(t)$ denotes the resulting time-domain pulse-clock wavefunction, and the Laplace-edited wavefunction symbol $\dw(s)$ denotes the frequency-domain divisor wave itself.
+
+\textbf{Step~1 (Single-Stage Pulse Comb $m = 1$ and Integer Recursive Cascade $m \in \mathbb{N}$).} Fix the wavecenter scale $K > 0$, a formal pulse interval $\tau > 0$ (treated purely as an unproved pulse parameter with no assigned numerical value), a decay rate $\mu \ge 0$, and a carrier frequency $\omega_{\varphi} \in \mathbb{R}$. Define first a single causal $\tau$-pulse stage ($m = 1$) ticking at $t_n = n\tau$ ($n = 0, 1, 2, \dots$), scaled by $K\tau$:
+\begin{equation}\label{eq:step1_unit_comb}
+  g_{1}(t)
+  \;=\;
+  K\tau\sum_{n=0}^{\infty} e^{-(\mu - i\omega_{\varphi})n\tau}\,\delta(t - n\tau).
+\end{equation}
+For $\sigma = \operatorname{Re}(s) > -\mu$, set $z \equiv s + \mu - i\omega_{\varphi}$ and $u \equiv e^{-\tau z}$, so $\operatorname{Re}(z) = \sigma + \mu > 0$ and $|u| = e^{-\tau(\sigma+\mu)} < 1$. Using $\mathcal{L}\{\delta(t - n\tau)\}(s) = e^{-n\tau s}$ and summing the convergent geometric series $\sum_{n=0}^{\infty} u^{n} = (1 - u)^{-1}$ gives the exact single-stage transfer factor:
+\begin{equation}\label{eq:step1_geom}
+  \widetilde{g}_{1}(s)
+  \;=\;
+  K\tau\sum_{n=0}^{\infty} e^{-n\tau(s + \mu - i\omega_{\varphi})}
+  \;=\;
+  K\tau\sum_{n=0}^{\infty} u^{n}
+  \;=\;
+  \frac{K\tau}{1 - u}
+  \;=\;
+  \frac{K\tau}{1 - e^{-\tau z}}.
+\end{equation}
+Now apply $m \in \mathbb{N}$ nested recursive stages by $m$-fold causal self-convolution $g_{m} \equiv g_{1}^{*m} = g_{1} * \cdots * g_{1}$ (formalizing the recursive cascade of \texttt{Theory Paper.md}). By the Laplace convolution theorem, $\widetilde{g}_{m}(s) = (\widetilde{g}_{1}(s))^{m} = (K\tau)^{m}(1 - u)^{-m}$. In the time domain, computing the $m$-fold discrete convolution of $\delta(t - n\tau)$ explicitly counts the exact number of ordered $m$-tuples $(n_1,\dots,n_m) \in \mathbb{Z}_{\ge 0}^{m}$ summing to $n$ (stars-and-bars):
+\begin{equation}\label{eq:step1_cascade}
+\begin{aligned}
+  g_{m}(t)
+  &\;=\;
+  (K\tau)^{m}\sum_{n=0}^{\infty} c_{n}^{(m)}\,e^{-(\mu - i\omega_{\varphi})n\tau}\,\delta(t - n\tau),
+  \\
+  c_{n}^{(m)}
+  &\;=\;
+  \#\bigl\{(n_1,\dots,n_m)\in\mathbb{Z}_{\ge 0}^{m} : n_1 + \cdots + n_m = n\bigr\}
+  \;=\;
+  \binom{n + m - 1}{n}
+  \\
+  &\;=\;
+  \frac{m(m+1)\cdots(m+n-1)}{n!}
+  \;=\;
+  (-1)^{n}\binom{-m}{n}.
+\end{aligned}
+\end{equation}
+Thus the binomial multiplicities $c_{n}^{(m)}$ are not guessed: they are forced combinatorially by $m$-fold self-convolution of the single-stage pulse comb~\eqref{eq:step1_unit_comb} (e.g., $c_{n}^{(1)} = 1$, $c_{n}^{(2)} = n + 1$, $c_{n}^{(3)} = \binom{n+2}{2}$), and satisfy the semigroup law $g_{m_1} * g_{m_2} = g_{m_1 + m_2}$ for all $m_1, m_2 \in \mathbb{N}$.
+
+\textbf{Step~2 (Origin of the Continuous Order $\gamma \in \mathbb{R}$ via Unique Semigroup Continuation and Exact Clock Transform).} The fractional order $\gamma$ enters directly as the continuous continuation of the integer cascade depth $m \in \mathbb{N}$ to $\gamma \in \mathbb{R}$, uniquely determined across all three domains:
+\begin{enumerate}[leftmargin=1.35em, itemsep=0.14em, topsep=0.12em, label=(\roman*)]
+  \item \emph{Discrete tick multiplicities:} For each fixed tick $n \ge 0$, the formula $c_{n}^{(m)} = \frac{m(m+1)\cdots(m+n-1)}{n!} = \frac{(m)_{n}}{n!}$ in Eq.~\eqref{eq:step1_cascade} is a polynomial of degree $n$ in $m$. Replacing the integer depth $m$ by a real order $\gamma \in \mathbb{R}$ produces its unique polynomial extension---the Gr\"unwald--Letnikov coefficients
+  \begin{equation}\label{eq:step1_binom}
+    c_{n}^{(\gamma)} \;=\; \frac{(\gamma)_{n}}{n!} \;=\; (-1)^{n}\binom{-\gamma}{n},
+    \qquad
+    \sum_{k=0}^{n} c_{k}^{(\gamma_1)}\,c_{n-k}^{(\gamma_2)} \;=\; c_{n}^{(\gamma_1 + \gamma_2)}
+    \quad \forall\,\gamma_1,\gamma_2 \in \mathbb{R},
+  \end{equation}
+  where the Chu--Vandermonde identity preserves the exact discrete convolution semigroup law for every real order: $\gamma = 1$ recovers the single pulse comb ($c_{n}^{(1)} = 1$), $\gamma = 0$ yields the convolution identity ($c_{n}^{(0)} = \delta_{n,0}$), $\gamma < 0$ yields fractional backward differencing, and $\gamma = \frac{1}{2}$ yields the unique convolution square root $c^{(1/2)} * c^{(1/2)} = c^{(1)}$ of one pulse stage (matching Riemann's critical-line exponent).
+  \item \emph{Right half-plane Laplace semigroup:} Since $K > 0$, $\tau > 0$, and $|e^{-\tau z}| = e^{-\tau\operatorname{Re}(z)} < 1$ for $\operatorname{Re}(z) > 0$, the denominator $w \equiv 1 - e^{-\tau z}$ obeys
+  \begin{equation}\label{eq:step2_rhp}
+    \operatorname{Re}(w)
+    \;=\;
+    1 - e^{-\tau\operatorname{Re}(z)}\cos\!\bigl(\tau\operatorname{Im}(z)\bigr)
+    \;\ge\;
+    1 - e^{-\tau\operatorname{Re}(z)} \;>\; 0,
+  \end{equation}
+  so $w$ lies strictly in the open right half-plane with $\arg(w) \in (-\frac{\pi}{2}, \frac{\pi}{2})$. Hence $K\tau/w$ has $\arg(K\tau/w) = -\arg(w) \in (-\frac{\pi}{2}, \frac{\pi}{2}) \subset (-\pi, \pi)$ with zero branch-cut crossing, and the unique continuous multiplicative semigroup $\gamma \mapsto \widetilde{g}_{\gamma}(s)$ matching $(K\tau/w)^{m}$ at every $m \in \mathbb{N}$ is $\widetilde{g}_{\gamma}(s) = \exp(\gamma\operatorname{Log}(K\tau/w)) = (K\tau)^{\gamma} w^{-\gamma} = (K\tau/w)^{\gamma}$.
+  \item \emph{Continuum factorial extension:} As $\tau \to 0^{+}$ (Step~3), the integer $m$-fold Cauchy repeated integral kernel $\frac{K^{m}}{(m-1)!} t^{m-1}\Theta(t)$ continues uniquely to $\frac{K^{\gamma}}{\Gamma(\gamma)} t^{\gamma-1}\Theta(t)$ for $\gamma > 0$ via $(m-1)! = \Gamma(m)$.
+\end{enumerate}
+Shifting the $\gamma$-order cascade $g_{\gamma}(t)$ by onset delay $\tau_0 \ge 0$ and adding the delayed standing-wave / wavefunction-noise background $\eta(t - \tau_0)\Theta(t - \tau_0)$ yields the exact Gr\"unwald--Letnikov clock model of \emph{Manifesting Wavecenter}:
+\begin{equation}\label{eq:gl_clock_time}
+  \Psi_{\mathrm{clock}}(t)
+  \;=\;
+  (K\tau)^{\gamma}\sum_{n=0}^{\infty} (-1)^n\binom{-\gamma}{n}\,e^{-(\mu - i\omega_{\varphi})n\tau}\,\delta(t - \tau_0 - n\tau)
+  \;+\;
+  \eta(t - \tau_0)\,\Theta(t - \tau_0).
+\end{equation}
+Taking the unilateral Laplace transform of Eq.~\eqref{eq:gl_clock_time} term-by-term for $\operatorname{Re}(s) > -\mu$ (justified by absolute convergence on $|e^{-\tau z}| < 1$), applying Newton's generalized binomial sum $\sum_{n=0}^{\infty} (-1)^{n}\binom{-\gamma}{n} u^{n} = (1 - u)^{-\gamma}$ at $u = e^{-\tau z}$ and $\mathcal{L}\{\eta(t-\tau_0)\Theta(t-\tau_0)\}(s) = \widetilde{\eta}(s)\,e^{-\tau_0 s}$, combining $(K\tau)^{\gamma} w^{-\gamma} = (K\tau/w)^{\gamma}$ via Eq.~\eqref{eq:step2_rhp}, and factoring out the common onset delay $e^{-\tau_0 s}$ yields:
+\begin{equation}\label{eq:gl_clock_laplace_steps}
+\begin{aligned}
+  \widetilde{\Psi}_{\mathrm{clock}}(s)
+  &\;=\;
+  (K\tau)^{\gamma}\sum_{n=0}^{\infty} (-1)^{n}\binom{-\gamma}{n}\,e^{-(\mu - i\omega_{\varphi})n\tau}\,e^{-(\tau_0 + n\tau)s}
+  \;+\;
+  \widetilde{\eta}(s)\,e^{-\tau_0 s}
+  \\
+  &\;=\;
+  (K\tau)^{\gamma}\,e^{-\tau_0 s}\sum_{n=0}^{\infty} (-1)^{n}\binom{-\gamma}{n}\,\bigl(e^{-\tau(s + \mu - i\omega_{\varphi})}\bigr)^{n}
+  \;+\;
+  \widetilde{\eta}(s)\,e^{-\tau_0 s}
+  \\
+  &\;=\;
+  (K\tau)^{\gamma}\,\bigl(1 - e^{-\tau(s + \mu - i\omega_{\varphi})}\bigr)^{-\gamma}\,e^{-\tau_0 s}
+  \;+\;
+  \widetilde{\eta}(s)\,e^{-\tau_0 s}
+  \\
+  &\;=\;
+  \left[\left(\frac{K\tau}{1 - e^{-\tau(s + \mu - i\omega_{\varphi})}}\right)^{\!\gamma} + \widetilde{\eta}(s)\right] e^{-\tau_0 s}.
+\end{aligned}
+\end{equation}
+
+\textbf{Step~3 (Explicit Continuum Limit $\tau \to 0^+$, Carrier Demodulation, and Critical Balance).} For any fixed $z = s + \mu - i\omega_{\varphi}$ with $\operatorname{Re}(z) > 0$, expand $1 - e^{-\tau z}$ explicitly in powers of $\tau z$ and cancel the common factor $\tau > 0$ between numerator and denominator:
+\begin{equation}\label{eq:step3_taylor}
+\begin{aligned}
+  1 - e^{-\tau z}
+  &\;=\;
+  1 - \left(1 - \tau z + \frac{(\tau z)^{2}}{2!} - \cdots\right)
+  \;=\;
+  \tau z\!\left(1 - \frac{\tau z}{2} + O(\tau^{2}|z|^{2})\right),
+  \\
+  \frac{K\tau}{1 - e^{-\tau z}}
+  &\;=\;
+  \frac{K\tau}{\tau z\bigl(1 - \tfrac{1}{2}\tau z + O(\tau^{2}|z|^{2})\bigr)}
+  \;=\;
+  \frac{K}{z}\cdot\frac{1}{1 - \tfrac{1}{2}\tau z + O(\tau^{2}|z|^{2})}
+  \;\xrightarrow{\;\tau \to 0^{+}\;}\;
+  \frac{K}{z},
+\end{aligned}
+\end{equation}
+uniformly on compact subsets of $\{\operatorname{Re}(z) > 0\}$. Since the principal power $w \mapsto w^{\gamma}$ is analytic on the open right half-plane, passing $\tau \to 0^{+}$ inside the $\gamma$-th power of Eq.~\eqref{eq:gl_clock_laplace_steps} yields the tempered, carrier-modulated precursor
+\begin{equation}\label{eq:gl_precursor}
+  \widetilde{\Psi}_{\mathrm{pre}}(s)
+  \;=\;
+  \left[\left(\frac{K}{s + \mu - i\omega_{\varphi}}\right)^{\!\gamma} + \widetilde{\eta}(s)\right] e^{-\tau_0 s},
+\end{equation}
+whose deterministic inverse Laplace transform for $\gamma > 0$---by $\mathcal{L}\{(t-\tau_0)^{\gamma-1}\Theta(t-\tau_0)\}(s) = \Gamma(\gamma) s^{-\gamma} e^{-\tau_0 s}$ together with the exponential shift identity $e^{a(t-\tau_0)} \leftrightarrow s \mapsto s - a$ at $a = -(\mu - i\omega_{\varphi})$---is $\psi_{\mathrm{det,pre}}(t) = \frac{K^{\gamma}}{\Gamma(\gamma)}(t - \tau_0)^{\gamma - 1} e^{-(\mu - i\omega_{\varphi})(t - \tau_0)}\Theta(t - \tau_0)$. Demodulating the static carrier factor $e^{i\omega_{\varphi}(t - \tau_0)}$ multiplies $\psi_{\mathrm{det,pre}}(t)$ by $e^{-i\omega_{\varphi}(t - \tau_0)}$, which shifts $s - i\omega_{\varphi} \mapsto s$ in Eq.~\eqref{eq:gl_precursor} ($\frac{K}{s + \mu - i\omega_{\varphi}} \mapsto \frac{K}{s + \mu}$); taking the critical memory-balance limit $\mu \to 0^{+}$ then sends $\frac{K}{s + \mu} \to \frac{K}{s}$ uniformly on compact subsets of $\{\operatorname{Re}(s) > 0\}$, producing the causal fractional pulse image and its classical shifted Riemann--Liouville deterministic kernel ($\gamma > 0$):
+\begin{equation}\label{eq:pulse_causal}
+  \widetilde{\Psi}_{\mathrm{pulse}}(s)
+  \;=\;
+  \left[\left(\frac{K}{s}\right)^{\!\gamma} + \widetilde{\eta}(s)\right] e^{-\tau_0 s},
+  \qquad
+  \psi_{\mathrm{det}}(t)
+  \;=\;
+  \frac{K^{\gamma}}{\Gamma(\gamma)}\,(t - \tau_0)^{\gamma - 1}\,\Theta(t - \tau_0).
+\end{equation}
+Eqs.~\eqref{eq:gl_clock_laplace_steps}--\eqref{eq:pulse_causal} are exact analytic consequences of Eq.~\eqref{eq:gl_clock_time}; they neither assign a numerical value to the temporal pulse $\tau$ nor prove the physical hypotheses underlying the $\tau \to 0^{+}$, demodulation, and $\mu \to 0^{+}$ reductions.
+
+\textbf{Step~4 (Exact Principal-Branch Factorization of the Standalone Divisor Wave).} Multiplying Eq.~\eqref{eq:pulse_causal} by $e^{+\tau_0 s}$ to strip the common onset delay and subtracting the additive wavefunction-noise sector $\widetilde{\eta}(s)$ isolates the standalone transfer core---the \textbf{divisor wave} $\dw(s)$:
+\begin{equation}\label{eq:step4_isolate}
+  \dw(s)
+  \;\equiv\;
+  e^{\tau_0 s}\,\widetilde{\Psi}_{\mathrm{pulse}}(s) \;-\; \widetilde{\eta}(s)
+  \;=\;
+  \left(\frac{K}{s}\right)^{\!\gamma}.
+\end{equation}
+Continue $\dw(s)$ analytically from $\{\operatorname{Re}(s) > 0\}$ to the cut plane $\mathbb{C} \setminus (-\infty, 0]$ with principal argument $\arg s \in (-\pi, \pi)$. Writing $s = r e^{i\theta}$ with $r = |s| > 0$ and $\theta = \arg s \in (-\pi, \pi)$, positivity $K > 0$ ($\arg K = 0$) gives $K/s = K s^{-1} = (K/r)e^{-i\theta}$, whose argument $-\theta$ lies strictly inside $(-\pi, \pi)$ with zero $2\pi$ branch-cut wrap. The principal logarithm $\operatorname{Log}(w) = \ln|w| + i\arg(w)$ therefore splits additively with no winding correction:
+\begin{equation}\label{eq:step4_logsplit}
+  \operatorname{Log}\!\left(\frac{K}{s}\right)
+  \;=\;
+  \ln\!\left(\frac{K}{r}\right) - i\theta
+  \;=\;
+  \ln K - (\ln r + i\theta)
+  \;=\;
+  \ln K - \operatorname{Log}(s).
+\end{equation}
+Multiplying Eq.~\eqref{eq:step4_logsplit} by $\gamma \in \mathbb{R}$ and exponentiating yields the exact step-by-step factorization:
+\begin{equation}\label{eq:divwave}
+\begin{aligned}
+  \dw(s)
+  &\;=\;
+  \left(\frac{K}{s}\right)^{\!\gamma}
+  \;=\;
+  \exp\!\left(\gamma\,\operatorname{Log}\!\left(\frac{K}{s}\right)\right)
+  \;=\;
+  \exp\!\bigl(\gamma\ln K - \gamma\operatorname{Log}(s)\bigr)
+  \\
+  &\;=\;
+  e^{\gamma\ln K}\,e^{-\gamma\operatorname{Log}(s)}
+  \;=\;
+  K^{\gamma}\,s^{-\gamma}
+  \;=\;
+  \bigl(K\,s^{-1}\bigr)^{\gamma},
+  \qquad K > 0,\;\gamma \in \mathbb{R}.
+\end{aligned}
+\end{equation}
+No auxiliary exponent is introduced and none is discarded after the fact: the wavecenter scale $K$ and inverse Laplace variable $s^{-1}$ enter strictly through the single ratio $K/s$ raised to the single order $\gamma$.
+
+\textbf{Step~5 (Frequency-Axis Separation and Divisor-Fundamental Evaluation).} Along the positive frequency axis $s = i\omega$ with $\omega > 0$, we have $r = \omega$ and $\theta = \frac{\pi}{2} \in (-\pi, \pi)$, so $\operatorname{Log}(i\omega) = \ln\omega + i\frac{\pi}{2}$ and $K/(i\omega) = (K/\omega)e^{-i\pi/2}$. Substituting directly into Eq.~\eqref{eq:divwave} separates magnitude and phase cleanly:
+\begin{equation}\label{eq:divwave_freq}
+  \dw(i\omega)
+  \;=\;
+  \left(\frac{K}{\omega}\,e^{-i\frac{\pi}{2}}\right)^{\!\gamma}
+  \;=\;
+  K^{\gamma}\,\omega^{-\gamma}\,e^{-i\frac{\pi}{2}\gamma},
+  \qquad
+  |\dw(i\omega)| \;=\; K^{\gamma}\,\omega^{-\gamma},
+  \qquad
+  \arg \dw(i\omega) \;=\; -\frac{\pi}{2}\gamma.
+\end{equation}
+Evaluating at the fundamental angular frequency $\omega_d = 2\pi/d$ of each integer divisor $d \ge 2$ yields the scalar divisor-wave weight directly as a power of $d$:
+\begin{equation}\label{eq:div_fundamental}
+  \left|\dw\!\left(i\frac{2\pi}{d}\right)\right|
+  \;=\;
+  \left(\frac{K}{2\pi/d}\right)^{\!\gamma}
+  \;=\;
+  \left(\frac{K\,d}{2\pi}\right)^{\!\gamma}
+  \;=\;
+  K^{\gamma}\,(2\pi)^{-\gamma}\, d^{\gamma}.
+\end{equation}
+At the unit-circle pivot $\omega = 1$ ($s = i$), $|1^{-\gamma}| = 1$ for every $\gamma$, leaving reference gain $K^{\gamma}$ unchanged (Figure~\ref{fig:divwave_geom}a). The phase angle $-\frac{\pi}{2}\gamma$ is independent of $\omega$, and at the $-45^\circ$ bisector $\gamma = \frac{1}{2}$ one has the self-dual half-order law $|\dw(in)| = (K/n)^{1/2} \propto n^{-1/2}$ (Figure~\ref{fig:divwave_geom}b).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % --- Panel (a): Unitary Pivot Circle ---
+  \begin{scope}[shift={(-3.8,0)}]
+    \draw[thick, rounded corners=3pt] (-3.25,-2.4) rectangle (3.25,2.65);
+    \node[font=\bfseries\footnotesize] at (0,2.32) {(a) Unitary Pivot Circle ($|s| = 1$)};
+
+    \draw[->, thin] (-2.3,-0.08) -- (2.35,-0.08) node[right, font=\scriptsize] {$\operatorname{Re}(s)$};
+    \draw[->, thin] (0,-1.92) -- (0,1.82) node[left, font=\scriptsize] {$i\omega$};
+
+    \draw[very thick] (0,-0.08) circle (1.26);
+    \node[font=\scriptsize, align=center] at (-0.62,-0.60) {$|s|<1$\\(slow)};
+    \node[font=\scriptsize, align=center] at (1.98,-1.35) {$|s|>1$\\(fast)};
+
+    \fill (0,1.18) circle (2.6pt);
+    \node[font=\bfseries\scriptsize, right=4pt] at (0.02,1.46) {$s = i$ (unit-pivot freq.)};
+    \node[font=\scriptsize, align=left] at (2.14,0.66) {Fixed hinge:\\$|\dw(i)| = K^{\gamma}$};
+    \draw[->, thin] (1.32,0.78) to[bend right=15] (0.14,1.15);
+  \end{scope}
+
+  % --- Panel (b): Phase wedge of the divisor wave ---
+  \begin{scope}[shift={(3.8,0)}]
+    \draw[thick, rounded corners=3pt] (-3.25,-2.4) rectangle (3.25,2.65);
+    \node[font=\bfseries\footnotesize] at (0,2.32) {(b) Phase Wedge ($\arg\dw(i\omega) = -\frac{\pi}{2}\gamma$)};
+
+    \begin{scope}[shift={(-0.3,0.08)}]
+      \draw[dashed] (1.78,0) arc (0:-90:1.78);
+      \draw[dotted, thick] (1.78,0) arc (0:42:1.78);
+
+      \draw[->, thin] (-0.8,0) -- (2.45,0) node[right, font=\scriptsize] {$\gamma = 0$};
+      \draw[->, thin] (0,-2.0) -- (0,1.72);
+
+      \draw[dashed, thick] (0,0) -- (0,-1.78);
+      \node[font=\scriptsize, left] at (-0.06,-1.76) {$\gamma=1$ ($-90^\circ$)};
+
+      \draw[thick, ->] (0,0) -- ({1.78*cos(42)},{1.78*sin(42)});
+      \node[font=\scriptsize, align=left] at (2.34,1.44) {$\gamma < 0$\\($|\dw(i\omega)|$ rises)};
+
+      % Self-dual 45 degree bisector
+      \draw[ultra thick, ->] (0,0) -- ({1.78*cos(-45)},{1.78*sin(-45)});
+      \draw[thick, ->] (0.98,0) arc (0:-45:0.98);
+      \node[font=\bfseries\scriptsize] at (1.25,-0.42) {$-45^\circ$};
+      \node[font=\bfseries\scriptsize, align=left] at (2.06,-1.65)
+        {Halfway ray $\gamma = \tfrac{1}{2}$\\($\dw(s)=(K/s)^{1/2}$)};
+      \node[font=\scriptsize, align=left] at (-1.72,-0.92)
+        {$\gamma > 0$ quadrant:\\$|\dw(i\omega)|$ falls};
+      \draw[->, thin] (-0.68,-0.92) to[bend right=12] (0.46,-0.80);
+    \end{scope}
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Geometry of the Divisor Wave~\eqref{eq:divwave}--\eqref{eq:divwave_freq}.} \textbf{(a)}~The unit circle $|s|=1$ acts as an immovable hinge at $s=i$ ($\omega=1$) for every order $\gamma$. \textbf{(b)}~Every frequency is multiplied by the same angle $-\frac{\pi}{2}\gamma$, bisected at $-45^\circ$ by $\gamma = \frac{1}{2}$.}
+\label{fig:divwave_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:divwave_geom})}{%
+Picture a seesaw pinned on the top dot of the circle in \textbf{Figure~\ref{fig:divwave_geom}a}. Slow waves sit inside the circle ($|s|<1$) and fast static sits outside ($|s|>1$). Tilting the dial $\gamma$ changes the outside magnitude while the top pivot dot ($s=i$) stays completely fixed. In \textbf{Figure~\ref{fig:divwave_geom}b} the divisor wave points every frequency along one fixed arrow: downward when $\gamma > 0$ the magnitude falls as frequency rises, upward when $\gamma < 0$ the magnitude rises, and halfway at $-45^\circ$ ($\gamma = \frac{1}{2}$) is the self-dual exponent in Riemann's prime weights.}
+
+\section{Method~2: Polygon Cancellation and Dual Deconvolution}
+% =============================================================================
+
+In \textbf{Method~2}, we define a divisor-channel bank assigning each candidate divisor $d \ge 2$ the scalar divisor-wave weight $|\dw(i\omega_d)|$ evaluated at its fundamental frequency $\omega_d = 2\pi/d$, multiplying the unweighted $d$-spoke divisor indicator $C_d(n)$:
+\begin{equation}\label{eq:method2}
+  C_d(n) \;=\; \frac{1}{d}\sum_{k=0}^{d-1} e^{i 2\pi k n / d}
+  \;=\;
+  \begin{cases}
+    1, & d \mid n,\\
+    0, & d \nmid n,
+  \end{cases}
+  \qquad
+  \Phi(n) \;=\; \sum_{d=2}^{\lfloor\sqrt{n}\rfloor} \left|\dw\!\left(i\frac{2\pi}{d}\right)\right| C_d(n).
+\end{equation}
+\emph{Channel-weighting remark:} the divisor wave $\dw(i\omega) \propto \omega^{-\gamma}$ weights distinct harmonics $k\omega_d$ unequally (scaling as $k^{-\gamma}$); assigning the single common fundamental weight $|\dw(i2\pi/d)|$ uniformly across all $d$ spokes of $C_d(n)$ in Eq.~\eqref{eq:method2} is therefore a channel-weighting \emph{definition} rather than a derived output of passing a multi-harmonic comb directly through $\dw(s)$. Because every channel weight $|\dw(i2\pi/d)| = K^{\gamma}(2\pi)^{-\gamma}d^{\gamma}$ is strictly positive, the sum vanishes for $n \ge 2$ if and only if every candidate divisor channel $2 \le d \le \lfloor\sqrt{n}\rfloor$ cancels ($d \nmid n$). Specifically, letting $g = \gcd(n, d) < d$ and $m = d / g \ge 2$, the $d$ unit spokes $e^{i2\pi kn/d}$ wrap $g$ times uniformly around the vertices of a closed regular $m$-gon (a single regular $d$-gon when $\gcd(n,d)=1$, or a $g$-fold covered regular $(d/g)$-gon when $1 < g < d$), whose centroid lies strictly at the origin (Figure~\ref{fig:method2_geom}):
+\begin{equation}\label{eq:prime_iff}
+  \Phi(n) \;=\; 0 \quad \Longleftrightarrow \quad n \text{ is prime,}
+\end{equation}
+with all composite numbers $n \ge 4$ separated above zero by the uniform gap $\Phi(n) \ge K^{\gamma}\pi^{-\gamma} > 0$ for every $\gamma \ge 0$ (verified in Lean~4, \texttt{method2\_uniform\_gap}).
+
+On the harmonic ladder $h_\gamma(n) = |\dw(in)| = K^{\gamma} n^{-\gamma}$, the global divisor field $\Phi_\infty = \mathbf{1} * h_\gamma$ has Dirichlet series $K^{\gamma}\zeta(s)\zeta(s+\gamma)$ (for $\operatorname{Re}(s) > \max(1, 1-\gamma)$). Fix any cutoff $N \ge 1$ and define the $N\times N$ strictly lower-triangular proper-divisor matrix $T_{\mathrm{div}}(\gamma)$ by $(T_{\mathrm{div}}(\gamma))_{a,b} = (a/b)^{-\gamma}$ if $b \mid a$ with $1 \le b < a \le N$ and $0$ otherwise, together with the $N\times N$ divisor matrix $A_N(\gamma) = I_N + T_{\mathrm{div}}(\gamma)$, the first standard basis vector $e_1 = (1, 0, \dots, 0)^\top \in \mathbb{R}^N$, and the nilpotent Bost--Connes multiplicative shift matrices $(V_m^{(N)})_{a,b} = \delta_{a,mb}$ ($1 \le a, b \le N$). Then $A_N(\gamma)$ and $2I_N - A_N(\gamma) = I_N - T_{\mathrm{div}}(\gamma)$ yield the exact finite-$N$ dual resolvent pair (\texttt{mobius\_resolvent\_identity}, \texttt{kalmar\_resolvent\_identity}, \texttt{volterraMat\_mul\_mobiusMat}, \texttt{kalmarMat\_resolvent\_identity}):
+\begin{equation}\label{eq:dual_resolvents}
+  \bigl[(I_N + T_{\mathrm{div}}(\gamma))^{-1} e_1\bigr]_n = \mu(n)n^{-\gamma} \leftrightarrow \frac{1}{\zeta(s+\gamma)},
+  \quad
+  \bigl[(I_N - T_{\mathrm{div}}(\gamma))^{-1} e_1\bigr]_n = f(n)n^{-\gamma} \leftrightarrow \frac{1}{2-\zeta(s+\gamma)},
+\end{equation}
+for $1 \le n \le N$, pairing M\"obius deconvolution $\mu(n)$ with Kalm\'ar's ordered factorizations $f(n)$ ($f(p^k)=2^{k-1}$, non-multiplicative at $f(6)=3$). Differentiating $A_N(\gamma)$ with respect to $\gamma$ gives the exact zero-truncation logarithmic derivative $-A_N(\gamma)^{-1}\partial_\gamma A_N(\gamma) = \sum_{m=1}^N \Lambda_\gamma(m)\,V_m^{(N)}$ where $\Lambda_\gamma(m) = m^{-\gamma}\Lambda(m)$ ({\small\texttt{volterraMat\_\allowbreak log\_\allowbreak deriv\_\allowbreak eq\_\allowbreak vonMangoldt}}), isolating at $\gamma = \frac{1}{2}$ the exact \textbf{prime-orbit weights} $\Lambda_{1/2}(p^m) = \ln p / p^{m/2}$. As an exploratory empirical heuristic separate from the certified theorems of Section~\ref{sec:cert}, windowing finite prime-impulse spectra with Slepian prolate tapers~\cite{Slepian1961} across shifted horizons (\emph{Dual Method~2}) suppresses edge sidelobes and exhibits empirical spectral peaks near low-lying Riemann ordinates $\gamma_k$ without evaluating $\zeta(s)$ directly (no formal ordinate-recovery theorem is claimed here).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % --- Panel (a): Constructive Divisor Lock ---
+  \begin{scope}[shift={(-4.9,0)}]
+    \draw[thick, rounded corners=3pt] (-2.2,-2.15) rectangle (2.2,2.3);
+    \node[font=\bfseries\footnotesize] at (0,1.92) {(a) Divisor Hit ($d \mid n$)};
+
+    \draw[dashed] (0,0.08) circle (1.22);
+    \draw[very thick, ->] (0,0.20) -- (1.22,0.20);
+    \draw[very thick, ->] (0,0.08) -- (1.22,0.08);
+    \draw[very thick, ->] (0,-0.04) -- (1.22,-0.04);
+    \fill (0,0.08) circle (1.8pt);
+    \fill (1.22,0.08) circle (2.8pt);
+    \node[font=\bfseries\scriptsize] at (0.52,-0.38) {$C_d(n) = 1$};
+    \node[font=\scriptsize, align=center] at (0,-1.68)
+      {All $d$ spokes pull right;\\weight $|\dw(i2\pi/d)|$};
+  \end{scope}
+
+  % --- Panel (b): Closed Regular Polygon Cancellation ---
+  \begin{scope}[shift={(0,0)}]
+    \draw[thick, rounded corners=3pt] (-2.2,-2.15) rectangle (2.2,2.3);
+    \node[font=\bfseries\footnotesize] at (0,1.92) {(b) Non-Divisor ($d \nmid n$)};
+
+    \draw[dashed] (0,0.08) circle (1.22);
+    \foreach \a in {90, 162, 234, 306, 18} {
+      \draw[thick, ->] (0,0.08) -- ({1.22*cos(\a)}, {0.08+1.22*sin(\a)});
+    }
+    \draw[very thick]
+      ({1.22*cos(90)},{0.08+1.22*sin(90)}) --
+      ({1.22*cos(162)},{0.08+1.22*sin(162)}) --
+      ({1.22*cos(234)},{0.08+1.22*sin(234)}) --
+      ({1.22*cos(306)},{0.08+1.22*sin(306)}) --
+      ({1.22*cos(18)},{0.08+1.22*sin(18)}) -- cycle;
+    \fill (0,0.08) circle (3.0pt);
+    \node[font=\bfseries\scriptsize, fill=white, inner sep=1pt] at (0,-0.36) {$C_d(n)=0$};
+    \node[font=\scriptsize, align=center] at (0,-1.68)
+      {Closed regular $(d/g)$-gon;\\pulls cancel at center $O$};
+  \end{scope}
+
+  % --- Panel (c): Prime Zero-Node ---
+  \begin{scope}[shift={(4.9,0)}]
+    \draw[thick, rounded corners=3pt] (-2.2,-2.15) rectangle (2.2,2.3);
+    \node[font=\bfseries\footnotesize] at (0,1.92) {(c) Prime Node ($\Phi(p)=0$)};
+
+    \draw[dashed] (0,0.08) circle (0.60);
+    \draw[dashed] (0,0.08) circle (0.95);
+    \draw[dashed] (0,0.08) circle (1.26);
+
+    \draw[thick] (-0.60,0.08) -- (0.60,0.08);
+    \draw[thick]
+      ({0.95*cos(90)},{0.08+0.95*sin(90)}) --
+      ({0.95*cos(210)},{0.08+0.95*sin(210)}) --
+      ({0.95*cos(330)},{0.08+0.95*sin(330)}) -- cycle;
+    \draw[very thick]
+      ({1.26*cos(45)},{0.08+1.26*sin(45)}) --
+      ({1.26*cos(135)},{0.08+1.26*sin(135)}) --
+      ({1.26*cos(225)},{0.08+1.26*sin(225)}) --
+      ({1.26*cos(315)},{0.08+1.26*sin(315)}) -- cycle;
+
+    \fill (0,0.08) circle (3.2pt);
+    \node[font=\scriptsize, align=center] at (0,-1.68)
+      {Every ring $2\le d\le\lfloor\sqrt{p}\rfloor$\\balances at dead center};
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Polygon Cancellation Geometry of Method~2~\eqref{eq:method2}--\eqref{eq:prime_iff}.} \textbf{(a)}~Divisors align all spokes to the rim ($C_d=1$). \textbf{(b)}~Non-divisors form a closed regular polygon balanced at $O$ ($C_d=0$). \textbf{(c)}~Primes close every polygon simultaneously ($\Phi(p)=0$).}
+\label{fig:method2_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:method2_geom})}{%
+Think of Method~2 as a circular tug-of-war around a central ring. To test whether $n$ is divisible by $d$, station $d$ equal pullers around the circle. If $d$ divides $n$ (\textbf{Figure~\ref{fig:method2_geom}a}), all pullers stand on the same spot on the right and pull the ring to the rim. If $d$ does \emph{not} divide $n$ (\textbf{Figure~\ref{fig:method2_geom}b}), the pullers stand at the corners of a regular triangle, square, or pentagon, cancelling out so the center dot stays at $0$. A \textbf{prime number} (\textbf{Figure~\ref{fig:method2_geom}c}) is a number where \emph{every} team forms a balanced polygon, leaving the center completely motionless.}
+
+% =============================================================================
+\section{Connection to the Riemann Hypothesis and Finite-Horizon Spectral Ball Certification}\label{sec:cert}
+% =============================================================================
+
+\textbf{Exact Connection to the Riemann Hypothesis (Weil's 1952 Positivity Criterion).}
+Riemann's 1859 memoir~\cite{Riemann1859} established that the distribution of prime numbers is governed by the non-trivial zeros $\rho = \beta + i\gamma$ ($0 < \beta < 1$) of $\zeta(s)$; the \textbf{Riemann Hypothesis (RH)} asserts that every non-trivial zero lies on the critical line $\operatorname{Re}(\rho) = \frac{1}{2}$. In 1952, Andr\'e Weil~\cite{Weil1952} reformulated RH as a real-space quadratic-form positivity condition: for any smooth compactly supported test function $f \in C_c^\infty((-L, L))$ with Fourier transform $\widehat{f}(z) = \int_{-L}^L f(u)e^{-izu}\,du$ and autocorrelation $g(t) = (f * \tilde{f})(t) = \int_{\mathbb{R}} f(u)\overline{f(u-t)}\,du$, the explicit formula equates the zero-side sum $\mathcal{W}(f, f) = \sum_\rho \widehat{f}\!\left(\frac{\rho - 1/2}{i}\right)\overline{\widehat{f}\!\left(\frac{1 - \bar{\rho} - 1/2}{i}\right)}$ to an arithmetic-plus-Archimedean quadratic form built directly from the Method~2 prime-power weights $\Lambda_{1/2}(p^m) = \ln p / p^{m/2}$, the $s \in \{0, 1\}$ pole kernel, and the continuous logarithmic-time kernel:
+\begin{equation}\label{eq:weil_rh_equiv}
+  \textbf{Riemann Hypothesis} \;\bigl(\operatorname{Re}(\rho) = \tfrac{1}{2}\ \forall\rho\bigr)
+  \quad\Longleftrightarrow\quad
+  \mathcal{W}(f, f) \;\ge\; 0 \quad \forall\, L > 0,\;\forall\, f \in C_c^\infty((-L, L)).
+\end{equation}
+If every zero satisfies $\operatorname{Re}(\rho) = \frac{1}{2}$, each spectral term reduces to $|\widehat{f}(\gamma)|^2 \ge 0$. Conversely, any off-line zero ($\operatorname{Re}(\rho) \neq \frac{1}{2}$) induces a negative quadratic-form value once the support horizon $L$ is large enough.
+
+\textbf{Zero-Extension Convention, Closed Form Domain $\mathcal{Q}_L$, and Density.}
+Fix $L > 0$ and embed $L^2([-L, L])$ isometrically into $L^2(\mathbb{R})$ by \textbf{extension by zero} ($f(u) = 0$ for $|u| > L$), equipped with inner product $\langle f, g\rangle = \int_{-L}^L \overline{f(u)}\,g(u)\,du$, norm $\|f\| = \|f\|_{L^2([-L,L])} = \|f\|_{L^2(\mathbb{R})}$, and the unitary shift $(T_t f)(u) = f(u - t)$ on $L^2(\mathbb{R})$. Define the Archimedean continuum spring energy
+\begin{equation}\label{eq:q_arch}
+\begin{aligned}
+  q_{\mathrm{arch}}[f]
+  \;\equiv\;
+  \frac{1}{2}\int_0^\infty \frac{e^{t/2}}{\sinh t}\,\|T_t f - f\|_{L^2(\mathbb{R})}^2\,dt
+  \;=\;
+  \frac{1}{2\pi}\int_{-\infty}^\infty |\widehat{f}(\omega)|^2\,a(|\omega|)\,d\omega,
+  \\
+  a(\omega) \;=\; \operatorname{Re}\psi\!\left(\tfrac{1}{4} + i\tfrac{\omega}{2}\right) - \psi\!\left(\tfrac{1}{4}\right).
+\end{aligned}
+\end{equation}
+Since $1 + a(|\omega|) \asymp \ln(2 + |\omega|)$ globally on $\mathbb{R}$, the real-space and Fourier-space characterizations of the \textbf{finite-energy form domain} coincide:
+\begin{equation}\label{eq:form_domain}
+  \mathcal{Q}_L
+  \;=\;
+  \bigl\{f \in L^2([-L, L]) : q_{\mathrm{arch}}[f] < \infty\bigr\}
+  \;=\;
+  \left\{f \in L^2([-L, L]) : \int_{-\infty}^\infty |\widehat{f}(\omega)|^2 \ln(2 + |\omega|)\,d\omega < \infty\right\},
+\end{equation}
+endowed with the Hilbert form norm $\|f\|_{\mathcal{Q}_L}^2 = \|f\|^2 + q_{\mathrm{arch}}[f]$. Because $e^{t/2}/\sinh t = t^{-1} + O(1)$ as $t \to 0^+$ (logarithmic order rather than $H^{1/2}$), boundary jumps at $u = \pm L$ contribute only $O(t)$ to $\|T_t f - f\|_{L^2(\mathbb{R})}^2$; hence \emph{both} $C_c^\infty((-L, L))$ (which is a dense form core in $(\mathcal{Q}_L, \|\cdot\|_{\mathcal{Q}_L})$ because smooth boundary cutoffs of width $\varepsilon$ have $\mathcal{Q}_L$-energy $O(\varepsilon\ln(1/\varepsilon)) \to 0$) \emph{and} all zero-extended smooth/Legendre/prolate trial functions used by the MPFR solver lie strictly inside $\mathcal{Q}_L$. Since the discrete prime-arch form and the $s \in \{0, 1\}$ pole form are bounded on $L^2([-L, L])$, $(\mathcal{W}(L), \mathcal{Q}_L)$ is a densely defined, closed, symmetric, lower-semibounded quadratic form whose Kato self-adjoint realization has compact resolvent and purely discrete spectrum (see \texttt{WaveCStage1FunctionalAnalysis.lean}, Appendix~\ref{app:lean_map}).
+
+\textbf{Parity-Complete Two-Pole Decomposition.}
+Decompose $L^2([-L, L]) = L^2_{\mathrm{even}}([-L, L]) \oplus L^2_{\mathrm{odd}}([-L, L])$ orthogonally as $f = f_e + f_o$. In Weil's explicit formula for $g = f * \tilde{f}$, the poles of $\xi(s)$ at $s = 0$ and $s = 1$ contribute $\widehat{g}(i/2) + \widehat{g}(-i/2) = \int_{-2L}^{2L} 2\cosh(t/2)\,g(t)\,dt$; expanding $2\cosh\!\bigl(\frac{u-v}{2}\bigr) = 2\cosh(\frac{u}{2})\cosh(\frac{v}{2}) - 2\sinh(\frac{u}{2})\sinh(\frac{v}{2})$ gives the exact \textbf{two-pole quadratic form} on all of $L^2([-L, L])$:
+\begin{equation}\label{eq:pole_form}
+  \langle f, P_{\mathrm{pole}}(L) f\rangle
+  =
+  \iint_{[-L,L]^2}\! 2\cosh\!\left(\tfrac{u-v}{2}\right)\overline{f(u)}\,f(v)\,du\,dv
+  =
+  \underbrace{+2\bigl|\langle \phi_e^{(L)}, f_e\rangle\bigr|^2}_{\text{Even tie-down }(p=0)}
+  -
+  \underbrace{2\bigl|\langle \phi_o^{(L)}, f_o\rangle\bigr|^2}_{\text{Odd pole term }(p=1)},
+\end{equation}
+where $\phi_e^{(L)}(u) = \cosh(\tfrac{u}{2})\mathbf{1}_{[-L,L]}(u)$ and $\phi_o^{(L)}(u) = \sinh(\tfrac{u}{2})\mathbf{1}_{[-L,L]}(u)$. Because every shift term commutes with parity reflection $u \mapsto -u$, $\mathcal{W}(L)$ block-diagonalizes cleanly as $\mathcal{W}(L) = \mathcal{W}_{\mathrm{even}}(L) \oplus \mathcal{W}_{\mathrm{odd}}(L)$:
+\begin{equation}\label{eq:tension_split}
+  \mathcal{W}(L) \;=\; H_{\mathrm{spring}}(L) \;+\; P_{\mathrm{pole}}(L) \;-\; \kappa(L)\,I,
+  \qquad
+  \kappa(L) \;=\; \underbrace{\bigl(\ln\pi - \psi(\tfrac{1}{4})\bigr)}_{c_0 \approx 5.3721834} \;+\; 2\sum_{\substack{p^m < e^{2L} \\ \Phi(p)=0}} \frac{\ln p}{p^{m/2}},
+\end{equation}
+\begin{equation}\label{eq:Htension}
+  \langle f,\, H_{\mathrm{spring}}(L)\,f\rangle
+  \;=\;
+  \underbrace{\frac{1}{2}\int_0^\infty \frac{e^{t/2}}{\sinh t}\,\|T_t f - f\|_{L^2(\mathbb{R})}^2\,dt}_{\text{Continuum local springs } q_{\mathrm{arch}}[f]}
+  \;+\;
+  \underbrace{\sum_{\substack{p^m < e^{2L} \\ \Phi(p)=0}} \frac{\ln p}{p^{m/2}}\,\|T_{m\ln p} f - f\|_{L^2(\mathbb{R})}^2}_{\text{Discrete prime-arch ligaments } q_{\mathrm{prime}}^{(L)}[f]}.
+\end{equation}
+On $L^2_{\mathrm{even}}([-L, L])$, the odd pole term vanishes identically and $H_{\mathrm{tension}}(L) \equiv H_{\mathrm{spring}}(L) + 2|\phi_e^{(L)}\rangle\langle\phi_e^{(L)}|$ is strictly positive with ground-state stiffness $\lambda_0^{\mathrm{even}}(L)$ and gap ratio $Z_L \equiv \lambda_0^{\mathrm{even}}(L)/\kappa(L)$; moreover, because Dirichlet-eta positivity $(1 - 2^{1-s})\zeta(s) > 0$ excludes real zeros of $\zeta(s)$ in $(0, 1)$, every hypothetical off-line zero of $\zeta(s)$ has $\gamma_0 \ne 0$ and already generates a negative even-sector mode via $-4|\langle \sinh(\delta_0 u)\sin(\gamma_0 u), f_e\rangle|^2$. Crucially, however, \textbf{our MPFR solver and Lean~4 theorems do not omit the odd sector}: Step~1 certifies both parity sectors (accounting for $-2|\phi_o^{(L)}\rangle\langle\phi_o^{(L)}|$ via Cauchy rank-one interlacing, shifting the Courant--Fischer index by $1$ as formalized in \texttt{neg\_rank1\_perp\_interlacing}), Step~2 explicitly builds $\pm 2\,\mathrm{pole}\,\mathrm{pole}^\top$ for even ($+$) and odd ($-$), and Suites~2--3 assemble the full two-pole difference kernel $K_{\mathrm{pole}}(t) = 2\cosh(t/2)$ (Appendix~\ref{app:cert_bridge}). Note also an essential structural cancellation: each active prime power $p^m < e^{2L}$ adds $+\Lambda_{1/2}(p^m)\|T_{m\ln p} f - f\|_{L^2(\mathbb{R})}^2$ to $H_{\mathrm{spring}}(L)$ \emph{and} adds $+2\Lambda_{1/2}(p^m)$ to the subtracted load $\kappa(L)$, so its \textbf{net} contribution to $\mathcal{W}(L)$ is the \textbf{indefinite} shift operator
+\[
+  \Lambda_{1/2}(p^m)\|T_{m\ln p} f - f\|_{L^2(\mathbb{R})}^2 - 2\Lambda_{1/2}(p^m)\|f\|^2
+  \;=\;
+  -2\Lambda_{1/2}(p^m)\operatorname{Re}\langle f,\, T_{m\ln p} f\rangle,
+\]
+which is negative on in-phase modes ($\operatorname{Re}\langle f, T_{m\ln p} f\rangle > 0$) and positive on anti-correlated modes ($\operatorname{Re}\langle f, T_{m\ln p} f\rangle < 0$).
+
+For any \textbf{bounded or finite-dimensional} realization $W_M = K_M + K_M^*$ (such as the $K\times K$ Galerkin truncations audited in Suites~1--3 or the $n\times n$ Lean~4 matrix setting) with invertible $I + K_M$, the \textbf{Cayley--Schur transform} $S_M = (I - K_M)(I + K_M)^{-1} = 2R_M - I$ (Lean~4 convention; the C solver uses $-S_M = I - 2R_M$, which has identical operator norm $\|{-S_M}\| = \|S_M\|$) obeys the exact defect identity $I - S_M^* S_M = 2 R_M^* (K_M + K_M^*) R_M$ ({\small\texttt{cayley\_\allowbreak schur\_\allowbreak defect\_\allowbreak identity}}):
+\begin{equation}\label{eq:cayley}
+\begin{aligned}
+  R_M \;=\; (I + K_M)^{-1},
+  \qquad
+  S_M \;=\; (I - K_M)\,R_M \;=\; 2R_M - I,
+  \\
+  \lambda_{\min}(W_M) > 0 \;\Longleftrightarrow\; \|S_M\| < 1
+  \qquad\text{(bounded or finite-dimensional realizations only).}
+\end{aligned}
+\end{equation}
+On the \emph{unbounded} infinite-dimensional operator $\mathcal{W}(L)$ (whose discrete eigenvalues satisfy $\mu_n \to +\infty$ because $a(\omega) \sim \ln\omega$), non-strict accretivity corresponds to contraction $\|S_L\| \le 1$, whereas even a strict positive lower bound $\mu_0 > 0$ leaves the Cayley eigenvalues accumulating at unit modulus (e.g., $(1 - \frac{1}{2}\mu_n)/(1 + \frac{1}{2}\mu_n) \to -1$), so $\|S_L\| = 1$ identically; accordingly, strict disk contraction $\|S_M\| < 1$ is used strictly on bounded/finite-dimensional realizations (Tier~3), while infinite-dimensional positivity (Tiers~1--2) is certified directly on $\mathcal{W}(L)$ via Tonelli, Slepian--Schur, and Lehmann--Temple bounds.
+
+\textbf{What Is Rigorously Certified vs.\ What Remains Open (Three-Tier Hierarchy vs.\ $L \to \infty$).}
+Instead of nearest-bit floating-point arithmetic, every numerical step is enclosed in an \textbf{outward-rounded metric ball} $[x_{\mathrm{lo}}, x_{\mathrm{hi}}]$~\cite{Rump2010} at $220$-digit working MPFR precision ($\ge 130$-digit algebraic/operator target), folding every quadrature remainder, Markov Mean-Value-Theorem Legendre bound, high-frequency tail, Rump matrix inverse, and Sturm--Newton eigensolve outward into the ball radius (Figure~\ref{fig:ball_geom}b; full equations and case ledger in Appendix~\ref{app:cert_bridge}):
+\begin{itemize}[leftmargin=1.5em, itemsep=0.14em, topsep=0.08em]
+  \item \textbf{Tier~1 --- Unconditional Lean~4 Infinite-Dimensional Proofs ($88$ Theorems):} $10$ modules ($3{,}657$~LOC, Lean~4.33.1 + Mathlib4 commit \texttt{0df444a3}, zero \texttt{sorry}s, standard axioms \texttt{[propext, Classical.\allowbreak choice, Quot.\allowbreak sound]}; mapped to printed claims in Appendix~\ref{app:lean_map}) unconditionally prove the Method~2 sieve, Kalm\'ar/M\"obius dual resolvents, Bost--Connes semigroup, Double-Commutator PDE, Cayley--Schur defect and group-delay laws, Jacobi-theta Poisson symmetry, both positive and negative rank-one pole interlacing, Rump/Lehmann--Temple/MVT certificate soundness, and the full infinite-dimensional $L^2((-L, L))$ Tonelli proof of the \emph{sufficient} confining-wall bound $E_{\mathrm{cont}}(f) \ge F_+(L)\|f\|^2 \ge c_0\|f\|^2$ ($F_+(0.085) > 5.3722 > c_0$), certifying $Z_L > 1$ for all $0 < L \le 0.085$ (zero numerics).
+  \item \textbf{Tier~2 \& Tier~3 --- Zero-Alarm 220-Digit MPFR Certification ($405$ Cases, $5{,}005 / 5{,}005$ Balls):} Across the full exhaustive sweep, \texttt{alarm\_count = 0} (\texttt{degeneration\_free = true}), with Volterra factorizations to $9.6\times 10^{-239}$, eigensolve residuals to $4.0\times 10^{-232}$, Rump/PDE/defect errors $\le 5.1\times 10^{-174}$, and $345/345$ ($100\%$) sign parity between $\mathcal{W}_M$ and $1 - \|S_M\|$. We separate infinite-dimensional complement-bounded certificates from finite-$K$ Galerkin audits explicitly (Table~\ref{tab:cert_ledger}):
+    \begin{enumerate}[leftmargin=1.4em, itemsep=0.06em, topsep=0.04em, label=(\alph*)]
+      \item \emph{Infinite-dimensional complement-bounded (Tier~2):} Step~1 Markovian Slepian--Schur bounds the omitted infinite-dimensional tail ($m_\perp > \tau$, Courant--Fischer Rump SPD $H = V_{\mathrm{hi}}^\top S V_{\mathrm{hi}} \succ 0$) in \emph{both} parities across all $20/20$ Suite~1 cases through \textbf{$L = 1.50$} ($e^{2L} \approx 20.09$, $p \le 19$), certifying the spectral-gap threshold $\lambda_{r_{\mathrm{sub}}}(\mathcal{W}_p(L)) > \tau$. Combining Step~1 with Step~2 infinite-dimensional \textbf{full-space optimal Lehmann} ($A_M c = \eta B_M c$, certifying $B_M \succ 0$ and $U_{\mathrm{top}}^\top(A_M - \eta_{\mathrm{lo}} B_M)U_{\mathrm{top}} \succ 0$ via Rump SPD with strictly matched $r_{\mathrm{S1}} = r_{\mathrm{S2}}$ and $\tau_{\mathrm{S1}} = \tau_{\mathrm{S2}}$) certifies strict ground-state positivity $\mu_0(L, p) > 0$ on $L^2_p([-L, L])$ directly inside \texttt{arip\_130d\_cases.jsonl} across \textbf{all $12/12$ parity cases on $L \in \{0.40, 0.50, 0.65, 0.75, 0.90, 1.00\}$}---from $L = 0.50$ (even $[+9.17\times 10^{-7}, +9.36\times 10^{-7}]$, odd $[+1.22\times 10^{-4}, +1.94\times 10^{-4}]$) all the way through \textbf{$L = 1.00$} (even $[+3.45\times 10^{-30}, +5.90\times 10^{-30}]$, odd $[+2.15\times 10^{-27}, +1.46\times 10^{-26}]$). (For $L \in \{1.12, 1.25, 1.35, 1.50\}$, Step~1 certifies the infinite-dimensional spectral-gap ceiling while Step~2 at conservative $\tau = 0.02$ yields valid SPD enclosures whose lower bound straddles $0$.)
+      \item \emph{Finite-$K$ Galerkin ball audits (Tier~3):} Suites~1--3 (\texttt{arip\_ball\_operator\_audit}, full two-pole $K_{\mathrm{pole}}(t)=2\cosh(t/2)$) certify $\lambda_{\min}(W_M) > 0$ and $\|S_M\| < 1$ through \textbf{$L = 1.50$} ($K = 40$, $e^{2L} \approx 20.1$, $p \le 19$) as finite-dimensional Legendre projections alongside the Tier~2 Step~1 complement bound, while cleanly ejecting synthetic off-line spectra outside $\|S_M\| = 1$ (Clean Beurling $\operatorname{Re}(\rho)=0.65$: $\lambda_{\min} \approx -0.4047$, $\|S_M\| \approx 1.3847$; Gate~2a quartet $\delta = 0.25$: $\lambda_{\min} \approx -0.0184$, $\|S_M\| \approx 1.0116$; Davenport--Heilbronn $f_{\mathrm{DH}}$ crossing $L_{\mathrm{crit}} \in [1.4991, 1.5000]$ at $\gamma_0 = 80.5$).
+    \end{enumerate}
+  \item \textbf{Open Obstruction ($L \to \infty$, Equivalent to RH) --- Proved Identities vs.\ Empirical Probes:} Finite-horizon certification involves only finitely many primes ($p \le 19$ at $L = 1.50$) and does \textbf{not} prove RH. Let $N_L = \lfloor e^{2L}\rfloor$, and let $M_{\le N_L}(n) = \mu(n)\mathbf{1}_{n \le N_L}$ and $\mathbf{1}_{\le N_L}(n) = \mathbf{1}_{n \le N_L}$ be the truncated M\"obius and zeta arithmetic coefficients. \emph{Proved identities:} (1)~by \texttt{volterraMat\_\allowbreak mul\_\allowbreak mobiusMat} (\texttt{Stage4BostConnesLyapunov.\allowbreak lean}), the Dirichlet convolution $(M_{\le N_L} * \mathbf{1}_{\le N_L})(n) = \delta_{n,1}$ vanishes identically inside the window ($2 \le n \le N_L$), while necessarily spilling nonzero coefficients into the exterior integer wake $n \in (N_L, N_L^2]$; and (2)~for the centered log-time Jacobi theta kernel $\tilde{\vartheta}(u) = e^{u/2}\sum_{n\in\mathbb{Z}} e^{-\pi e^{2u} n^2}$ (even: $\tilde{\vartheta}(-u) = \tilde{\vartheta}(u)$, \texttt{jacobiThetaLog\_\allowbreak even\_\allowbreak symmetry}), the reflection operator $(Rf)(u)=f(-u)$, and the finite Euler sieve $E_{\le P} = \prod_{p\le P}(I - p^{-1/2}T_{\ln p})$ vs.\ its reflected partner $E_{\le P}^{\mathrm{ref}} = \prod_{p\le P}(I - p^{-1/2}T_{-\ln p})$, the Multi-Prime Reflected Poisson--Euler Commutator $\mathcal{D}_{\mathrm{PE}}^{(\le P)}[\tilde{\vartheta}] \equiv (R E_{\le P} - E_{\le P}^{\mathrm{ref}})\tilde{\vartheta} = 0$ vanishes identically (\texttt{reflected\_\allowbreak poisson\_\allowbreak euler\_\allowbreak jacobiTheta\_\allowbreak zero}), but realizing its full primorial support $\ln(P\#) = \theta(P) = \sum_{p\le P}\ln p$ requires window half-width $L \ge \theta(P)/2$ ($2^{\pi(P)}$ terms). \emph{Empirical probe observations:} evaluating the weighted $\ell^1$ exterior-wake spillover $S_{\mathrm{spill}}(L) = \sum_{n=N_L+1}^{\min(N_L^2, 2000)} |(M_{\le N_L} * \mathbf{1}_{\le N_L})(n)|\,n^{-1/2}$ in \texttt{phase5\_\allowbreak trackB\_\allowbreak frontier\_\allowbreak probe.\allowbreak py} yields rapidly growing finite-range probe values $S_{\mathrm{spill}}(0.5) = 0.50$, $S_{\mathrm{spill}}(1.0) = 4.56$, and $S_{\mathrm{spill}}(2.0) = 32.42$ (diagnostic observations rather than an analytic asymptotic theorem). Controlling this exterior wake uniformly as $L \to \infty$ within this purely real-space spectral framework remains \textbf{open}.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % --- Top Panel (a): Elastic Prime-Tension Bridge ---
+  \begin{scope}[shift={(0,2.5)}]
+    \draw[thick, rounded corners=3pt] (-6.7,-1.62) rectangle (6.7,1.92);
+    \node[font=\bfseries\footnotesize] at (0,1.60)
+      {(a) Elastic Prime-Tension Span on $[-L, L]$ (Equations~\ref{eq:tension_split}--\ref{eq:Htension})};
+
+    \draw[dotted, thick] (-6.35,-0.88) rectangle (-3.95,1.02);
+    \draw[dotted, thick] (3.95,-0.88) rectangle (6.35,1.02);
+    \node[font=\scriptsize, align=center] at (-5.15,0.65) {Exterior wake\\$(-\infty,-L)$};
+    \node[font=\scriptsize, align=center] at (5.15,0.65) {Exterior wake\\$(L,+\infty)$};
+
+    \draw[thick, dashed] (-6.0,-0.45) .. controls (-4.9,-0.45) and (-4.5,0.2) .. (-3.95,0.2);
+    \draw[thick, dashed] (3.95,0.2) .. controls (4.5,0.2) and (4.9,-0.45) .. (6.0,-0.45);
+
+    \draw[ultra thick] (-3.95,-0.92) -- (-3.95,1.15);
+    \draw[ultra thick] (3.95,-0.92) -- (3.95,1.15);
+    \node[font=\bfseries\scriptsize] at (-4.3,-1.18) {$-L$};
+    \node[font=\bfseries\scriptsize] at (4.3,-1.18) {$+L$};
+
+    \draw[thin] (-6.2,-0.45) -- (6.2,-0.45);
+    \draw[very thick] (-3.95,0.2) .. controls (-1.9,0.38) and (1.9,0.38) .. (3.95,0.2);
+
+    % Central anchor
+    \draw[ultra thick] (0,-0.45) -- (0,0.33);
+    \fill (-0.18,-0.45) -- (0.18,-0.45) -- (0,-0.72) -- cycle;
+    \node[font=\scriptsize] at (-0.15,-1.18) {Central anchor};
+
+    % Continuum coils
+    \foreach \x in {-3.05,-1.75,1.45,2.85} {
+      \draw[thick, decorate, decoration={coil, aspect=0.45, segment length=2.4pt, amplitude=2.0pt}]
+        (\x,-0.45) -- (\x,0.26);
+    }
+    \node[font=\scriptsize] at (-2.55,-1.18) {Local springs};
+
+    % Prime arch ligaments
+    \draw[very thick] (-2.75,0.27) arc (180:0:1.1 and 0.50);
+    \fill (-2.75,0.27) circle (2pt) (-0.55,0.32) circle (2pt);
+    \node[font=\bfseries\scriptsize] at (-1.65,0.98) {$\ln 2$};
+
+    \draw[very thick] (-1.1,0.31) arc (180:0:1.65 and 0.74);
+    \fill (-1.1,0.31) circle (2pt) (2.2,0.29) circle (2pt);
+    \node[font=\bfseries\scriptsize] at (0.65,1.24) {Prime arches $\ell = m\ln p$};
+
+    % Load arrows
+    \draw[thick, ->] (-3.35,1.05) -- (-3.35,0.45);
+    \draw[thick, ->] (3.35,1.05) -- (3.35,0.45);
+    \node[font=\scriptsize] at (2.45,-1.18) {Load $\kappa(L) \le \lambda_0(L)$};
+  \end{scope}
+
+  % --- Bottom-Left Panel (b): Cayley Disk & MPFR Ball ---
+  \begin{scope}[shift={(-3.42,-1.95)}]
+    \draw[thick, rounded corners=3pt] (-3.28,-2.32) rectangle (3.28,2.32);
+    \node[font=\bfseries\footnotesize] at (0,1.98)
+      {(b) Cayley Disk \& MPFR Safety Ball};
+
+    \draw[dashed] (-2.98,-1.0) rectangle (-1.88,1.0);
+    \draw[very thick] (-2.98,-1.05) -- (-2.98,1.05);
+    \node[font=\scriptsize, align=center] at (-2.43,0.38) {$W_M\!\succ\! 0$\\half-plane};
+    \draw[thick, ->] (-1.78,0.05) to[bend left=18] node[above, font=\scriptsize] {$S_M$} (-0.98,0.26);
+
+    \begin{scope}[shift={(0.75,-0.08)}]
+      \draw[very thick] (0,0) circle (1.38);
+      \node[font=\scriptsize] at (-0.15,-1.68) {Boundary $\|S_M\| = 1$};
+
+      % Certified ball
+      \draw[very thick] (0.42,0.32) circle (0.34);
+      \fill (0.42,0.32) circle (1.6pt);
+      \draw[<->, thin] (0.42,0.32) -- (0.76,0.32);
+      \node[font=\scriptsize] at (0.58,0.46) {$r$};
+      \node[font=\bfseries\scriptsize, align=center, fill=white, inner sep=1pt] at (-0.12,-0.56)
+        {MPFR ball\\($\le 10^{-174}$ err.)};
+
+      \draw[<->, thick] (0.67,0.57) -- (0.97,0.96);
+      \node[font=\scriptsize] at (0.02,0.98) {Gap $>0$};
+
+      % Off-line ejected ball
+      \draw[thick, dashed] (1.58,-0.68) circle (0.17);
+      \fill (1.58,-0.68) circle (1.3pt);
+      \node[font=\scriptsize, align=center] at (1.55,-1.18) {Off-line test\\($\|S_M\|>1$)};
+    \end{scope}
+  \end{scope}
+
+  % --- Bottom-Right Panel (c): Certified Finite Shells vs Open Horizon ---
+  \begin{scope}[shift={(3.55,-1.95)}]
+    \draw[thick, rounded corners=3pt] (-3.15,-2.32) rectangle (3.15,2.32);
+    \node[font=\bfseries\scriptsize] at (0,1.98)
+      {(c) Certified Shells vs.\ Open Limit $L \to \infty$};
+
+    \draw[dashed, thick] (0,-0.15) circle (1.52);
+    \node[font=\scriptsize] at (0,1.58) {Open uniform limit $L \to \infty$ (RH)};
+
+    \draw[very thick] (0,-0.15) circle (1.18);
+    \draw[thick] (0,-0.15) circle (0.78);
+    \draw[thick] (0,-0.15) circle (0.40);
+
+    \draw[ultra thick] (0,-1.52) -- (0,1.20);
+    \foreach \y in {-0.90,-0.45,0.20,0.70} {
+      \fill (0,\y) circle (2.0pt);
+    }
+
+    \node[font=\scriptsize, fill=white, inner sep=1pt] at (0.64,-0.16) {$L_{\mathrm{wall}}$};
+    \node[font=\scriptsize, fill=white, inner sep=1pt] at (1.05,0.52) {$L=1.0$};
+    \node[font=\bfseries\scriptsize, fill=white, inner sep=1pt] at (1.15,-1.02) {$L=1.50$};
+    \node[font=\bfseries\scriptsize, align=center] at (-2.12,0.88)
+      {Critical line\\$\operatorname{Re}(s)=\tfrac{1}{2}$};
+    \draw[->, thin] (-1.32,0.72) -- (-0.08,0.70);
+    \node[font=\scriptsize] at (0,-1.98) {Tier 1--3 finite shells; $L\to\infty$ remains open};
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Geometry of Finite-Horizon Spectral Ball Certification.} \textbf{(a)}~Continuum springs, central pole anchor, and prime-arch shifts on $[-L,L]$ against load $\kappa(L)$ (net prime term is indefinite, acting positively on sign-changing buckling modes). \textbf{(b)}~On finite-$K$ Galerkin realizations, the Cayley map compresses positivity into $\|S_M\|<1$, enclosing the MPFR ball strictly inside the rim while ejecting synthetic off-line spectra. \textbf{(c)}~Certified shells span Tier~1 ($L_{\mathrm{wall}}$), Tier~2 infinite-dimensional bounds (matched $\mu_0 > 0$ through $L = 1.00$; Step~1 gap through $L = 1.50$), and Tier~3 finite-$K$ Galerkin audits ($L = 1.50$, $e^{2L} \approx 20.1$); extending uniformly to $L \to \infty$ (equivalent to RH) remains open.}
+\label{fig:ball_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:ball_geom})}{%
+Weil's 1952 theorem links this directly to the Riemann Hypothesis: the famous conjecture holds if and only if the span in \textbf{Figure~\ref{fig:ball_geom}a} refuses to buckle for \emph{every} length $L$. Up to $L_{\mathrm{wall}} \approx 0.0856$, the local continuum springs alone guarantee stability; the central tie-down carries the span across the rest of the prime-free zone up to $\frac{1}{2}\ln 2 \approx 0.3466$; and beyond $L \approx 0.37$--$0.41$ a prime-free span genuinely buckles. Each prime arch ($\ln 2, \ln 3, \ln 5, \dots$) adds both cable tension and extra scalar load, so its net effect can pull either way depending on the wave shape, yet it pushes positively against the sign-changing buckling modes and restores positivity. In \textbf{Figure~\ref{fig:ball_geom}b}, on finite-mode truncations the computer wraps every step inside an outward-rounded safety ball at $220$-digit working precision, confirming zero alarms across all $5{,}005$ checks (with synthetic broken cases flying outside the circle). \textbf{Figure~\ref{fig:ball_geom}c} shows both the achievement and the honest frontier: finite spans are rigorously enclosed (infinite-dimensional ground-state positivity through $L = 1.00$, Step~1 infinite-dimensional gap ceilings through $L = 1.50$, and finite-mode projections to $L = 1.50$), while proving stability for arbitrarily large $L \to \infty$ remains an open mathematical challenge.}
+
+% =============================================================================
+\section{Conditional Consequences (Under RH) and Structural Insights}
+% =============================================================================
+
+\begin{enumerate}[leftmargin=1.6em, itemsep=0.18em, topsep=0.12em]
+  \item \textbf{Conditional Square-Root Noise Floor of M\"obius Deconvolution (Equivalent to RH):} If uniform-in-$L$ positivity ($\mathcal{W}(L) \succeq 0$ for all $L > 0$, i.e., RH) holds, then every non-trivial pole of $G_{\mathrm{inv}}(s) = 1/\zeta(s)$ lies on $\operatorname{Re}(s) = \frac{1}{2}$, confining M\"obius echo cancellation $M(x) = \sum_{n\le x}\mu(n)$ to the optimal $O(x^{1/2+\varepsilon})$ square-root random-walk corridor with zero exponential drift (Figure~\ref{fig:conseq_geom}).
+  \item \textbf{Indefinite Prime Shifts and Finite-Horizon Stabilization (Unconditional, Reconciled with the Prime-Free Interval):} The Lean-certified wall $L_{\mathrm{wall}} \approx 0.08563$ ($F_+(L_{\mathrm{wall}}) = c_0$) is a \emph{sufficient} lower-bound threshold for the pure continuum springs alone; without the pole tie-down, $H_{\mathrm{cont}}(L) - c_0 I$ first turns negative on $L^2_{\mathrm{even}}$ at $L_{\mathrm{cont,even}} \approx 0.1072$, while adding the two-pole operator $P_{\mathrm{pole}}(L)$ keeps the zero-prime operator $\mathcal{W}_{\mathrm{no\text{-}prime}}(L) = H_{\mathrm{cont}}(L) + P_{\mathrm{pole}}(L) - c_0 I$ strictly positive across the \emph{entire} prime-free interval $0 < L \le \frac{1}{2}\ln 2 \approx 0.34657$ (at $L = \frac{1}{2}\ln 2$, $\mu_0^{\mathrm{even}} \approx +1.33\times 10^{-3} > 0$, $\mu_0^{\mathrm{odd}} \approx +7.31\times 10^{-2} > 0$). Immediately past $\frac{1}{2}\ln 2$, omitting the discrete prime terms causes $\mathcal{W}_{\mathrm{no\text{-}prime}}(L)$ to develop strictly negative eigenvalues at $L_{\mathrm{buckle,odd}}^{\mathrm{no\text{-}prime}} \approx 0.3716$ ($e^{2L} \approx 2.103$) and $L_{\mathrm{buckle,even}}^{\mathrm{no\text{-}prime}} \approx 0.4101$ ($e^{2L} \approx 2.271$)---witnessed unconditionally in $\mathcal{Q}_L$ by explicit negative Rayleigh-quotient upper bounds (e.g., the odd linear trial vector $f_1(u) = \sqrt{3/(2L^3)}\,u$ yields $\langle f_1, \mathcal{W}_{\mathrm{no\text{-}prime}}(0.50) f_1\rangle \approx -0.133 < 0$, and an $M=2$ even quadratic yields $\approx -0.046 < 0$ at $L = 0.65$). Because each prime power raises both $H_{\mathrm{spring}}(L)$ and $\kappa(L)$, its net contribution $\Delta\mathcal{W}_{p^m} = -\Lambda_{1/2}(p^m)(T_{m\ln p} + T_{-m\ln p})$ is \emph{indefinite} (for $p=2$ at $L=0.50$, its spectrum spans $[-0.490, +0.490]$, and at $L=0.40$ even, including $p=2$ actually lowers $\mu_0^{\mathrm{even}}$ from $+6.28\times 10^{-4}$ to $+1.82\times 10^{-4}$). Nevertheless, on the sign-changing zero-prime buckling modes at $L = 0.50$, $\Delta\mathcal{W}_2$ evaluates strictly positively ($+0.053$ even, $+0.403$ odd) and restores certified infinite-dimensional positivity ($\mu_0^{\mathrm{even}} \in [+9.17\times 10^{-7}, +9.36\times 10^{-7}]$, $\mu_0^{\mathrm{odd}} \in [+1.22\times 10^{-4}, +1.94\times 10^{-4}]$).
+  \item \textbf{Duality of Local Polygon Cancellation and Finite-Dimensional Disk Contraction (Unconditional):} Method~2 polygon cancellation ($\Phi(p)=0$) supplies the exact $\gamma = \frac{1}{2}$ prime weights whose parity-complete finite-$K$ Galerkin Weil matrices map under the Cayley--Schur transform onto strict contractions $\|S_M\| < 1$ on certified finite horizons.
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % --- Left: Critical-Line Square-Root Corridor ---
+  \begin{scope}[shift={(-3.8,0)}]
+    \draw[thick, rounded corners=3pt] (-3.2,-1.9) rectangle (3.2,2.1);
+    \node[font=\bfseries\footnotesize] at (0,1.76) {(a) Critical-Line Lock (Under RH)};
+
+    \draw[->, thin] (-2.45,0) -- (2.55,0) node[right, font=\scriptsize] {$x$};
+    \draw[very thick] (-2.35,0) .. controls (-1.35,0.65) and (0.35,0.95) .. (2.25,1.12);
+    \draw[very thick] (-2.35,0) .. controls (-1.35,-0.65) and (0.35,-0.95) .. (2.25,-1.12);
+
+    \draw[thick] (-2.35,0) -- (-1.85,0.26) -- (-1.35,-0.15) -- (-0.85,0.40) -- (-0.25,-0.30) -- (0.35,0.50) -- (0.95,-0.22) -- (1.55,0.58) -- (2.18,-0.40);
+    \node[font=\scriptsize] at (0.35,1.28) {Square-root envelope $\pm x^{1/2+\varepsilon}$};
+    \node[font=\scriptsize, align=center] at (0,-1.52) {Optimal random-walk noise floor;\\zero runaway amplification};
+  \end{scope}
+
+  % --- Right: Off-Line Runaway ---
+  \begin{scope}[shift={(3.8,0)}]
+    \draw[thick, rounded corners=3pt] (-3.2,-1.9) rectangle (3.2,2.1);
+    \node[font=\bfseries\footnotesize] at (0,1.76) {(b) Off-Line Drift ($\operatorname{Re}(\rho)>\tfrac{1}{2}$)};
+
+    \draw[->, thin] (-2.45,0) -- (2.55,0) node[right, font=\scriptsize] {$x$};
+    \draw[dashed] (-2.35,0) .. controls (-1.35,0.52) and (0.35,0.75) .. (2.15,0.90);
+    \draw[dashed] (-2.35,0) .. controls (-1.35,-0.52) and (0.35,-0.75) .. (2.15,-0.90);
+
+    \draw[thick] (-2.35,0) .. controls (-0.8,0.18) and (0.8,0.52) .. (2.05,1.35);
+    \draw[thick] (-2.35,0) .. controls (-0.8,-0.18) and (0.8,-0.52) .. (2.05,-1.35);
+    \draw[very thick] (-1.15,-0.88) -- (1.15,0.88);
+    \draw[very thick] (-1.15,0.88) -- (1.15,-0.88);
+    \node[font=\scriptsize, align=center] at (0,-1.52) {Flaring drift excluded if $Z_L\ge 1$\\holds uniformly for all $L>0$};
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Conditional Consequence for Deconvolution Stability.} \textbf{(a)}~Under uniform-in-$L$ positivity (RH), poles on $\operatorname{Re}(s)=\frac{1}{2}$ confine inverse-filter error to the $\pm x^{1/2+\varepsilon}$ corridor. \textbf{(b)}~Off-line flaring ($\operatorname{Re}(\rho)>\frac{1}{2}$) violates Weil positivity at sufficiently large $L$.}
+\label{fig:conseq_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:conseq_geom})}{%
+Compare the two tunnels in Figure~\ref{fig:conseq_geom}. Undoing repeating harmonic echoes leaves small cancellation leftovers as $x$ grows. \textbf{Figure~\ref{fig:conseq_geom}a} widens gently like a sideways arch ($\pm\sqrt{x}$), matching fair coin flips, which is what holds if the Riemann Hypothesis is true ($Z_L \ge 1$ for every $L$). \textbf{Figure~\ref{fig:conseq_geom}b} flares like a megaphone, showing how inverse-filter error would grow faster than $\sqrt{x}$ if any resonance sat off the center line.}
+
+% =============================================================================
+\section{Proposed Engineering and Physical Applications}
+% =============================================================================
+
+Independent of the open $L \to \infty$ conjecture, the verified fractional-operator, Slepian, Cayley--Schur passivity, and Rump ball-certification primitives motivate four \textbf{prospective engineering application proposals} (conceptual design directions rather than experimentally fabricated devices or benchmarked deployments; Figure~\ref{fig:apps_geom}):
+
+\begin{itemize}[leftmargin=1.5em, itemsep=0.16em, topsep=0.1em]
+  \item \textbf{Proposed Divisor-Wave Pulse Denoising \& Harmonic Stripping (Signal Processing, Biomedical DSP, Geophysics):} The divisor wave ($K^{\gamma} s^{-\gamma}$) can whiten $1/f^\alpha$ backgrounds with frequency-independent phase $-\frac{\pi}{2}\gamma$, potentially preserving pulse arrival edges in radar, seismic P-waves, and electrophysiological recordings. The finite M\"obius inverse $(I_N + T_{\mathrm{div}}(\gamma))^{-1}$ suggests a single-pass algebraic approach to stripping harmonic overtone cascades ($f, 2f, 3f, \dots$), while Slepian prolate tapers~\cite{Slepian1961} suppress finite-window spectral leakage.
+  \item \textbf{Proposed Aperiodic Prime-Spaced Structures \& Arrays (Mechanical, Acoustic, \& RF Engineering):} Spacing structural ribs or acoustic baffles at incommensurate logarithmic prime lengths $\ell = m\ln p$ is a candidate geometry for disrupting periodic Bragg passbands while retaining cross-braced stiffness. Similarly, placing radar, optical, or ultrasound array elements at aperiodic prime-derived positions offers a design route to break up coherent periodic grating lobes (redistributing sidelobe energy rather than concentrating it into false main beams).
+  \item \textbf{Proposed Ball-Certified Control, Photonics, \& Half-Order Impedance (Aerospace, Optics, Power Grids):} Warburg battery diffusion, thermal skin depth, and viscoelastic dampers obey $Z(s) \propto s^{-1/2}$. Our Lean-checked Cayley--Schur passivity ($\|S\| < 1$) and Rump SPD/inversion certificates provide a formal blueprint for certifying finite-dimensional passive controllers, multi-bounce optical cavities, and coupled MEMS arrays against rounding, calibration drift, and fabrication tolerances.
+  \item \textbf{Proposed Certified Spectral Simulation Cutoffs (Wave \& Computational Physics):} Smooth exterior-wake windowing and Lehmann--Temple spectral enclosures offer a rigorous numerical framework for certified eigenvalue lower bounds and reduced boundary artifacts in finite-domain wave and resonator simulations.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[>=Latex, font=\small]
+  % (a) Top-Left: Divisor-wave pulse lens
+  \begin{scope}[shift={(-3.55,1.6)}]
+    \draw[thick, rounded corners=3pt] (-3.15,-1.32) rectangle (3.15,1.42);
+    \node[font=\bfseries\scriptsize] at (0,1.12) {(a) Divisor-Wave Pulse Denoising};
+    \draw[thin] (-2.7,-0.3) -- (-2.4,-0.1) -- (-2.2,-0.45) -- (-1.95,0.62) -- (-1.7,-0.4) -- (-1.45,-0.15) -- (-1.15,-0.3);
+    \draw[dashed, thin] (-1.95,-0.72) -- (-1.95,0.82);
+    \draw[very thick] (0,-0.05) circle (0.46);
+    \node[font=\scriptsize] at (0,-0.05) {$\dw(s)$};
+    \draw[->, thin] (-1.05,-0.05) -- (-0.56,-0.05);
+    \draw[->, thin] (0.56,-0.05) -- (1.05,-0.05);
+    \draw[very thick] (1.2,-0.3) -- (1.7,-0.3) -- (1.95,0.62) -- (2.2,-0.3) -- (2.7,-0.3);
+    \draw[dashed, thin] (1.95,-0.72) -- (1.95,0.82);
+    \node[font=\scriptsize] at (0,-0.98) {$\dw(s) = (K/s)^{\gamma}$; arrival edge locked};
+  \end{scope}
+
+  % (b) Top-Right: Prime-Ligament Metamaterial Beam
+  \begin{scope}[shift={(3.55,1.6)}]
+    \draw[thick, rounded corners=3pt] (-3.15,-1.32) rectangle (3.15,1.42);
+    \node[font=\bfseries\scriptsize] at (0,1.12) {(b) Aperiodic Prime-Braced Beam};
+    \draw[very thick] (-2.6,0.34) -- (2.6,0.34);
+    \draw[very thick] (-2.6,-0.34) -- (2.6,-0.34);
+    \foreach \x in {-2.4,-1.71,-0.61,0.99,2.45} {
+      \draw[ultra thick] (\x,-0.34) -- (\x,0.34);
+    }
+    \draw[thick] (-2.4,-0.34) -- (-1.71,0.34) -- (-0.61,-0.34) -- (0.99,0.34) -- (2.45,-0.34);
+    \node[font=\scriptsize] at (-2.05,0.60) {$\ln 2$};
+    \node[font=\scriptsize] at (-1.16,0.60) {$\ln 3$};
+    \node[font=\scriptsize] at (0.19,0.60) {$\ln 5$};
+    \node[font=\scriptsize] at (1.72,0.60) {$\ln 7$};
+    \node[font=\scriptsize] at (0,-0.98) {Incommensurate bays disrupt Bragg modes};
+  \end{scope}
+
+  % (c) Bottom-Left: Aperiodic Prime-Spaced Phased Array
+  \begin{scope}[shift={(-3.55,-1.5)}]
+    \draw[thick, rounded corners=3pt] (-3.15,-1.32) rectangle (3.15,1.42);
+    \node[font=\bfseries\scriptsize] at (0,1.12) {(c) Grating-Lobe-Suppressed Array};
+    \draw[thick] (-2.3,-0.52) -- (2.3,-0.52);
+    \foreach \x in {-2.0,-1.4,-0.4,1.0,2.1} {
+      \fill (\x,-0.52) circle (2.2pt);
+    }
+    \draw[ultra thick, ->] (0,-0.42) -- (0,0.80);
+    \draw[thin, dashed] (-1.85,0.12) -- (-1.55,0.12) -- (-1.7,0.34) -- cycle;
+    \draw[thin, dashed] (1.55,0.12) -- (1.85,0.12) -- (1.7,0.34) -- cycle;
+    \node[font=\scriptsize] at (-1.7,-0.08) {low};
+    \node[font=\scriptsize] at (1.7,-0.08) {low};
+    \node[font=\scriptsize] at (0,-0.98) {Focused main beam; grating lobes broken};
+  \end{scope}
+
+  % (d) Bottom-Right: Ball-Certified Control & Photonics Guard
+  \begin{scope}[shift={(3.55,-1.5)}]
+    \draw[thick, rounded corners=3pt] (-3.15,-1.32) rectangle (3.15,1.42);
+    \node[font=\bfseries\scriptsize] at (0,1.12) {(d) Ball-Certified Passive System};
+    \draw[thick] (-2.55,-0.24) rectangle (-0.85,0.44);
+    \node[font=\scriptsize, align=center] at (-1.7,0.10) {Plant /\\Cavity $S$};
+    \draw[->, thick] (-0.85,0.10) -- (0.68,0.10);
+    \draw[very thick] (1.36,0.10) circle (0.66);
+    \draw[very thick] (1.46,0.18) circle (0.24);
+    \fill (1.46,0.18) circle (1.4pt);
+    \draw[->, thick] (1.36,-0.56) -- (-1.7,-0.56) -- (-1.7,-0.24);
+    \node[font=\scriptsize] at (0,-0.98) {Certified ball locked inside $\|S\|<1$ disk};
+  \end{scope}
+\end{tikzpicture}
+\caption{\small \textbf{Four Proposed Engineering Blueprints.} \textbf{(a)}~Divisor-wave pulse denoising; \textbf{(b)}~logarithmic prime-spaced vibration shielding; \textbf{(c)}~aperiodic grating-lobe suppression; \textbf{(d)}~Cayley-ball passivity certification.}
+\label{fig:apps_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:apps_geom})}{%
+Figure~\ref{fig:apps_geom} illustrates four proposed engineering directions motivated by these tools, independent of the open $L \to \infty$ RH problem: \textbf{(a)}~cleaning static off a sharp sensor spike without shifting its dashed arrival mark; \textbf{(b)}~spacing structural ribs by prime logarithms ($\ln 2, \ln 3, \ln 5, \ln 7$) to disrupt periodic standing waves; \textbf{(c)}~spacing radar or ultrasound emitters aperiodically to break up false periodic grating echoes; and \textbf{(d)}~fencing a controller or optical cavity's scattering matrix inside the unit passivity circle against rounding errors or fabrication tolerances.}
+
+% =============================================================================
+\section{Derivation Record, Retired Dead Ends, and Acknowledgments}\label{sec:history}
+% =============================================================================
+
+\begin{itemize}[leftmargin=1.5em, itemsep=0.14em, topsep=0.1em]
+  \item \textbf{Core Formulation (P.~S.~H.~S):} From the divisor wave $\dw(s) = (K/s)^{\gamma} = K^{\gamma} s^{-\gamma}$ of Eq.~\eqref{eq:divwave}---isolated from the causal fractional pulse construction following 2023 anterior private notes and the 2025--2026 PSCI commits, with the temporal pulse $\tau$ left unproved---P.~S.~H.~S proposed and developed Method~2, Dual Method~2, and the Prime-Tension Laplacian~\eqref{eq:tension_split}--\eqref{eq:Htension}, together with the initial $16$ Lean~4 theorems ($3$ modules) drafted initially with assistance from \textbf{Google Neon}.
+  \item \textbf{Lean~4 Expansion, Solver Repair, \& Hardware Guardrails (Cole Studer):} Co-author Cole Studer expanded and independently verified the Lean~4 formalization from $16$ to \textbf{$88$ unconditional theorems} ($10$ modules, $3{,}657$~LOC, zero \texttt{sorry}s, audited via \texttt{\#print axioms}), repaired $9$ numerical/code bugs in the C99/MPFR ball solver using \textbf{IBM Bob AI} as a third-party debugging assistant (notably eliminating exponential Legendre wrapping via Markov Mean-Value-Theorem bounds and fixing the full-space optimal Lehmann pencil $A_M c = \eta B_M c$ to achieve \textbf{$0$ alarms} across $5{,}005$ balls), and ran AMD VCU118 FPGA dependency/SAT guardrail checks ($4{,}210/4{,}210$ rulebook checks; note that the FPGA plays a hardware rulebook-audit role only and is not an analytical proof of $L \to \infty$).
+  \item \textbf{AI Tooling Transparency:} Zero mathematical or numerical claims rest on AI authority (\textbf{Google Neon} or \textbf{IBM Bob AI}). Every theorem in Appendix~\ref{app:lean_map} is independently kernel-checked by Lean~4.33.1 and every numerical enclosure in Appendix~\ref{app:cert_bridge} is independently audited by directed-rounding MPFR arithmetic with SHA-256 receipts.
+  \item \textbf{Retired Dead Ends (Figure~\ref{fig:history_geom}):} Four tested routes failed and were permanently quarantined: (i)~brute-force Hermitian symmetrization of non-normal comb operators and $\ln p$ metric quantum graphs (which destroyed zeros or leaked composite $\ln 6$ orbits); (ii)~raw prime dimensions $D > 12$ ($\binom{D}{3}$ blowup) and prime-only FIR filters lacking the Archimedean continuum; (iii)~one-sided causal Cholesky factors, $\omega \approx 6.55$ splits, and $96\times 96$ octonionic $\mathrm{Cl}(6)$ Dirac lifts (whose ground-state Weitzenb\"ock lower bound vanished identically, \texttt{0.00000}); and (iv)~Euler-only, functional-equation-only, or naive $s=1$ pole-blind primorial limits.
+  \item \textbf{Open-Source Review:} All $88$ Lean~4 proofs, C99/MPFR solver sources, Track~B obstruction probes, and SHA-256 receipts are open-sourced for independent mathematical critique and further work on the open $L \to \infty$ frontier.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[>=Latex, font=\small]
+  \draw[thick, rounded corners=3pt] (-7.75,-2.35) rectangle (7.75,2.50);
+  \node[font=\bfseries\footnotesize] at (0,2.15)
+    {Geometric Map of the Verified Corridor and Quarantined Dead Ends};
+
+  % Pure black-and-white central corridor nodes (fill=white)
+  \node[draw, thick, fill=white, rounded corners=2pt, inner sep=3.8pt, align=center, font=\scriptsize]
+    (n1) at (-5.72,0) {2023--2026 notes $\to$\\divisor wave $\dw(s)$ (unproved $\tau$)};
+
+  \node[draw, thick, fill=white, rounded corners=2pt, inner sep=4.5pt, align=center, font=\scriptsize]
+    (n2) at (-2.05,0) {Method~2 + Initial\\Lean~4 ($16$ thms)};
+
+  \node[draw, thick, fill=white, rounded corners=2pt, inner sep=4.5pt, align=center, font=\scriptsize]
+    (n3) at (1.60,0) {C.~Studer: $88$ Lean thms\\+ $0$-alarm MPFR + FPGA};
+
+  \node[draw, very thick, fill=white, rounded corners=2pt, inner sep=4.5pt, align=center, font=\bfseries\scriptsize]
+    (n4) at (5.75,0) {Open-Source Review\\\& Open $L\to\infty$ Frontier};
+
+  % Forward arrows along central corridor
+  \draw[->, very thick] (n1.east) -- (n2.west);
+  \draw[->, very thick] (n2.east) -- (n3.west);
+  \draw[->, very thick] (n3.east) -- (n4.west);
+
+  % Top dead-end cul-de-sacs
+  \draw[dashed, thick] (-1.05,0.46) -- (-1.05,1.20) -- (-1.65,1.20);
+  \draw[ultra thick] (-1.65,0.98) -- (-1.65,1.42);
+  \node[font=\scriptsize, left] at (-1.78,1.20) {Non-normal / quantum graphs};
+
+  \draw[dashed, thick] (-0.15,0.46) -- (-0.15,1.20) -- (0.45,1.20);
+  \draw[ultra thick] (0.45,0.98) -- (0.45,1.42);
+  \node[font=\scriptsize, right] at (0.58,1.20) {$D>12$ blowup \& pure-prime FIRs};
+
+  % Bottom dead-end cul-de-sacs
+  \draw[dashed, thick] (-1.05,-0.46) -- (-1.05,-1.24) -- (-1.65,-1.24);
+  \draw[ultra thick] (-1.65,-1.02) -- (-1.65,-1.46);
+  \node[font=\scriptsize, left] at (-1.78,-1.24) {Causal Cholesky \& $\mathrm{Cl}(6)$ $0$-bound};
+
+  \draw[dashed, thick] (-0.15,-0.46) -- (-0.15,-1.24) -- (0.45,-1.24);
+  \draw[ultra thick] (0.45,-1.02) -- (0.45,-1.46);
+  \node[font=\scriptsize, right] at (0.58,-1.24) {Euler-only / FE-only / $s=1$ pole traps};
+
+  \node[font=\scriptsize] at (0,-1.96) {Solid path = verified finite-$L$ \& Lean~4 corridor; dashed T-walls = tested \& permanently retired dead ends};
+\end{tikzpicture}%
+}
+\caption{\small \textbf{Verified Corridor and Quarantined Dead Ends.} Failed shortcuts terminate at solid T-walls, leaving the verified path from P.~S.~H.~S's divisor-wave/Method~2 formulation through Cole Studer's $88$-theorem Lean~4 expansion, $0$-alarm MPFR solver repair, and FPGA guardrail checks to open-source mathematical review.}
+\label{fig:history_geom}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:history_geom})}{%
+\textbf{Figure~\ref{fig:history_geom}} maps the research corridor from left to right. Dashed side-branches ending in heavy black T-bars mark four mathematical shortcuts that broke under testing and were walled off permanently. Along the solid main path, P.~S.~H.~S isolated the divisor wave from the 2023--2026 fractional pulse notes (leaving the pulse $\tau$ itself unproved) and built \emph{Method~2} with the first $16$ computer-checked theorems; co-author Cole Studer expanded the Lean~4 base from $16$ to \textbf{$88$ kernel-checked theorems}, repaired the MPFR ball solver to \textbf{zero alarms} across $5{,}005$ checks, and ran FPGA guardrail audits; and the final box opens all code, receipts, and the remaining open $L \to \infty$ frontier for review by professional mathematicians.}
+
+% =============================================================================
+\section{3D Geometric Render Example}\label{sec:render3d}
+% =============================================================================
+
+Figure~\ref{fig:render3d} visualizes the finite-horizon geometric architecture in three dimensions: (a)~a cutaway 3D cylindrical waveguide resonator spanning $u \in [-L, +L]$, illustrating the circular divisor-wave unit-pivot aperture, inscribed Method~2 regular-polygon phase baffles, the central $u = 0$ horizon anchor, and 3D arched prime-ligament vaults ($\ell = m\ln p$); and (b)~the 3D finite-$K$ Galerkin Cayley unit sphere ($\|S_M\| = 1$) enclosing a certified finite-dimensional MPFR operator ball strictly inside its interior while ejecting synthetic off-line test spectra outside.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{genesis_3d_final_render.pdf}
+\caption{\small \textbf{3D Final Geometric Render (Schematic).} \textbf{(a)}~Cutaway 3D waveguide prototype uniting the divisor-wave circular aperture, Method~2 regular polygons at $u=-L$, central horizon spokes at $u=0$, and logarithmic prime-ligament vaults ($\ell = m\ln p$). \textbf{(b)}~Cutaway 3D Cayley unit sphere (finite-$K$ Galerkin realization, $\|S_M\|=1$) depicting a certified finite-horizon operator ball (algebraic/Rump enclosure radius $< 10^{-130}$, worst error $\le 5.1\times 10^{-174}$; Step~2 infinite-dimensional $\mu_0$ separately certified strictly positive) suspended inside the stability boundary alongside an ejected synthetic off-line test ball ($\|S_M\|>1$).}
+\label{fig:render3d}
+\end{figure}
+
+\laymanbox{In Plain Terms (Using Figure~\ref{fig:render3d})}{%
+\textbf{Figure~\ref{fig:render3d}} brings the flat diagrams in this paper into three dimensions. \textbf{Panel~(a)} renders the equations as a 3D physical tube: waves enter through the front ring where nested regular polygons (triangle, square, pentagon) cancel composite echoes at the center axis, a central wheel anchors the middle ($u = 0$), and curved 3D prime-number arches vault over the shell. \textbf{Panel~(b)} illustrates the finite-mode ``ball check'' as a solid 3D ball inside a hollow 3D stability globe ($\|S_M\| = 1$): on every certified finite-mode truncation, the outward-rounded operator ball stays cleanly inside the globe with positive margin, while synthetic off-line test cases are thrown outside.}
+
+% =============================================================================
+\appendix
+\section{Finite-Horizon Certification Bridge and Case Ledger}\label{app:cert_bridge}
+% =============================================================================
+
+This appendix documents the exact truncation-to-continuum bridge executed by {\small\texttt{mpfr\_\allowbreak v2\_\allowbreak 0alarms/\allowbreak patched\_\allowbreak source/\allowbreak arip\_\allowbreak ball\_\allowbreak solver.\allowbreak c}} and {\small\texttt{arip\_\allowbreak 130d\_\allowbreak sweep.\allowbreak py}} (full specification in {\small\texttt{ARIP\_\allowbreak 130d\_\allowbreak Ball\_\allowbreak Verification\_\allowbreak Equations.\allowbreak tex}}; audited outputs in {\small\texttt{results\_\allowbreak 0alarms/\allowbreak arip\_\allowbreak 130d\_\allowbreak cases.\allowbreak jsonl}} and {\small\texttt{arip\_\allowbreak 130d\_\allowbreak sweep\_\allowbreak receipt.\allowbreak json}}, session {\small\texttt{arip130d\_\allowbreak 20261229T202800Z}}, $220$-digit working MPFR precision, $130$-digit algebraic target, $405$ cases, $5{,}005 / 5{,}005$ balls, \texttt{alarm\_count = 0}).
+
+\textbf{1.\ Infinite-Dimensional Complement Bridge (Step~1 Markovian Slepian--Schur).}
+Fix $L > 0$, parity $p \in \{0\text{ (even)},\, 1\text{ (odd)}\}$, and bandwidth $W_1 > 0$. Let $\{\Phi_a\}_{a=0}^{D-1} \subset L^2_p([-L, L])$ be the orthonormal Slepian prolate basis built from $N_{\mathrm{leg}}$ parity Legendre modes, and split the pole-free Markovian spring operator $\mathcal{W}_{\mathrm{spring},p}(L) = H_{\mathrm{spring},p}(L) - \kappa(L)I$ at frequency cutoff $W_1$ with $m = a(W_1) - c_0(\zeta) > 0$. Writing $B_{DD} = \widehat{\Phi}^\top\mathrm{diag}\!\bigl(\frac{w_q}{\pi}(a(W_1) - a(\omega_q))\bigr)\widehat{\Phi}$, the exact full band-limited trace $\Tr_{\mathrm{full}}(B) = \frac{1}{\pi}\int_0^{W_1}(a(W_1)-a(\omega))\bigl(L + (-1)^p \frac{\sin(2\omega L)}{2\omega}\bigr)\,d\omega$, and the Perron--Krylov high-frequency tail envelope
+\begin{equation}\label{eq:pk_bound}
+  \Pi_L(W_1) \;=\; \frac{2L}{\pi W_1}\!\left(1 + \frac{\ln(1+W_1)}{2W_1}\right) + \frac{1}{\pi W_1^2} + \frac{2^{-8}}{W_1^2},
+\end{equation}
+the omitted infinite-dimensional complement $V_D^\perp \subset L^2_p([-L, L])$ is bounded unconditionally below by $m_\perp = m - (\Tr_{\mathrm{full}}(B) - \Tr(B_{DD})) - \Pi_L(W_1)$. Whenever $m_\perp > \tau$, completing the Schur complement against the real-space prime-plus-deficit blocks $(A_{DD}, A_{DD}^{(2)})$ yields the $D\times D$ symmetric ball matrix
+\begin{equation}\label{eq:step1_schur}
+  S \;=\; (m - \tau)I_D \;-\; A_{DD} \;-\; \frac{A_{DD}^{(2)} - A_{DD}^2}{m_\perp - \tau}.
+\end{equation}
+Rump preconditioned Cholesky congruence ({\small\texttt{rump\_\allowbreak cholesky\_\allowbreak congruence\_\allowbreak spd}}) certifies $H = V_{\mathrm{hi}}^\top S V_{\mathrm{hi}} \succ 0$ on the top $D - \mathrm{idx}$ eigenvectors of $S$, where $\mathrm{idx} = r_{\mathrm{sub}}$ for even parity ($p=0$, where $+2|\phi_e\rangle\langle\phi_e| \succeq 0$ lifts eigenvalues by {\small\texttt{pos\_\allowbreak rank1\_\allowbreak quadratic\_\allowbreak ge}}) and $\mathrm{idx} = r_{\mathrm{sub}} - 1$ for odd parity ($p=1$, where $-2|\phi_o\rangle\langle\phi_o|$ shifts eigenvalues down by at most $1$ via Cauchy interlacing, {\small\texttt{neg\_\allowbreak rank1\_\allowbreak perp\_\allowbreak interlacing}}). Hence \texttt{CF\_SPD = true} proves on full infinite-dimensional $L^2_p([-L, L])$ that $\lambda_{r_{\mathrm{sub}}}(\mathcal{W}_p(L)) > \tau$ (at most $r_{\mathrm{sub}}$ eigenvalues below $\tau$).
+
+\textbf{2.\ Infinite-Dimensional Ground-State Enclosure (Step~2 Parity-Complete Lehmann--Temple).}
+In the $M$-mode parity Legendre basis $\{e_k\}_{k=0}^{M-1} \subset \mathcal{Q}_L$ (with exact Bernstein lag-quadrature remainder $E_{\mathrm{Bern}}$ folded into every entry and Markov MVT bounds $|P_k'(t)|\le k(k+1)/2$ preventing interval wrapping), {\small\texttt{arip\_\allowbreak ball\_\allowbreak step2\_\allowbreak certify}} assembles the exact two-pole matrix $W_{\mathrm{mat}}$ with $+2\,\mathrm{pole}\,\mathrm{pole}^\top$ (even, $\mathrm{pole}_k = 2\int_0^L \cosh(\frac{u}{2})e_k(u)\,du$) and $-2\,\mathrm{pole}\,\mathrm{pole}^\top$ (odd, $\mathrm{pole}_k = 2\int_0^L \sinh(\frac{u}{2})e_k(u)\,du$), plus $(F_+(2L)-c_0)I$, the continuum lag integral, and prime-orbit subtractions $-2\sum \Lambda_{1/2}(n)S(\ln n)$. On the full $M$-mode space (with Step-1-certified spectral floor $\tau$ and strictly matched mode count $r_{\mathrm{S2}} = r_{\mathrm{S1}}$), {\small\texttt{mball\_\allowbreak certify\_\allowbreak full\_\allowbreak lehmann\_\allowbreak top\_\allowbreak r}} solves the optimal Lehmann pencil $A_M c = \eta B_M c$ ($A_M = \tau G_M - W_M$, $B_M = \tau^2 G_M - 2\tau W_M + W_M^{(2)} \succ 0$) and certifies $B_M \succ 0$ and $U_{\mathrm{top}}^\top(A_M - \eta_{\mathrm{lo}} B_M)U_{\mathrm{top}} \succ 0$ via Rump SPD on the $r_{\mathrm{sub}}$-dimensional optimal subspace $\widetilde{V}_{r_{\mathrm{sub}}} \subset V_M \subset \mathcal{Q}_L$, yielding the unconditional infinite-dimensional enclosure $\mu_0(L, p) \in [\tau - \eta_{\mathrm{lo}}^{-1},\, (W_r)_{00,\mathrm{hi}}]$ ({\small\texttt{lehmann\_\allowbreak temple\_\allowbreak eigenvalue\_\allowbreak lower\_\allowbreak bound}}).
+
+\textbf{3.\ Finite-$K$ Galerkin Ball Audit (Suites~1--3).}
+On the unsplit $K$-mode Legendre basis of $L^2([-L, L])$, {\small\texttt{arip\_\allowbreak ball\_\allowbreak operator\_\allowbreak audit}} assembles $K_M$ with the full difference pole kernel $K_{\mathrm{pole}}(t) = 2\cosh(t/2)$ (encoding both $+2\cosh\otimes\cosh$ and $-2\sinh\otimes\sinh$), forms $W_M = K_M + K_M^*$, inverts $R_M = (K_M + I)^{-1}$ via Rump complex verification ($\|I - R(K_M + I)\|_\infty \le 1.01\times 10^{-174}$), and certifies $\|S_M\| = \sqrt{1 - \lambda_{\min}(I - S_M^* S_M)} < 1$ together with $345/345$ sign parity against $\lambda_{\min}(W_M)$.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{1.10}
+\begin{tabularx}{\textwidth}{@{}r l c c c >{\raggedright\arraybackslash}X l@{}}
+\toprule
+$L$ & Guarantee Tier & Step~1 $(D, W_1)$ (e / o) & $m_{\perp,\mathrm{lo}}$ & Step~1 CF & Step~2 Matched $\infty$-Dim $\mu_0$ (even / odd) & Finite-$K$ Chord $\lambda_{\min}$ \\
+\midrule
+$0.085$ & Tier~1 (Lean~4 $\infty$-dim) & --- & --- & N/A & $Z_L > 1$ ($F_+(0.085)>5.3722>c_0$) & Zero-numerics Tonelli \\
+$0.40$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(14,25)$ / $(26,60)$ & $1.37$/$2.25$ & Pass (e/o) & $[+1.63,+1.81]\!\cdot\!10^{-4}$ / $[+9.63,+14.72]\!\cdot\!10^{-3}$ & $K{=}24$: $+1.82\!\cdot\!10^{-4}$ \\
+$0.50$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(28,60)$ / $(30,64)$ & $2.25$/$2.32$ & Pass (e/o) & $[+9.17,+9.36]\!\cdot\!10^{-7}$ / $[+1.22,+1.94]\!\cdot\!10^{-4}$ & $K{=}25$: $+9.43\!\cdot\!10^{-7}$ \\
+$0.65$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(22,32)$ / $(38,68)$ & $1.61$/$2.38$ & Pass (e/o) & $[+3.08,+3.98]\!\cdot\!10^{-11}$ / $[+1.14,+1.84]\!\cdot\!10^{-8}$ & $K{=}28$: $+4.10\!\cdot\!10^{-11}$ \\
+$0.75$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(26,36)$ / $(46,72)$ & $1.73$/$2.43$ & Pass (e/o) & $[+1.58,+3.70]\!\cdot\!10^{-15}$ / $[+8.11,+33.84]\!\cdot\!10^{-13}$ & $K{=}31$: $+5.81\!\cdot\!10^{-15}$ \\
+$0.90$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(50,64)$ / $(56,72)$ & $2.31$/$2.43$ & Pass (e/o) & $[+3.09,+4.19]\!\cdot\!10^{-23}$ / $[+6.79,+71.25]\!\cdot\!10^{-21}$ & $K{=}34$: $+2.83\!\cdot\!10^{-19}$ \\
+$1.00$ & Tier~2 ($\infty$-dim $\mu_0>0$) & $(62,72)$ / $(66,76)$ & $2.43$/$2.48$ & Pass (e/o) & $[+3.45,+5.90]\!\cdot\!10^{-30}$ / $[+2.15,+14.61]\!\cdot\!10^{-27}$ & $K{=}36$: $+3.85\!\cdot\!10^{-21}$ \\
+$1.12$ & Tier~2 (Step~1 gap) & $(32, 36)$ & $1.724$ & Pass (e/o) & Auto $\tau{=}0.02$: $[-1.7\!\cdot\!10^{-17}, +4.4\!\cdot\!10^{-36}]$ & $K{=}39$: $+1.93\!\cdot\!10^{-25}$ \\
+$1.25$ & Tier~2 (Step~1 gap) & $(37, 38)$ & $1.777$ & Pass (e/o) & Auto $\tau{=}0.02$: $[-4.5\!\cdot\!10^{-21}, +8.5\!\cdot\!10^{-43}]$ & $K{=}40$: $+2.17\!\cdot\!10^{-27}$ \\
+$1.35$ & Tier~2 (Step~1 gap) & $(41, 40)$ & $1.828$ & Pass (e/o) & Auto $\tau{=}0.02$: $[-6.1\!\cdot\!10^{-25}, +1.8\!\cdot\!10^{-47}]$ & $K{=}40$: $+5.99\!\cdot\!10^{-29}$ \\
+$1.50$ & Tier~2 (Step~1 gap) & $(72, 56)$ & $2.169$ & Pass (e/o) & Auto $\tau{=}0.02$: $[-2.6\!\cdot\!10^{-27}, +1.4\!\cdot\!10^{-54}]$ & $K{=}40$: $+7.01\!\cdot\!10^{-31}$ \\
+\bottomrule
+\end{tabularx}
+\caption{\small \textbf{Finite-Horizon Certification Ledger (Suite~1, {\small\texttt{arip\_130d\_cases.jsonl}}, session {\small\texttt{arip130d\_20261229T202800Z}}).} Every Step~1 row ($20/20$ parity cases through $L = 1.50$, $e^{2L} \approx 20.09$, $p \le 19$) passes \texttt{CF\_SPD = true}, certifying the infinite-dimensional spectral-gap ceiling $\lambda_{r_{\mathrm{sub}}}(\mathcal{W}_p) > \tau$ for both even (e) and odd (o) sectors. Across all $12/12$ cases on $L \in \{0.40, 0.50, 0.65, 0.75, 0.90, 1.00\}$, Step~1 and Step~2 share strictly matched $(r_{\mathrm{sub}}, \tau)$ archived directly in {\small\texttt{arip\_130d\_cases.jsonl}}, certifying full-space optimal Lehmann ground-state positivity $\mu_0(L, p) > 0$ on infinite-dimensional $L^2_p([-L, L])$.}
+\label{tab:cert_ledger}
+\end{table}
+
+% =============================================================================
+\clearpage
+\section{Claim-to-Lean-4-Theorem Verification Mapping}\label{app:lean_map}
+\enlargethispage{2.5\baselineskip}
+% =============================================================================
+
+All $88$ theorems compile with zero errors, zero warnings, and zero \texttt{sorry}s under \textbf{Lean~4.33.1}, \textbf{Lake~5.0.0}, and \textbf{Mathlib4} commit {\small\texttt{0df444a3}} (full SHA in {\small\texttt{lake-manifest.json}}; reproducible via {\small\texttt{cd lean4\_\allowbreak 88theorems \&\& lake build}}). Every theorem is verified by \texttt{\#print axioms} ({\small\texttt{axiom\_\allowbreak audit\_\allowbreak 88.txt}}, SHA-256 {\small\texttt{7b35b65c...}}) to depend strictly on \texttt{[propext, Classical.choice, Quot.sound]}. Table~\ref{tab:lean_map} maps every printed claim and equation to its formal module, representative theorems, count ($88/88$), and scope.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\renewcommand{\arraystretch}{0.95}
+\begin{tabularx}{\textwidth}{@{}l c l >{\raggedright\arraybackslash}X@{}}
+\toprule
+Module (\texttt{GenesisRiemann/}) & \# & Paper Link & Key Formal Theorems \& Exact Mathematical Scope \\
+\midrule
+\texttt{Method2PrimeSieve} & 4 & Eqs.~\eqref{eq:method2}--\eqref{eq:prime_iff} & \texttt{method2Field\_\allowbreak nonneg}, \texttt{method2\_\allowbreak eq\_\allowbreak zero\_\allowbreak iff\_\allowbreak prime} ($\Phi(n)=0 \Leftrightarrow n$ prime, $n \ge 2$), \texttt{method2\_\allowbreak divisor\_\allowbreak sum}, \texttt{method2\_\allowbreak uniform\_\allowbreak gap} ($\Phi(n)\ge K^{\gamma}\pi^{-\gamma}$ for composite $n$, $\gamma \ge 0$). \\
+\texttt{KalmarMobiusDuality} & 7 & Eq.~\eqref{eq:dual_resolvents} & \texttt{kalmarF\_\allowbreak prime\_\allowbreak pow} ($f(p^k)=2^{k-1}$), \texttt{kalmarF\_\allowbreak not\_\allowbreak multiplicative} ($f(6)=3 \neq f(2)f(3)$), \texttt{mobius\_\allowbreak resolvent\_\allowbreak identity}, \texttt{kalmar\_\allowbreak resolvent\_\allowbreak identity}, \texttt{genesis\_\allowbreak parametric\_\allowbreak deconvolution} ($n \ge 1$). \\
+\texttt{PrimeTensionLaplacian} & 5 & Eqs.~\eqref{eq:pole_form}--\eqref{eq:Htension} & \texttt{isometry\_\allowbreak shift\_\allowbreak tension\_\allowbreak identity} (Hilbert isometry), \texttt{hasDerivAt\_\allowbreak tailF} ($F_+'(x) = -e^{x/2}/\sinh x$), \texttt{tailF\_\allowbreak convexOn}, \texttt{wall\_\allowbreak potential\_\allowbreak ge\_\allowbreak center}, \texttt{horizon\_\allowbreak anchor\_\allowbreak strict\_\allowbreak lift} (even $+2\langle \phi_e, f\rangle^2$). \\
+\texttt{Stage12AnalyticBounds} & 13 & Eqs.~\eqref{eq:q_arch}--\eqref{eq:Htension} & \texttt{integral\_\allowbreak tailF\_\allowbreak eq} ($\int_x^\infty \frac{e^{t/2}}{\sinh t}\,dt = F_+(x)$), \texttt{tailF\_\allowbreak strictAntiOn}, disjoint-shift \& exit-strip identities, \texttt{zero\_\allowbreak prime\_\allowbreak wall\_\allowbreak pointwise\_\allowbreak ge\_\allowbreak c0}, \texttt{nested\_\allowbreak domain\_\allowbreak prime\_\allowbreak cancellation}, \texttt{nested\_\allowbreak domain\_\allowbreak inf\_\allowbreak le}. \\
+\texttt{Stage4VolterraAlgebra} & 5 & Eqs.~\eqref{eq:dual_resolvents}, \eqref{eq:cayley} & \texttt{volterra\_\allowbreak matrix\_\allowbreak canonical\_\allowbreak commutator} ($\partial_\gamma A_N + [M_{\ln}, A_N]=0$), \texttt{congruence\_\allowbreak positivity\_\allowbreak equiv}, \texttt{concaveOn\_\allowbreak sInf\_\allowbreak family}, \texttt{chord\_\allowbreak floor\_\allowbreak of\_\allowbreak concaveOn}, \texttt{cayley\_\allowbreak schur\_\allowbreak defect\_\allowbreak identity} ($I - S^* S = 2R^*(K+K^*)R$ on $n\times n$ $\mathbb{C}$-matrices). \\
+\texttt{Stage4BostConnesLyapunov} & 12 & Eq.~\eqref{eq:dual_resolvents}, \S\ref{sec:cert} & Nilpotent semigroup \texttt{bostConnes\_\allowbreak mul/comm}, \texttt{dirichletMat\_\allowbreak mul}, \texttt{volterraMat\_\allowbreak mul\_\allowbreak mobiusMat} ($A_N M_N = I_N$, exact interior cancellation), \texttt{volterraMat\_\allowbreak log\_\allowbreak deriv\_\allowbreak eq\_\allowbreak vonMangoldt} ($-A_N^{-1}\partial_\gamma A_N = \sum \Lambda_\gamma(m)V_m^{(N)}$), \texttt{lyapunov\_\allowbreak congruence\_\allowbreak identity}, \texttt{weinstein\_\allowbreak sherman\_\allowbreak morrison\_\allowbreak identity}. \\
+\texttt{WaveASpectralFlow} & 11 & Eqs.~\eqref{eq:pole_form}, \eqref{eq:cayley} & \texttt{kappa\_\allowbreak eq\_\allowbreak lcmUpto\_\allowbreak sum}, \texttt{pos\_\allowbreak rank1\_\allowbreak quadratic\_\allowbreak ge} (even pole), \texttt{neg\_\allowbreak rank1\_\allowbreak perp\_\allowbreak interlacing} (odd $-2\langle \phi_o, f_o\rangle^2$ interlacing), \texttt{weinstein\_\allowbreak rank1\_\allowbreak lower\_\allowbreak bound}, \texttt{hasDerivAt\_\allowbreak double\_\allowbreak commutator\_\allowbreak pde} ($\partial_\sigma^2 W = [M_u,[M_u,W]]$), sharp $|\delta|\le \sigma_*/\sqrt{2}$ threshold (pos/neg), \texttt{group\_\allowbreak delay\_\allowbreak contraction\_\allowbreak slope}. \\
+\texttt{WaveBHarmonicPoisson} & 11 & \S\ref{sec:cert} (Obstruction) & \texttt{jacobiThetaReal\_\allowbreak functional\_\allowbreak eq}, \texttt{jacobiThetaLog\_\allowbreak even\_\allowbreak symmetry} ($\tilde{\vartheta}(-u)=\tilde{\vartheta}(u)$), \texttt{reflected\_\allowbreak poisson\_\allowbreak euler\_\allowbreak jacobiTheta\_\allowbreak zero} ($\mathcal{D}_{\mathrm{PE}}^{(\le P)}[\tilde{\vartheta}]\equiv 0$), \texttt{integral\_\allowbreak flatCap\_\allowbreak Ioi} ($2/L$), \texttt{zeroPairKernel\_\allowbreak pos\_\allowbreak right\_\allowbreak edge}, \texttt{riemannPsi\_\allowbreak superexp\_\allowbreak decay}. \\
+\texttt{WaveCStage1FunctionalAnalysis} & 12 & Eqs.~\eqref{eq:q_arch}--\eqref{eq:form_domain} & Infinite-dim $L^2((-L, L))$ proofs: \texttt{continuum\_\allowbreak tension\_\allowbreak strict\_\allowbreak coercivity} ($E_{\mathrm{cont}}(f) \ge F_+(2L)\|f\|^2$), Tonelli \texttt{continuum\_\allowbreak tension\_\allowbreak confining\_\allowbreak wall\_\allowbreak L2}, \texttt{stage2\_\allowbreak zero\_\allowbreak prime\_\allowbreak poincare\_\allowbreak gap}, \texttt{fourier\_\allowbreak shift\_\allowbreak diff\_\allowbreak sq\_\allowbreak identity}, \texttt{energy\_\allowbreak norm\_\allowbreak parallelogram/embedding}, compact-resolvent discreteness \& finite multiplicity. \\
+\texttt{WaveDRumpAndWallBridge} & 8 & \S\ref{sec:cert}, App.~\ref{app:cert_bridge} & \texttt{rump\_\allowbreak spd\_\allowbreak perturbation\_\allowbreak cert}, \texttt{rump\_\allowbreak cholesky\_\allowbreak congruence\_\allowbreak spd}, \texttt{rump\_\allowbreak matrix\_\allowbreak inv\_\allowbreak injective/\allowbreak error\_\allowbreak bound} ($\theta/(1-\theta)$), infinite-dim \texttt{lehmann\_\allowbreak temple\_\allowbreak eigenvalue\_\allowbreak lower\_\allowbreak bound} ($\tau - \gamma_{\mathrm{hi}} \le \mu_0$), \texttt{mvt\_\allowbreak ball\_\allowbreak enclosure}, concrete \texttt{tailF\_\allowbreak concrete\_\allowbreak 0085\_\allowbreak gt} ($5.3722 < F_+(0.085)$) \& \texttt{stage2\_\allowbreak concrete\_\allowbreak poincare\_\allowbreak gap\_\allowbreak 0085}. \\
+\midrule
+\textbf{Total (10 modules)} & \textbf{88} & \textbf{All sections} & \textbf{Zero \texttt{sorry}s; Lean~4.33.1 + Mathlib4 \texttt{0df444a3}; standard axioms only.} \\
+\bottomrule
+\end{tabularx}
+\caption{\small \textbf{Claim-to-Lean-4-Theorem Map ($88/88$).} Distinguishes finite-dimensional matrix identities (Volterra/Bost--Connes/Cayley--Schur) from infinite-dimensional $L^2((-L, L))$ proofs (\texttt{WaveC}, \texttt{WaveD} Lehmann--Temple \& confining wall $0 < L \le 0.085$).}
+\label{tab:lean_map}
+\end{table}
+
+% =============================================================================
+\vspace{-1.0em}
+\begin{thebibliography}{4}
+\footnotesize
+\setlength{\itemsep}{0.04em}
+
+\bibitem{Riemann1859}
+B.~Riemann, ``\"Uber die Anzahl der Primzahlen unter einer gegebenen Gr\"osse,'' \emph{Monatsberichte der Berliner Akademie} (1859), 671--680.
+
+\bibitem{Weil1952}
+A.~Weil, ``Sur les `formules explicites' de la th\'eorie des nombres premiers,'' \emph{Comm.\ S\'em.\ Math.\ Univ.\ Lund} (1952), 252--265.
+
+\bibitem{Slepian1961}
+D.~Slepian and H.~O. Pollak, ``Prolate spheroidal wave functions, Fourier analysis and uncertainty, I,'' \emph{Bell Syst.\ Tech.\ J.} \textbf{40} (1961), 43--63.
+
+\bibitem{Rump2010}
+S.~M. Rump, ``Verification methods: Rigorous results using floating-point arithmetic,'' \emph{Acta Numerica} \textbf{19} (2010), 287--449.
+
+\end{thebibliography}
+
+\end{document}

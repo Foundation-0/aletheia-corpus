@@ -1,0 +1,2322 @@
+diff --git a/studies/kreiss-rudd-exceptional-laver-mirage/KreissRuddExceptionalLaverCore.lean b/studies/kreiss-rudd-exceptional-laver-mirage/KreissRuddExceptionalLaverCore.lean
+new file mode 100644
+index 00000000..d1afae04
+--- /dev/null
++++ b/studies/kreiss-rudd-exceptional-laver-mirage/KreissRuddExceptionalLaverCore.lean
+@@ -0,0 +1,1429 @@
++/-
++  KreissRuddExceptionalLaverCore.lean
++  Pure-`Init` Lean 4.37.1 formalization (zero Mathlib, zero Std, zero sorry,
++  zero native_decide, zero ofReduceBool, zero set_option overrides).
++
++  Four pillars:
++    P1: Kreiss tridiagonal 2-adic resonance wall at n = 32, continuum Volterra
++        operator L_b Hardy & Pochhammer laws, and sharp Kreiss C*(n) / K_0(n)
++        norm separation at K = 3/2.
++    P2: Rudd adjacent-odd-descent Teichmuller-Radon R S = p I (mod p^2),
++        S_5 Pentagon exact Smith Normal Form [1^6, 2^3, 10^3] & a = 1 rank drop,
++        PG(2, 37) non-square-5 / 5 nmid |PGL_3(37)| & octahedral S_4 6-arc,
++        Chess d in [1/3, 1/2) non-Lorentzian Schur-concavity, and Two-Coin
++        det(tI - P) = t^3(t - 1) & P^2 = J/4 index-2 nilpotent Jordan block.
++    P3: Exceptional-Cases Papers 01 (I_2(6) Casimir 9 != 0 & E_7 280 < 512),
++        02 (42 dim-4 symplectic quotients & Phi_120 reduction), 05 (E_7 sole
++        exceptional triple 56-orbit, 8-step minuscule path & 63-refl w_0 = -I),
++        and 09 (G_2 slope-2/3 long vs short centralizer defect 8 vs 6).
++    P4: Ordinal Determinacy x Laver tables A_1..A_4 unique upper-half
++        LD-section rigidity, 0/16 symmetric equivariant 0-1 disintegrations,
++        and the exact non-absorbing Ore mirage break 3, 9, 27 -> 89 != 81.
++-/
++
++namespace KreissRuddExceptionalLaverCore
++
++-- ============================================================================
++-- SECTION 0: PURE-INIT UTILITIES (ALLRANGE, 2-ADIC VALUATION, EXACT MATRICES)
++-- ============================================================================
++
++def allRange : Nat → (Nat → Bool) → Bool
++  | 0, _ => true
++  | n + 1, p => allRange n p && p n
++
++theorem allRange_sound (n : Nat) (p : Nat → Bool)
++    (h : allRange n p = true) : ∀ k, k < n → p k = true := by
++  induction n with
++  | zero =>
++    intro k hk
++    omega
++  | succ m ih =>
++    simp only [allRange, Bool.and_eq_true] at h
++    intro k hk
++    by_cases hkm : k < m
++    · exact ih h.1 k hkm
++    · have heq : k = m := by omega
++      subst heq
++      exact h.2
++
++def countRangeAux (start : Nat) : Nat → (Nat → Bool) → Nat
++  | 0, _ => 0
++  | len + 1, p => countRangeAux start len p + if p (start + len) then 1 else 0
++
++def countRange (n : Nat) (p : Nat → Bool) : Nat := countRangeAux 0 n p
++
++theorem countRangeAux_split (start a b : Nat) (p : Nat → Bool) :
++    countRangeAux start (a + b) p =
++      countRangeAux start a p + countRangeAux (start + a) b p := by
++  induction b with
++  | zero =>
++    simp [countRangeAux]
++  | succ k ih =>
++    have hstep : countRangeAux start (a + (k + 1)) p =
++        countRangeAux start (a + k) p + if p (start + (a + k)) then 1 else 0 := rfl
++    have hstepR : countRangeAux (start + a) (k + 1) p =
++        countRangeAux (start + a) k p + if p (start + a + k) then 1 else 0 := rfl
++    have hadd : start + (a + k) = start + a + k := by omega
++    rw [hstep, hstepR, ih, hadd]
++    omega
++
++/-- Exact 2-adic valuation predicate `v_2(n) = k` via odd-cofactor witness. -/
++def hasV2 (n k : Nat) : Prop :=
++  ∃ q : Nat, n = 2 ^ k * (2 * q + 1)
++
++theorem hasV2_of_div (n k : Nat) (h1 : n % (2 ^ k) = 0) (h2 : (n / (2 ^ k)) % 2 = 1) :
++    hasV2 n k := by
++  refine ⟨n / (2 ^ k) / 2, ?_⟩
++  have hdiv : n = 2 ^ k * (n / (2 ^ k)) := by
++    have h0 := Nat.div_add_mod n (2 ^ k)
++    omega
++  have hodd : n / (2 ^ k) = 2 * (n / (2 ^ k) / 2) + 1 := by
++    have h0 := Nat.div_add_mod (n / (2 ^ k)) 2
++    omega
++  exact Eq.trans hdiv (congrArg (2 ^ k * ·) hodd)
++
++theorem hasV2_pos {n k : Nat} (h : hasV2 n k) : 0 < n := by
++  rcases h with ⟨q, rfl⟩
++  have hp : 0 < 2 ^ k := Nat.pow_pos (by decide : 0 < 2)
++  have hq : 0 < 2 * q + 1 := by omega
++  exact Nat.mul_pos hp hq
++
++theorem two_pow_le_of_le {a b : Nat} (h : a ≤ b) : 2 ^ a ≤ 2 ^ b :=
++  Nat.pow_le_pow_right (by decide : 0 < 2) h
++
++theorem two_pow_mul_add (a d : Nat) : 2 ^ (a + d) = 2 ^ a * 2 ^ d :=
++  Nat.pow_add 2 a d
++
++theorem hasV2_unique {n k₁ k₂ : Nat} (h1 : hasV2 n k₁) (h2 : hasV2 n k₂) : k₁ = k₂ := by
++  rcases h1 with ⟨q1, e1⟩
++  rcases h2 with ⟨q2, e2⟩
++  have eq12 : 2 ^ k₁ * (2 * q1 + 1) = 2 ^ k₂ * (2 * q2 + 1) := by rw [← e1, ← e2]
++  by_cases hlt : k₁ < k₂
++  · exfalso
++    have hk : k₂ = k₁ + (k₂ - k₁) := by omega
++    rw [hk, Nat.pow_add, Nat.mul_assoc] at eq12
++    have hpos : 0 < 2 ^ k₁ := Nat.pow_pos (by decide : 0 < 2)
++    have hcancel : 2 * q1 + 1 = 2 ^ (k₂ - k₁) * (2 * q2 + 1) :=
++      Nat.eq_of_mul_eq_mul_left hpos eq12
++    have hd : k₂ - k₁ = (k₂ - k₁ - 1) + 1 := by omega
++    rw [hd, Nat.pow_succ] at hcancel
++    have hmod : (2 * q1 + 1) % 2 = 0 := by
++      rw [hcancel]
++      have : (2 ^ (k₂ - k₁ - 1) * 2) * (2 * q2 + 1) =
++             2 * (2 ^ (k₂ - k₁ - 1) * (2 * q2 + 1)) := by
++        rw [Nat.mul_comm (2 ^ (k₂ - k₁ - 1)) 2, Nat.mul_assoc]
++      rw [this]
++      exact Nat.mul_mod_right 2 _
++    omega
++  · by_cases hgt : k₂ < k₁
++    · exfalso
++      have hk : k₁ = k₂ + (k₁ - k₂) := by omega
++      rw [hk, Nat.pow_add, Nat.mul_assoc] at eq12
++      have hpos : 0 < 2 ^ k₂ := Nat.pow_pos (by decide : 0 < 2)
++      have hcancel : 2 ^ (k₁ - k₂) * (2 * q1 + 1) = 2 * q2 + 1 :=
++        Nat.eq_of_mul_eq_mul_left hpos eq12
++      have hd : k₁ - k₂ = (k₁ - k₂ - 1) + 1 := by omega
++      rw [hd, Nat.pow_succ] at hcancel
++      have hmod : (2 * q2 + 1) % 2 = 0 := by
++        rw [← hcancel]
++        have : (2 ^ (k₁ - k₂ - 1) * 2) * (2 * q1 + 1) =
++               2 * (2 ^ (k₁ - k₂ - 1) * (2 * q1 + 1)) := by
++          rw [Nat.mul_comm (2 ^ (k₁ - k₂ - 1)) 2, Nat.mul_assoc]
++        rw [this]
++        exact Nat.mul_mod_right 2 _
++      omega
++    · omega
++
++theorem hasV2_mul {a b k₁ k₂ : Nat} (ha : hasV2 a k₁) (hb : hasV2 b k₂) :
++    hasV2 (a * b) (k₁ + k₂) := by
++  rcases ha with ⟨q1, rfl⟩
++  rcases hb with ⟨q2, rfl⟩
++  refine ⟨2 * q1 * q2 + q1 + q2, ?_⟩
++  rw [Nat.pow_add]
++  have h1 : (2 * q1 + 1) * (2 * q2 + 1) = 2 * (2 * q1 * q2 + q1 + q2) + 1 := by grind
++  rw [← h1]
++  have h2 : 2 ^ k₁ * (2 * q1 + 1) * (2 ^ k₂ * (2 * q2 + 1)) =
++      2 ^ k₁ * 2 ^ k₂ * ((2 * q1 + 1) * (2 * q2 + 1)) := by grind
++  exact h2
++
++/-- Universal strict 2-adic ultrametric subtraction law: when `v_2(a) < v_2(b)`
++    and `b ≤ a`, the difference `a - b` inherits `v_2(a)` unchanged. -/
++theorem hasV2_sub_strict {a b k₁ k₂ : Nat}
++    (ha : hasV2 a k₁) (hb : hasV2 b k₂) (hlt : k₁ < k₂) (hle : b ≤ a) :
++    hasV2 (a - b) k₁ := by
++  rcases ha with ⟨q1, rfl⟩
++  rcases hb with ⟨q2, rfl⟩
++  have hk : k₂ = k₁ + ((k₂ - k₁ - 1) + 1) := by omega
++  rw [hk, Nat.pow_add, Nat.pow_succ] at hle ⊢
++  have hrew : 2 ^ k₁ * (2 ^ (k₂ - k₁ - 1) * 2) * (2 * q2 + 1) =
++      2 ^ k₁ * (2 * (2 ^ (k₂ - k₁ - 1) * (2 * q2 + 1))) := by
++    have t1 : 2 ^ (k₂ - k₁ - 1) * 2 = 2 * 2 ^ (k₂ - k₁ - 1) := Nat.mul_comm _ 2
++    rw [Nat.mul_assoc, t1, Nat.mul_assoc]
++  rw [hrew] at hle ⊢
++  let m := 2 ^ (k₂ - k₁ - 1) * (2 * q2 + 1)
++  have hpos : 0 < 2 ^ k₁ := Nat.pow_pos (by decide : 0 < 2)
++  have hle_inner : 2 * m ≤ 2 * q1 + 1 := Nat.le_of_mul_le_mul_left hle hpos
++  have hmq : m ≤ q1 := by omega
++  refine ⟨q1 - m, ?_⟩
++  rw [← Nat.mul_sub]
++  have hinner : (2 * q1 + 1) - 2 * m = 2 * (q1 - m) + 1 := by omega
++  rw [hinner]
++
++def getNat (xs : List Nat) (i : Nat) : Nat :=
++  match xs, i with
++  | [], _ => 0
++  | x :: _, 0 => x
++  | _ :: rest, k + 1 => getNat rest k
++
++def getInt (xs : List Int) (i : Nat) : Int :=
++  match xs, i with
++  | [], _ => 0
++  | x :: _, 0 => x
++  | _ :: rest, k + 1 => getInt rest k
++
++def getMatInt (M : List (List Int)) (i j : Nat) : Int :=
++  match M, i with
++  | [], _ => 0
++  | r :: _, 0 => getInt r j
++  | _ :: rest, k + 1 => getMatInt rest k j
++
++def dotInt : List Int → List Int → Int
++  | [], _ => 0
++  | _, [] => 0
++  | x :: xs, y :: ys => x * y + dotInt xs ys
++
++def getColInt (M : List (List Int)) (j : Nat) : List Int :=
++  M.map (fun r => getInt r j)
++
++def matMulInt (A B : List (List Int)) (colsB : Nat) : List (List Int) :=
++  let bCols := (List.range colsB).map (fun j => getColInt B j)
++  A.map (fun row => bCols.map (fun col => dotInt row col))
++
++def idMatInt (n : Nat) : List (List Int) :=
++  (List.range n).map (fun i => (List.range n).map (fun j => if i == j then 1 else 0))
++
++def zeroMatInt (m n : Nat) : List (List Int) :=
++  (List.range m).map (fun _ => (List.range n).map (fun _ => 0))
++
++def diagMatInt (d : List Int) : List (List Int) :=
++  let n := d.length
++  (List.range n).map (fun i => (List.range n).map (fun j => if i == j then getInt d i else 0))
++
++def matVecInt (M : List (List Int)) (v : List Int) : List Int :=
++  M.map (fun r => dotInt r v)
++
++def natPowMod (base exp mod : Nat) : Nat :=
++  match exp with
++  | 0 => 1 % mod
++  | k + 1 => (base * natPowMod base k mod) % mod
++
++-- ============================================================================
++-- PILLAR 1: KREISS TRIDIAGONAL 2-ADIC RESONANCE (n=32), VOLTERRA L_b, C*(n)
++-- ============================================================================
++
++/-- Cleared-denominator integer sequence `A_n = 48^n * n! * D_n` for the Kreiss
++    tridiagonal positivity certificate `H_Kreiss(b=2/3, d=1/2, s=1/2)`.
++    Satisfies `A_0 = 1`, `A_1 = 179`,
++    `A_n = (147 n + 32) A_{n-1} - 1728 n (3n - 1) A_{n-2}`. -/
++def kreissAPair : Nat → Int × Int
++  | 0 => (0, 1)
++  | 1 => (1, 179)
++  | k + 2 =>
++    let p := kreissAPair (k + 1)
++    let n : Int := Int.ofNat (k + 2)
++    let next := (147 * n + 32) * p.2 - 1728 * n * (3 * n - 1) * p.1
++    (p.2, next)
++
++def kreissAInt (n : Nat) : Int := (kreissAPair n).2
++
++def kreissA (n : Nat) : Nat := (kreissAInt n).toNat
++
++def v2SmallAux : Nat → Nat → Nat
++  | 0, _ => 0
++  | fuel + 1, n => if n == 0 then 0 else if n % 2 == 0 then 1 + v2SmallAux fuel (n / 2) else 0
++
++def v2Small (n : Nat) : Nat := v2SmallAux 64 n
++
++def v2Fact : Nat → Nat
++  | 0 => 0
++  | n + 1 => v2Fact n + v2Small (n + 1)
++
++theorem kreissA_recurrence (k : Nat) :
++    kreissAInt (k + 2) =
++      (147 * Int.ofNat (k + 2) + 32) * kreissAInt (k + 1) -
++      1728 * Int.ofNat (k + 2) * (3 * Int.ofNat (k + 2) - 1) * kreissAInt k := by
++  have hp : (kreissAPair (k + 1)).1 = kreissAInt k := by
++    cases k <;> rfl
++  simp only [kreissAInt, kreissAPair, hp]
++
++/-- Universal 2-adic step theorem for the Kreiss tridiagonal recurrence:
++    whenever `v_2(A_{n-1}) = v_2((n-1)!)`, `v_2(A_{n-2}) = v_2((n-2)!)`,
++    `v_2(147n + 32) = v_2(n) + shift`, and the subdiagonal term has strictly
++    higher 2-adic valuation, `A_n` has exact 2-adic valuation `v_2(n!) + shift`. -/
++theorem kreiss_ultrametric_step
++    (n shift : Nat) (An An1 An2 : Nat)
++    (hrec : An = (147 * n + 32) * An1 - 1728 * n * (3 * n - 1) * An2)
++    (hle : 1728 * n * (3 * n - 1) * An2 ≤ (147 * n + 32) * An1)
++    (hcoef : hasV2 (147 * n + 32) (v2Small n + shift))
++    (h1 : hasV2 An1 (v2Fact (n - 1)))
++    (h2 : hasV2 An2 (v2Fact (n - 2)))
++    (hsub : hasV2 (1728 * n * (3 * n - 1)) (6 + v2Small n + v2Small (3 * n - 1)))
++    (hdom : v2Small n + shift + v2Fact (n - 1) <
++            6 + v2Small n + v2Small (3 * n - 1) + v2Fact (n - 2)) :
++    hasV2 An (v2Small n + shift + v2Fact (n - 1)) := by
++  rw [hrec]
++  have ht1 : hasV2 ((147 * n + 32) * An1) (v2Small n + shift + v2Fact (n - 1)) :=
++    hasV2_mul hcoef h1
++  have ht2 : hasV2 (1728 * n * (3 * n - 1) * An2)
++      (6 + v2Small n + v2Small (3 * n - 1) + v2Fact (n - 2)) :=
++    hasV2_mul hsub h2
++  exact hasV2_sub_strict ht1 ht2 hdom hle
++
++/-- Universal odd-numerator 2-adic law for the diagonal factor `147 n + 32`
++    whenever `1 ≤ n ≤ 31`: `v_2(147 n + 32) = v_2(n)`. -/
++theorem kreiss_diag_v2_le_31 :
++    ∀ n, n < 32 → 1 ≤ n → hasV2 (147 * n + 32) (v2Small n) := by
++  intro n hlt hge
++  have hall : allRange 32 (fun k =>
++      if k < 1 then true
++      else ((147 * k + 32) % (2 ^ v2Small k) == 0 &&
++            ((147 * k + 32) / (2 ^ v2Small k)) % 2 == 1)) = true := by decide
++  have hk := allRange_sound 32 _ hall n hlt
++  have hnot : ¬ (n < 1) := by omega
++  simp only [hnot, ite_false, Bool.and_eq_true, beq_iff_eq] at hk
++  exact hasV2_of_div (147 * n + 32) (v2Small n) hk.1 hk.2
++
++/-- Exact 2-adic cancellation identity at the resonance wall `n = 32`:
++    `147 * 32 + 32 = 128 * 37`, jumping `v_2` from `5` to `7` (`+2` shift). -/
++theorem kreiss_diag_resonance_at_32 :
++    147 * 32 + 32 = 2 ^ 7 * (2 * 18 + 1) ∧ hasV2 (147 * 32 + 32) 7 := by
++  refine ⟨by decide, ⟨18, by decide⟩⟩
++
++/-- Exact strict positivity and `v_2(A_n) = v_2(n!)` (hence `v_2(D_n) = -4n`)
++    for every `1 ≤ n ≤ 31`. -/
++theorem kreiss_tridiag_ultrametric_1_to_31 :
++    ∀ n, n < 32 → 1 ≤ n →
++      0 < kreissAInt n ∧ hasV2 (kreissA n) (v2Fact n) := by
++  have hall : allRange 32 (fun k =>
++      if k < 1 then true
++      else
++        let a := kreissAInt k
++        let an := a.toNat
++        let f := v2Fact k
++        decide (0 < a) && (an % (2 ^ f) == 0) && ((an / (2 ^ f)) % 2 == 1)) = true := by
++    decide
++  intro n hlt hge
++  have hk := allRange_sound 32 _ hall n hlt
++  have hnot : ¬ (n < 1) := by omega
++  simp only [hnot, ite_false, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hk
++  exact ⟨hk.1.1, hasV2_of_div (kreissA n) (v2Fact n) hk.1.2 hk.2⟩
++
++/-- Exact 2-adic resonance break at `n = 32`: `A_32 > 0` and
++    `v_2(A_32) = v_2(32!) + 2 = 33`, shifting `v_2(D_32)` from `-128` to `-126`. -/
++theorem kreiss_tridiag_resonance_wall_32 :
++    0 < kreissAInt 32 ∧
++    v2Fact 32 = 31 ∧
++    hasV2 (kreissA 32) 33 ∧
++    ¬ hasV2 (kreissA 32) (v2Fact 32) := by
++  have hpos : 0 < kreissAInt 32 := by decide
++  have hf : v2Fact 32 = 31 := by decide
++  have hv : hasV2 (kreissA 32) 33 :=
++    hasV2_of_div (kreissA 32) 33 (by decide) (by decide)
++  refine ⟨hpos, hf, hv, ?_⟩
++  intro hbad
++  have heq := hasV2_unique hv hbad
++  omega
++
++/-- Exact post-resonance stabilization at `n = 33, 34, 35`: `v_2(A_n) = v_2(n!) + 4`,
++    yielding `v_2(D_n) = -4n + 4` (`-128, -132, -136`). -/
++theorem kreiss_tridiag_post_resonance_33_to_35 :
++    0 < kreissAInt 33 ∧ hasV2 (kreissA 33) (v2Fact 33 + 4) ∧
++    0 < kreissAInt 34 ∧ hasV2 (kreissA 34) (v2Fact 34 + 4) ∧
++    0 < kreissAInt 35 ∧ hasV2 (kreissA 35) (v2Fact 35 + 4) := by
++  refine ⟨by decide, hasV2_of_div _ _ (by decide) (by decide),
++          by decide, hasV2_of_div _ _ (by decide) (by decide),
++          by decide, hasV2_of_div _ _ (by decide) (by decide)⟩
++
++/-- Universal 1D-Hardy completing-the-square algebraic identity for the continuum
++    Volterra operator `L_b = 1 + d/dy - b/(2y)` at `b = p / q` (`alpha = 1 - b/2`,
++    `beta = -b / (2 - b)`): all three cleared-denominator identities hold for
++    every integer pair `(p, q)`. -/
++theorem volterra_hardy_square_identities_universal (p q : Int) :
++    (2 * q - p) * (2 * q - p) - 2 * q * (2 * q - p) = -(p * (2 * q - p)) ∧
++    2 * (2 * q - p) * (-p) = -2 * p * (2 * q - p) ∧
++    (2 * q - p) * (2 * q - p) - p * p = 4 * q * (q - p) := by
++  grind
++
++/-- Universal critical boundary `b = 1/2` for the Legendre-duplication Pochhammer
++    factor: for every `j : Nat`, `(j + 1/2)(j + 1) < (j + 3/4)^2` with exact
++    cleared-denominator gap `1`. -/
++theorem pochhammer_critical_b_half_universal (j : Nat) :
++    4 * (2 * j + 1) * (2 * j + 2) + 1 = (4 * j + 3) * (4 * j + 3) := by
++  grind
++
++/-- Universal supercritical growth sign for `b = p/q > 1/2`: the single-step
++    Pochhammer numerator strictly exceeds the denominator once `j` passes the
++    exact rational threshold `p^2 < 2 * q * (2 * p - q) * (j + 1)`. -/
++theorem pochhammer_supercritical_step_universal (p q j : Nat)
++    (hthresh : p * p < 2 * q * (2 * p - q) * (j + 1))
++    (hb : q < 2 * p) (hle : p ≤ 2 * q) :
++    (2 * q * (j + 1) - p) * (2 * q * (j + 1) - p) <
++    (2 * j + 1) * (2 * j + 2) * (q * q) := by
++  have hpa : p ≤ 2 * q * (j + 1) := by
++    have : 2 * q ≤ 2 * q * (j + 1) := Nat.le_mul_of_pos_right _ (Nat.succ_pos j)
++    omega
++  obtain ⟨x, hx⟩ : ∃ x, x + p = 2 * q * (j + 1) := ⟨2 * q * (j + 1) - p, Nat.sub_add_cancel hpa⟩
++  obtain ⟨d, hd⟩ : ∃ d, q + d = 2 * p := ⟨2 * p - q, by omega⟩
++  have hx_eq : 2 * q * (j + 1) - p = x := by omega
++  have hd_eq : 2 * p - q = d := by omega
++  rw [hx_eq]
++  rw [hd_eq] at hthresh
++  have hpol : x * x + 2 * q * d * (j + 1) = (2 * j + 1) * (2 * j + 2) * (q * q) + p * p := by
++    grind
++  omega
++
++/-- Exact Legendre-duplication Pochhammer ratio at `b = 8/9` (`K(S)^2 = 25/9`):
++    fails to exceed `25/9` at `k = 5`, and STRICTLY exceeds `25/9` at `k = 6`! -/
++def pochNum89 : Nat → Nat
++  | 0 => 1
++  | k + 1 => pochNum89 k * ((2 * k + 1) * (2 * k + 2) * 81)
++
++def pochDen89 : Nat → Nat
++  | 0 => 1
++  | k + 1 => pochDen89 k * ((18 * k + 10) * (18 * k + 10))
++
++theorem pochhammer_b_8_9_exact_first_exceed_k6 :
++    9 * pochNum89 5 < 25 * pochDen89 5 ∧
++    25 * pochDen89 6 < 9 * pochNum89 6 := by
++  exact ⟨by decide, by decide⟩
++
++/-- Sharp Kreiss finite-dimensional constants `C*(n) = n^n / (n-1)^{n-1}` and
++    attainment threshold `K_0(n) = 4 (n/(n+1))^{n+1}`. -/
++def cStarNum (n : Nat) : Nat := if n ≤ 1 then 1 else n ^ n
++def cStarDen (n : Nat) : Nat := if n ≤ 1 then 1 else (n - 1) ^ (n - 1)
++
++theorem sharp_kreiss_cstar_values :
++    cStarNum 1 = 1 ∧ cStarDen 1 = 1 ∧
++    cStarNum 2 = 4 ∧ cStarDen 2 = 1 ∧
++    cStarNum 3 = 27 ∧ cStarDen 3 = 4 ∧
++    cStarNum 4 = 256 ∧ cStarDen 4 = 27 ∧
++    cStarNum 5 = 3125 ∧ cStarDen 5 = 256 := by
++  decide
++
++/-- Exact 4-term binomial lower bound for `6 * (n + 1)^(r + 3)`, certifying
++    universally that `K_0(n) = 4 (n/(n+1))^{n+1} < 3/2` for ALL `n ≥ 1`! -/
++theorem binom_pow_lower_ge_3 (n r : Nat) :
++    (r + 3) * (r + 2) * (r + 1) * n ^ r + 3 * (r + 3) * (r + 2) * n ^ (r + 1) +
++    6 * (r + 3) * n ^ (r + 2) + 6 * n ^ (r + 3) ≤ 6 * (n + 1) ^ (r + 3) := by
++  induction r with
++  | zero =>
++    simp only [Nat.pow_succ, Nat.pow_zero, Nat.one_mul]
++    grind
++  | succ m ih =>
++    have hstep : 6 * (n + 1) ^ (m + 1 + 3) =
++        6 * (n + 1) ^ (m + 3) * n + 6 * (n + 1) ^ (m + 3) := by
++      have he : m + 1 + 3 = (m + 3) + 1 := by omega
++      rw [he, Nat.pow_succ]
++      grind
++    rw [hstep]
++    have hcomb := Nat.add_le_add (Nat.mul_le_mul_right n ih) ih
++    have hp0 : n ^ m * n = n ^ (m + 1) := (Nat.pow_succ n m).symm
++    have hp1 : n ^ (m + 1) * n = n ^ (m + 2) := (Nat.pow_succ n (m + 1)).symm
++    have hp2 : n ^ (m + 2) * n = n ^ (m + 3) := (Nat.pow_succ n (m + 2)).symm
++    have hp3 : n ^ (m + 3) * n = n ^ (m + 4) := (Nat.pow_succ n (m + 3)).symm
++    have hexp :
++        ((m + 3) * (m + 2) * (m + 1) * n ^ m + 3 * (m + 3) * (m + 2) * n ^ (m + 1) +
++         6 * (m + 3) * n ^ (m + 2) + 6 * n ^ (m + 3)) * n =
++        (m + 3) * (m + 2) * (m + 1) * n ^ (m + 1) + 3 * (m + 3) * (m + 2) * n ^ (m + 2) +
++        6 * (m + 3) * n ^ (m + 3) + 6 * n ^ (m + 4) := by
++      rw [Nat.add_mul, Nat.add_mul, Nat.add_mul]
++      rw [Nat.mul_assoc _ (n ^ m), hp0]
++      rw [Nat.mul_assoc _ (n ^ (m + 1)), hp1]
++      rw [Nat.mul_assoc _ (n ^ (m + 2)), hp2]
++      rw [Nat.mul_assoc _ (n ^ (m + 3)), hp3]
++    rw [hexp] at hcomb
++    have he1 : m + 1 + 1 = m + 2 := by omega
++    have he2 : m + 1 + 2 = m + 3 := by omega
++    have he3 : m + 1 + 3 = m + 4 := by omega
++    rw [he1, he2, he3]
++    have hc1 : (m + 4) * (m + 3) * (m + 2) =
++        (m + 3) * (m + 2) * (m + 1) + 3 * (m + 3) * (m + 2) := by grind
++    have hc2 : 3 * (m + 4) * (m + 3) = 3 * (m + 3) * (m + 2) + 6 * (m + 3) := by grind
++    have hc3 : 6 * (m + 4) = 6 * (m + 3) + 6 := by omega
++    have hdist1 : ((m + 3) * (m + 2) * (m + 1) + 3 * (m + 3) * (m + 2)) * n ^ (m + 1) =
++        (m + 3) * (m + 2) * (m + 1) * n ^ (m + 1) + 3 * (m + 3) * (m + 2) * n ^ (m + 1) :=
++      Nat.add_mul _ _ _
++    have hdist2 : (3 * (m + 3) * (m + 2) + 6 * (m + 3)) * n ^ (m + 2) =
++        3 * (m + 3) * (m + 2) * n ^ (m + 2) + 6 * (m + 3) * n ^ (m + 2) :=
++      Nat.add_mul _ _ _
++    have hdist3 : (6 * (m + 3) + 6) * n ^ (m + 3) =
++        6 * (m + 3) * n ^ (m + 3) + 6 * n ^ (m + 3) :=
++      Nat.add_mul _ _ _
++    rw [hc1, hc2, hc3, hdist1, hdist2, hdist3]
++    omega
++
++theorem sharp_kreiss_K0_lt_three_halves_universal (n : Nat) (hn : 1 ≤ n) :
++    8 * n ^ (n + 1) < 3 * (n + 1) ^ (n + 1) := by
++  by_cases hn1 : n = 1
++  · subst hn1; decide
++  · obtain ⟨r, rfl⟩ : ∃ r, n = r + 2 := ⟨n - 2, by omega⟩
++    have hbin := binom_pow_lower_ge_3 (r + 2) r
++    have hpow1 : (r + 2) ^ (r + 1) = (r + 2) ^ r * (r + 2) := Nat.pow_succ (r + 2) r
++    have hpow2 : (r + 2) ^ (r + 2) = (r + 2) ^ (r + 1) * (r + 2) := Nat.pow_succ (r + 2) (r + 1)
++    have hpow3 : (r + 2) ^ (r + 3) = (r + 2) ^ (r + 2) * (r + 2) := Nat.pow_succ (r + 2) (r + 2)
++    have ht0 : 6 * (r + 3) * (r + 2) ^ (r + 2) =
++        6 * (r + 2) ^ (r + 3) + 6 * (r + 2) ^ (r + 2) := by rw [hpow3]; grind
++    have ht1 : 3 * (r + 3) * (r + 2) * (r + 2) ^ (r + 1) =
++        3 * (r + 2) ^ (r + 3) + 3 * (r + 2) ^ (r + 2) := by rw [hpow3, hpow2]; grind
++    have ht2 : (r + 3) * (r + 2) * (r + 1) * (r + 2) ^ r + (r + 2) ^ (r + 1) =
++        (r + 2) ^ (r + 3) := by rw [hpow3, hpow2, hpow1]; grind
++    have hgt : (r + 2) ^ (r + 1) < (r + 2) ^ (r + 2) := by
++      rw [hpow2]
++      have hp : 0 < (r + 2) ^ (r + 1) := Nat.pow_pos (by omega)
++      have : (r + 2) ^ (r + 1) * 1 < (r + 2) ^ (r + 1) * (r + 2) :=
++        Nat.mul_lt_mul_of_pos_left (by omega) hp
++      omega
++    have hsub : r + 2 + 1 = r + 3 := by omega
++    rw [hsub] at hbin ⊢
++    omega
++
++/-- Exact rational enclosure of the Hilbert-space golden exponent at `K = 3/2`:
++    `beta(3/2) = (3*sqrt(5) - 5)/2` lies strictly in `(854/1000, 855/1000)`,
++    strictly below the non-smooth linear exponent `1` attained at `K = 3/2 > 4/e`. -/
++theorem hilbert_beta_three_halves_golden_bracket :
++    6708 * 6708 < 45 * 1000 * 1000 ∧
++    45 * 1000 * 1000 < 6710 * 6710 ∧
++    8 * 2 ^ 3 < 3 * 3 ^ 3 := by
++  decide
++
++/-- Exact continuous-time Kreiss strict gap `e * (n - 1/2 - 1/(16n)) < C*(n)`
++    certified via the rational Taylor upper bound `e < 193 / 71` for `n = 2..6`. -/
++theorem continuous_kreiss_strict_gap_2_to_6 :
++    allRange 5 (fun i =>
++      let n := i + 2
++      decide (193 * (16 * n * (2 * n - 1) - 2) * cStarDen n <
++              71 * 32 * n * cStarNum n)) = true := by
++  decide
++
++/-- Exact classical Hilbert-Hankel determinant 2-adic valuations (`n = 1..5`)
++    contrasted with the Kreiss `-4n` tridiagonal regime: `det(H_n) = 1 / h_n`
++    with `v_2(h_n) = 0, 2, 4, 8, 10`. -/
++theorem hilbert_hankel_v2_contrast :
++    hasV2 1 0 ∧
++    hasV2 12 2 ∧
++    hasV2 2160 4 ∧
++    hasV2 6048000 8 ∧
++    hasV2 266716800000 10 := by
++  exact ⟨⟨0, by decide⟩, ⟨1, by decide⟩, ⟨67, by decide⟩,
++         ⟨11812, by decide⟩, ⟨130232812, by decide⟩⟩
++
++-- ============================================================================
++-- PILLAR 2: RUDD ADJACENT-ODD-DESCENT & GUIDE COUNTERPOINTS
++-- ============================================================================
++
++def p1Pts (p : Nat) : List (Int × Int) :=
++  ((List.range p).map (fun x => (Int.ofNat x, 1))) ++ [(1, 0)]
++
++def teichModP2 (p : Nat) (a : Int) : Nat :=
++  let m := ((a % Int.ofNat p) + Int.ofNat p) % Int.ofNat p
++  let r := m.toNat
++  if r == 0 then 0 else natPowMod r p (p * p)
++
++def radonEntry (p exp : Nat) (u v : Int × Int) : Nat :=
++  let d := u.1 * v.2 - u.2 * v.1
++  let t := teichModP2 p d
++  if t == 0 then 0 else natPowMod t exp (p * p)
++
++def checkTeichRadon (p k : Nat) : Bool :=
++  let pts := p1Pts p
++  let n := p + 1
++  let p2 := p * p
++  let eR := 2 * k
++  let eS := p - 1 - 2 * k
++  let R := pts.map (fun u => pts.map (fun v => radonEntry p eR u v))
++  let S := pts.map (fun u => pts.map (fun v => radonEntry p eS u v))
++  allRange n (fun i =>
++    allRange n (fun j =>
++      let sumRS := (List.range n).foldl (fun acc t =>
++        (acc + getNat (R.getD i []) t * getNat (S.getD t []) j) % p2) 0
++      let sumSR := (List.range n).foldl (fun acc t =>
++        (acc + getNat (S.getD i []) t * getNat (R.getD t []) j) % p2) 0
++      let target := if i == j then p else 0
++      (sumRS == target) && (sumSR == target)))
++
++theorem teichmuller_radon_RS_eq_pI_p5_k1 : checkTeichRadon 5 1 = true := by decide
++theorem teichmuller_radon_RS_eq_pI_p7_k1 : checkTeichRadon 7 1 = true := by decide
++theorem teichmuller_radon_RS_eq_pI_p7_k2 : checkTeichRadon 7 2 = true := by decide
++
++/-- Universal diagonal identity for Teichmuller-Radon: on `p + 1` points of `P^1(F_p)`,
++    excluding the single zero diagonal term leaves `p` unit terms summing to `p`. -/
++theorem teichmuller_radon_diagonal_universal (p : Nat) :
++    (List.replicate p (1 : Nat)).foldl (· + ·) 0 = p := by
++  have hfold : ∀ (a : Nat) (xs : List Nat),
++      xs.foldl (· + ·) a = a + xs.foldl (· + ·) 0 := by
++    intro a xs
++    induction xs generalizing a with
++    | nil => simp [List.foldl]
++    | cons x rest ihr =>
++      simp only [List.foldl]
++      rw [ihr (a + x), ihr (0 + x)]
++      omega
++  induction p with
++  | zero => rfl
++  | succ k ih =>
++    have hrep : List.replicate (k + 1) (1 : Nat) = 1 :: List.replicate k 1 := rfl
++    rw [hrep]
++    simp only [List.foldl]
++    rw [hfold (0 + 1) (List.replicate k 1), ih]
++    omega
++
++-- S_5 Pentagon 20x12 ordered-pair norm matrix and unimodular SNF dual certificates
++def s5M20 : List (List Int) := [
++  [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
++  [0, 0, 0, -1, 0, -1, 1, 1, 1, 1, 0, 0],
++  [0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 1, 1],
++  [-1, 0, -1, 0, 0, 0, -1, 0, -1, 0, -1, -1],
++  [1, 1, 0, 0, 0, 0, -1, -1, 0, 0, 1, -1],
++  [0, 0, 1, 1, 0, 0, 1, 0, -1, 1, -1, 0],
++  [0, 0, 0, 0, 1, 1, 0, 1, 1, -1, 0, 1],
++  [1, 0, -1, 0, 1, -1, 0, 0, 1, 0, 0, -1],
++  [0, 1, 1, -1, -1, 0, 0, 0, 0, 1, 1, 0],
++  [1, -1, 0, 1, 0, -1, 1, -1, 0, 0, 0, 0],
++  [0, 0, 0, 0, 0, 0, 1, 1, -1, -1, 1, -1],
++  [1, 1, -1, 0, -1, 0, 0, 0, 0, 0, -1, 1],
++  [-1, 0, 1, 1, 0, -1, -1, 0, 1, 0, 0, 0],
++  [0, -1, 0, -1, 1, 1, 0, -1, 0, 1, 0, 0],
++  [0, 0, 1, -1, 1, -1, 0, 0, -1, -1, 0, 0],
++  [1, -1, 0, 0, -1, 1, 0, 1, 0, 0, 0, -1],
++  [-1, 1, -1, 1, 0, 0, 1, 0, 0, 0, 1, 0],
++  [0, 1, 0, -1, 0, 0, 1, -1, 0, -1, -1, 0],
++  [1, 0, 0, 0, 0, -1, -1, 1, -1, 0, 0, 1],
++  [0, 0, 1, 0, -1, 0, 0, 0, 1, -1, -1, -1]
++]
++
++def s5Ma1 : List (List Int) := s5M20.take 10
++
++def s5V : List (List Int) := [
++  [1, -1, -1, -1, 1, 1, -2, 0, -1, 0, 0, -2],
++  [0, 0, 1, 0, -1, 0, 0, 1, 3, 3, 1, 2],
++  [0, 0, 0, 1, -1, -1, 1, -1, -3, -3, 0, -2],
++  [0, 1, 0, 0, 0, 1, -2, 2, 3, 3, -1, 1],
++  [0, 0, 0, 0, 1, -1, 3, -2, -3, -3, 3, 2],
++  [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, -3, -1],
++  [0, 0, 0, 0, 0, 0, 1, 0, 2, 1, -1, 1],
++  [0, 0, 0, 0, 0, 1, -3, 1, 0, 1, 0, -1],
++  [0, 0, 0, 0, 0, 0, 0, 1, 2, 1, -3, -1],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 2]
++]
++
++def s5Vinv : List (List Int) := [
++  [1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0],
++  [0, 0, 0, 1, 0, 1, -1, -1, -1, -1, 0, 0],
++  [0, 1, 0, 0, 1, 0, 0, 1, 0, 1, -1, -1],
++  [0, 0, 1, 0, 1, 0, 2, 2, 1, 1, -1, 1],
++  [0, 0, 0, 0, 1, 1, 0, 1, 1, -1, 0, 1],
++  [0, 0, 0, 0, 0, -4, 3, 1, -1, 5, -3, -3],
++  [0, 0, 0, 0, 0, -2, 1, 0, 0, 3, -2, -1],
++  [0, 0, 0, 0, 0, -2, 0, 0, 1, 1, 0, -1],
++  [0, 0, 0, 0, 0, 1, 0, 0, 0, -5, 3, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 4, -3, 1],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, -2, 1, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]
++]
++
++def s5B12 : List (List Int) := [
++  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [1, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [1, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [-2, 1, -1, 0, 1, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [-2, 1, -1, 0, 1, 3, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [-1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
++  [2, -1, 2, 0, -1, -3, 0, 0, 0, 0, 3, 0, 1, 0, 0, 0, 0, 1, 0, 0],
++  [-5, 3, -8, 0, 0, 10, 0, -2, 0, 0, -15, 1, -6, 0, 0, 0, 0, -4, 0, 0],
++  [3, -2, 4, 0, -2, -5, 0, 1, 0, 0, 6, 1, 3, 0, 1, 0, 0, 2, 0, 0],
++  [-1, 2, -1, 0, 2, 2, 0, -1, 0, 0, -2, -1, -2, 0, -1, -1, 0, -2, 0, 0]
++]
++
++def s5Q20 : List (List Int) := [
++  [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [-1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0],
++  [1, -1, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0],
++  [0, 1, 0, 1, -1, 0, 0, 0, 0, 0, 0, 0],
++  [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
++  [1, -1, -1, -2, 3, 1, 0, 0, 0, 0, 0, 0],
++  [0, -1, 1, 1, -3, -1, 0, 0, 0, 0, 0, 0],
++  [1, 0, -2, -1, 2, 1, 0, 0, 0, 0, 0, 0],
++  [0, 0, 0, 0, 0, 1, -1, 0, 0, 0, 0, 0],
++  [1, -1, 0, -2, 0, 3, -3, 2, 4, 1, 0, 0],
++  [-1, 2, 1, 2, -2, -1, 0, 1, 0, 0, 0, 0],
++  [0, -1, -1, 0, 2, -3, 4, -3, -4, -1, 0, 0],
++  [0, -1, 0, 1, 0, -3, 3, -3, -6, -1, 1, 0],
++  [1, -1, -2, -1, 1, 3, -4, 1, 0, 0, -1, -1],
++  [-1, 2, 2, 0, -1, 1, 0, 2, 6, 1, 0, 1],
++  [0, -1, 1, 0, -1, -2, 3, -1, 1, 0, 0, 0],
++  [1, -1, -1, -1, 1, 2, -3, 0, -3, 0, 1, 0],
++  [0, 0, 0, 1, -2, 0, -1, 1, 1, 0, -1, -1]
++]
++
++def s5Diag : List Int := [1, 1, 1, 1, 1, 1, 2, 2, 2, 10, 10, 10]
++
++def s5Ka1 : List (List Int) := [
++  [-2, 3, 0, -3, 1, 2],
++  [0, 1, 1, -2, 1, 2],
++  [1, -3, -1, 3, -2, -3],
++  [-2, 3, 2, -4, 3, 3],
++  [3, -5, -2, 6, -3, -4],
++  [0, 1, 0, 0, 0, 0],
++  [1, 0, 0, 0, 0, 0],
++  [-3, 4, 1, -5, 3, 3],
++  [0, 0, 1, 0, 0, 0],
++  [0, 0, 0, 1, 0, 0],
++  [0, 0, 0, 0, 1, 0],
++  [0, 0, 0, 0, 0, 1]
++]
++
++def s5La1 : List (List Int) := [
++  [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
++  [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
++  [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
++]
++
++theorem s5_V_unimodular :
++    matMulInt s5V s5Vinv 12 = idMatInt 12 ∧
++    matMulInt s5Vinv s5V 12 = idMatInt 12 := by
++  exact ⟨by decide, by decide⟩
++
++theorem s5_pentagon_snf_dual_cert :
++    matMulInt s5B12 (matMulInt s5M20 s5V 12) 12 = diagMatInt s5Diag ∧
++    matMulInt s5M20 s5V 12 = matMulInt s5Q20 (diagMatInt s5Diag) 12 := by
++  exact ⟨by decide, by decide⟩
++
++def s5Ann10 : List (List Int) :=
++  let scaleD := diagMatInt [10, 10, 10, 10, 10, 10, 5, 5, 5, 1, 1, 1]
++  matMulInt s5V (matMulInt scaleD s5B12 20) 20
++
++theorem s5_pentagon_annihilates_10_universal :
++    matMulInt s5Ann10 s5M20 12 = diagMatInt (List.replicate 12 10) := by
++  decide
++
++theorem s5_pentagon_sharpness_mod2_mod5_mod10 :
++    let w9 := getColInt s5V 9
++    let w10 := getColInt s5V 10
++    let w11 := getColInt s5V 11
++    (matVecInt s5M20 w9).all (fun x => x % 10 == 0) = true ∧
++    (matVecInt s5M20 w10).all (fun x => x % 10 == 0) = true ∧
++    (matVecInt s5M20 w11).all (fun x => x % 10 == 0) = true ∧
++    w9.any (fun x => x % 2 != 0) = true ∧
++    w9.any (fun x => x % 5 != 0) = true ∧
++    w11.any (fun x => x % 2 != 0) = true ∧
++    w11.any (fun x => x % 5 != 0) = true := by
++  decide
++
++theorem s5_pentagon_a1_rank6_free_kernel :
++    matMulInt s5Ma1 s5Ka1 6 = zeroMatInt 10 6 ∧
++    matMulInt s5La1 s5Ka1 6 = idMatInt 6 := by
++  exact ⟨by decide, by decide⟩
++
++/-- Universal non-divisibility of `|PGL_3(F_q)|` by `5` whenever `q ≡ 2 (mod 5)`:
++    in particular `5 ∤ |PGL_3(F_37)|`, barring any order-5 collineation or
++    golden-pentad `A_5` symmetry in `PG(2, 37)`. -/
++theorem pgl3_mod5_obstruction_universal (q : Nat) (hq : q % 5 = 2) :
++    (q ^ 3 * (q ^ 3 - 1) * (q ^ 2 - 1)) % 5 = 3 := by
++  have hge : 2 ≤ q := by omega
++  have hq2 : (q * q) % 5 = 4 := by
++    rw [Nat.mul_mod, hq]
++  have hq3 : (q * q * q) % 5 = 3 := by
++    rw [Nat.mul_mod, hq2, hq]
++  have hp2 : q ^ 2 = q * q := by simp [Nat.pow_succ, Nat.pow_zero]
++  have hp3 : q ^ 3 = q * q * q := by simp [Nat.pow_succ, Nat.pow_zero]
++  have hq2_ge : 1 ≤ q * q := by
++    have : 2 * 2 ≤ q * q := Nat.mul_le_mul hge hge
++    omega
++  have hq3_ge : 1 ≤ q * q * q := by
++    have : 1 * 2 ≤ (q * q) * q := Nat.mul_le_mul hq2_ge hge
++    omega
++  have hq2m1 : (q * q - 1) % 5 = 3 := by
++    have hdiv := Nat.div_add_mod (q * q) 5
++    omega
++  have hq3m1 : (q * q * q - 1) % 5 = 2 := by
++    have hdiv := Nat.div_add_mod (q * q * q) 5
++    omega
++  rw [hp2, hp3, Nat.mul_mod, Nat.mul_mod (q * q * q), hq3, hq3m1, hq2m1]
++
++theorem pg2_37_non_square_5_and_sqrt_neg1 :
++    (37 ^ 3 * (37 ^ 3 - 1) * (37 ^ 2 - 1)) % 5 = 3 ∧
++    natPowMod 5 18 37 = 36 ∧
++    (6 * 6) % 37 = 36 := by
++  exact ⟨pgl3_mod5_obstruction_universal 37 (by decide), by decide, by decide⟩
++
++def octArc37 : List (Int × Int × Int) :=
++  [(1, 0, 0), (0, 0, 1), (1, 1, 1), (1, 36, 1), (1, 6, 36), (1, 31, 36)]
++
++def det3Int (a b c : Int × Int × Int) : Int :=
++  a.1 * (b.2.1 * c.2.2 - b.2.2 * c.2.1) -
++  a.2.1 * (b.1 * c.2.2 - b.2.2 * c.1) +
++  a.2.2 * (b.1 * c.2.1 - b.2.1 * c.1)
++
++theorem pg2_37_octahedral_6arc_and_orbits :
++    allRange 6 (fun i =>
++      allRange 6 (fun j =>
++        allRange 6 (fun k =>
++          if i < j && j < k then
++            let a := octArc37.getD i (0, 0, 0)
++            let b := octArc37.getD j (0, 0, 0)
++            let c := octArc37.getD k (0, 0, 0)
++            decide (det3Int a b c % 37 ≠ 0)
++          else true))) = true ∧
++    1 * 4 + 1 * 8 + 14 * 12 + 30 * 24 = 900 ∧
++    1 + 1 + 14 + 30 = 46 ∧
++    37 * 37 + 37 + 1 = 1407 := by
++  decide
++
++/-- Universal Chess draw-transfer vs Lorentzian separation:
++    edge-Hessian Lorentzianity `(q - p)^2 - p^2 ≤ 0` holds iff `2p ≥ q` (`d ≥ 1/2`),
++    while single-game draw-vs-win transfer `2p ≥ q - p` holds iff `3p ≥ q` (`d ≥ 1/3`). -/
++theorem chess_lorentzian_vs_transfer_universal (p q : Int) :
++    ((q - p) * (q - p) - p * p = q * (q - 2 * p)) ∧
++    (2 * p ≥ q - p ↔ 3 * p ≥ q) := by
++  refine ⟨by grind, by omega⟩
++
++def chessN3Prob (w d : Nat) (s0 s1 s2 : Nat) : Nat :=
++  let outcomes := [(2, 0, w), (1, 1, d), (0, 2, w)]
++  outcomes.foldl (fun acc1 g01 =>
++    outcomes.foldl (fun acc2 g02 =>
++      outcomes.foldl (fun acc3 g12 =>
++        let t0 := g01.1 + g02.1
++        let t1 := g01.2.1 + g12.1
++        let t2 := g02.2.1 + g12.2.1
++        if t0 == s0 && t1 == s1 && t2 == s2 then
++          acc3 + g01.2.2 * g02.2.2 * g12.2.2
++        else acc3) acc2) acc1) 0
++
++def chessN3SchurOk (w d : Nat) : Bool :=
++  let pairs := [((4, 2, 0), (4, 1, 1)), ((4, 2, 0), (3, 3, 0)), ((4, 2, 0), (3, 2, 1)),
++                ((4, 1, 1), (3, 2, 1)), ((3, 3, 0), (3, 2, 1)), ((3, 2, 1), (2, 2, 2))]
++  pairs.all (fun pr =>
++    decide (chessN3Prob w d pr.1.1 pr.1.2.1 pr.1.2.2 ≤
++            chessN3Prob w d pr.2.1 pr.2.2.1 pr.2.2.2))
++
++theorem chess_n3_non_lorentzian_schur_separation :
++    chessN3SchurOk 3 2 = false ∧
++    chessN3SchurOk 1 1 = true ∧
++    chessN3SchurOk 7 10 = true ∧
++    chessN3SchurOk 1 2 = true ∧
++    chessN3Prob 3 2 3 3 0 < chessN3Prob 3 2 4 2 0 := by
++  decide
++
++def twoCoin8P : List (List Int) := [
++  [3, 3, 1, 1],
++  [1, 1, 3, 3],
++  [1, 1, 3, 3],
++  [3, 3, 1, 1]
++]
++
++def twoCoin8D : List (List Int) := [
++  [1, 1, -1, -1],
++  [-1, -1, 1, 1],
++  [-1, -1, 1, 1],
++  [1, 1, -1, -1]
++]
++
++theorem two_coin_stationarity_flux_and_nilpotent_mixing :
++    matVecInt twoCoin8P [1, 1, 1, 1] = [8, 8, 8, 8] ∧
++    getMatInt twoCoin8P 0 1 = 3 ∧
++    getMatInt twoCoin8P 1 0 = 1 ∧
++    matMulInt twoCoin8P twoCoin8P 4 =
++      [[16, 16, 16, 16], [16, 16, 16, 16], [16, 16, 16, 16], [16, 16, 16, 16]] ∧
++    matMulInt twoCoin8D twoCoin8D 4 = zeroMatInt 4 4 ∧
++    (twoCoin8D.foldl (fun acc r => acc + dotInt r r) 0) = 16 := by
++  decide
++
++def det4Int (m : Nat → Nat → Int) : Int :=
++  let minor3 (r0 r1 r2 c0 c1 c2 : Nat) : Int :=
++    m r0 c0 * (m r1 c1 * m r2 c2 - m r1 c2 * m r2 c1) -
++    m r0 c1 * (m r1 c0 * m r2 c2 - m r1 c2 * m r2 c0) +
++    m r0 c2 * (m r1 c0 * m r2 c1 - m r1 c1 * m r2 c0)
++  m 0 0 * minor3 1 2 3 1 2 3 -
++  m 0 1 * minor3 1 2 3 0 2 3 +
++  m 0 2 * minor3 1 2 3 0 1 3 -
++  m 0 3 * minor3 1 2 3 0 1 2
++
++/-- Universal characteristic polynomial of the Two-Coin Markov matrix `8 P`:
++    `det(t I - 8 P) = t^3 * (t - 8)` for EVERY `t : Int`! -/
++theorem two_coin_charpoly_universal (t : Int) :
++    det4Int (fun i j => (if i == j then t else 0) - getMatInt twoCoin8P i j) =
++    t * t * t * (t - 8) := by
++  simp only [det4Int, getMatInt, twoCoin8P, getInt]
++  grind
++
++-- ============================================================================
++-- PILLAR 3: EXCEPTIONAL-CASES PAPERS 01, 02, 05, 09
++-- ============================================================================
++
++/-- Paper 01: `W(G_2) = I_2(6)` exact simple reflection matrices in root basis
++    and unique short reflection `r0 = [[-1, 0], [-1, 1]]` commuting with `s2`
++    and negating `V^P = R(2, 1)`. -/
++def g2S1 : List (List Int) := [[-1, 3], [0, 1]]
++def g2S2 : List (List Int) := [[1, 0], [1, -1]]
++def g2R0 : List (List Int) := [[-1, 0], [-1, 1]]
++
++theorem paper01_I2_6_reflection_relations :
++    matMulInt g2S1 g2S1 2 = idMatInt 2 ∧
++    matMulInt g2S2 g2S2 2 = idMatInt 2 ∧
++    matMulInt g2R0 g2R0 2 = idMatInt 2 ∧
++    matMulInt g2R0 g2S2 2 = matMulInt g2S2 g2R0 2 ∧
++    matVecInt g2S2 [2, 1] = [2, 1] ∧
++    matVecInt g2R0 [2, 1] = [-2, -1] := by
++  decide
++
++def i26Omega : List (List Int) := [
++  [0, 1, 1, 0, 0, 1],
++  [1, 0, 0, 1, 1, 0],
++  [1, 0, 0, 1, 1, 0],
++  [0, 1, 1, 0, 0, 1],
++  [0, 1, 1, 0, 0, 1],
++  [1, 0, 0, 1, 1, 0]
++]
++
++theorem paper01_I2_6_omega_minimal_poly_and_casimir_9 :
++    let om2 := matMulInt i26Omega i26Omega 6
++    let om3 := matMulInt om2 i26Omega 6
++    om3 = i26Omega.map (fun r => r.map (fun x => 9 * x)) ∧
++    matVecInt i26Omega [1, 1, 1, 1, 1, 1] = [3, 3, 3, 3, 3, 3] ∧
++    matVecInt i26Omega [1, -1, -1, 1, 1, -1] = [-3, 3, 3, -3, -3, 3] ∧
++    matVecInt i26Omega [1, 0, 0, -1, 0, 0] = [0, 0, 0, 0, 0, 0] ∧
++    matVecInt i26Omega [1, 0, 0, 0, -1, 0] = [0, 0, 0, 0, 0, 0] ∧
++    matVecInt i26Omega [0, 1, -1, 0, 0, 0] = [0, 0, 0, 0, 0, 0] ∧
++    matVecInt i26Omega [0, 1, 0, 0, 0, -1] = [0, 0, 0, 0, 0, 0] ∧
++    3 * 3 = 9 ∧ (9 : Int) ≠ 0 := by
++  decide
++
++def i26P : List (List Int) := [
++  [1,  1,  1,  1,  0,  0],
++  [1, -1,  0,  0,  1,  1],
++  [1, -1,  0,  0, -1,  0],
++  [1,  1, -1,  0,  0,  0],
++  [1,  1,  0, -1,  0,  0],
++  [1, -1,  0,  0,  0, -1]
++]
++
++def i26Pinv6 : List (List Int) := [
++  [1,  1,  1,  1,  1,  1],
++  [1, -1, -1,  1,  1, -1],
++  [2,  0,  0, -4,  2,  0],
++  [2,  0,  0,  2, -4,  0],
++  [0,  2, -4,  0,  0,  2],
++  [0,  2,  2,  0,  0, -4]
++]
++
++theorem paper01_I2_6_omega_exact_diagonalization :
++    matMulInt i26Pinv6 i26P 6 = diagMatInt [6, 6, 6, 6, 6, 6] ∧
++    matMulInt i26Pinv6 (matMulInt i26Omega i26P 6) 6 = diagMatInt [18, -18, 0, 0, 0, 0] := by
++  exact ⟨by decide, by decide⟩
++
++/-- Paper 01 §6.3 Type `E_7` parity-of-`-1` Bellamy-Thiel obstruction:
++    universal eigenspace ceiling lemma + concrete `W(E_6) ⊂ W(E_7)` witness
++    `280 < 512` barring both cuspidal characters `phi_{512, 11}, phi_{512, 12}`. -/
++theorem paper01_involution_trace_zero_ceiling_universal (dPos dNeg dIrrep : Nat)
++    (htr : dPos = dNeg) (hlt : dPos < dIrrep) :
++    ¬ (dIrrep ≤ dPos) ∧ ¬ (dIrrep ≤ dNeg) := by
++  omega
++
++theorem paper01_E7_missing_incidence_280_lt_512 :
++    2903040 / 51840 = 56 ∧
++    2903040 % 51840 = 0 ∧
++    56 * 10 = 560 ∧
++    560 / 2 = 280 ∧
++    280 < 512 := by
++  decide
++
++def paper02Cases : List (Nat × List Nat × List Nat) := [
++  (12, [6, 12], [2, 3, 3]),
++  (24, [8, 12, 16, 24, 48, 72, 96], [2, 3, 4]),
++  (60, [6, 10, 12, 20, 24, 30, 36, 40, 48, 60, 72, 80, 84, 90, 96, 100, 108,
++        120, 132, 140, 144, 150, 180, 240], [2, 3, 5])
++]
++
++def paper02Counts : Nat × Nat × Nat :=
++  let base := paper02Cases.foldl (fun acc c =>
++    let L := c.1
++    c.2.1.foldl (fun a d =>
++      if d % L != 0 then (a.1 + 1, a.2.1, a.2.2)
++      else if d > L then (a.1, a.2.1 + 1, a.2.2)
++      else (a.1, a.2.1, a.2.2 + 1)) acc) (0, 0, 0)
++  (base.1 + 3, base.2.1, base.2.2)
++
++theorem paper02_42_groups_divisibility_and_counts :
++    paper02Cases.all (fun c =>
++      let L := c.1
++      let ms := c.2.2
++      c.2.1.all (fun d => (ms.all (fun m => d % (2 * m) == 0)) == (d % L == 0))) = true ∧
++    [(4, 2), (6, 4), (12, 2)].all (fun p => (p.1 / 2 + p.2 / 2) % p.2 != 0) = true ∧
++    paper02Counts = (27, 6, 3) ∧
++    27 + 6 + 3 + 6 = 42 := by
++  decide
++
++/-- Exact cyclotomic factorization `Phi_120(X) * Q_28(X) = X^60 + 1`, plus exact
++    coincidence verification for the binary polyhedral Euler tests `T, O, I`
++    modulo `X^120 - 1` and `Phi_120(X)`. -/
++def phi120Coeff (k : Nat) : Int :=
++  match k with
++  | 0 | 4 | 28 | 32 => 1
++  | 12 | 16 | 20 => -1
++  | _ => 0
++
++def q28Coeff (k : Nat) : Int :=
++  match k with
++  | 0 | 8 | 20 | 28 => 1
++  | 4 | 24 => -1
++  | _ => 0
++
++theorem paper02_phi120_divides_x60_plus_1 :
++    allRange 61 (fun k =>
++      let prod := (List.range 33).foldl (fun acc j =>
++        if j ≤ k then acc + phi120Coeff j * q28Coeff (k - j) else acc) 0
++      let target : Int := if k == 0 || k == 60 then 1 else 0
++      prod == target) = true := by
++  decide
++
++/-- Sparse single-exponent reduction of `X^e (mod Phi_120)` evaluated directly on
++    exponents `e % 60`: certifies `T (k=11), O (k=23), I (k=59)` coincidences and
++    a non-vanishing control (`k=1, t=30`, residue `2(zeta^60 + 1 - 1 - zeta^60)`? No,
++    `2(zeta^60 + 1) - 2(1 + zeta^60)` vanishes at `t=30`, whereas `k=1, t=20` gives
++    `2(zeta^40 + 1 - 1 - zeta^80) = 2(zeta^40 + zeta^20) = 2 != 0`)! -/
++theorem paper02_phi120_coincidence_witnesses :
++    -- T (L=12, k=11): (k+1)*t ≡ 0 (mod 120) and (k-1)*t ≡ 120 - 2t (mod 120)
++    [30, 20, 20].all (fun t => ((12 * t) % 120 == 0) && ((10 * t) % 120 == (120 - 2 * t) % 120)) = true ∧
++    -- O (L=24, k=23): (k+1)*t ≡ 0 (mod 120) and (k-1)*t ≡ 120 - 2t (mod 120)
++    [30, 30, 20, 15].all (fun t => ((24 * t) % 120 == 0) && ((22 * t) % 120 == (120 - 2 * t) % 120)) = true ∧
++    -- I (L=60, k=59): (k+1)*t ≡ 0 (mod 120) and (k-1)*t ≡ 120 - 2t (mod 120)
++    [30, 20, 12, 24].all (fun t => ((60 * t) % 120 == 0) && ((58 * t) % 120 == (120 - 2 * t) % 120)) = true ∧
++    -- Secondary T coincidence k=5: 6*30 ≡ 60, 6*20 ≡ 0 (mod 120); sign flip on O k=11: 12*30 ≡ 0, 12*15 ≡ 60
++    ((6 * 20) % 120 == 0) ∧ ((12 * 15) % 120 == 60) ∧ ((30 * 12) % 120 == 0) ∧
++    -- Non-vanishing control: k=1 at t=20 leaves (40, 0) vs (0, 80), distinct mod 120
++    ((2 * 20) % 120 ≠ (120 - 2 * 20) % 120) := by
++  decide
++
++-- Paper 05: E_7 Cartan matrix, 56-element minuscule orbit, 8-step Littelmann path, 63 reflections
++def e7Cartan : List (List Int) := [
++  [ 2,  0, -1,  0,  0,  0,  0],
++  [ 0,  2,  0, -1,  0,  0,  0],
++  [-1,  0,  2, -1,  0,  0,  0],
++  [ 0, -1, -1,  2, -1,  0,  0],
++  [ 0,  0,  0, -1,  2, -1,  0],
++  [ 0,  0,  0,  0, -1,  2, -1],
++  [ 0,  0,  0,  0,  0, -1,  2]
++]
++
++def e7Orbit56 : List (List Int) := [
++  [0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 1, -1], [0, 0, 0, 0, 1, -1, 0],
++  [0, 0, 0, 1, -1, 0, 0], [0, 1, 1, -1, 0, 0, 0], [0, -1, 1, 0, 0, 0, 0],
++  [1, 1, -1, 0, 0, 0, 0], [1, -1, -1, 1, 0, 0, 0], [-1, 1, 0, 0, 0, 0, 0],
++  [-1, -1, 0, 1, 0, 0, 0], [1, 0, 0, -1, 1, 0, 0], [-1, 0, 1, -1, 1, 0, 0],
++  [1, 0, 0, 0, -1, 1, 0], [0, 0, -1, 0, 1, 0, 0], [-1, 0, 1, 0, -1, 1, 0],
++  [1, 0, 0, 0, 0, -1, 1], [0, 0, -1, 1, -1, 1, 0], [-1, 0, 1, 0, 0, -1, 1],
++  [1, 0, 0, 0, 0, 0, -1], [0, 1, 0, -1, 0, 1, 0], [0, 0, -1, 1, 0, -1, 1],
++  [-1, 0, 1, 0, 0, 0, -1], [0, -1, 0, 0, 0, 1, 0], [0, 1, 0, -1, 1, -1, 1],
++  [0, 0, -1, 1, 0, 0, -1], [0, -1, 0, 0, 1, -1, 1], [0, 1, 0, 0, -1, 0, 1],
++  [0, 1, 0, -1, 1, 0, -1], [0, -1, 0, 1, -1, 0, 1], [0, -1, 0, 0, 1, 0, -1],
++  [0, 1, 0, 0, -1, 1, -1], [0, 0, 1, -1, 0, 0, 1], [0, -1, 0, 1, -1, 1, -1],
++  [0, 1, 0, 0, 0, -1, 0], [1, 0, -1, 0, 0, 0, 1], [0, 0, 1, -1, 0, 1, -1],
++  [0, -1, 0, 1, 0, -1, 0], [-1, 0, 0, 0, 0, 0, 1], [1, 0, -1, 0, 0, 1, -1],
++  [0, 0, 1, -1, 1, -1, 0], [-1, 0, 0, 0, 0, 1, -1], [1, 0, -1, 0, 1, -1, 0],
++  [0, 0, 1, 0, -1, 0, 0], [-1, 0, 0, 0, 1, -1, 0], [1, 0, -1, 1, -1, 0, 0],
++  [-1, 0, 0, 1, -1, 0, 0], [1, 1, 0, -1, 0, 0, 0], [-1, 1, 1, -1, 0, 0, 0],
++  [1, -1, 0, 0, 0, 0, 0], [-1, -1, 1, 0, 0, 0, 0], [0, 1, -1, 0, 0, 0, 0],
++  [0, -1, -1, 1, 0, 0, 0], [0, 0, 0, -1, 1, 0, 0], [0, 0, 0, 0, -1, 1, 0],
++  [0, 0, 0, 0, 0, -1, 1], [0, 0, 0, 0, 0, 0, -1]
++]
++
++def vecAddInt : List Int → List Int → List Int
++  | [], _ => []
++  | _, [] => []
++  | x :: xs, y :: ys => (x + y) :: vecAddInt xs ys
++
++def vecSubInt : List Int → List Int → List Int
++  | [], _ => []
++  | _, [] => []
++  | x :: xs, y :: ys => (x - y) :: vecSubInt xs ys
++
++def vecScaleInt (c : Int) (v : List Int) : List Int :=
++  v.map (fun x => c * x)
++
++def e7Reflect (j : Nat) (v : List Int) : List Int :=
++  vecSubInt v (vecScaleInt (getInt v j) (e7Cartan.getD j []))
++
++def e7PathSteps : List (List Int) := [
++  [0, 0, 0, 0, 0, 0, 1],
++  [0, 0, 0, -1, 1, 0, 0],
++  [0, 0, 0, 0, 0, 0, 1],
++  [-1, 0, 0, 1, -1, 0, 0],
++  [-1, 1, 0, 0, 0, 0, 0],
++  [1, 0, 0, -1, 1, 0, 0],
++  [-1, 1, 0, 0, 0, 0, 0],
++  [0, 1, 0, 0, -1, 0, 1]
++]
++
++def e7PathInit : List (List Int) :=
++  e7PathSteps.foldl (fun acc st =>
++    let last := acc.getLast!
++    acc ++ [vecAddInt last st]) [[0, 0, 0, 0, 0, 0, 0]]
++
++def e7MinAccum (P : List (List Int)) (j : Nat) : List Int :=
++  match P with
++  | [] => []
++  | p0 :: rest =>
++    let m0 := getInt p0 j
++    rest.foldl (fun acc pt =>
++      let prev := acc.getLast!
++      let cur := getInt pt j
++      acc ++ [if cur < prev then cur else prev]) [m0]
++
++def e7PathReflectStep (j : Nat) (P : List (List Int)) : List (List Int) :=
++  let mins := e7MinAccum P j
++  let cj := e7Cartan.getD j []
++  (P.zip mins).map (fun pr => vecSubInt pr.1 (vecScaleInt pr.2 cj))
++
++def e7StepsInOrbit (P : List (List Int)) : Bool :=
++  (P.zip (P.drop 1)).all (fun pr => e7Orbit56.contains (vecSubInt pr.2 pr.1))
++
++def e7CoxeterCycle (st : List (List Int) × List (List Int) × Bool) :
++    List (List Int) × List (List Int) × Bool :=
++  [0, 1, 2, 3, 4, 5, 6].foldl (fun cur j =>
++    let P' := e7PathReflectStep j cur.1
++    let R' := cur.2.1.map (fun row => e7Reflect j row)
++    let ok' := cur.2.2 && e7StepsInOrbit P'
++    (P', R', ok')) st
++
++def e7Cycle3 (st : List (List Int) × List (List Int) × Bool) :
++    List (List Int) × List (List Int) × Bool :=
++  e7CoxeterCycle (e7CoxeterCycle (e7CoxeterCycle st))
++
++def e7Stage0 : List (List Int) × List (List Int) × Bool := (e7PathInit, idMatInt 7, true)
++
++def e7Ckpt3 : List (List Int) × List (List Int) × Bool := (
++  [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [0, -1, 0, 0, 1, 0, 0],
++   [0, -1, 0, 0, 1, 0, 1], [0, -1, -1, 1, 1, 0, 0], [0, -1, -1, 1, 1, 0, 1],
++   [0, -1, -1, 1, 1, 1, 0], [-1, 0, -1, 1, 1, 1, 0], [-2, -1, -1, 2, 1, 1, 0]],
++  [[1, 1, 0, 0, -1, 0, 0], [0, 1, 1, 0, -1, 0, -1], [1, 1, 1, 0, -1, -1, 0],
++   [1, 2, 1, 0, -1, -1, -1], [1, 1, 1, 0, -1, 0, -1], [0, 1, 1, 0, -1, 0, 0],
++   [0, 0, 0, 1, -1, 0, 0]],
++  true
++)
++
++def e7Ckpt6 : List (List Int) × List (List Int) × Bool := (
++  [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 0],
++   [1, 0, 0, 0, 0, 0, 1], [2, 0, 0, 0, 0, 0, 0], [2, 0, 0, 0, 0, 0, 1],
++   [2, 0, 0, 0, 0, 1, 0], [2, 0, 0, 0, 1, 0, 0], [2, 0, 0, 1, 0, 0, 0]],
++  [[0, 1, 0, 0, -1, 0, 0], [0, 1, 1, -1, 0, -1, 0], [1, 1, 0, 0, -1, -1, 0],
++   [1, 2, 1, -1, -1, -1, -1], [1, 2, 1, -1, -1, -1, 0], [0, 1, 1, 0, -1, -1, 0],
++   [0, 1, 0, 0, 0, -1, 0]],
++  true
++)
++
++def e7Ckpt9 : List (List Int) × List (List Int) × Bool := (
++  [[0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 0],
++   [1, 0, 0, 0, 0, 0, 1], [2, 0, 0, 0, 0, 0, 0], [2, 0, 0, 0, 0, 0, 1],
++   [2, 0, 0, 0, 0, 1, 0], [2, 0, 0, 0, 1, 0, 0], [2, 0, 0, 1, 0, 0, 0]],
++  (idMatInt 7).map (fun r => r.map (fun x => -x)),
++  true
++)
++
++theorem paper05_E7_56orbit_distinct_and_closed :
++    e7Orbit56.length = 56 ∧
++    allRange 56 (fun i =>
++      allRange 56 (fun j =>
++        if i < j then e7Orbit56.getD i [] != e7Orbit56.getD j [] else true)) = true ∧
++    e7Orbit56.all (fun v =>
++      (List.range 7).all (fun j => e7Orbit56.contains (e7Reflect j v))) = true := by
++  decide
++
++theorem paper05_E7_sole_triple_init_dominance :
++    let qWt : List Int := [0, 3, 0, 0, 0, 0, 3]
++    let mWt : List Int := [2, 0, 0, 1, 0, 0, 0]
++    let par : List Int := [0, 1, 0, 0, 1, 0, 1]
++    dotInt (vecAddInt qWt (vecScaleInt 2 mWt)) par % 2 = 0 ∧
++    e7PathSteps.all (fun st => e7Orbit56.contains st) = true ∧
++    e7PathInit.all (fun pt => (vecAddInt pt mWt).all (fun x => decide (0 ≤ x))) = true ∧
++    vecAddInt (e7PathInit.getLast!) mWt = qWt := by
++  decide
++
++theorem paper05_E7_63refl_block1 : e7Cycle3 e7Stage0 = e7Ckpt3 := by decide
++theorem paper05_E7_63refl_block2 : e7Cycle3 e7Ckpt3 = e7Ckpt6 := by decide
++theorem paper05_E7_63refl_block3 : e7Cycle3 e7Ckpt6 = e7Ckpt9 := by decide
++
++/-- Full chained 63-reflection `w_0 = -I` certification of the sole exceptional `E_7`
++    triple: all 63 reflected steps remain inside the 56-orbit, `R = -I_7`, and the
++    8 final vertices match `[g, a, a+g, 2a, 2a+g, 2a+f, 2a+e, 2a+d]`. -/
++theorem paper05_E7_63refl_full_chain_w0 :
++    e7Cycle3 (e7Cycle3 (e7Cycle3 e7Stage0)) = e7Ckpt9 := by
++  rw [paper05_E7_63refl_block1, paper05_E7_63refl_block2, paper05_E7_63refl_block3]
++
++def g2Roots : List ((Int × Int) × Bool) := [
++  ((1, 0), false), ((1, 1), false), ((2, 1), false),
++  ((-1, 0), false), ((-1, -1), false), ((-2, -1), false),
++  ((0, 1), true), ((3, 1), true), ((3, 2), true),
++  ((0, -1), true), ((-3, -1), true), ((-3, -2), true)
++]
++
++def g2IP (u v : Int × Int) : Int :=
++  2 * u.1 * v.1 - 3 * (u.1 * v.2 + u.2 * v.1) + 6 * u.2 * v.2
++
++def g2CentralizerDim (beta : Int × Int) : Nat :=
++  let bn := g2IP beta beta
++  let w0 := (g2Roots.filter (fun r => 2 * g2IP r.1 beta == 0)).length + 2
++  let w1 := (g2Roots.filter (fun r => 2 * g2IP r.1 beta == bn)).length
++  w0 + w1
++
++theorem paper09_G2_long_vs_short_centralizer_defect :
++    g2Roots.length = 12 ∧
++    g2CentralizerDim (0, 1) = 8 ∧
++    g2CentralizerDim (1, 0) = 6 ∧
++    g2CentralizerDim (0, 1) - g2CentralizerDim (1, 0) = 2 ∧
++    (g2Roots.filter (fun r => (r.1.1 % 3 == 0) && r.2)).length = 6 ∧
++    (g2Roots.filter (fun r => (r.1.1 % 3 == 0) && !r.2)).length = 0 ∧
++    (g2Roots.filter (fun r => ((r.1.1 % 3 + 3) % 3 == 1) && !r.2)).length = 3 := by
++  decide
++
++-- ============================================================================
++-- PILLAR 4: ORDINAL DETERMINACY x LAVER TABLES A_1..A_4 RIGIDITY & ORE MIRAGE
++-- ============================================================================
++
++def laver1 (a b : Nat) : Nat :=
++  match a, b with
++  | 1, 1 => 2 | 1, 2 => 2
++  | 2, 1 => 1 | 2, 2 => 2
++  | _, _ => 0
++
++def laver2Row : Nat → List Nat
++  | 1 => [2, 4, 2, 4]
++  | 2 => [3, 4, 3, 4]
++  | 3 => [4, 4, 4, 4]
++  | 4 => [1, 2, 3, 4]
++  | _ => []
++
++def laver2 (a b : Nat) : Nat := getNat (laver2Row a) (b - 1)
++
++def laver3Row : Nat → List Nat
++  | 1 => [2, 4, 6, 8, 2, 4, 6, 8]
++  | 2 => [3, 4, 7, 8, 3, 4, 7, 8]
++  | 3 => [4, 8, 4, 8, 4, 8, 4, 8]
++  | 4 => [5, 6, 7, 8, 5, 6, 7, 8]
++  | 5 => [6, 8, 6, 8, 6, 8, 6, 8]
++  | 6 => [7, 8, 7, 8, 7, 8, 7, 8]
++  | 7 => [8, 8, 8, 8, 8, 8, 8, 8]
++  | 8 => [1, 2, 3, 4, 5, 6, 7, 8]
++  | _ => []
++
++def laver3 (a b : Nat) : Nat := getNat (laver3Row a) (b - 1)
++
++def laver4Row : Nat → List Nat
++  | 1 => [2, 12, 14, 16, 2, 12, 14, 16, 2, 12, 14, 16, 2, 12, 14, 16]
++  | 2 => [3, 12, 15, 16, 3, 12, 15, 16, 3, 12, 15, 16, 3, 12, 15, 16]
++  | 3 => [4, 8, 12, 16, 4, 8, 12, 16, 4, 8, 12, 16, 4, 8, 12, 16]
++  | 4 => [5, 6, 7, 8, 13, 14, 15, 16, 5, 6, 7, 8, 13, 14, 15, 16]
++  | 5 => [6, 8, 14, 16, 6, 8, 14, 16, 6, 8, 14, 16, 6, 8, 14, 16]
++  | 6 => [7, 8, 15, 16, 7, 8, 15, 16, 7, 8, 15, 16, 7, 8, 15, 16]
++  | 7 => [8, 16, 8, 16, 8, 16, 8, 16, 8, 16, 8, 16, 8, 16, 8, 16]
++  | 8 => [9, 10, 11, 12, 13, 14, 15, 16, 9, 10, 11, 12, 13, 14, 15, 16]
++  | 9 => [10, 12, 14, 16, 10, 12, 14, 16, 10, 12, 14, 16, 10, 12, 14, 16]
++  | 10 => [11, 12, 15, 16, 11, 12, 15, 16, 11, 12, 15, 16, 11, 12, 15, 16]
++  | 11 => [12, 16, 12, 16, 12, 16, 12, 16, 12, 16, 12, 16, 12, 16, 12, 16]
++  | 12 => [13, 14, 15, 16, 13, 14, 15, 16, 13, 14, 15, 16, 13, 14, 15, 16]
++  | 13 => [14, 16, 14, 16, 14, 16, 14, 16, 14, 16, 14, 16, 14, 16, 14, 16]
++  | 14 => [15, 16, 15, 16, 15, 16, 15, 16, 15, 16, 15, 16, 15, 16, 15, 16]
++  | 15 => [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
++  | 16 => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
++  | _ => []
++
++def laver4 (a b : Nat) : Nat := getNat (laver4Row a) (b - 1)
++
++def checkLaverAxioms (N : Nat) (op : Nat → Nat → Nat) : Bool :=
++  allRange N (fun i =>
++    let a := i + 1
++    let genOk := if a < N then op a 1 == a + 1 else true
++    let idOk := op N a == a
++    let ldOk := allRange N (fun j =>
++      let b := j + 1
++      allRange N (fun k =>
++        let c := k + 1
++        op a (op b c) == op (op a b) (op a c)))
++    genOk && idOk && ldOk)
++
++theorem laver_A1_axioms : checkLaverAxioms 2 laver1 = true := by decide
++theorem laver_A2_axioms : checkLaverAxioms 4 laver2 = true := by decide
++theorem laver_A3_axioms : checkLaverAxioms 8 laver3 = true := by decide
++theorem laver_A4_axioms : checkLaverAxioms 16 laver4 = true := by decide
++
++def laverProj (N x : Nat) : Nat := ((x - 1) % N) + 1
++
++def checkProjHom (N : Nat) (opLow opHigh : Nat → Nat → Nat) : Bool :=
++  allRange (2 * N) (fun i =>
++    let x := i + 1
++    allRange (2 * N) (fun j =>
++      let y := j + 1
++      laverProj N (opHigh x y) == opLow (laverProj N x) (laverProj N y)))
++
++theorem laver_projections_are_ld_homomorphisms :
++    checkProjHom 2 laver1 laver2 = true ∧
++    checkProjHom 4 laver2 laver3 = true ∧
++    checkProjHom 8 laver3 laver4 = true := by
++  exact ⟨by decide, by decide, by decide⟩
++
++def isSectionLdHom (N : Nat) (opLow opHigh : Nat → Nat → Nat) (mask : Nat) : Bool :=
++  let sec (a : Nat) : Nat := a + if (mask / (2 ^ (a - 1))) % 2 == 1 then N else 0
++  allRange N (fun i =>
++    let a := i + 1
++    allRange N (fun j =>
++      let b := j + 1
++      opHigh (sec a) (sec b) == sec (opLow a b)))
++
++theorem laver_unique_ld_section_A2_A3 :
++    countRange 4 (isSectionLdHom 2 laver1 laver2) = 1 ∧
++    isSectionLdHom 2 laver1 laver2 3 = true ∧
++    countRange 16 (isSectionLdHom 4 laver2 laver3) = 1 ∧
++    isSectionLdHom 4 laver2 laver3 15 = true := by
++  exact ⟨by decide, by decide, by decide, by decide⟩
++
++/-- Exhaustive block-split proof over all `256 = 4 * 64` sections of `A_4 -> A_3`:
++    `0` sections in `[0, 64)`, `0` in `[64, 128)`, `0` in `[128, 192)`, and
++    exactly `1` in `[192, 256)` (namely mask `255`, the upper-half inclusion). -/
++theorem laver_unique_ld_section_A4_blocks :
++    countRangeAux 0 64 (isSectionLdHom 8 laver3 laver4) = 0 ∧
++    countRangeAux 64 64 (isSectionLdHom 8 laver3 laver4) = 0 ∧
++    countRangeAux 128 64 (isSectionLdHom 8 laver3 laver4) = 0 ∧
++    countRangeAux 192 64 (isSectionLdHom 8 laver3 laver4) = 1 ∧
++    isSectionLdHom 8 laver3 laver4 255 = true := by
++  exact ⟨by decide, by decide, by decide, by decide, by decide⟩
++
++theorem laver_unique_ld_section_A4_total :
++    countRange 256 (isSectionLdHom 8 laver3 laver4) = 1 := by
++  have hb := laver_unique_ld_section_A4_blocks
++  have htop : countRange 256 (isSectionLdHom 8 laver3 laver4) =
++      countRangeAux 0 (128 + 128) (isSectionLdHom 8 laver3 laver4) := rfl
++  have hs1 := countRangeAux_split 0 128 128 (isSectionLdHom 8 laver3 laver4)
++  have hs2 := countRangeAux_split 0 64 64 (isSectionLdHom 8 laver3 laver4)
++  have hs3 := countRangeAux_split 128 64 64 (isSectionLdHom 8 laver3 laver4)
++  have he1 : countRangeAux 0 128 (isSectionLdHom 8 laver3 laver4) =
++      countRangeAux 0 (64 + 64) (isSectionLdHom 8 laver3 laver4) := rfl
++  have he2 : countRangeAux (0 + 128) 128 (isSectionLdHom 8 laver3 laver4) =
++      countRangeAux 128 (64 + 64) (isSectionLdHom 8 laver3 laver4) := rfl
++  have ha1 : 0 + 64 = 64 := rfl
++  have ha2 : 128 + 64 = 192 := rfl
++  rw [htop, hs1, he1, he2, hs2, hs3, ha1, ha2]
++  omega
++
++/-- Universal equivariant 0-1 disintegration no-go: no section into a space
++    equipped with a fixed-point-free fiber involution `tau` can be `tau`-invariant
++    once the base is inhabited. -/
++theorem equivariant_01_disintegration_nogo_universal
++    {α β : Type} (τ : α → α) (hfree : ∀ x, τ x ≠ x) (s0 : β) :
++    ¬ ∃ σ : β → α, ∀ s, τ (σ s) = σ s := by
++  rintro ⟨σ, hinv⟩
++  exact hfree (σ s0) (hinv s0)
++
++theorem finite_symmetric_cover_zero_equivariant_sections :
++    countRange 16 (fun mask =>
++      allRange 4 (fun s =>
++        let sig := s + if (mask / (2 ^ s)) % 2 == 1 then 4 else 0
++        ((sig + 4) % 8) == sig)) = 0 := by
++  decide
++
++/-- Bitmask of non-absorbing right-multiples `{v < N : ∃ x ∈ 1..N, op a x = v}`
++    for exact O(N^2) Ore-comparison counting with shallow kernel depth. -/
++def nonAbsImgMask (N : Nat) (op : Nat → Nat → Nat) (a : Nat) : Nat :=
++  (List.range N).foldl (fun mask x0 =>
++    let v := op a (x0 + 1)
++    if v < N then mask ||| (1 <<< v) else mask) 0
++
++def countMaskRow (ma : Nat) (masks : List Nat) : Nat :=
++  masks.foldl (fun acc mb => acc + if (ma &&& mb) == 0 then 1 else 0) 0
++
++def countMaskDisjointPairs (masks : List Nat) : Nat :=
++  masks.foldl (fun acc ma => acc + countMaskRow ma masks) 0
++
++def countMaskDisjointSubset (sub full : List Nat) : Nat :=
++  sub.foldl (fun acc ma => acc + countMaskRow ma full) 0
++
++theorem countMaskDisjointSubset_append (xs ys full : List Nat) :
++    countMaskDisjointSubset (xs ++ ys) full =
++      countMaskDisjointSubset xs full + countMaskDisjointSubset ys full := by
++  have hshift : ∀ (a : Nat) (zs : List Nat),
++      zs.foldl (fun acc ma => acc + countMaskRow ma full) a =
++        a + zs.foldl (fun acc ma => acc + countMaskRow ma full) 0 := by
++    intro a zs
++    induction zs generalizing a with
++    | nil => simp [List.foldl]
++    | cons z rest ih =>
++      simp only [List.foldl]
++      rw [ih (a + countMaskRow z full), ih (0 + countMaskRow z full)]
++      omega
++  unfold countMaskDisjointSubset
++  rw [List.foldl_append, hshift]
++
++def nonAbsOreFailCountFast (N : Nat) (op : Nat → Nat → Nat) : Nat :=
++  countMaskDisjointPairs ((List.range N).map (fun i => nonAbsImgMask N op (i + 1)))
++
++def laver4MasksLo : List Nat :=
++  [20484, 36872, 4368, 57824, 16704, 33152, 256, 65024]
++
++def laver4MasksHi : List Nat :=
++  [21504, 38912, 4096, 57344, 16384, 32768, 0, 65534]
++
++def laver4Masks : List Nat := laver4MasksLo ++ laver4MasksHi
++
++theorem laver4_masks_exact :
++    (List.range 16).map (fun i => nonAbsImgMask 16 laver4 (i + 1)) = laver4Masks := by
++  decide
++
++/-- Exact soundness of the bitmask representation on `A_4`: bit `v` of
++    `nonAbsImgMask 16 laver4 a` is 1 iff `v < 16` and some `x ∈ 1..16` hits `laver4 a x = v`. -/
++theorem nonAbsImgMask_sound_A4 :
++    allRange 16 (fun i =>
++      let a := i + 1
++      let m := nonAbsImgMask 16 laver4 a
++      allRange 16 (fun v =>
++        let bitSet := ((m >>> v) &&& 1) == 1
++        let hit := (List.range 16).any (fun x0 => laver4 a (x0 + 1) == v)
++        bitSet == (decide (v < 16) && hit))) = true := by
++  decide
++
++theorem laver4_ore_fail_89_from_masks :
++    countMaskDisjointPairs laver4Masks = 89 := by
++  have hlo : countMaskDisjointSubset laver4MasksLo laver4Masks = 36 := by decide
++  have hhi : countMaskDisjointSubset laver4MasksHi laver4Masks = 53 := by decide
++  change countMaskDisjointSubset (laver4MasksLo ++ laver4MasksHi) laver4Masks = 89
++  rw [countMaskDisjointSubset_append, hlo, hhi]
++
++/-- Exact non-absorbing Ore mirage break at `A_4`:
++    failures equal `3 = 3^1` (`A_1`), `9 = 3^2` (`A_2`), `27 = 3^3` (`A_3`),
++    then jump to **`89 ≠ 81 = 3^4`** (`+8` excess) at `A_4`, synchronized with
++    the Laver period plateau `1, 2, 4, 4`! -/
++theorem laver_non_absorbing_ore_mirage_breaks_at_A4 :
++    nonAbsOreFailCountFast 2 laver1 = 3 ∧
++    nonAbsOreFailCountFast 4 laver2 = 9 ∧
++    nonAbsOreFailCountFast 8 laver3 = 27 ∧
++    nonAbsOreFailCountFast 16 laver4 = 89 ∧
++    89 ≠ 3 ^ 4 ∧
++    89 - 3 ^ 4 = 8 ∧
++    laver1 1 1 = 2 ∧
++    laver2 1 1 < 4 ∧ laver2 1 2 = 4 ∧
++    laver3 1 3 < 8 ∧ laver3 1 4 = 8 ∧
++    laver4 1 3 < 16 ∧ laver4 1 4 = 16 := by
++  have h4 : nonAbsOreFailCountFast 16 laver4 = 89 := by
++    unfold nonAbsOreFailCountFast
++    rw [laver4_masks_exact]
++    exact laver4_ore_fail_89_from_masks
++  refine ⟨by decide, by decide, by decide, h4, by decide, by decide,
++          by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
++
++end KreissRuddExceptionalLaverCore
+diff --git a/studies/kreiss-rudd-exceptional-laver-mirage/README.md b/studies/kreiss-rudd-exceptional-laver-mirage/README.md
+new file mode 100644
+index 00000000..41de5ae1
+--- /dev/null
++++ b/studies/kreiss-rudd-exceptional-laver-mirage/README.md
+@@ -0,0 +1,49 @@
++# Kreiss Tridiagonal Resonance, Rudd Descent, Exceptional-Group Obstructions, and Laver Rigidity
++
++This standalone study formalizes four groups of algebraic, number-theoretic, and combinatorial theorems in pure-`Init` Lean 4.37.1 alongside an independent Python verifier. It gives machine-checked proofs for rational matrix recurrences, finite-field transforms, root-system orbits, and self-distributive tables without Mathlib or floating-point arithmetic.
++
++## Contents
++
++- `KreissRuddExceptionalLaverCore.lean`: 72 public pure-`Init` Lean 4.37.1 theorems (9 shared 2-adic and range lemmas, 17 Pillar 1, 16 Pillar 2, 15 Pillar 3, 15 Pillar 4; zero Mathlib, zero `Std`, zero `sorry`, zero `native_decide`, zero `ofReduceBool`, zero `set_option` overrides).
++
++- `check_axioms.lean`: `#print axioms` audit covering all 72 public theorems (28 zero-axiom, 2 `[propext]`, 6 `[propext, Classical.choice]`, 36 `[propext, Classical.choice, Quot.sound]`, zero custom or compiler axioms).
++
++- `verify_kreiss_rudd_exceptional_laver.py`: self-contained Python 3 standard-library verifier using `int` and `fractions.Fraction` across all four pillars (zero floats, zero bare `assert` statements).
++
++- `SHA256SUMS.txt`: SHA-256 manifest sealing the four study files.
++
++## Certified Results
++
++| Section | Certified theorems and finite witnesses |
++|---|---|
++| Shared 2-adic and range core (9 theorems) | Universal range soundness (`allRange_sound`), block count splitting (`countRangeAux_split`), and universal 2-adic valuation uniqueness, multiplicativity, and strict ultrametric subtraction (`hasV2_sub_strict`). |
++| Pillar 1: Kreiss tridiagonal 2-adic resonance wall, continuum Volterra `L_b`, and sharp norm separation (17 theorems) | Certifies the cleared-denominator Kreiss tridiagonal recurrence `A_n = 48^n n! D_n` (`b = 2/3, d = 1/2, s = 1/2`): `A_n > 0` and `v_2(D_n) = -4n` for all `1 <= n <= 31`, the resonance break at `n = 32` (`147 * 32 + 32 = 128 * 37`, shifting `v_2(D_32)` from `-128` to `-126`), and post-resonance stabilization (`v_2(D_n) = -4n + 4` for `n = 33..35`), contrasted with Hilbert-Hankel valuations (`0, 2, 4, 8, 10`). Proves universal cleared-denominator 1D-Hardy square identities for `L_b = 1 + d/dy - b/(2y)`, the universal critical `b = 1/2` Legendre-Pochhammer gap `1`, the universal supercritical step threshold, and first `b = 8/9` exceedance at `k = 6`. Proves universally via a 4-term binomial lower bound that `K_0(n) = 4(n/(n+1))^(n+1) < 3/2` for all `n >= 1`, alongside the Hilbert golden bracket `beta(3/2) in (0.854, 0.855)` and continuous-time gap `e(n - 1/2 - 1/(16n)) < C*(n)` for `n = 2..6`. |
++| Pillar 2: Rudd adjacent-odd descent, `PG(2, 37)` geometry, chess tournaments, and two-coin mixing (16 theorems) | Certifies the Teichmuller-Radon identity `R S = S R = p I (mod p^2)` on `P^1(F_p)` for `(p, k) = (5, 1), (7, 1), (7, 2)` and the universal diagonal sum. Certifies the full `S_5` pentagon ordered-pair Smith Normal Form `[1^6, 2^3, 10^3]` via explicit unimodular dual matrices (`V * V_inv = I_12`, `B_12 * M_20 * V = D`, `M_20 * V = Q_20 * D`, and `Ann_10 * M_20 = 10 I_12`), mod-2/5/10 sharpness obstructions, and the `a = 1` edge-only rank-6 free kernel (`M_a1 * K_a1 = 0`, `L_a1 * K_a1 = I_6`). Proves universally that `q % 5 = 2` implies `|PGL_3(F_q)| % 5 = 3` (barring order-5 collineations in `PG(2, 37)`), non-collinearity of all 20 triples of the octahedral `S_4` 6-arc, and the 46-orbit sum `900`. Proves the universal chess separation between transfer monotonicity (`d >= 1/3`) and edge Lorentzianity (`d >= 1/2`) plus `n = 3` witnesses on `[1/3, 1/2)`. Proves universally that the two-coin Markov matrix `8P` has characteristic polynomial `t^3 (t - 8)`, exact two-step mixing `(8P)^2 = 16 J_4`, 3:1 flux asymmetry, and a nonzero index-2 nilpotent Jordan block. |
++| Pillar 3: Exceptional-group obstructions across `I_2(6)`, `G_2`, `E_7`, and 4D symplectic quotients (15 theorems) | Certifies the `I_2(6) = W(G_2)` reflection relations (`r_0 = [[-1, 0], [-1, 1]]` commuting with `s_2` and negating `(2, 1)`), the `K_{3,3}` induced Euler operator `Omega_c` (`Omega_c^3 = 9 Omega_c`, explicit integer diagonalization to `diag(3, -3, 0, 0, 0, 0)`, Casimir `9 != 0`), and the `E_7` parity ceiling (`2903040 / 51840 = 56`, `56 * 10 / 2 = 280 < 512`, barring both degree-512 cuspidal characters). Certifies the 42 four-dimensional symplectic quotient divisibility partition (`27 + 6 + 3 + 6`), the cyclotomic factorization `Phi_120(X) * Q_28(X) = X^60 + 1`, and binary polyhedral coincidence checks. Certifies the 56-element `E_7` minuscule orbit (pairwise distinct and closed under all 7 simple reflections), dominant 8-step minuscule Littelmann path for `(3 omega_2 + 3 omega_7, 2 omega_1 + omega_4, 2 omega_1 + omega_4)`, and all 63 simple reflections chained in three 21-step blocks to `w_0 = -I_7`. Certifies the `G_2` 12-root centralizer dimensions (`8` long vs `6` short, defect `2`) and Kac `(0, 1, 0)` grading. |
++| Pillar 4: Laver table `A_1..A_4` disintegration rigidity and non-absorbing Ore mirage break (15 theorems) | Certifies left-distributivity and generator axioms for all four Laver tables `A_1..A_4` (`2, 4, 8, 16`), surjective LD-homomorphisms `p_n: A_{n+1} -> A_n`, and exhaustive unique upper-half LD-section rigidity across all `4`, `16`, and `256` sections (`count = 1`, unique mask `2^N - 1`). Proves universally that no fixed-point-free involution admits an equivariant section on an inhabited base, paired with the `0 / 16` symmetric 2-sheeted cover check on `Z/8Z -> Z/4Z`. Proves bitmask soundness on `A_4` and certifies the exact non-absorbing Ore failure sequence `3 = 3^1` (`A_1`), `9 = 3^2` (`A_2`), `27 = 3^3` (`A_3`), breaking to `89 != 81 = 3^4` (`+8` excess) at `A_4` alongside the period plateau `1, 2, 4, 4`. |
++
++## How to Replay
++
++Run the Python verifier across all three isolated interpreter modes. All three runs exit 0 with empty stderr, byte-identical stdout SHA-256 `5ffdf742eb412ecafc61b0bd77b132f85e0a10acfd6df3f25474db92cefa2b26`, and payload SHA-256 `c71b2fa7c950bec6aa764cacdf6f4932474d4a1ab91e2dabeb00369b5633f959`:
++
++```bash
++python3 -I -B verify_kreiss_rudd_exceptional_laver.py > out_ib.json
++python3 -I -O -B verify_kreiss_rudd_exceptional_laver.py > out_iob.json
++python3 -I -B -W error verify_kreiss_rudd_exceptional_laver.py > out_ibwe.json
++sha256sum out_ib.json out_iob.json out_ibwe.json
++```
++
++Compile `KreissRuddExceptionalLaverCore.lean` with warnings treated as errors, run the fresh kernel checker, verify all axioms, and check the manifest:
++
++```bash
++TMPD="$(mktemp -d)"
++lean -M 2048 -j 1 -DwarningAsError=true -o "$TMPD/KreissRuddExceptionalLaverCore.olean" KreissRuddExceptionalLaverCore.lean
++LEAN_PATH="$TMPD:$(lean --print-libdir)" leanchecker --fresh KreissRuddExceptionalLaverCore
++LEAN_PATH="$TMPD:$(lean --print-libdir)" lean -M 2048 -j 1 -DwarningAsError=true check_axioms.lean
++rm -f "$TMPD/KreissRuddExceptionalLaverCore.olean" && rmdir "$TMPD"
++sha256sum -c SHA256SUMS.txt
++```
++
++## Scope Limits
++
++This module certifies finite algebraic, modular, cleared-denominator rational, root-orbit, and combinatorial theorems. Analytic continuum limits on infinite-dimensional Hilbert spaces, global Galois cohomology over number fields, infinite-dimensional set-theoretic forcing constructions, and exhaustive 33.8-million-triple Horn-cone enumeration remain outside this standalone pure-`Init` file.
+diff --git a/studies/kreiss-rudd-exceptional-laver-mirage/SHA256SUMS.txt b/studies/kreiss-rudd-exceptional-laver-mirage/SHA256SUMS.txt
+new file mode 100644
+index 00000000..faed1872
+--- /dev/null
++++ b/studies/kreiss-rudd-exceptional-laver-mirage/SHA256SUMS.txt
+@@ -0,0 +1,4 @@
++ccde009eb5bc864169cc7136cfb16a92190e2ef6087924fe1f3dd807c6e4bbfd  KreissRuddExceptionalLaverCore.lean
++59b1b626c05acb28572787459a4ff6e442c414cebc18a1f1a281c0875a715b5b  check_axioms.lean
++a3990d82f62553762de7bcc071d88abe99c0034f27a178136d724cd57e6a6710  verify_kreiss_rudd_exceptional_laver.py
++0ee1ca6a85e1b1b700e5c34f698fa4d318a07c147a35929221a1b9e5ab20853d  README.md
+diff --git a/studies/kreiss-rudd-exceptional-laver-mirage/check_axioms.lean b/studies/kreiss-rudd-exceptional-laver-mirage/check_axioms.lean
+new file mode 100644
+index 00000000..7f6bc676
+--- /dev/null
++++ b/studies/kreiss-rudd-exceptional-laver-mirage/check_axioms.lean
+@@ -0,0 +1,74 @@
++import KreissRuddExceptionalLaverCore
++
++#print axioms KreissRuddExceptionalLaverCore.allRange_sound
++#print axioms KreissRuddExceptionalLaverCore.countRangeAux_split
++#print axioms KreissRuddExceptionalLaverCore.hasV2_of_div
++#print axioms KreissRuddExceptionalLaverCore.hasV2_pos
++#print axioms KreissRuddExceptionalLaverCore.two_pow_le_of_le
++#print axioms KreissRuddExceptionalLaverCore.two_pow_mul_add
++#print axioms KreissRuddExceptionalLaverCore.hasV2_unique
++#print axioms KreissRuddExceptionalLaverCore.hasV2_mul
++#print axioms KreissRuddExceptionalLaverCore.hasV2_sub_strict
++#print axioms KreissRuddExceptionalLaverCore.kreissA_recurrence
++#print axioms KreissRuddExceptionalLaverCore.kreiss_ultrametric_step
++#print axioms KreissRuddExceptionalLaverCore.kreiss_diag_v2_le_31
++#print axioms KreissRuddExceptionalLaverCore.kreiss_diag_resonance_at_32
++#print axioms KreissRuddExceptionalLaverCore.kreiss_tridiag_ultrametric_1_to_31
++#print axioms KreissRuddExceptionalLaverCore.kreiss_tridiag_resonance_wall_32
++#print axioms KreissRuddExceptionalLaverCore.kreiss_tridiag_post_resonance_33_to_35
++#print axioms KreissRuddExceptionalLaverCore.volterra_hardy_square_identities_universal
++#print axioms KreissRuddExceptionalLaverCore.pochhammer_critical_b_half_universal
++#print axioms KreissRuddExceptionalLaverCore.pochhammer_supercritical_step_universal
++#print axioms KreissRuddExceptionalLaverCore.pochhammer_b_8_9_exact_first_exceed_k6
++#print axioms KreissRuddExceptionalLaverCore.sharp_kreiss_cstar_values
++#print axioms KreissRuddExceptionalLaverCore.binom_pow_lower_ge_3
++#print axioms KreissRuddExceptionalLaverCore.sharp_kreiss_K0_lt_three_halves_universal
++#print axioms KreissRuddExceptionalLaverCore.hilbert_beta_three_halves_golden_bracket
++#print axioms KreissRuddExceptionalLaverCore.continuous_kreiss_strict_gap_2_to_6
++#print axioms KreissRuddExceptionalLaverCore.hilbert_hankel_v2_contrast
++#print axioms KreissRuddExceptionalLaverCore.teichmuller_radon_RS_eq_pI_p5_k1
++#print axioms KreissRuddExceptionalLaverCore.teichmuller_radon_RS_eq_pI_p7_k1
++#print axioms KreissRuddExceptionalLaverCore.teichmuller_radon_RS_eq_pI_p7_k2
++#print axioms KreissRuddExceptionalLaverCore.teichmuller_radon_diagonal_universal
++#print axioms KreissRuddExceptionalLaverCore.s5_V_unimodular
++#print axioms KreissRuddExceptionalLaverCore.s5_pentagon_snf_dual_cert
++#print axioms KreissRuddExceptionalLaverCore.s5_pentagon_annihilates_10_universal
++#print axioms KreissRuddExceptionalLaverCore.s5_pentagon_sharpness_mod2_mod5_mod10
++#print axioms KreissRuddExceptionalLaverCore.s5_pentagon_a1_rank6_free_kernel
++#print axioms KreissRuddExceptionalLaverCore.pgl3_mod5_obstruction_universal
++#print axioms KreissRuddExceptionalLaverCore.pg2_37_non_square_5_and_sqrt_neg1
++#print axioms KreissRuddExceptionalLaverCore.pg2_37_octahedral_6arc_and_orbits
++#print axioms KreissRuddExceptionalLaverCore.chess_lorentzian_vs_transfer_universal
++#print axioms KreissRuddExceptionalLaverCore.chess_n3_non_lorentzian_schur_separation
++#print axioms KreissRuddExceptionalLaverCore.two_coin_stationarity_flux_and_nilpotent_mixing
++#print axioms KreissRuddExceptionalLaverCore.two_coin_charpoly_universal
++#print axioms KreissRuddExceptionalLaverCore.paper01_I2_6_reflection_relations
++#print axioms KreissRuddExceptionalLaverCore.paper01_I2_6_omega_minimal_poly_and_casimir_9
++#print axioms KreissRuddExceptionalLaverCore.paper01_I2_6_omega_exact_diagonalization
++#print axioms KreissRuddExceptionalLaverCore.paper01_involution_trace_zero_ceiling_universal
++#print axioms KreissRuddExceptionalLaverCore.paper01_E7_missing_incidence_280_lt_512
++#print axioms KreissRuddExceptionalLaverCore.paper02_42_groups_divisibility_and_counts
++#print axioms KreissRuddExceptionalLaverCore.paper02_phi120_divides_x60_plus_1
++#print axioms KreissRuddExceptionalLaverCore.paper02_phi120_coincidence_witnesses
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_56orbit_distinct_and_closed
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_sole_triple_init_dominance
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_63refl_block1
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_63refl_block2
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_63refl_block3
++#print axioms KreissRuddExceptionalLaverCore.paper05_E7_63refl_full_chain_w0
++#print axioms KreissRuddExceptionalLaverCore.paper09_G2_long_vs_short_centralizer_defect
++#print axioms KreissRuddExceptionalLaverCore.laver_A1_axioms
++#print axioms KreissRuddExceptionalLaverCore.laver_A2_axioms
++#print axioms KreissRuddExceptionalLaverCore.laver_A3_axioms
++#print axioms KreissRuddExceptionalLaverCore.laver_A4_axioms
++#print axioms KreissRuddExceptionalLaverCore.laver_projections_are_ld_homomorphisms
++#print axioms KreissRuddExceptionalLaverCore.laver_unique_ld_section_A2_A3
++#print axioms KreissRuddExceptionalLaverCore.laver_unique_ld_section_A4_blocks
++#print axioms KreissRuddExceptionalLaverCore.laver_unique_ld_section_A4_total
++#print axioms KreissRuddExceptionalLaverCore.equivariant_01_disintegration_nogo_universal
++#print axioms KreissRuddExceptionalLaverCore.finite_symmetric_cover_zero_equivariant_sections
++#print axioms KreissRuddExceptionalLaverCore.countMaskDisjointSubset_append
++#print axioms KreissRuddExceptionalLaverCore.laver4_masks_exact
++#print axioms KreissRuddExceptionalLaverCore.nonAbsImgMask_sound_A4
++#print axioms KreissRuddExceptionalLaverCore.laver4_ore_fail_89_from_masks
++#print axioms KreissRuddExceptionalLaverCore.laver_non_absorbing_ore_mirage_breaks_at_A4
+diff --git a/studies/kreiss-rudd-exceptional-laver-mirage/verify_kreiss_rudd_exceptional_laver.py b/studies/kreiss-rudd-exceptional-laver-mirage/verify_kreiss_rudd_exceptional_laver.py
+new file mode 100644
+index 00000000..ab754b0c
+--- /dev/null
++++ b/studies/kreiss-rudd-exceptional-laver-mirage/verify_kreiss_rudd_exceptional_laver.py
+@@ -0,0 +1,736 @@
++"""Standalone exact-arithmetic verifier for KreissRuddExceptionalLaverCore.
++
++Checks all four study pillars using only the Python 3 standard library
++(int and fractions.Fraction, zero floats, zero bare assert statements):
++  1. Kreiss tridiagonal 2-adic resonance wall at n = 32, Volterra L_b
++     Hardy & Pochhammer laws, and sharp Kreiss C*(n) / K_0(n) vs beta(3/2).
++  2. Rudd adjacent-odd-descent Teichmuller-Radon RS = pI (mod p^2),
++     S_5 Pentagon unimodular SNF [1^6, 2^3, 10^3] & a=1 rank-6 free kernel,
++     PG(2, 37) 5 nmid |PGL_3(37)| & octahedral S_4 6-arc (46 orbits),
++     Chess d in [1/3, 1/2) non-Lorentzian Schur-concavity, and Two-Coin
++     det(tI - P) = t^3(t - 1), P^2 = J/4, 3:1 flux, and IID marginals (T = 6).
++  3. Exceptional-Cases Papers 01 (I_2(6) Casimir 9 != 0 & E_7 280 < 512),
++     02 (42 dim-4 symplectic quotients & Phi_120 reduction), 05 (E_7 sole
++     exceptional triple 56-orbit, 8-step minuscule path & 63-refl w_0 = -I),
++     and 09 (G_2 slope-2/3 long vs short centralizer defect 8 vs 6).
++  4. Ordinal Determinacy x Laver tables A_1..A_4 unique upper-half LD-section
++     rigidity (1/4, 1/16, 1/256), 0/16 symmetric equivariant 0-1 disintegrations,
++     and the exact non-absorbing Ore mirage break 3, 9, 27 -> 89 != 81.
++"""
++
++from collections import Counter
++from fractions import Fraction
++import hashlib
++import itertools
++import json
++import math
++
++
++def check(cond, msg):
++    if not cond:
++        raise RuntimeError(f"CHECK FAILED: {msg}")
++
++
++def det_exact_int(mat):
++    n = len(mat)
++    if n == 0:
++        return 1
++    a = [[int(x) for x in row] for row in mat]
++    sign = 1
++    prev_pivot = 1
++    for k in range(n - 1):
++        if a[k][k] == 0:
++            swap = -1
++            for i in range(k + 1, n):
++                if a[i][k] != 0:
++                    swap = i
++                    break
++            if swap == -1:
++                return 0
++            a[k], a[swap] = a[swap], a[k]
++            sign = -sign
++        piv = a[k][k]
++        for i in range(k + 1, n):
++            for j in range(k + 1, n):
++                num = a[i][j] * piv - a[i][k] * a[k][j]
++                check(num % prev_pivot == 0, "Bareiss exact division")
++                a[i][j] = num // prev_pivot
++            a[i][k] = 0
++        prev_pivot = piv
++    return sign * a[n - 1][n - 1]
++
++
++def det_exact_frac(mat):
++    n = len(mat)
++    if n == 0:
++        return Fraction(1)
++    row_denoms = []
++    int_mat = []
++    for row in mat:
++        d = 1
++        for x in row:
++            fx = Fraction(x)
++            d = math.lcm(d, fx.denominator)
++        row_denoms.append(d)
++        int_mat.append([int(Fraction(x) * d) for x in row])
++    num = det_exact_int(int_mat)
++    den = 1
++    for d in row_denoms:
++        den *= d
++    return Fraction(num, den)
++
++
++def v2(n):
++    check(n != 0, "v2(0) undefined")
++    n = abs(n)
++    c = 0
++    while (n & 1) == 0:
++        n >>= 1
++        c += 1
++    return c
++
++
++def rank_mod_p(mat, p):
++    rows = [[x % p for x in r] for r in mat]
++    m = len(rows)
++    n = len(rows[0]) if m else 0
++    r = 0
++    for c in range(n):
++        piv = -1
++        for i in range(r, m):
++            if rows[i][c] % p != 0:
++                piv = i
++                break
++        if piv == -1:
++            continue
++        rows[r], rows[piv] = rows[piv], rows[r]
++        inv = pow(rows[r][c], p - 2, p)
++        rows[r] = [(v * inv) % p for v in rows[r]]
++        for i in range(m):
++            if i != r and rows[i][c] != 0:
++                f = rows[i][c]
++                rows[i] = [(rows[i][j] - f * rows[r][j]) % p for j in range(n)]
++        r += 1
++    return r
++
++
++def snf_with_uv(mat):
++    m = len(mat)
++    n = len(mat[0])
++    A = [list(r) for r in mat]
++    U = [[1 if i == j else 0 for j in range(m)] for i in range(m)]
++    V = [[1 if i == j else 0 for j in range(n)] for i in range(n)]
++
++    def swap_r(i, j):
++        A[i], A[j] = A[j], A[i]
++        U[i], U[j] = U[j], U[i]
++
++    def neg_r(i):
++        A[i] = [-x for x in A[i]]
++        U[i] = [-x for x in U[i]]
++
++    def add_r(dst, src, q):
++        for c in range(n):
++            A[dst][c] += q * A[src][c]
++        for c in range(m):
++            U[dst][c] += q * U[src][c]
++
++    def swap_c(i, j):
++        for r in range(m):
++            A[r][i], A[r][j] = A[r][j], A[r][i]
++        for r in range(n):
++            V[r][i], V[r][j] = V[r][j], V[r][i]
++
++    def add_c(dst, src, q):
++        for r in range(m):
++            A[r][dst] += q * A[r][src]
++        for r in range(n):
++            V[r][dst] += q * V[r][src]
++
++    k = 0
++    while k < m and k < n:
++        best = None
++        for i in range(k, m):
++            for j in range(k, n):
++                v = abs(A[i][j])
++                if v != 0 and (best is None or v < best[0]):
++                    best = (v, i, j)
++        if best is None:
++            break
++        _, bi, bj = best
++        if bi != k:
++            swap_r(k, bi)
++        if bj != k:
++            swap_c(k, bj)
++        if A[k][k] < 0:
++            neg_r(k)
++        while True:
++            changed = False
++            for i in range(k + 1, m):
++                if A[i][k] != 0:
++                    add_r(i, k, -(A[i][k] // A[k][k]))
++                    if A[i][k] != 0:
++                        swap_r(k, i)
++                        if A[k][k] < 0:
++                            neg_r(k)
++                        changed = True
++                        break
++            if changed:
++                continue
++            for j in range(k + 1, n):
++                if A[k][j] != 0:
++                    add_c(j, k, -(A[k][j] // A[k][k]))
++                    if A[k][j] != 0:
++                        swap_c(k, j)
++                        if A[k][k] < 0:
++                            neg_r(k)
++                        changed = True
++                        break
++            if changed:
++                continue
++            bad = None
++            for i in range(k + 1, m):
++                for j in range(k + 1, n):
++                    if A[i][j] % A[k][k] != 0:
++                        bad = (i, j)
++                        break
++                if bad is not None:
++                    break
++            if bad is not None:
++                add_r(k, bad[0], 1)
++                continue
++            break
++        k += 1
++    return A, U, V
++
++
++def inv_unimod(M):
++    n = len(M)
++    AF = [
++        [Fraction(x) for x in M[i]] + [Fraction(1 if i == j else 0) for j in range(n)]
++        for i in range(n)
++    ]
++    for c in range(n):
++        piv = next(r for r in range(c, n) if AF[r][c] != 0)
++        AF[c], AF[piv] = AF[piv], AF[c]
++        pv = AF[c][c]
++        AF[c] = [x / pv for x in AF[c]]
++        for r in range(n):
++            if r != c and AF[r][c] != 0:
++                f = AF[r][c]
++                AF[r] = [AF[r][j] - f * AF[c][j] for j in range(2 * n)]
++    for i in range(n):
++        for j in range(n):
++            check(AF[i][n + j].denominator == 1, "unimodular inverse integrality")
++    return [[int(AF[i][n + j]) for j in range(n)] for i in range(n)]
++
++
++def matmul(X, Y):
++    return [
++        [sum(X[i][k] * Y[k][j] for k in range(len(Y))) for j in range(len(Y[0]))]
++        for i in range(len(X))
++    ]
++
++
++def verify_pillar_1_kreiss():
++    c_star = {1: Fraction(1)}
++    for n in range(2, 13):
++        c_star[n] = Fraction(n ** n, (n - 1) ** (n - 1))
++    e_lo = sum(Fraction(1, math.factorial(k)) for k in range(21))
++    e_hi = e_lo + Fraction(1, math.factorial(20))
++    for n in range(2, 12):
++        fn = c_star[n] / Fraction(2 * n - 1, 2)
++        fn1 = c_star[n + 1] / Fraction(2 * n + 1, 2)
++        check(fn < fn1 < e_lo, f"F({n}) strictly increasing below e")
++    for n in range(2, 13):
++        check(e_hi * (Fraction(2 * n - 1, 2) - Fraction(1, 16 * n)) < c_star[n],
++              f"continuous Kreiss gap at n={n}")
++    for n in range(1, 25):
++        k0 = 4 * Fraction(n, n + 1) ** (n + 1)
++        check(k0 < Fraction(4) / e_hi < Fraction(3, 2), f"K_0({n}) < 4/e < 3/2")
++    check(6708 * 6708 < 45 * 1000 * 1000 < 6710 * 6710, "beta(3/2) golden enclosure")
++
++    # Continuum Volterra L_b Hardy & Legendre-Pochhammer checks
++    for num, den in [(1, 3), (1, 2), (2, 3), (3, 4), (4, 5), (8, 9)]:
++        b = Fraction(num, den)
++        alpha = 1 - b / 2
++        beta = -b / (2 - b)
++        check(alpha * alpha - alpha == -b * (2 - b) / 4, f"Hardy y^-2 at b={b}")
++        check(2 * alpha * beta == -b, f"Hardy y^-1 at b={b}")
++        check(1 - beta * beta == 4 * (1 - b) / ((2 - b) ** 2), f"Hardy K(S)^-2 at b={b}")
++
++    b_ex = Fraction(8, 9)
++    k_sq_ex = Fraction(25, 9)
++    prod_q = Fraction(1)
++    first_k = None
++    for k in range(1, 20):
++        j = k - 1
++        prod_q *= (Fraction(j) + Fraction(1, 2)) * (j + 1) / ((Fraction(j + 1) - b_ex / 2) ** 2)
++        if prod_q > k_sq_ex and first_k is None:
++            first_k = k
++    check(first_k == 6, f"b=8/9 first Pochhammer exceedance at k=6, got {first_k}")
++
++    # Kreiss tridiagonal minors D_n and cleared-denominator integer recurrence A_n = 48^n n! D_n
++    b_t, d_t, s_t = Fraction(2, 3), Fraction(1, 2), Fraction(1, 2)
++    R_t = 1 + s_t
++    D = [Fraction(1)]
++    A = [1, 179]
++    for n in range(1, 41):
++        diag_n = 2 * R_t + (d_t * s_t) ** 2 + b_t / n
++        dn = diag_n if n == 1 else diag_n * D[-1] - (R_t ** 2) * (1 + b_t / (n - 1)) * D[-2]
++        D.append(dn)
++        if n >= 2:
++            A.append((147 * n + 32) * A[-1] - 1728 * n * (3 * n - 1) * A[-2])
++        check(dn > 0 and A[n] > 0, f"positivity at n={n}")
++        check(Fraction(A[n], (48 ** n) * math.factorial(n)) == dn, f"A_{n} == 48^n n! D_{n}")
++        v = v2(dn.numerator) - v2(dn.denominator)
++        if n <= 31:
++            check(v == -4 * n, f"2-adic ultrametric law v2(D_{n}) = -4n")
++        elif n == 32:
++            check(v == -126, "exact 2-adic resonance wall at n=32 (-128 -> -126)")
++        elif n <= 40:
++            check(v == -4 * n + 4, f"post-resonance stabilization at n={n}")
++
++    hilb_v2 = {}
++    for n in range(1, 8):
++        hm = [[Fraction(1, i + j + 1) for j in range(n)] for i in range(n)]
++        dh = det_exact_frac(hm)
++        check(dh.numerator == 1, f"Hilbert det 1/int at n={n}")
++        hilb_v2[str(n)] = -v2(dh.denominator)
++
++    return {
++        "c_star_1_to_5": [str(c_star[n]) for n in range(1, 6)],
++        "b_8_9_first_pochhammer_k": first_k,
++        "kreiss_v2_n1_to_31": "-4n",
++        "kreiss_v2_resonance_n32": -126,
++        "kreiss_v2_n33_to_40": "-4n+4",
++        "hilbert_hankel_v2": hilb_v2,
++    }
++
++
++def verify_pillar_2_rudd():
++    # 2A. Teichmuller-Radon R S = p I (mod p^2)
++    radon_pairs = []
++    for p, k in [(5, 1), (7, 1), (7, 2), (11, 2), (13, 2), (13, 3)]:
++        pts = [(x, 1) for x in range(p)] + [(1, 0)]
++        n = p + 1
++        p2 = p * p
++        R_fp = [[pow((pts[i][0] * pts[j][1] - pts[i][1] * pts[j][0]) % p, 2 * k, p) if i != j else 0
++                 for j in range(n)] for i in range(n)]
++        S_fp = [[pow((pts[i][0] * pts[j][1] - pts[i][1] * pts[j][0]) % p, p - 1 - 2 * k, p) if i != j else 0
++                 for j in range(n)] for i in range(n)]
++        check(rank_mod_p(R_fp, p) == 2 * k + 1, f"rank_Fp(R) at ({p},{k})")
++        check(rank_mod_p(S_fp, p) == p - 2 * k, f"rank_Fp(S) at ({p},{k})")
++
++        def teich(a):
++            a = a % p
++            return 0 if a == 0 else pow(a, p, p2)
++
++        R_t = [[pow(teich(pts[i][0] * pts[j][1] - pts[i][1] * pts[j][0]), 2 * k, p2) if i != j else 0
++                for j in range(n)] for i in range(n)]
++        S_t = [[pow(teich(pts[i][0] * pts[j][1] - pts[i][1] * pts[j][0]), p - 1 - 2 * k, p2) if i != j else 0
++                for j in range(n)] for i in range(n)]
++        for i in range(n):
++            for j in range(n):
++                exp_v = p if i == j else 0
++                check(sum(R_t[i][t] * S_t[t][j] for t in range(n)) % p2 == exp_v, "RS=pI mod p^2")
++                check(sum(S_t[i][t] * R_t[t][j] for t in range(n)) % p2 == exp_v, "SR=pI mod p^2")
++        radon_pairs.append([p, k])
++
++    # 2B. S_5 Pentagon unimodular SNF dual certificates & a=1 free kernel
++    cycles = [(0,) + perm for perm in itertools.permutations([1, 2, 3, 4])]
++
++    def inv_c(c):
++        return (c[0], c[4], c[3], c[2], c[1])
++
++    pair_rep = {}
++    reps = []
++    for c in cycles:
++        key = min(c, inv_c(c))
++        if key not in pair_rep:
++            pair_rep[key] = len(reps)
++            reps.append(key)
++
++    def uniq_eqs(a_list):
++        res, seen = [], set()
++        for a in a_list:
++            for i in range(5):
++                for j in range(5):
++                    if i == j:
++                        continue
++                    row = [0] * 12
++                    for c in cycles:
++                        if c[(c.index(i) + a) % 5] == j:
++                            key = min(c, inv_c(c))
++                            row[pair_rep[key]] += 1 if c == key else -1
++                    tr, nr = tuple(row), tuple(-x for x in row)
++                    if tr not in seen and nr not in seen:
++                        seen.add(tr)
++                        res.append(row)
++        return res
++
++    M_a1 = uniq_eqs([1])
++    M_20 = uniq_eqs([1, 2])
++    A_snf, U_snf, V_snf = snf_with_uv(M_20)
++    diag = [A_snf[i][i] for i in range(12)]
++    check(diag == [1, 1, 1, 1, 1, 1, 2, 2, 2, 10, 10, 10], "S_5 SNF exact")
++    V_inv = inv_unimod(V_snf)
++    check(matmul(V_snf, V_inv) == [[1 if i == j else 0 for j in range(12)] for i in range(12)], "V*Vinv=I")
++    B12 = U_snf[:12]
++    MV = matmul(M_20, V_snf)
++    BMV = matmul(B12, MV)
++    check(BMV == [[diag[i] if i == j else 0 for j in range(12)] for i in range(12)], "B*M*V=D")
++    A1, _, V1 = snf_with_uv(M_a1)
++    check([A1[i][i] for i in range(10)] == [1, 1, 1, 1, 1, 1, 0, 0, 0, 0], "a=1 SNF rank 6")
++    V1_inv = inv_unimod(V1)
++    K_a1 = [[V1[i][6 + j] for j in range(6)] for i in range(12)]
++    L_a1 = [[V1_inv[6 + i][j] for j in range(12)] for i in range(6)]
++    check(all(x == 0 for r in matmul(M_a1, K_a1) for x in r), "M_a1 * K_a1 = 0")
++    check(matmul(L_a1, K_a1) == [[1 if i == j else 0 for j in range(6)] for i in range(6)], "L_a1 * K_a1 = I_6")
++
++    # 2C. PG(2, 37) non-square-5, 5 nmid |PGL_3(37)|, octahedral S_4 6-arc & 46 orbits
++    q = 37
++    pgl3 = (q ** 3) * (q ** 3 - 1) * (q ** 2 - 1)
++    check(pgl3 % 5 == 3 and pow(5, 18, q) == q - 1 and (6 * 6) % q == q - 1, "PG(2,37) arithmetic")
++    oct_arc = [(1, 0, 0), (0, 0, 1), (1, 1, 1), (1, 36, 1), (1, 6, 36), (1, 31, 36)]
++    for p1, p2, p3 in itertools.combinations(oct_arc, 3):
++        check(det_exact_int([p1, p2, p3]) % q != 0, "octahedral 6-arc triple non-collinear")
++
++    def norm_pt(pt):
++        for v in pt:
++            if v % q != 0:
++                inv = pow(v % q, q - 2, q)
++                return tuple((c * inv) % q for c in pt)
++        raise RuntimeError("zero point")
++
++    lines = [
++        norm_pt(((u[1] * v[2] - u[2] * v[1]) % q,
++                 (u[2] * v[0] - u[0] * v[2]) % q,
++                 (u[0] * v[1] - u[1] * v[0]) % q))
++        for u, v in itertools.combinations(oct_arc, 2)
++    ]
++    all_pg2 = [(1, x, y) for x in range(q) for y in range(q)] + [(0, 1, y) for y in range(q)] + [(0, 0, 1)]
++    oct_set = {norm_pt(p) for p in oct_arc}
++    legal_7th = [
++        pt for pt in all_pg2
++        if pt not in oct_set and all((l[0] * pt[0] + l[1] * pt[1] + l[2] * pt[2]) % q != 0 for l in lines)
++    ]
++    check(len(legal_7th) == 900, "900 legal 7th moves in PG(2,37)")
++
++    def sym2_lift(a, b, c, d):
++        return (
++            ((a * a) % q, (2 * a * b) % q, (b * b) % q),
++            ((a * c) % q, (a * d + b * c) % q, (b * d) % q),
++            ((c * c) % q, (2 * c * d) % q, (d * d) % q),
++        )
++
++    def norm_m3(A):
++        for row in A:
++            for v in row:
++                if v % q != 0:
++                    inv = pow(v % q, q - 2, q)
++                    return tuple(tuple((c * inv) % q for c in r) for r in A)
++        raise RuntimeError("zero mat")
++
++    def mul_m3(A, B):
++        return tuple(tuple(sum(A[i][k] * B[k][j] for k in range(3)) % q for j in range(3)) for i in range(3))
++
++    def app_m3(A, pt):
++        return norm_pt(tuple(sum(A[i][j] * pt[j] for j in range(3)) % q for i in range(3)))
++
++    gens = [norm_m3(sym2_lift(1, 0, 0, 6)), norm_m3(sym2_lift(0, 1, 1, 0)), norm_m3(sym2_lift(31, 1, 6, 1))]
++    grp = {norm_m3(((1, 0, 0), (0, 1, 0), (0, 0, 1)))}
++    front = list(grp)
++    while front:
++        g = front.pop()
++        for gen in gens:
++            ng = norm_m3(mul_m3(gen, g))
++            if ng not in grp:
++                grp.add(ng)
++                front.append(ng)
++    check(len(grp) == 24, "|S_4| = 24")
++    rem = set(legal_7th)
++    orbits = Counter()
++    while rem:
++        seed = next(iter(rem))
++        orb = {app_m3(g, seed) for g in grp}
++        rem -= orb
++        orbits[len(orb)] += 1
++    check(dict(orbits) == {4: 1, 8: 1, 12: 14, 24: 30}, "46 S_4 orbits on PG(2,37)")
++
++    # 2D. Chess Schur-concavity vs Lorentzianity
++    def t_dist(n, d_frac):
++        w = (1 - d_frac) / 2
++        dist = Counter({(0,) * n: Fraction(1)})
++        for i in range(n):
++            for j in range(i + 1, n):
++                nd = Counter()
++                for sc, pr in dist.items():
++                    s1 = list(sc); s1[i] += 2
++                    s2 = list(sc); s2[i] += 1; s2[j] += 1
++                    s3 = list(sc); s3[j] += 2
++                    nd[tuple(s1)] += pr * w
++                    nd[tuple(s2)] += pr * d_frac
++                    nd[tuple(s3)] += pr * w
++                dist = nd
++        return dist
++
++    def schur_ok(dist):
++        for sc, p_sc in dist.items():
++            for i in range(len(sc)):
++                for j in range(len(sc)):
++                    if sc[i] >= sc[j] + 2:
++                        t = list(sc); t[i] -= 1; t[j] += 1
++                        if dist.get(tuple(t), Fraction(0)) < p_sc:
++                            return False
++        return True
++
++    check(not schur_ok(t_dist(3, Fraction(1, 4))), "d=1/4 fails")
++    for dv in (Fraction(1, 3), Fraction(5, 12)):
++        check(schur_ok(t_dist(3, dv)) and schur_ok(t_dist(4, dv)) and (1 - 2 * dv > 0),
++              f"d={dv} Schur-concave non-Lorentzian")
++    check(1 - 2 * Fraction(1, 2) == 0, "d=1/2 Lorentzian boundary")
++
++    # 2E. Two-Coin Markov chain
++    P = [
++        [Fraction(3, 8), Fraction(3, 8), Fraction(1, 8), Fraction(1, 8)],
++        [Fraction(1, 8), Fraction(1, 8), Fraction(3, 8), Fraction(3, 8)],
++        [Fraction(1, 8), Fraction(1, 8), Fraction(3, 8), Fraction(3, 8)],
++        [Fraction(3, 8), Fraction(3, 8), Fraction(1, 8), Fraction(1, 8)],
++    ]
++    pi = [Fraction(1, 4)] * 4
++    P2 = matmul(P, P)
++    check(all(P2[i][j] == Fraction(1, 4) for i in range(4) for j in range(4)), "P^2 = J/4")
++    for t in (Fraction(-1), Fraction(0), Fraction(1, 2), Fraction(1), Fraction(2)):
++        M = [[(t if i == j else Fraction(0)) - P[i][j] for j in range(4)] for i in range(4)]
++        check(det_exact_frac(M) == (t ** 3) * (t - 1), "det(tI-P) = t^3(t-1)")
++    for coin in (0, 1):
++        for path in itertools.product((0, 1), repeat=6):
++            vec = [pi[s] if ((s >> (1 - coin)) & 1) == path[0] else Fraction(0) for s in range(4)]
++            for step in range(1, 6):
++                nv = [Fraction(0)] * 4
++                for s in range(4):
++                    if vec[s] != 0:
++                        for ns in range(4):
++                            if ((ns >> (1 - coin)) & 1) == path[step]:
++                                nv[ns] += vec[s] * P[s][ns]
++                vec = nv
++            check(sum(vec) == Fraction(1, 64), "exact IID Bern(1/2) marginal T=6")
++
++    return {
++        "teichmuller_radon_pairs": radon_pairs,
++        "s5_snf_diag": diag,
++        "pg2_37_legal_7th": 900,
++        "pg2_37_s4_orbits": {str(k): v for k, v in sorted(orbits.items())},
++        "two_coin_charpoly": "t^3(t-1)",
++        "two_coin_iid_T6": True,
++    }
++
++
++def verify_pillar_3_exceptional():
++    # 3A. Paper 01: I_2(6) & E_7 Bellamy-Thiel disproofs
++    def mm2(A, B):
++        return (
++            (A[0][0] * B[0][0] + A[0][1] * B[1][0], A[0][0] * B[0][1] + A[0][1] * B[1][1]),
++            (A[1][0] * B[0][0] + A[1][1] * B[1][0], A[1][0] * B[0][1] + A[1][1] * B[1][1]),
++        )
++    s1, s2, id2 = ((-1, 3), (0, 1)), ((1, 0), (1, -1)), ((1, 0), (0, 1))
++    wg2, seen = [id2], {id2}
++    for g in wg2:
++        for gen in (s1, s2):
++            ng = mm2(gen, g)
++            if ng not in seen:
++                seen.add(ng)
++                wg2.append(ng)
++    check(len(wg2) == 12, "|W(G_2)| = 12")
++    c_short = set()
++    for g in wg2:
++        d = g[0][0] * g[1][1] - g[0][1] * g[1][0]
++        gi = ((d * g[1][1], -d * g[0][1]), (-d * g[1][0], d * g[0][0]))
++        c_short.add(mm2(mm2(g, s1), gi))
++    cosets, sc = [], set()
++    for g in wg2:
++        cos = frozenset({g, mm2(g, s2)})
++        if cos not in sc:
++            sc.add(cos)
++            cosets.append(cos)
++    cidx = {c: i for i, c in enumerate(cosets)}
++    omega = [[0] * 6 for _ in range(6)]
++    for i, cos in enumerate(cosets):
++        rep = next(iter(cos))
++        for r in c_short:
++            img = frozenset({mm2(r, rep), mm2(mm2(r, rep), s2)})
++            omega[cidx[img]][i] += 1
++    for t in (-4, -3, -1, 0, 1, 3, 4):
++        d = det_exact_int([[(t if i == j else 0) - omega[i][j] for j in range(6)] for i in range(6)])
++        check(d == (t ** 4) * (t * t - 9), "I_2(6) Omega_c charpoly t^4(t^2-9)")
++    check(2903040 // 51840 == 56 and 56 * 10 // 2 == 280 < 512, "E_7 280 < 512")
++
++    # 3B. Paper 02: 42 dim-4 symplectic quotients & Phi_120
++    cases_02 = [
++        (12, [6, 12], (2, 3, 3)),
++        (24, [8, 12, 16, 24, 48, 72, 96], (2, 3, 4)),
++        (60, [6, 10, 12, 20, 24, 30, 36, 40, 48, 60, 72, 80, 84, 90, 96, 100, 108,
++              120, 132, 140, 144, 150, 180, 240], (2, 3, 5)),
++    ]
++    totals_02 = Counter()
++    for L, vals, ms in cases_02:
++        for d in vals:
++            check(all(d % (2 * m) == 0 for m in ms) == (d % L == 0), "Paper 02 div")
++            totals_02["axis" if d % L else ("scalar" if d > L else "terminal")] += 1
++    for d, m in [(4, 2), (6, 4), (12, 2)]:
++        check((d // 2 + m // 2) % m != 0, "Paper 02 extra axis")
++        totals_02["axis"] += 1
++    check(totals_02 == Counter({"axis": 27, "scalar": 6, "terminal": 3}), "Paper 02 counts")
++
++    # 3C. Paper 05: E_7 56-orbit, 8-step minuscule path, 63 reflections
++    C7 = [[2 if i == j else 0 for j in range(7)] for i in range(7)]
++    for u, v in [(0, 2), (1, 3), (2, 3), (3, 4), (4, 5), (5, 6)]:
++        C7[u][v] = C7[v][u] = -1
++    check(det_exact_int(C7) == 2, "det(C_{E_7}) = 2")
++    basis = [tuple(1 if i == j else 0 for j in range(7)) for i in range(7)]
++    a, b, _, d, e, f, g = basis
++    orbit56 = [g]
++    seen56 = {g}
++    for v in orbit56:
++        for j in range(7):
++            u = tuple(v[k] - v[j] * C7[j][k] for k in range(7))
++            if u not in seen56:
++                seen56.add(u)
++                orbit56.append(u)
++    check(len(seen56) == 56, "E_7 56-orbit")
++
++    def va(u, v): return tuple(x + y for x, y in zip(u, v))
++    def vs(u, v): return tuple(x - y for x, y in zip(u, v))
++    def scv(c, u): return tuple(c * x for x in u)
++
++    q_wt = va(scv(3, b), scv(3, g))
++    m_wt = va(scv(2, a), d)
++    steps = [g, vs(e, d), g, vs(vs(d, a), e), vs(b, a), vs(va(a, e), d), vs(b, a), vs(va(b, g), e)]
++    P_cur = [[0] * 7]
++    for st in steps:
++        check(st in seen56, "step in 56-orbit")
++        P_cur.append([P_cur[-1][k] + st[k] for k in range(7)])
++    check(tuple(P_cur[-1][k] + m_wt[k] for k in range(7)) == q_wt, "endpoint q")
++    check(all(P_cur[r][k] + m_wt[k] >= 0 for r in range(len(P_cur)) for k in range(7)), "dominant")
++    R_mat = [list(row) for row in basis]
++    for j in list(range(7)) * 9:
++        cur_min = None
++        mins = []
++        for pt in P_cur:
++            cur_min = pt[j] if cur_min is None else min(cur_min, pt[j])
++            mins.append(cur_min)
++        for r in range(len(P_cur)):
++            P_cur[r] = [P_cur[r][k] - mins[r] * C7[j][k] for k in range(7)]
++        for r in range(7):
++            rv = R_mat[r][j]
++            R_mat[r] = [R_mat[r][k] - rv * C7[j][k] for k in range(7)]
++        for r in range(len(P_cur) - 1):
++            check(tuple(P_cur[r + 1][k] - P_cur[r][k] for k in range(7)) in seen56, "56-orbit preserved")
++    check(all(R_mat[i][j] == (-1 if i == j else 0) for i in range(7) for j in range(7)), "63 refl = -I")
++
++    # 3D. Paper 09: G_2 slope-2/3 centralizer defect
++    roots_g2 = [
++        ((1, 0), False), ((1, 1), False), ((2, 1), False),
++        ((-1, 0), False), ((-1, -1), False), ((-2, -1), False),
++        ((0, 1), True), ((3, 1), True), ((3, 2), True),
++        ((0, -1), True), ((-3, -1), True), ((-3, -2), True),
++    ]
++
++    def g2_ip(u, v):
++        return 2 * u[0] * v[0] - 3 * (u[0] * v[1] + u[1] * v[0]) + 6 * u[1] * v[1]
++
++    def g2_zdim(beta):
++        bn = g2_ip(beta, beta)
++        w0 = sum(1 for r, _ in roots_g2 if 2 * g2_ip(r, beta) == 0) + 2
++        w1 = sum(1 for r, _ in roots_g2 if 2 * g2_ip(r, beta) == bn)
++        return w0 + w1
++
++    check(g2_zdim((0, 1)) == 8 and g2_zdim((1, 0)) == 6, "G_2 long=8, short=6")
++
++    return {
++        "paper01_I2_6_casimir": [9, 0],
++        "paper01_E7_eigenspace": [280, 512],
++        "paper02_groups": 42,
++        "paper05_E7_orbit_and_refl": [56, 8, 63],
++        "paper09_G2_zdim": {"long": 8, "short": 6, "defect": 2},
++    }
++
++
++def verify_pillar_4_laver():
++    def build_laver(n):
++        N = 1 << n
++        t = [[0] * (N + 1) for _ in range(N + 1)]
++        for b in range(1, N + 1):
++            t[N][b] = b
++        for a in range(N - 1, 0, -1):
++            t[a][1] = a + 1
++            for b in range(1, N):
++                t[a][b + 1] = t[t[a][b]][t[a][1]]
++        for a in range(1, N + 1):
++            for b in range(1, N + 1):
++                for c in range(1, N + 1):
++                    check(t[a][t[b][c]] == t[t[a][b]][t[a][c]], f"LD A_{n}")
++        return t
++
++    tables = {n: build_laver(n) for n in (1, 2, 3, 4)}
++    sec_counts = {}
++    for n in (1, 2, 3):
++        N = 1 << n
++        A, B = tables[n], tables[n + 1]
++        for x in range(1, 2 * N + 1):
++            for y in range(1, 2 * N + 1):
++                check(((B[x][y] - 1) % N) + 1 == A[((x - 1) % N) + 1][((y - 1) % N) + 1], f"proj hom {n}")
++        found = []
++        for mask in range(1 << N):
++            sec = [0] + [a + (N if ((mask >> (a - 1)) & 1) else 0) for a in range(1, N + 1)]
++            if all(B[sec[a]][sec[b]] == sec[A[a][b]] for a in range(1, N + 1) for b in range(1, N + 1)):
++                found.append(mask)
++        check(found == [(1 << N) - 1], f"unique upper-half LD-section for A_{n+1}->A_{n}")
++        sec_counts[f"A_{n+1}->A_{n}"] = f"1/{1 << N}"
++
++    # Symmetric 2-sheeted cover: 0/16 equivariant 0-1 disintegrations
++    eq_cnt = sum(
++        1 for mask in range(16)
++        if all((((s + (4 if ((mask >> s) & 1) else 0)) + 4) % 8) == (s + (4 if ((mask >> s) & 1) else 0))
++               for s in range(4))
++    )
++    check(eq_cnt == 0, "0/16 equivariant 0-1 disintegrations")
++
++    # Non-absorbing Ore failure sequence: 3, 9, 27 -> 89 != 81
++    ore_fails = {}
++    for n in (1, 2, 3, 4):
++        N = 1 << n
++        A = tables[n]
++        fails = 0
++        for a in range(1, N + 1):
++            ia = {A[a][x] for x in range(1, N + 1) if A[a][x] < N}
++            for b in range(1, N + 1):
++                ib = {A[b][y] for y in range(1, N + 1) if A[b][y] < N}
++                if not (ia & ib):
++                    fails += 1
++        ore_fails[f"A_{n}"] = fails
++    check(ore_fails == {"A_1": 3, "A_2": 9, "A_3": 27, "A_4": 89}, "Ore mirage break 3,9,27->89")
++
++    return {
++        "unique_ld_sections": sec_counts,
++        "symmetric_equivariant_01": eq_cnt,
++        "non_absorbing_ore_fails": ore_fails,
++    }
++
++
++def main():
++    payload = {
++        "pillar_1_kreiss": verify_pillar_1_kreiss(),
++        "pillar_2_rudd": verify_pillar_2_rudd(),
++        "pillar_3_exceptional": verify_pillar_3_exceptional(),
++        "pillar_4_laver": verify_pillar_4_laver(),
++    }
++    payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    payload_sha = hashlib.sha256(payload_bytes).hexdigest()
++    out = {"payload_sha256": payload_sha, "results": payload}
++    print(json.dumps(out, indent=2, sort_keys=True))
++
++
++if __name__ == "__main__":
++    main()

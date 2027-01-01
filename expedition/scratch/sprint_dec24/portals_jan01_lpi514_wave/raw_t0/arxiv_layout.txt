@@ -1,0 +1,944 @@
+                                                        Why Satoshi was a GPU miner
+                                                                            Timo Hanke
+                                                                       December 31, 2026
+
+
+
+
+arXiv:2612.50696v1 [cs.CR] 31 Dec 2026
+                                                                                 Abstract
+                                                   It is known that a large Bitcoin miner, assumed to be Satoshi Nakamoto,
+                                               mined about 1.1M bitcoin right after the genesis of the Bitcoin blockchain.
+                                               Sergio Lerner discovered this in 2013 when he detected patterns in the
+                                               nonce and extranonce values of early Bitcoin blocks that deviate from
+                                               what the standard Bitcoin client software would produce. The patterns
+                                               allowed him to group the blocks and attribute them all to a single miner.
+                                                   Here, we analyze the nonce and timestamp data embedded in Bitcoin
+                                               blocks in even greater detail. Our analysis proves that five GPUs were
+                                               used with a combined peak hashrate of over 70 MH/s, that the chip was
+                                               the Nvidia G94, found in the GeForce 9600 GT, and that the miner was
+                                               written in CUDA. These findings add to the evidence that the operator
+                                               was Satoshi Nakamoto himself.
+
+
+                                         1    Introduction
+                                         Satoshi is said to have mined over 20,000 of the first 50,000 Bitcoin blocks. How
+                                         can we possibly know which blocks Satoshi mined, or how many, or with which
+                                         hashrate and hardware?
+                                             In the early days of Bitcoin, each Bitcoin mining setup, even a single machine
+                                         running the standard Bitcoin client, left traces of its inner workings and inner
+                                         state in the blocks that it found and published. Those traces, alone or combined,
+                                         act as a fingerprint of the mining setup that found the block. When observed
+                                         across blocks, the fingerprints allow us to group blocks that belong to the same
+                                         miner. Typically, traces are based on nonce, extranonce, timestamp and block
+                                         height and their relation to each other.
+                                             Several factors made the fingerprint signal strong, and those factors held
+                                         only in the early days. For example, it helped that the difficulty was low, that
+                                         the network carried almost no transactions, that everyone used the same mining
+                                         software, and that the mining software was written the way it was.
+                                             Sergio Lerner was the first to discover that such analysis was possible. In
+                                         2013, he studied the extranonce patterns [Lerner, 2013a] and later the nonce
+                                         distribution [Lerner, 2013b] and concluded that Satoshi had mined around 1.1M
+                                         bitcoin in the early days.
+                                             We proceed in several steps, from simple to more complex, gradually learning
+                                         more about Satoshi’s mining setup. At each step we use the simplest argument
+                                         that works and assume as little background as possible.
+                                             We start with an analysis of the nonce distribution over time, which already
+                                         gives us a lot of interesting information. It also lets us define the eras that are
+                                         best used in the subsequent analysis.
+
+                                                                                   1
+   Next is the timestamp analysis. Surprisingly, a purely statistical analysis of
+the timestamps in Satoshi’s blocks yields an estimated peak hashrate of around
+72 MH/s. This already points strongly to GPUs.
+   We then dig much deeper by re-mining all Satoshi blocks. This again uses
+the nonce information. It lets us determine exactly what GPU hardware was
+used.
+
+
+2      Nonce distribution
+The nonce space consists of 4 bytes in the block header that the miner can
+iterate through in a brute-force search for a valid block. The 232 nonces can be
+tried in any order. When one succeeds,1 the block can be published.
+    Here we analyze how many blocks Satoshi mined over time, without yet
+identifying exactly which ones.
+
+2.1      Satoshi excess
+Lerner [2013b] looked at the distribution of nonces in the early Bitcoin blocks
+and discovered something unexpected: certain values for the first byte appeared
+significantly more frequently than others. This is shown in Figure 1 below.
+
+                             1,600
+
+
+
+
+         blocks per bucket
+                             1,200
+
+
+                              800
+
+
+                               400                                                Non-excess average
+                             217.1
+                                0
+                                     0    32       64    96       128     160     192     224      256
+                                 excess   excess
+                                  0–9     18–59
+                                                        first byte of the nonce
+
+
+Figure 1: Histogram of the first byte of the nonces of the first 50,000 Bitcoin
+blocks. 128 buckets, two adjacent byte values per bucket. 26 buckets show an
+excess. The average per non-excess bucket is 217.1 blocks. A uniform distribu-
+tion is expected for blocks produced by the standard Bitcoin client.
+
+    The standard Bitcoin client’s mining loop increments the nonce in little-
+endian (LE) representation, i.e. the first byte is the least-significant one (LSB).
+The loop rarely resets the nonce: at most once every 60 s, or when a new chain
+tip arrives. Since the LSB increments the fastest, the resets have no measur-
+able impact on the distribution of values in this byte. Therefore, a uniform
+distribution is expected for blocks produced by the standard client.
+    This is exactly what we see in all buckets without excess: they reflect the
+background activity of miners using the standard client. We can calculate their
+    1 i.e. the double SHA-256 of the block header meets the target
+
+
+
+
+                                                              2
+average contribution per bucket by ignoring the buckets with excess and taking
+the average only over the buckets without excess. That average comes out
+to 217.1 blocks per bucket. We assume the standard miners mined the same
+number of blocks in the buckets with excess. The portion above this average in
+the buckets with excess must have been mined by non-standard miners. This is
+shown in Figure 2 below.
+                                                          nonce as a big-endian number
+                                                     30
+                                   0                 2                  231            3 · 230            232
+                           1,600
+                                                                                  Standard miner
+                                                                                  Standard miner (est.)
+
+
+
+
+       blocks per bucket
+                           1,200                                                  Satoshi excess (est.)
+
+
+                             800
+
+
+                             400
+                           217.1
+                               0
+                                   0        32       64        96       128    160      192      224      256
+                           chunk       0   2 3 4 5
+                                                             first byte of the nonce
+
+
+Figure 2: Estimated Satoshi excess. The average count taken from only the
+non-excess buckets is extrapolated to the buckets with excess. In those buckets,
+the part below the average is the estimated share of standard miners (gray) and
+the part above it is the estimated share of Satoshi (the Satoshi excess, yellow).
+Over all buckets the Satoshi excess sums to 22,207.7 blocks (out of 50,000 total).
+
+   We assume here that all non-standard mining came from a single entity and
+that this entity was Satoshi.
+
+2.2    Satoshi chunks
+The histograms show that Satoshi’s setup mined only a subset of the nonce
+space: some nonce values clearly never occur. According to Lerner [2020b], the
+subset of the nonce space that was mined by Satoshi was determined by Kim
+Nilsson. It does not align exactly with the buckets in the histogram or with any
+other byte or bit boundary. Instead, the subset is made up of five chunks of size
+R = 163,840,000 each. They are the big-endian ranges [n · R, (n + 1) · R) for
+n = 0, 2, 3, 4, 5. We call these ranges the Satoshi chunks, or chunks for short,
+and index them by n (where n = 1 does not occur).
+   The big-endian reading makes the first byte the most-significant one (MSB).
+For reference, each chunk spans about 9.76 values of the first byte. The chunk
+ranges are marked in Figure 2 below the buckets, along with their corresponding
+BE scale above. The original histogram hinted at what the chunks were but did
+not define them precisely.
+   We will drop the first-byte values from now on and base the rest of the nonce
+analysis solely on chunks. We call a nonce produced by the standard client a
+standard nonce and a nonce produced by Satoshi’s setup a Satoshi nonce.
+
+
+                                                                    3
+    What is the probability that a standard nonce falls in a chunk? The chunk
+size R is a multiple of 218 (R = 218 · 625) and a chunk is defined in BE reading.
+Which chunk a nonce falls in therefore depends only on the first 14 bits (32 - 18
+= 14). But the standard client cycles through the first 14 bits fastest (because
+it counts in LE reading). It goes through 14 bits quickly enough that nonce
+resets don’t matter2 . The distribution of standard nonces over the first 14 bits
+is therefore still uniform, as it was over the first 8 bits, by the same argument.
+Hence, the probability of falling in a chunk is R/232 = 3.81% for each chunk.
+
+2.3                                       Satoshi excess over time during difficulty 1
+We get a better picture of Satoshi’s mining activity if we plot the Satoshi excess
+over time. We are now interested in 6 buckets — the 5 Satoshi chunks and the
+“outside” which is everything else3 . Each chunk represents a portion R of the
+nonce space and the outside represents 232 − 5R ≈ 21.2R.
+   To plot the buckets over time we compute a histogram for each 24-hour
+window. For each window we have a total block count
+
+                                                                                               n = c0 + c2 + c3 + c4 + c5 + o
+
+where ci blocks are in chunk i and o are outside. Now we normalize by defining
+c′i = ci − 21.2
+            o
+                and o′ = (1 + 21.2
+                               5
+                                   )o. The c′i and o′ still sum up to n and those
+are the values we plot over time for the difficulty 1 era. We do this in 12-hour
+steps, so the 24-hour windows overlap. The result is Figure 3 below.
+
+                                  Estimated Satoshi excess by nonce group
+                                  32,256 blocks (heights 0−32,255), difficulty 1 | 24−hour windows, 12−hour steps
+
+                                       chunk 0         chunk 2     chunk 3           chunk 4      chunk 5    other miners
+
+
+
+
+                             10                                                                                                                                                                           200
+
+
+
+
+ Estimated hashrate (MH/s)
+                             8
+
+
+
+
+                                                                                                                                                                                                                Average blocks per day
+                                                                                                                                                                                                          150
+
+
+
+                             6
+
+
+                                                                                                                                                                                                          100
+
+                             4
+
+
+
+                                                                                                                                                                                                          50
+                             2                                                   1
+                                                                                                                                               2
+                                                                                                                                                                                                   4
+                                                                                                                                                                                3
+                             0                                                                                                                                                                            0
+                                          1 Feb 2009       1 Mar 2009        1 Apr 2009        1 May 2009   1 Jun 2009      1 Jul 2009   1 Aug 2009   1 Sep 2009   1 Oct 2009   1 Nov 2009   1 Dec 2009
+                                                                                                                     Window midpoint (UTC)
+
+
+
+
+Figure 3: Satoshi nonce excess during difficulty 1. Blocks per day mined by
+Satoshi in each chunk, and blocks mined by all other miners at any nonce (gray).
+Averaged over 24h windows, plotted at 12h steps. The difficulty 1 period lasted
+16 epochs (32,256 blocks).
+
+   We see how Satoshi’s mining activity changed over time. At first, five chunks
+were active, then the chunks dropped out one after another, down to two chunks
+                             2 At an expected hashrate of 400 KH/s it takes the client 214 /400,000 = 0.04 seconds. This
+
+is short compared with the 60 s or more between nonce resets.
+    3 including chunk 1, which isn’t used by Satoshi
+
+
+
+
+                                                                                                                                  4
+at the end. There are also outages in which Satoshi’s output dropped to 0 but
+came back afterward with the same number of chunks active as before.
+    We can identify eras in which the output was constant. They are marked
+by red frames and numbered 1–4. The height of the red box is fitted by eye to
+the average block output outside of downtimes. Interestingly, an era is defined
+not by the number of chunks that were active but only by the block production
+rate. In eras 2 and 3, the block production rate stays constant while the number
+of active chunks varies. The precise measured per-era data is listed in Table 1.
+    The “genesis era” before era 1 was characterized by a frequently changing
+block output. It has a spike where the block output doubles4 right before era 1
+starts.
+    Because the difficulty is constant throughout the plot, the block count (right-
+side scale) is proportional to the effective hashrate (left-side scale). From the
+spike we can tell that Satoshi’s peak hashrate was at least 8.8 MH/s.
+
+  Era       start     end           Date         length        Satoshi excess
+                                   (2009)                    blocks      hashrate
+                                                  days     total avg.      MH/s
+      1    1,921    16,563      01-26 to 06-05   129.8    10,946 89.3       4.4
+      2   16,592    24,228      06-07 to 10-02   118.3     4,909 53.9       2.7
+      3   24,231    26,793      10-02 to 11-10    39.2       761 21.2       1.1
+      4   26,798    32,244      11-10 to 12-30    49.4     1,404 30.7       1.5
+
+Table 1: Definition of the eras and their measured Satoshi excess. “avg.” is
+the daily average, total divided by length, but adjusted for Satoshi’s downtime.
+“hashrate” is calculated from avg. i.e. it is Satoshi’s effective hashrate outside
+of downtime.
+
+    Was each chunk mined by a different hardware unit or were they all mined
+by the same unit? Most of the time, all active chunks had the same output.
+But in one period, from late August to October 2009, the output of chunk 0
+dropped relative to the other active chunks. This suggests one unit was having
+problems, so we conclude the chunks were mined by separate units.
+    If they were separate units were they independent or all controlled by one
+machine? The fact that output was controlled rather than hashrate already
+tells us that they were jointly controlled. It would be difficult for independent
+units to achieve that because they would have to know each other’s output.
+Another sign is the synchronicity between them: changes always affected all
+active units simultaneously. This applies for example to how chunks disappear
+and re-appear during outages, and how they adjust their output from one era
+to the next or when a unit is taken offline in the middle of an era.
+
+2.4       Satoshi excess over time during rising difficulty
+The Satoshi excess continues into the rising difficulty period of 2010 until it
+stops on May 3, 2010. This period is shown in Figure 4.
+    Satoshi’s block production remains almost constant while the difficulty rises
+12-fold. This shows again that it was the output rate, not the hashrate, that
+was controlled. The per-epoch data is shown in Table 2 below. We can see
+  4 known as the double helix
+
+
+
+
+                                            5
+                                Estimated Satoshi excess by nonce group
+                                From block 32,256 to 54,999 | linear blocks/day; logarithmic difficulty | 24−hour windows, 12−hour steps
+
+                                      chunk 0       chunk 2    chunk 3        chunk 4       chunk 5   other miners
+
+
+
+                                                              Difficulty      Satoshi average
+
+
+
+                                                                                                                                                                                12
+
+
+                                                                                                                                                                                8
+
+
+
+                          200
+
+
+
+
+ Average blocks per day
+                                                                                                                                                                                4
+
+
+
+
+                                                                                                                                                                                     Difficulty (log scale)
+                                   144 blocks/day target
+
+
+                                                                                                                                                                                2
+
+
+                          100
+
+
+                                                                                                                                                                                1
+
+
+
+
+                           0
+
+                           1 Jan 2010                                      1 Feb 2010                            1 Mar 2010                       1 Apr 2010       1 May 2010
+                                                                                                              Window midpoint (UTC)
+
+
+
+
+Figure 4: Satoshi nonce excess during rising difficulty. Blocks per day mined
+by Satoshi in each chunk, and blocks mined by all other miners at any nonce
+(gray). Averaged over 24h windows, plotted at 12h steps. The first 11 epochs
+with difficulty greater than 1 are covered.
+
+
+that Satoshi’s setup had headroom and wasn’t running at capacity before. In
+the last active epoch the effective hashrate was 11.4 MH/s with two units, or
+5.7 MH/s per unit. For comparison, the first public post about a GPU miner
+reported a speed of 3.3–3.8 MH/s [Hanyecz, 2010].
+
+                          Epoch                            start              Date                        difficulty                  length             Satoshi excess
+                                                                            (2009/10)                                                                  blocks      hashrate
+                                                                                                                                           days     total avg.      MH/s
+                                  E16                32,256                       12-30                               1.18                 12.7      369 30.5         1.8
+                                  E17                34,272                       01-11                               1.31                 13.6      328 30.8         2.0
+                                  E18                36,288                       01-25                               1.34                 10.3      213 29.2         2.0
+                                  E19                38,304                       02-04                               1.82                 10.1      286 29.9         2.7
+                                  E20                40,320                       02-14                               2.53                  9.4      261 28.4         3.6
+                                  E21                42,336                       02-24                               3.78                 11.7      311 27.2         5.1
+                                  E22                44,352                       03-08                               4.53                 13.9      330 24.2         5.5
+                                  E23                46,368                       03-21                               4.57                 10.5      265 26.6         6.0
+                                  E24                48,384                       04-01                               6.09                 10.9      166 23.9         7.2
+                                  E25                50,400                       04-12                               7.82                  9.5      118 17.1         6.6
+                                  E26                52,416                       04-21                              11.46                 12.5      232 19.9        11.4
+
+Table 2: Satoshi excess in the rising difficulty epochs. “block avg.” refers to the
+daily average. It is the total divided by length but adjusted for Satoshi’s down-
+time. “hashrate” is calculated from the average daily blocks, so it is Satoshi’s
+effective hashrate outside of downtime.
+
+
+
+
+                                                                                                                         6
+3      Block time analysis
+We now look at the distribution of Satoshi’s block times. By block time we
+mean the time it took his setup to mine a block. This can be estimated from
+the timestamp difference between consecutive Satoshi blocks in the chain.
+    For a continuously running miner with a constant hashrate the distribution
+is exponential, and thus fully determined by its mean. The mean, in turn,
+depends only on the hashrate and difficulty. Lerner [2020a] had already found
+that the actual timestamps in early blocks follow a vastly different distribution.5
+    For the analysis we need to know which individual blocks were mined by
+Satoshi, not just how many there were. Identifying the blocks requires inspect-
+ing the extranonces. We used our own list but any existing external list such
+as Lopp’s [Lopp, 2022] or Lerner’s [Lerner, 2013–2019] will produce the same
+result.6
+
+3.1      The main era
+We need an era where hashrate and difficulty were constant. Since we do not
+yet understand how different chunks interact with each other, it is also best
+to pick an era with a constant number of active chunks. Era 1 is the obvious
+candidate. A further benefit is that other miners’ share of the hashrate was low,
+which keeps the orphan rate low.
+    We need to clean the data of restarts, downtime, network stalls and orphaned
+blocks, all of which show up as stretched block times. As the distribution thins
+out before 30 minutes, we conclude that any block time above 30 minutes must
+be stretched, and we therefore drop it from the data. Note, though, that this
+may not remove all bias: an event that stretches a block time without pushing
+it past 30 minutes stays in the data. We have to accept that bias.
+
+                                               312 s
+
+
+
+
+         intervals per 30-s bucket
+                                     300       floor
+
+
+                                     200
+
+
+                                     100
+
+
+                                       0
+                                           0      300       600           900     1,200      1,500   1,800
+                                                  interval between consecutive Satoshi blocks (s)
+
+
+Figure 5: Timestamp difference between consecutive Satoshi blocks during era
+1, in 30-s buckets from 0 to 30 minutes. The figure shows 10,849 intervals, the
+shortest being 312 s; 106 intervals of 30 minutes or more are not shown. The
+mean of the 10,849 intervals shown is 966.42 s.
+    5 Lerner has a figure equivalent to our Figure 5.
+   6 The differences between the external lists and ours are too small to impact the results of
+
+this section.
+
+
+
+
+                                                                      7
+    The resulting histogram in Figure 5 does not show an exponential distribu-
+tion. It has a gap from 0 to 300 s, a ramp-up from 300 to 480 s, a plateau from
+480 to 1500 s, and an exponential part from 1500 to 1800 s. The shape after the
+gap can be produced by a uniform wait plus an independent exponential, as we
+show in Figure 6.
+
+                                              rising        approx. plateau        decay
+
+                                                       95% of plateau height           decay begins
+                                                       z = 1.498                        z = W = 10
+
+
+
+
+       probability density
+                                  0.100
+
+                                  0.075
+
+                                  0.050                                                                95% drop
+                                                                                                       from peak
+                                  0.025                                                                z = 11.498
+
+
+                                  0.000
+                                          0             2           4          6           8      10   12           14
+                                                                                   z
+
+Figure 6: The density of a uniform start time plus an independent exponential
+wait with rate 2, Z = U(0, 10) + Exp(2). Three distinct phases are marked. The
+95% refers to the height of the density, not to the cumulative probability.
+
+    We can easily fit this shape to the histogram and read off the parameters.
+The uniform wait ends where the exponential decay begins. In the histogram
+that is at 1500 s. This suggests that Satoshi’s setup waited a fixed 5 min. (300 s)
+after each of its own blocks, then added a uniformly random wait of 0–20 min.
+(1200 s), and then started a mining burst until it found a block. Only one
+parameter is left to fit: the mean of the exponential part.
+    We make one more observation before the fit. In the raw data, the floor of
+the block time is actually 312 s, not 300 s, as can be seen in the higher resolution
+histogram in Figure 7.
+
+                                  10
+                                                            312 s
+
+
+
+
+       intervals per 1-s bucket
+                                   8
+
+                                   6
+
+                                   4
+
+                                   2
+
+                                   0
+                                    300                 310          320        330          340            350
+                                                        interval between consecutive Satoshi blocks (s)
+
+
+Figure 7: Timestamp difference between consecutive Satoshi blocks during era
+1, in 1-s buckets near 300 s. The floor is 312 s with steps roughly every 11–12 s.
+
+
+
+                                                                               8
+    Since everything else aligns to whole minutes we do not believe that Satoshi
+chose a fixed waiting period of 312 seconds. A better explanation is that the
+fixed wait was 5 minutes and that the additional 12 s gap is an artifact of
+timestamp granularity. In fact, the granularity is faintly visible in Figure 7 for
+a few more steps beyond 312 s before it fades into the noise.
+    The effect of timestamp granularity is that a block that shows up in the
+data at 312 s was actually found anywhere between 300 and 312 seconds with
+equal probability, and we don’t know when exactly. For our fit we therefore
+have to assume that it was found at the mean of the 300–312 s interval, i.e. at
+306 s. In other words, the whole histogram needs to be shifted 6 s to the left,
+or, equivalently, the gap artificially extended by 6 s.
+    Thus, our model is the distribution
+
+                                                 Z = 306 + U(0, 1200) + Exp(1/τ )
+
+where τ is the mean time it takes the burst to find a block. The mean of Z is
+then 306 + 1200
+             2 + τ . Equating it to the measured mean of 966.42 s from Figure
+5 gives τ = 60.42 s. The plot with the rounded value τ = 60 s can be seen in
+Figure 8 below.
+
+                                             312 s
+
+
+
+
+       intervals per 30-s bucket
+                                   300       floor
+
+
+                                   200
+
+
+                                   100
+
+
+                                     0
+                                         0      300       600           900     1,200      1,500   1,800
+                                                interval between consecutive Satoshi blocks (s)
+
+
+Figure 8: Timestamp difference between consecutive Satoshi blocks during era
+1, in 30-s buckets from 0 to 30 minutes. Fitted with the density function of
+306 + U(0, 1200) + Exp(1/60) seconds, scaled to the sample size.
+
+    A value of τ = 60 s means that the mining bursts lasted 1 minute on average.
+That translates to a burst hashrate of 232 /60 = 71.6 MH/s.
+    The hardware was active only about 6.25% of the time (its duty cycle): on
+average, 15 min. of idle time was followed by a 1-minute mining burst (1/16 =
+6.25%), producing one block every 16 min.
+    A duty cycle of 6.25% and burst rate of 71.6 MH/s give an average hashrate
+of 4.47 MH/s which matches the observed effective hashrate of 4.4 MH/s above.
+    Given that the wait settings throttle average hashrate, there was no reason
+to implement a second throttling mechanism. We therefore assume that the
+burst hashrate is equal to the hardware’s full capacity.
+    For the five mining units working on the five chunks this means that they
+were controlled jointly by a single orchestrator. They were subject to the same
+fixed wait plus random wait and all started their bursts at the same moment.
+
+
+
+                                                                    9
+When one unit found a solution the burst ended and they all stopped. Their
+per-unit hashrate is therefore estimated to be 71.6/5 = 14.3 MH/s.
+    The evidence for GPU mining is now clear: We have 5 cards with a hashrate
+of around 14.3 MH/s that each work on a dedicated nonce chunk of size R. At
+14.3 MH/s a chunk of that size takes 11.5 s. A GPU kernel that runs uninter-
+rupted through R nonces and reports its results at the end matches the observed
+timestamp granularity.
+
+3.2    Other eras
+We can read off the wait parameters for other eras as well from their respective
+histograms. We find that the constant wait never changes: it is always wconst = 5
+minutes. The variable wait wvar doubles to 40 minutes in era 2, then goes to
+115 minutes in era 3, and back down to 80 minutes for all remaining eras.
+    The mean burst time is inversely proportional to the number of active units
+and proportional to difficulty. From its value τ = 60 s in era 1 it becomes
+                                                      5
+                        τ ′ = τ · difficulty ·
+                                                 active units
+in the other eras. This gives us a unified model to predict block output over all
+eras. Mean block time is
+                                          wvar
+                         △ = wconst +          + τ ′ + 6 s.
+                                           2
+The average number of blocks per day is 1,440
+                                          △ in minutes. Average hashrate is
+difficulty·232
+      △        in seconds. The results are shown in Table 3 and should be compared
+against the measured counterparts in Tables 1 and 2.
+    Note that the model does not account for a change in orphan rate across
+eras. It is calibrated on era 1 which presumably had a lower orphan rate than
+the later eras.
+    The genesis era used various other settings, none of which lasted long. For
+example, the constant wait was 0 min. during Jan 9–10 (blocks 1–38), 3 min.
+during Jan 10–12 (blocks 39–199), and 5 min. from Jan 12 (block 200) onwards.
+The variable wait seems to change as well, but each setting was in effect too
+briefly to pin it down. The double helix ran on the era 1 settings.
+
+
+
+
+                                         10
+Era,      active   const.   var.   difficulty   mean    mean       exp.    exp.
+epoch     units      wait   wait                burst   block      avg.    avg.
+                                                 time    time    blocks   hash-
+                                                                per day    rate
+                     min    min                  min     min              MH/s
+1           5          5     20         1        1.00   16.10      89.4     4.4
+            5                                    1.00   26.10      55.2     2.7
+2           4          5     40         1        1.25   26.35      54.6     2.7
+            3                                    1.67   26.77      53.8     2.7
+            3                                    1.67   64.27      22.4     1.1
+3                      5    115         1
+            2                                    2.50   65.10      22.1     1.1
+4           2          5     80         1        2.50   47.60      30.3     1.5
+E16                                     1.18     2.96   48.06      30.0     1.8
+E17                                     1.31     3.26   48.36      29.8     1.9
+E18                                     1.34     3.36   48.46      29.7     2.0
+E19                                     1.82     4.55   49.65      29.0     2.6
+E20                                     2.53     6.32   51.42      28.0     3.5
+E21         2          5     80         3.78     9.45   54.55      26.4     5.0
+E22                                     4.53    11.33   56.43      25.5     5.7
+E23                                     4.57    11.41   56.51      25.5     5.8
+E24                                     6.09    15.21   60.31      23.9     7.2
+E25                                     7.82    19.55   64.65      22.3     8.7
+E26                                    11.46    28.66   73.76      19.5    11.1
+
+    Table 3: Wait settings per era and the block output the model implies.
+
+
+
+
+                                       11
+4     The final proof
+When a GPU kernel runs concurrent threads, it “combs” through the search
+space in parallel rather than searching linearly. The result is visualized in Figure
+9. The threads run in waves: all threads of one wave step through their nonces
+together, and the next wave starts only when they have finished. Two solutions
+in different waves (a cross-wave pair) are therefore found in their natural order,
+lower nonce first. For two solutions in the same wave (a same-wave pair), the
+step time within the thread decides which is found first.
+           Wave 0 runs first: threads 0–3                  Wave 1 runs second: threads 4–7
+                        one comb: 4 nonces, 10 apart
+thread 3   30 31 32 33 34 35 36 37 38 39                   70 71 72 73 74 75 76 77 78 79     thread 7
+thread 2   20 21 22 23 24 25 26 27 28 29                   60 61 62 63 64 65 66 67 68 69     thread 6
+thread 1   10 11 12 13 14 15 16 17 18 19                   50 51 52 53 54 55 56 57 58 59     thread 5
+thread 0    0   1   2     3   4   5   6   7   8   9        40 41 42 43 44 45 46 47 48 49     thread 4
+  time t    0   1   2     3   4   5   6   7   8   9        10 11 12 13 14 15 16 17 18 19
+              1st                          2nd                   3rd        4th
+            nonce 31                      nonce 8              nonce 62   nonce 45
+
+
+Figure 9: Model of a GPU kernel scan: 8 threads with 10 nonces each, run in
+2 waves of 4 threads. Thread i hashes the nonces 10i to 10i + 9 in ascending
+order. The four marked solutions are found in the order 31, 8, 62, 45: within a
+wave the step time decides, across waves the natural order holds.
+
+    We re-mined the Satoshi chunks in all Satoshi blocks in the difficulty 1 era
+and found 384 with one additional solution in the same chunk as the published
+nonce, and 8 with two additional solutions in that chunk. This makes 400 same-
+chunk solution pairs in which one member of the pair is the published nonce.
+In 19 out of the 400 cases the smaller7 nonce was published, in 381 cases the
+larger nonce.
+    The fact that the larger one is usually published does not necessarily point
+to a reversed (backwards) search order. A simpler explanation is that the kernel
+threads did search in ascending order, but there was a single solution register
+into which any solution was written, overwriting any prior solutions.8 That
+would be the most natural way to program it, since it avoids branching on
+whether a solution already exists. As a result, the later nonce wins.
+
+4.1        Waves
+We visualize the pairs in a scatter plot in Figure 10. The 19 pairs in which the
+smaller nonce was published appear below the diagonal (red) and all other pairs
+above the diagonal (blue).
+    Interestingly, we can read off the number of waves from this plot as follows.
+Assume there are N waves. We divide the plot into an N × N grid, creating
+square tiles of side length R/N each. N tiles lie on the diagonal, all others lie
+off-diagonal. Same-wave pairs fall into on-diagonal tiles, cross-wave pairs fall
+   7 Note that the chunks are understood in big-endian byte-order and so is any arithmetic
+
+statement in this section including “smaller” and “larger”.
+   8 We have already established from the timestamp granularity that the kernel always com-
+
+pleted and was not interrupted by a solution.
+
+
+
+                                                      12
+                                                                  R
+
+
+
+
+                  position of the published nonce in the chunk
+                                                                                                                             R/16
+
+                                                                                                                             R/8
+
+
+
+                                                                                                                             R/4
+
+                                                                 R/2
+
+
+
+
+                                                                 R/4                                                         R/2
+
+
+
+
+                                                                   0
+                                                                       0   R/8   R/4           R/2                     R
+                                                                       position of the unpublished solution in the chunk
+
+                                                                  • larger nonce published       • smaller nonce published
+                                                                           tile without a pair       tile with a pair
+
+
+Figure 10: The 400 same-chunk solution pairs of the difficulty-1 era, one dot per
+pair. Dots above/below the diagonal (blue/red) mean the higher/lower nonce
+of the pair was published. In 19 cases the lower nonce was published.
+
+
+into off-diagonal tiles. We said above that for any cross-wave pair the natural
+order is preserved, so the higher nonce wins and the pair falls above the diagonal.
+This means that all off-diagonal tiles below the diagonal must be empty.
+    We can see in Figure 10 that this is the case for N = 2, 4, 8 but not for
+N = 16. Some of the R/16-sized tiles below the diagonal are non-empty (shaded
+red). Therefore, the number of waves must be 8.
+    We can double-check this with a statistical argument: With 8 waves about
+1/8th of the 400 pairs are expected to be same-wave. And about half of all same-
+wave pairs are expected to come out in natural order. That means 400/16=25
+are expected to come out in reversed order, compared with 19 observed.
+
+4.2    Threads
+The range searched in a wave is R/8 = 20,480,000. Since a power of 10 is a
+programmer’s choice, not something hardware imposes, it is natural to assume
+that there were 2,048 threads programmed with a loop of 10,000 steps each.
+    To confirm this assumption we look at all the same-wave pairs that we have,
+a total of 51. We plot them in a scatter plot after reducing the nonces modulo
+10,000. The result is Figure 11. The axes now display step time within the
+thread.
+    The fact that the dots are concentrated above the diagonal proves that the
+step count (10,000) is correct. For any other factor of R/8 the plot does not
+look anything like this: it has dots scattered over the lower half as well.
+    The card that matches 2,048 threads is the Nvidia GeForce 9600 GT (G94
+chip). It has 64 cores, grouped into 8 streaming multiprocessors (SM). That
+creates thread blocks of 256 threads per SM. Each SM has 8,192 32-bit registers
+which gives each thread in the block 32 registers. Double SHA-256 can be
+comfortably implemented with 32 registers, so the SM is perfectly capable of
+
+
+                                                                                          13
+                                               10,000
+                                                                                                                                    above   below
+                                                                                                        • larger nonce published       28       4
+
+
+
+
+            step time of the published nonce
+                                                                                                        • smaller nonce published      19       0
+                                                7,500
+
+
+
+                                                5,000
+
+
+
+                                                2,500
+
+
+
+
+                                                   0
+                                                        0         2,500    5,000     7,500     10,000
+                                                            step time of the unpublished solution
+
+
+
+Figure 11: The 51 same-wave pairs plotted by step time. Step time is the nonce
+value modulo 10,000. The published nonce has the larger step time in 47 pairs
+(above the diagonal) and the smaller one in 4 pairs (below).
+
+
+processing a 256 thread block at once. The load does not fit well on any other
+cards that existed in 2008. Smaller cards do not have enough registers to support
+a thread block of 256 threads. Bigger cards with 96 or 128 cores do not align
+with the waves that we observed.
+
+4.3     The 4 exceptions
+There are still four unexplained pairs in Figure 11. If our model of the GPU
+kernel is correct, then there cannot be any dots below the diagonal. If the
+threads are truly in lockstep, then the later one in step time must always be the
+one published.
+    There are, however, a few observations that help solve the puzzle. First, the
+dots below the diagonal sit near the diagonal. This suggests that timing does
+play a role because their steps are less than a quarter of a wave apart.9
+    Second, the color of the dots is significant. The color coding is the same as
+in Figure 10. Blue means the higher nonce was published, red means the lower
+nonce was published. But here, a higher nonce also means a higher thread num-
+ber. The four exceptional pairs are all blue. This is consistent with an explana-
+tion in which, of two threads that we expected to run in lockstep (same wave),
+the higher-numbered thread started later than the lower-numbered thread. It
+does not explain why that happened, but it is the natural scheduling order. If
+any of the pairs were red, then this explanation would not hold.
+    Third, the nonces in the exceptional pairs fall in different thread blocks. We
+assume here 8 blocks of 256 threads on a 9600 GT card. This is consistent
+with the previous explanation because it means the two threads were mapped
+to different SMs. And an SM that receives a later thread block might indeed
+fall behind an SM that received an earlier thread block. If the two threads of
+one pair were in the same thread block, then this explanation would not hold.
+Inside a thread block no thread can fall behind. The thread block is processed
+as a whole by one SM and the hardware guarantees lockstep.
+   9 Their internal step differences, i.e. distance from the diagonal, are 1,366, 1,650, 959 and
+
+2,260 steps.
+
+
+
+
+                                                                                             14
+     Fourth, the exceptional pairs are all in the last three waves.10 This supports
+an explanation in which delay between SMs accumulates from wave to wave.
+     A wave at 14.3 MH/s takes about 1.43 s and is 10,000 steps long. Translated
+into time, 2,260 steps correspond to 320 ms. So one SM fell behind another one
+by at least 320 ms within a kernel time of under 12 s. That cannot be explained
+by jitter.
+     To convince ourselves that our results are still correct, we bought three 9600
+GT cards and reproduced exactly the results that Satoshi got on the 4 excep-
+tional pairs. That is, the “earlier” nonce was found later on our cards exactly
+as it was for Satoshi. The result appears deterministic as it was reproduced in
+every run on each card.
+     We then micro-benchmarked the card to find the reasons for the delay be-
+tween SMs. All SMs on the G94 share one 32 KB L3 cache and that is where
+each warp reads its instructions from (because the double SHA-256 code doesn’t
+fit in the 8 KB L2 and 4 KB L1). When reads from the shared L3 are congested,
+the SMs are served in a fixed priority order. Of any two SMs, the same one
+always loses out and incurs a small delay. Over time, the delays accumulate to
+hundreds of milliseconds. The delays are deterministic and predictable, though.
+They measured the same on all three cards, to within microseconds.
+
+
+5    Conclusions and speculation
+The results prove that the setup belonged to Satoshi because no one else could
+have prepared a multi-card GPU mining rig before genesis.
+    We believe that the genesis block was mined with the same setup. Its nonce
+lies in chunk 3. Its hash has 43 zero bits, 11 more than a difficulty 1 block.
+On average, it takes 2,048 normal blocks to find one that looks like the genesis
+block. The timestamp is 3 January 2009, 18:15:05 UTC. The setup was perfectly
+capable of finding this block in the hours between the publication of the Times
+headline and the block’s timestamp. For example, the probability of finding such
+a block was 25% after 12h and 35% after 18h. Manipulating the timestamp was
+not necessary. We believe that Satoshi simply let the setup run all day on the
+Times headline, saved all blocks, and at the end of the day picked the one with
+the lowest hash for the genesis block. He needed the header timestamp to match
+the headline’s date. This approach required no custom code.
+    Satoshi’s motivation for building a GPU setup was to have capacity available
+to counter a 51% attack. He wanted to be one step ahead of attackers. After
+all, he did not know before release how quickly Bitcoin would catch on. The-
+oretically, anyone could have built a GPU miner within months of genesis and
+started attacking the early network. So he prepared 5 cards from the beginning
+to counter it.
+    A side effect was the plateau-shaped block time distribution. The normal
+exponential distribution produces a lot of fast and slow blocks. Fast blocks were
+useless at the time because there were no transactions. They only took coins
+that could otherwise have gone to other miners, and they increased the difficulty.
+Slow blocks make for a bad user experience. The plateau shape allowed him to
+artificially concentrate blocks around 10 min., and that could have given early
+users a better user experience.
+ 10 They are in waves 5, 6 and 7 (numbered 0–7).
+
+
+
+
+                                          15
+    The chunk numbers 0,2,3,4,5 were likely the CUDA device numbers assigned
+to the cards by Windows. And device number 1 must have been the one driving
+the display.
+    The genesis era was a phase of experimentation in which various settings
+were tried out. It gave way to the main era, the longest stable phase. In this
+context, the double helix could have been a last test before leaving the setup
+untouched for a long time in the main era.
+
+
+References
+Laszlo Hanyecz. Generating bitcoins with your video card (opencl/cuda).
+  Blog post, 2010. URL https://bitcointalk.org/index.php?topic=133.
+  msg1103#msg1103.
+
+Sergio Demian Lerner. The well deserved fortune of satoshi nakamoto, bitcoin
+  creator, visionary and genius. Blog post, 2013a. URL https://bitslog.
+  com/2013/04/17/the-well-deserved-fortune-of-satoshi-nakamoto/.
+Sergio Demian Lerner. A new mystery about satoshi hidden in the bitcoin
+  block-chain. Blog post, 2013b. URL https://bitslog.com/2013/09/03/
+  new-mystery-about-satoshi/.
+Sergio Demian Lerner. Patoshi blocks. Website, 2013–2019. URL https:
+  //satoshiblocks.info/.
+Sergio Demian Lerner.     A new mystery in patoshi timestamps.
+  Blog post,    2020a.      URL https://bitslog.com/2020/06/22/
+  a-new-mystery-in-patoshi-timestamps/.
+Sergio Demian Lerner. The patoshi mining machine. Blog post, 2020b. URL
+  https://bitslog.com/2020/08/22/the-patoshi-mining-machine/.
+Jameson Lopp.      findpatoshiminingstreaks.php.       GitHub repository,
+  2022.  URL https://github.com/jlopp/bitcoin-utils/blob/master/
+  findPatoshiMiningStreaks.php. The list is in line 5 of the file.
+
+
+
+
+                                     16
+

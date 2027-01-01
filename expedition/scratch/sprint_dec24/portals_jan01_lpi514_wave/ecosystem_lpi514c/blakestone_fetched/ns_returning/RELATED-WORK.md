@@ -1,0 +1,7 @@
+# Primary dependencies and precise scope
+
+OpenAI family 388 primary release, pinned at a2bbc6fd79ca59f967fa6599169d1e688ca75185:
+- [Part IV: Stability of a self-sustaining cascade](https://github.com/openai/math/tree/a2bbc6fd79ca59f967fa6599169d1e688ca75185/preprints/Robust-blowup-in-unforced-3D-Navier-Stokes-IV-Stability-of-a-self-sustaining-cascade-December-28-2026), Theorem 22.1 and its proof, terminal trace and ball mass.
+- [Part V: Returning profiles and control across viscosities](https://github.com/openai/math/tree/a2bbc6fd79ca59f967fa6599169d1e688ca75185/preprints/Robust-blowup-in-unforced-3D-Navier-Stokes-V-Returning-profiles-and-control-across-viscosities-December-28-2026), equations (1.6)–(1.7), Proposition 9.3, ancient rotation return and exponentially accurate global L4 tracking.
+
+Haozun Huang, *Terminal spectra, quantitative non-axisymmetry and one-sided regularity for the three-dimensional Navier–Stokes equations*, [Hexagon 2612.06085v1](https://hexagonmath.org/pdf/2612.06085v1), Theorem A, is explicit prior for terminal local spectral comparability and critical norm divergence. The present conclusion is the phase-resolved global radial cumulative energy asymptotic with power error, terminal and preterminal, conditional on global return tracking. Neither nonconstant modulation nor a least spectral period is claimed. No independent validation of the originating existence theorem or Lean formalization is claimed.

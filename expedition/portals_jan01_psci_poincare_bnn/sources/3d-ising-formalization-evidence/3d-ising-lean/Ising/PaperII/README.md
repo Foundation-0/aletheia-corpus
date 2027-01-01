@@ -1,0 +1,36 @@
+# Paper II · The arithmetic construction
+
+[Library](../README.md) · [Shared results](../Shared/README.md) · [Module map](../MODULES.md)
+
+[Standalone statements](../../Challenges/PaperII.lean#L488) · [Theorem index](../../THEOREMS.md#paper-ii) · [All imports](../PaperII.lean) · [Profile](../../Verification/paper-II.json)
+
+Use `import Ising.PaperII`. The comparison targets use the namespace `IsingGalois`. The [Results](Results/) folder collects the proofs. The coefficient row $\mathrm{Pal}_n$ of (4.35) is [`Bpoly n`](../../Challenges/PaperII.lean#L148). Begin with the [model and coefficient definitions](Results/Definitions/Model.lean).
+
+## Reading order
+
+1. **Coefficient polynomials.** C8 gives [divisibility and degree](Results/Arithmetic/DivisibilityAndDegree.lean#L107). C9 connects the [finite spin sum and graph polynomial](Results/Arithmetic/SpinNormalization.lean#L21) and [recovers a row](Results/Arithmetic/CoefficientReconstruction.lean#L18) using a common cube, Kummer trace and cyclic norms.
+2. **Pressure in a field.** Start with [convergence and truncation](Results/Pressure/FieldSeriesAndRemainder.lean#L239) in C13. C16 proves the [germ and disk identities](Results/Pressure/PressureGerm.lean#L60) and [pressure and coefficient recovery](Results/Pressure/PressureRecovery.lean#L21).
+3. **Transcendence.** In [C69](Results/MagneticField/BlockSupport.lean#L29) both block sums have finite support. The formal part holds over the Laurent series field. The [five specializations](Results/MagneticField/MagneticTranscendence.lean#L405) require a transcendental real parameter in the open unit interval.
+4. **Zero field.** C18 proves [differentiability at every nonzero field](Results/Pressure/FieldDerivative.lean#L17) and relates [the zero-field remainder to spontaneous magnetization](Results/Pressure/FieldSeriesAndRemainder.lean#L306).
+5. **Critical temperature.** See [the upper bounds](Results/CriticalPhenomena/TemperatureAndHeatBounds.lean#L1115) and [the fixed-step error estimate](Results/CriticalPhenomena/TemperatureAndHeatBounds.lean#L1189) in C65 and C67.
+6. **Specific heat.** [C110](Results/CriticalPhenomena/PowerLawExponent.lean#L158) and [C106](Results/CriticalPhenomena/FiniteRowExponent.lean#L58) recover the exponent under (8.10). C106 also gives smoothness and the fixed-index limit unconditionally. See the [order of limits](../../THEOREMS.md#specific-heat). The [numerical fits](Numerics/) are outside the ten selected targets.
+
+## Topics
+
+This folder contains 735 supporting modules. The links below open each topic and its subfolders.
+
+| Topic | Files | Contents |
+| --- | ---: | --- |
+| [Results](Results/) | 49 | The results stated in the notation of the paper, with their definitions and identifications. [Arithmetic](Results/Arithmetic/) · [Critical Phenomena](Results/CriticalPhenomena/) · [Definitions](Results/Definitions/) · [Magnetic Field](Results/MagneticField/) · [Pressure](Results/Pressure/) |
+| [Arithmetic](Arithmetic/) | 85 | Trace formulas, cyclic norms, folding, support expansions and reconstruction. [Cyclotomic Norms](Arithmetic/CyclotomicNorms/) · [Folded Algebra](Arithmetic/FoldedAlgebra/) · [Folding](Arithmetic/Folding/) · [Isotropic Coefficients](Arithmetic/IsotropicCoefficients/) · [Kernels](Arithmetic/Kernels/) · [Locality](Arithmetic/Locality/) · [Low Orders](Arithmetic/LowOrders/) · [Reconstruction](Arithmetic/Reconstruction/) · [Spin Reversal](Arithmetic/SpinReversal/) · [Supports](Arithmetic/Supports/) · [Trace Formula](Arithmetic/TraceFormula/) |
+| [Cubic](Cubic/) | 63 | Finite graphs and boundary recursions through the analytic pressure and derivatives. [Analytic Pressure](Cubic/AnalyticPressure/) · [Boundary Recursion](Cubic/BoundaryRecursion/) · [Coefficients](Cubic/Coefficients/) · [Correlations](Cubic/Correlations/) · [Derivatives](Cubic/Derivatives/) · [Finite Graphs](Cubic/FiniteGraphs/) · [Lattices](Cubic/Lattices/) · [Product Formula](Cubic/ProductFormula/) |
+| [Pressure](Pressure/) | 44 | Lee–Yang zeros, the pressure representation, uniqueness and truncation errors. [Analyticity](Pressure/Analyticity/) · [Lee–Yang](Pressure/LeeYang/) · [Tree Expansion](Pressure/TreeExpansion/) · [Truncation](Pressure/Truncation/) · [Uniqueness](Pressure/Uniqueness/) |
+| [Magnetic Field](MagneticField/) | 115 | Magnetic transforms, correlations, normal forms and modular recovery. [Activity](MagneticField/Activity/) · [Analytic Domain](MagneticField/AnalyticDomain/) · [Cartier Systems](MagneticField/CartierSystems/) · [Correlations](MagneticField/Correlations/) · [Matchings](MagneticField/Matchings/) · [Modular Recovery](MagneticField/ModularRecovery/) · [Normal Forms](MagneticField/NormalForms/) · [Overview](MagneticField/Overview/) · [Response](MagneticField/Response/) · [Transforms](MagneticField/Transforms/) |
+| [Moments](Moments/) | 72 | Moment polynomials, thermodynamic measures and coefficient asymptotics. [Asymptotics](Moments/Asymptotics/) · [Heights](Moments/Heights/) · [Measures](Moments/Measures/) · [Recovery](Moments/Recovery/) · [Thermodynamics](Moments/Thermodynamics/) · [Tori](Moments/Tori/) · [Transforms](Moments/Transforms/) |
+| [Automata](Automata/) | 63 | Transition systems, carries, Frobenius relations and Galois bounds. [Affine Sums](Automata/AffineSums/) · [Carries](Automata/Carries/) · [Cofactors](Automata/Cofactors/) · [Digit Series](Automata/DigitSeries/) · [Energy](Automata/Energy/) · [Frobenius](Automata/Frobenius/) · [Green Functions](Automata/GreenFunctions/) · [Marked Supports](Automata/MarkedSupports/) · [Normal Forms](Automata/NormalForms/) · [Transition Systems](Automata/TransitionSystems/) |
+| [Virial](Virial/) | 10 | The virial shell identity and central inversion. [Shells](Virial/Shells/) |
+| [Differential Algebra](DifferentialAlgebra/) | 39 | Differential fields, layers and closure arguments. [Closure](DifferentialAlgebra/Closure/) · [Identifications](DifferentialAlgebra/Identifications/) · [Layers](DifferentialAlgebra/Layers/) |
+| [Closed Forms](ClosedForms/) | 71 | Restrictions on possible representations of the pressure. [Automaticity](ClosedForms/Automaticity/) · [Criteria](ClosedForms/Criteria/) · [Decomposition](ClosedForms/Decomposition/) · [Defect](ClosedForms/Defect/) · [Frobenius](ClosedForms/Frobenius/) · [Moments](ClosedForms/Moments/) · [Onsager](ClosedForms/Onsager/) · [Parameters](ClosedForms/Parameters/) · [Real Symbols](ClosedForms/RealSymbols/) · [Zero Field](ClosedForms/ZeroField/) |
+| [Planar](Planar/) | 16 | Transfer matrices and Onsager’s formula for the square lattice. [Onsager](Planar/Onsager/) · [Transfer Matrices](Planar/TransferMatrices/) |
+| [Numerics](Numerics/) | 78 | Interval estimates, Padé and heat fits, walk recursions and verified tables. [Coefficient Tables](Numerics/CoefficientTables/) · [Estimates](Numerics/Estimates/) · [Heat Fits](Numerics/HeatFits/) · [Padé Fits](Numerics/PadeFits/) · [Tree Bounds](Numerics/TreeBounds/) · [Walk Recursion](Numerics/WalkRecursion/) |
+| [Supplements](Supplements/) | 30 | Additional identities and links between the sections and appendices. [Appendices](Supplements/Appendices/) · [Connections](Supplements/Connections/) · [Sections](Supplements/Sections/) · [Thermal Identities](Supplements/ThermalIdentities/) |

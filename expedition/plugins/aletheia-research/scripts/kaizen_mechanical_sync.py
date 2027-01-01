@@ -543,6 +543,21 @@ def collect_board(brain_dir: Path, last_seq: int) -> tuple[list[dict[str, Any]],
     return fresh[:MAX_BOARD_MSGS], len(fresh), head_seq
 
 
+def _extract_inbox_text(obj: dict[str, Any]) -> str:
+    for key in ("text", "pi_clause_summary", "title", "summary", "portal"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    portals = obj.get("portals")
+    if isinstance(portals, list):
+        parts = [str(item).strip() for item in portals if str(item).strip()]
+        if parts:
+            return " | ".join(parts)
+    elif isinstance(portals, str) and portals.strip():
+        return portals.strip()
+    return ""
+
+
 def collect_inbox(exp: Path, since_epoch: float) -> tuple[list[dict[str, Any]], int]:
     try:
         with (exp / "cartography" / "PI_INBOX.jsonl").open("rb") as handle:
@@ -569,7 +584,7 @@ def collect_inbox(exp: Path, since_epoch: float) -> tuple[list[dict[str, Any]], 
                 "id": str(obj.get("id", "?"))[:24],
                 "status": str(obj.get("status", "?"))[:16],
                 "ts_utc": ts,
-                "text": re.sub(r"\s+", " ", str(obj.get("text") or obj.get("pi_clause_summary") or obj.get("title") or obj.get("summary") or ""))[:120],
+                "text": re.sub(r"\s+", " ", _extract_inbox_text(obj))[:120],
             }
         )
     items.sort(key=lambda item: _parse_iso_utc(item["ts_utc"]) or 0.0, reverse=True)

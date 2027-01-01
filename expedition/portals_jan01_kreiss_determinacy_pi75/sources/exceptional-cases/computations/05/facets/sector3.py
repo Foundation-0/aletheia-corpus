@@ -1,0 +1,100 @@
+exec(open('sector1.py').read().split('for ln in open(')[0])
+import functools
+lo=int(sys.argv[8]);hi=int(sys.argv[9]);threshold=int(sys.argv[10])
+def elems(t):
+ while t:
+  u=t&-t;yield u.bit_length()-1;t-=u
+@functools.lru_cache(maxsize=1500)
+def split(mask):
+ I=list(elems(mask))
+ L=G[:,I]
+ e=np.argmin(L.sum(0))
+ candidates=set()
+ U=L[L[:,e]]
+ for bits in np.packbits(~U,axis=1,bitorder='little'):candidates.add(int.from_bytes(bits.tobytes(),'little'))
+ cover=[[] for k in I];Y=[]
+ for t in sorted(candidates,key=int.bit_count,reverse=True):
+  if not t:continue
+  M=list(elems(t))
+  u=min(M,key=lambda v:len(cover[v]))
+  if any((t&h)==t for h in cover[u]):continue
+  for k in M:cover[k].append(t)
+  Y.append([I[k] for k in M])
+ assert Y
+ return I[e],tuple(Y)
+def go(I,B,depth):
+ global gens,res,cones
+ I=np.asarray(I,dtype=int);Y=np.vstack((X[I],B))
+ D=np.arange(len(Y))
+ while True:
+   piv=((Y>0).sum(0)==1)&(Y.max(0)==1)
+   if not piv.any():break
+   K=~Y[:,piv].any(1)
+   if not K[-1]:return
+   D=D[K];Y=Y[K]
+ I=I[D[D<len(I)]]
+ if len(I)>threshold:
+   mask=sum(1<<int(k) for k in I)
+   e,L=split(mask);B=np.vstack((X[e],Y[len(I):]))
+   for J in L:go(J,B,depth+1)
+   return
+ tt=time.time()
+ F=Y.copy(); F[:,1]=F@p//2
+ z=nm.Cone(cone=F.tolist())
+ z.Compute('HilbertBasis','PrimalMode','NoBottomDec')
+ Y=np.array(z.HilbertBasis(),dtype=np.int64)
+ Y[:,1]=3*Y[:,1]-Y@p
+ assert Y.min()>=0 and (Y@p%2==0).all() and (Y@a%2==0).all()
+ E=Y@a//2
+ assert (E>=0).all() and (E<=h).all()
+ V=Y[(E>0)&(E<h)].reshape(-1,3,7)
+ if len(V):
+   V=V[((V>0).sum(2).min(1)>=2)&(V.sum(2).min(1)>=3)]
+ if len(V):
+   order=[6,0,1,5,2,4,3]
+   V=V[~((V[:,:,order[:order.index(j)]]>0).sum(1)>=2).any(1)]
+ if len(V):
+   assert V.max()<65536
+   T=np.ascontiguousarray(V,dtype=np.uint16).view('S14').reshape(-1,3)
+   T.sort(axis=1)
+   found.update(T.view('S42').ravel().tolist())
+ gens+=len(Y);res+=len(V);cones+=1
+ if time.time()-tt>1:print('long',num,j,s,len(F),depth,len(Y),round(time.time()-tt,3))
+ if cones%10000==0:print('mid',num,j,s,cones,gens,res,len(found),round(time.time()-begin,2))
+for ln in open('A7r'):
+ if ln[0]=='A':a=np.fromstring(ln[2:],sep=' ',dtype=np.int64)
+ elif ln[0]=='R':U.append(np.fromstring(ln[2:],sep=' ',dtype=np.int64))
+ elif ln[0]=='F':
+  i=int(ln[2]);rays=np.array(U);U=[]
+  if i+1!=n:continue
+  num+=1
+  if not start<=num<end or (num-1)%m!=rem or not minimum<=len(rays)<=maximum:continue
+  M=np.fromstring(ln[4:],sep=' ',dtype=np.int64).reshape(21,21)
+  X=W[i]@M;X=X[X.max(1)>0];X=X//np.gcd.reduce(X,axis=1)[:,None]
+  X=np.unique(X,axis=0)
+  assert X.min()>=0 and rays.min()>=0
+  assert (X@a==0).all() and (rays@a==0).all()
+  assert (rays@p%2==0).all()
+  piv0=~X.any(0);u=rays[:,piv0]
+  assert u.shape==(len(rays),len(rays)) and (u.sum(0)==1).all() and (u.sum(1)==1).all()
+  rays=rays[np.argmax(u,axis=0)]
+  z=nm.Cone(cone=X.tolist())
+  if len(X)>74:
+   X=np.array(z.ExtremeRays(),dtype=np.int64)
+  if not lo<=len(X)<hi:continue
+  X=X*(1+(X@p%2))[:,None]
+  split.cache_clear()
+  if len(X)>threshold:
+   H=np.array(z.SupportHyperplanes(),dtype=np.int64)
+   G=np.empty((len(H),len(X)),bool)
+   for t in range(0,len(H),128):
+    S=H[t:t+128]@X.T;assert S.min()>=0
+    G[t:t+128]=S>0
+  print('begin',num,len(rays),len(X),round(time.time()-begin,2),flush=True)
+  for j,s,r in R:
+   h=a@r//2
+   if h<2:continue
+   go(np.arange(len(X)),np.vstack((rays[r[piv0]>0],r)),0)
+  print('end',num,cones,gens,res,len(found),round(time.time()-begin,2),split.cache_info())
+print('done',num,cones,gens,res,len(found),round(time.time()-begin,2))
+np.save('q'+'_'.join(sys.argv[1:]),np.array(sorted(found),dtype='S42').view(np.uint16).reshape(-1,21))

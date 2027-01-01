@@ -122,8 +122,27 @@ def crystal_anchor_line(exp: Path) -> str:
     return f"crystal: eqs={len(eqs)} sha={_sha10(exp / 'cartography' / 'crystals' / 'coordinator_crystal.md')} | {preview}"[:COLS]
 
 
+_INBOX_MAX_BYTES = 8 * 1024 * 1024
+_INBOX_OPEN_STATUSES = frozenset(("open", "active", "alive"))
+
+
+def _extract_inbox_text(obj: dict[str, Any]) -> str:
+    for key in ("text", "pi_clause_summary", "title", "summary", "portal"):
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    portals = obj.get("portals")
+    if isinstance(portals, list):
+        parts = [str(item).strip() for item in portals if str(item).strip()]
+        if parts:
+            return " | ".join(parts)
+    elif isinstance(portals, str) and portals.strip():
+        return portals.strip()
+    return ""
+
+
 def pi_inbox_line(exp: Path) -> str:
-    raw = _read_bounded_nofollow(exp / "cartography" / "PI_INBOX.jsonl", 65_536)
+    raw = _read_bounded_nofollow(exp / "cartography" / "PI_INBOX.jsonl", _INBOX_MAX_BYTES)
     if not raw:
         return "pi_inbox: 0 B (empty/n/a)"
     open_items: list[str] = []
@@ -136,12 +155,12 @@ def pi_inbox_line(exp: Path) -> str:
             obj = json.loads(line)
         except ValueError:
             continue
-        if isinstance(obj, dict) and obj.get("status") in ("open", "active"):
+        if isinstance(obj, dict) and str(obj.get("status") or "").strip().lower() in _INBOX_OPEN_STATUSES:
             tid = str(obj.get("id", "?"))
-            txt = str(obj.get("text") or obj.get("pi_clause_summary") or "")
+            txt = _extract_inbox_text(obj)
             txt = re.sub(r"^\[[A-Z]+\]\s*", "", txt)[:36].strip()
             open_items.append(f"{tid}:{txt}")
-    top = " ; ".join(open_items[:2]) if open_items else "none"
+    top = " ; ".join(reversed(open_items[-2:])) if open_items else "none"
     return f"pi_inbox: open={len(open_items)}/{total} | {top}"[:COLS]
 
 

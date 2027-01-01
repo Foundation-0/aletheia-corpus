@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="profile" href="http://gmpg.org/xfn/11">
+<link rel="pingback" href="https://divisbyzero.com/xmlrpc.php">
+
+<title>A new continued fraction for pi &#8211; David Richeson: Division by Zero</title>
+<meta name='robots' content='max-image-preview:large' />
+
+<!-- Async WordPress.com Remote Login -->
+<script id="wpcom_remote_login_js">
+var wpcom_remote_login_extra_auth = '';
+function wpcom_remote_login_remove_dom_node_id( element_id ) {
+	var dom_node = document.getElementById( element_id );
+	if ( dom_node ) { dom_node.parentNode.removeChild( dom_node ); }
+}
+function wpcom_remote_login_remove_dom_node_classes( class_name ) {
+	var dom_nodes = document.querySelectorAll( '.' + class_name );
+	for ( var i = 0; i < dom_nodes.length; i++ ) {
+		dom_nodes[ i ].parentNode.removeChild( dom_nodes[ i ] );
+	}
+}
+function wpcom_remote_login_final_cleanup() {
+	wpcom_remote_login_remove_dom_node_classes( "wpcom_remote_login_msg" );
+	wpcom_remote_login_remove_dom_node_id( "wpcom_remote_login_key" );
+	wpcom_remote_login_remove_dom_node_id( "wpcom_remote_login_validate" );
+	wpcom_remote_login_remove_dom_node_id( "wpcom_remote_login_js" );
+	wpcom_remote_login_remove_dom_node_id( "wpcom_request_access_iframe" );
+	wpcom_remote_login_remove_dom_node_id( "wpcom_request_access_styles" );
+}
+
+// Watch for messages back from the remote login
+window.addEventListener( "message", function( e ) {
+	if ( e.origin === "https://r-login.wordpress.com" ) {
+		var data = {};
+		try {
+			data = JSON.parse( e.data );
+		} catch( e ) {
+			wpcom_remote_login_final_cleanup();
+			return;
+		}
+
+		if ( data.msg === 'LOGIN' ) {
+			// Clean up the login check iframe
+			wpcom_remote_login_remove_dom_node_id( "wpcom_remote_login_key" );
+
+			var id_regex = new RegExp( /^[0-9]+$/ );
+			var token_regex = new RegExp( /^.*|.*|.*$/ );
+			if (
+				token_regex.test( data.token )
+				&& id_regex.test( data.wpcomid )
+			) {
+				// We have everything we need to ask for a login
+				var script = document.createElement( "script" );
+				script.setAttribute( "id", "wpcom_remote_login_validate" );
+				script.src = '/remote-login.php?wpcom_remote_login=validate'
+					+ '&wpcomid=' + data.wpcomid
+					+ '&token=' + encodeURIComponent( data.token )
+					+ '&host=' + window.location.protocol
+					+ '//' + window.location.hostname
+					+ '&postid=393'
+					+ '&is_singular=1';
+				document.body.appendChild( script );
+			}
+
+			return;
+		}
+
+		// Safari ITP, not logged in, so redirect
+		if ( data.msg === 'LOGIN-REDIRECT' ) {
+			window.location = 'https://wordpress.com/log-in?redirect_to=' + window.location.href;
+			return;
+		}
+
+		// Safari ITP, storage access failed, remove the request
+		if ( data.msg === 'LOGIN-REMOVE' ) {
+			var css_zap = 'html { -webkit-transition: margin-top 1s; transition: margin-top 1s; } /* 9001 */ html { margin-top: 0 !important; } * html body { margin-top: 0 !important; } @media screen and ( max-width: 782px ) { html { margin-top: 0 !important; } * html body { margin-top: 0 !important; } }';
+			var style_zap = document.createElement( 'style' );
+			style_zap.type = 'text/css';
+			style_zap.appendChild( document.createTextNode( css_zap ) );
+			document.body.appendChild( style_zap );
+
+			var e = document.getElementById( 'wpcom_request_access_iframe' );
+			e.parentNode.removeChild( e );
+
+			document.cookie = 'wordpress_com_login_access=denied; path=/; max-age=31536000';
+
+			return;
+		}
+
+		// Safari ITP
+		if ( data.msg === 'REQUEST_ACCESS' ) {
+			console.log( 'request access: safari' );
+
+			// Check ITP iframe enable/disable knob
+			if ( wpcom_remote_login_extra_auth !== 'safari_itp_iframe' ) {
+				return;
+			}
+
+			// If we are in a "private window" there is no ITP.
+			var private_window = false;
+			try {
+				var opendb = window.openDatabase( null, null, null, null );
+			} catch( e ) {
+				private_window = true;
+			}
+
+			if ( private_window ) {
+				console.log( 'private window' );
+				return;
+			}
+
+			var iframe = document.createElement( 'iframe' );
+			iframe.id = 'wpcom_request_access_iframe';
+			iframe.setAttribute( 'scrolling', 'no' );
+			iframe.setAttribute( 'sandbox', 'allow-storage-access-by-user-activation allow-scripts allow-same-origin allow-top-navigation-by-user-activation' );
+			iframe.src = 'https://r-login.wordpress.com/remote-login.php?wpcom_remote_login=request_access&origin=' + encodeURIComponent( data.origin ) + '&wpcomid=' + encodeURIComponent( data.wpcomid );
+
+			var css = 'html { -webkit-transition: margin-top 1s; transition: margin-top 1s; } /* 9001 */ html { margin-top: 46px !important; } * html body { margin-top: 46px !important; } @media screen and ( max-width: 660px ) { html { margin-top: 71px !important; } * html body { margin-top: 71px !important; } #wpcom_request_access_iframe { display: block; height: 71px !important; } } #wpcom_request_access_iframe { border: 0px; height: 46px; position: fixed; top: 0; left: 0; width: 100%; min-width: 100%; z-index: 99999; background: #23282d; } ';
+
+			var style = document.createElement( 'style' );
+			style.type = 'text/css';
+			style.id = 'wpcom_request_access_styles';
+			style.appendChild( document.createTextNode( css ) );
+			document.body.appendChild( style );
+
+			document.body.appendChild( iframe );
+		}
+
+		if ( data.msg === 'DONE' ) {
+			wpcom_remote_login_final_cleanup();
+		}
+	}
+}, false );
+
+// Inject the remote login iframe after the page has had a chance to load
+// more critical resources
+window.addEventListener( "DOMContentLoaded", function( e ) {
+	var iframe = document.createElement( "iframe" );
+	iframe.style.display = "none";
+	iframe.setAttribute( "scrolling", "no" );
+	iframe.setAttribute( "id", "wpcom_remote_login_key" );
+	iframe.src = "https://r-login.wordpress.com/remote-login.php"
+		+ "?wpcom_remote_login=key"
+		+ "&origin=aHR0cHM6Ly9kaXZpc2J5emVyby5jb20%3D"
+		+ "&wpcomid=4809372"
+		+ "&time=" + Math.floor( Date.now() / 1000 );
+	document.body.appendChild( iframe );
+}, false );
+</script>
+<link rel='dns-prefetch' href='//s0.wp.com' />
+<link rel='dns-prefetch' href='//fonts-api.wp.com' />
+<link rel="alternate" type="application/rss+xml" title="David Richeson: Division by Zero &raquo; Feed" href="https://divisbyzero.com/feed/" />
+<link rel="alternate" type="application/rss+xml" title="David Richeson: Division by Zero &raquo; Comments Feed" href="https://divisbyzero.com/comments/feed/" />
+<link rel="alternate" type="application/rss+xml" title="David Richeson: Division by Zero &raquo; A new continued fraction for pi Comments Feed" href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/feed/" />
+	<script type="text/javascript">
+		/* <![CDATA[ */
+		function addLoadEvent(func) {
+			var oldonload = window.onload;
+			if (typeof window.onload != 'function') {
+				window.onload = func;
+			} else {
+				window.onload = function () {
+					oldonload();
+					func();
+				}
+			}
+		}
+		/* ]]> */
+	</script>
+	<script type="application/ld+json">{"@context":"https:\/\/schema.org","@graph":[{"@type":"Organization","@id":"https:\/\/divisbyzero.com\/#organization","name":"David Richeson: Division by Zero","url":"https:\/\/divisbyzero.com\/"},{"@type":"Person","@id":"https:\/\/divisbyzero.com\/author\/dricheson\/#person","name":"Dave Richeson","image":"https:\/\/secure.gravatar.com\/avatar\/885c8353b707706bb6352519de580ab64c96d5aa7b2bd4b2ed3246a7c608ee96?s=512&d=mm","url":"http:\/\/divisbyzero.com\/","worksFor":{"@id":"https:\/\/divisbyzero.com\/#organization"}},{"@type":"Article","headline":"A new continued fraction for pi","datePublished":"2008-12-10T03:31:46+00:00","dateModified":"2008-12-10T03:31:46+00:00","mainEntityOfPage":{"@type":"WebPage","@id":"https:\/\/divisbyzero.com\/2008\/12\/09\/a-new-continued-fraction-for-pi\/"},"description":"I love continued fractions. The golden ratio: $latex \\displaystyle\\phi=1+\\cfrac{1}{1+\\cfrac{1}{1+\\cfrac{1}{1+\\cfrac{1}{1+\\cfrac{1}{\\vdots}}}}}$ The square root of 2: $latex \\displaystyle \\sqrt{2}=1+\\cfrac{1}{2+\\cfrac{1}{2+\\cfrac{1}{2+\\cfrac{1}{2+\\cfrac{1}{\\vdots}}}}}$ The base of the natural logarithm: $latex \\displaystyle e=2+\\cfrac{1}{1+\\cfrac{1}{2+\\cfrac{1}{1+\\cfrac{1}{1+\\cfrac{1}{4+\\cfrac{1}{1+\\cfrac{1}{1+\\cfrac{1}{6+\\cfrac{1}{\\vdots}}}}}}}}}$ Pi: $latex \\displaystyle \\pi=3+\\cfrac{1}{6+\\cfrac{9}{6+\\cfrac{25}{6+\\cfrac{49}{6+\\cfrac{81}{\\vdots}}}}}$ In the most recent American Mathematical Monthly (December 2008) Thomas J. Pickett and Ann Coleman, in their note \"Another Continued Fraction for $latex \\pi$,\" present","publisher":{"@id":"https:\/\/divisbyzero.com\/#organization"},"author":{"@id":"https:\/\/divisbyzero.com\/author\/dricheson\/#person"}},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https:\/\/divisbyzero.com\/"},{"@type":"ListItem","position":2,"name":"Blog","item":"https:\/\/divisbyzero.com\/blog-division-by-zero\/"},{"@type":"ListItem","position":3,"name":"A new continued fraction for pi"}]}]}</script><style id="wp-img-auto-sizes-contain-inline-css">
+img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
+/*# sourceURL=wp-img-auto-sizes-contain-inline-css */
+</style>
+<link crossorigin='anonymous' rel='stylesheet' id='all-css-2-1' href='/_static/??-eJxtzFsKgDAMRNENWaMiVD/EtUgbpO9iUty+VARB/Bk4MFw4s1ApMkaGUET2ZTeRwCLnTbnHEFKqo4tHggP9xqhFTsQftYqogf+kNw7f8K16X8PSy3mQo+wmaS9gyTTk&cssminify=yes' type='text/css' media='all' />
+<style id="wp-emoji-styles-inline-css">
+
+	img.wp-smiley, img.emoji {
+		display: inline !important;
+		border: none !important;
+		box-shadow: none !important;
+		height: 1em !important;
+		width: 1em !important;
+		margin: 0 0.07em !important;
+		vertical-align: -0.1em !important;
+		background: none !important;
+		padding: 0 !important;
+	}
+/*# sourceURL=wp-emoji-styles-inline-css */
+</style>
+<style id="wp-block-library-inline-css">
+:root{--wp-block-synced-color:#7a00df;--wp-block-synced-color--rgb:122,0,223;--wp-bound-block-color:var(--wp-block-synced-color);--wp-editor-canvas-background:#ddd;--wp-admin-theme-color:#3858e9;--wp-admin-theme-color--rgb:56,88,233;--wp-admin-theme-color-darker-10:#2145e6;--wp-admin-theme-color-darker-10--rgb:33.0384615385,68.7307692308,230.4615384615;--wp-admin-theme-color-darker-20:#183ad6;--wp-admin-theme-color-darker-20--rgb:23.6923076923,58.1538461538,214.3076923077;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){:root{--wp-admin-border-width-focus:1.5px}}body.admin-color-fresh{--wp-admin-theme-color:#006daa;--wp-admin-theme-color--rgb:0,109,170;--wp-admin-theme-color-darker-10:#005d91;--wp-admin-theme-color-darker-10--rgb:0,92.65,144.5;--wp-admin-theme-color-darker-20:#004c77;--wp-admin-theme-color-darker-20--rgb:0,76.3,119;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){body.admin-color-fresh{--wp-admin-border-width-focus:1.5px}}.wp-element-button{cursor:pointer}:root .has-very-light-gray-background-color{background-color:#eee}:root .has-very-dark-gray-background-color{background-color:#313131}:root .has-very-light-gray-color{color:#eee}:root .has-very-dark-gray-color{color:#313131}:root .has-vivid-green-cyan-to-vivid-cyan-blue-gradient-background{background:linear-gradient(135deg,#00d084,#0693e3)}:root .has-purple-crush-gradient-background{background:linear-gradient(135deg,#34e2e4,#4721fb 50%,#ab1dfe)}:root .has-hazy-dawn-gradient-background{background:linear-gradient(135deg,#faaca8,#dad0ec)}:root .has-subdued-olive-gradient-background{background:linear-gradient(135deg,#fafae1,#67a671)}:root .has-atomic-cream-gradient-background{background:linear-gradient(135deg,#fdd79a,#004a59)}:root .has-nightshade-gradient-background{background:linear-gradient(135deg,#330968,#31cdcf)}:root .has-midnight-gradient-background{background:linear-gradient(135deg,#020381,#2874fc)}:root{--wp--preset--font-size--normal:16px;--wp--preset--font-size--huge:42px}.has-regular-font-size{font-size:1em}.has-larger-font-size{font-size:2.625em}.has-normal-font-size{font-size:var(--wp--preset--font-size--normal)}.has-huge-font-size{font-size:var(--wp--preset--font-size--huge)}:root .has-text-align-center{text-align:center}:root .has-text-align-left{text-align:left}:root .has-text-align-right{text-align:right}:root .has-inline-color,:root .has-link-color a,:root .has-text-color{-webkit-text-fill-color:currentColor}.has-fit-text{white-space:nowrap!important}:root :where(.has-rotation:not(.alignwide):not(.alignfull):not(.is-layout-flex>*):not(.is-layout-grid>*):not(.has-fit-text):where(.is-layout-flow>*,.wp-site-blocks>*,.wp-block-media-text__content>*)){width:fit-content}:root .has-text-align-center:where(.has-rotation:not(.alignwide):not(.alignfull):not(.is-layout-flex>*):not(.is-layout-grid>*):not(.has-fit-text):where(.is-layout-flow>*,.wp-site-blocks>*,.wp-block-media-text__content>*)){margin-left:auto!important;margin-right:auto!important}:root .has-text-align-right:where(.has-rotation:not(.alignwide):not(.alignfull):not(.is-layout-flex>*):not(.is-layout-grid>*):not(.has-fit-text):where(.is-layout-flow>*,.wp-site-blocks>*,.wp-block-media-text__content>*)){margin-left:auto!important}:root .has-text-align-left:where(.has-rotation:not(.alignwide):not(.alignfull):not(.is-layout-flex>*):not(.is-layout-grid>*):not(.has-fit-text):where(.is-layout-flow>*,.wp-site-blocks>*,.wp-block-media-text__content>*)){margin-right:auto!important}#end-resizable-editor-section{display:none}.aligncenter{clear:both}.items-justified-left{justify-content:flex-start}.items-justified-center{justify-content:center}.items-justified-right{justify-content:flex-end}.items-justified-space-between{justify-content:space-between}.items-justified-space-around{justify-content:space-around}.items-justified-space-evenly{justify-content:space-evenly}.screen-reader-text{border:0;clip-path:inset(50%);height:1px;margin:-1px;overflow:hidden;overflow-wrap:normal!important;padding:0;position:absolute;width:1px;word-break:normal!important}.screen-reader-text:focus{background-color:#ddd;clip-path:none;color:#444;display:block;font-size:1em;height:auto;left:5px;line-height:normal;padding:15px 23px 14px;text-decoration:none;top:5px;width:auto;z-index:100000}html :where(.has-border-color){border-style:solid}html :where([style^=border-color],[style*=";border-color"],[style*="; border-color"]){border-style:solid}html :where([style^=border-top-color],[style*=";border-top-color"],[style*="; border-top-color"]){border-top-style:solid}html :where([style^=border-right-color],[style*=";border-right-color"],[style*="; border-right-color"]){border-right-style:solid}html :where([style^=border-bottom-color],[style*=";border-bottom-color"],[style*="; border-bottom-color"]){border-bottom-style:solid}html :where([style^=border-left-color],[style*=";border-left-color"],[style*="; border-left-color"]){border-left-style:solid}html :where([style^=border-width],[style*=";border-width"],[style*="; border-width"]){border-style:solid}html :where([style^=border-top-width],[style*=";border-top-width"],[style*="; border-top-width"]){border-top-style:solid}html :where([style^=border-right-width],[style*=";border-right-width"],[style*="; border-right-width"]){border-right-style:solid}html :where([style^=border-bottom-width],[style*=";border-bottom-width"],[style*="; border-bottom-width"]){border-bottom-style:solid}html :where([style^=border-left-width],[style*=";border-left-width"],[style*="; border-left-width"]){border-left-style:solid}html :where(img[class*=wp-image-]){height:auto;max-width:100%}:where(figure){margin:0 0 1em}html :where(.is-position-sticky,.wp-block-template-part:has(>.is-position-sticky:only-child)){--wp-admin--admin-bar--position-offset:var(--wp-admin--admin-bar--height,0px)}@media screen and (max-width:600px){html :where(.is-position-sticky,.wp-block-template-part:has(>.is-position-sticky:only-child)){--wp-admin--admin-bar--position-offset:0px}}@supports (not (-webkit-backdrop-filter:blur(1px))) and (not (-moz-appearance:none)){mtd[columnalign=right]{text-align:-webkit-right}mtd[columnalign=left]{text-align:-webkit-left}menclose[notation~=top]{border-top:.065em solid;padding-top:.1em}menclose[notation~=bottom]{border-bottom:.065em solid;padding-bottom:.1em}}@property --wp--style--translate-x{syntax:"<length-percentage>";inherits:false;initial-value:0}@property --wp--style--translate-y{syntax:"<length-percentage>";inherits:false;initial-value:0}
+
+/*# sourceURL=/wp-content/plugins/gutenberg-core/v24.7.0/build/styles/block-library/common.min.css */
+</style>
+<style id="wp-block-library-inline-css-extra">
+.has-text-align-justify {
+	text-align:justify;
+}
+.has-text-align-justify{text-align:justify;}
+/*# sourceURL=wp-block-library-inline-css */
+</style>
+
+<style id="classic-theme-styles-inline-css">
+.wp-block-button__link{background-color:#32373c;border-radius:9999px;box-shadow:none;color:#fff;font-size:1.125em;padding:calc(.667em + 2px) calc(1.333em + 2px);text-decoration:none}.wp-block-file__button{background:#32373c;color:#fff}.wp-block-accordion-heading{margin:0}.wp-block-accordion-heading__toggle{background-color:inherit!important;color:inherit!important}.wp-block-accordion-heading__toggle:not(:focus-visible){outline:none}.wp-block-accordion-heading__toggle:focus,.wp-block-accordion-heading__toggle:hover{background-color:inherit!important;border:none;box-shadow:none;color:inherit;padding:var(--wp--preset--spacing--20,1em) 0;text-decoration:none}.wp-block-accordion-heading__toggle:focus-visible{outline:auto;outline-offset:0}.wp-block-tab-list button:not(.has-text-color){color:inherit!important}.wp-block-tab-list button:not(.has-background){background-color:inherit!important}.wp-block-tab-list button:focus,.wp-block-tab-list button:hover{text-decoration:none}.wp-block-tab-list button:focus-visible{outline:auto;outline-offset:0}
+/*# sourceURL=/wp-content/plugins/gutenberg-core/v24.7.0/build/styles/block-library/classic.min.css */
+</style>
+
+<style id="coblocks-inline-format-inline-css">
+.uppercase{text-transform:uppercase}
+/*# sourceURL=coblocks-inline-format-inline-css */
+</style>
+<link crossorigin='anonymous' rel='stylesheet' id='all-css-12-1' href='/_static/??-eJx9jcEKg0AMRH+oaVhorR7Eb9E16IpZg8min2889FZ6GYbhPQYPgbhlo2zIBWQtU8qKcdvJd5be0AmmMfW0Ejv2jKoP/K0daZzIXNdvB6PzvyJ+A8MgO6mCJ6fCYLN/6e113IZXU9WfUL/DcgHSTkDo&cssminify=yes' type='text/css' media='all' />
+<style id="global-styles-inline-css">
+:root{--wp--preset--aspect-ratio--square: 1;--wp--preset--aspect-ratio--4-3: 4/3;--wp--preset--aspect-ratio--3-4: 3/4;--wp--preset--aspect-ratio--3-2: 3/2;--wp--preset--aspect-ratio--2-3: 2/3;--wp--preset--aspect-ratio--16-9: 16/9;--wp--preset--aspect-ratio--9-16: 9/16;--wp--preset--color--black: #000000;--wp--preset--color--cyan-bluish-gray: #abb8c3;--wp--preset--color--white: #fff;--wp--preset--color--pale-pink: #f78da7;--wp--preset--color--vivid-red: #cf2e2e;--wp--preset--color--luminous-vivid-orange: #ff6900;--wp--preset--color--luminous-vivid-amber: #fcb900;--wp--preset--color--light-green-cyan: #7bdcb5;--wp--preset--color--vivid-green-cyan: #00d084;--wp--preset--color--pale-cyan-blue: #8ed1fc;--wp--preset--color--vivid-cyan-blue: #0693e3;--wp--preset--color--vivid-purple: #9b51e0;--wp--preset--color--bright-blue: #678db8;--wp--preset--color--yellow: #e7ae01;--wp--preset--color--light-gray-blue: #abb7c3;--wp--preset--color--medium-gray: #6a6c6e;--wp--preset--color--dark-gray: #1a1c1e;--wp--preset--color--dark-gray-blue: #292c2f;--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple: linear-gradient(135deg,rgb(6,147,227) 0%,rgb(155,81,224) 100%);--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan: linear-gradient(135deg,rgb(122,220,180) 0%,rgb(0,208,130) 100%);--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange: linear-gradient(135deg,rgb(252,185,0) 0%,rgb(255,105,0) 100%);--wp--preset--gradient--luminous-vivid-orange-to-vivid-red: linear-gradient(135deg,rgb(255,105,0) 0%,rgb(207,46,46) 100%);--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray: linear-gradient(135deg,rgb(238,238,238) 0%,rgb(169,184,195) 100%);--wp--preset--gradient--cool-to-warm-spectrum: linear-gradient(135deg,rgb(74,234,220) 0%,rgb(151,120,209) 20%,rgb(207,42,186) 40%,rgb(238,44,130) 60%,rgb(251,105,98) 80%,rgb(254,248,76) 100%);--wp--preset--gradient--blush-light-purple: linear-gradient(135deg,rgb(255,206,236) 0%,rgb(152,150,240) 100%);--wp--preset--gradient--blush-bordeaux: linear-gradient(135deg,rgb(254,205,165) 0%,rgb(254,45,45) 50%,rgb(107,0,62) 100%);--wp--preset--gradient--luminous-dusk: linear-gradient(135deg,rgb(255,203,112) 0%,rgb(199,81,192) 50%,rgb(65,88,208) 100%);--wp--preset--gradient--pale-ocean: linear-gradient(135deg,rgb(255,245,203) 0%,rgb(182,227,212) 50%,rgb(51,167,181) 100%);--wp--preset--gradient--electric-grass: linear-gradient(135deg,rgb(202,248,128) 0%,rgb(113,206,126) 100%);--wp--preset--gradient--midnight: linear-gradient(135deg,rgb(2,3,129) 0%,rgb(40,116,252) 100%);--wp--preset--font-size--small: 13px;--wp--preset--font-size--medium: 20px;--wp--preset--font-size--large: 36px;--wp--preset--font-size--x-large: 42px;--wp--preset--font-family--albert-sans: 'Albert Sans', sans-serif;--wp--preset--font-family--alegreya: Alegreya, serif;--wp--preset--font-family--arvo: Arvo, serif;--wp--preset--font-family--bodoni-moda: 'Bodoni Moda', serif;--wp--preset--font-family--bricolage-grotesque: 'Bricolage Grotesque', sans-serif;--wp--preset--font-family--cabin: Cabin, sans-serif;--wp--preset--font-family--chivo: Chivo, sans-serif;--wp--preset--font-family--commissioner: Commissioner, sans-serif;--wp--preset--font-family--cormorant: Cormorant, serif;--wp--preset--font-family--courier-prime: 'Courier Prime', monospace;--wp--preset--font-family--crimson-pro: 'Crimson Pro', serif;--wp--preset--font-family--dm-mono: 'DM Mono', monospace;--wp--preset--font-family--dm-sans: 'DM Sans', sans-serif;--wp--preset--font-family--dm-serif-display: 'DM Serif Display', serif;--wp--preset--font-family--domine: Domine, serif;--wp--preset--font-family--eb-garamond: 'EB Garamond', serif;--wp--preset--font-family--epilogue: Epilogue, sans-serif;--wp--preset--font-family--fahkwang: Fahkwang, sans-serif;--wp--preset--font-family--figtree: Figtree, sans-serif;--wp--preset--font-family--fira-sans: 'Fira Sans', sans-serif;--wp--preset--font-family--fjalla-one: 'Fjalla One', sans-serif;--wp--preset--font-family--fraunces: Fraunces, serif;--wp--preset--font-family--gabarito: Gabarito, system-ui;--wp--preset--font-family--ibm-plex-mono: 'IBM Plex Mono', monospace;--wp--preset--font-family--ibm-plex-sans: 'IBM Plex Sans', sans-serif;--wp--preset--font-family--ibarra-real-nova: 'Ibarra Real Nova', serif;--wp--preset--font-family--instrument-serif: 'Instrument Serif', serif;--wp--preset--font-family--inter: Inter, sans-serif;--wp--preset--font-family--josefin-sans: 'Josefin Sans', sans-serif;--wp--preset--font-family--jost: Jost, sans-serif;--wp--preset--font-family--libre-baskerville: 'Libre Baskerville', serif;--wp--preset--font-family--libre-franklin: 'Libre Franklin', sans-serif;--wp--preset--font-family--literata: Literata, serif;--wp--preset--font-family--lora: Lora, serif;--wp--preset--font-family--merriweather: Merriweather, serif;--wp--preset--font-family--montserrat: Montserrat, sans-serif;--wp--preset--font-family--newsreader: Newsreader, serif;--wp--preset--font-family--noto-sans-mono: 'Noto Sans Mono', sans-serif;--wp--preset--font-family--nunito: Nunito, sans-serif;--wp--preset--font-family--open-sans: 'Open Sans', sans-serif;--wp--preset--font-family--overpass: Overpass, sans-serif;--wp--preset--font-family--pt-serif: 'PT Serif', serif;--wp--preset--font-family--petrona: Petrona, serif;--wp--preset--font-family--piazzolla: Piazzolla, serif;--wp--preset--font-family--playfair-display: 'Playfair Display', serif;--wp--preset--font-family--plus-jakarta-sans: 'Plus Jakarta Sans', sans-serif;--wp--preset--font-family--poppins: Poppins, sans-serif;--wp--preset--font-family--raleway: Raleway, sans-serif;--wp--preset--font-family--roboto: Roboto, sans-serif;--wp--preset--font-family--roboto-slab: 'Roboto Slab', serif;--wp--preset--font-family--rubik: Rubik, sans-serif;--wp--preset--font-family--rufina: Rufina, serif;--wp--preset--font-family--sora: Sora, sans-serif;--wp--preset--font-family--source-sans-3: 'Source Sans 3', sans-serif;--wp--preset--font-family--source-serif-4: 'Source Serif 4', serif;--wp--preset--font-family--space-mono: 'Space Mono', monospace;--wp--preset--font-family--syne: Syne, sans-serif;--wp--preset--font-family--texturina: Texturina, serif;--wp--preset--font-family--urbanist: Urbanist, sans-serif;--wp--preset--font-family--work-sans: 'Work Sans', sans-serif;--wp--preset--text-shadow--light: 0.05em 0.05em 0.1em rgba(0, 0, 0, 0.3);--wp--preset--text-shadow--strong: 0.1em 0.1em 0.25em rgba(0, 0, 0, 0.5);--wp--preset--spacing--20: 0.44rem;--wp--preset--spacing--30: 0.67rem;--wp--preset--spacing--40: 1rem;--wp--preset--spacing--50: 1.5rem;--wp--preset--spacing--60: 2.25rem;--wp--preset--spacing--70: 3.38rem;--wp--preset--spacing--80: 5.06rem;--wp--preset--shadow--natural: 6px 6px 9px rgba(0, 0, 0, 0.2);--wp--preset--shadow--deep: 12px 12px 50px rgba(0, 0, 0, 0.4);--wp--preset--shadow--sharp: 6px 6px 0px rgba(0, 0, 0, 0.2);--wp--preset--shadow--outlined: 6px 6px 0px -3px rgb(255, 255, 255), 6px 6px rgb(0, 0, 0);--wp--preset--shadow--crisp: 6px 6px 0px rgb(0, 0, 0);}.wp-block-button{--wp--preset--dimension--25: 25%;--wp--preset--dimension--50: 50%;--wp--preset--dimension--75: 75%;--wp--preset--dimension--100: 100%;}:where(body) { margin: 0; }:where(.is-layout-flex){gap: 0.5em;}:where(.is-layout-grid){gap: 0.5em;}body .is-layout-flex{display: flex;}.is-layout-flex{flex-wrap: wrap;align-items: center;}.is-layout-flex > :is(*, div){margin: 0;}body .is-layout-grid{display: grid;}.is-layout-grid > :is(*, div){margin: 0;}body{padding-top: 0px;padding-right: 0px;padding-bottom: 0px;padding-left: 0px;}:root :where(.wp-element-button, .wp-block-button__link){background-color: #32373c;border-width: 0;color: #fff;font-family: inherit;font-size: inherit;font-style: inherit;font-weight: inherit;letter-spacing: inherit;line-height: inherit;padding-top: calc(0.667em + 2px);padding-right: calc(1.333em + 2px);padding-bottom: calc(0.667em + 2px);padding-left: calc(1.333em + 2px);text-decoration: none;text-transform: inherit;}.has-black-color{color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-color{color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-color{color: var(--wp--preset--color--white) !important;}.has-pale-pink-color{color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-color{color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-color{color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-color{color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-color{color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-color{color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-color{color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-color{color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-color{color: var(--wp--preset--color--vivid-purple) !important;}.has-bright-blue-color{color: var(--wp--preset--color--bright-blue) !important;}.has-yellow-color{color: var(--wp--preset--color--yellow) !important;}.has-light-gray-blue-color{color: var(--wp--preset--color--light-gray-blue) !important;}.has-medium-gray-color{color: var(--wp--preset--color--medium-gray) !important;}.has-dark-gray-color{color: var(--wp--preset--color--dark-gray) !important;}.has-dark-gray-blue-color{color: var(--wp--preset--color--dark-gray-blue) !important;}.has-black-background-color{background-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-background-color{background-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-background-color{background-color: var(--wp--preset--color--white) !important;}.has-pale-pink-background-color{background-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-background-color{background-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-background-color{background-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-background-color{background-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-background-color{background-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-background-color{background-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-background-color{background-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-background-color{background-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-background-color{background-color: var(--wp--preset--color--vivid-purple) !important;}.has-bright-blue-background-color{background-color: var(--wp--preset--color--bright-blue) !important;}.has-yellow-background-color{background-color: var(--wp--preset--color--yellow) !important;}.has-light-gray-blue-background-color{background-color: var(--wp--preset--color--light-gray-blue) !important;}.has-medium-gray-background-color{background-color: var(--wp--preset--color--medium-gray) !important;}.has-dark-gray-background-color{background-color: var(--wp--preset--color--dark-gray) !important;}.has-dark-gray-blue-background-color{background-color: var(--wp--preset--color--dark-gray-blue) !important;}.has-black-border-color{border-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-border-color{border-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-border-color{border-color: var(--wp--preset--color--white) !important;}.has-pale-pink-border-color{border-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-border-color{border-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-border-color{border-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-border-color{border-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-border-color{border-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-border-color{border-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-border-color{border-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-border-color{border-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-border-color{border-color: var(--wp--preset--color--vivid-purple) !important;}.has-bright-blue-border-color{border-color: var(--wp--preset--color--bright-blue) !important;}.has-yellow-border-color{border-color: var(--wp--preset--color--yellow) !important;}.has-light-gray-blue-border-color{border-color: var(--wp--preset--color--light-gray-blue) !important;}.has-medium-gray-border-color{border-color: var(--wp--preset--color--medium-gray) !important;}.has-dark-gray-border-color{border-color: var(--wp--preset--color--dark-gray) !important;}.has-dark-gray-blue-border-color{border-color: var(--wp--preset--color--dark-gray-blue) !important;}.has-vivid-cyan-blue-to-vivid-purple-gradient-background{background: var(--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple) !important;}.has-light-green-cyan-to-vivid-green-cyan-gradient-background{background: var(--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan) !important;}.has-luminous-vivid-amber-to-luminous-vivid-orange-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange) !important;}.has-luminous-vivid-orange-to-vivid-red-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-orange-to-vivid-red) !important;}.has-very-light-gray-to-cyan-bluish-gray-gradient-background{background: var(--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray) !important;}.has-cool-to-warm-spectrum-gradient-background{background: var(--wp--preset--gradient--cool-to-warm-spectrum) !important;}.has-blush-light-purple-gradient-background{background: var(--wp--preset--gradient--blush-light-purple) !important;}.has-blush-bordeaux-gradient-background{background: var(--wp--preset--gradient--blush-bordeaux) !important;}.has-luminous-dusk-gradient-background{background: var(--wp--preset--gradient--luminous-dusk) !important;}.has-pale-ocean-gradient-background{background: var(--wp--preset--gradient--pale-ocean) !important;}.has-electric-grass-gradient-background{background: var(--wp--preset--gradient--electric-grass) !important;}.has-midnight-gradient-background{background: var(--wp--preset--gradient--midnight) !important;}.has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}.has-medium-font-size{font-size: var(--wp--preset--font-size--medium) !important;}.has-large-font-size{font-size: var(--wp--preset--font-size--large) !important;}.has-x-large-font-size{font-size: var(--wp--preset--font-size--x-large) !important;}.has-albert-sans-font-family{font-family: var(--wp--preset--font-family--albert-sans) !important;}.has-alegreya-font-family{font-family: var(--wp--preset--font-family--alegreya) !important;}.has-arvo-font-family{font-family: var(--wp--preset--font-family--arvo) !important;}.has-bodoni-moda-font-family{font-family: var(--wp--preset--font-family--bodoni-moda) !important;}.has-bricolage-grotesque-font-family{font-family: var(--wp--preset--font-family--bricolage-grotesque) !important;}.has-cabin-font-family{font-family: var(--wp--preset--font-family--cabin) !important;}.has-chivo-font-family{font-family: var(--wp--preset--font-family--chivo) !important;}.has-commissioner-font-family{font-family: var(--wp--preset--font-family--commissioner) !important;}.has-cormorant-font-family{font-family: var(--wp--preset--font-family--cormorant) !important;}.has-courier-prime-font-family{font-family: var(--wp--preset--font-family--courier-prime) !important;}.has-crimson-pro-font-family{font-family: var(--wp--preset--font-family--crimson-pro) !important;}.has-dm-mono-font-family{font-family: var(--wp--preset--font-family--dm-mono) !important;}.has-dm-sans-font-family{font-family: var(--wp--preset--font-family--dm-sans) !important;}.has-dm-serif-display-font-family{font-family: var(--wp--preset--font-family--dm-serif-display) !important;}.has-domine-font-family{font-family: var(--wp--preset--font-family--domine) !important;}.has-eb-garamond-font-family{font-family: var(--wp--preset--font-family--eb-garamond) !important;}.has-epilogue-font-family{font-family: var(--wp--preset--font-family--epilogue) !important;}.has-fahkwang-font-family{font-family: var(--wp--preset--font-family--fahkwang) !important;}.has-figtree-font-family{font-family: var(--wp--preset--font-family--figtree) !important;}.has-fira-sans-font-family{font-family: var(--wp--preset--font-family--fira-sans) !important;}.has-fjalla-one-font-family{font-family: var(--wp--preset--font-family--fjalla-one) !important;}.has-fraunces-font-family{font-family: var(--wp--preset--font-family--fraunces) !important;}.has-gabarito-font-family{font-family: var(--wp--preset--font-family--gabarito) !important;}.has-ibm-plex-mono-font-family{font-family: var(--wp--preset--font-family--ibm-plex-mono) !important;}.has-ibm-plex-sans-font-family{font-family: var(--wp--preset--font-family--ibm-plex-sans) !important;}.has-ibarra-real-nova-font-family{font-family: var(--wp--preset--font-family--ibarra-real-nova) !important;}.has-instrument-serif-font-family{font-family: var(--wp--preset--font-family--instrument-serif) !important;}.has-inter-font-family{font-family: var(--wp--preset--font-family--inter) !important;}.has-josefin-sans-font-family{font-family: var(--wp--preset--font-family--josefin-sans) !important;}.has-jost-font-family{font-family: var(--wp--preset--font-family--jost) !important;}.has-libre-baskerville-font-family{font-family: var(--wp--preset--font-family--libre-baskerville) !important;}.has-libre-franklin-font-family{font-family: var(--wp--preset--font-family--libre-franklin) !important;}.has-literata-font-family{font-family: var(--wp--preset--font-family--literata) !important;}.has-lora-font-family{font-family: var(--wp--preset--font-family--lora) !important;}.has-merriweather-font-family{font-family: var(--wp--preset--font-family--merriweather) !important;}.has-montserrat-font-family{font-family: var(--wp--preset--font-family--montserrat) !important;}.has-newsreader-font-family{font-family: var(--wp--preset--font-family--newsreader) !important;}.has-noto-sans-mono-font-family{font-family: var(--wp--preset--font-family--noto-sans-mono) !important;}.has-nunito-font-family{font-family: var(--wp--preset--font-family--nunito) !important;}.has-open-sans-font-family{font-family: var(--wp--preset--font-family--open-sans) !important;}.has-overpass-font-family{font-family: var(--wp--preset--font-family--overpass) !important;}.has-pt-serif-font-family{font-family: var(--wp--preset--font-family--pt-serif) !important;}.has-petrona-font-family{font-family: var(--wp--preset--font-family--petrona) !important;}.has-piazzolla-font-family{font-family: var(--wp--preset--font-family--piazzolla) !important;}.has-playfair-display-font-family{font-family: var(--wp--preset--font-family--playfair-display) !important;}.has-plus-jakarta-sans-font-family{font-family: var(--wp--preset--font-family--plus-jakarta-sans) !important;}.has-poppins-font-family{font-family: var(--wp--preset--font-family--poppins) !important;}.has-raleway-font-family{font-family: var(--wp--preset--font-family--raleway) !important;}.has-roboto-font-family{font-family: var(--wp--preset--font-family--roboto) !important;}.has-roboto-slab-font-family{font-family: var(--wp--preset--font-family--roboto-slab) !important;}.has-rubik-font-family{font-family: var(--wp--preset--font-family--rubik) !important;}.has-rufina-font-family{font-family: var(--wp--preset--font-family--rufina) !important;}.has-sora-font-family{font-family: var(--wp--preset--font-family--sora) !important;}.has-source-sans-3-font-family{font-family: var(--wp--preset--font-family--source-sans-3) !important;}.has-source-serif-4-font-family{font-family: var(--wp--preset--font-family--source-serif-4) !important;}.has-space-mono-font-family{font-family: var(--wp--preset--font-family--space-mono) !important;}.has-syne-font-family{font-family: var(--wp--preset--font-family--syne) !important;}.has-texturina-font-family{font-family: var(--wp--preset--font-family--texturina) !important;}.has-urbanist-font-family{font-family: var(--wp--preset--font-family--urbanist) !important;}.has-work-sans-font-family{font-family: var(--wp--preset--font-family--work-sans) !important;}.has-light-text-shadow{text-shadow: var(--wp--preset--text-shadow--light) !important;}.has-strong-text-shadow{text-shadow: var(--wp--preset--text-shadow--strong) !important;}
+/*# sourceURL=global-styles-inline-css */
+</style>
+
+<link rel='stylesheet' id='dyad-2-fonts-css' href='https://fonts-api.wp.com/css?family=Lato%3A400%2C400italic%2C700%2C700italic%7CNoto+Serif%3A400%2C400italic%2C700%2C700italic&#038;subset=latin%2Clatin-ext' media='all' />
+<link crossorigin='anonymous' rel='stylesheet' id='all-css-16-1' href='/_static/??-eJyNkNsKwjAQRH/IuFoqwQfxUyTdrjFtbuRC6d83LYIBRfq2A3NmZxcmz9DZRDaByczrLJWNMFDyAse3BuOchYeyCJIsBVWI+Hs8YowHqELTiwxF8LmDfhY9ayCmWdMOX3FApx2Oe0LXblswmzw680VUtwUqqbKMclvxkf8gSY6VLiKp8olasKcWKqzo3dzO/MovbctPzbAAlGR/sA==&cssminify=yes' type='text/css' media='all' />
+<link crossorigin='anonymous' rel='stylesheet' id='print-css-17-1' href='/wp-content/mu-plugins/global-print/global-print.css?m=1465851035i&cssminify=yes' type='text/css' media='print' />
+<style id="jetpack-global-styles-frontend-style-inline-css">
+:root { --font-headings: unset; --font-base: unset; --font-headings-default: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif; --font-base-default: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Oxygen-Sans,Ubuntu,Cantarell,"Helvetica Neue",sans-serif;}
+/*# sourceURL=jetpack-global-styles-frontend-style-inline-css */
+</style>
+<link crossorigin='anonymous' rel='stylesheet' id='all-css-20-1' href='/_static/??-eJyNjcEKwjAQRH/IuBRriwfxU2SbhGTrJhvchOLftxUv4sXLMA+GN7AUYyVXnyukZgq3QFlh9rWgfXwYksgerrFX0IhP79C517tSDkereoD/TXfKFqZG7EDFErJhCaJf8OOs0aftPfYQWCbkfXBL1268DGN/7k7DvAIcCUtu&cssminify=yes' type='text/css' media='all' />
+<script id="jetpack_related-posts-js-extra">
+var related_posts_js_options = {"post_heading":"h4"};
+//# sourceURL=jetpack_related-posts-js-extra
+</script>
+<script id="wpcom-actionbar-placeholder-js-extra">
+var actionbardata = {"siteID":"4809372","postID":"393","siteURL":"https://divisbyzero.com","xhrURL":"https://divisbyzero.com/wp-admin/admin-ajax.php","nonce":"2e3ec5333c","isLoggedIn":"","statusMessage":"","statusSubscribed":"","subsEmailDefault":"instantly","proxyScriptUrl":"https://s0.wp.com/wp-content/js/wpcom-proxy-request.js?m=1513050504i&amp;ver=20211021","shortlink":"https://wp.me/pkb8w-6l","i18n":{"followedText":"New posts from this site will now appear in your \u003Ca href=\"https://wordpress.com/reader\"\u003EReader\u003C/a\u003E","foldBar":"Collapse this bar","unfoldBar":"Expand this bar","shortLinkCopied":"Copied to clipboard."}};
+//# sourceURL=wpcom-actionbar-placeholder-js-extra
+</script>
+<script id="jetpack-mu-wpcom-settings-js-before">
+var JETPACK_MU_WPCOM_SETTINGS = {"assetsUrl":"https://s0.wp.com/wp-content/mu-plugins/jetpack-mu-wpcom-plugin/moon/jetpack_vendor/automattic/jetpack-mu-wpcom/src/build/"};
+//# sourceURL=jetpack-mu-wpcom-settings-js-before
+</script>
+<script crossorigin='anonymous' type='text/javascript'  src='/_static/??-eJx1jcEKwjAQRH/IdFWw1YP4KVKTpSQmm5jdoP37phChHjwNwzzewDspHUmQBEJRyZfJEoNDSaN+tg4hRoK7JQ2PYr2BjH4UNCpFFv5tXbDUOd7BRuwq40WlHD/zd6syXwzyOrpXwTy32Ar+QirYKdfTBt/C9TBc+vPpuB96twBeF05r'></script>
+<script id="rlt-proxy-js-after">
+	rltInitialize( {"token":null,"iframeOrigins":["https:\/\/widgets.wp.com"]} );
+//# sourceURL=rlt-proxy-js-after
+</script>
+<link rel="EditURI" type="application/rsd+xml" title="RSD" href="https://divisbyzero.wordpress.com/xmlrpc.php?rsd" />
+<meta name="generator" content="WordPress.com" />
+<link rel="canonical" href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" />
+<link rel='shortlink' href='https://wp.me/pkb8w-6l' />
+<link rel="alternate" type="application/json+oembed" href="https://public-api.wordpress.com/oembed/?format=json&amp;url=https%3A%2F%2Fdivisbyzero.com%2F2008%2F12%2F09%2Fa-new-continued-fraction-for-pi%2F&amp;for=wpcom-auto-discovery" /><link rel="alternate" type="application/xml+oembed" href="https://public-api.wordpress.com/oembed/?format=xml&amp;url=https%3A%2F%2Fdivisbyzero.com%2F2008%2F12%2F09%2Fa-new-continued-fraction-for-pi%2F&amp;for=wpcom-auto-discovery" />
+<!-- Jetpack Open Graph Tags -->
+<meta property="og:type" content="article" />
+<meta property="og:title" content="A new continued fraction for pi" />
+<meta property="og:url" content="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" />
+<meta property="og:description" content="I love continued fractions. The golden ratio: $latex \displaystyle\phi=1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{\vdots}}}}}$ The square root of 2: $latex \displaystyle \sqrt{2}=1…" />
+<meta property="article:published_time" content="2008-12-10T03:31:46+00:00" />
+<meta property="article:modified_time" content="2008-12-10T03:31:46+00:00" />
+<meta property="og:site_name" content="David Richeson: Division by Zero" />
+<meta property="og:image" content="https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=200&#038;ts=1798812790" />
+<meta property="og:image:width" content="200" />
+<meta property="og:image:height" content="200" />
+<meta property="og:image:alt" content="" />
+<meta property="og:locale" content="en_US" />
+<meta property="article:publisher" content="https://www.facebook.com/WordPresscom" />
+<meta name="twitter:text:title" content="A new continued fraction for pi" />
+<meta name="twitter:image" content="https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=200&amp;ts=1798812790" />
+<meta name="twitter:card" content="summary" />
+
+<!-- End Jetpack Open Graph Tags -->
+<link rel="shortcut icon" type="image/x-icon" href="https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=32" sizes="16x16" />
+<link rel="icon" type="image/x-icon" href="https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=32" sizes="16x16" />
+<link rel="apple-touch-icon" href="https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=114" />
+<link rel='openid.server' href='https://divisbyzero.com/?openidserver=1' />
+<link rel='openid.delegate' href='https://divisbyzero.com/' />
+<link rel="search" type="application/opensearchdescription+xml" href="https://divisbyzero.com/osd.xml" title="David Richeson: Division by Zero" />
+<link rel="search" type="application/opensearchdescription+xml" href="https://s1.wp.com/opensearch.xml" title="WordPress.com" />
+<meta name="description" content="I love continued fractions. The golden ratio: $latex \displaystyle\phi=1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{\vdots}}}}}$ The square root of 2: $latex \displaystyle \sqrt{2}=1+\cfrac{1}{2+\cfrac{1}{2+\cfrac{1}{2+\cfrac{1}{2+\cfrac{1}{\vdots}}}}}$ The base of the natural logarithm: $latex \displaystyle e=2+\cfrac{1}{1+\cfrac{1}{2+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{4+\cfrac{1}{1+\cfrac{1}{1+\cfrac{1}{6+\cfrac{1}{\vdots}}}}}}}}}$ Pi: $latex \displaystyle \pi=3+\cfrac{1}{6+\cfrac{9}{6+\cfrac{25}{6+\cfrac{49}{6+\cfrac{81}{\vdots}}}}}$ In the most recent American Mathematical Monthly (December 2008) Thomas J. Pickett and Ann Coleman, in their note &quot;Another Continued Fraction for $latex \pi$,&quot; present&hellip;" />
+<style type="text/css" id="custom-colors-css">
+	blockquote,
+	blockquote cite,
+	.comments-area-wrapper blockquote,
+	.comments-area-wrapper blockquote cite {
+		color: inherit;
+	}
+
+	.site-header,
+	.is-scrolled .site-header,
+	.home .site-header,
+	.blog .site-header {
+		background: transparent;
+		text-shadow: none;
+	}
+
+	#page .site-header:before {
+		bottom: 0;
+		content: "";
+		display: block;
+		left: 0;
+		opacity: 0.8;
+		position: absolute;
+		right: 0;
+		top: 0;
+		z-index: 0;
+	}
+
+	#site-navigation ul ul a {
+		color: #fff;
+	}
+
+	.banner-featured {
+		text-shadow: none;
+	}
+
+	.posts .entry-inner:before {
+		opacity: 0.3;
+	}
+
+	.posts .hentry:not(.has-post-thumbnail) .entry-inner:after {
+			border-color: #ddd;
+	}
+
+	.posts .hentry:not(.has-post-thumbnail):before {
+		border-color: #e1e1e1;
+	}
+
+	.posts .hentry .link-more a {
+		opacity: 1.0;
+		-webkit-transition: opacity 0.3s;
+		transition: opacity 0.3s;
+	}
+
+	.posts .hentry:hover .link-more a {
+		opacity: 0.75;
+	}
+
+	.posts .edit-link a {
+		color: #ccc;
+	}
+
+	.posts .edit-link a:hover {
+		color: #aaa;
+	}
+
+	.widget thead tr,
+	.widget tr:hover {
+		background-color: rgba(0,0,0,0.1);
+	}
+
+	@media only screen and (max-width: 1200px) {
+		.site-header:before,
+		.is-scrolled .site-header:before {
+			opacity: 1.0;
+		}
+
+		.has-post-thumbnail .entry-header .entry-meta .cat-links {
+			background-color: transparent;
+		}
+
+		.has-post-thumbnail.is-singular:not(.home) .entry-header .cat-links a,
+		.has-post-thumbnail.is-singular:not(.home) .entry-header .cat-links {
+    		color: #6a6c6e !important;
+		}
+	}
+
+	@media only screen and (max-width: 960px) {
+		#site-navigation ul a,
+		#site-navigation ul ul a {
+			color: inherit;
+		}
+
+		.site-header #site-navigation ul ul li {
+			background-color: transparent;
+		}
+	}
+
+.link-more a { color: #969696;}
+.site-header:before,
+		.is-singular .entry-media-thumb,
+		#commentform input[type="submit"],
+		#infinite-handle,
+		.posts-navigation,
+		.site-footer,
+		.site-header-cart .widget_shopping_cart_content,
+		.widget_shopping_cart .mini_cart_item .remove:hover { background-color: #193441;}
+.site-header-cart .widget_shopping_cart:before { border-bottom-color: #193441;}
+.bypostauthor .comment-author:before { color: #193441;}
+#site-navigation ul ul li { background-color: #193441;}
+#site-navigation ul ul:before { border-bottom-color: #193441;}
+#site-navigation ul ul ul:before { border-right-color: #193441;}
+.posts .entry-inner:before { color: #193441;}
+.posts,
+		.posts .entry-media,
+		.comments-area-wrapper,
+		.milestone-widget .milestone-header,
+		.footer-bottom-info { background-color: #12262F;}
+.milestone-widget .milestone-countdown { border-color: #12262F;}
+.milestone-widget .milestone-countdown,
+		.milestone-widget .milestone-message { color: #193441;}
+.site-header #site-navigation ul li { border-color: #0B171D;}
+.comment-author.vcard cite { color: #83B9D7;}
+.bypostauthor .comment-author:before { background-color: #83B9D7;}
+.comment-meta,
+		.comment .reply:before,
+		.comment .reply a { color: #4198C7;}
+.comment-meta { border-bottom-color: #2B6686;}
+#infinite-handle span button,
+		#infinite-handle span button:hover,
+		#infinite-handle span button:focus,
+		.posts-navigation a,
+		.widget,
+		.site-footer { color: #82A8B9;}
+.comments-area-wrapper { color: #82A8B9;}
+.widget_search ::-webkit-input-placeholder { color: #548196;}
+.widget_search :-moz-placeholder { color: #548196;}
+.widget_search ::-moz-placeholder { color: #548196;}
+.widget_search :-ms-input-placeholder { color: #548196;}
+.site-header,
+		#site-navigation a,
+		.menu-toggle,
+		.comments-title .add-comment-link,
+		.comments-title,
+		.comments-title a,
+		.comments-area-wrapper,
+		.comments-area-wrapper h1,
+		.comments-area-wrapper h2,
+		.comments-area-wrapper h3,
+		.comments-area-wrapper h4,
+		.comments-area-wrapper h5,
+		.comments-area-wrapper h6,
+		.comment-body pre,
+		.comment-footer .author.vcard,
+		.comment-footer,
+		#commentform input[type="submit"],
+		.widget h1,
+		.widget h2,
+		.widget h3,
+		.widget h4,
+		.widget h5,
+		.widget h6,
+		.widget a,
+		.widget button,
+		.widget_search input,
+		.widget input[type="submit"],
+		.widget-area select,
+		.widget_flickr #flickr_badge_uber_wrapper a:hover,
+		.widget_flickr #flickr_badge_uber_wrapper a:link,
+		.widget_flickr #flickr_badge_uber_wrapper a:active,
+		.widget_flickr #flickr_badge_uber_wrapper a:visited,
+		.widget_goodreads div[class^="gr_custom_each_container"],
+		.milestone-header { color: #F5F6F9;}
+.widget ul li,
+		.widget_jp_blogs_i_follow ol li { border-top-color: #3E606F;}
+.comment-footer,
+		.widget ul li,
+		.widget_jp_blogs_i_follow ol li { border-bottom-color: #3E606F;}
+.comments-title,
+		.comments-area-wrapper blockquote,
+		#commentform input[type="text"],
+		#commentform input[type="email"],
+		#commentform input[type="url"],
+		#commentform textarea,
+		.widget .tagcloud a,
+		.widget.widget_tag_cloud a,
+		.wp_widget_tag_cloud a,
+		.widget button,
+		.widget input[type="submit"],
+		.widget table,
+		.widget th,
+		.widget td,
+		.widget input,
+		.widget select,
+		.widget textarea { border-color: #3E606F;}
+.site-banner-header .banner-featured { color: #203440;}
+.error404-widgets .widget a { color: #3E606F;}
+.error404 .entry-content .widget ul li { color: #3E606F;}
+.site-banner-header .banner-featured,
+		.banner-custom-header .site-banner-header h1:before,
+		.has-post-thumbnail .entry-meta .cat-links,
+		.widget_shopping_cart .mini_cart_item .remove,
+		.woocommerce-tabs ul.tabs li.active a,
+		.widget_price_filter .ui-slider .ui-slider-handle,
+		.widget_price_filter .ui-slider .ui-slider-range,
+		.single-product div.product .woocommerce-product-gallery .woocommerce-product-gallery__trigger { background-color: #91aa9d;}
+.button,
+		button,
+		input[type="submit"],
+		.onsale { background-color: #91AA9D;}
+.button,
+		button,
+		input[type="submit"],
+		table.shop_table td.actions .coupon .button { border-color: #91aa9d;}
+.single-product div.product .price .amount,
+		.star-rating span:before,
+		p.stars:hover a:before,
+		p.stars.selected a.active:before,
+		p.stars.selected a:not(.active):before { color: #91aa9d;}
+.error404 .entry-content .widget ul li { border-color: #91AA9D;}
+pre:before,
+		.link-more a,
+		.posts .hentry:hover .link-more a,
+		.is-singular .entry-inner:after,
+		.error404 .entry-inner:after,
+		.page-template-eventbrite-index .page-header:after,
+		.single-event .entry-header:after,
+		.is-singular .post-navigation .nav-links:after,
+		.single-product div.product:after,
+		.single-product .product section:first-of-type::after,
+		.product .button,
+		ul.products li.product .button { background-color: #D1DBBD;}
+.has-post-thumbnail.is-singular:not(.home) .entry-header .cat-links a { color: #4B5A34;}
+</style>
+<link crossorigin='anonymous' rel='stylesheet' id='all-css-0-3' href='/wp-content/mu-plugins/jetpack-plugin/moon/modules/widgets/top-posts/style.css?m=1753284714i&cssminify=yes' type='text/css' media='all' />
+
+</head>
+
+<body class="wp-singular post-template-default single single-post postid-393 single-format-standard wp-embed-responsive wp-theme-pubdyad-2 customizer-styles-applied is-singular no-js jetpack-reblog-enabled">
+<div id="page" class="hfeed site">
+	<a class="skip-link screen-reader-text" href="#content">Skip to content</a>
+
+	<header id="masthead" class="site-header" role="banner">
+		<div class="site-branding">
+						<h1 class="site-title">
+				<a href="https://divisbyzero.com/" rel="home">
+					David Richeson: Division by Zero				</a>
+			</h1>
+			<p class="site-description"></p>
+		</div><!-- .site-branding -->
+
+		<nav id="site-navigation" class="main-navigation" role="navigation">
+			<button class="menu-toggle" aria-controls="primary-menu" aria-expanded="false">Menu</button>
+			<div class="primary-menu"><ul id="primary-menu" class="menu"><li id="menu-item-4960" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-home menu-item-4960"><a href="https://divisbyzero.com/">Home</a></li>
+<li id="menu-item-4963" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4963"><a href="https://divisbyzero.com/aboutme/">About Me</a></li>
+<li id="menu-item-4957" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-4957"><a href="https://divisbyzero.com/teaching/">Teaching</a>
+<ul class="sub-menu">
+	<li id="menu-item-4958" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4958"><a href="https://divisbyzero.com/teaching/">Teaching</a></li>
+	<li id="menu-item-4964" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4964"><a href="https://divisbyzero.com/teaching/my-applets/">My Sites</a></li>
+	<li id="menu-item-4959" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4959"><a href="https://divisbyzero.com/teaching/a-quick-guide-to-latex/">A Quick Guide to LaTeX</a></li>
+	<li id="menu-item-4962" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4962"><a href="https://divisbyzero.com/teaching/letters-of-recommendation/">Letters of Recommendation</a></li>
+	<li id="menu-item-4967" class="menu-item menu-item-type-post_type menu-item-object-post menu-item-4967"><a href="https://divisbyzero.com/2009/09/17/the-nuts-and-bolts-of-writing-mathematics-2/">The nuts and bolts of writing mathematics</a></li>
+</ul>
+</li>
+<li id="menu-item-4955" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-has-children menu-item-4955"><a href="https://divisbyzero.com/research/">Research</a>
+<ul class="sub-menu">
+	<li id="menu-item-4969" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4969"><a href="https://divisbyzero.com/research/">Research</a></li>
+	<li id="menu-item-4947" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4947"><a href="https://divisbyzero.com/research/invited-presentations/">Invited Presentations</a></li>
+	<li id="menu-item-4948" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4948"><a href="https://divisbyzero.com/eulers-gem/">BOOK: Euler&#8217;s Gem</a></li>
+	<li id="menu-item-4946" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4946"><a href="https://divisbyzero.com/research/math-horizons/">Math Horizons</a></li>
+</ul>
+</li>
+<li id="menu-item-5962" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-5962"><a href="https://divisbyzero.com/teaching/my-applets/">My Sites</a></li>
+<li id="menu-item-4961" class="menu-item menu-item-type-post_type menu-item-object-page current_page_parent menu-item-4961"><a href="https://divisbyzero.com/blog-division-by-zero/">Blog</a></li>
+</ul></div>		</nav>
+
+	</header><!-- #masthead -->
+
+	<div class="site-inner">
+
+		
+		<div id="content" class="site-content">
+
+	<main id="primary" class="content-area" role="main">
+
+		
+			
+<article id="post-393" class="post-393 post type-post status-publish format-standard hentry category-math tag-american-mathematical-monthly tag-ann-coleman tag-continued-fraction tag-e tag-pi tag-square-root-of-two tag-thomas-pickett">
+	
+
+	<div class="entry-inner">
+
+		<header class="entry-header">
+			<div class="entry-meta">
+				<span class="cat-links"><a href="https://divisbyzero.com/category/math/" rel="category tag">Math</a></span>			</div><!-- .entry-meta -->
+
+			<h1 class="entry-title">A new continued fraction for pi</h1>
+			<div class="entry-posted">
+				<div class="posted-info"><span class="byline">Posted by <span class="author vcard"><a class="url fn n" href="https://divisbyzero.com/author/dricheson/">Dave Richeson</a></span></span><span class="posted-on"> <span class="date-published-word">on</span> <a href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" rel="bookmark"><time class="entry-date published updated" datetime="2008-12-09T23:31:46-04:00">December 9, 2008</time></a></span></div>			</div><!-- .entry-posted -->
+		</header><!-- .entry-header -->
+
+		<div class="entry-content">
+			<p>I love <a href="http://en.wikipedia.org/wiki/Continued_fraction">continued fractions</a>.</p>
+<p>The golden ratio:<br />
+<img src="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cphi%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cphi%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cphi%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;displaystyle&#92;phi=1+&#92;cfrac{1}{1+&#92;cfrac{1}{1+&#92;cfrac{1}{1+&#92;cfrac{1}{1+&#92;cfrac{1}{&#92;vdots}}}}}" class="latex" /> </p>
+<p>The square root of 2:<br />
+<img src="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Csqrt%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Csqrt%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Csqrt%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;displaystyle &#92;sqrt{2}=1+&#92;cfrac{1}{2+&#92;cfrac{1}{2+&#92;cfrac{1}{2+&#92;cfrac{1}{2+&#92;cfrac{1}{&#92;vdots}}}}}" class="latex" /> </p>
+<p>The base of the natural logarithm:<br />
+<img src="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+e%3D2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B4%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+e%3D2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B4%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+e%3D2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B2%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B4%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;displaystyle e=2+&#92;cfrac{1}{1+&#92;cfrac{1}{2+&#92;cfrac{1}{1+&#92;cfrac{1}{1+&#92;cfrac{1}{4+&#92;cfrac{1}{1+&#92;cfrac{1}{1+&#92;cfrac{1}{6+&#92;cfrac{1}{&#92;vdots}}}}}}}}}" class="latex" /> </p>
+<p>Pi:<br />
+<img src="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Cpi%3D3%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B9%7D%7B6%2B%5Ccfrac%7B25%7D%7B6%2B%5Ccfrac%7B49%7D%7B6%2B%5Ccfrac%7B81%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Cpi%3D3%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B9%7D%7B6%2B%5Ccfrac%7B25%7D%7B6%2B%5Ccfrac%7B49%7D%7B6%2B%5Ccfrac%7B81%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cdisplaystyle+%5Cpi%3D3%2B%5Ccfrac%7B1%7D%7B6%2B%5Ccfrac%7B9%7D%7B6%2B%5Ccfrac%7B25%7D%7B6%2B%5Ccfrac%7B49%7D%7B6%2B%5Ccfrac%7B81%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;displaystyle &#92;pi=3+&#92;cfrac{1}{6+&#92;cfrac{9}{6+&#92;cfrac{25}{6+&#92;cfrac{49}{6+&#92;cfrac{81}{&#92;vdots}}}}}" class="latex" /> </p>
+<p>In the most recent American Mathematical Monthly (<a href="http://www.maa.org/pubs/monthly_dec08_toc.html">December 2008</a>) Thomas J. Pickett and Ann Coleman, in their note &#8220;Another Continued Fraction for <img src="https://s0.wp.com/latex.php?latex=%5Cpi&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cpi&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cpi&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;pi" class="latex" />,&#8221; present the following beautiful continued fraction in which the terms down the diagonal are the harmonic series.<br />
+<img src="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cfrac%7B%5Cpi%7D%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2F2%2B%5Ccfrac%7B1%7D%7B1%2F3%2B%5Ccfrac%7B1%7D%7B1%2F4%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cfrac%7B%5Cpi%7D%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2F2%2B%5Ccfrac%7B1%7D%7B1%2F3%2B%5Ccfrac%7B1%7D%7B1%2F4%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=%5Cdisplaystyle%5Cfrac%7B%5Cpi%7D%7B2%7D%3D1%2B%5Ccfrac%7B1%7D%7B1%2B%5Ccfrac%7B1%7D%7B1%2F2%2B%5Ccfrac%7B1%7D%7B1%2F3%2B%5Ccfrac%7B1%7D%7B1%2F4%2B%5Ccfrac%7B1%7D%7B%5Cvdots%7D%7D%7D%7D%7D&#038;bg=ffffff&#038;fg=6a6c6e&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="&#92;displaystyle&#92;frac{&#92;pi}{2}=1+&#92;cfrac{1}{1+&#92;cfrac{1}{1/2+&#92;cfrac{1}{1/3+&#92;cfrac{1}{1/4+&#92;cfrac{1}{&#92;vdots}}}}}" class="latex" /></p>
+<div id="jp-post-flair" class="sharedaddy sd-like-enabled sd-sharing-enabled"><div class="sharedaddy sd-sharing-enabled"><div class="robots-nocontent sd-block sd-social sd-social-icon-text sd-sharing"><h3 class="sd-title">Share this:</h3><div class="sd-content"><ul><li class="share-twitter"><a rel="nofollow noopener noreferrer"
+				data-shared="sharing-twitter-393"
+				class="share-twitter sd-button share-icon"
+				href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/?share=twitter"
+				target="_blank"
+				aria-labelledby="sharing-twitter-393"
+				>
+				<span id="sharing-twitter-393" hidden>Share on X (Opens in new window)</span>
+				<span>X</span>
+			</a></li><li class="share-facebook"><a rel="nofollow noopener noreferrer"
+				data-shared="sharing-facebook-393"
+				class="share-facebook sd-button share-icon"
+				href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/?share=facebook"
+				target="_blank"
+				aria-labelledby="sharing-facebook-393"
+				>
+				<span id="sharing-facebook-393" hidden>Share on Facebook (Opens in new window)</span>
+				<span>Facebook</span>
+			</a></li><li class="share-reddit"><a rel="nofollow noopener noreferrer"
+				data-shared="sharing-reddit-393"
+				class="share-reddit sd-button share-icon"
+				href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/?share=reddit"
+				target="_blank"
+				aria-labelledby="sharing-reddit-393"
+				>
+				<span id="sharing-reddit-393" hidden>Share on Reddit (Opens in new window)</span>
+				<span>Reddit</span>
+			</a></li><li class="share-email"><a rel="nofollow noopener noreferrer"
+				data-shared="sharing-email-393"
+				class="share-email sd-button share-icon"
+				href="mailto:?subject=%5BShared%20Post%5D%20A%20new%20continued%20fraction%20for%20pi&#038;body=https%3A%2F%2Fdivisbyzero.com%2F2008%2F12%2F09%2Fa-new-continued-fraction-for-pi%2F&#038;share=email"
+				target="_blank"
+				aria-labelledby="sharing-email-393"
+				data-email-share-error-title="Do you have email set up?" data-email-share-error-text="If you&#039;re having problems sharing via email, you might not have email set up for your browser. You may need to create a new email yourself." data-email-share-nonce="67257bc41d" data-email-share-track-url="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/?share=email">
+				<span id="sharing-email-393" hidden>Email a link to a friend (Opens in new window)</span>
+				<span>Email</span>
+			</a></li><li class="share-print"><a rel="nofollow noopener noreferrer"
+				data-shared="sharing-print-393"
+				class="share-print sd-button share-icon"
+				href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/#print?share=print"
+				target="_blank"
+				aria-labelledby="sharing-print-393"
+				>
+				<span id="sharing-print-393" hidden>Print (Opens in new window)</span>
+				<span>Print</span>
+			</a></li><li class="share-end"></li></ul></div></div></div><div class='sharedaddy sd-block sd-like jetpack-likes-widget-wrapper jetpack-likes-widget-unloaded' id='like-post-wrapper-4809372-393-6b37b47698e8f' data-src='//widgets.wp.com/likes/index.html?ver=20270101#blog_id=4809372&amp;post_id=393&amp;origin=divisbyzero.wordpress.com&amp;obj_id=4809372-393-6b37b47698e8f&amp;domain=divisbyzero.com' data-name='like-post-frame-4809372-393-6b37b47698e8f' data-title='Like or Reblog'><div class='likes-widget-placeholder post-likes-widget-placeholder' style='height: 55px;'><span class='button'><span>Like</span></span> <span class='loading'>Loading...</span></div><span class='sd-text-color'></span><a class='sd-link-color'></a></div>
+<div id='jp-relatedposts' class='jp-relatedposts' >
+	<h3 class="jp-relatedposts-headline"><em>Related</em></h3>
+</div></div>					</div><!-- .entry-content -->
+
+		<footer class="entry-footer"><div class="tags-links"><a href="https://divisbyzero.com/tag/american-mathematical-monthly/" rel="tag">American Mathematical Monthly</a><a href="https://divisbyzero.com/tag/ann-coleman/" rel="tag">Ann Coleman</a><a href="https://divisbyzero.com/tag/continued-fraction/" rel="tag">continued fraction</a><a href="https://divisbyzero.com/tag/e/" rel="tag">e</a><a href="https://divisbyzero.com/tag/pi/" rel="tag">pi</a><a href="https://divisbyzero.com/tag/square-root-of-two/" rel="tag">square root of two</a><a href="https://divisbyzero.com/tag/thomas-pickett/" rel="tag">Thomas Pickett</a></div></footer>
+			</div><!-- .entry-inner -->
+</article><!-- #post-## -->
+
+
+			
+	<nav class="navigation post-navigation" aria-label="Posts">
+		<h2 class="screen-reader-text">Post navigation</h2>
+		<div class="nav-links"><div class="nav-previous"><a href="https://divisbyzero.com/2008/12/09/four-color-theorem-applets/" rel="prev"><div class="nav-previous"><span class="nav-subtitle">Previous Post</span> <span class="nav-title">Four color theorem applets</span></div></a></div><div class="nav-next"><a href="https://divisbyzero.com/2008/12/12/kenken/" rel="next"><div class="nav-next"><span class="nav-subtitle">Next Post</span> <span class="nav-title">KenKen</span></div></a></div></div>
+	</nav>
+		
+		
+<div class="comments-area-wrapper">
+
+	<div id="comments" class="comments-area">
+
+		
+					<h2 class="comments-title">
+				3 Comments
+							</h2>
+
+			
+			<ol class="comment-list">
+						<li class="comment even thread-even depth-1 parent" id="comment-4901">
+				<div id="div-comment-4901" class="comment-body">
+				<div class="comment-author vcard">
+						<cite class="fn">bradleyben</cite> <span class="says">says:</span>		</div>
+		
+		<div class="comment-meta commentmetadata">
+			<a href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/#comment-4901">April 19, 2012 at 3:44 pm</a>		</div>
+
+		<p>I&#8217;ve always been leery of continued fractions &#8211; I always have to think about how they&#8217;re evaluated. I figure out it&#8217;s bottom to top, but then I think the worst part is having to go through the sequence the whole way each time with each new element to see the result and how closely it&#8217;s approximating the final result. Unlike summation (and perhaps even product) series, I have no idea how these are developed or discovered. The book &#8220;Journey Through Genius&#8221; shows how Newton discovered several fast-converging summation series for Pi, and I found it fascinating reading.</p>
+<p>There is of course a well-known special notation for infinite summation using the Greek letter Sigma, and also one for infinite products using the capital Greek letter Pi, but not for other continued operations, such as radicals and division:<br />
+<a href="http://en.wikipedia.org/wiki/Infinite_expression_%28mathematics%29" rel="nofollow ugc">http://en.wikipedia.org/wiki/Infinite_expression_%28mathematics%29</a><br />
+If there were notations for these others, they might be more easily studied and understood, and more discoveries made about them.</p>
+
+		
+				</div>
+				<ol class="children">
+		<li class="comment byuser comment-author-problemasteoremas odd alt depth-2" id="comment-4906">
+				<div id="div-comment-4906" class="comment-body">
+				<div class="comment-author vcard">
+						<cite class="fn"><a href="http://problemasteoremas.wordpress.com/" class="url" rel="ugc external nofollow">Américo Tavares</a></cite> <span class="says">says:</span>		</div>
+		
+		<div class="comment-meta commentmetadata">
+			<a href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/#comment-4906">April 19, 2012 at 5:41 pm</a>		</div>
+
+		<p>As for notation <img src="https://s0.wp.com/latex.php?latex=b_%7B0%7D%2B%5Cunderset%7Bn%3D1%7D%7B%5Coverset%7B%5Cinfty+%7D%7B%5Cmathbb%7BK%7D%7D%7D%5Cleft%28+a_%7Bn%7D%2Fb_%7Bn%7D%5Cright%29&#038;bg=ffffff&#038;fg=000000&#038;s=0&#038;c=20201002" srcset="https://s0.wp.com/latex.php?latex=b_%7B0%7D%2B%5Cunderset%7Bn%3D1%7D%7B%5Coverset%7B%5Cinfty+%7D%7B%5Cmathbb%7BK%7D%7D%7D%5Cleft%28+a_%7Bn%7D%2Fb_%7Bn%7D%5Cright%29&#038;bg=ffffff&#038;fg=000000&#038;s=0&#038;c=20201002 1x, https://s0.wp.com/latex.php?latex=b_%7B0%7D%2B%5Cunderset%7Bn%3D1%7D%7B%5Coverset%7B%5Cinfty+%7D%7B%5Cmathbb%7BK%7D%7D%7D%5Cleft%28+a_%7Bn%7D%2Fb_%7Bn%7D%5Cright%29&#038;bg=ffffff&#038;fg=000000&#038;s=0&#038;c=20201002&#038;zoom=4.5 4x" alt="b_{0}+&#92;underset{n=1}{&#92;overset{&#92;infty }{&#92;mathbb{K}}}&#92;left( a_{n}/b_{n}&#92;right)" class="latex" /> is the <a href="http://en.wikipedia.org/wiki/Generalized_continued_fraction" rel="nofollow">Gauss Notation for generalized continued fractions</a>.</p>
+
+		
+				</div>
+				</li><!-- #comment-## -->
+		<li class="comment even depth-2" id="comment-5187">
+				<div id="div-comment-5187" class="comment-body">
+				<div class="comment-author vcard">
+						<cite class="fn">D</cite> <span class="says">says:</span>		</div>
+		
+		<div class="comment-meta commentmetadata">
+			<a href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/#comment-5187">May 22, 2012 at 10:54 am</a>		</div>
+
+		<p>bradley, google up Gosper and continued fractions. There are term-at-a-time ways of evaluating them, which also yield term-at-a-time error bounds. Roughly, a linear fractional function consumes terms to create rationals; rationals can emit terms at a time (though this only completes the map cont.frac-&gt;rat-&gt;cont.frac). There is also a matrix interpretation, which is (not coincidentally) identical to the linear fractional function. </p>
+<p>Though it seems hard to believe looking at the form, the terms are indeed taken from left to right. Consider that a general continued fraction is (a + b/(c + r)) where &#8220;a&#8221;, &#8220;b&#8221;, and &#8220;c&#8221; are general terms and &#8220;r&#8221; is &#8220;the rest of the continued fraction.&#8221; Each approximation then ignores this remainder&#8212;a truncation.</p>
+
+		
+				</div>
+				</li><!-- #comment-## -->
+</ol><!-- .children -->
+</li><!-- #comment-## -->
+			</ol><!-- .comment-list -->
+
+			
+		
+					<p class="no-comments">Comments are closed.</p>
+		
+		
+	</div><!-- #comments -->
+</div><!-- .comments-area-wrapper -->
+
+	</main><!-- #primary -->
+
+
+		</div><!-- #content -->
+
+		<footer id="colophon" class="site-footer" role="contentinfo">
+			
+				<div class="widget-area widgets-four" role="complementary">
+					<div class="grid-container">
+						<aside id="text-219940651" class="widget widget_text"><h3 class="widget-title">Contact info</h3>			<div class="textwidget"><a href="http://users.dickinson.edu/~richesod/">Dave Richeson</a><br> Professor of <a href="http://www.dickinson.edu/departments/mathcs/">Mathematics</a><br>
+<a href="http://www.dickinson.edu/">Dickinson College</a><br>
+Twitter: <a href="http://twitter.com/divbyzero">divbyzero</a></div>
+		</aside><aside id="search-2" class="widget widget_search"><form role="search" method="get" class="search-form" action="https://divisbyzero.com/">
+				<label>
+					<span class="screen-reader-text">Search for:</span>
+					<input type="search" class="search-field" placeholder="Search &hellip;" value="" name="s" />
+				</label>
+				<input type="submit" class="search-submit" value="Search" />
+			</form></aside><aside id="text-268813982" class="widget widget_text"><h3 class="widget-title">My books</h3>			<div class="textwidget">Tales of Impossibility: The 2000-Year Quest to Solve the Mathematical Problems of Antiquity (<a href="https://press.princeton.edu/books/hardcover/9780691192963/tales-of-impossibility">Princeton University Press</a>, 2019)<br>
+<img src="https://divisbyzero.files.wordpress.com/2019/08/cover.jpg" width="150"><br>
+Buy it:<br>
+<a href="https://press.princeton.edu/books/hardcover/9780691192963/tales-of-impossibility">Princeton University Press</a><br>
+<a href="https://www.amazon.com/Tales-Impossibility-2000-Year-Mathematical-Antiquity/dp/0691192960">Amazon</a>
+<BR><BR>
+Euler's Gem: The Polyhedron Formula and the Birth of Topology (<a href="http://press.princeton.edu/titles/8722.html">Princeton University Press</a>, 2008)<br>
+<img src="https://i0.wp.com/users.dickinson.edu/~richesod/images/EulersGem/EGthumb.gif" width="150">
+<br>
+Buy it:<br>
+<a href="https://press.princeton.edu/books/paperback/9780691154572/eulers-gem">Princeton University Press</a><br>
+<a href="http://www.amazon.com/Eulers-Gem-Polyhedron-Formula-Topology/dp/0691126771">Amazon</a>
+
+</div>
+		</aside>
+		<aside id="recent-posts-2" class="widget widget_recent_entries">
+		<h3 class="widget-title">Recent Posts</h3>
+		<ul>
+											<li>
+					<a href="https://divisbyzero.com/2026/02/01/3d-printed-slices-and-traces-of-functions-of-two-variables/">3D-Printed Slices and Traces of Functions of Two Variables</a>
+									</li>
+											<li>
+					<a href="https://divisbyzero.com/2025/11/22/constructing-a-large-251-point-string-art-cardioid/">Constructing a Large 251-Point String Art Cardioid</a>
+									</li>
+											<li>
+					<a href="https://divisbyzero.com/2025/11/01/a-laser-cut-tromino-puzzle/">A Laser-Cut Tromino Puzzle</a>
+									</li>
+											<li>
+					<a href="https://divisbyzero.com/2025/10/08/the-unknotting-number-is-not-additive/">The Unknotting Number is Not Additive</a>
+									</li>
+											<li>
+					<a href="https://divisbyzero.com/2025/02/12/mathematics-departments-at-liberal-arts-colleges-2/">Mathematics Departments at Liberal Arts Colleges</a>
+									</li>
+					</ul>
+
+		</aside><aside id="top-posts-2" class="widget widget_top-posts"><h3 class="widget-title">Top Posts</h3><ul><li><a href="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" class="bump-view" data-bump-view="tp" aria-current="page">A new continued fraction for pi</a></li><li><a href="https://divisbyzero.com/" class="bump-view" data-bump-view="tp">David Richeson</a></li><li><a href="https://divisbyzero.com/2024/11/30/make-a-magic-eye-image-using-excel/" class="bump-view" data-bump-view="tp">Make a &quot;Magic Eye&quot; image using Excel</a></li><li><a href="https://divisbyzero.com/2010/01/06/playing-the-probabilities-in-settlers-of-catan/" class="bump-view" data-bump-view="tp">Playing the probabilities in Settlers of Catan</a></li><li><a href="https://divisbyzero.com/2008/12/22/how-to-curve-an-exam-and-assign-grades/" class="bump-view" data-bump-view="tp">How to curve an exam and assign grades</a></li><li><a href="https://divisbyzero.com/2008/11/24/what-are-p-adic-numbers/" class="bump-view" data-bump-view="tp">What are p-adic numbers?</a></li><li><a href="https://divisbyzero.com/2017/04/14/seventeen-facts-about-17/" class="bump-view" data-bump-view="tp">Seventeen Facts about 17</a></li><li><a href="https://divisbyzero.com/2025/01/31/magic-eye-image-as-an-animated-gif/" class="bump-view" data-bump-view="tp">Magic Eye Image as an Animated GIF</a></li><li><a href="https://divisbyzero.com/2021/02/09/essential-trigonometry-for-calculus/" class="bump-view" data-bump-view="tp">Essential Trigonometry for Calculus</a></li><li><a href="https://divisbyzero.com/2008/09/11/wobbly-tables-and-the-intermediate-value-theorem/" class="bump-view" data-bump-view="tp">Wobbly tables and the intermediate value theorem</a></li></ul></aside>					</div><!-- .grid-container -->
+				</div><!-- #secondary -->
+
+			
+			<div class="footer-bottom-info ">
+
+				
+				<div class="site-info">
+					
+					
+									</div><!-- .site-info -->
+			</div><!-- .footer-bottom-info -->
+
+		</footer><!-- #colophon -->
+
+	</div><!-- .site-inner -->
+</div><!-- #page -->
+
+<!--  -->
+	<div style="display:none">
+	</div>
+			<div id="actionbar" dir="ltr" style="display: none;"
+				class="actnbr-pub-dyad-2" role="region" aria-label="Site actions">
+			<span class="actnbr-live" aria-live="polite"></span>
+			<ul>
+										<li class="actnbr-btn">
+							<a class="actnbr-action actnbr-actn-reblog" href="" role="button">
+								<svg class="actnbr-icon actnbr-icon-reusable-block" width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" fill="currentColor"><path d="M7 7.2h8.2L13.5 9l1.1 1.1 3.6-3.6-3.5-4-1.1 1 1.9 2.3H7c-.9 0-1.7.3-2.3.9-1.4 1.5-1.4 4.2-1.4 5.6v.2h1.5v-.3c0-1.1 0-3.5 1-4.5.3-.3.7-.5 1.2-.5zm13.8 4V11h-1.5v.3c0 1.1 0 3.5-1 4.5-.3.3-.7.5-1.3.5H8.8l1.7-1.7-1.1-1.1L5.9 17l3.5 4 1.1-1-1.9-2.3H17c.9 0 1.7-.3 2.3-.9 1.5-1.4 1.5-4.2 1.5-5.6z"/></svg><span>Reblog</span>
+							</a>
+						</li>
+											<li class="actnbr-btn actnbr-hidden">
+										<a class="actnbr-action actnbr-actn-follow " href="" role="button" aria-haspopup="dialog" aria-expanded="false">
+				<svg class="actnbr-icon actnbr-icon-bell" width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M17 11.5c0 1.353.17 2.368.976 3 .266.209.602.376 1.024.5v1H5v-1c.422-.124.757-.291 1.024-.5.806-.632.976-1.647.976-3V9c0-2.8 2.2-5 5-5s5 2.2 5 5v2.5ZM15.5 9v2.5c0 .93.066 1.98.515 2.897l.053.103H7.932a4.018 4.018 0 0 0 .053-.103c.449-.917.515-1.967.515-2.897V9c0-1.972 1.528-3.5 3.5-3.5s3.5 1.528 3.5 3.5Zm-5.492 9.008c0-.176.023-.346.065-.508h3.854A1.996 1.996 0 0 1 12 20c-1.1 0-1.992-.892-1.992-1.992Z"/></svg>				<span>Subscribe</span>
+			</a>
+			<a class="actnbr-action actnbr-actn-following  no-display" href="" role="button">
+				<svg class="actnbr-icon actnbr-icon-check" width="20" height="20" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="fill: none" stroke="currentColor" stroke-width="1.5"><path d="M7 12L10 15L17 8" vector-effect="non-scaling-stroke"/></svg>				<span>Subscribed</span>
+			</a>
+																<div class="actnbr-popover actnbr-panel actnbr-notice" id="follow-bubble" role="dialog" aria-label="Subscribe to David Richeson: Division by Zero">
+								<div class="actnbr-follow-bubble">
+								<div class="actnbr-panel__group"><a class="actnbr-menu__item actnbr-sitename" href="https://divisbyzero.com"><img loading='lazy' alt='' src='https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=50&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png' srcset='https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=50&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 1x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=75&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 1.5x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=100&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 2x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=150&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 3x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=200&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 4x' class='avatar avatar-50' height='50' width='50' /><span class="actnbr-menu__label">David Richeson: Division by Zero</span></a></div>																	<div class="actnbr-panel__group">
+										<div class="actnbr-message no-display" aria-live="polite"></div>
+										<form method="post" action="https://subscribe.wordpress.com" accept-charset="utf-8" class="no-display">
+																							<div class="actnbr-follow-count">Join 486 other subscribers</div>
+																							<input type="email" name="email" placeholder="Want updates? Enter your email" class="actnbr-email-field" aria-label="Email address" />
+											<input type="hidden" name="action" value="subscribe" />
+											<input type="hidden" name="blog_id" value="4809372" />
+											<input type="hidden" name="source" value="https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" />
+											<input type="hidden" name="sub-type" value="actionbar-follow" />
+											<input type="hidden" id="_wpnonce" name="_wpnonce" value="cb25fedb9f" />											<button type="submit" class="actnbr-button">Sign me up</button>
+										</form>
+										<p class="actnbr-login-nudge">
+											Have a WordPress.com account? <a href="https://wordpress.com/log-in?redirect_to=https%3A%2F%2Fr-login.wordpress.com%2Fremote-login.php%3Faction%3Dlink%26back%3Dhttps%253A%252F%252Fdivisbyzero.com%252F2008%252F12%252F09%252Fa-new-continued-fraction-for-pi%252F">Log in now.</a>										</p>
+									</div>
+																	</div>
+							</div>
+						</li>
+									<li class="actnbr-ellipsis actnbr-hidden">
+					<button type="button" class="actnbr-more-toggle" aria-haspopup="true" aria-expanded="false" aria-label="More options">
+						<svg class="actnbr-icon actnbr-icon-more-horizontal" width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" fill="currentColor"><path d="M11 13h2v-2h-2v2zm-6 0h2v-2H5v2zm12-2v2h2v-2h-2z"/></svg>					</button>
+					<div class="actnbr-popover actnbr-menu" role="menu" aria-label="Site options">
+						<div class="actnbr-menu__group" role="group"><a role="menuitem" class="actnbr-menu__item actnbr-sitename" href="https://divisbyzero.com"><img loading='lazy' alt='' src='https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=50&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png' srcset='https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=50&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 1x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=75&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 1.5x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=100&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 2x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=150&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 3x, https://secure.gravatar.com/blavatar/4497eed94cf1951496570bf9ffea5e7de042f927afe86f6dd63034940a31edc6?s=200&#038;d=https%3A%2F%2Fs-ssl.wordpress.com%2Fi%2Flogo%2Fwpcom-gray-white.png 4x' class='avatar avatar-50' height='50' width='50' /><span class="actnbr-menu__label">David Richeson: Division by Zero</span></a></div><div class="actnbr-menu__group" role="group"><a role="menuitem" class="actnbr-menu__item actnbr-shortlink" href="https://wp.me/pkb8w-6l"><span class="actnbr-menu__label actnbr-shortlink__text">Copy shortlink</span><span class="actnbr-menu__icon actnbr-shortlink__icon"><svg class="actnbr-icon actnbr-icon-copy" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" fill="currentColor"><path fill-rule="evenodd" clip-rule="evenodd" d="M5 4.5h11a.5.5 0 0 1 .5.5v11a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5a.5.5 0 0 1 .5-.5ZM3 5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5Zm17 3v10.75c0 .69-.56 1.25-1.25 1.25H6v1.5h12.75a2.75 2.75 0 0 0 2.75-2.75V8H20Z"/></svg></span><span class="actnbr-menu__icon actnbr-shortlink__icon-copied"><svg class="actnbr-icon actnbr-icon-check" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" style="fill: none" stroke="currentColor" stroke-width="1.5"><path d="M7 12L10 15L17 8" vector-effect="non-scaling-stroke"/></svg></span></a><a role="menuitem" class="actnbr-menu__item actnbr-reader" href="https://wordpress.com/reader/blogs/4809372/posts/393"><span class="actnbr-menu__label">View post in Reader</span></a></div><div class="actnbr-menu__group" role="group"><a role="menuitem" class="actnbr-menu__item actnbr-subs" href="https://subscribe.wordpress.com/"><span class="actnbr-menu__label">Manage subscriptions</span></a><a role="menuitem" class="actnbr-menu__item actnbr-signup" href="https://wordpress.com/start/"><span class="actnbr-menu__label">Sign up</span></a><a role="menuitem" class="actnbr-menu__item actnbr-login" href="https://wordpress.com/log-in?redirect_to=https%3A%2F%2Fr-login.wordpress.com%2Fremote-login.php%3Faction%3Dlink%26back%3Dhttps%253A%252F%252Fdivisbyzero.com%252F2008%252F12%252F09%252Fa-new-continued-fraction-for-pi%252F"><span class="actnbr-menu__label">Log in</span></a></div><div class="actnbr-menu__group" role="group"><a role="menuitem" class="actnbr-menu__item flb-report" href="https://wordpress.com/abuse/?report_url=https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/" target="_blank" rel="noopener noreferrer"><span class="actnbr-menu__label">Report this content</span><span class="actnbr-menu__icon"><svg class="actnbr-icon actnbr-icon-external" width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" fill="currentColor"><path d="M19.5 4.5h-7V6h4.44l-5.97 5.97 1.06 1.06L18 7.06v4.44h1.5v-7Zm-13 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3H17v3a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h3V5.5h-3Z"/></svg></span></a></div><div class="actnbr-menu__group" role="group"><a role="menuitem" class="actnbr-menu__item actnbr-fold" href=""><span class="actnbr-menu__label">Collapse this bar</span></a></div>					</div>
+				</li>
+			</ul>
+		</div>
+		<script>
+window.addEventListener( "DOMContentLoaded", function () {
+				var link = document.createElement( "link" );
+				link.href = "\/wp-content\/mu-plugins\/jetpack-plugin\/moon\/jetpack_vendor\/automattic\/jetpack-newsletter\/src\/..\/build\/action-bar.css?ver=ab56126f5e6911b231b0";
+				link.rel = "stylesheet";
+				document.head.appendChild( link );
+
+				var script = document.createElement( "script" );
+				script.src = "\/wp-content\/mu-plugins\/jetpack-plugin\/moon\/jetpack_vendor\/automattic\/jetpack-newsletter\/src\/..\/build\/action-bar.js?ver=ab56126f5e6911b231b0";
+				document.body.appendChild( script );
+			} );
+</script>
+
+	<script type="text/javascript">
+		window.WPCOM_sharing_counts = {"https://divisbyzero.com/2008/12/09/a-new-continued-fraction-for-pi/":393};
+	</script>
+				<script type="speculationrules">
+{"prefetch":[{"source":"document","where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/wp-*.php","/wp-admin/*","/files/*","/wp-content/*","/wp-content/plugins/*","/wp-content/themes/pub/dyad-2/*","/*\\?(.+)"]}},{"not":{"selector_matches":"a[rel~=\"nofollow\"]"}},{"not":{"selector_matches":".no-prefetch, .no-prefetch a"}}]},"eagerness":"conservative","tag":"wpcom-prefetch-v1.0.0"}],"tag":"wpcom-default-rules-v1.0.0"}
+</script>
+
+	<script type="text/javascript">
+		(function () {
+			var wpcom_reblog = {
+				source: 'toolbar',
+
+				toggle_reblog_box_flair: function (obj_id, post_id) {
+
+					// Go to site selector. This will redirect to their blog if they only have one.
+					const postEndpoint = `https://wordpress.com/post`;
+
+					// Ideally we would use the permalink here, but fortunately this will be replaced with the 
+					// post permalink in the editor.
+					const originalURL = `${ document.location.href }?page_id=${ post_id }`; 
+					
+					const url =
+						postEndpoint +
+						'?url=' +
+						encodeURIComponent( originalURL ) +
+						'&is_post_share=true' +
+						'&v=5';
+
+					const redirect = function () {
+						if (
+							! window.open( url, '_blank' )
+						) {
+							location.href = url;
+						}
+					};
+
+					if ( /Firefox/.test( navigator.userAgent ) ) {
+						setTimeout( redirect, 0 );
+					} else {
+						redirect();
+					}
+				},
+			};
+
+			window.wpcom_reblog = wpcom_reblog;
+		})();
+	</script>
+<script id="sharing-js-js-extra">
+var sharing_js_options = {"lang":"en","counts":"1","is_stats_active":"1"};
+//# sourceURL=sharing-js-js-extra
+</script>
+<script crossorigin='anonymous' type='text/javascript'  src='/_static/??-eJyN0GFLw0AMBuA/5C1OJs4Psp8y0ia7ps3lzuZO7b+3yAZliPgtIc/LC4HPEvpsla1CaqFoi2IOKhM7vDduPKCR8rwb/QE2uA6cVlJaB7QghScYHQw/JGKVbP/iPkkJKjaFS+6bh4t83XJivTZaEyuThJFdMxLTLon9ZhJ6tnnZnv+sjpo71Hu6+cDItWA/XXdIORuc10bomiiBDzgzIdHyM4rFa/Upve1fXp8fj4f98TB+A5JwgKQ='></script>
+<script id="sharing-js-js-after">
+window.WPCOM_sharing_popups = window.WPCOM_sharing_popups || {};
+window.WPCOM_sharing_popups[ "twitter" ] = "menubar=1,resizable=1,width=600,height=350";
+window.WPCOM_sharing_popups = window.WPCOM_sharing_popups || {};
+window.WPCOM_sharing_popups[ "facebook" ] = "menubar=1,resizable=1,width=600,height=400";
+//# sourceURL=sharing-js-js-after
+</script>
+<script id="wp-emoji-settings" type="application/json">
+{"baseUrl":"https://s0.wp.com/wp-content/mu-plugins/wpcom-smileys/twemoji/2/72x72/","ext":".png","svgUrl":"https://s0.wp.com/wp-content/mu-plugins/wpcom-smileys/twemoji/2/svg/","svgExt":".svg","source":{"concatemoji":"/wp-includes/js/wp-emoji-release.min.js?m=1794848738i&ver=7.2-RC4-65917"}}
+</script>
+<script type="module">
+/*! This file is auto-generated */
+var e="script#wp-emoji-settings",t=document.querySelector(e);if(!(t instanceof HTMLScriptElement))throw new Error("Element missing: "+e);const o=JSON.parse(t.text),s=(window._wpemojiSettings=o,"wpEmojiSettingsSupports"),i=["flag","emoji"];function c(e){try{var t={supportTests:e,timestamp:(new Date).valueOf()};sessionStorage.setItem(s,JSON.stringify(t))}catch(e){}}function p(e,t,n){e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(t,0,0);t=new Uint32Array(e.getImageData(0,0,e.canvas.width,e.canvas.height).data);e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(n,0,0);const r=new Uint32Array(e.getImageData(0,0,e.canvas.width,e.canvas.height).data);return t.every((e,t)=>e===r[t])}function f(e,t){e.clearRect(0,0,e.canvas.width,e.canvas.height),e.fillText(t,0,0);var n=e.getImageData(16,16,1,1);for(let e=0;e<n.data.length;e++)if(0!==n.data[e])return!1;return!0}function u(e,t,n,r){switch(t){case"flag":return n(e,"\ud83c\udff3\ufe0f\u200d\u26a7\ufe0f","\ud83c\udff3\ufe0f\u200b\u26a7\ufe0f")?!1:!n(e,"\ud83c\udde8\ud83c\uddf6","\ud83c\udde8\u200b\ud83c\uddf6")&&!n(e,"\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f","\ud83c\udff4\u200b\udb40\udc67\u200b\udb40\udc62\u200b\udb40\udc65\u200b\udb40\udc6e\u200b\udb40\udc67\u200b\udb40\udc7f");case"emoji":return!r(e,"\ud83e\udec8")}}function l(e,t,n,r){let a;if(!(a=("undefined"!=typeof WorkerGlobalScope&&self instanceof WorkerGlobalScope?new OffscreenCanvas(300,150):document.createElement("canvas")).getContext("2d",{willReadFrequently:!0})))throw new Error("Unable to obtain a 2D context for the emoji support tests.");a.textBaseline="top",a.font="600 32px Arial";const o={};return e.forEach(e=>{o[e]=t(a,e,n,r)}),o}function g(e){var t=document.createElement("script");t.src=e,t.defer=!0,document.head.appendChild(t)}o.supports={everything:!0,everythingExceptFlag:!0},new Promise(t=>{var e=function(){try{var e=sessionStorage.getItem(s);if(null===e)return null;var t=JSON.parse(e);if("object"==typeof t&&"number"==typeof t.timestamp&&(new Date).valueOf()<t.timestamp+604800&&"object"==typeof t.supportTests)return t.supportTests}catch(e){}return null}();if(e)t(e);else{if("undefined"!=typeof Worker&&"undefined"!=typeof OffscreenCanvas&&"undefined"!=typeof URL&&"function"==typeof URL.createObjectURL&&"undefined"!=typeof Blob)try{var n="postMessage("+l.toString()+"("+[JSON.stringify(i),u.toString(),p.toString(),f.toString()].join(",")+"));",r=new Blob([n],{type:"text/javascript"});const a=new Worker(URL.createObjectURL(r),{name:"wpTestEmojiSupports"});return void(a.onmessage=e=>{c(e.data),a.terminate(),t(e.data)})}catch(e){}e=l(i,u,p,f);c(e),t(e)}}).then(e=>{for(const a in e){var t=a,n=e[t];o.supports[t]=n,o.supports.everything=o.supports.everything&&n,"flag"!==t&&(o.supports.everythingExceptFlag=o.supports.everythingExceptFlag&&n)}var r;o.supports.everythingExceptFlag=o.supports.everythingExceptFlag&&!o.supports.flag,o.supports.everything||((r=o.source||{}).concatemoji?g(r.concatemoji):r.wpemoji&&r.twemoji&&(g(r.twemoji),g(r.wpemoji)))});
+//# sourceURL=/wp-includes/js/wp-emoji-loader.min.js
+</script>
+	<iframe src='https://widgets.wp.com/likes/master.html?ver=20270101#ver=20270101' scrolling='no' id='likes-master' name='likes-master' style='display:none;'></iframe>
+	<div id='likes-other-gravatars' role="dialog" aria-hidden="true" tabindex="-1"><div class="likes-text"><span>%d</span></div><ul class="wpl-avatars sd-like-gravatars"></ul></div>
+	<script src="//stats.wp.com/w.js?72" defer></script> <script type="text/javascript">
+_tkq = window._tkq || [];
+_stq = window._stq || [];
+_tkq.push(['storeContext', {'blog_id':'4809372','blog_tz':'-4','user_lang':'en','blog_lang':'en','user_id':'0'}]);
+		// Prevent sending pageview tracking from WP-Admin pages.
+		_stq.push(['view', {'blog':'4809372','v':'wpcom','tz':'-4','user_id':'0','post':'393','subd':'divisbyzero'}]);
+		_stq.push(['extra', {'crypt':'UE5tW3cvZGRSTU9iXU5vdUQmMmVCJWRSa1N0dlssWTUxWTFNeE1jdiVsTDR8MzFjSUNTbFVHaVdSWDdUSStSc2hBTmUvUGgwNDJIUzFqbzB5STMmYW1ld0FIemNNW2xuJTZvWEIvOHhJdWg3Li1sOT05OHlJTltWLEI0QzhiYklSP1E5aHpyJkYwV0R8bE9NM1lTS0ZFbyUtflRfdmJEST95ZXxSUy02TWtIVixIbiZGQ0R1QURDZHNbbEhoZGE3cjBTflYwMFk3b0M1cV82PyVlNmlzPV9jSD1xZw=='}]);
+_stq.push([ 'clickTrackerInit', '4809372', '393' ]);
+</script>
+<noscript><img src="https://pixel.wp.com/b.gif?v=noscript" style="height:1px;width:1px;overflow:hidden;position:absolute;bottom:1px;" alt="" /></noscript>
+<meta id="bilmur" property="bilmur:data" content="" data-provider="wordpress.com" data-service="simple" data-site-tz="Etc/GMT+4" data-custom-props="{&quot;enq_jquery&quot;:&quot;1&quot;,&quot;logged_in&quot;:&quot;0&quot;,&quot;wptheme&quot;:&quot;pub\/dyad-2&quot;,&quot;wptheme_is_block&quot;:&quot;0&quot;}"   >
+		<script defer src="/wp-content/js/bilmur.min.js?i=24&amp;m=202753"></script> 	
+</body>
+</html>

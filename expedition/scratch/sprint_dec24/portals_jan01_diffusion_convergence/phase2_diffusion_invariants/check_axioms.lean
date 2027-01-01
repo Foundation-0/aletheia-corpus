@@ -1,0 +1,44 @@
+import DiffusionScheduleInvariants
+
+open DiffusionScheduleInvariants
+
+#print axioms four_phase_raw_rope_cancels
+#print axioms four_phase_relu_rope_eq_l1
+#print axioms four_phase_relu_kernel_sum
+#print axioms pythagorean_relu_shift_invariance_break
+#print axioms split_stream_gdn_mass_defect_cr
+#print axioms split_stream_gdn_so2_cleared_int
+#print axioms split_stream_gdn_unbounded_negative_family
+#print axioms split_stream_gdn_witness_minus_89_over_10
+#print axioms split_stream_gdn_interior_positive_witness_minus_half
+#print axioms c2_two_element_fiber_jump_cr
+#print axioms c2_conditional_fiber_cleared_int
+#print axioms fiber_sum_sq_le_sq_sum
+#print axioms coarsening_purity_jump_nonneg
+#print axioms dssc_coarse_latch_bayes_risk_witness
+#print axioms dssc_c2_double_reversal_witness
+#print axioms two_stage_map_suboptimality_witness
+#print axioms d_star_tail_gating_inequality
+#print axioms weierstrass_circle_cr
+#print axioms ddim_variance_defect_cr
+#print axioms ddim_variance_defect_strict_pos_int
+#print axioms linear_flow_euler_defect_specialization
+#print axioms m3_complement_factorization_int
+#print axioms m3_complement_factorization_cr
+#print axioms m3_preterminal_euler_fraction_identity
+#print axioms m3_uniform_euler_cfl_flip_all_ge_three
+#print axioms m3_nfe8_terminal_multiplier_witness
+#print axioms matched_progress_contraction_window
+#print axioms pontryagin_costate_two_step_cr
+#print axioms bedrock1_walsh_factored_envelope
+#print axioms bedrock1_h16_int4_exact_mse_and_gram
+#print axioms bedrock3_homogeneous_projective_invariance
+#print axioms bedrock3_rmsnorm_eps_dichotomy
+#print axioms negative_score_multiplicative_inversion
+#print axioms pact_schur_long_range_rescue_witness
+#print axioms schur_2x2_order_invariance_cr
+#print axioms greedy_schur_star_pd_suboptimality_witness
+#print axioms hadamard_3x3_sos_cr
+#print axioms hadamard_3x3_psd_bound_int
+#print axioms hadamard_3x3_diagonal_rigidity_iff
+#print axioms hadamard_3x3_singular_psd_boundary_witness

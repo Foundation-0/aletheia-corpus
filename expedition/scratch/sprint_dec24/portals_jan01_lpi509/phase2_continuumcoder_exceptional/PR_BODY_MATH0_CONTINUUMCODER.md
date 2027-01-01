@@ -2,7 +2,7 @@ Adds a standalone exact-arithmetic and pure-`Init` Lean 4.37.1 study under `stud
 
 ## Changes
 
-- `studies/continuumcoder-exceptional-cases/ExceptionalCasesCore.lean`: 26 pure-`Init` Lean 4.37.1 theorems (zero Mathlib/`sorry`/`admit`/`native_decide`) covering `E_8`/`E_7`/`Spin(6)` branching, `det(C_{D_4})=4` vs `16`, Amer-Brumer and norm-transfer identities, `F_3` Cramer `(2,2)` Sidon impossibility vs `F_5` witness, `E_8`/`E_7`/`E_6` Q-systems, Hodge `3/8 -> 0` MST collapse, and `FugueMax` posets.
+- `studies/continuumcoder-exceptional-cases/ExceptionalCasesCore.lean`: 26 pure-`Init` Lean 4.37.1 theorems (zero Mathlib/`sorry`/`admit`/`native_decide`) for `E_8`/`E_7`/`Spin(12)` (`D_6` dim-32 half-spin; upstream `spin(6, p)`) branching, `det(C_{D_4})=4` vs `16`, Amer-Brumer & norm transfer, `F_3` Sidon vs `F_5`, `E_8`/`E_7`/`E_6` Q-systems, Hodge `3/8 -> 0` MST collapse, and `FugueMax` posets.
 
 - `studies/continuumcoder-exceptional-cases/check_axioms.lean`: `#print axioms` audit over all 26 public theorems (11 zero-axiom, 5 `[propext]`, 10 standard-only `[propext, Classical.choice, Quot.sound]`, zero non-standard axioms).
 

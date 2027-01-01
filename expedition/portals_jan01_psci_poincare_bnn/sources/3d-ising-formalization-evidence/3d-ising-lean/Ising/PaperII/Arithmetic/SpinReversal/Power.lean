@@ -1,0 +1,397 @@
+import Ising.PaperII.Arithmetic.SpinReversal.Reduce
+
+set_option autoImplicit false
+
+/-!
+# Paper II, stage P2N: trace and norm in `E[Z]/(R^c)` (Lemma `lem:power`) and its application
+
+Source: Appendix G of the paper, l.228-264 (`appendices/G-dimensional-reduction.tex`).
+
+For a field `E`, a monic `R ∈ E[Z]` with `R(0) ≠ 0` and `c ≥ 1`, `A_c = E[Z]/(R^c)` is
+`AdjoinRoot (R ^ c)`, `A_1` is `AdjoinRoot R`. The class of `Z` is a unit, and the value of a
+Laurent polynomial `a(Z)` in `A_c` is `p2N_lau _ a` (`p2N_lau_spec`).
+
+* Multiplication by `R^j` is an isomorphism `A_1 ≅ (R^j)/(R^{j+1})` of `E[Z]`-modules
+  (`p2N_filtration_iso`); in the basis `R^j Z^i` of `A_c` multiplication by `a(Z)` is block
+  triangular with `c` equal diagonal blocks (`p2N_block_triangular`) (G.31).
+* Lemma `lem:power`: `Tr_{A_c/E}(a) = c Tr_{A_1/E}(a)`, `Nm_{A_c/E}(a) = Nm_{A_1/E}(a)^c`
+  (`p2N_lem_power`, G.30).
+* The application to `R(Z) = Q_{V'}^{(d)}(Z, 𝐲)` over `ℚ(y_1, …, y_d)` (`p2N_power_application`,
+  G.32).
+-/
+
+open Polynomial
+open scoped LaurentPolynomial
+
+namespace Ising3D
+
+noncomputable section
+
+/-- The value in `E[Z]/(f)` of a Laurent polynomial `a(Z)`: the sum `Σ_n a_n Z^n`, where negative
+powers of the class of `Z` are powers of its inverse (`Ring.inverse`, the inverse when `f(0) ≠ 0`,
+`p2N_lau_spec`). -/
+def p2N_lau {E : Type*} [Field E] (f : E[X]) (a : E[T;T⁻¹]) : AdjoinRoot f :=
+  a.coeff.sum fun n x ↦ algebraMap E (AdjoinRoot f) x *
+    (AdjoinRoot.root f ^ n.toNat * Ring.inverse (AdjoinRoot.root f) ^ (-n).toNat)
+
+end
+
+/-- The class of `Z` in `E[Z]/(f)` is a unit when `f(0) ≠ 0`. -/
+theorem p2N_root_isUnit {E : Type*} [Field E] (f : E[X]) (hf : f.coeff 0 ≠ 0) :
+    IsUnit (AdjoinRoot.root f) := by
+  have h1 : AdjoinRoot.mk f (X * divX f + C (f.coeff 0)) = 0 := by
+    rw [X_mul_divX_add, AdjoinRoot.mk_self]
+  rw [map_add, map_mul, AdjoinRoot.mk_X] at h1
+  refine IsUnit.of_mul_eq_one (AdjoinRoot.mk f (divX f) * AdjoinRoot.mk f (C (-(f.coeff 0)⁻¹))) ?_
+  have h2 : AdjoinRoot.mk f (C (f.coeff 0)) * AdjoinRoot.mk f (C (-(f.coeff 0)⁻¹)) = -1 := by
+    rw [← map_mul, ← C_mul, mul_neg, mul_inv_cancel₀ hf, C_neg, C_1, map_neg, map_one]
+  linear_combination AdjoinRoot.mk f (C (-(f.coeff 0)⁻¹)) * h1 - h2
+
+/-- Evaluation of Laurent polynomials at the class of `Z`. -/
+theorem p2N_lau_eq_eval {E : Type*} [Field E] (f : E[X]) (u : (AdjoinRoot f)ˣ)
+    (hu : (u : AdjoinRoot f) = AdjoinRoot.root f) (a : E[T;T⁻¹]) :
+    p2N_lau f a = LaurentPolynomial.eval₂ (algebraMap E (AdjoinRoot f)) u a := by
+  have hinv : ((u⁻¹ : (AdjoinRoot f)ˣ) : AdjoinRoot f) = Ring.inverse (AdjoinRoot.root f) := by
+    rw [← hu, Ring.inverse_unit]
+  have hz : ∀ n : ℤ, ((u ^ n : (AdjoinRoot f)ˣ) : AdjoinRoot f) =
+      AdjoinRoot.root f ^ n.toNat * Ring.inverse (AdjoinRoot.root f) ^ (-n).toNat := by
+    intro n
+    rcases le_total 0 n with hn | hn
+    · obtain ⟨k, rfl⟩ := Int.eq_ofNat_of_zero_le hn
+      rw [zpow_natCast, Units.val_pow_eq_pow_val, hu, Int.toNat_natCast, Int.toNat_neg_natCast,
+        pow_zero, mul_one]
+    · obtain ⟨k, hk⟩ := Int.eq_ofNat_of_zero_le (neg_nonneg.2 hn)
+      obtain rfl : n = -(k : ℤ) := by omega
+      rw [zpow_neg, zpow_natCast, ← inv_pow, Units.val_pow_eq_pow_val, hinv, neg_neg,
+        Int.toNat_natCast, Int.toNat_neg_natCast, pow_zero, one_mul]
+  rw [LaurentPolynomial.eval₂_eq_smeval, LaurentPolynomial.smeval_eq_sum, p2N_lau]
+  refine Finsupp.sum_congr fun n _ ↦ ?_
+  rw [hz, Algebra.smul_def]
+
+/-- (Appendix G l.246) "The class of `Z` is invertible because `R(0) ≠ 0`", and evaluation of
+Laurent polynomials `a(Z)` in `E[Z]/(f)` is the unique homomorphism of `E`-algebras with `Z ↦ Z`: it
+is additive and multiplicative, equals the class of `p` on a polynomial `p(Z)`, and maps `Z^{-n}` to
+`(Z⁻¹)^n`. -/
+theorem p2N_lau_spec {E : Type*} [Field E] (f : E[X]) (hf : f.coeff 0 ≠ 0) :
+    IsUnit (AdjoinRoot.root f) ∧
+      (∃ φ : E[T;T⁻¹] →ₐ[E] AdjoinRoot f, ∀ a, φ a = p2N_lau f a) ∧
+      (∀ p : E[X], p2N_lau f (toLaurent p) = AdjoinRoot.mk f p) ∧
+      ∀ n : ℕ, p2N_lau f (LaurentPolynomial.T (-(n : ℤ))) =
+        Ring.inverse (AdjoinRoot.root f) ^ n := by
+  have hunit := p2N_root_isUnit f hf
+  obtain ⟨u, hu⟩ := hunit
+  have h1 := p2N_lau_eq_eval f u hu
+  refine ⟨⟨u, hu⟩, ⟨{ LaurentPolynomial.eval₂ (algebraMap E (AdjoinRoot f)) u with
+    commutes' := fun r ↦ ?_ }, fun a ↦ (h1 a).symm⟩, fun p ↦ ?_, fun n ↦ ?_⟩
+  · exact LaurentPolynomial.eval₂_C _ _ r
+  · rw [h1, LaurentPolynomial.eval₂_toLaurent, hu, ← aeval_def, AdjoinRoot.aeval_eq]
+  · rw [h1, LaurentPolynomial.eval₂_T_neg_n, ← hu, Ring.inverse_unit]
+
+/-- (Appendix G l.243-245) "The powers of the ideal `(R)` give a filtration on `A_c`. For
+`0 ≤ j < c` the map from `A_1` to `(R^j)/(R^{j+1})` given by multiplication by `R^j` is an
+isomorphism of `E[Z]`-modules." Here `A_c` is the quotient `E[Z] ⧸ (R^c)` (the type underlying
+`AdjoinRoot (R^c)`), `(R^j)` the submodule of `A_c` generated by the class of `R^j`, and
+`(R^j)/(R^{j+1})` the image of `(R^j)` in `A_c/(R^{j+1})`. -/
+theorem p2N_filtration_iso {E : Type*} [Field E] (R : E[X]) (hR : R.Monic) (c j : ℕ)
+    (hj : j < c) :
+    ∃ e : (E[X] ⧸ Ideal.span {R}) ≃ₗ[E[X]]
+        (Submodule.span E[X] {(Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j))}).map
+          (Submodule.span E[X] {(Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ (j + 1)))}).mkQ,
+      ∀ p : E[X], (e (Ideal.Quotient.mk (Ideal.span {R}) p) : (E[X] ⧸ Ideal.span {R ^ c}) ⧸
+          Submodule.span E[X] {(Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ (j + 1)))}) =
+        Submodule.Quotient.mk (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j * p)) := by
+  set A := E[X] ⧸ Ideal.span {R ^ c} with hA
+  set W : Submodule E[X] A :=
+    Submodule.span E[X] {(Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ (j + 1)))} with hW
+  let m : A ⧸ W := Submodule.Quotient.mk (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j))
+  let f : E[X] →ₗ[E[X]] A ⧸ W := LinearMap.toSpanSingleton E[X] (A ⧸ W) m
+  have hf : ∀ p : E[X], f p =
+      Submodule.Quotient.mk (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j * p)) := by
+    intro p
+    have h1 : p • (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j)) =
+        (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j * p) : A) := by
+      rw [mul_comm, map_mul]
+      rfl
+    rw [← h1]
+    rfl
+  have hker : LinearMap.ker f = Ideal.span {R} := by
+    ext p
+    rw [LinearMap.mem_ker, hf, Submodule.Quotient.mk_eq_zero, hW, Submodule.mem_span_singleton,
+      Ideal.mem_span_singleton]
+    constructor
+    · rintro ⟨q, hq⟩
+      have h1 : (Ideal.Quotient.mk (Ideal.span {R ^ c}) (q * R ^ (j + 1)) : A) =
+          Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j * p) := by
+        rw [← hq, map_mul]
+        rfl
+      rw [Ideal.Quotient.eq, Ideal.mem_span_singleton] at h1
+      have h2 : R ^ (j + 1) ∣ R ^ j * p := by
+        have h3 := (pow_dvd_pow R (Nat.succ_le_of_lt hj)).trans h1
+        exact (dvd_sub_right (Dvd.intro_left q rfl)).1 h3
+      rw [pow_succ] at h2
+      exact (mul_dvd_mul_iff_left (pow_ne_zero j hR.ne_zero)).1 h2
+    · rintro ⟨q, rfl⟩
+      refine ⟨q, ?_⟩
+      have h1 : q • (Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ (j + 1))) =
+          (Ideal.Quotient.mk (Ideal.span {R ^ c}) (q * R ^ (j + 1)) : A) := by
+        rw [map_mul]
+        rfl
+      rw [h1]
+      congr 1
+      ring
+  have hrange : LinearMap.range f =
+      (Submodule.span E[X] {(Ideal.Quotient.mk (Ideal.span {R ^ c}) (R ^ j))}).map W.mkQ := by
+    rw [Submodule.map_span, Set.image_singleton, LinearMap.range_toSpanSingleton]
+    rfl
+  let e := (Submodule.quotEquivOfEq (Ideal.span {R}) (LinearMap.ker f) hker.symm).trans
+    (f.quotKerEquivRange.trans (LinearEquiv.ofEq _ _ hrange))
+  exact ⟨e, fun p ↦ hf p⟩
+
+/-- The vectors `R^j Z^i`, `0 ≤ j < c`, `0 ≤ i < deg R`, of `E[Z]/(R^c)`. -/
+noncomputable def p2N_vec {E : Type*} [Field E] (R : E[X]) (c : ℕ)
+    (j : Fin c × Fin R.natDegree) : AdjoinRoot (R ^ c) :=
+  AdjoinRoot.mk (R ^ c) (R ^ (j.1 : ℕ) * X ^ (j.2 : ℕ))
+
+/-- Division with remainder by `R`: the class of `R^j p` is that of `R^{j+1} (p / R)` plus the
+combination of the vectors `R^j Z^i` with the coefficients of `p mod R`. -/
+theorem p2N_mk_step {E : Type*} [Field E] (R : E[X]) (hR : R.Monic) (c : ℕ) (j : Fin c)
+    (p : E[X]) :
+    AdjoinRoot.mk (R ^ c) (R ^ (j : ℕ) * p) =
+      AdjoinRoot.mk (R ^ c) (R ^ ((j : ℕ) + 1) * (p /ₘ R)) +
+        ∑ i : Fin R.natDegree, (p %ₘ R).coeff i • p2N_vec R c (j, i) := by
+  have h1 : (∑ i : Fin R.natDegree, monomial (i : ℕ) ((p %ₘ R).coeff i)) = p %ₘ R :=
+    sum_modByMonic_coeff hR degree_le_natDegree
+  have h2 : ∑ i : Fin R.natDegree, (p %ₘ R).coeff i • p2N_vec R c (j, i) =
+      AdjoinRoot.mk (R ^ c) (R ^ (j : ℕ) * (p %ₘ R)) := by
+    conv_rhs => rw [← h1, Finset.mul_sum, map_sum]
+    refine Finset.sum_congr rfl fun i _ ↦ ?_
+    rw [p2N_vec, AdjoinRoot.smul_mk, ← C_mul_X_pow_eq_monomial, smul_eq_C_mul]
+    congr 1
+    ring
+  rw [h2, ← map_add]
+  congr 1
+  conv_lhs => rw [← modByMonic_add_div p R]
+  ring
+
+/-- The class of `R^j p` lies in the span of the vectors `R^{j'} Z^i` with `j' ≥ j`. -/
+theorem p2N_mk_mem_span {E : Type*} [Field E] (R : E[X]) (hR : R.Monic) (c : ℕ) (k : ℕ)
+    (hk : k ≤ c) : ∀ p : E[X], AdjoinRoot.mk (R ^ c) (R ^ (c - k) * p) ∈
+      Submodule.span E (p2N_vec R c '' {q | c - k ≤ (q.1 : ℕ)}) := by
+  induction k with
+  | zero =>
+    intro p
+    rw [Nat.sub_zero, map_mul, AdjoinRoot.mk_self, zero_mul]
+    exact Submodule.zero_mem _
+  | succ k ih =>
+    intro p
+    have h1 := p2N_mk_step R hR c ⟨c - (k + 1), by omega⟩ p
+    dsimp only at h1
+    rw [h1, show c - (k + 1) + 1 = c - k by omega]
+    refine Submodule.add_mem _ (Submodule.span_mono (Set.image_mono fun q hq ↦ ?_)
+      (ih (by omega) _)) (Submodule.sum_mem _ fun i _ ↦ Submodule.smul_mem _ _
+        (Submodule.subset_span ⟨_, ?_, rfl⟩))
+    · have hq' : c - k ≤ (q.1 : ℕ) := hq
+      change c - (k + 1) ≤ (q.1 : ℕ)
+      omega
+    · change c - (k + 1) ≤ c - (k + 1)
+      exact le_rfl
+
+/-- The vectors `R^j Z^i` are a basis of `E[Z]/(R^c)`. -/
+theorem p2N_vec_basis {E : Type*} [Field E] (R : E[X]) (hR : R.Monic) (c : ℕ) :
+    ∃ b : Module.Basis (Fin c × Fin R.natDegree) E (AdjoinRoot (R ^ c)),
+      ∀ j, b j = p2N_vec R c j := by
+  have hspan : ⊤ ≤ Submodule.span E (Set.range (p2N_vec R c)) := by
+    rintro x -
+    obtain ⟨p, rfl⟩ := AdjoinRoot.mk_surjective x
+    have h := p2N_mk_mem_span R hR c c le_rfl p
+    rw [Nat.sub_self, pow_zero, one_mul] at h
+    exact Submodule.span_mono (Set.image_subset_range _ _) h
+  have hcard : Fintype.card (Fin c × Fin R.natDegree) =
+      Module.finrank E (AdjoinRoot (R ^ c)) := by
+    rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_fin,
+      (AdjoinRoot.powerBasis' (hR.pow c)).finrank, AdjoinRoot.powerBasis'_dim, hR.natDegree_pow]
+  refine ⟨basisOfTopLeSpanOfCardEqFinrank _ hspan hcard, fun j ↦ ?_⟩
+  rw [coe_basisOfTopLeSpanOfCardEqFinrank]
+
+/-- A Laurent polynomial has the same polynomial representative in `E[Z]/(R^c)` and `E[Z]/(R)`. -/
+theorem p2N_lau_common {E : Type*} [Field E] (R : E[X]) (h0 : R.coeff 0 ≠ 0) (c : ℕ) (hc : 1 ≤ c)
+    (a : E[T;T⁻¹]) :
+    ∃ p : E[X], p2N_lau (R ^ c) a = AdjoinRoot.mk (R ^ c) p ∧
+      p2N_lau R a = AdjoinRoot.mk R p := by
+  have h0c : (R ^ c).coeff 0 ≠ 0 := by
+    rw [coeff_zero_eq_eval_zero, eval_pow, ← coeff_zero_eq_eval_zero]
+    exact pow_ne_zero c h0
+  obtain ⟨p, hp⟩ := AdjoinRoot.mk_surjective (p2N_lau (R ^ c) a)
+  refine ⟨p, hp.symm, ?_⟩
+  obtain ⟨-, ⟨φ, hφ⟩, hφp, -⟩ := p2N_lau_spec (R ^ c) h0c
+  obtain ⟨hu, ⟨ψ, hψ⟩, hψp, -⟩ := p2N_lau_spec R h0
+  obtain ⟨n, q, hq⟩ := LaurentPolynomial.exists_T_pow a
+  have hdvd : R ∣ R ^ c := dvd_pow_self R (by omega)
+  have hT : (LaurentPolynomial.T (n : ℤ) : E[T;T⁻¹]) = toLaurent (X ^ n) := by
+    rw [Polynomial.toLaurent_X_pow]
+  -- `a Z^n = q` in both rings
+  have h1 : AdjoinRoot.mk (R ^ c) (p * X ^ n) = AdjoinRoot.mk (R ^ c) q := by
+    rw [map_mul, hp, ← hφp, ← hφ, ← hφp, ← hφ, ← map_mul, ← hT, ← hq, hφ]
+  have h2 : p2N_lau R a * AdjoinRoot.mk R (X ^ n) = AdjoinRoot.mk R q := by
+    rw [← hψp, ← hψp, ← hψ, ← hψ, ← hψ, ← map_mul, ← hT, ← hq]
+  have h3 : AdjoinRoot.mk R (p * X ^ n) = AdjoinRoot.mk R q := by
+    rw [AdjoinRoot.mk_eq_mk] at h1 ⊢
+    exact hdvd.trans h1
+  rw [← h3, map_mul, map_pow, AdjoinRoot.mk_X] at h2
+  exact (hu.pow n).mul_right_cancel h2
+
+/-- (Appendix G l.246-248) "Multiplication by `a(Z)` is therefore block triangular with `c`
+identical diagonal blocks, each representing multiplication on `A_1`": in the basis `R^j Z^i`
+(`0 ≤ j < c`, `0 ≤ i < deg R`) of `A_c` the matrix of the multiplication by `a(Z)` has the entry of
+the matrix on `A_1` (basis `Z^i`) in every diagonal block and vanishes above the diagonal blocks
+(the coefficient of `R^j Z^i` in `a(Z) R^{j'} Z^{i'}` is zero for `j < j'`). -/
+theorem p2N_block_triangular {E : Type*} [Field E] (R : E[X]) (hR : R.Monic)
+    (h0 : R.coeff 0 ≠ 0) (c : ℕ) :
+    ∃ (b₁ : Module.Basis (Fin R.natDegree) E (AdjoinRoot R))
+      (b : Module.Basis (Fin c × Fin R.natDegree) E (AdjoinRoot (R ^ c))),
+      (∀ i, b₁ i = AdjoinRoot.root R ^ (i : ℕ)) ∧
+      (∀ j, b j = AdjoinRoot.mk (R ^ c) (R ^ (j.1 : ℕ) * X ^ (j.2 : ℕ))) ∧
+      ∀ a : E[T;T⁻¹],
+        (∀ (j : Fin c) (i i' : Fin R.natDegree),
+          Algebra.leftMulMatrix b (p2N_lau (R ^ c) a) (j, i) (j, i') =
+            Algebra.leftMulMatrix b₁ (p2N_lau R a) i i') ∧
+        ∀ (j j' : Fin c) (i i' : Fin R.natDegree), j < j' →
+          Algebra.leftMulMatrix b (p2N_lau (R ^ c) a) (j, i) (j', i') = 0 := by
+  obtain ⟨b, hb⟩ := p2N_vec_basis R hR c
+  obtain ⟨b₁, hb₁, hrepr⟩ : ∃ b₁ : Module.Basis (Fin R.natDegree) E (AdjoinRoot R),
+      (∀ i, b₁ i = AdjoinRoot.root R ^ (i : ℕ)) ∧
+        ∀ (q : E[X]) (i : Fin R.natDegree),
+          b₁.repr (AdjoinRoot.mk R q) i = (q %ₘ R).coeff (i : ℕ) := by
+    refine ⟨AdjoinRoot.powerBasisAux' hR, fun i ↦ (AdjoinRoot.powerBasis' hR).basis_eq_pow i,
+      fun q i ↦ ?_⟩
+    rw [AdjoinRoot.powerBasisAux'_repr_apply_to_fun, AdjoinRoot.modByMonicHom_mk]
+  refine ⟨b₁, b, hb₁, hb, fun a ↦ ?_⟩
+  -- the product of `a` with a basis vector
+  have key : ∀ (j : Fin c) (i' : Fin R.natDegree), ∃ p : E[X], p2N_lau R a = AdjoinRoot.mk R p ∧
+      p2N_lau (R ^ c) a * b (j, i') =
+        AdjoinRoot.mk (R ^ c) (R ^ ((j : ℕ) + 1) * ((p * X ^ (i' : ℕ)) /ₘ R)) +
+          ∑ i : Fin R.natDegree, ((p * X ^ (i' : ℕ)) %ₘ R).coeff i • b (j, i) := by
+    intro j i'
+    obtain ⟨p, hp1, hp2⟩ := p2N_lau_common R h0 c (by have := j.2; omega) a
+    refine ⟨p, hp2, ?_⟩
+    simp only [hb]
+    rw [← p2N_mk_step R hR c j, hp1, p2N_vec, ← map_mul]
+    congr 1
+    ring
+  -- higher layers do not contribute to the coordinates in the layers `≤ j`
+  have hhigh : ∀ (j j' : Fin c) (i : Fin R.natDegree) (s : E[X]), j ≤ j' →
+      b.repr (AdjoinRoot.mk (R ^ c) (R ^ ((j' : ℕ) + 1) * s)) (j, i) = 0 := by
+    intro j j' i s hjj
+    have h1 := p2N_mk_mem_span R hR c (c - (j' + 1)) (by omega) s
+    have hj' := j'.2
+    rw [show c - (c - ((j' : ℕ) + 1)) = (j' : ℕ) + 1 by omega] at h1
+    have h2 : Submodule.span E (p2N_vec R c '' {q | (j' : ℕ) + 1 ≤ (q.1 : ℕ)}) ≤
+        LinearMap.ker ((Finsupp.lapply (j, i)).comp b.repr.toLinearMap) := by
+      rw [Submodule.span_le]
+      rintro _ ⟨q, hq, rfl⟩
+      have hq' : (j' : ℕ) + 1 ≤ (q.1 : ℕ) := hq
+      rw [SetLike.mem_coe, LinearMap.mem_ker]
+      change b.repr (p2N_vec R c q) (j, i) = 0
+      rw [← hb, Module.Basis.repr_self, Finsupp.single_eq_of_ne]
+      rintro rfl
+      have : (j : ℕ) ≤ (j' : ℕ) := hjj
+      dsimp only at hq'
+      omega
+    exact h2 h1
+  have hlow : ∀ (j j' : Fin c) (i : Fin R.natDegree) (f : Fin R.natDegree → E),
+      b.repr (∑ k : Fin R.natDegree, f k • b (j', k)) (j, i) = if j = j' then f i else 0 := by
+    intro j j' i f
+    rw [map_sum, Finsupp.finsetSum_apply]
+    simp only [map_smul, Finsupp.smul_apply, Module.Basis.repr_self, smul_eq_mul,
+      Finsupp.single_apply, Prod.mk.injEq]
+    by_cases h : j = j'
+    · subst h
+      simp
+    · have h' : ¬j' = j := fun h1 ↦ h h1.symm
+      simp [h, h']
+  constructor
+  · intro j i i'
+    obtain ⟨p, hp, hpm⟩ := key j i'
+    rw [Algebra.leftMulMatrix_eq_repr_mul, Algebra.leftMulMatrix_eq_repr_mul, hpm, map_add,
+      Finsupp.add_apply, hhigh j j i _ le_rfl, hlow, zero_add]
+    simp only [↓reduceIte]
+    rw [hb₁, hp, ← AdjoinRoot.mk_X, ← map_pow, ← map_mul, hrepr]
+  · intro j j' i i' hjj
+    obtain ⟨p, hp, hpm⟩ := key j' i'
+    rw [Algebra.leftMulMatrix_eq_repr_mul, hpm, map_add, Finsupp.add_apply,
+      hhigh j j' i _ hjj.le, hlow, zero_add]
+    simp only [hjj.ne, ↓reduceIte]
+
+/-- **Lemma `lem:power` (Powers of a polynomial).** Let `E` be a field and `c` a positive integer.
+Let `R ∈ E[Z]` be monic with `R(0) ≠ 0`, `A_c = E[Z]/(R^c)`, `A_1 = E[Z]/(R)`. For every Laurent
+polynomial `a(Z)`, `Tr_{A_c/E}(a) = c Tr_{A_1/E}(a)` and `Nm_{A_c/E}(a) = Nm_{A_1/E}(a)^c`. (The
+proof does not use `c ≥ 1`: for `c = 0` the algebra is zero.) -/
+theorem p2N_lem_power {E : Type*} [Field E] (c : ℕ) (R : E[X]) (hR : R.Monic)
+    (h0 : R.coeff 0 ≠ 0) (a : E[T;T⁻¹]) :
+    Algebra.trace E (AdjoinRoot (R ^ c)) (p2N_lau (R ^ c) a) =
+        c * Algebra.trace E (AdjoinRoot R) (p2N_lau R a) ∧
+      Algebra.norm E (p2N_lau (R ^ c) a) = Algebra.norm E (p2N_lau R a) ^ c := by
+  classical
+  obtain ⟨b₁, b, -, -, hb⟩ := p2N_block_triangular R hR h0 c
+  obtain ⟨hdiag, hzero⟩ := hb a
+  constructor
+  · rw [Algebra.trace_eq_matrix_trace b, Algebra.trace_eq_matrix_trace b₁, Matrix.trace,
+      Fintype.sum_prod_type]
+    simp only [Matrix.diag_apply, hdiag]
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    rfl
+  · rw [Algebra.norm_eq_matrix_det b, Algebra.norm_eq_matrix_det b₁]
+    have htri : (Algebra.leftMulMatrix b (p2N_lau (R ^ c) a)).BlockTriangular
+        (fun q : Fin c × Fin R.natDegree ↦ OrderDual.toDual q.1) := by
+      rintro ⟨j, i⟩ ⟨j', i'⟩ h
+      exact hzero j j' i i' h
+    rw [htri.det_fintype]
+    have hblock : ∀ k : (Fin c)ᵒᵈ, ((Algebra.leftMulMatrix b (p2N_lau (R ^ c) a)).toSquareBlock
+        (fun q : Fin c × Fin R.natDegree ↦ OrderDual.toDual q.1) k).det =
+          (Algebra.leftMulMatrix b₁ (p2N_lau R a)).det := by
+      intro k
+      let e : Fin R.natDegree ≃
+          {q : Fin c × Fin R.natDegree // OrderDual.toDual q.1 = k} :=
+        { toFun := fun i ↦ ⟨(OrderDual.ofDual k, i), rfl⟩
+          invFun := fun q ↦ q.1.2
+          left_inv := fun _ ↦ rfl
+          right_inv := fun q ↦ Subtype.ext (Prod.ext (congrArg OrderDual.ofDual q.2).symm rfl) }
+      rw [← Matrix.det_submatrix_equiv_self e]
+      congr 1
+      ext i i'
+      exact hdiag (OrderDual.ofDual k) i i'
+    rw [Finset.prod_congr rfl fun k _ ↦ hblock k, Finset.prod_const, Finset.card_univ,
+      Fintype.card_orderDual, Fintype.card_fin]
+
+/-- (Appendix G l.252-262) The application over `E = ℚ(y_1, …, y_d)` (`d = 2` in the paper) with
+`R(Z) = Q_{V'}^{(d)}(Z, 𝐲)` on the torus with sides `N_1, …, N_d`, `c = N_{d+1}`, `V = c V'`: `R` is
+monic of degree `V'` with `R(0) = 1`, `Q_V^{(d+1)}(Z, 𝐲, 1) = R(Z)^c`, and for every `n`
+`(1/2V) Tr_{A_c}((2 + Z + Z⁻¹)^n) = (c/(2 c V')) Tr_{A_1}((2 + Z + Z⁻¹)^n)`. -/
+theorem p2N_power_application {d : ℕ} (N : Fin (d + 1) → ℕ) [∀ i, NeZero (N i)] (n : ℕ)
+    (R : (p2N_E d)[X]) (hR : R = p2N_QT (fun i ↦ N i.castSucc) X fun i ↦ C (p2N_yE d i)) :
+    R.Monic ∧ R.natDegree = ∏ i : Fin d, N i.castSucc ∧ R.coeff 0 = 1 ∧
+      p2N_QT N (X : (p2N_E d)[X])
+        (fun i ↦ C (Fin.snoc (α := fun _ ↦ p2N_E d) (p2N_yE d) 1 i)) = R ^ N (Fin.last d) ∧
+      (∏ i, N i) = N (Fin.last d) * ∏ i : Fin d, N i.castSucc ∧
+      (2 * ((∏ i, N i : ℕ) : p2N_E d))⁻¹ *
+          Algebra.trace (p2N_E d) (AdjoinRoot (R ^ N (Fin.last d)))
+            (p2N_lau (R ^ N (Fin.last d))
+              ((2 + LaurentPolynomial.T 1 + LaurentPolynomial.T (-1)) ^ n)) =
+        (N (Fin.last d) : p2N_E d) /
+            (2 * (N (Fin.last d) : p2N_E d) * ((∏ i : Fin d, N i.castSucc : ℕ) : p2N_E d)) *
+          Algebra.trace (p2N_E d) (AdjoinRoot R)
+            (p2N_lau R ((2 + LaurentPolynomial.T 1 + LaurentPolynomial.T (-1)) ^ n)) := by
+  subst hR
+  obtain ⟨hm, hd, h0, -⟩ := p2N_QT_reciprocal (fun i ↦ N i.castSucc) (p2N_yE d)
+  have hV : (∏ i, N i) = N (Fin.last d) * ∏ i : Fin d, N i.castSucc := by
+    rw [Fin.prod_univ_castSucc, mul_comm]
+  refine ⟨hm, hd, h0, ?_, hV, ?_⟩
+  · rw [p2N_C_snoc, p2N_reduce_torus]
+  · have hc : (N (Fin.last d) : p2N_E d) ≠ 0 := Nat.cast_ne_zero.2 (NeZero.ne _)
+    have hV' : ((∏ i : Fin d, N i.castSucc : ℕ) : p2N_E d) ≠ 0 :=
+      Nat.cast_ne_zero.2 (p2N_vol_pos fun i : Fin d ↦ N i.castSucc).ne'
+    rw [(p2N_lem_power (N (Fin.last d)) _ hm (by rw [h0]; exact one_ne_zero) _).1,
+      hV, Nat.cast_mul]
+    field_simp
+
+end Ising3D

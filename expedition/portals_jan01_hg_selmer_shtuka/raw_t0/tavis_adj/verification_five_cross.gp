@@ -1,0 +1,31 @@
+read("points.gp");
+C=polcompositum(W,x^2-5,1)[1];
+H=nfinit(subst(C[1],x,y));
+u=Mod(subst(lift(C[2]),x,y),H.pol);v=Mod(subst(lift(C[3]),x,y),H.pol);
+b=beta(u,v);
+G=subst(minpoly(b),x,x^2);check(poldegree(G)==24 && polisirreducible(G),"full field");
+r0=polredbest(G,1);
+N=nfinit(subst(r0[1],x,y));
+e=Mod(subst(lift(r0[2]),x,y),N.pol);
+mat=matrix(12,12,i,j,nfalgtobasis(H,b^(j-1))[i]);
+image(z)=subst(Polrev(matsolve(mat,nfalgtobasis(H,z))),x,e^2);
+w=image(u);r=image(v);
+check(e^2==beta(w,r) && !subst(W,x,w) && r^2==5,"field");
+autos=apply(t->Mod(t,N.pol),nfgaloisconj(N));
+act(a,z)=subst(lift(z),y,a);
+a=select(t->act(t,e)==(1-r)*e/2 && act(t,w)==w,autos);
+check(#a==1,"sig5");
+sig5=a[1];
+pr=idealprimedec(N,5);
+check(#pr==2 && vecmin(apply(p->p.e==6&&p.f==2,pr)),"decomposition");
+E=ellinit([405,486],N);
+point(i)=[coord(i,w,r),e*coord(i+1,w,r)];
+Q=[point(1),point(3)];
+S=apply(t->apply(z->act(sig5,z),t),Q);
+check(vecmin(apply(t->ellisoncurve(E,t),concat(Q,S))),"points");
+check(apply(t->apply(z->act(sig5,z),t),S)==apply(t->ellneg(E,t),Q),"minus");
+depth(j)={
+  my(T=vector(2,i,ellmul(E,elladd(E,Q[i],ellmul(E,S[i],j)),6)));
+  vector(2,h,vector(5,k,my(B=ellsub(E,T[1],ellmul(E,T[2],k)));nfeltval(N,-B[1]/B[2],pr[h])))
+};
+print([depth(-2),depth(2)]);

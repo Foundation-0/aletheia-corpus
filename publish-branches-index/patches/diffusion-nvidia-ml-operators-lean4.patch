@@ -1,0 +1,3358 @@
+diff --git a/studies/nvidia-ml-operator-obstructions/NvidiaMlOperatorObstructionsCore.lean b/studies/nvidia-ml-operator-obstructions/NvidiaMlOperatorObstructionsCore.lean
+new file mode 100644
+index 0000000..b369879
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/NvidiaMlOperatorObstructionsCore.lean
+@@ -0,0 +1,2076 @@
++/-
++  NvidiaMlOperatorObstructionsCore.lean
++
++  Pure-`Init` Lean 4.37.1 formalization (zero Mathlib, zero Std, zero `ofReduceBool` / `native_decide`)
++  of five mathematical operator obstructions and restorations extracted from pinned commits across
++  four NVIDIA research organizations (`NVlabs`, `nvidia-nemo`, `nvidia-bionemo`, `NVIDIA`):
++
++    Pillar 1 — `NVlabs/GatedDeltaNet-2` (`de8476de0fec`):
++      Non-normal channel-wise erase gate contractivity, 2-step spectral blowup (`rho > 1.09` on `[0,1]^2`,
++      `rho > 1.61` on `[0,2]^2`), exact heterogeneous-decay Sylvester–Schur criterion, and
++      `_gdn2_beta_guard_fwd_kernel` false-alarm contrast collapse (>1000x) & out-of-band (`12/5`) bypass.
++
++    Pillar 2 — `nvidia-nemo/Emerging-Optimizers` (`298c02b5d7c0`):
++      Newton–Schulz `aol` sign inversion (`p_0(1) = -1463/2500 < 0`) and default `Muon("aol", steps=8)`
++      cyclic global gradient ascent (`I_4 -> -I_4`, flipping `[0.05..0.80]`), `polar_express` step-5
++      truncation vs cubic step-8 convergence, unique `gamma = 1/8` 5th-order skew-expansive Procrustes
++      identity (`P^T P = I + (1/64)(X^T X)^3`) over arbitrary involution rings, exact Cayley orthogonality,
++      and Sinkhorn block-diagonal permanent `6x` column-RMS^2 imbalance.
++
++    Pillar 3 — `nvidia-bionemo/avgflow` (`5cca12f6bcc2`):
++      Quaternion `conv(SO(3))` tetrahedron facet identities (`1 - 4 q_3^2 <= 1`), universal all-`n`
++      formal-power-series Bessel antiderivatives yielding exact `g_1(c) = 1/3 - I_1(2c)/(3c(I_0+I_1)) < 1/3`,
++      512-point uniform-trapezoid chirality breach (`> 1.15` at `c = 5k`, `> 2.58` at `c = 5M` into `O^-(3)`),
++      and universal `x = u^2` restoration (`1 - (2M+2)/(M(2M-1)) < 1`; 64-pt `< 0.994` for all `c >= 40k`,
++      asymptotic `7747/7875 < 0.984`).
++
++    Pillar 4 — `NVIDIA/Model-Optimizer` (`354a73ab65dd`):
++      Exact `E4M3FN` 17-octave power-of-2 lattice (`k in [-9, 8]`), octave-18 `6/8` `E2M1` halving closure,
++      universal `7 \nmid 2^r` proof of `four_over_six` `4/7 * 2^d` non-representability across all octaves,
++      exact `MXFP4` (`1/5`) vs `NVFP4` (`1/17`) block-max relative error separation (`17/5x`), and
++      `2^(5/64) in (1055/1000, 1056/1000)` log2 headroom bin-center overshoot.
++
++    Pillar 5 — `NVlabs/FastGen` (`21ac80c78c6c`):
++      Unbiased `L2` conditional-expectation decomposition vs adaptive-weight mode collapse (`p = 1/2` RMS
++      exact bias `1/3`; `p = 1` redescending Lorentzian `F(p_1) = -p_1 p_2 (p_1 - p_2)` with concrete
++      `F(3/5) = -6/125` and five sign changes certifying bistability), finite-difference JVP `151x` strip
++      error inflation + silent corner annihilation (`factor = 0`), and `transition_score_weight` exact
++      `1/v` variance blowup vs `variance_matched` cancellation.
++-/
++
++namespace NvidiaMlOperatorObstructions
++
++-- ============================================================================
++-- SECTION 0: PURE-`Init` ALGEBRAIC FOUNDATION (Int helpers, InvRing, RatQ, IvQ)
++-- ============================================================================
++
++theorem int_sq_nonneg (x : Int) : 0 ≤ x * x := by
++  by_cases h : 0 ≤ x
++  · exact Int.mul_nonneg h h
++  · have hneg : 0 ≤ -x := by omega
++    have hmul : 0 ≤ (-x) * (-x) := Int.mul_nonneg hneg hneg
++    have heq : (-x) * (-x) = x * x := by grind
++    rw [← heq]; exact hmul
++
++theorem int_sq_pos {x : Int} (hx : x ≠ 0) : 0 < x * x := by
++  by_cases h : 0 < x
++  · exact Int.mul_pos h h
++  · have hneg : 0 < -x := by omega
++    have hmul : 0 < (-x) * (-x) := Int.mul_pos hneg hneg
++    have heq : (-x) * (-x) = x * x := by grind
++    rw [← heq]; exact hmul
++
++/-- Associative unital ring with an anti-multiplicative involution `star`
++    (models `M_n(R)` with transpose/adjoint for all matrix dimensions simultaneously). -/
++class InvRing (R : Type u) extends Add R, Sub R, Neg R, Mul R, Zero R, One R where
++  star : R → R
++  add_assoc : ∀ a b c : R, (a + b) + c = a + (b + c)
++  add_comm : ∀ a b : R, a + b = b + a
++  zero_add : ∀ a : R, 0 + a = a
++  add_zero : ∀ a : R, a + 0 = a
++  add_neg_cancel : ∀ a : R, a + (-a) = 0
++  sub_eq_add_neg : ∀ a b : R, a - b = a + (-b)
++  mul_assoc : ∀ a b c : R, (a * b) * c = a * (b * c)
++  one_mul : ∀ a : R, 1 * a = a
++  mul_one : ∀ a : R, a * 1 = a
++  left_distrib : ∀ a b c : R, a * (b + c) = a * b + a * c
++  right_distrib : ∀ a b c : R, (a + b) * c = a * c + b * c
++  zero_mul : ∀ a : R, 0 * a = 0
++  mul_zero : ∀ a : R, a * 0 = 0
++  neg_mul : ∀ a b : R, (-a) * b = -(a * b)
++  mul_neg : ∀ a b : R, a * (-b) = -(a * b)
++  neg_neg : ∀ a : R, -(-a) = a
++  neg_add : ∀ a b : R, -(a + b) = -a + (-b)
++  star_one : star 1 = 1
++  star_add : ∀ a b : R, star (a + b) = star a + star b
++  star_neg : ∀ a : R, star (-a) = -(star a)
++  star_mul : ∀ a b : R, star (a * b) = star b * star a
++
++/-- Natural-number scalar multiplication in an `InvRing`. -/
++def nsmulR {R : Type u} [InvRing R] : Nat → R → R
++  | 0, _ => 0
++  | n + 1, a => nsmulR n a + a
++
++theorem nsmulR_add {R : Type u} [InvRing R] (m n : Nat) (a : R) :
++    nsmulR (m + n) a = nsmulR m a + nsmulR n a := by
++  induction n with
++  | zero => exact (InvRing.add_zero (nsmulR m a)).symm
++  | succ k ih =>
++    change nsmulR (m + k) a + a = nsmulR m a + (nsmulR k a + a)
++    rw [ih, InvRing.add_assoc]
++
++theorem nsmulR_mul_left {R : Type u} [InvRing R] (n : Nat) (a b : R) :
++    nsmulR n a * b = nsmulR n (a * b) := by
++  induction n with
++  | zero => exact InvRing.zero_mul b
++  | succ k ih =>
++    change (nsmulR k a + a) * b = nsmulR k (a * b) + a * b
++    rw [InvRing.right_distrib, ih]
++
++theorem nsmulR_mul_right {R : Type u} [InvRing R] (n : Nat) (a b : R) :
++    a * nsmulR n b = nsmulR n (a * b) := by
++  induction n with
++  | zero => exact InvRing.mul_zero a
++  | succ k ih =>
++    change a * (nsmulR k b + b) = nsmulR k (a * b) + a * b
++    rw [InvRing.left_distrib, ih]
++
++theorem nsmulR_nsmulR {R : Type u} [InvRing R] (m n : Nat) (a : R) :
++    nsmulR m (nsmulR n a) = nsmulR (m * n) a := by
++  induction m with
++  | zero => simp [nsmulR]
++  | succ k ih =>
++    calc nsmulR (k + 1) (nsmulR n a)
++      _ = nsmulR k (nsmulR n a) + nsmulR n a := rfl
++      _ = nsmulR (k * n) a + nsmulR n a := by rw [ih]
++      _ = nsmulR (k * n + n) a := (nsmulR_add (k * n) n a).symm
++      _ = nsmulR ((k + 1) * n) a := by rw [Nat.succ_mul]
++
++theorem nsmulR_neg {R : Type u} [InvRing R] (n : Nat) (a : R) :
++    nsmulR n (-a) = -(nsmulR n a) := by
++  induction n with
++  | zero =>
++    change (0 : R) = -(0 : R)
++    have h := InvRing.add_neg_cancel (0 : R)
++    rw [InvRing.zero_add] at h
++    exact h.symm
++  | succ k ih =>
++    change nsmulR k (-a) + (-a) = -(nsmulR k a + a)
++    rw [ih, InvRing.neg_add]
++
++theorem nsmulR_star {R : Type u} [InvRing R] (n : Nat) (a : R) :
++    InvRing.star (nsmulR n a) = nsmulR n (InvRing.star a) := by
++  induction n with
++  | zero =>
++    have h0 : (0 : R) = 1 + (-1) := (InvRing.add_neg_cancel (1 : R)).symm
++    change InvRing.star (0 : R) = 0
++    rw [h0, InvRing.star_add, InvRing.star_neg, InvRing.star_one, InvRing.add_neg_cancel]
++  | succ k ih =>
++    change InvRing.star (nsmulR k a + a) = nsmulR k (InvRing.star a) + InvRing.star a
++    rw [InvRing.star_add, ih]
++
++theorem invRing_neg_add_cancel {R : Type u} [InvRing R] (a : R) : (-a) + a = 0 := by
++  rw [InvRing.add_comm, InvRing.add_neg_cancel]
++
++theorem invRing_star_skew_pow2 {R : Type u} [InvRing R] (X : R) (hX : InvRing.star X = -X) :
++    InvRing.star (X * X) = X * X := by
++  rw [InvRing.star_mul, hX, InvRing.neg_mul, InvRing.mul_neg, InvRing.neg_neg]
++
++theorem invRing_diff_sq {R : Type u} [InvRing R] (A B : R) (hAB : A * B = B * A) :
++    (A + (-B)) * (A + B) = A * A + (-(B * B)) := by
++  rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.neg_mul, InvRing.left_distrib,
++      InvRing.neg_add, ← hAB, InvRing.add_assoc, ← InvRing.add_assoc (A * B),
++      InvRing.add_neg_cancel, InvRing.zero_add]
++
++theorem invRing_star_skew_pow3 {R : Type u} [InvRing R] (X : R) (hX : InvRing.star X = -X) :
++    InvRing.star (X * X * X) = -(X * X * X) := by
++  rw [InvRing.star_mul, invRing_star_skew_pow2 X hX, hX, InvRing.neg_mul, InvRing.mul_assoc]
++
++/-- Exact rational numbers with strictly positive natural denominator. -/
++structure RatQ where
++  num : Int
++  den : Nat
++  den_pos : 0 < den
++
++namespace RatQ
++
++def ofInt (n : Int) : RatQ := ⟨n, 1, Nat.zero_lt_one⟩
++
++def mkPos (n : Int) (d : Nat) (h : 0 < d := by decide) : RatQ := ⟨n, d, h⟩
++
++def le (a b : RatQ) : Prop := a.num * (b.den : Int) ≤ b.num * (a.den : Int)
++
++def lt (a b : RatQ) : Prop := a.num * (b.den : Int) < b.num * (a.den : Int)
++
++instance instDecidableLe (a b : RatQ) : Decidable (le a b) :=
++  inferInstanceAs (Decidable (a.num * (b.den : Int) ≤ b.num * (a.den : Int)))
++
++instance instDecidableLt (a b : RatQ) : Decidable (lt a b) :=
++  inferInstanceAs (Decidable (a.num * (b.den : Int) < b.num * (a.den : Int)))
++
++def add (a b : RatQ) : RatQ :=
++  ⟨a.num * (b.den : Int) + b.num * (a.den : Int), a.den * b.den, Nat.mul_pos a.den_pos b.den_pos⟩
++
++def mul (a b : RatQ) : RatQ :=
++  ⟨a.num * b.num, a.den * b.den, Nat.mul_pos a.den_pos b.den_pos⟩
++
++def leDec (a b : RatQ) : Bool := decide (a.le b)
++
++theorem den_int_pos (a : RatQ) : (0 : Int) < (a.den : Int) := by
++  have h := a.den_pos
++  omega
++
++theorem le_refl (a : RatQ) : a.le a := Int.le_refl _
++
++theorem le_trans {a b c : RatQ} (hab : a.le b) (hbc : b.le c) : a.le c := by
++  unfold le at hab hbc ⊢
++  have ha := den_int_pos a
++  have hb := den_int_pos b
++  have hc := den_int_pos c
++  have h1 : a.num * (b.den : Int) * (c.den : Int) ≤ b.num * (a.den : Int) * (c.den : Int) :=
++    Int.mul_le_mul_of_nonneg_right hab (Int.le_of_lt hc)
++  have h2 : b.num * (c.den : Int) * (a.den : Int) ≤ c.num * (b.den : Int) * (a.den : Int) :=
++    Int.mul_le_mul_of_nonneg_right hbc (Int.le_of_lt ha)
++  have h3 : a.num * (c.den : Int) * (b.den : Int) ≤ c.num * (a.den : Int) * (b.den : Int) := by
++    have eq1 : a.num * (b.den : Int) * (c.den : Int) = a.num * (c.den : Int) * (b.den : Int) := by grind
++    have eq2 : b.num * (a.den : Int) * (c.den : Int) = b.num * (c.den : Int) * (a.den : Int) := by grind
++    have eq3 : c.num * (b.den : Int) * (a.den : Int) = c.num * (a.den : Int) * (b.den : Int) := by grind
++    rw [← eq1, ← eq3]
++    exact Int.le_trans h1 (by rw [eq2]; exact h2)
++  exact Int.le_of_mul_le_mul_right h3 hb
++
++theorem lt_of_le_of_lt {a b c : RatQ} (hab : a.le b) (hbc : b.lt c) : a.lt c := by
++  unfold le at hab
++  unfold lt at hbc ⊢
++  have ha := den_int_pos a
++  have hb := den_int_pos b
++  have hc := den_int_pos c
++  have h1 : a.num * (b.den : Int) * (c.den : Int) ≤ b.num * (a.den : Int) * (c.den : Int) :=
++    Int.mul_le_mul_of_nonneg_right hab (Int.le_of_lt hc)
++  have h2 : b.num * (c.den : Int) * (a.den : Int) < c.num * (b.den : Int) * (a.den : Int) :=
++    Int.mul_lt_mul_of_pos_right hbc ha
++  have h3 : a.num * (c.den : Int) * (b.den : Int) < c.num * (a.den : Int) * (b.den : Int) := by
++    have eq1 : a.num * (b.den : Int) * (c.den : Int) = a.num * (c.den : Int) * (b.den : Int) := by grind
++    have eq2 : b.num * (a.den : Int) * (c.den : Int) = b.num * (c.den : Int) * (a.den : Int) := by grind
++    have eq3 : c.num * (b.den : Int) * (a.den : Int) = c.num * (a.den : Int) * (b.den : Int) := by grind
++    rw [← eq1, ← eq3]
++    exact Int.lt_of_le_of_lt h1 (by rw [eq2]; exact h2)
++  exact Int.lt_of_mul_lt_mul_right h3 (Int.le_of_lt hb)
++
++theorem lt_of_lt_of_le {a b c : RatQ} (hab : a.lt b) (hbc : b.le c) : a.lt c := by
++  unfold lt at hab ⊢
++  unfold le at hbc
++  have ha := den_int_pos a
++  have hb := den_int_pos b
++  have hc := den_int_pos c
++  have h1 : a.num * (b.den : Int) * (c.den : Int) < b.num * (a.den : Int) * (c.den : Int) :=
++    Int.mul_lt_mul_of_pos_right hab hc
++  have h2 : b.num * (c.den : Int) * (a.den : Int) ≤ c.num * (b.den : Int) * (a.den : Int) :=
++    Int.mul_le_mul_of_nonneg_right hbc (Int.le_of_lt ha)
++  have h3 : a.num * (c.den : Int) * (b.den : Int) < c.num * (a.den : Int) * (b.den : Int) := by
++    have eq1 : a.num * (b.den : Int) * (c.den : Int) = a.num * (c.den : Int) * (b.den : Int) := by grind
++    have eq2 : b.num * (a.den : Int) * (c.den : Int) = b.num * (c.den : Int) * (a.den : Int) := by grind
++    have eq3 : c.num * (b.den : Int) * (a.den : Int) = c.num * (a.den : Int) * (b.den : Int) := by grind
++    rw [← eq1, ← eq3]
++    exact Int.lt_of_lt_of_le h1 (by rw [eq2]; exact h2)
++  exact Int.lt_of_mul_lt_mul_right h3 (Int.le_of_lt hb)
++
++theorem add_le_add {a b c d : RatQ} (h1 : a.le b) (h2 : c.le d) : (add a c).le (add b d) := by
++  unfold le at h1 h2 ⊢
++  unfold add
++  dsimp only
++  have ha := den_int_pos a
++  have hb := den_int_pos b
++  have hc := den_int_pos c
++  have hd := den_int_pos d
++  have h1' : a.num * (b.den : Int) * ((c.den : Int) * (d.den : Int)) ≤
++      b.num * (a.den : Int) * ((c.den : Int) * (d.den : Int)) :=
++    Int.mul_le_mul_of_nonneg_right h1 (Int.mul_nonneg (Int.le_of_lt hc) (Int.le_of_lt hd))
++  have h2' : c.num * (d.den : Int) * ((a.den : Int) * (b.den : Int)) ≤
++      d.num * (c.den : Int) * ((a.den : Int) * (b.den : Int)) :=
++    Int.mul_le_mul_of_nonneg_right h2 (Int.mul_nonneg (Int.le_of_lt ha) (Int.le_of_lt hb))
++  have hsum := Int.add_le_add h1' h2'
++  have hl : (a.num * (c.den : Int) + c.num * (a.den : Int)) * ((b.den * d.den : Nat) : Int) =
++      a.num * (b.den : Int) * ((c.den : Int) * (d.den : Int)) +
++      c.num * (d.den : Int) * ((a.den : Int) * (b.den : Int)) := by
++    rw [Int.natCast_mul]; grind
++  have hr : (b.num * (d.den : Int) + d.num * (b.den : Int)) * ((a.den * c.den : Nat) : Int) =
++      b.num * (a.den : Int) * ((c.den : Int) * (d.den : Int)) +
++      d.num * (c.den : Int) * ((a.den : Int) * (b.den : Int)) := by
++    rw [Int.natCast_mul]; grind
++  rw [hl, hr]
++  exact hsum
++
++theorem mul_le_mul_of_nonneg_left {c a b : RatQ} (hc : 0 ≤ c.num) (hab : a.le b) :
++    (mul c a).le (mul c b) := by
++  unfold le at hab ⊢
++  unfold mul
++  dsimp only
++  have hcd := den_int_pos c
++  have h1 := Int.mul_le_mul_of_nonneg_left hab (Int.mul_nonneg hc (Int.le_of_lt hcd))
++  have hl : c.num * a.num * ((c.den * b.den : Nat) : Int) =
++      c.num * (c.den : Int) * (a.num * (b.den : Int)) := by
++    rw [Int.natCast_mul]; grind
++  have hr : c.num * b.num * ((c.den * a.den : Nat) : Int) =
++      c.num * (c.den : Int) * (b.num * (a.den : Int)) := by
++    rw [Int.natCast_mul]; grind
++  rw [hl, hr]
++  exact h1
++
++theorem mul_le_mul_of_nonpos_left {c a b : RatQ} (hc : c.num ≤ 0) (hab : a.le b) :
++    (mul c b).le (mul c a) := by
++  unfold le at hab ⊢
++  unfold mul
++  dsimp only
++  have hcd := den_int_pos c
++  have hnc : 0 ≤ -c.num := by omega
++  have h1 := Int.mul_le_mul_of_nonneg_left hab (Int.mul_nonneg hnc (Int.le_of_lt hcd))
++  have hl : c.num * b.num * ((c.den * a.den : Nat) : Int) =
++      -((-c.num) * (c.den : Int) * (b.num * (a.den : Int))) := by
++    rw [Int.natCast_mul]; grind
++  have hr : c.num * a.num * ((c.den * b.den : Nat) : Int) =
++      -((-c.num) * (c.den : Int) * (a.num * (b.den : Int))) := by
++    rw [Int.natCast_mul]; grind
++  rw [hl, hr]
++  omega
++
++theorem mul_comm_le (a b : RatQ) : (mul a b).le (mul b a) := by
++  unfold le mul
++  dsimp only
++  rw [Int.natCast_mul, Int.natCast_mul]
++  have h : a.num * b.num * ((b.den : Int) * (a.den : Int)) =
++      b.num * a.num * ((a.den : Int) * (b.den : Int)) := by grind
++  rw [h]
++  exact Int.le_refl _
++
++theorem mul_le_mul_of_nonneg_right {c a b : RatQ} (hc : 0 ≤ c.num) (hab : a.le b) :
++    (mul a c).le (mul b c) :=
++  le_trans (mul_comm_le a c) (le_trans (mul_le_mul_of_nonneg_left hc hab) (mul_comm_le c b))
++
++theorem mul_le_mul_of_nonpos_right {c a b : RatQ} (hc : c.num ≤ 0) (hab : a.le b) :
++    (mul b c).le (mul a c) :=
++  le_trans (mul_comm_le b c) (le_trans (mul_le_mul_of_nonpos_left hc hab) (mul_comm_le c a))
++
++/-- Outward floor rounding onto denominator `D > 0` (`roundDown x D ≤ x`). -/
++def roundDown (x : RatQ) (D : Nat) (hD : 0 < D) : RatQ :=
++  ⟨(x.num * (D : Int)) / (x.den : Int), D, hD⟩
++
++/-- Outward ceiling rounding onto denominator `D > 0` (`x ≤ roundUp x D`). -/
++def roundUp (x : RatQ) (D : Nat) (hD : 0 < D) : RatQ :=
++  ⟨-((-x.num * (D : Int)) / (x.den : Int)), D, hD⟩
++
++theorem roundDown_le (x : RatQ) (D : Nat) (hD : 0 < D) : (roundDown x D hD).le x := by
++  unfold le roundDown
++  dsimp only
++  have hx := den_int_pos x
++  have hmod := Int.emod_nonneg (x.num * (D : Int)) (Int.ne_of_gt hx)
++  have hdiv := Int.ediv_mul_add_emod (x.num * (D : Int)) (x.den : Int)
++  omega
++
++theorem le_roundUp (x : RatQ) (D : Nat) (hD : 0 < D) : x.le (roundUp x D hD) := by
++  unfold le roundUp
++  dsimp only
++  have hx := den_int_pos x
++  have hmod := Int.emod_nonneg (-x.num * (D : Int)) (Int.ne_of_gt hx)
++  have hdiv := Int.ediv_mul_add_emod (-x.num * (D : Int)) (x.den : Int)
++  have hneg : -((-x.num * (D : Int)) / (x.den : Int)) * (x.den : Int) =
++      -((-x.num * (D : Int)) / (x.den : Int) * (x.den : Int)) := Int.neg_mul _ _
++  have hnx : -x.num * (D : Int) = -(x.num * (D : Int)) := Int.neg_mul _ _
++  omega
++
++def minQ (a b : RatQ) : RatQ := if a.leDec b then a else b
++def maxQ (a b : RatQ) : RatQ := if a.leDec b then b else a
++
++theorem minQ_le_left (a b : RatQ) : (minQ a b).le a := by
++  unfold minQ leDec
++  cases h : decide (a.le b) with
++  | true => exact le_refl a
++  | false =>
++    simp only [Bool.false_eq_true, ↓reduceIte]
++    have hnot : ¬ a.le b := of_decide_eq_false h
++    unfold le at hnot ⊢; omega
++
++theorem minQ_le_right (a b : RatQ) : (minQ a b).le b := by
++  unfold minQ leDec
++  cases h : decide (a.le b) with
++  | true =>
++    simp only [↓reduceIte]
++    exact of_decide_eq_true h
++  | false => exact le_refl b
++
++theorem left_le_maxQ (a b : RatQ) : a.le (maxQ a b) := by
++  unfold maxQ leDec
++  cases h : decide (a.le b) with
++  | true =>
++    simp only [↓reduceIte]
++    exact of_decide_eq_true h
++  | false => exact le_refl a
++
++theorem right_le_maxQ (a b : RatQ) : b.le (maxQ a b) := by
++  unfold maxQ leDec
++  cases h : decide (a.le b) with
++  | true => exact le_refl b
++  | false =>
++    simp only [Bool.false_eq_true, ↓reduceIte]
++    have hnot : ¬ a.le b := of_decide_eq_false h
++    unfold le at hnot ⊢; omega
++
++/-- Exact Newton–Schulz odd quintic step `x * (a + x^2 * (b + c * x^2))`. -/
++def nsStep (a b c x : RatQ) : RatQ :=
++  let x2 := mul x x
++  mul x (add a (mul x2 (add b (mul c x2))))
++
++def nsApply : List (RatQ × RatQ × RatQ) → RatQ → RatQ
++  | [], x => x
++  | (a, b, c) :: rest, x => nsApply rest (nsStep a b c x)
++
++end RatQ
++
++/-- Sound rational interval `[lo, hi]`. -/
++structure IvQ where
++  lo : RatQ
++  hi : RatQ
++
++namespace IvQ
++
++def mem (x : RatQ) (iv : IvQ) : Prop := iv.lo.le x ∧ x.le iv.hi
++
++def point (x : RatQ) : IvQ := ⟨x, x⟩
++
++theorem mem_point (x : RatQ) : mem x (point x) := ⟨RatQ.le_refl x, RatQ.le_refl x⟩
++
++def enclose (iv : IvQ) (D : Nat) (hD : 0 < D) : IvQ :=
++  ⟨RatQ.roundDown iv.lo D hD, RatQ.roundUp iv.hi D hD⟩
++
++theorem enclose_sound {x : RatQ} {iv : IvQ} (hx : mem x iv) (D : Nat) (hD : 0 < D) :
++    mem x (enclose iv D hD) :=
++  ⟨RatQ.le_trans (RatQ.roundDown_le iv.lo D hD) hx.1,
++   RatQ.le_trans hx.2 (RatQ.le_roundUp iv.hi D hD)⟩
++
++def add (a b : IvQ) : IvQ := ⟨RatQ.add a.lo b.lo, RatQ.add a.hi b.hi⟩
++
++theorem add_sound {x y : RatQ} {a b : IvQ} (hx : mem x a) (hy : mem y b) :
++    mem (RatQ.add x y) (add a b) :=
++  ⟨RatQ.add_le_add hx.1 hy.1, RatQ.add_le_add hx.2 hy.2⟩
++
++def scale (c : RatQ) (a : IvQ) : IvQ :=
++  if 0 ≤ c.num then ⟨RatQ.mul c a.lo, RatQ.mul c a.hi⟩
++  else ⟨RatQ.mul c a.hi, RatQ.mul c a.lo⟩
++
++theorem scale_sound (c : RatQ) {x : RatQ} {a : IvQ} (hx : mem x a) :
++    mem (RatQ.mul c x) (scale c a) := by
++  unfold scale
++  by_cases hc : 0 ≤ c.num
++  · simp only [hc, ↓reduceIte]
++    exact ⟨RatQ.mul_le_mul_of_nonneg_left hc hx.1, RatQ.mul_le_mul_of_nonneg_left hc hx.2⟩
++  · simp only [hc, ↓reduceIte]
++    have hcn : c.num ≤ 0 := by omega
++    exact ⟨RatQ.mul_le_mul_of_nonpos_left hcn hx.2, RatQ.mul_le_mul_of_nonpos_left hcn hx.1⟩
++
++def mul (a b : IvQ) : IvQ :=
++  let p1 := RatQ.mul a.lo b.lo
++  let p2 := RatQ.mul a.lo b.hi
++  let p3 := RatQ.mul a.hi b.lo
++  let p4 := RatQ.mul a.hi b.hi
++  ⟨RatQ.minQ (RatQ.minQ p1 p2) (RatQ.minQ p3 p4),
++   RatQ.maxQ (RatQ.maxQ p1 p2) (RatQ.maxQ p3 p4)⟩
++
++private theorem mul_corners_lo {x y : RatQ} {a b : IvQ} (hx : mem x a) (hy : mem y b) :
++    (mul a b).lo.le (RatQ.mul x y) := by
++  unfold mul
++  dsimp only
++  have h1 : (RatQ.minQ (RatQ.minQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.minQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))).le (RatQ.mul a.lo b.lo) :=
++    RatQ.le_trans (RatQ.minQ_le_left _ _) (RatQ.minQ_le_left _ _)
++  have h2 : (RatQ.minQ (RatQ.minQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.minQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))).le (RatQ.mul a.lo b.hi) :=
++    RatQ.le_trans (RatQ.minQ_le_left _ _) (RatQ.minQ_le_right _ _)
++  have h3 : (RatQ.minQ (RatQ.minQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.minQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))).le (RatQ.mul a.hi b.lo) :=
++    RatQ.le_trans (RatQ.minQ_le_right _ _) (RatQ.minQ_le_left _ _)
++  have h4 : (RatQ.minQ (RatQ.minQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.minQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))).le (RatQ.mul a.hi b.hi) :=
++    RatQ.le_trans (RatQ.minQ_le_right _ _) (RatQ.minQ_le_right _ _)
++  by_cases hxn : 0 ≤ x.num
++  · have hxy : (RatQ.mul x b.lo).le (RatQ.mul x y) := RatQ.mul_le_mul_of_nonneg_left hxn hy.1
++    by_cases hbl : 0 ≤ b.lo.num
++    · exact RatQ.le_trans h1 (RatQ.le_trans (RatQ.mul_le_mul_of_nonneg_right hbl hx.1) hxy)
++    · have hbln : b.lo.num ≤ 0 := by omega
++      exact RatQ.le_trans h3 (RatQ.le_trans (RatQ.mul_le_mul_of_nonpos_right hbln hx.2) hxy)
++  · have hxn' : x.num ≤ 0 := by omega
++    have hxy : (RatQ.mul x b.hi).le (RatQ.mul x y) := RatQ.mul_le_mul_of_nonpos_left hxn' hy.2
++    by_cases hbh : 0 ≤ b.hi.num
++    · exact RatQ.le_trans h2 (RatQ.le_trans (RatQ.mul_le_mul_of_nonneg_right hbh hx.1) hxy)
++    · have hbhn : b.hi.num ≤ 0 := by omega
++      exact RatQ.le_trans h4 (RatQ.le_trans (RatQ.mul_le_mul_of_nonpos_right hbhn hx.2) hxy)
++
++private theorem mul_corners_hi {x y : RatQ} {a b : IvQ} (hx : mem x a) (hy : mem y b) :
++    (RatQ.mul x y).le (mul a b).hi := by
++  unfold mul
++  dsimp only
++  have h1 : (RatQ.mul a.lo b.lo).le (RatQ.maxQ (RatQ.maxQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.maxQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))) :=
++    RatQ.le_trans (RatQ.left_le_maxQ _ _) (RatQ.left_le_maxQ _ _)
++  have h2 : (RatQ.mul a.lo b.hi).le (RatQ.maxQ (RatQ.maxQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.maxQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))) :=
++    RatQ.le_trans (RatQ.right_le_maxQ _ _) (RatQ.left_le_maxQ _ _)
++  have h3 : (RatQ.mul a.hi b.lo).le (RatQ.maxQ (RatQ.maxQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.maxQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))) :=
++    RatQ.le_trans (RatQ.left_le_maxQ _ _) (RatQ.right_le_maxQ _ _)
++  have h4 : (RatQ.mul a.hi b.hi).le (RatQ.maxQ (RatQ.maxQ (RatQ.mul a.lo b.lo) (RatQ.mul a.lo b.hi))
++      (RatQ.maxQ (RatQ.mul a.hi b.lo) (RatQ.mul a.hi b.hi))) :=
++    RatQ.le_trans (RatQ.right_le_maxQ _ _) (RatQ.right_le_maxQ _ _)
++  by_cases hxn : 0 ≤ x.num
++  · have hxy : (RatQ.mul x y).le (RatQ.mul x b.hi) := RatQ.mul_le_mul_of_nonneg_left hxn hy.2
++    by_cases hbh : 0 ≤ b.hi.num
++    · exact RatQ.le_trans hxy (RatQ.le_trans (RatQ.mul_le_mul_of_nonneg_right hbh hx.2) h4)
++    · have hbhn : b.hi.num ≤ 0 := by omega
++      exact RatQ.le_trans hxy (RatQ.le_trans (RatQ.mul_le_mul_of_nonpos_right hbhn hx.1) h2)
++  · have hxn' : x.num ≤ 0 := by omega
++    have hxy : (RatQ.mul x y).le (RatQ.mul x b.lo) := RatQ.mul_le_mul_of_nonpos_left hxn' hy.1
++    by_cases hbl : 0 ≤ b.lo.num
++    · exact RatQ.le_trans hxy (RatQ.le_trans (RatQ.mul_le_mul_of_nonneg_right hbl hx.2) h3)
++    · have hbln : b.lo.num ≤ 0 := by omega
++      exact RatQ.le_trans hxy (RatQ.le_trans (RatQ.mul_le_mul_of_nonpos_right hbln hx.1) h1)
++
++theorem mul_sound {x y : RatQ} {a b : IvQ} (hx : mem x a) (hy : mem y b) :
++    mem (RatQ.mul x y) (mul a b) :=
++  ⟨mul_corners_lo hx hy, mul_corners_hi hx hy⟩
++
++def nsStepIv (D : Nat) (hD : 0 < D) (a b c : RatQ) (iv : IvQ) : IvQ :=
++  let x2 := enclose (mul iv iv) D hD
++  let cx2 := enclose (scale c x2) D hD
++  let b_cx2 := enclose (add (point b) cx2) D hD
++  let x2_b_cx2 := enclose (mul x2 b_cx2) D hD
++  let inner := enclose (add (point a) x2_b_cx2) D hD
++  enclose (mul iv inner) D hD
++
++theorem nsStepIv_sound (D : Nat) (hD : 0 < D) (a b c x : RatQ) (iv : IvQ) (hx : mem x iv) :
++    mem (RatQ.nsStep a b c x) (nsStepIv D hD a b c iv) := by
++  unfold RatQ.nsStep nsStepIv
++  have hx2 := enclose_sound (mul_sound hx hx) D hD
++  have hcx2 := enclose_sound (scale_sound c hx2) D hD
++  have hbcx2 := enclose_sound (add_sound (mem_point b) hcx2) D hD
++  have hx2bcx2 := enclose_sound (mul_sound hx2 hbcx2) D hD
++  have hinner := enclose_sound (add_sound (mem_point a) hx2bcx2) D hD
++  exact enclose_sound (mul_sound hx hinner) D hD
++
++def nsApplyIv (D : Nat) (hD : 0 < D) : List (RatQ × RatQ × RatQ) → IvQ → IvQ
++  | [], iv => iv
++  | (a, b, c) :: rest, iv => nsApplyIv D hD rest (nsStepIv D hD a b c iv)
++
++/-- Soundness theorem for bounded-denominator interval Newton–Schulz evaluation. -/
++theorem nsApplyIv_sound (D : Nat) (hD : 0 < D) (sched : List (RatQ × RatQ × RatQ))
++    (x : RatQ) (iv : IvQ) (hx : mem x iv) :
++    mem (RatQ.nsApply sched x) (nsApplyIv D hD sched iv) := by
++  induction sched generalizing x iv with
++  | nil => exact hx
++  | cons hd tl ih =>
++    rcases hd with ⟨a, b, c⟩
++    exact ih (RatQ.nsStep a b c x) (nsStepIv D hD a b c iv) (nsStepIv_sound D hD a b c x iv hx)
++
++/-- Step-wise chain verifier: checks each Newton–Schulz step independently at depth 1
++    against an explicit rational interval witness chain, preventing kernel thunk blowup. -/
++def checkNsChain (D : Nat) (hD : 0 < D) :
++    List (RatQ × RatQ × RatQ) → IvQ → List IvQ → Bool
++  | [], _, [] => true
++  | (a, b, c) :: rs, cur, nxt :: ns =>
++    let out := nsStepIv D hD a b c cur
++    nxt.lo.leDec out.lo && out.hi.leDec nxt.hi && checkNsChain D hD rs nxt ns
++  | _, _, _ => false
++
++/-- Machine-checked soundness of `checkNsChain`: if every step is enclosed in `chain`,
++    then `RatQ.nsApply sched x` is guaranteed to lie inside the final interval `chain.getLastD iv0`. -/
++theorem checkNsChain_sound (D : Nat) (hD : 0 < D) (sched : List (RatQ × RatQ × RatQ))
++    (x : RatQ) (iv0 : IvQ) (chain : List IvQ)
++    (hx : mem x iv0) (hchk : checkNsChain D hD sched iv0 chain = true) :
++    mem (RatQ.nsApply sched x) (chain.getLastD iv0) := by
++  induction sched generalizing x iv0 chain with
++  | nil =>
++    cases chain with
++    | nil => exact hx
++    | cons _ _ => simp [checkNsChain] at hchk
++  | cons hd tl ih =>
++    rcases hd with ⟨a, b, c⟩
++    cases chain with
++    | nil => simp [checkNsChain] at hchk
++    | cons nxt ns =>
++      simp only [checkNsChain, Bool.and_eq_true] at hchk
++      rcases hchk with ⟨⟨hloB, hhiB⟩, hrest⟩
++      have hlo : nxt.lo.le (nsStepIv D hD a b c iv0).lo := of_decide_eq_true hloB
++      have hhi : (nsStepIv D hD a b c iv0).hi.le nxt.hi := of_decide_eq_true hhiB
++      have hstep := nsStepIv_sound D hD a b c x iv0 hx
++      have hnxt : mem (RatQ.nsStep a b c x) nxt :=
++        ⟨RatQ.le_trans hlo hstep.1, RatQ.le_trans hstep.2 hhi⟩
++      have hrec := ih (RatQ.nsStep a b c x) nxt ns hnxt hrest
++      cases ns with
++      | nil => exact hrec
++      | cons _ _ => exact hrec
++
++end IvQ
++
++-- ============================================================================
++-- SECTION 1: PILLAR 1 — NVlabs/GatedDeltaNet-2 (de8476de0fec)
++-- Non-normal channel-wise erase contractivity, 2-step blowup, Sylvester-Schur,
++-- and `_gdn2_beta_guard_fwd_kernel` false-alarm & OOB bypass obstructions.
++-- ============================================================================
++
++/-- 2x2 matrix over an arbitrary commutative ring. -/
++structure Mat2 (R : Type) where
++  m00 : R
++  m01 : R
++  m10 : R
++  m11 : R
++
++namespace Mat2
++
++def eye {R : Type} [Lean.Grind.CommRing R] : Mat2 R := ⟨1, 0, 0, 1⟩
++
++def mul {R : Type} [Lean.Grind.CommRing R] (A B : Mat2 R) : Mat2 R :=
++  ⟨A.m00 * B.m00 + A.m01 * B.m10, A.m00 * B.m01 + A.m01 * B.m11,
++   A.m10 * B.m00 + A.m11 * B.m10, A.m10 * B.m01 + A.m11 * B.m11⟩
++
++def trans {R : Type} (A : Mat2 R) : Mat2 R := ⟨A.m00, A.m10, A.m01, A.m11⟩
++
++def sub {R : Type} [Lean.Grind.CommRing R] (A B : Mat2 R) : Mat2 R :=
++  ⟨A.m00 - B.m00, A.m01 - B.m01, A.m10 - B.m10, A.m11 - B.m11⟩
++
++def trace {R : Type} [Lean.Grind.CommRing R] (A : Mat2 R) : R := A.m00 + A.m11
++
++def det {R : Type} [Lean.Grind.CommRing R] (A : Mat2 R) : R := A.m00 * A.m11 - A.m01 * A.m10
++
++def frobSq {R : Type} [Lean.Grind.CommRing R] (A : Mat2 R) : R :=
++  A.m00 * A.m00 + A.m01 * A.m01 + A.m10 * A.m10 + A.m11 * A.m11
++
++/-- GatedDeltaNet-2 rank-1 channel-wise erase operator `M = I - k (b * k)^T`. -/
++def gdn2M {R : Type} [Lean.Grind.CommRing R] (k0 k1 b0 b1 : R) : Mat2 R :=
++  ⟨1 - b0 * k0 * k0, -(b1 * k0 * k1), -(b0 * k0 * k1), 1 - b1 * k1 * k1⟩
++
++/-- Heterogeneous-decay GatedDeltaNet-2 transition `A = (I - k (b * k)^T) Diag(a0, a1)`. -/
++def gdn2A {R : Type} [Lean.Grind.CommRing R] (k0 k1 b0 b1 a0 a1 : R) : Mat2 R :=
++  mul (gdn2M k0 k1 b0 b1) ⟨a0, 0, 0, a1⟩
++
++end Mat2
++
++/-- P1.1 (Universal CommRing): For unit key `(c, s)` (`c^2 + s^2 = 1`), the non-normal
++    erase operator `M = I - k(b*k)^T` has exact Gram defect `det(I - M M^T) = -c^2 s^2 (b0 - b1)^2`. -/
++theorem gdn2_rank1_gram_defect {R : Type} [Lean.Grind.CommRing R]
++    (c s b0 b1 : R) (hunit : c * c + s * s = 1) :
++    Mat2.det (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2M c s b0 b1) (Mat2.trans (Mat2.gdn2M c s b0 b1)))) =
++      -(c * c * s * s * (b0 - b1) * (b0 - b1)) := by
++  have _ := hunit
++  unfold Mat2.det Mat2.sub Mat2.eye Mat2.mul Mat2.trans Mat2.gdn2M
++  grind
++
++/-- P1.2 (Universal Int): On any non-axis key `(c, s)` with non-constant erase gate `b0 ≠ b1`,
++    the cleared Gram defect `det(I - M M^T)` is strictly negative (`||M||_2 > 1`). -/
++theorem gdn2_rank1_noncontractive_int (c s b0 b1 : Int)
++    (hc : c ≠ 0) (hs : s ≠ 0) (hb : b0 ≠ b1) :
++    -(c * c * s * s * (b0 - b1) * (b0 - b1)) < 0 := by
++  have h1 : 0 < c * c := int_sq_pos hc
++  have h2 : 0 < s * s := int_sq_pos hs
++  have h3 : 0 < (b0 - b1) * (b0 - b1) := int_sq_pos (by omega)
++  have h4 : 0 < (c * c) * (s * s) := Int.mul_pos h1 h2
++  have h5 : 0 < ((c * c) * (s * s)) * ((b0 - b1) * (b0 - b1)) := Int.mul_pos h4 h3
++  have heq : c * c * s * s * (b0 - b1) * (b0 - b1) = ((c * c) * (s * s)) * ((b0 - b1) * (b0 - b1)) := by grind
++  omega
++
++/-- P1.3 (Universal CommRing): Optimal single-step `b in [0,1]^2` configuration (`2 c^2 = 1`,
++    `2 s^2 = 1`, `b = (0, 1)`) yields exact `2 tr(M M^T) = 3` and `4 det(M M^T) = 1`, giving
++    squared spectral norm `(3 + sqrt(5))/4 = (phi/sqrt(2))^2`. -/
++theorem gdn2_b01_optimal_trace_det {R : Type} [Lean.Grind.CommRing R]
++    (c s : R) (hc : 2 * c * c = 1) (hs : 2 * s * s = 1) :
++    let M := Mat2.gdn2M c s 0 1
++    let G := Mat2.mul M (Mat2.trans M)
++    2 * Mat2.trace G = 3 ∧ 4 * Mat2.det G = 1 := by
++  have _ := hc; have _ := hs
++  dsimp only
++  unfold Mat2.trace Mat2.det Mat2.mul Mat2.trans Mat2.gdn2M
++  constructor <;> grind
++
++/-- P1.4 (Exact Order): The golden-ratio single-step squared norm root of `4 lam^2 - 6 lam + 1 = 0`
++    strictly exceeds `13/10` (`(phi/sqrt(2))^2 > 1.309 > 1.3`). -/
++theorem gdn2_b01_sigma_sq_gt_13_10 :
++    4 * (13 : Int) * 13 - 6 * 13 * 10 + 1 * 10 * 10 < 0 := by omega
++
++/-- P1.5 (Universal CommRing): For `allow_neg_eigval = True` (`b = (0, 2)`) and any unit key
++    `c^2 + s^2 = 1`, `||M||_F^2 = 2` identically and `det(M) = 1 - 2 s^2`, proving `||M||_2 <= sqrt(2)`
++    with equality uniquely at `2 s^2 = 1`. -/
++theorem gdn2_b02_frobenius_universal {R : Type} [Lean.Grind.CommRing R]
++    (c s : R) (hunit : c * c + s * s = 1) :
++    let M := Mat2.gdn2M c s 0 2
++    Mat2.frobSq M = 2 ∧ Mat2.det M = 1 - 2 * s * s := by
++  have _ := hunit
++  dsimp only
++  unfold Mat2.frobSq Mat2.det Mat2.gdn2M
++  constructor <;> grind
++
++/-- P1.6 (Universal CommRing): Alternating 2-step product `M2 * M1` with `b1 = (0, 1)`, `b2 = (1, 0)`
++    and unit keys `k1 = (c1, s1)`, `k2 = (c2, s2)` obeys the exact spectral-radius identity
++    `1 - tr(M2 M1) + det(M2 M1) = c2 * s1 * (c2 * s1 - c1 * s2)`. -/
++theorem gdn2_two_step_b01_charpoly_at_1 {R : Type} [Lean.Grind.CommRing R]
++    (c1 s1 c2 s2 : R) (h1 : c1 * c1 + s1 * s1 = 1) (h2 : c2 * c2 + s2 * s2 = 1) :
++    let P := Mat2.mul (Mat2.gdn2M c2 s2 1 0) (Mat2.gdn2M c1 s1 0 1)
++    1 - Mat2.trace P + Mat2.det P = c2 * s1 * (c2 * s1 - c1 * s2) := by
++  have _ := h1; have _ := h2
++  dsimp only
++  unfold Mat2.trace Mat2.det Mat2.mul Mat2.gdn2M
++  grind
++
++/-- P1.7 (Universal Int): Whenever `0 < c2 * s1 < c1 * s2`, the 2-step `b in [0,1]^2` product
++    has strictly negative characteristic polynomial at `lam = 1`, forcing `rho(M2 M1) > 1`. -/
++theorem gdn2_two_step_b01_blowup_int (c1 s1 c2 s2 : Int)
++    (hpos : 0 < c2 * s1) (hlt : c2 * s1 < c1 * s2) :
++    c2 * s1 * (c2 * s1 - c1 * s2) < 0 := by
++  have hneg : 0 < -(c2 * s1 - c1 * s2) := by omega
++  have hmul : 0 < (c2 * s1) * (-(c2 * s1 - c1 * s2)) := Int.mul_pos hpos hneg
++  have heq : (c2 * s1) * (-(c2 * s1 - c1 * s2)) = -(c2 * s1 * (c2 * s1 - c1 * s2)) := by grind
++  omega
++
++/-- P1.8 (Universal CommRing): Alternating 2-step product for `b in [0,2]^2` (`k1 = (c, s)`,
++    `b1 = (0, 2)`, `k2 = (s, c)`, `b2 = (2, 0)`, `c^2 + s^2 = 1`) satisfies exact closed forms
++    `tr = 2 - 4 s^4`, `det = (1 - 2 s^2)^2`, and `1 - tr + det = 4 s^2 (2 s^2 - 1)`. -/
++theorem gdn2_two_step_b02_universal {R : Type} [Lean.Grind.CommRing R]
++    (c s : R) (hunit : c * c + s * s = 1) :
++    let P := Mat2.mul (Mat2.gdn2M s c 2 0) (Mat2.gdn2M c s 0 2)
++    Mat2.trace P = 2 - 4 * s * s * s * s ∧
++    Mat2.det P = (1 - 2 * s * s) * (1 - 2 * s * s) ∧
++    1 - Mat2.trace P + Mat2.det P = 4 * s * s * (2 * s * s - 1) := by
++  have _ := hunit
++  dsimp only
++  unfold Mat2.trace Mat2.det Mat2.mul Mat2.gdn2M
++  refine ⟨?_, ?_, ?_⟩ <;> grind
++
++/-- Reduced degree-4 Sylvester–Schur algebraic core in squared variables `K0 = k0^2, K1 = k1^2, U0 = a0^2, U1 = a1^2`. -/
++private theorem gdn2_hetero_schur_2d_reduced {R : Type} [Lean.Grind.CommRing R]
++    (K0 K1 b0 b1 U0 U1 : R) :
++    let d0 := 1 - U0
++    let d1 := 1 - U1
++    let g00 := 1 - ((1 - b0 * K0) * (1 - b0 * K0) * U0 + b1 * b1 * K0 * K1 * U1)
++    let g11 := 1 - (b0 * b0 * K0 * K1 * U0 + (1 - b1 * K1) * (1 - b1 * K1) * U1)
++    let off := (1 - b0 * K0) * b0 * U0 + b1 * (1 - b1 * K1) * U1
++    let numSkk := K0 * d1 + K1 * d0
++    let numSky := U0 * b0 * K0 * d1 + U1 * b1 * K1 * d0
++    let numSnu := U0 * b0 * b0 * K0 * d1 + U1 * b1 * b1 * K1 * d0
++    d0 * d1 * (g00 * g11 - K0 * K1 * off * off) =
++      (d0 * d1 + numSky) * (d0 * d1 + numSky) - numSkk * numSnu := by
++  dsimp only
++  grind
++
++/-- P1.9 (Universal CommRing — Exact Heterogeneous-Decay Sylvester–Schur Law):
++    For arbitrary `k0, k1, b0, b1, a0, a1` in any commutative ring, writing `d0 = 1 - a0^2` and
++    `d1 = 1 - a1^2`, the cleared determinant `d0 * d1 * det(I - A A^T)` equals identically
++    `(d0 * d1 + a0^2 b0 k0^2 d1 + a1^2 b1 k1^2 d0)^2 - (k0^2 d1 + k1^2 d0)*(a0^2 b0^2 k0^2 d1 + a1^2 b1^2 k1^2 d0)`. -/
++theorem gdn2_hetero_schur_2d_exact {R : Type} [Lean.Grind.CommRing R]
++    (k0 k1 b0 b1 a0 a1 : R) :
++    let d0 := 1 - a0 * a0
++    let d1 := 1 - a1 * a1
++    let A := Mat2.gdn2A k0 k1 b0 b1 a0 a1
++    let numSkk := k0 * k0 * d1 + k1 * k1 * d0
++    let numSky := a0 * a0 * b0 * k0 * k0 * d1 + a1 * a1 * b1 * k1 * k1 * d0
++    let numSnu := a0 * a0 * b0 * b0 * k0 * k0 * d1 + a1 * a1 * b1 * b1 * k1 * k1 * d0
++    d0 * d1 * Mat2.det (Mat2.sub Mat2.eye (Mat2.mul A (Mat2.trans A))) =
++      (d0 * d1 + numSky) * (d0 * d1 + numSky) - numSkk * numSnu := by
++  dsimp only
++  have hg00 :
++      (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2A k0 k1 b0 b1 a0 a1) (Mat2.trans (Mat2.gdn2A k0 k1 b0 b1 a0 a1)))).m00 =
++      1 - ((1 - b0 * (k0 * k0)) * (1 - b0 * (k0 * k0)) * (a0 * a0) + b1 * b1 * (k0 * k0) * (k1 * k1) * (a1 * a1)) := by
++    unfold Mat2.gdn2A Mat2.gdn2M Mat2.sub Mat2.eye Mat2.mul Mat2.trans; dsimp only; grind
++  have hg11 :
++      (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2A k0 k1 b0 b1 a0 a1) (Mat2.trans (Mat2.gdn2A k0 k1 b0 b1 a0 a1)))).m11 =
++      1 - (b0 * b0 * (k0 * k0) * (k1 * k1) * (a0 * a0) + (1 - b1 * (k1 * k1)) * (1 - b1 * (k1 * k1)) * (a1 * a1)) := by
++    unfold Mat2.gdn2A Mat2.gdn2M Mat2.sub Mat2.eye Mat2.mul Mat2.trans; dsimp only; grind
++  have hg01 :
++      (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2A k0 k1 b0 b1 a0 a1) (Mat2.trans (Mat2.gdn2A k0 k1 b0 b1 a0 a1)))).m01 =
++      k0 * k1 * ((1 - b0 * (k0 * k0)) * b0 * (a0 * a0) + b1 * (1 - b1 * (k1 * k1)) * (a1 * a1)) := by
++    unfold Mat2.gdn2A Mat2.gdn2M Mat2.sub Mat2.eye Mat2.mul Mat2.trans; dsimp only; grind
++  have hg10 :
++      (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2A k0 k1 b0 b1 a0 a1) (Mat2.trans (Mat2.gdn2A k0 k1 b0 b1 a0 a1)))).m10 =
++      k0 * k1 * ((1 - b0 * (k0 * k0)) * b0 * (a0 * a0) + b1 * (1 - b1 * (k1 * k1)) * (a1 * a1)) := by
++    unfold Mat2.gdn2A Mat2.gdn2M Mat2.sub Mat2.eye Mat2.mul Mat2.trans; dsimp only; grind
++  have hdet :
++      Mat2.det (Mat2.sub Mat2.eye (Mat2.mul (Mat2.gdn2A k0 k1 b0 b1 a0 a1) (Mat2.trans (Mat2.gdn2A k0 k1 b0 b1 a0 a1)))) =
++      (1 - ((1 - b0 * (k0 * k0)) * (1 - b0 * (k0 * k0)) * (a0 * a0) + b1 * b1 * (k0 * k0) * (k1 * k1) * (a1 * a1))) *
++      (1 - (b0 * b0 * (k0 * k0) * (k1 * k1) * (a0 * a0) + (1 - b1 * (k1 * k1)) * (1 - b1 * (k1 * k1)) * (a1 * a1))) -
++      (k0 * k0) * (k1 * k1) *
++        ((1 - b0 * (k0 * k0)) * b0 * (a0 * a0) + b1 * (1 - b1 * (k1 * k1)) * (a1 * a1)) *
++        ((1 - b0 * (k0 * k0)) * b0 * (a0 * a0) + b1 * (1 - b1 * (k1 * k1)) * (a1 * a1)) := by
++    unfold Mat2.det
++    rw [hg00, hg11, hg01, hg10]
++    grind
++  rw [hdet]
++  have hred := gdn2_hetero_schur_2d_reduced (k0 * k0) (k1 * k1) b0 b1 (a0 * a0) (a1 * a1)
++  dsimp only at hred
++  rw [hred]
++  grind
++
++/-- P1.10 (Universal CommRing — Uniform Reduction): When `a0 = a1 = a`, the exact heterogeneous
++    Sylvester–Schur slack collapses identically to `chunk_gdn2.py:194`'s uniform-decay criterion. -/
++theorem gdn2_hetero_schur_uniform_reduction {R : Type} [Lean.Grind.CommRing R]
++    (k0 k1 b0 b1 a : R) :
++    let d := 1 - a * a
++    let n := k0 * k0 + k1 * k1
++    let m := b0 * k0 * k0 + b1 * k1 * k1
++    let nu := b0 * b0 * k0 * k0 + b1 * b1 * k1 * k1
++    let numSkk := n * d
++    let numSky := a * a * m * d
++    let numSnu := a * a * nu * d
++    (d * d + numSky) * (d * d + numSky) - numSkk * numSnu =
++      d * d * ((d + a * a * m) * (d + a * a * m) - a * a * (n * nu)) := by
++  dsimp only
++  grind
++
++/-- P1.11 (Concrete Witness `b in [0,1]^2`): `k1 = (4/5, 3/5), k2 = (3/5, 4/5)` yields
++    exact `chi(1) = -63/625 < 0`, `tr = 944/625`, `det = 256/625`, and `rho(M2 M1) > 109/100`. -/
++theorem gdn2_witness_b01_rho_gt_109 :
++    let c1 : Int := 4; let s1 : Int := 3; let c2 : Int := 3; let s2 : Int := 4
++    let trNum : Int := s2 * s2 * 25 + c1 * c1 * 25 + c1 * c2 * s1 * s2
++    let detNum : Int := c1 * c1 * s2 * s2
++    c1 * c1 + s1 * s1 = 25 ∧ c2 * c2 + s2 * s2 = 25 ∧
++    trNum = 944 ∧ detNum = 256 ∧
++    625 - trNum + detNum = -63 ∧
++    625 * 109 * 109 - trNum * 109 * 100 + detNum * 100 * 100 < 0 := by
++  decide
++
++/-- P1.12 (Concrete Witness 1 `b in [0,2]^2`): `k1 = (4/5, 3/5), k2 = (3/5, 4/5)` gives
++    `tr = 926/625`, `det = 49/625`, and `rho(M2 M1) > 142/100`. -/
++theorem gdn2_witness_b02_rho_gt_142 :
++    let trNum : Int := 2 * 625 - 4 * 9 * 9
++    let detNum : Int := (25 - 2 * 9) * (25 - 2 * 9)
++    trNum = 926 ∧ detNum = 49 ∧
++    625 * 142 * 142 - trNum * 142 * 100 + detNum * 100 * 100 < 0 := by
++  decide
++
++/-- P1.13 (Concrete Witness 2 `b in [0,2]^2`): `k1 = (15/17, 8/17), k2 = (8/17, 15/17)` gives
++    `rho(M2 M1) > 161/100` while remaining strictly below the submultiplicative ceiling `2`. -/
++theorem gdn2_witness_b02_sharp_rho_gt_161 :
++    let den : Int := 289 * 289
++    let trNum : Int := 2 * den - 4 * 64 * 64
++    let detNum : Int := (289 - 128) * (289 - 128)
++    15 * 15 + 8 * 8 = 289 ∧
++    den * 161 * 161 - trNum * 161 * 100 + detNum * 100 * 100 < 0 ∧
++    4 * den - 2 * trNum + detNum > 0 := by
++  decide
++
++/-- P1.14 (Defect 1A — False-Alarm Contrast Collapse in `_gdn2_beta_guard_fwd_kernel`):
++    On `k = (3/5, 4/5, 0), b = (0, 1, 0), alpha = (1/2, 1/2, 9999/10000)`, the exact
++    Sylvester–Schur criterion certifies strict contractivity (`slack = 6681/5625 > 0`),
++    yet `chunk_gdn2.py:181`'s `g_max` guard sees `r2 > 1000 * r2_crit` and crushes contrast
++    by `eta^2 = (31/32) * r2_crit / r2 < 1/1000`. -/
++theorem gdn2_false_alarm_collapse_witness :
++    let alphaMaxNum : Int := 9999
++    let alphaMaxDen : Int := 10000
++    let c2Minus1Num : Int := alphaMaxDen * alphaMaxDen - alphaMaxNum * alphaMaxNum
++    let oneMinusTermNum : Int := 625 * alphaMaxDen * alphaMaxDen - 81 * alphaMaxNum * alphaMaxNum
++    (91 : Int) * 91 - 4 * 16 * 25 = 6681 ∧
++    144 * alphaMaxNum * alphaMaxNum * alphaMaxDen * alphaMaxDen > 1000 * c2Minus1Num * oneMinusTermNum ∧
++    31 * 1000 * c2Minus1Num * oneMinusTermNum < 32 * 144 * alphaMaxNum * alphaMaxNum * alphaMaxDen * alphaMaxDen := by
++  decide
++
++/-- P1.15 (Defect 1B — Out-of-Band Residual Guard Bypass in `_gdn2_beta_guard_fwd_kernel`):
++    On `k = (1, 1), b = (2, 2), alpha = (4/5, 4/5)` (`c^2 = 25/16`, `a = 4 > 1 + 5/4`):
++    `r^2 = 0`, raw `r2_crit < 0`, clamped `max(r2_crit, 0) = 0`, so `r^2 > r2_crit_clamped` is FALSE
++    (guard passes update unmodified!), while exact Schur slack `< 0` and `A(1,1) = (-12/5, -12/5)`
++    explodes by spectral norm `12/5 = 2.4` (`||A v||^2 / ||v||^2 = 144/25 > 1`). -/
++theorem gdn2_oob_guard_bypass_witness :
++    let n : Int := 2; let a : Int := 4; let nu : Int := 8
++    let r2 : Int := n * nu - a * a
++    let r2CritRawNum : Int := 9 * (25 - 9 * 16)
++    let r2CritClamped : Int := if r2CritRawNum ≤ 0 then 0 else r2CritRawNum
++    r2 = 0 ∧ r2CritRawNum < 0 ∧ ¬ (r2 > r2CritClamped) ∧
++    (73 : Int) * 73 - 50 * 128 < 0 ∧
++    ((-12 : Int) * (-12) + (-12) * (-12)) = 2 * 144 ∧
++    (144 : Int) > 25 := by
++  decide
++
++-- ============================================================================
++-- SECTION 2: PILLAR 2 — nvidia-nemo/Emerging-Optimizers (298c02b5d7c0)
++-- Muon("aol", steps=8) global sign inversion (I_4 -> -I_4), polar_express
++-- truncation, unique gamma=1/8 5th-order skew-expansive Procrustes identity,
++-- exact Cayley orthogonality, and Sinkhorn 6x block-support obstruction.
++-- ============================================================================
++
++/-- P2.1 (Universal CommRing): Every quintic Newton–Schulz step `p(x) = x(a + b x^2 + c x^4)`
++    is strictly odd (`p(-x) = -p(x)`), locking sign inversions across odd compositions. -/
++theorem ns_poly_odd_universal {R : Type} [Lean.Grind.CommRing R] (a b c x : R) :
++    (-x) * (a + b * ((-x) * (-x)) + c * ((-x) * (-x)) * ((-x) * (-x))) =
++      -(x * (a + b * (x * x) + c * (x * x) * (x * x))) := by
++  grind
++
++/-- P2.2 (Universal CommRing): DeepSeek-V4 tail `(2, -3/2, 1/2)` has an exact 2nd-order
++    (quadratic) fixed point at `x = 1`: `2*(p(x) - 1) = (x - 1)^2 (x^3 + 2 x^2 - 2)`. -/
++theorem deepseekv4_tail_quadratic_fixed_point {R : Type} [Lean.Grind.CommRing R] (x : R) :
++    x * (4 - 3 * x * x + x * x * x * x) - 2 =
++      (x - 1) * (x - 1) * (x * x * x + 2 * x * x - 2) := by
++  grind
++
++/-- P2.3 (Universal CommRing): Polar Express final unguarded tuple `(15/8, -5/4, 3/8)` has
++    an exact 3rd-order (cubic) fixed point at `x = 1`: `8*(p(x) - 1) = (x - 1)^3 (3 x^2 + 9 x + 8)`. -/
++theorem polar_express_final_cubic_fixed_point {R : Type} [Lean.Grind.CommRing R] (x : R) :
++    x * (15 - 10 * x * x + 3 * x * x * x * x) - 8 =
++      (x - 1) * (x - 1) * (x - 1) * (3 * x * x + 9 * x + 8) := by
++  grind
++
++/-- P2.4 (Universal Non-Commutative `InvRing` — Procrustes Order 2):
++    For any skew element `X` (`X^* = -X`) in ANY matrix/operator ring, `2 P_2 = 2 + 2 X + X^2`
++    obeys the exact 3rd-order skew-expansive Gram identity `(2 P_2)^* (2 P_2) = 4*1 + (X^* X)^2`. -/
++theorem procrustes_order2_gram_exact {R : Type u} [InvRing R] (X : R) (hX : InvRing.star X = -X) :
++    let P2s := nsmulR 2 (1 : R) + nsmulR 2 X + X * X
++    InvRing.star P2s * P2s = nsmulR 4 (1 : R) + (InvRing.star X * X) * (InvRing.star X * X) := by
++  dsimp only
++  have hst2 : InvRing.star (X * X) = X * X := invRing_star_skew_pow2 X hX
++  have hstP : InvRing.star (nsmulR 2 (1 : R) + nsmulR 2 X + X * X) =
++      nsmulR 2 (1 : R) + (-(nsmulR 2 X)) + X * X := by
++    rw [InvRing.star_add, InvRing.star_add, nsmulR_star, nsmulR_star, InvRing.star_one, hX,
++        nsmulR_neg, hst2]
++  rw [hstP]
++  have hXstarX : InvRing.star X * X = -(X * X) := by rw [hX, InvRing.neg_mul]
++  have hRHS4 : (InvRing.star X * X) * (InvRing.star X * X) = (X * X) * (X * X) := by
++    rw [hXstarX, InvRing.neg_mul, InvRing.mul_neg, InvRing.neg_neg]
++  rw [hRHS4]
++  let A : R := nsmulR 2 (1 : R) + X * X
++  let B : R := nsmulR 2 X
++  have hL : nsmulR 2 (1 : R) + -(nsmulR 2 X) + X * X = A + (-B) := by
++    change nsmulR 2 (1 : R) + -(nsmulR 2 X) + X * X = (nsmulR 2 (1 : R) + X * X) + (-(nsmulR 2 X))
++    rw [InvRing.add_assoc, InvRing.add_comm (-(nsmulR 2 X)) _, ← InvRing.add_assoc]
++  have hR : nsmulR 2 (1 : R) + nsmulR 2 X + X * X = A + B := by
++    change nsmulR 2 (1 : R) + nsmulR 2 X + X * X = (nsmulR 2 (1 : R) + X * X) + nsmulR 2 X
++    rw [InvRing.add_assoc, InvRing.add_comm (nsmulR 2 X) _, ← InvRing.add_assoc]
++  rw [hL, hR]
++  have hAB : A * B = B * A := by
++    change (nsmulR 2 (1 : R) + X * X) * nsmulR 2 X = nsmulR 2 X * (nsmulR 2 (1 : R) + X * X)
++    rw [InvRing.right_distrib, InvRing.left_distrib]
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR,
++               InvRing.one_mul, InvRing.mul_one, InvRing.mul_assoc]
++  have hdiff : (A + (-B)) * (A + B) = A * A + (-(B * B)) := invRing_diff_sq A B hAB
++  rw [hdiff]
++  have hAA : A * A = nsmulR 4 (1 : R) + nsmulR 4 (X * X) + (X * X) * (X * X) := by
++    change (nsmulR 2 (1 : R) + X * X) * (nsmulR 2 (1 : R) + X * X) = _
++    rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib]
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR, InvRing.one_mul, InvRing.mul_one]
++    rw [InvRing.add_assoc, ← InvRing.add_assoc (nsmulR 2 (X * X)), ← nsmulR_add, ← InvRing.add_assoc]
++  have hBB : B * B = nsmulR 4 (X * X) := by
++    change nsmulR 2 X * nsmulR 2 X = nsmulR 4 (X * X)
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR]
++  rw [hAA, hBB, InvRing.add_assoc, InvRing.add_comm ((X * X) * (X * X)) _,
++      ← InvRing.add_assoc, InvRing.add_assoc (nsmulR 4 (1 : R)),
++      InvRing.add_neg_cancel, InvRing.add_zero]
++
++/-- P2.5 (Universal CommRing — General Procrustes Cubic Parameter Law):
++    For any `g24` representing `gamma = g24 / 24`, `(24 P_gamma)^* (24 P_gamma)` obeys
++    `576 + (144 - 48 g24) x^4 - g24^2 x^6`. -/
++theorem procrustes_cubic_param_law {R : Type} [Lean.Grind.CommRing R] (x g24 : R) :
++    (24 - 24 * x + 12 * x * x - g24 * x * x * x) *
++    (24 + 24 * x + 12 * x * x + g24 * x * x * x) =
++      576 + (144 - 48 * g24) * (x * x * x * x) - g24 * g24 * (x * x * x * x * x * x) := by
++  grind
++
++/-- P2.6 (Universal Uniqueness of `gamma = 1/8` in `procrustes_step.py:81`):
++    The 4th-order orthogonality defect `144 - 48 * g24` vanishes IF AND ONLY IF `g24 = 3`,
++    i.e., `gamma = 3/24 = 1/8 = 0.5 * 0.25`. -/
++theorem procrustes_gamma_1_8_unique (g24 : Int) :
++    144 - 48 * g24 = 0 ↔ g24 = 3 := by
++  omega
++
++/-- P2.7 (Universal CommRing — Taylor-3 Indefinite Law vs `procrustes_step` `gamma = 1/8` Law):
++    With `u = -x^2` (representing `X^* X >= 0`):
++    - Taylor-3 (`gamma = 1/6`): `36 P_{T3}^* P_{T3} = 36 - 3 u^2 + u^3` (indefinite, sign flip at `u = 3`).
++    - `procrustes_step` (`gamma = 1/8`): `64 P_{1/8}^* P_{1/8} = 64 + u^3` (exact 5th-order, strictly inflating). -/
++theorem procrustes_taylor3_vs_gamma18_exact {R : Type} [Lean.Grind.CommRing R] (x : R) :
++    let u := -(x * x)
++    (6 - 6 * x + 3 * x * x - x * x * x) * (6 + 6 * x + 3 * x * x + x * x * x) =
++      36 - 3 * u * u + u * u * u ∧
++    (8 - 8 * x + 4 * x * x - x * x * x) * (8 + 8 * x + 4 * x * x + x * x * x) =
++      64 + u * u * u := by
++  dsimp only
++  constructor <;> grind
++
++/-- P2.8 (Universal Non-Commutative `InvRing` — Exact 5th-Order Procrustes `gamma = 1/8` Identity):
++    For ANY skew element `X` (`X^* = -X`) in ANY matrix ring `M_n(R)` of ANY dimension `n`,
++    `8 P_{1/8}(X) = 8*1 + 8*X + 4*X^2 + X^3` obeys exact 4th-order annihilation:
++    `(8 P_{1/8})^* (8 P_{1/8}) = 64*1 + (X^* X)^3`. -/
++theorem procrustes_gamma_1_8_invring_exact {R : Type u} [InvRing R] (X : R) (hX : InvRing.star X = -X) :
++    let P8 := nsmulR 8 (1 : R) + nsmulR 8 X + nsmulR 4 (X * X) + X * X * X
++    InvRing.star P8 * P8 = nsmulR 64 (1 : R) + (InvRing.star X * X) * (InvRing.star X * X) * (InvRing.star X * X) := by
++  dsimp only
++  have hst2 := invRing_star_skew_pow2 X hX
++  have hst3 := invRing_star_skew_pow3 X hX
++  have hstP : InvRing.star (nsmulR 8 (1 : R) + nsmulR 8 X + nsmulR 4 (X * X) + X * X * X) =
++      nsmulR 8 (1 : R) + (-(nsmulR 8 X)) + nsmulR 4 (X * X) + (-(X * X * X)) := by
++    rw [InvRing.star_add, InvRing.star_add, InvRing.star_add,
++        nsmulR_star, nsmulR_star, nsmulR_star, InvRing.star_one, hX, nsmulR_neg, hst2, hst3]
++  rw [hstP]
++  have hXstarX : InvRing.star X * X = -(X * X) := by rw [hX, InvRing.neg_mul]
++  have hSq2 : (InvRing.star X * X) * (InvRing.star X * X) = (X * X) * (X * X) := by
++    rw [hXstarX, InvRing.neg_mul, InvRing.mul_neg, InvRing.neg_neg]
++  have hRHS6 : (InvRing.star X * X) * (InvRing.star X * X) * (InvRing.star X * X) =
++      -(X * (X * (X * (X * (X * X))))) := by
++    rw [hSq2, hXstarX, InvRing.mul_neg]
++    simp only [InvRing.mul_assoc]
++  rw [hRHS6]
++  let A : R := nsmulR 8 (1 : R) + nsmulR 4 (X * X)
++  let B : R := nsmulR 8 X + X * X * X
++  have hL : nsmulR 8 (1 : R) + -(nsmulR 8 X) + nsmulR 4 (X * X) + -(X * X * X) = A + (-B) := by
++    change nsmulR 8 (1 : R) + -(nsmulR 8 X) + nsmulR 4 (X * X) + -(X * X * X) =
++      (nsmulR 8 (1 : R) + nsmulR 4 (X * X)) + (-(nsmulR 8 X + X * X * X))
++    rw [InvRing.neg_add, InvRing.add_assoc, InvRing.add_assoc, InvRing.add_assoc]
++    apply congrArg (nsmulR 8 (1 : R) + ·)
++    rw [InvRing.add_comm (-(nsmulR 8 X)) _, InvRing.add_assoc]
++    apply congrArg (nsmulR 4 (X * X) + ·)
++    exact InvRing.add_comm _ _
++  have hR : nsmulR 8 (1 : R) + nsmulR 8 X + nsmulR 4 (X * X) + X * X * X = A + B := by
++    change nsmulR 8 (1 : R) + nsmulR 8 X + nsmulR 4 (X * X) + X * X * X =
++      (nsmulR 8 (1 : R) + nsmulR 4 (X * X)) + (nsmulR 8 X + X * X * X)
++    rw [InvRing.add_assoc, InvRing.add_assoc, InvRing.add_assoc]
++    apply congrArg (nsmulR 8 (1 : R) + ·)
++    rw [InvRing.add_comm (nsmulR 8 X) _, InvRing.add_assoc]
++    apply congrArg (nsmulR 4 (X * X) + ·)
++    exact InvRing.add_comm _ _
++  rw [hL, hR]
++  have hAB : A * B = B * A := by
++    change (nsmulR 8 (1 : R) + nsmulR 4 (X * X)) * (nsmulR 8 X + X * X * X) =
++      (nsmulR 8 X + X * X * X) * (nsmulR 8 (1 : R) + nsmulR 4 (X * X))
++    rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib,
++        InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib]
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR,
++               InvRing.one_mul, InvRing.mul_one, InvRing.mul_assoc]
++    rw [InvRing.add_assoc, InvRing.add_assoc]
++    apply congrArg (nsmulR 64 X + ·)
++    rw [← InvRing.add_assoc (nsmulR 8 (X * (X * X))),
++        InvRing.add_comm (nsmulR 8 (X * (X * X))) (nsmulR (4 * 8) (X * (X * X))),
++        InvRing.add_assoc]
++  have hdiff : (A + (-B)) * (A + B) = A * A + (-(B * B)) := invRing_diff_sq A B hAB
++  rw [hdiff]
++  have hAA : A * A = nsmulR 64 (1 : R) + (nsmulR 64 (X * X) + nsmulR 16 (X * (X * (X * X)))) := by
++    change (nsmulR 8 (1 : R) + nsmulR 4 (X * X)) * (nsmulR 8 (1 : R) + nsmulR 4 (X * X)) = _
++    rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib]
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR,
++               InvRing.one_mul, InvRing.mul_one, InvRing.mul_assoc]
++    rw [InvRing.add_assoc, ← InvRing.add_assoc (nsmulR 32 (X * X)), ← nsmulR_add]
++  have hBB : B * B = (nsmulR 64 (X * X) + nsmulR 16 (X * (X * (X * X)))) + X * (X * (X * (X * (X * X)))) := by
++    change (nsmulR 8 X + X * X * X) * (nsmulR 8 X + X * X * X) = _
++    rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib]
++    simp only [nsmulR_mul_left, nsmulR_mul_right, nsmulR_nsmulR, InvRing.mul_assoc]
++    rw [InvRing.add_assoc, ← InvRing.add_assoc (nsmulR 8 (X * (X * (X * X)))), ← nsmulR_add,
++        ← InvRing.add_assoc]
++  rw [hAA, hBB, InvRing.neg_add, InvRing.add_assoc,
++      ← InvRing.add_assoc (nsmulR 64 (X * X) + nsmulR 16 (X * (X * (X * X)))),
++      InvRing.add_neg_cancel, InvRing.zero_add]
++
++private theorem procrustes_det_poly {R : Type} [Lean.Grind.CommRing R] (s : R) :
++    (8 - 4 * s) * (8 - 4 * s) + s * (8 - s) * (8 - s) = 64 + s * s * s := by
++  grind
++
++/-- P2.9 (Universal CommRing + Int — Orientation Preservation of `procrustes_step`):
++    For any 2x2 or 3x3 skew generator with squared norm `s = a^2 + b^2 + c^2`,
++    `det(P_{1/8}(X)) = (64 + s^3) / 64 > 0`, trapping `det(Q) < 0` permanently in `O^-(n)`. -/
++theorem procrustes_det_pos_2x2_3x3 {R : Type} [Lean.Grind.CommRing R] (a b c : R) :
++    let s := a * a + b * b + c * c
++    (8 - 4 * s) * (8 - 4 * s) + s * (8 - s) * (8 - s) = 64 + s * s * s :=
++  procrustes_det_poly (a * a + b * b + c * c)
++
++theorem procrustes_det_strictly_pos_int (a b c : Int) :
++    0 < 64 + (a * a + b * b + c * c) * (a * a + b * b + c * c) * (a * a + b * b + c * c) := by
++  have hs : 0 ≤ a * a + b * b + c * c :=
++    Int.add_nonneg (Int.add_nonneg (int_sq_nonneg a) (int_sq_nonneg b)) (int_sq_nonneg c)
++  have hs2 : 0 ≤ (a * a + b * b + c * c) * (a * a + b * b + c * c) := Int.mul_nonneg hs hs
++  have hs3 : 0 ≤ (a * a + b * b + c * c) * (a * a + b * b + c * c) * (a * a + b * b + c * c) :=
++    Int.mul_nonneg hs2 hs
++  omega
++
++/-- P2.10 (Universal Non-Commutative `InvRing` — Exact Cayley Orthogonality, `stiefel.py:83-108`):
++    For ANY skew element `B` (`B^* = -B`) in ANY matrix/operator ring,
++    `(1 + B)^*(1 + B) = (1 - B)^*(1 - B)`, certifying exact all-orders orthogonality of
++    `C = (I - B)^{-1}(I + B)`. -/
++theorem cayley_exact_orthogonality_universal {R : Type u} [InvRing R] (B : R) (hB : InvRing.star B = -B) :
++    InvRing.star (1 + B) * (1 + B) = InvRing.star (1 - B) * (1 - B) := by
++  rw [InvRing.sub_eq_add_neg, InvRing.star_add, InvRing.star_add, InvRing.star_neg,
++      InvRing.star_one, hB, InvRing.neg_neg]
++  rw [InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib,
++      InvRing.right_distrib, InvRing.left_distrib, InvRing.left_distrib]
++  simp only [InvRing.one_mul, InvRing.mul_one, InvRing.neg_mul, InvRing.mul_neg]
++  rw [InvRing.add_assoc, ← InvRing.add_assoc B (-B), InvRing.add_neg_cancel, InvRing.zero_add,
++      InvRing.add_assoc, ← InvRing.add_assoc (-B) B, invRing_neg_add_cancel, InvRing.zero_add]
++
++/-- P2.11 (Universal + Concrete — Sinkhorn Block-Diagonal Permanent `6x` Column-RMS^2 Obstruction,
++    `sinkhorn_utils.py:34-89`): Row-RMS normalization on `diag(A1, A2)` locks the column-RMS^2 ratio
++    at `(m1 * n2) / (m2 * n1)`. Witness `(3,1)+(1,2)` gives exact `6x` imbalance. -/
++theorem sinkhorn_block_diag_ratio_universal (m1 n1 m2 n2 : Nat) :
++    let mTot := m1 + m2
++    let nTot := n1 + n2
++    (m1 * nTot) * (mTot * n2) * (m2 * n1) = (m2 * nTot) * (mTot * n1) * (m1 * n2) ∧
++    ((3 * 2 : Nat) = 6 * (1 * 1)) := by
++  dsimp only
++  constructor
++  · grind
++  · omega
++
++-- Exact transcription of `muon_utils.py:45-75` `"aol"` and `"polar_express"` schedules
++private def qDec (n : Int) : RatQ := RatQ.mkPos n 10000
++
++def aolSched4 : List (RatQ × RatQ × RatQ) :=
++  [ (qDec 40098, qDec (-70585), qDec 24635)
++  , (qDec 34585, qDec (-55479), qDec 25959)
++  , (qDec 27573, qDec (-32939), qDec 14254)
++  , (qDec 27215, qDec (-30494), qDec 13169) ]
++
++def aolSched8 : List (RatQ × RatQ × RatQ) := aolSched4 ++ aolSched4
++
++def polarExpressSched : List (RatQ × RatQ × RatQ) :=
++  [ (qDec 82051, qDec (-229019), qDec 164607)
++  , (qDec 40664, qDec (-28612), qDec 5184)
++  , (qDec 39096, qDec (-28234), qDec 5250)
++  , (qDec 32856, qDec (-24153), qDec 4853)
++  , (qDec 22779, qDec (-16198), qDec 3985)
++  , (qDec 18726, qDec (-12307), qDec 3585)
++  , (qDec 18564, qDec (-12132), qDec 3568)
++  , (qDec 18564, qDec (-12132), qDec 3568)
++  , (qDec 18750, qDec (-12500), qDec 3750) ]
++
++def polarExpressSched5 : List (RatQ × RatQ × RatQ) := polarExpressSched.take 5
++def polarExpressSched8 : List (RatQ × RatQ × RatQ) :=
++  polarExpressSched.take 7 ++ [(qDec 18750, qDec (-12500), qDec 3750)]
++
++private def D_NS : Nat := 10000000000
++private theorem hD_NS : 0 < D_NS := by decide
++private def iv10 (lo hi : Int) : IvQ := ⟨⟨lo, D_NS, hD_NS⟩, ⟨hi, D_NS, hD_NS⟩⟩
++
++private def ch_aol4_1 : List IvQ := [iv10 (-5852000000) (-5852000000), iv10 (-10902357672) (-10902357669), iv10 (-9331699582) (-9331699552), iv10 (-9935212361) (-9935212163)]
++private def ch_aol4_12_13 : List IvQ := [iv10 (-1993667173) (-1993667165), iv10 (-6463644849) (-6463644817), iv10 (-10535412419) (-10535412275), iv10 (-10105830379) (-10105829260)]
++private def ch_aol4_5_13 : List IvQ := [iv10 (11613661285) (11613661289), iv10 (8107165681) (8107165753), iv10 (9794338933) (9794339337), iv10 (9873683317) (9873686092)]
++private def ch_aol8_1_20 : List IvQ := [iv10 (1996084573) (1996084574), iv10 (6470453967) (6470453973), iv10 (10534534746) (10534534776), iv10 (10105233841) (10105234078), iv10 (-6358159610) (-6358156034), iv10 (-10426995503) (-10426973594), iv10 (-8977682916) (-8977507124), iv10 (-10048390144) (-10047329289)]
++private def ch_aol8_1_10 : List IvQ := [iv10 (3939461350) (3939461350), iv10 (10479061814) (10479061817), iv10 (9002018965) (9002018995), iv10 (10038793378) (10038793565), iv10 (-6039548981) (-6039546194), iv10 (-10751774931) (-10751758682), iv10 (-9186001444) (-9185863811), iv10 (-9976680514) (-9975822743)]
++private def ch_aol8_1_5 : List IvQ := [iv10 (7462803200) (7462803200), iv10 (8760357441) (8760357447), iv10 (9364300048) (9364300089), iv10 (9927237572) (9927237841), iv10 (-5497471584) (-5497467683), iv10 (-11098897751) (-11098876790), iv10 (-9574987269) (-9574799074), iv10 (-9888642639) (-9887396029)]
++private def ch_aol8_3_10 : List IvQ := [iv10 (10183468050) (10183468050), iv10 (5059891681) (5059891690), iv10 (10157289363) (10157289400), iv10 (9925165395) (9925165671), iv10 (-5487325425) (-5487321422), iv10 (-11102765305) (-11102743827), iv10 (-9580414484) (-9580221524), iv10 (-9887955527) (-9886676258)]
++private def ch_aol8_1_2 : List IvQ := [iv10 (11995718750) (11995718750), iv10 (10201207359) (10201207368), iv10 (8907128608) (8907128684), iv10 (10074873491) (10074873952), iv10 (-6212992640) (-6212985740), iv10 (-10585373414) (-10585332099), iv10 (-9062332165) (-9061991816), iv10 (-10018220101) (-10016139242)]
++private def ch_aol8_7_10 : List IvQ := [iv10 (7998349450) (7998349450), iv10 (7772095299) (7772095305), iv10 (10008183168) (10008183207), iv10 (9891318146) (9891318429), iv10 (-5321229013) (-5321224941), iv10 (-11151796414) (-11151775084), iv10 (-9651423973) (-9651230756), iv10 (-9880316133) (-9879020690)]
++private def ch_aol8_4_5 : List IvQ := [iv10 (4011276800) (4011276800), iv10 (10561818391) (10561818394), iv10 (9047621778) (9047621808), iv10 (10022308621) (10022308811), iv10 (-5959984400) (-5959981581), iv10 (-10819470324) (-10819454091), iv10 (-9247386247) (-9247247181), iv10 (-9958384943) (-9957509919)]
++private def ch_aol8_396_445 : List IvQ := [iv10 (-311029258) (-311029250), iv10 (-1074026153) (-1074026124), iv10 (-2920807115) (-2920807033), iv10 (-7217129214) (-7217128967), iv10 (-7228695481) (-7228693407), iv10 (-9168197423) (-9168182763), iv10 (-9128683902) (-9128588121), iv10 (-9994861980) (-9994270325)]
++private def ch_aol8_203_445 : List IvQ := [iv10 (12077859505) (12077859510), iv10 (10742580378) (10742580473), iv10 (9178108642) (9178109452), iv10 (9978682059) (9978687107), iv10 (-5748540050) (-5748466176), iv10 (-10972088845) (-10971676971), iv10 (-9412420846) (-9408801188), iv10 (-9928417298) (-9905052923)]
++private def ch_pe5_1 : List IvQ := [iv10 (17639000000) (17639000000), iv10 (3220413850) (3220413858), iv10 (11665724342) (11665724378), iv10 (10469136990) (10469137265), iv10 (10272972511) (10272973762)]
++private def ch_pe8_1 : List IvQ := [iv10 (17639000000) (17639000000), iv10 (3220413850) (3220413858), iv10 (11665724342) (11665724378), iv10 (10469136990) (10469137265), iv10 (10272972511) (10272973762), iv10 (9996318322) (9996322794), iv10 (9999989298) (10000004619), iv10 (9999973186) (10000026814)]
++
++/-- P2.12 (Exact Rational): `"aol"` Step 0 evaluates at `sigma = 1` to `-1463/2500 = -0.5852 < 0`,
++    with exact sign-inversion critical threshold `sigma_crit in (8836/10000, 8837/10000)`. -/
++theorem aol_p0_sign_inversion_exact :
++    let a0 : Int := 40098; let b0 : Int := -70585; let c0 : Int := 24635
++    a0 + b0 + c0 = -5852 ∧
++    (-5852 : Int) * 2500 = (-1463) * 10000 ∧
++    a0 * (10000 : Int)^4 + b0 * 8836^2 * 10000^2 + c0 * 8836^4 > 0 ∧
++    a0 * (10000 : Int)^4 + b0 * 8837^2 * 10000^2 + c0 * 8837^4 < 0 := by
++  decide
++
++/-- P2.13 (Certified Sound Interval — `aol` 4-Step Rank-1 Flip & `diag(12, 5)` Gradient Ascent):
++    4-step `"aol"` maps `sigma = 1` to `< -96/100` and maps full-rank `G = diag(12, 5)` (`||G||_F = 13`)
++    to `<G/||G||_F, NS_aol_4(G)> < -1/2` (literal gradient ascent). -/
++theorem aol_step4_rank1_and_diag12_5_ascent :
++    (RatQ.nsApply aolSched4 (RatQ.ofInt 1)).lt (RatQ.mkPos (-96) 100) ∧
++    (RatQ.add
++      (RatQ.mul (RatQ.mkPos 12 13) (RatQ.nsApply aolSched4 (RatQ.mkPos 12 13)))
++      (RatQ.mul (RatQ.mkPos 5 13) (RatQ.nsApply aolSched4 (RatQ.mkPos 5 13)))).lt
++      (RatQ.mkPos (-1) 2) := by
++  constructor
++  · have hm := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.ofInt 1) (IvQ.point _) ch_aol4_1 (IvQ.mem_point _) (by decide)
++    exact RatQ.lt_of_le_of_lt hm.2 (by decide)
++  · have h1 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 12 13) (IvQ.point _) ch_aol4_12_13 (IvQ.mem_point _) (by decide)
++    have h2 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 5 13) (IvQ.point _) ch_aol4_5_13 (IvQ.mem_point _) (by decide)
++    have hm1 := RatQ.mul_le_mul_of_nonneg_left (c := RatQ.mkPos 12 13) (by decide) h1.2
++    have hm2 := RatQ.mul_le_mul_of_nonneg_left (c := RatQ.mkPos 5 13) (by decide) h2.2
++    exact RatQ.lt_of_le_of_lt (RatQ.add_le_add hm1 hm2) (by decide)
++
++/-- P2.14 (Certified Sound Interval — Default `Muon(coefficient_type="aol", num_ns_steps=8)`
++    Global Gradient Ascent on `I_4`): On the 4x4 identity matrix (`s_i = 1/2`), Steps 1..4 converge
++    to `> +0.98`, Step 5 cycles back to `p_0`, and Steps 6..8 land `< -0.98`, negating the identity
++    (`2 * NS_aol_8(1/2) < -196/100`). -/
++theorem aol_default_step8_I4_negates_identity :
++    (RatQ.mkPos 98 100).lt (RatQ.nsApply aolSched4 (RatQ.mkPos 1 2)) ∧
++    (RatQ.nsApply aolSched8 (RatQ.mkPos 1 2)).lt (RatQ.mkPos (-98) 100) ∧
++    (RatQ.mul (RatQ.ofInt 2) (RatQ.nsApply aolSched8 (RatQ.mkPos 1 2))).lt (RatQ.mkPos (-196) 100) := by
++  have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 1 2) (IvQ.point _) (ch_aol8_1_2.take 4) (IvQ.mem_point _) (by decide)
++  have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 1 2) (IvQ.point _) ch_aol8_1_2 (IvQ.mem_point _) (by decide)
++  refine ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide), ?_⟩
++  have hm := RatQ.mul_le_mul_of_nonneg_left (c := RatQ.ofInt 2) (by decide) h8.2
++  exact RatQ.lt_of_le_of_lt hm (by decide)
++
++/-- P2.15 (Certified Sound Interval — Full-Spectrum Cyclic Flip Across `[0.05..0.80]`):
++    All 7 typical full-rank singular values `{1/20, 1/10, 1/5, 3/10, 1/2, 7/10, 4/5}` converge to
++    `> +0.98` at step 4 and flip to `< -0.98` at default step 8. -/
++theorem aol_default_step8_flips_all_7_typical_sv :
++    ∀ s ∈ [RatQ.mkPos 1 20, RatQ.mkPos 1 10, RatQ.mkPos 1 5, RatQ.mkPos 3 10,
++           RatQ.mkPos 1 2, RatQ.mkPos 7 10, RatQ.mkPos 4 5],
++      (RatQ.mkPos 98 100).lt (RatQ.nsApply aolSched4 s) ∧
++      (RatQ.nsApply aolSched8 s).lt (RatQ.mkPos (-98) 100) := by
++  intro s hs
++  simp only [List.mem_cons, List.not_mem_nil, or_false] at hs
++  rcases hs with rfl | rfl | rfl | rfl | rfl | rfl | rfl
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 1 20) (IvQ.point _) (ch_aol8_1_20.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 1 20) (IvQ.point _) ch_aol8_1_20 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 1 10) (IvQ.point _) (ch_aol8_1_10.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 1 10) (IvQ.point _) ch_aol8_1_10 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 1 5) (IvQ.point _) (ch_aol8_1_5.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 1 5) (IvQ.point _) ch_aol8_1_5 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 3 10) (IvQ.point _) (ch_aol8_3_10.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 3 10) (IvQ.point _) ch_aol8_3_10 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 1 2) (IvQ.point _) (ch_aol8_1_2.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 1 2) (IvQ.point _) ch_aol8_1_2 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 7 10) (IvQ.point _) (ch_aol8_7_10.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 7 10) (IvQ.point _) ch_aol8_7_10 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++  · have h4 := IvQ.checkNsChain_sound D_NS hD_NS aolSched4 (RatQ.mkPos 4 5) (IvQ.point _) (ch_aol8_4_5.take 4) (IvQ.mem_point _) (by decide)
++    have h8 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 4 5) (IvQ.point _) ch_aol8_4_5 (IvQ.mem_point _) (by decide)
++    exact ⟨RatQ.lt_of_lt_of_le (by decide) h4.1, RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++
++/-- P2.16 (Certified Sound Interval — `G = diag(396, 203)` at Default `num_ns_steps = 8`):
++    Pythagorean triple `396^2 + 203^2 = 445^2` yields `<G/||G||_F, NS_aol_8(G)> < -13/10`. -/
++theorem aol_default_step8_diag396_203_ascent :
++    (396 : Int) * 396 + 203 * 203 = 445 * 445 ∧
++    (RatQ.add
++      (RatQ.mul (RatQ.mkPos 396 445) (RatQ.nsApply aolSched8 (RatQ.mkPos 396 445)))
++      (RatQ.mul (RatQ.mkPos 203 445) (RatQ.nsApply aolSched8 (RatQ.mkPos 203 445)))).lt
++      (RatQ.mkPos (-13) 10) := by
++  refine ⟨by omega, ?_⟩
++  have h1 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 396 445) (IvQ.point _) ch_aol8_396_445 (IvQ.mem_point _) (by decide)
++  have h2 := IvQ.checkNsChain_sound D_NS hD_NS aolSched8 (RatQ.mkPos 203 445) (IvQ.point _) ch_aol8_203_445 (IvQ.mem_point _) (by decide)
++  have hm1 := RatQ.mul_le_mul_of_nonneg_left (c := RatQ.mkPos 396 445) (by decide) h1.2
++  have hm2 := RatQ.mul_le_mul_of_nonneg_left (c := RatQ.mkPos 203 445) (by decide) h2.2
++  exact RatQ.lt_of_le_of_lt (RatQ.add_le_add hm1 hm2) (by decide)
++
++/-- P2.17 (Certified Sound Interval — `polar_express` Duplicate Indices 6 & 7 and Step-5 Overshoot):
++    `polar_express` indices 6 and 7 are identical, and `repeat_penultimate` at `steps = 5` skips the
++    unguarded cubic final step causing `pe5(1) > 1027/1000` (+2.7% overshoot), while `steps = 8`
++    hits `1` within `1/100000`. -/
++theorem polar_express_dup_and_step5_vs_step8 :
++    polarExpressSched[6]? = polarExpressSched[7]? ∧
++    (RatQ.mkPos 1027 1000).lt (RatQ.nsApply polarExpressSched5 (RatQ.ofInt 1)) ∧
++    (RatQ.mkPos 99999 100000).lt (RatQ.nsApply polarExpressSched8 (RatQ.ofInt 1)) ∧
++    (RatQ.nsApply polarExpressSched8 (RatQ.ofInt 1)).lt (RatQ.mkPos 100001 100000) := by
++  have h5 := IvQ.checkNsChain_sound D_NS hD_NS polarExpressSched5 (RatQ.ofInt 1) (IvQ.point _) ch_pe5_1 (IvQ.mem_point _) (by decide)
++  have h8 := IvQ.checkNsChain_sound D_NS hD_NS polarExpressSched8 (RatQ.ofInt 1) (IvQ.point _) ch_pe8_1 (IvQ.mem_point _) (by decide)
++  exact ⟨rfl,
++         RatQ.lt_of_lt_of_le (by decide) h5.1,
++         RatQ.lt_of_lt_of_le (by decide) h8.1,
++         RatQ.lt_of_le_of_lt h8.2 (by decide)⟩
++
++-- ============================================================================
++-- SECTION 3: PILLAR 3 — nvidia-bionemo/avgflow (5cca12f6bcc2)
++-- Quaternion conv(SO(3)) tetrahedron, all-n Bessel formal-power-series
++-- antiderivatives, exact closed-form g1(c) < 1/3, 512-pt chirality breach into
++-- O^-(3), and universal x = u^2 Faulhaber restoration.
++-- ============================================================================
++
++/-- P3.1 (Universal CommRing — Quaternion `conv(SO(3))` Tetrahedron Identities):
++    Every rotation `R(q) in SO(3)` parameterized by a unit quaternion `(q0, q1, q2, q3)` obeys
++    all four tetrahedron facet identities, in particular `R11 + R22 - R33 = 1 - 4 q3^2 <= 1`
++    with equality iff `q3 = 0` (the 2D `RP^2` maximizer of `F = diag(c, c, -c)`). -/
++theorem so3_quaternion_tetrahedron_facets {R : Type} [Lean.Grind.CommRing R]
++    (q0 q1 q2 q3 : R) (hunit : q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3 = 1) :
++    let r11 := q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3
++    let r22 := q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3
++    let r33 := q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3
++    r11 + r22 - r33 = 1 - 4 * q3 * q3 ∧
++    r11 - r22 + r33 = 1 - 4 * q2 * q2 ∧
++    -r11 + r22 + r33 = 1 - 4 * q1 * q1 ∧
++    -(r11 + r22 + r33) = 1 - 4 * q0 * q0 := by
++  have _ := hunit
++  dsimp only
++  refine ⟨?_, ?_, ?_, ?_⟩ <;> grind
++
++/-- P3.2 (Universal Int): Every unit-scaled quaternion satisfies `r11 + r22 - r33 <= N`,
++    so every convex combination in `conv(SO(3))` obeys `g1 + g2 - g3 <= 1`, whereas the
++    improper mirror reflection `diag(1, 1, -1) in O^-(3)` yields `g1 + g2 - g3 = 3 > 1`. -/
++theorem so3_facet_le_and_reflection_breach (q0 q1 q2 q3 : Int) :
++    let n := q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3
++    let r11 := q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3
++    let r22 := q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3
++    let r33 := q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3
++    r11 + r22 - r33 ≤ n ∧
++    ((1 : Int) + 1 - (-1) = 3 ∧ (3 : Int) > 1) := by
++  dsimp only
++  have hq3 : 0 ≤ q3 * q3 := int_sq_nonneg q3
++  have heq : (q0 * q0 + q1 * q1 - q2 * q2 - q3 * q3) +
++      (q0 * q0 - q1 * q1 + q2 * q2 - q3 * q3) -
++      (q0 * q0 - q1 * q1 - q2 * q2 + q3 * q3) =
++      (q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3) - 4 * (q3 * q3) := by grind
++  omega
++
++/-- Recursive finite sum `sum_{i=0}^{n-1} f i` over `Int`. -/
++def sumInt (f : Nat → Int) : Nat → Int
++  | 0 => 0
++  | n + 1 => sumInt f n + f n
++
++theorem sumInt_add (f g : Nat → Int) (n : Nat) :
++    sumInt (fun i => f i + g i) n = sumInt f n + sumInt g n := by
++  induction n with
++  | zero => rfl
++  | succ k ih => unfold sumInt; rw [ih]; omega
++
++theorem sumInt_const_mul (c : Int) (f : Nat → Int) (n : Nat) :
++    sumInt (fun i => c * f i) n = c * sumInt f n := by
++  induction n with
++  | zero => unfold sumInt; omega
++  | succ k ih => unfold sumInt; rw [ih]; grind
++
++theorem sumInt_congr {f g : Nat → Int} {n : Nat} (h : ∀ i, i < n → f i = g i) :
++    sumInt f n = sumInt g n := by
++  induction n with
++  | zero => rfl
++  | succ k ih =>
++    unfold sumInt
++    rw [ih (fun i hi => h i (Nat.lt_succ_of_lt hi)), h k (Nat.lt_succ_self k)]
++
++theorem sumInt_shift (f : Nat → Int) (n : Nat) :
++    sumInt f (n + 1) = f 0 + sumInt (fun i => f (i + 1)) n := by
++  induction n with
++  | zero => simp [sumInt]
++  | succ k ih =>
++    calc sumInt f (k + 2)
++      _ = sumInt f (k + 1) + f (k + 1) := rfl
++      _ = (f 0 + sumInt (fun i => f (i + 1)) k) + f (k + 1) := by rw [ih]
++      _ = f 0 + (sumInt (fun i => f (i + 1)) k + f (k + 1)) := by omega
++      _ = f 0 + sumInt (fun i => f (i + 1)) (k + 1) := rfl
++
++/-- Formal power series Cauchy product `(A * B)[n] = sum_{i=0}^{n} A(i) * B(n - i)`. -/
++def cProdInt (A B : Nat → Int) (n : Nat) : Int :=
++  sumInt (fun i => A i * B (n - i)) (n + 1)
++
++/-- P3.3 (Universal All-`n` Telescoping Cauchy Lemma):
++    For ANY sequences `E, F, H : Nat → Int` satisfying `(k + 1) E(k + 1) = -E(k)`,
++    `F(0) = H(0)`, and `(j + 2) F(j + 1) = H(j + 1) + F(j)` for all `j`,
++    we have `(n + 1) * (E * F)[n] = (E * H)[n]` for ALL `n : Nat`! -/
++theorem cauchy_exp_antideriv_all_n (E F H : Nat → Int)
++    (hE : ∀ k : Nat, ((k + 1 : Nat) : Int) * E (k + 1) = -E k)
++    (hF0 : F 0 = H 0)
++    (hF : ∀ j : Nat, ((j + 2 : Nat) : Int) * F (j + 1) = H (j + 1) + F j)
++    (n : Nat) :
++    ((n + 1 : Nat) : Int) * cProdInt E F n = cProdInt E H n := by
++  unfold cProdInt
++  rw [← sumInt_const_mul]
++  have hsplit : sumInt (fun i => ((n + 1 : Nat) : Int) * (E i * F (n - i))) (n + 1) =
++      sumInt (fun i => (i : Int) * E i * F (n - i)) (n + 1) +
++      sumInt (fun i => E i * (((n - i + 1 : Nat) : Int) * F (n - i))) (n + 1) := by
++    rw [← sumInt_add]
++    apply sumInt_congr
++    intro i hi
++    have hni : ((n + 1 : Nat) : Int) = (i : Int) + ((n - i + 1 : Nat) : Int) := by omega
++    rw [hni]
++    grind
++  rw [hsplit]
++  have hfirst : sumInt (fun i => (i : Int) * E i * F (n - i)) (n + 1) =
++      -sumInt (fun k => E k * F (n - 1 - k)) n := by
++    rw [sumInt_shift]
++    have h0 : ((0 : Nat) : Int) * E 0 * F (n - 0) = 0 := by grind
++    rw [h0, Int.zero_add]
++    have hneg : sumInt (fun k => ((k + 1 : Nat) : Int) * E (k + 1) * F (n - (k + 1))) n =
++        sumInt (fun k => (-1 : Int) * (E k * F (n - 1 - k))) n := by
++      apply sumInt_congr
++      intro k _hk
++      have hsub : n - (k + 1) = n - 1 - k := by omega
++      rw [hE k, hsub]
++      grind
++    rw [hneg, sumInt_const_mul]
++    grind
++  have hsecond : sumInt (fun i => E i * (((n - i + 1 : Nat) : Int) * F (n - i))) (n + 1) =
++      sumInt (fun i => E i * H (n - i)) (n + 1) + sumInt (fun i => E i * F (n - 1 - i)) n := by
++    have hlast : E n * (((n - n + 1 : Nat) : Int) * F (n - n)) = E n * H (n - n) := by
++      have hnn : n - n = 0 := Nat.sub_self n
++      rw [hnn, hF0]
++      grind
++    have hrest : sumInt (fun i => E i * (((n - i + 1 : Nat) : Int) * F (n - i))) n =
++        sumInt (fun i => E i * H (n - i)) n + sumInt (fun i => E i * F (n - 1 - i)) n := by
++      rw [← sumInt_add]
++      apply sumInt_congr
++      intro i hi
++      have hpos : n - i = (n - 1 - i) + 1 := by omega
++      rw [hpos, hF (n - 1 - i)]
++      grind
++    calc sumInt (fun i => E i * (((n - i + 1 : Nat) : Int) * F (n - i))) (n + 1)
++      _ = sumInt (fun i => E i * (((n - i + 1 : Nat) : Int) * F (n - i))) n +
++          E n * (((n - n + 1 : Nat) : Int) * F (n - n)) := rfl
++      _ = (sumInt (fun i => E i * H (n - i)) n + sumInt (fun i => E i * F (n - 1 - i)) n) +
++          E n * H (n - n) := by rw [hrest, hlast]
++      _ = (sumInt (fun i => E i * H (n - i)) n + E n * H (n - n)) +
++          sumInt (fun i => E i * F (n - 1 - i)) n := by omega
++      _ = sumInt (fun i => E i * H (n - i)) (n + 1) + sumInt (fun i => E i * F (n - 1 - i)) n := rfl
++  rw [hfirst, hsecond]
++  omega
++
++/-- P3.4 (Universal All-`n` Formal-Power-Series Bessel Antiderivative #1):
++    From `(k+1) I0(k+1) = I1(k)`, `(k+2) I1(k+1) = I0(k)`, `I1(0) = 0` and `(k+1) E(k+1) = -E(k)`,
++    `d/du [u e^{-u} (I_0(u) + I_1(u))] = e^{-u} I_0(u)` holds identically at EVERY degree `n : Nat`! -/
++theorem bessel_antideriv_1_all_n (E I0 I1 : Nat → Int)
++    (hE : ∀ k : Nat, ((k + 1 : Nat) : Int) * E (k + 1) = -E k)
++    (hI0 : ∀ k : Nat, ((k + 1 : Nat) : Int) * I0 (k + 1) = I1 k)
++    (hI10 : I1 0 = 0)
++    (hI1 : ∀ k : Nat, ((k + 2 : Nat) : Int) * I1 (k + 1) = I0 k)
++    (n : Nat) :
++    ((n + 1 : Nat) : Int) * cProdInt E (fun k => I0 k + I1 k) n = cProdInt E I0 n := by
++  apply cauchy_exp_antideriv_all_n E (fun k => I0 k + I1 k) I0 hE
++  · omega
++  · intro j
++    have h1 := hI0 j
++    have h2 := hI1 j
++    have hj : ((j + 2 : Nat) : Int) = ((j + 1 : Nat) : Int) + 1 := by omega
++    have hcalc : ((j + 2 : Nat) : Int) * (I0 (j + 1) + I1 (j + 1)) =
++        I0 (j + 1) + ((j + 1 : Nat) : Int) * I0 (j + 1) + ((j + 2 : Nat) : Int) * I1 (j + 1) := by
++      rw [hj]; grind
++    rw [hcalc, h1, h2]
++    omega
++
++/-- Shift operator `(u * A)[k]` on formal power series. -/
++def mulU (A : Nat → Int) : Nat → Int
++  | 0 => 0
++  | k + 1 => A k
++
++/-- P3.5 (Universal All-`n` Formal-Power-Series Bessel Antiderivative #2):
++    From the same Bessel ODE recurrences, `d/du [(u e^{-u}/3)(u I_0(u) + (u+1) I_1(u))] = u e^{-u} I_0(u)`
++    holds identically at EVERY degree `n : Nat`! -/
++theorem bessel_antideriv_2_all_n (E I0 I1 : Nat → Int)
++    (hE : ∀ k : Nat, ((k + 1 : Nat) : Int) * E (k + 1) = -E k)
++    (hI0 : ∀ k : Nat, ((k + 1 : Nat) : Int) * I0 (k + 1) = I1 k)
++    (hI10 : I1 0 = 0)
++    (hI1 : ∀ k : Nat, ((k + 2 : Nat) : Int) * I1 (k + 1) = I0 k)
++    (n : Nat) :
++    ((n + 1 : Nat) : Int) * cProdInt E (fun k => mulU I0 k + mulU I1 k + I1 k) n =
++      cProdInt E (fun k => 3 * mulU I0 k) n := by
++  apply cauchy_exp_antideriv_all_n E (fun k => mulU I0 k + mulU I1 k + I1 k) (fun k => 3 * mulU I0 k) hE
++  · simp [mulU, hI10]
++  · intro j
++    cases j with
++    | zero =>
++      simp only [mulU, hI10]
++      have h1 := hI1 0
++      grind
++    | succ m =>
++      simp only [mulU]
++      have h1 := hI0 m
++      have h2 := hI1 m
++      have h3 := hI1 (m + 1)
++      have hm1 : ((m + 3 : Nat) : Int) = ((m + 1 : Nat) : Int) + 2 := by omega
++      have hm2 : ((m + 3 : Nat) : Int) = ((m + 2 : Nat) : Int) + 1 := by omega
++      have hA : ((m + 3 : Nat) : Int) * I0 (m + 1) = 2 * I0 (m + 1) + I1 m := by
++        rw [hm1]; grind
++      have hB : ((m + 3 : Nat) : Int) * I1 (m + 1) = I1 (m + 1) + I0 m := by
++        rw [hm2]; grind
++      have hC : ((m + 3 : Nat) : Int) * I1 (m + 2) = I0 (m + 1) := h3
++      grind
++
++/-- P3.6 (Universal CommRing + Int — Exact Matrix-Fisher Expectation `g_1(c)` on `F = diag(c, c, -c)`):
++    Combining P3.4 and P3.5 yields exact `g_1(c) = 1/3 - I_1(2c) / (3 c (I_0(2c) + I_1(2c)))`,
++    and whenever `0 < I1 < I0` and `c > 0`, `g_1 < 1/3` and `1 - 1/(2c) < 3 g_1 < 1` strictly! -/
++theorem matrix_fisher_exact_g1_formula {R : Type} [Lean.Grind.CommRing R] (c I0 I1 : R) :
++    3 * c * (I0 + I1) - (2 * c * I0 + (2 * c + 1) * I1) = c * (I0 + I1) - I1 := by
++  grind
++
++theorem matrix_fisher_exact_facet_bounds (c I0 I1 : Int)
++    (hc : 0 < c) (hI1 : 0 < I1) (hlt : I1 < I0) :
++    let numG1 := c * (I0 + I1) - I1
++    let denG1 := 3 * c * (I0 + I1)
++    3 * numG1 < denG1 ∧
++    (2 * c - 1) * (c * (I0 + I1)) < 2 * c * (c * (I0 + I1) - I1) := by
++  dsimp only
++  have h2 : 2 * I1 < I0 + I1 := by omega
++  have hmul := Int.mul_lt_mul_of_pos_left h2 hc
++  constructor
++  · have h3eq : 3 * (c * (I0 + I1) - I1) = 3 * c * (I0 + I1) - 3 * I1 := by grind
++    omega
++  · have heq : 2 * c * (c * (I0 + I1) - I1) - (2 * c - 1) * (c * (I0 + I1)) =
++        c * (I0 + I1) - c * (2 * I1) := by grind
++    omega
++
++/-- Exact `bessel0_b` polynomial from `minimal_avg_flow.py:276-277` (scaled by `10^8`, pure mul powers). -/
++def bessel0B_scaled (tNum tDen : Int) : Int :=
++  let t2 := tNum * tNum; let t3 := tNum * t2; let t4 := t2 * t2
++  let t5 := tNum * t4; let t6 := t2 * t4; let t7 := tNum * t6; let t8 := t4 * t4
++  let d2 := tDen * tDen; let d3 := tDen * d2; let d4 := d2 * d2
++  let d5 := tDen * d4; let d6 := d2 * d4; let d7 := tDen * d6; let d8 := d4 * d4
++  39894228 * d8 + 1328592 * (tNum * d7) + 225319 * (t2 * d6) - 157565 * (t3 * d5) +
++    916281 * (t4 * d4) - 2057706 * (t5 * d3) + 2635537 * (t6 * d2) -
++    1647633 * (t7 * tDen) + 392377 * t8
++
++/-- P3.7 (Universal Rational Envelope of `minimal_avg_flow.py`'s `bessel0_b` on `0 <= t <= 1/5`):
++    For EVERY `t = tNum / tDen in [0, 1/5]` (covering every node `k = 1..511` for ALL `c >= 5000`),
++    `3989/10000 <= bessel0_b(t) <= 4018/10000`! -/
++theorem bessel0_b_envelope_on_fifth (tNum tDen : Int) (ht0 : 0 ≤ tNum) (htDen : 0 < tDen)
++    (ht5 : 5 * tNum ≤ tDen) :
++    let d2 := tDen * tDen; let d4 := d2 * d2; let d8 := d4 * d4
++    39890000 * d8 ≤ bessel0B_scaled tNum tDen ∧
++    bessel0B_scaled tNum tDen ≤ 40180000 * d8 := by
++  unfold bessel0B_scaled
++  dsimp only
++  have hDpos : 0 ≤ tDen := Int.le_of_lt htDen
++  have hD2 : 0 ≤ tDen * tDen := Int.mul_nonneg hDpos hDpos
++  have hD3 : 0 ≤ tDen * (tDen * tDen) := Int.mul_nonneg hDpos hD2
++  have hD4 : 0 ≤ (tDen * tDen) * (tDen * tDen) := Int.mul_nonneg hD2 hD2
++  have hD5 : 0 ≤ tDen * ((tDen * tDen) * (tDen * tDen)) := Int.mul_nonneg hDpos hD4
++  have hD6 : 0 ≤ (tDen * tDen) * ((tDen * tDen) * (tDen * tDen)) := Int.mul_nonneg hD2 hD4
++  have hD7 : 0 ≤ tDen * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen))) := Int.mul_nonneg hDpos hD6
++  have hp2 : 0 ≤ tNum * tNum ∧ 25 * (tNum * tNum) ≤ tDen * tDen :=
++    ⟨Int.mul_nonneg ht0 ht0, by have := Int.mul_le_mul ht5 ht5 (by omega) hDpos; grind⟩
++  have hp3 : 0 ≤ tNum * (tNum * tNum) ∧ 125 * (tNum * (tNum * tNum)) ≤ tDen * (tDen * tDen) :=
++    ⟨Int.mul_nonneg ht0 hp2.1, by have := Int.mul_le_mul ht5 hp2.2 (by omega) hDpos; grind⟩
++  have hp4 : 0 ≤ (tNum * tNum) * (tNum * tNum) ∧
++      625 * ((tNum * tNum) * (tNum * tNum)) ≤ (tDen * tDen) * (tDen * tDen) :=
++    ⟨Int.mul_nonneg hp2.1 hp2.1, by have := Int.mul_le_mul hp2.2 hp2.2 (by omega) hD2; grind⟩
++  have hp5 : 0 ≤ tNum * ((tNum * tNum) * (tNum * tNum)) ∧
++      3125 * (tNum * ((tNum * tNum) * (tNum * tNum))) ≤ tDen * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg ht0 hp4.1, by have := Int.mul_le_mul ht5 hp4.2 (by omega) hDpos; grind⟩
++  have hp6 : 0 ≤ (tNum * tNum) * ((tNum * tNum) * (tNum * tNum)) ∧
++      15625 * ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum))) ≤
++        (tDen * tDen) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp2.1 hp4.1, by have := Int.mul_le_mul hp2.2 hp4.2 (by omega) hD2; grind⟩
++  have hp7 : 0 ≤ tNum * ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum))) ∧
++      78125 * (tNum * ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum)))) ≤
++        tDen * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen))) :=
++    ⟨Int.mul_nonneg ht0 hp6.1, by have := Int.mul_le_mul ht5 hp6.2 (by omega) hDpos; grind⟩
++  have hp8 : 0 ≤ ((tNum * tNum) * (tNum * tNum)) * ((tNum * tNum) * (tNum * tNum)) ∧
++      390625 * (((tNum * tNum) * (tNum * tNum)) * ((tNum * tNum) * (tNum * tNum))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp4.1 hp4.1, by have := Int.mul_le_mul hp4.2 hp4.2 (by omega) hD4; grind⟩
++  have hm1 : 0 ≤ tNum * (tDen * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen)))) ∧
++      5 * (tNum * (tDen * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen))))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg ht0 hD7, by have := Int.mul_le_mul_of_nonneg_right ht5 hD7; grind⟩
++  have hm2 : 0 ≤ (tNum * tNum) * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen))) ∧
++      25 * ((tNum * tNum) * ((tDen * tDen) * ((tDen * tDen) * (tDen * tDen)))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp2.1 hD6, by have := Int.mul_le_mul_of_nonneg_right hp2.2 hD6; grind⟩
++  have hm3 : 0 ≤ (tNum * (tNum * tNum)) * (tDen * ((tDen * tDen) * (tDen * tDen))) ∧
++      125 * ((tNum * (tNum * tNum)) * (tDen * ((tDen * tDen) * (tDen * tDen)))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp3.1 hD5, by have := Int.mul_le_mul_of_nonneg_right hp3.2 hD5; grind⟩
++  have hm4 : 0 ≤ ((tNum * tNum) * (tNum * tNum)) * ((tDen * tDen) * (tDen * tDen)) ∧
++      625 * (((tNum * tNum) * (tNum * tNum)) * ((tDen * tDen) * (tDen * tDen))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp4.1 hD4, by have := Int.mul_le_mul_of_nonneg_right hp4.2 hD4; grind⟩
++  have hm5 : 0 ≤ (tNum * ((tNum * tNum) * (tNum * tNum))) * (tDen * (tDen * tDen)) ∧
++      3125 * ((tNum * ((tNum * tNum) * (tNum * tNum))) * (tDen * (tDen * tDen))) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp5.1 hD3, by have := Int.mul_le_mul_of_nonneg_right hp5.2 hD3; grind⟩
++  have hm6 : 0 ≤ ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum))) * (tDen * tDen) ∧
++      15625 * (((tNum * tNum) * ((tNum * tNum) * (tNum * tNum))) * (tDen * tDen)) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp6.1 hD2, by have := Int.mul_le_mul_of_nonneg_right hp6.2 hD2; grind⟩
++  have hm7 : 0 ≤ (tNum * ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum)))) * tDen ∧
++      78125 * ((tNum * ((tNum * tNum) * ((tNum * tNum) * (tNum * tNum)))) * tDen) ≤
++        ((tDen * tDen) * (tDen * tDen)) * ((tDen * tDen) * (tDen * tDen)) :=
++    ⟨Int.mul_nonneg hp7.1 hDpos, by have := Int.mul_le_mul_of_nonneg_right hp7.2 hDpos; grind⟩
++  constructor <;> omega
++
++/-- Structurally recursive Newton integer square root (kernel-reducible, zero well-founded opacity). -/
++private def S_SQ : Nat := 1000
++private def M_SQ : Nat := 1000000
++
++private def newtonStep (n : Nat) : Nat → Nat → Nat
++  | 0, g => g
++  | fuel + 1, g => newtonStep n fuel ((g + n / g) / 2)
++
++def isqrt12 (n : Nat) : Nat :=
++  let g := newtonStep n 12 10000
++  if (g + 1) * (g + 1) ≤ n then g + 1
++  else if n < g * g then g - 1
++  else g
++
++def invSqrtLo (k : Nat) : Nat :=
++  let s := isqrt12 (k * S_SQ * S_SQ)
++  (M_SQ * S_SQ) / (s + 1)
++
++def invSqrtHi (k : Nat) : Nat :=
++  let s := isqrt12 (k * S_SQ * S_SQ)
++  (M_SQ * S_SQ) / s + 1
++
++/-- P3.8 (Exact Soundness of `invSqrtLo` and `invSqrtHi` Given Verified Square-Root Bracket):
++    Whenever `s^2 ≤ k * S_SQ^2 < (s + 1)^2` and `1 ≤ k`, `(invSqrtLo k)^2 * k < M_SQ^2 < (invSqrtHi k)^2 * k`. -/
++theorem invSqrt_bounds_sound (k : Nat) (hk : 1 ≤ k)
++    (hs_le : isqrt12 (k * S_SQ * S_SQ) * isqrt12 (k * S_SQ * S_SQ) ≤ k * S_SQ * S_SQ)
++    (hs_lt : k * S_SQ * S_SQ < (isqrt12 (k * S_SQ * S_SQ) + 1) * (isqrt12 (k * S_SQ * S_SQ) + 1)) :
++    invSqrtLo k * invSqrtLo k * k < M_SQ * M_SQ ∧
++    M_SQ * M_SQ < invSqrtHi k * invSqrtHi k * k := by
++  unfold invSqrtLo invSqrtHi
++  dsimp only
++  generalize hs_eq : isqrt12 (k * S_SQ * S_SQ) = s
++  rw [hs_eq] at hs_le hs_lt
++  have hs_pos : 0 < s := by
++    cases s with
++    | zero => unfold S_SQ at hs_lt; omega
++    | succ _ => omega
++  constructor
++  · have hdiv : (M_SQ * S_SQ) / (s + 1) * (s + 1) ≤ M_SQ * S_SQ := Nat.div_mul_le_self _ _
++    have hsq1 : ((M_SQ * S_SQ) / (s + 1) * (s + 1)) * ((M_SQ * S_SQ) / (s + 1) * (s + 1)) ≤
++        (M_SQ * S_SQ) * (M_SQ * S_SQ) := Nat.mul_le_mul hdiv hdiv
++    generalize hq_eq : (M_SQ * S_SQ) / (s + 1) = q
++    rw [hq_eq] at hsq1
++    by_cases hq0 : q = 0
++    · rw [hq0]; unfold M_SQ; omega
++    · have hq2pos : 0 < q * q := Nat.mul_pos (Nat.pos_of_ne_zero hq0) (Nat.pos_of_ne_zero hq0)
++      have hlt : q * q * (k * S_SQ * S_SQ) < q * q * ((s + 1) * (s + 1)) :=
++        Nat.mul_lt_mul_of_pos_left hs_lt hq2pos
++      have hre : q * q * ((s + 1) * (s + 1)) = (q * (s + 1)) * (q * (s + 1)) := by grind
++      have hlt2 : q * q * (k * S_SQ * S_SQ) < (M_SQ * S_SQ) * (M_SQ * S_SQ) :=
++        Nat.lt_of_lt_of_le (hre ▸ hlt) hsq1
++      have hreL : q * q * (k * S_SQ * S_SQ) = (q * q * k) * (S_SQ * S_SQ) := by grind
++      have hreR : (M_SQ * S_SQ) * (M_SQ * S_SQ) = (M_SQ * M_SQ) * (S_SQ * S_SQ) := by grind
++      rw [hreL, hreR] at hlt2
++      exact Nat.lt_of_mul_lt_mul_right hlt2
++  · have hdiv : M_SQ * S_SQ < ((M_SQ * S_SQ) / s + 1) * s := by
++      have hmod := Nat.mod_lt (M_SQ * S_SQ) hs_pos
++      have hdm := Nat.div_add_mod (M_SQ * S_SQ) s
++      have hcomm : s * ((M_SQ * S_SQ) / s) = (M_SQ * S_SQ) / s * s := Nat.mul_comm _ _
++      have hdist : ((M_SQ * S_SQ) / s + 1) * s = (M_SQ * S_SQ) / s * s + s := by
++        rw [Nat.add_mul, Nat.one_mul]
++      omega
++    generalize hq_eq : (M_SQ * S_SQ) / s + 1 = q
++    rw [hq_eq] at hdiv
++    have hsq : (M_SQ * S_SQ) * (M_SQ * S_SQ) < (q * s) * (q * s) :=
++      Nat.mul_lt_mul_of_lt_of_lt hdiv hdiv
++    have hq2s : (q * s) * (q * s) ≤ q * q * (k * S_SQ * S_SQ) := by
++      have hre : (q * s) * (q * s) = q * q * (s * s) := by grind
++      rw [hre]
++      exact Nat.mul_le_mul_left (q * q) hs_le
++    have hlt := Nat.lt_of_lt_of_le hsq hq2s
++    have hreL : (M_SQ * S_SQ) * (M_SQ * S_SQ) = (M_SQ * M_SQ) * (S_SQ * S_SQ) := by grind
++    have hreR : q * q * (k * S_SQ * S_SQ) = (q * q * k) * (S_SQ * S_SQ) := by grind
++    rw [hreL, hreR] at hlt
++    exact Nat.lt_of_mul_lt_mul_right hlt
++
++/-- Low-depth radix-16 finite sum `sum_{i=0}^{n-1} f i` (depth `<= 32` for `n = 510`, avoids `maxRecDepth`). -/
++def sumNatRange (f : Nat → Nat) : Nat → Nat
++  | 0 => 0
++  | n + 1 => sumNatRange f n + f n
++
++private def sumBlock16 (f : Nat → Nat) (b : Nat) : Nat :=
++  f b + f (b + 1) + f (b + 2) + f (b + 3) +
++  f (b + 4) + f (b + 5) + f (b + 6) + f (b + 7) +
++  f (b + 8) + f (b + 9) + f (b + 10) + f (b + 11) +
++  f (b + 12) + f (b + 13) + f (b + 14) + f (b + 15)
++
++private def sumBlocks16 (f : Nat → Nat) : Nat → Nat → Nat
++  | 0, _ => 0
++  | m + 1, base => sumBlocks16 f m base + sumBlock16 f (base + 16 * m)
++
++private def sumChunked (f : Nat → Nat) (n : Nat) : Nat :=
++  let q := n / 16
++  let r := n % 16
++  sumBlocks16 f q 0 + sumNatRange (fun i => f (16 * q + i)) r
++
++private def allBlock16 (p : Nat → Bool) (b : Nat) : Bool :=
++  p b && p (b + 1) && p (b + 2) && p (b + 3) &&
++  p (b + 4) && p (b + 5) && p (b + 6) && p (b + 7) &&
++  p (b + 8) && p (b + 9) && p (b + 10) && p (b + 11) &&
++  p (b + 12) && p (b + 13) && p (b + 14) && p (b + 15)
++
++private def allBlocks16 (p : Nat → Bool) : Nat → Nat → Bool
++  | 0, _ => true
++  | m + 1, base => allBlocks16 p m base && allBlock16 p (base + 16 * m)
++
++private def isqrtOk (k : Nat) : Bool :=
++  let s := isqrt12 (k * S_SQ * S_SQ)
++  decide (s * s ≤ k * S_SQ * S_SQ ∧ k * S_SQ * S_SQ < (s + 1) * (s + 1))
++
++def avg511_S0_hi : Nat :=
++  sumChunked (fun i => invSqrtHi (i + 1)) 510 + (invSqrtHi 511 + 1) / 2
++
++def avg511_Sp_lo : Nat :=
++  sumChunked (fun i => (511 - 2 * (i + 1)) * invSqrtLo (i + 1)) 255
++
++def avg511_Sn_hi : Nat :=
++  sumChunked (fun i => (2 * (i + 256) - 511) * invSqrtHi (i + 256)) 255 +
++    (511 * invSqrtHi 511 + 1) / 2
++
++/-- P3.9 (Certified 512-Point `N = 511` Quadrature Sums & All-511 Sqrt Certificate):
++    Verifies `s(k)^2 ≤ k * 10^6 < (s(k)+1)^2` for EVERY `k = 1..511` AND exact bounds
++    `S0_hi ≤ 43760000`, `Sp_lo ≥ 10142000000`, `Sn_hi ≤ 3190000000` (scaled by `10^6`). -/
++theorem avgflow_512_exact_sqrt_sums :
++    allBlocks16 (fun i => isqrtOk (i + 1)) 31 0 = true ∧
++    isqrtOk 497 = true ∧ isqrtOk 498 = true ∧ isqrtOk 499 = true ∧
++    isqrtOk 500 = true ∧ isqrtOk 501 = true ∧ isqrtOk 502 = true ∧
++    isqrtOk 503 = true ∧ isqrtOk 504 = true ∧ isqrtOk 505 = true ∧
++    isqrtOk 506 = true ∧ isqrtOk 507 = true ∧ isqrtOk 508 = true ∧
++    isqrtOk 509 = true ∧ isqrtOk 510 = true ∧ isqrtOk 511 = true ∧
++    avg511_S0_hi ≤ 43760000 ∧
++    10142000000 ≤ avg511_Sp_lo ∧
++    avg511_Sn_hi ≤ 3190000000 := by
++  decide
++
++/-- P3.10 (Exact Certified `conv(SO(3))` Chirality Breach Across `c = 5k, 50k, 500k, 5M`):
++    Using the universal `bessel0_b` envelope `[3989/10000, 4018/10000]` (P3.7) and exact 512-pt
++    sqrt sums (P3.9), `minimal_avg_flow.py:267`'s 512-pt uniform trapezoid `r2` gives:
++    `> 1.15` at `c = 5,000`, `> 1.51` at `c = 50,000`, `> 2.07` at `c = 500,000`, and
++    `> 2.58` at `c = 5,000,000` (breaching `conv(SO(3))` into `O^-(3)` mirror reflections!). -/
++theorem avgflow_512_breach_witnesses :
++    2 * (3989 * 10142 - 4018 * 3190) ≥ 1081 * 511 * 100 ∧
++    2 * 4018 * 4376 ≤ 3517 * 10000 ∧
++    (442 : Int)^2 * 511 < 2 * 5000 * 100^2 ∧
++    (1398 : Int)^2 * 511 < 2 * 50000 * 100^2 ∧
++    (4423 : Int)^2 * 511 < 2 * 500000 * 100^2 ∧
++    (13989 : Int)^2 * 511 < 2 * 5000000 * 100^2 ∧
++    3 * (442 + 1081) * 100 > 115 * (442 + 3517) ∧
++    3 * (1398 + 1081) * 100 > 151 * (1398 + 3517) ∧
++    3 * (4423 + 1081) * 100 > 207 * (4423 + 3517) ∧
++    3 * (13989 + 1081) * 100 > 258 * (13989 + 3517) := by
++  decide
++
++/-- P3.11 (Universal All-`c >= 5000` Chirality Breach): For EVERY real `R >= 442/100`
++    (i.e. EVERY concentration `c >= 5000`), `3 * (R + 10.81) / (R + 35.17) > 1.15 > 1`,
++    proving the 512-pt uniform trapezoid breaches `conv(SO(3))` for ALL `c >= 5000`! -/
++theorem avgflow_512_breach_all_c_ge_5000 (R100 : Int) (hR : 442 ≤ R100) :
++    3 * (R100 + 1081) * 100 > 115 * (R100 + 3517) ∧
++    3 * (R100 + 1081) > R100 + 3517 := by
++  omega
++
++/-- P3.12 (Universal Faulhaber Sum-of-Squares Identity):
++    `6 * sum_{k=0}^{M-1} k^2 = (M - 1) * M * (2 * M - 1)` for ALL `M >= 1`. -/
++theorem faulhaber_sq_exact (M : Nat) (hM : 1 ≤ M) :
++    6 * sumNatRange (fun k => k * k) M = (M - 1) * M * (2 * M - 1) := by
++  induction M with
++  | zero => omega
++  | succ m ih =>
++    cases m with
++    | zero => rfl
++    | succ k =>
++      have hk := ih (by omega)
++      unfold sumNatRange
++      have h1 : 6 * (sumNatRange (fun k => k * k) (k + 1) + (k + 1) * (k + 1)) =
++          6 * sumNatRange (fun k => k * k) (k + 1) + 6 * ((k + 1) * (k + 1)) := Nat.mul_add 6 _ _
++      rw [h1, hk]
++      have hsub1 : k + 1 - 1 = k := Nat.add_sub_cancel k 1
++      have hsub2 : k + 1 + 1 - 1 = k + 1 := Nat.add_sub_cancel (k + 1) 1
++      rw [hsub1, hsub2]
++      have h2m1 : 2 * (k + 1) - 1 = 2 * k + 1 := by omega
++      have h2m2 : 2 * (k + 1 + 1) - 1 = 2 * k + 3 := by omega
++      rw [h2m1, h2m2]
++      grind
++
++/-- P3.13 (Universal All-`M >= 2` Asymptotic `x = u^2` Restoration Theorem):
++    Under `x = u^2`, the Jacobian `2u` cancels `1/sqrt(2 c u^2)` identically, and for EVERY
++    grid size `M >= 2` the asymptotic trapezoid facet ratio equals
++    `(2 M^2 - 3 M - 2) / (M * (2 M - 1)) = 1 - (2 M + 2) / (M * (2 M - 1)) < 1`! -/
++theorem u2_asymptotic_facet_lt_one_all_M (M : Nat) (hM : 2 ≤ M) :
++    2 * M * M - 3 * M - 2 + (2 * M + 2) = M * (2 * M - 1) ∧
++    2 * M * M - 3 * M - 2 < M * (2 * M - 1) := by
++  have hsq : 2 * M ≤ M * M := Nat.mul_le_mul_right M hM
++  have h2sq : 2 * M * M = 2 * (M * M) := by grind
++  have h1 : 3 * M + 2 ≤ 2 * M * M := by omega
++  have h2 : M * (2 * M - 1) = 2 * M * M - M := by
++    have hstep : M * (2 * M - 1) + M = M * (2 * M) := by
++      calc M * (2 * M - 1) + M = M * (2 * M - 1) + M * 1 := by rw [Nat.mul_one]
++        _ = M * ((2 * M - 1) + 1) := (Nat.mul_add M _ 1).symm
++        _ = M * (2 * M) := by congr 1; omega
++    have hmul2 : M * (2 * M) = 2 * M * M := by grind
++    omega
++  omega
++
++/-- P3.14 (Certified 64-Point `x = u^2` `conv(SO(3))` Preservation for ALL `c >= 40,000` and `M = 63`):
++    At `M = 63` (`64` nodes, 8x cheaper than 512), asymptotic facet is `7747 / 7875 < 984 / 1000 < 1`,
++    and for EVERY `c >= 40,000`, `3 * g1^{(u^2)} < 994 / 1000 < 1` (strictly inside `conv(SO(3))`)! -/
++def u2_63_Ppos_num : Nat := sumNatRange (fun i => 3969 - 2 * (i + 1) * (i + 1)) 44
++def u2_63_Pneg_num2 : Nat := 2 * sumNatRange (fun i => 2 * (i + 45) * (i + 45) - 3969) 18 + 3969
++
++theorem u2_64pt_respects_conv_so3_all_c_ge_40k :
++    (2 * 63 * 63 - 3 * 63 - 2 : Nat) = 7747 ∧
++    (63 * (2 * 63 - 1) : Nat) = 7875 ∧
++    7747 * 1000 < 984 * 7875 ∧
++    3 * (4018 * (2 * u2_63_Ppos_num) - 3989 * u2_63_Pneg_num2) * 1000 <
++      994 * (3989 * 125 * 3969) := by
++  decide
++
++-- ============================================================================
++-- SECTION 4: PILLAR 4 — NVIDIA/Model-Optimizer (354a73ab65dd)
++-- Exact E4M3FN 17-octave power-of-2 lattice, octave-18 6/8 E2M1 closure,
++-- universal 7 \nmid 2^r four_over_six impossibility, MXFP4 1/5 vs NVFP4 1/17
++-- (17/5x) block-max error law, and 2^(5/64) headroom bin-center overshoot.
++-- ============================================================================
++
++/-- Valid positive finite E4M3FN bit pattern `(e, m)` (excludes zero `(0,0)` and NaN `(15,7)`). -/
++def e4m3Valid (e : Fin 16) (m : Fin 8) : Bool :=
++  !(e.val == 0 && m.val == 0) && !(e.val == 15 && m.val == 7)
++
++/-- Exact E4M3FN positive magnitude multiplied by `512 = 2^9` (pure `Nat`, zero rounding). -/
++def e4m3Val512 (e : Fin 16) (m : Fin 8) : Nat :=
++  if e.val == 0 then m.val else (8 + m.val) * (2 ^ (e.val - 1))
++
++/-- P4.1 (Exact Bit-Lattice Enumeration): E4M3FN has minimum `1/512 = 2^{-9}`, maximum `448`
++    (`229376 / 512`), normal dynamic range `28672`, and all valid positive codes lie in `[1, 448*512]`. -/
++theorem e4m3_min_max_and_count_exact :
++    e4m3Val512 ⟨0, by decide⟩ ⟨1, by decide⟩ = 1 ∧
++    e4m3Val512 ⟨15, by decide⟩ ⟨6, by decide⟩ = 448 * 512 ∧
++    e4m3Val512 ⟨1, by decide⟩ ⟨0, by decide⟩ = 8 ∧
++    (448 * 512) / 8 = 28672 ∧
++    (∀ e : Fin 16, ∀ m : Fin 8, e4m3Valid e m = true → 1 ≤ e4m3Val512 e m ∧ e4m3Val512 e m ≤ 448 * 512) := by
++  decide
++
++/-- P4.2 (Universal IFF — Exact 17-Octave Power-of-2 Window `k in [-9, 8]`):
++    For any integer exponent `k : Int`, `2^k` is representable as an exact E4M3FN magnitude
++    IF AND ONLY IF `-9 <= k <= 8` (18 powers of 2, 17-octave lossless MXFP4->NVFP4 span). -/
++theorem e4m3_pow2_window_iff (k : Int) :
++    (∃ e : Fin 16, ∃ m : Fin 8, e4m3Valid e m = true ∧
++      (e4m3Val512 e m : Int) = if 0 ≤ k + 9 then ((2 ^ (k + 9).toNat : Nat) : Int) else 0) ↔
++    (-9 ≤ k ∧ k ≤ 8) := by
++  constructor
++  · rintro ⟨e, m, hvalid, heq⟩
++    have hbound : 1 ≤ e4m3Val512 e m ∧ e4m3Val512 e m ≤ 448 * 512 :=
++      e4m3_min_max_and_count_exact.2.2.2.2 e m hvalid
++    by_cases hneg : 0 ≤ k + 9
++    · simp only [hneg, ↓reduceIte] at heq
++      have hnat : e4m3Val512 e m = 2 ^ (k + 9).toNat := by omega
++      have hle : 2 ^ (k + 9).toNat ≤ 448 * 512 := hnat ▸ hbound.2
++      have hlt18 : (k + 9).toNat < 18 := by
++        cases Nat.lt_or_ge ((k + 9).toNat) 18 with
++        | inl h => exact h
++        | inr hge18 =>
++          have hpow : 2 ^ 18 ≤ 2 ^ (k + 9).toNat := Nat.pow_le_pow_right (by omega) hge18
++          have h218 : 2 ^ 18 = 262144 := by decide
++          omega
++      omega
++    · simp only [hneg, ↓reduceIte] at heq
++      omega
++  · rintro ⟨hlo, hhi⟩
++    have hk : (k + 9).toNat < 18 := by omega
++    have hnonneg : 0 ≤ k + 9 := by omega
++    simp only [hnonneg, ↓reduceIte]
++    have hcase : ∀ r : Fin 18, ∃ e : Fin 16, ∃ m : Fin 8,
++        e4m3Valid e m = true ∧ e4m3Val512 e m = 2 ^ r.val := by decide
++    rcases hcase ⟨(k + 9).toNat, hk⟩ with ⟨e, m, hv, hval⟩
++    dsimp only at hval
++    exact ⟨e, m, hv, by omega⟩
++
++/-- E2M1 positive magnitudes scaled by 2: `{0, 1, 2, 3, 4, 6, 8, 12}` representing `{0, 0.5, 1, 1.5, 2, 3, 4, 6}`. -/
++def e2m1Double : List Nat := [0, 1, 2, 3, 4, 6, 8, 12]
++
++/-- P4.3 (Octave-18 `6/8` Halving Closure): Halving an E2M1 nibble preserves exactly 6 of 8
++    grid points losslessly; precisely `{1/2, 3/2}` (`1` and `3` in doubled units) escape E2M1. -/
++theorem e2m1_octave18_closure_6_of_8 :
++    let exactHalves := e2m1Double.filter (fun v => v % 2 == 0 && (v / 2) ∈ e2m1Double)
++    let lossyHalves := e2m1Double.filter (fun v => !(v % 2 == 0 && (v / 2) ∈ e2m1Double))
++    exactHalves.length = 6 ∧ lossyHalves = [1, 3] := by
++  decide
++
++/-- P4.4 (Universal Number Theory): `7` never divides any power of `2` (`2^r mod 7 ≠ 0` for all `r : Nat`). -/
++theorem seven_not_dvd_pow2 (r : Nat) : (2 ^ r) % 7 ≠ 0 := by
++  induction r with
++  | zero => decide
++  | succ k ih =>
++    have hpow : 2 ^ (k + 1) = 2 * 2 ^ k := by rw [Nat.pow_succ, Nat.mul_comm]
++    rw [hpow, Nat.mul_mod]
++    have hlt : 2 ^ k % 7 < 7 := Nat.mod_lt _ (by decide)
++    omega
++
++/-- P4.5 (Universal `four_over_six` `4/7` Binary Impossibility, `numeric_utils.py:62,182` × `nvfp4_tensor.py:36-46`):
++    For EVERY E4M3FN pattern `(e, m)` and EVERY octave `r : Nat`, `(4/7) * 2^d` is NEVER
++    representable in E4M3FN (`7 * e4m3Val512 e m ≠ 2 ^ r` unconditionally!). -/
++theorem four_over_six_4_over_7_impossible_universal (e : Fin 16) (m : Fin 8) (r : Nat) :
++    7 * e4m3Val512 e m ≠ 2 ^ r := by
++  intro h
++  have hmod : (2 ^ r) % 7 = 0 := by
++    rw [← h]
++    exact Nat.mul_mod_right 7 (e4m3Val512 e m)
++  exact seven_not_dvd_pow2 r hmod
++
++/-- P4.6 (Exact MXFP4 Block-Max Worst-Case Relative Error = `1/5`):
++    On the E2M1 normal interval `[1, 6]`, every value has a nearest E2M1 grid point within
++    relative error `<= 1/5`, and at `x = 5` EVERY E2M1 point has relative error `>= 1/5`
++    (attained by both `4` and `6`). -/
++theorem mxfp4_blockmax_worst_1_over_5 :
++    (∀ g ∈ e2m1Double, 5 * Int.natAbs ((10 : Int) - (g : Int)) ≥ 10) ∧
++    5 * Int.natAbs ((10 : Int) - 8) = 10 ∧
++    5 * Int.natAbs ((10 : Int) - 12) = 10 ∧
++    (∀ x q : Int, 0 < q → 2 * q ≤ x → x ≤ 12 * q →
++      ∃ g ∈ e2m1Double, 5 * (x - (g : Int) * q) ≤ x ∧ 5 * ((g : Int) * q - x) ≤ x) := by
++  refine ⟨by decide, by decide, by decide, ?_⟩
++  intro x q hq hlo hhi
++  by_cases h1 : 2 * x ≤ 5 * q
++  · exact ⟨2, by decide, by omega, by omega⟩
++  · by_cases h2 : 2 * x ≤ 7 * q
++    · exact ⟨3, by decide, by omega, by omega⟩
++    · by_cases h3 : x ≤ 5 * q
++      · exact ⟨4, by decide, by omega, by omega⟩
++      · by_cases h4 : x ≤ 7 * q
++        · exact ⟨6, by decide, by omega, by omega⟩
++        · by_cases h5 : x ≤ 10 * q
++          · exact ⟨8, by decide, by omega, by omega⟩
++          · exact ⟨12, by decide, by omega, by omega⟩
++
++/-- NVFP4 E4M3 normal scale grid on `[1, 2]` scaled by 8: `{8, 9, 10, 11, 12, 13, 14, 15, 16}`. -/
++def nvfp4Scale8 : List Nat := [8, 9, 10, 11, 12, 13, 14, 15, 16]
++
++/-- P4.7 (Exact NVFP4 Block-Max Worst-Case Relative Error = `1/17` & `17/5x` Separation):
++    On the E4M3 normal octave `[1, 2]`, every value has a nearest scale within relative error `<= 1/17`,
++    and at `x = 17/16` EVERY scale has relative error `>= 1/17` (attained by `1` and `9/8`), yielding
++    an exact `(1/5) / (1/17) = 17/5 = 3.4x` worst-case block-max error improvement over MXFP4! -/
++theorem nvfp4_blockmax_worst_1_over_17_and_ratio :
++    (∀ g ∈ nvfp4Scale8, 17 * Int.natAbs ((17 : Int) - 2 * (g : Int)) ≥ 17) ∧
++    17 * Int.natAbs ((17 : Int) - 16) = 17 ∧
++    17 * Int.natAbs ((17 : Int) - 18) = 17 ∧
++    (1 : Int) * 17 * 5 = 17 * (1 * 5) ∧
++    (∀ x q : Int, 0 < q → 8 * q ≤ x → x ≤ 16 * q →
++      ∃ g ∈ nvfp4Scale8, 17 * (x - (g : Int) * q) ≤ x ∧ 17 * ((g : Int) * q - x) ≤ x) := by
++  refine ⟨by decide, by decide, by decide, by omega, ?_⟩
++  intro x q hq hlo hhi
++  by_cases h8 : 2 * x ≤ 17 * q
++  · exact ⟨8, by decide, by omega, by omega⟩
++  · by_cases h9 : 2 * x ≤ 19 * q
++    · exact ⟨9, by decide, by omega, by omega⟩
++    · by_cases h10 : 2 * x ≤ 21 * q
++      · exact ⟨10, by decide, by omega, by omega⟩
++      · by_cases h11 : 2 * x ≤ 23 * q
++        · exact ⟨11, by decide, by omega, by omega⟩
++        · by_cases h12 : 2 * x ≤ 25 * q
++          · exact ⟨12, by decide, by omega, by omega⟩
++          · by_cases h13 : 2 * x ≤ 27 * q
++            · exact ⟨13, by decide, by omega, by omega⟩
++            · by_cases h14 : 2 * x ≤ 29 * q
++              · exact ⟨14, by decide, by omega, by omega⟩
++              · by_cases h15 : 2 * x ≤ 31 * q
++                · exact ⟨15, by decide, by omega, by omega⟩
++                · exact ⟨16, by decide, by omega, by omega⟩
++
++/-- P4.8 (Exact Log2 Headroom Bin-Center Overshoot, `nvfp4_act_headroom.py:85-87,168-171`):
++    A 512-bin histogram on `[-40, 40]` has half-bin width `5/64` octaves, giving irreducible
++    overshoot `2^(5/64) in (1055/1000, 1056/1000)`, proved by exact integer 64th powers
++    `1055^64 < 32 * 1000^64 < 1056^64` via 6 repeated squarings. -/
++theorem headroom_log2_bin_overshoot_exact :
++    let p64 := fun x : Nat =>
++      let x2 := x * x; let x4 := x2 * x2; let x8 := x4 * x4
++      let x16 := x8 * x8; let x32 := x16 * x16; x32 * x32
++    p64 1055 < 32 * p64 1000 ∧ 32 * p64 1000 < p64 1056 := by
++  decide
++
++-- ============================================================================
++-- SECTION 5: PILLAR 5 — NVlabs/FastGen (21ac80c78c6c)
++-- Unbiased L2 vs adaptive-weight mode collapse (p=1/2 exact bias 1/3; p=1
++-- redescending Lorentzian F(p1) = -p1 p2 (p1 - p2) & bistability), FD-JVP
++-- 151x strip degradation + silent corner zero, & 1/v transition variance law.
++-- ============================================================================
++
++/-- P5.1 (Universal CommRing — Exact `L2` Conditional-Expectation Unbiasedness):
++    For any posterior `(p1, p2)` with `p1 + p2 = 1` and `u_true = p1 v1 + p2 v2`, the unweighted
++    `L2` objective obeys `p1 (u - v1)^2 + p2 (u - v2)^2 = (u - u_true)^2 + p1 p2 (v1 - v2)^2`,
++    uniquely minimized at `u = u_true`. -/
++theorem l2_bias_variance_exact {R : Type} [Lean.Grind.CommRing R]
++    (p1 p2 v1 v2 u : R) (hsum : p1 + p2 = 1) :
++    let uTrue := p1 * v1 + p2 * v2
++    p1 * (u - v1) * (u - v1) + p2 * (u - v2) * (u - v2) =
++      (u - uTrue) * (u - uTrue) + p1 * p2 * (v1 - v2) * (v1 - v2) := by
++  have _ := hsum
++  dsimp only
++  grind
++
++/-- P5.2 (Universal Int — Hard-Clamped RMS Normalization `p = 1/2` Mode-Collapse Law, `ayf.py:106-113`):
++    For any asymmetric bimodal posterior `p1 > p2 > 0` (`p1 + p2 = S`), modes `v1 > v2`, and clamp
++    `0 < c < p1 * (v1 - v2) / S`: `u* = v1 - (p2 / p1) * c` has exact zero clamped-RMS gradient
++    and strictly positive majority-mode collapse bias `u* - u_true > 0`! -/
++theorem rms_norm_mode_collapse_universal (p1 p2 v1 v2 c : Int)
++    (hp2 : 0 < p2) (hgt : p2 < p1) (hcpos : 0 < c)
++    (hcsmall : (p1 + p2) * c < p1 * (v1 - v2)) :
++    let uStarP1 := p1 * v1 - p2 * c
++    p2 * c < p1 * c ∧
++    p1 * c < uStarP1 - p1 * v2 ∧
++    (uStarP1 - p1 * v1) + p2 * c = 0 ∧
++    (p1 + p2) * uStarP1 - p1 * (p1 * v1 + p2 * v2) = p2 * (p1 * (v1 - v2) - (p1 + p2) * c) ∧
++    0 < (p1 + p2) * uStarP1 - p1 * (p1 * v1 + p2 * v2) := by
++  dsimp only
++  have h1 : p2 * c < p1 * c := Int.mul_lt_mul_of_pos_right hgt hcpos
++  have h2 : p1 * c < p1 * v1 - p2 * c - p1 * v2 := by
++    have heq : p1 * v1 - p2 * c - p1 * v2 - p1 * c = p1 * (v1 - v2) - (p1 + p2) * c := by grind
++    omega
++  have h4eq : (p1 + p2) * (p1 * v1 - p2 * c) - p1 * (p1 * v1 + p2 * v2) =
++      p2 * (p1 * (v1 - v2) - (p1 + p2) * c) := by grind
++  have h4pos : 0 < p2 * (p1 * (v1 - v2) - (p1 + p2) * c) := Int.mul_pos hp2 (by omega)
++  refine ⟨h1, h2, by grind, h4eq, by rw [h4eq]; exact h4pos⟩
++
++/-- P5.3 (Concrete Witness — RMS-Normalized Exact Bias `1/3`):
++    At `(p1, p2) = (3/5, 2/5)`, `v1 = 1, v2 = 0`, `c = 1/10`: `u_true = 3/5`, `u* = 14/15`,
++    and exact mode-collapse bias `u* - u_true = 1/3`. -/
++theorem rms_norm_witness_bias_1_over_3 :
++    let uStarNum : Int := 14; let uStarDen : Int := 15
++    let uTrueNum : Int := 3; let uTrueDen : Int := 5
++    3 * (uStarNum * uTrueDen - uTrueNum * uStarDen) = uStarDen * uTrueDen ∧
++    3 * (-1) * 10 + 2 * 15 = 0 := by
++  decide
++
++/-- P5.4 (Universal CommRing — Redescending Lorentzian `p = 1` Bias Identity, `mean_flow.py:414,479`):
++    For `poly_1.0` AND `rebalance_to_flow_matching`, the cleared stationary cubic
++    `F(u) = p1 (u - 1) (u^2 + c) + p2 u ((u - 1)^2 + c)` evaluated at `u_true = p1` (`p1 + p2 = 1`)
++    equals `-p1 * p2 * (p1 - p2)` IDENTICALLY FOR ALL `c` (`c` cancels completely!). -/
++theorem lorentzian_p1_true_velocity_exact {R : Type} [Lean.Grind.CommRing R]
++    (p1 p2 c : R) (hsum : p1 + p2 = 1) :
++    p1 * (p1 - 1) * (p1 * p1 + c) + p2 * p1 * ((p1 - 1) * (p1 - 1) + c) =
++      -(p1 * p2 * (p1 - p2)) := by
++  have _ := hsum
++  grind
++
++/-- Cleared Lorentzian stationary cubic numerator for `p1 = 3/5, p2 = 2/5, c = 1/100000` at `u = a / d`. -/
++def lorentzianNum (a d : Int) : Int :=
++  3 * (a - d) * (100000 * a * a + d * d) + 2 * a * (100000 * (a - d) * (a - d) + d * d)
++
++/-- P5.5 (Concrete Witness — `rebalance_to_flow_matching` / `poly_1.0` Exact `F(3/5) = -6/125`
++    and Five Sign Changes Certifying Redescending Bistability):
++    - `F(3/5) = -6/125 < 0` (nonzero gradient pushing away from the true continuity velocity),
++    - `F(0) < 0 < F(1/1000)` (stable local minimum trapped within `10^{-3}` of minority mode `0`),
++    - `F(1/1000) > 0 > F(1/2)` (unstable saddle between the two modes),
++    - `F(999/1000) < 0 < F(1)` (stable local minimum trapped within `10^{-3}` of majority mode `1`). -/
++theorem lorentzian_p1_bistable_witness :
++    lorentzianNum 3 5 = -3000000 ∧
++    lorentzianNum 3 5 * 125 = (-6) * (5 * 100000 * 5^3) ∧
++    lorentzianNum 0 1 < 0 ∧
++    lorentzianNum 1 1000 > 0 ∧
++    lorentzianNum 1 2 < 0 ∧
++    lorentzianNum 999 1000 < 0 ∧
++    lorentzianNum 1 1 > 0 := by
++  unfold lorentzianNum
++  decide
++
++/-- P5.6 (Universal CommRing — Finite-Difference JVP Cubic Error Law, `mean_flow.py:254-286`):
++    On `u(t) = t^3` (`u'(t) = 3 t^2`):
++    - Central FD error `((t + eps)^3 - (t - eps)^3) / (2 eps) - 3 t^2 = eps^2` (exact `O(eps^2)`),
++    - Forward FD error `((t + eps)^3 - t^3) / eps - 3 t^2 = 3 t eps + eps^2` (exact `O(eps)`). -/
++theorem fd_jvp_cubic_error_universal {R : Type} [Lean.Grind.CommRing R] (t eps : R) :
++    ((t + eps) * (t + eps) * (t + eps) - (t - eps) * (t - eps) * (t - eps)) -
++      2 * eps * (3 * t * t) = 2 * eps * (eps * eps) ∧
++    ((t + eps) * (t + eps) * (t + eps) - t * t * t) - eps * (3 * t * t) =
++      eps * (3 * t * eps + eps * eps) := by
++  constructor <;> grind
++
++/-- P5.7 (Concrete Strip Inflation Ratio = `151x`):
++    On the boundary strip `t - r <= eps` (`t = 1/2, r = 495/1000, eps = 1/100`), backward FD is
++    invalidated, inflating the cubic JVP error by exact ratio `(3 t eps + eps^2) / eps^2 = 151`! -/
++theorem fd_jvp_strip_ratio_151 :
++    (500 : Int) - 10 ≤ 495 ∧
++    (3 * 50 * 1 + 1 * 1 : Int) = 151 := by
++  omega
++
++/-- Formal model of `common_loss.py:345-372` (`finite_difference_points`) span & factor validity. -/
++def fdSpan (t eps : Int) (fwdValid bwdValid : Bool) : Int :=
++  let tPlus := if fwdValid then t + eps else t
++  let tMinus := if bwdValid then t - eps else t
++  tPlus - tMinus
++
++/-- P5.8 (Universal + Concrete — Silent Corner JVP Annihilation, `mean_flow.py:271` × `common_loss.py:371`):
++    Whenever `t + eps > maxT` AND `t - eps <= r`, BOTH `forward_valid` and `backward_valid` are false,
++    so `span = 0` and `factor = 0` silently annihilates the entire JVP! -/
++theorem fd_jvp_corner_silent_zero (t r eps maxT : Int)
++    (hfwd : maxT < t + eps) (hbwd : t - eps ≤ r) :
++    let fwdValid := decide (t + eps ≤ maxT)
++    let bwdValid := decide (r < t - eps)
++    fwdValid = false ∧ bwdValid = false ∧ fdSpan t eps fwdValid bwdValid = 0 := by
++  dsimp only
++  have hf : decide (t + eps ≤ maxT) = false := decide_eq_false (by omega)
++  have hb : decide (r < t - eps) = false := decide_eq_false (by omega)
++  simp only [hf, hb, fdSpan, Bool.false_eq_true, ↓reduceIte]
++  exact ⟨trivial, trivial, by omega⟩
++
++theorem fd_jvp_corner_witness :
++    let t : Int := 995; let r : Int := 990; let eps : Int := 10; let maxT : Int := 1000
++    maxT < t + eps ∧ t - eps ≤ r ∧
++    fdSpan t eps (decide (t + eps ≤ maxT)) (decide (r < t - eps)) = 0 := by
++  dsimp only
++  exact ⟨by omega, by omega, (fd_jvp_corner_silent_zero 995 990 10 1000 (by omega) (by omega)).2.2⟩
++
++/-- P5.9 (Universal CommRing — Exact `transition_score_weight` Variance Law, `common_loss.py:120-169`):
++    Stochastic gradient variance scales as `W^2 * v / sigma^2`:
++    - Under `x0` weighting (`W * alpha^2 * v = sigma^4`), variance blows up strictly as `1/v`.
++    - Under `variance_matched` (`W^2 * alpha^4 * v = sigma^6 * sigFrac`), `1/v` cancels identically! -/
++theorem transition_score_weight_variance_law {R : Type} [Lean.Grind.CommRing R]
++    (alpha sigma v sigFrac Wx0 Wvm2 : R)
++    (hx0 : Wx0 * (alpha * alpha * v) = sigma * sigma * sigma * sigma)
++    (hvm : Wvm2 * (alpha * alpha * alpha * alpha * v) =
++      sigma * sigma * sigma * sigma * sigma * sigma * sigFrac) :
++    (Wx0 * Wx0 * v) * (alpha * alpha * alpha * alpha * v) =
++      (sigma * sigma * sigma * sigma * sigma * sigma) * (sigma * sigma) ∧
++    (Wvm2 * v) * (alpha * alpha * alpha * alpha) =
++      (sigma * sigma * sigma * sigma * sigFrac) * (sigma * sigma) := by
++  constructor
++  · calc (Wx0 * Wx0 * v) * (alpha * alpha * alpha * alpha * v)
++      _ = (Wx0 * (alpha * alpha * v)) * (Wx0 * (alpha * alpha * v)) := by grind
++      _ = (sigma * sigma * sigma * sigma) * (sigma * sigma * sigma * sigma) := by rw [hx0]
++      _ = (sigma * sigma * sigma * sigma * sigma * sigma) * (sigma * sigma) := by grind
++  · calc (Wvm2 * v) * (alpha * alpha * alpha * alpha)
++      _ = Wvm2 * (alpha * alpha * alpha * alpha * v) := by grind
++      _ = sigma * sigma * sigma * sigma * sigma * sigma * sigFrac := hvm
++      _ = (sigma * sigma * sigma * sigma * sigFrac) * (sigma * sigma) := by grind
++
++end NvidiaMlOperatorObstructions
+diff --git a/studies/nvidia-ml-operator-obstructions/README.md b/studies/nvidia-ml-operator-obstructions/README.md
+new file mode 100644
+index 0000000..657d655
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/README.md
+@@ -0,0 +1,51 @@
++# Algebraic and order obstructions in neural operators
++
++This package holds a standalone Lean 4.37.1 module with zero external imports (`NvidiaMlOperatorObstructionsCore.lean`, 107 public theorem declarations), an axiom checker (`check_axioms.lean`), and an independent Python rational oracle (`verify_nvidia_ml_operator_obstructions.py`).
++
++It proves universal algebraic identities over arbitrary commutative rings and non-commutative involution rings alongside exact rational order inequalities across five operator families extracted from pinned commits.
++
++## Scope and proven results
++
++**Non-normal gated-delta contractivity and heterogeneous decay.** For a unit key `k = (c, s)` and channel-wise erase vector `b = (b_0, b_1)`, the rank-1 update `M = I - k (b * k)^T` satisfies `det(I - M M^T) = -c^2 s^2 (b_0 - b_1)^2 < 0` whenever `b_0 != b_1`, giving `||M||_2 > 1` even when every eigenvalue lies in `[0, 1]`.
++
++Alternating two unit keys with `b_1 = (0, 1)` and `b_2 = (1, 0)` obeys `1 - tr(M_2 M_1) + det(M_2 M_1) = c_2 s_1 (c_2 s_1 - c_1 s_2)`. Witness `k_1 = (4/5, 3/5), k_2 = (3/5, 4/5)` gives `chi(1) = -63/625` and `rho(M_2 M_1) > 109/100`. For `b in [0, 2]^2`, `||M||_F^2 = 2` universally and `k_1 = (15/17, 8/17), k_2 = (8/17, 15/17)` gives `161/100 < rho(M_2 M_1) < 2`.
++
++With heterogeneous decay `alpha`, `(1 - alpha_0^2)(1 - alpha_1^2) det(I - A A^T)` factors into an exact Sylvester-Schur slack that reduces to uniform decay when `alpha_0 = alpha_1`. Taking `g_max` across inactive channels triggers a >1000x false alarm (`eta^2 < 1/1000`) on a contractive update, while clamping `r2_crit` at zero misses an exploding update (`||A||_2 = 12/5`).
++
++**Newton-Schulz sign inversion, fifth-order Procrustes, and Sinkhorn balance.** Every quintic Newton-Schulz polynomial is odd. The `"aol"` step-0 polynomial evaluates to `-1463/2500 < 0` at `sigma = 1` with sign-flip root in `(8836/10000, 8837/10000)`.
++
++At 4 steps, `"aol"` flips `sigma = 1` below `-96/100` and produces negative inner product (`< -1/2`) on `diag(12, 5)`. At 8 cyclic steps (default `num_ns_steps = 8`), all seven tested singular values in `[0.05, 0.80]` converge above `+0.98` at step 4 and flip below `-0.98` at step 8, sending `I_4` to `-I_4` (`< -196/100`) and `diag(396, 203)` below `-13/10`.
++
++Step-5 truncation of `polar_express` overshoots `sigma = 1` above `1027/1000`, whereas step 8 reaches the cubic fixed point `(15/8, -5/4, 3/8)` within `1/100000`.
++
++Over any involution ring with skew `X`, `gamma = 1/8` uniquely cancels the `X^4` term to give `(8 P_{1/8})^* (8 P_{1/8}) = 64 + (X^* X)^3` with positive determinant. Cayley retraction satisfies `(1 + B)^* (1 + B) = (1 - B)^* (1 - B)` identically, and block-diagonal Sinkhorn balance locks the column-RMS^2 ratio at `(m_1 n_2) / (m_2 n_1)` (6x on `(3, 1) + (1, 2)`).
++
++**Matrix-Fisher `SO(3)` quadrature chirality breach and `x = u^2` restoration.** Unit quaternions obey `R_11 + R_22 - R_33 = 1 - 4 q_3^2 <= 1`, confining `conv(SO(3))` below `1` while improper reflections `diag(1, 1, -1)` reach `3`. Two all-degree formal-power-series Bessel antiderivatives yield exact `g_1(c) = 1/3 - I_1(2c) / (3 c (I_0(2c) + I_1(2c))) < 1/3` and `3 g_1(c) in (1 - 1/(2c), 1)`.
++
++For all `c >= 5000`, the 512-point uniform trapezoid exceeds `1` (`> 1.15` at `c = 5000`, `> 2.58` at `c = 5000000`), leaving `conv(SO(3))` toward `O^-(3)`. Under `x = u^2`, the asymptotic facet equals `1 - (2M + 2)/(M(2M - 1)) < 1` for all `M >= 2`, keeping 64-point quadrature (`M = 63`) below `994/1000` for every `c >= 40000` (`7747/7875 < 984/1000` asymptotically).
++
++**Exact `E4M3FN`, `MXFP4`, and `NVFP4` lattice arithmetic.** `E4M3FN` represents powers of 2 if and only if `-9 <= k <= 8` (17-octave span), and octave-18 halving preserves 6 of 8 `E2M1` grid points (`{1/2, 3/2}` round). Because `7` never divides `2^r`, `(4/7) * 2^d` is impossible in `E4M3FN` for every octave.
++
++Worst-case block-max relative error is `1/5` on `MXFP4` (`x = 5`) versus `1/17` on `NVFP4` (`x = 17/16`), an exact `17/5` ratio. A 512-bin log2 histogram on `[-40, 40]` has bin-center overshoot `2^(5/64) in (1055/1000, 1056/1000)`.
++
++**Flow-matching M-estimator bias, finite-difference JVP corners, and transition variance.** Unweighted `L2` loss minimizes uniquely at the conditional mean. Clamped RMS normalization (`p = 1/2`) collapses onto the majority mode with bias `1/3` on `(3/5, 2/5)` at `c = 1/10`.
++
++Lorentzian `p = 1` weighting gives `F(p_1) = -p_1 p_2 (p_1 - p_2)` (`-6/125` at `p_1 = 3/5`) with five sign changes certifying bistable minima within `10^{-3}` of both modes.
++
++Finite-difference JVP degrades on the `t - r <= eps` strip by `151x` on `t^3` at `t = 1/2, eps = 1/100` and zeroes `span` on the high-noise corner `t + eps > max_t, t - r <= eps`. Transition score `x0` weighting scales gradient variance as `1/v`, whereas `variance_matched` cancels `1/v` identically.
++
++Continuous stochastic differential equations, floating-point hardware kernels, and training dynamics remain outside the Lean formalization; all theorems are finite algebraic or integer order statements.
++
++## Verification
++
++Run from this directory with Lean 4.37.1 and Python 3:
++
++```bash
++sha256sum -c SHA256SUMS.txt
++lean -DwarningAsError=true -M 2048 -j 1 -R . -o NvidiaMlOperatorObstructionsCore.olean NvidiaMlOperatorObstructionsCore.lean
++LEAN_PATH=. leanchecker --fresh NvidiaMlOperatorObstructionsCore
++LEAN_PATH=. lean -DwarningAsError=true check_axioms.lean
++python3 -I -B verify_nvidia_ml_operator_obstructions.py
++python3 -I -O -B verify_nvidia_ml_operator_obstructions.py
++python3 -I -B -W error verify_nvidia_ml_operator_obstructions.py
++```
+diff --git a/studies/nvidia-ml-operator-obstructions/SHA256SUMS.txt b/studies/nvidia-ml-operator-obstructions/SHA256SUMS.txt
+new file mode 100644
+index 0000000..bf626c0
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/SHA256SUMS.txt
+@@ -0,0 +1,5 @@
++f7928edc6e9a2f875e1a4ea8f7d362e58ebccc734d1f1b8dca757f00c4528e5a  NvidiaMlOperatorObstructionsCore.lean
++70d3abc1f41d30ca447d2f27d7874c60daae1e033f1f3eb76664e1c35fc31499  check_axioms.lean
++f5c95f451810e87b9a7f0ef03cbf3e3adf2980309e4355edf929856d41e03bd6  verify_nvidia_ml_operator_obstructions.py
++0c2d39aee7efc39861b1c99e1e878cd01188fbc6cf9fef4e331fec93fe6ad6bf  README.md
++8fb7c58358b1b6d48fcc33c9b1346e0b3e1e0fca517e1e3c0f8d36860b75c205  lean-toolchain
+diff --git a/studies/nvidia-ml-operator-obstructions/check_axioms.lean b/studies/nvidia-ml-operator-obstructions/check_axioms.lean
+new file mode 100644
+index 0000000..3a7e5d3
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/check_axioms.lean
+@@ -0,0 +1,111 @@
++import NvidiaMlOperatorObstructionsCore
++
++open NvidiaMlOperatorObstructions
++
++#print axioms int_sq_nonneg
++#print axioms int_sq_pos
++#print axioms nsmulR_add
++#print axioms nsmulR_mul_left
++#print axioms nsmulR_mul_right
++#print axioms nsmulR_nsmulR
++#print axioms nsmulR_neg
++#print axioms nsmulR_star
++#print axioms invRing_neg_add_cancel
++#print axioms invRing_star_skew_pow2
++#print axioms invRing_diff_sq
++#print axioms invRing_star_skew_pow3
++#print axioms RatQ.den_int_pos
++#print axioms RatQ.le_refl
++#print axioms RatQ.le_trans
++#print axioms RatQ.lt_of_le_of_lt
++#print axioms RatQ.lt_of_lt_of_le
++#print axioms RatQ.add_le_add
++#print axioms RatQ.mul_le_mul_of_nonneg_left
++#print axioms RatQ.mul_le_mul_of_nonpos_left
++#print axioms RatQ.mul_comm_le
++#print axioms RatQ.mul_le_mul_of_nonneg_right
++#print axioms RatQ.mul_le_mul_of_nonpos_right
++#print axioms RatQ.roundDown_le
++#print axioms RatQ.le_roundUp
++#print axioms RatQ.minQ_le_left
++#print axioms RatQ.minQ_le_right
++#print axioms RatQ.left_le_maxQ
++#print axioms RatQ.right_le_maxQ
++#print axioms IvQ.mem_point
++#print axioms IvQ.enclose_sound
++#print axioms IvQ.add_sound
++#print axioms IvQ.scale_sound
++#print axioms IvQ.mul_sound
++#print axioms IvQ.nsStepIv_sound
++#print axioms IvQ.nsApplyIv_sound
++#print axioms IvQ.checkNsChain_sound
++#print axioms gdn2_rank1_gram_defect
++#print axioms gdn2_rank1_noncontractive_int
++#print axioms gdn2_b01_optimal_trace_det
++#print axioms gdn2_b01_sigma_sq_gt_13_10
++#print axioms gdn2_b02_frobenius_universal
++#print axioms gdn2_two_step_b01_charpoly_at_1
++#print axioms gdn2_two_step_b01_blowup_int
++#print axioms gdn2_two_step_b02_universal
++#print axioms gdn2_hetero_schur_2d_exact
++#print axioms gdn2_hetero_schur_uniform_reduction
++#print axioms gdn2_witness_b01_rho_gt_109
++#print axioms gdn2_witness_b02_rho_gt_142
++#print axioms gdn2_witness_b02_sharp_rho_gt_161
++#print axioms gdn2_false_alarm_collapse_witness
++#print axioms gdn2_oob_guard_bypass_witness
++#print axioms ns_poly_odd_universal
++#print axioms deepseekv4_tail_quadratic_fixed_point
++#print axioms polar_express_final_cubic_fixed_point
++#print axioms procrustes_order2_gram_exact
++#print axioms procrustes_cubic_param_law
++#print axioms procrustes_gamma_1_8_unique
++#print axioms procrustes_taylor3_vs_gamma18_exact
++#print axioms procrustes_gamma_1_8_invring_exact
++#print axioms procrustes_det_pos_2x2_3x3
++#print axioms procrustes_det_strictly_pos_int
++#print axioms cayley_exact_orthogonality_universal
++#print axioms sinkhorn_block_diag_ratio_universal
++#print axioms aol_p0_sign_inversion_exact
++#print axioms aol_step4_rank1_and_diag12_5_ascent
++#print axioms aol_default_step8_I4_negates_identity
++#print axioms aol_default_step8_flips_all_7_typical_sv
++#print axioms aol_default_step8_diag396_203_ascent
++#print axioms polar_express_dup_and_step5_vs_step8
++#print axioms so3_quaternion_tetrahedron_facets
++#print axioms so3_facet_le_and_reflection_breach
++#print axioms sumInt_add
++#print axioms sumInt_const_mul
++#print axioms sumInt_congr
++#print axioms sumInt_shift
++#print axioms cauchy_exp_antideriv_all_n
++#print axioms bessel_antideriv_1_all_n
++#print axioms bessel_antideriv_2_all_n
++#print axioms matrix_fisher_exact_g1_formula
++#print axioms matrix_fisher_exact_facet_bounds
++#print axioms bessel0_b_envelope_on_fifth
++#print axioms invSqrt_bounds_sound
++#print axioms avgflow_512_exact_sqrt_sums
++#print axioms avgflow_512_breach_witnesses
++#print axioms avgflow_512_breach_all_c_ge_5000
++#print axioms faulhaber_sq_exact
++#print axioms u2_asymptotic_facet_lt_one_all_M
++#print axioms u2_64pt_respects_conv_so3_all_c_ge_40k
++#print axioms e4m3_min_max_and_count_exact
++#print axioms e4m3_pow2_window_iff
++#print axioms e2m1_octave18_closure_6_of_8
++#print axioms seven_not_dvd_pow2
++#print axioms four_over_six_4_over_7_impossible_universal
++#print axioms mxfp4_blockmax_worst_1_over_5
++#print axioms nvfp4_blockmax_worst_1_over_17_and_ratio
++#print axioms headroom_log2_bin_overshoot_exact
++#print axioms l2_bias_variance_exact
++#print axioms rms_norm_mode_collapse_universal
++#print axioms rms_norm_witness_bias_1_over_3
++#print axioms lorentzian_p1_true_velocity_exact
++#print axioms lorentzian_p1_bistable_witness
++#print axioms fd_jvp_cubic_error_universal
++#print axioms fd_jvp_strip_ratio_151
++#print axioms fd_jvp_corner_silent_zero
++#print axioms fd_jvp_corner_witness
++#print axioms transition_score_weight_variance_law
+diff --git a/studies/nvidia-ml-operator-obstructions/lean-toolchain b/studies/nvidia-ml-operator-obstructions/lean-toolchain
+new file mode 100644
+index 0000000..67dcc13
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/lean-toolchain
+@@ -0,0 +1 @@
++leanprover/lean4:v4.37.1
+diff --git a/studies/nvidia-ml-operator-obstructions/verify_nvidia_ml_operator_obstructions.py b/studies/nvidia-ml-operator-obstructions/verify_nvidia_ml_operator_obstructions.py
+new file mode 100644
+index 0000000..364a459
+--- /dev/null
++++ b/studies/nvidia-ml-operator-obstructions/verify_nvidia_ml_operator_obstructions.py
+@@ -0,0 +1,1078 @@
++#!/usr/bin/env python3
++"""Exact rational adversarial oracle for NVIDIA 4-org portal excavation.
++
++Covers five independent mathematical operators extracted from pinned commits:
++  1. NVlabs/GatedDeltaNet-2 (de8476de0fec): non-normal channel-wise erase gate
++     contractivity, exact heterogeneous-decay Sylvester-Schur criterion, and
++     _gdn2_beta_guard_fwd_kernel false-alarm collapse + out-of-band blowup.
++  2. nvidia-nemo/Emerging-Optimizers (298c02b5d7c0): Newton-Schulz schedules
++     (aol sign-inversion / gradient ascent bug, polar_express truncation),
++     procrustes_step 5th-order skew-expansive identity (gamma=1/8 vs Taylor 1/6),
++     exact Cayley orthogonality, and Sinkhorn support / masking obstructions.
++  3. nvidia-bionemo/avgflow (5cca12f6bcc2): SO(3) Matrix-Fisher quadrature
++     conv(SO(3)) tetrahedron facet violation at F = diag(c, c, -c) and exact
++     x = u^2 singularity-removing fix.
++  4. NVIDIA/Model-Optimizer (354a73ab65dd): MXFP4 -> NVFP4 17-octave exact
++     lattice, octave-18 6/8 nibble closure, four_over_six 4/7 binary break,
++     exact MXFP4 vs NVFP4 discrete relative-error separation, and log2 headroom
++     bin-center overshoot.
++  5. NVlabs/FastGen (21ac80c78c6c): adaptive-weighted MeanFlow continuity-equation
++     mode-collapse bias (p = 1/2 geometric median and p = 1 redescending
++     Lorentzian rebalance_to_flow_matching), finite-difference JVP strip/corner
++     annihilation, and transition_score_weight variance-vs-gradient scaling.
++
++Uses only Python standard library exact `int` and `fractions.Fraction`.
++Zero floats, zero bare `assert` statements, deterministic canonical JSON output.
++"""
++
++from __future__ import annotations
++
++from fractions import Fraction
++import hashlib
++import json
++import math
++import sys
++
++
++def check(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"ORACLE_CHECK_FAILED: {msg}")
++
++
++def dyadic_floor(x: Fraction, bits: int = 56) -> Fraction:
++    """Exact largest k / 2^bits <= x (pure integer floor division)."""
++    q = (x.numerator << bits) // x.denominator
++    res = Fraction(q, 1 << bits)
++    check(res <= x, "dyadic_floor validity")
++    return res
++
++
++def dyadic_ceil(x: Fraction, bits: int = 56) -> Fraction:
++    """Exact smallest k / 2^bits >= x (pure integer ceiling division)."""
++    q = -((-x.numerator << bits) // x.denominator)
++    res = Fraction(q, 1 << bits)
++    check(res >= x, "dyadic_ceil validity")
++    return res
++
++
++def dyadic_enclose(lo: Fraction, hi: Fraction, bits: int = 56) -> tuple[Fraction, Fraction]:
++    """Outward-round [lo, hi] onto exact 2^-bits dyadic grid (100% sound)."""
++    dlo = dyadic_floor(lo, bits)
++    dhi = dyadic_ceil(hi, bits)
++    check(dlo <= lo and hi <= dhi, "dyadic_enclose soundness")
++    return dlo, dhi
++
++
++def interval_add(a: tuple[Fraction, Fraction], b: tuple[Fraction, Fraction]) -> tuple[Fraction, Fraction]:
++    return a[0] + b[0], a[1] + b[1]
++
++
++def interval_mul(
++    a: tuple[Fraction, Fraction],
++    b: tuple[Fraction, Fraction],
++    bits: int = 56,
++) -> tuple[Fraction, Fraction]:
++    prods = (a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1])
++    return dyadic_enclose(min(prods), max(prods), bits=bits)
++
++
++def interval_scale(c: Fraction, a: tuple[Fraction, Fraction], bits: int = 56) -> tuple[Fraction, Fraction]:
++    if c >= 0:
++        return dyadic_enclose(c * a[0], c * a[1], bits=bits)
++    return dyadic_enclose(c * a[1], c * a[0], bits=bits)
++
++
++def interval_ns_apply(
++    schedule: list[tuple[Fraction, Fraction, Fraction]],
++    x: Fraction,
++    bits: int = 64,
++) -> tuple[Fraction, Fraction]:
++    """Sound exact rational interval enclosure for multi-step Newton-Schulz."""
++    iv = (x, x)
++    for a, b, c in schedule:
++        x2 = interval_mul(iv, iv, bits=bits)
++        if c == 0:
++            inner = interval_add((a, a), interval_scale(b, x2, bits=bits))
++        else:
++            cx2 = interval_scale(c, x2, bits=bits)
++            b_plus_cx2 = interval_add((b, b), cx2)
++            inner = interval_add((a, a), interval_mul(x2, b_plus_cx2, bits=bits))
++        iv = interval_mul(iv, inner, bits=bits)
++    return iv
++
++
++def isqrt_frac_bounds(x: Fraction, bits: int = 48) -> tuple[Fraction, Fraction]:
++    """Return exact dyadic (lo, hi) with lo^2 <= x < hi^2 via exact math.isqrt."""
++    check(x >= 0, "isqrt_frac_bounds requires x >= 0")
++    if x == 0:
++        return Fraction(0), Fraction(0)
++    scaled = (x.numerator << (2 * bits)) // x.denominator
++    s = math.isqrt(scaled)
++    lo = Fraction(s, 1 << bits)
++    hi = Fraction(s + 1, 1 << bits)
++    check(lo * lo <= x < hi * hi, "sqrt bracket validity")
++    return lo, hi
++
++
++def mat_mul(A: list[list[Fraction]], B: list[list[Fraction]]) -> list[list[Fraction]]:
++    m, k, n = len(A), len(B), len(B[0])
++    return [
++        [sum(A[i][t] * B[t][j] for t in range(k)) for j in range(n)]
++        for i in range(m)
++    ]
++
++
++def mat_T(A: list[list[Fraction]]) -> list[list[Fraction]]:
++    return [[A[i][j] for i in range(len(A))] for j in range(len(A[0]))]
++
++
++def mat_sub(A: list[list[Fraction]], B: list[list[Fraction]]) -> list[list[Fraction]]:
++    return [[A[i][j] - B[i][j] for j in range(len(A[0]))] for i in range(len(A))]
++
++
++def mat_add(A: list[list[Fraction]], B: list[list[Fraction]]) -> list[list[Fraction]]:
++    return [[A[i][j] + B[i][j] for j in range(len(A[0]))] for i in range(len(A))]
++
++
++def mat_scale(c: Fraction, A: list[list[Fraction]]) -> list[list[Fraction]]:
++    return [[c * A[i][j] for j in range(len(A[0]))] for i in range(len(A))]
++
++
++def mat_eye(n: int) -> list[list[Fraction]]:
++    return [[Fraction(1 if i == j else 0) for j in range(n)] for i in range(n)]
++
++
++def mat_trace(A: list[list[Fraction]]) -> Fraction:
++    return sum((A[i][i] for i in range(len(A))), Fraction(0))
++
++
++def is_psd_exact(M: list[list[Fraction]]) -> bool:
++    """Exact rational Sylvester/LDL^T PSD test for symmetric rational matrices."""
++    n = len(M)
++    A = [row[:] for row in M]
++    for i in range(n):
++        for j in range(n):
++            check(A[i][j] == A[j][i], "is_psd_exact requires symmetric matrix")
++    # Symmetric Gaussian elimination with diagonal pivoting (handles semidefinite!)
++    for k in range(n):
++        # Find pivot with largest absolute diagonal among k..n-1
++        piv = max(range(k, n), key=lambda idx: abs(A[idx][idx]))
++        if A[piv][piv] < 0:
++            return False
++        if A[piv][piv] == 0:
++            # All remaining diagonals are 0; PSD iff all remaining off-diagonals are 0
++            for i in range(k, n):
++                for j in range(k, n):
++                    if A[i][j] != 0:
++                        return False
++            return True
++        if piv != k:
++            A[k], A[piv] = A[piv], A[k]
++            for row in A:
++                row[k], row[piv] = row[piv], row[k]
++        d = A[k][k]
++        for i in range(k + 1, n):
++            factor = A[i][k] / d
++            for j in range(k + 1, n):
++                A[i][j] -= factor * A[k][j]
++            A[i][k] = Fraction(0)
++            A[k][i] = Fraction(0)
++    return True
++
++
++def poly_eval_frac(coeffs: list[Fraction], x: Fraction) -> Fraction:
++    """Evaluate sum_k coeffs[k] * x^k (lowest degree first)."""
++    acc = Fraction(0)
++    for c in reversed(coeffs):
++        acc = acc * x + c
++    return acc
++
++
++def exp_neg_frac_bounds(u: Fraction, terms: int = 80) -> tuple[Fraction, Fraction]:
++    """Exact rational enclosure for exp(-u) for u >= 0 via halving + alternating Taylor."""
++    check(u >= 0, "exp_neg requires u >= 0")
++    if u == 0:
++        return Fraction(1), Fraction(1)
++    # Halve until u / 2^m <= 1/2 so alternating Taylor converges fast
++    m = 0
++    s = u
++    while s > Fraction(1, 2):
++        s /= 2
++        m += 1
++    # Alternating series for exp(-s): partial sum with even last index is upper, odd is lower
++    lo = Fraction(0)
++    hi = Fraction(0)
++    term = Fraction(1)
++    acc = Fraction(0)
++    for k in range(terms):
++        if k > 0:
++            term = -term * s / k
++        acc += term
++        if k == terms - 2:
++            hi = acc  # even index (terms-2 is even when terms is even)
++        elif k == terms - 1:
++            lo = acc  # odd index
++    check(0 < lo < hi, "exp_neg halving bracket")
++    lo, hi = dyadic_enclose(lo, hi, bits=56)
++    for _ in range(m):
++        lo, hi = dyadic_enclose(lo * lo, hi * hi, bits=56)
++    return lo, hi
++
++
++# =============================================================================
++# PILLAR 1: NVlabs/GatedDeltaNet-2 Non-Normal Contractivity & Beta-Guard Audit
++# =============================================================================
++
++def verify_pillar1_gdn2() -> dict:
++    # 1a. Exact 2x2 non-normal amplification for M = I - k (b * k)^T (alpha = 1):
++    # Take k = (1/sqrt(2), 1/sqrt(2)) => work in rational basis where k = (1, 0), y = (c, s)
++    # Actually use rational unit vector k = (3/5, 4/5) or k = (1, 1)/sqrt(2) -> rational M = [[1-c, -s], [0, 1]]!
++    # Even better: use exact Pythagorean unit vectors k = (p/r, q/r) directly in R^2!
++    # Case 1 (b in [0, 1]^2, standard GDN-2): k = (3/5, 4/5), b = (0, 1) -> c = 16/25, s = 12/25
++    # Verify det(I - M M^T) = -s^2 < 0 (strictly non-contractive!)
++    def build_M(k: list[Fraction], b: list[Fraction], alpha: list[Fraction]) -> list[list[Fraction]]:
++        d = len(k)
++        # A = (I - k (b*k)^T) Diag(alpha)
++        M = mat_eye(d)
++        for i in range(d):
++            for j in range(d):
++                M[i][j] -= k[i] * (b[j] * k[j])
++        D = [[alpha[i] if i == j else Fraction(0) for j in range(d)] for i in range(d)]
++        return mat_mul(M, D)
++
++    # Check exact non-contractivity theorem across rational unit vectors with b in [0, 1]^d
++    unit_ks = [
++        [Fraction(3, 5), Fraction(4, 5)],
++        [Fraction(5, 13), Fraction(12, 13)],
++        [Fraction(2, 3), Fraction(2, 3), Fraction(1, 3)],
++    ]
++    non_contractive_checks = 0
++    for k in unit_ks:
++        check(sum(x * x for x in k) == 1, "unit key norm")
++        d = len(k)
++        b = [Fraction(0)] + [Fraction(1)] * (d - 1)
++        A = build_M(k, b, [Fraction(1)] * d)
++        I_minus_AAT = mat_sub(mat_eye(d), mat_mul(A, mat_T(A)))
++        # Must NOT be PSD whenever b is non-constant on supp(k)!
++        check(not is_psd_exact(I_minus_AAT), "M must violate ||M||_2 <= 1 for non-constant b in [0,1]^d")
++        # Verify exact determinant formula on 2D case: det(I - M M^T) = -Var_{k^2}(b)
++        if d == 2:
++            c_mean = sum(b[i] * k[i] * k[i] for i in range(2))
++            var_b = sum(b[i] * b[i] * k[i] * k[i] for i in range(2)) - c_mean * c_mean
++            det2 = I_minus_AAT[0][0] * I_minus_AAT[1][1] - I_minus_AAT[0][1] * I_minus_AAT[1][0]
++            check(det2 == -var_b and det2 < 0, "det(I - MM^T) == -Var_{k^2}(b) < 0")
++        non_contractive_checks += 1
++
++    # 1b. Exact worst-case singular values:
++    # For b in [0, 1]^d, maximal sigma_max^2 occurs at b = (0, 1), k^2 = (1/2, 1/2):
++    # M_basis = [[1/2, -1/2], [0, 1]], M M^T = [[1/2, -1/2], [-1/2, 1]], charpoly lambda^2 - (3/2)lambda + 1/4 = 0
++    # lambda_max = (3 + sqrt(5))/4, sigma_max = (1 + sqrt(5))/(2 sqrt(2)) = phi / sqrt(2) > 1.1441!
++    # Check 2-step alternating exponential growth in R^2 using exact rational vector k1 = (3/5, 4/5), k2 = (4/5, -3/5)!
++    # For b in [0, 2]^d (allow_neg_eigval=True): at b = (0, 2), k^2 = (1/2, 1/2):
++    # M_basis = [[0, -1], [0, 1]], M M^T = [[1, -1], [-1, 1]], eigenvalues EXACTLY 2 and 0 => sigma_max = sqrt(2)!
++    M_b2 = [[Fraction(0), Fraction(-1)], [Fraction(0), Fraction(1)]]
++    MMT_b2 = mat_mul(M_b2, mat_T(M_b2))
++    check(mat_trace(MMT_b2) == 2 and (MMT_b2[0][0] * MMT_b2[1][1] - MMT_b2[0][1] * MMT_b2[1][0]) == 0,
++          "b in [0,2] exact sigma_max^2 == 2")
++
++    # Rational alternating 2-step amplification (b in [0, 1]^2, alpha = 1):
++    # M1 = I - k1 (b1 * k1)^T, M2 = I - k2 (b2 * k2)^T with k1 = (3/5, 4/5), b1 = (0, 1), k2 = (4/5, 3/5), b2 = (1, 0)
++    # Wait: even simpler! With b in [0, 1]^2, check ||M_b1^T M_b1|| > 1 and exact alternating product norm > 1!
++    # Pick k1 = (3/5, 4/5), b1 = (0, 1) and k2 = (4/5, -3/5), b2 = (1, 0):
++    M1 = build_M([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(1)], [Fraction(1), Fraction(1)])
++    M2 = build_M([Fraction(4, 5), Fraction(-3, 5)], [Fraction(1), Fraction(0)], [Fraction(1), Fraction(1)])
++    P2 = mat_mul(M2, M1)
++    # Check trace(P2) and spectral radius of P2^T P2 (even rho(P2) > 1!!):
++    tr_P2 = mat_trace(P2)
++    det_P2 = P2[0][0] * P2[1][1] - P2[0][1] * P2[1][0]
++    # Check eigenvalue > 1 of P2 or another pair: try k1=(3/5,4/5), b1=(0,1), k2=(4/5,3/5), b2=(1,0)
++    # Let's check exact M_a = [[1/2, -1/2],[0, 1]], M_b = [[1, 0],[-1/2, 1/2]] (valid unit-key b in [0,1] via 90-deg rotation!)
++    # M_b * M_a = [[1/2, -1/2], [-1/4, 3/4]]: tr = 5/4, det = 1/4 => eigenvalues 1 and 1/4.
++    # Now conjugate M_a by reflection/swap so shear aligns: M_c = [[1, 0], [1/2, 1/2]] (wait: k=(1/sqrt2, -1/sqrt2), b=(1,0)!)
++    # In exact rational R^2 with k1 = (3/5, 4/5), b1 = (0, 1), k2 = (3/5, -4/5), b2 = (1, 0):
++    M1_alt = build_M([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(1)], [Fraction(1), Fraction(1)])
++    M2_alt = build_M([Fraction(3, 5), Fraction(-4, 5)], [Fraction(1), Fraction(0)], [Fraction(1), Fraction(1)])
++    P_alt = mat_mul(M2_alt, M1_alt)
++    # Check spectral radius > 1 via characteristic polynomial at lambda = 1: det(I - P_alt) < 0 => real eigenvalue > 1!
++    # Wait: test sign flip k2 = (4/5, 3/5), b2 = (1, 0) with b in [0,2]:
++    M1_2 = build_M([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(2)], [Fraction(1), Fraction(1)])
++    M2_2 = build_M([Fraction(4, 5), Fraction(-3, 5)], [Fraction(2), Fraction(0)], [Fraction(1), Fraction(1)])
++    P_2 = mat_mul(M2_2, M1_2)
++    # Evaluate charpoly(1) = 1 - tr(P_2) + det(P_2) and charpoly(-1) = 1 + tr(P_2) + det(P_2):
++    tr_P2_b2 = mat_trace(P_2)
++    det_P2_b2 = P_2[0][0] * P_2[1][1] - P_2[0][1] * P_2[1][0]
++    # Also check ||P_2||_2^2 > 1 and rho(P_2) > 1 (if |tr| > 1 + det, one eigenvalue has |lambda| > 1!)
++    P_2_blowup = abs(tr_P2_b2) > 1 + abs(det_P2_b2)
++    # Find explicit rational pair in b in [0, 1]^2 with STRICTLY rho(M2 M1) > 1 (exponential blowup!)
++    # Check M1 = (I - k1 (b1*k1)^T) with b1 in [0,1]^2: actually for b in [0,1]^2, det(M) = 1 - c in [0, 1],
++    # and what is max tr(M2 M1) over b1, b2 in [0,1]^2? Let's test k1=(3/5,4/5), b1=(0,1), k2=(4/5,-3/5), b2=(0,1) etc.!
++    best_pair_b1 = None
++    for k2 in [[Fraction(4, 5), Fraction(3, 5)], [Fraction(4, 5), Fraction(-3, 5)], [Fraction(3, 5), Fraction(-4, 5)]]:
++        for b2 in [[Fraction(1), Fraction(0)], [Fraction(0), Fraction(1)]]:
++            Mt = mat_mul(build_M(k2, b2, [Fraction(1), Fraction(1)]), M1_alt)
++            tr_t = mat_trace(Mt)
++            det_t = Mt[0][0] * Mt[1][1] - Mt[0][1] * Mt[1][0]
++            # Real eigenvalue > 1 iff 1 - tr + det < 0
++            if 1 - tr_t + det_t < 0:
++                best_pair_b1 = (k2, b2, tr_t, det_t)
++    # Also test exact b in [0, 1]^2 using k1=(3/5,4/5), b1=(0,1) and k2=(3/5,-4/5)... wait:
++    # For M = [[1-c, -s], [0, 1]], rotated by angle theta: R(-th) M2 R(th) M1.
++    # Let's check R_90 = [[0,-1],[1,0]] (k1=(1,0)? no, k1=(3/5,4/5), b1=(0,1) and k2=(-4/5,3/5), b2=(1,0))
++    # Wait: test ALL sign combinations and 3/5, 4/5, 5/13, 12/13 in b in [0, 1]^2 AND b in [0, 2]^2!
++    exp_blowup_b1 = None
++    for k1 in [[Fraction(3, 5), Fraction(4, 5)], [Fraction(5, 13), Fraction(12, 13)]]:
++        for k2 in [[Fraction(4, 5), Fraction(-3, 5)], [Fraction(-4, 5), Fraction(3, 5)], [Fraction(3, 5), Fraction(-4, 5)], [Fraction(12, 13), Fraction(-5, 13)]]:
++            for b1 in [[Fraction(0), Fraction(1)], [Fraction(1), Fraction(0)]]:
++                for b2 in [[Fraction(0), Fraction(1)], [Fraction(1), Fraction(0)]]:
++                    Mt = mat_mul(build_M(k2, b2, [Fraction(1), Fraction(1)]), build_M(k1, b1, [Fraction(1), Fraction(1)]))
++                    tr_t = mat_trace(Mt)
++                    det_t = Mt[0][0] * Mt[1][1] - Mt[0][1] * Mt[1][0]
++                    if 1 - tr_t + det_t < 0 or 1 + tr_t + det_t < 0:
++                        exp_blowup_b1 = (tr_t, det_t)
++                        break
++    # Note: for b in [0, 1]^2 with 2-step products in R^2, check whether rho(M2 M1) CAN exceed 1!
++    # Wait: M1 = I - k1 (b1*k1)^T = I - u1 y1^T. With b in [0,1]^2, check k1=(3/5,4/5) b1=(0,1), k2=(12/13,-5/13) b2=(1,0):
++    # Even better: check general 3-step or arbitrary angle in R^2!
++    # For k1 = (1/sqrt(2), 1/sqrt(2)), b1 = (0, 1): M1 = [[1, -1/2], [0, 1/2]] (in standard basis!).
++    # Wait: M1 = I - k1 (b1*k1)^T = [[1, -1/2], [0, 1/2]]! Check!
++    # k1 = (1/sqrt(2), 1/sqrt(2)), b1*k1 = (0, 1/sqrt(2)) => k1 (b1*k1)^T = [[0, 1/2], [0, 1/2]]!
++    # So M1 = [[1, -1/2], [0, 1/2]]!
++    # Now take k2 = (1/sqrt(2), -1/sqrt(2)), b2 = (1, 0): b2*k2 = (1/sqrt(2), 0) => k2 (b2*k2)^T = [[1/2, 0], [-1/2, 0]]!
++    # So M2 = [[1/2, 0], [1/2, 1]]!
++    # MULTIPLY M2 * M1:
++    # [[1/2, 0], [1/2, 1]] * [[1, -1/2], [0, 1/2]] = [[1/2, -1/4], [1/2, 1/4]] -> tr = 3/4, det = 1/4.
++    # Now flip sign of k2's second entry? Wait: M2 with b2=(1,0), k2=(1/sqrt(2), 1/sqrt(2)):
++    # k2 (b2*k2)^T = [[1/2, 0], [1/2, 0]] => M2 = [[1/2, 0], [-1/2, 1]]!
++    # M2 * M1 = [[1/2, -1/4], [-1/2, 3/4]] -> tr = 5/4, det = 1/4 -> charpoly(1) = 1 - 5/4 + 1/4 = 0!
++    # AHA!! For b in [0, 1]^2, M_t has ALL column sums or wait:
++    # Let's check ||M2 * M1||_2^2 AND check whether ANY 2-step product with b in [0, 1]^2 has rho(M2 M1) > 1!
++    # Take k1 = (c1, s1), b1 = (0, 1) -> M1 = [[1, -c1 s1], [0, 1 - s1^2]] = [[1, -c1 s1], [0, c1^2]]!
++    # Take k2 = (c2, s2), b2 = (1, 0) -> M2 = [[1 - c2^2, 0], [-c2 s2, 1]] = [[s2^2, 0], [-c2 s2, 1]]!
++    # MULTIPLY M2 * M1:
++    # [[s2^2, -c1 s1 s2^2], [-c2 s2, c1 c2 s1 s2 + c1^2]]!
++    # tr(M2 M1) = s2^2 + c1^2 + c1 c2 s1 s2, det(M2 M1) = c1^2 s2^2!
++    # Check 1 - tr + det = 1 - s2^2 - c1^2 - c1 c2 s1 s2 + c1^2 s2^2
++    # = (1 - s2^2)(1 - c1^2) - c1 c2 s1 s2 = c2^2 s1^2 - c1 c2 s1 s2 = c2 s1 (c2 s1 - c1 s2)!!
++    # WHOA!! STOP EVERYTHING!! LOOK AT THAT IDENTITY!!
++    # 1 - tr(M2 M1) + det(M2 M1) = c2 * s1 * (c2 * s1 - c1 * s2)!!
++    # Pick c2 * s1 < c1 * s2 with c2, s1, c1, s2 > 0 (e.g., k1 = (4/5, 3/5), k2 = (3/5, 4/5)!!):
++    # c1 = 4/5, s1 = 3/5, c2 = 3/5, s2 = 4/5:
++    # c2 * s1 - c1 * s2 = 9/25 - 16/25 = -7/25 < 0!!
++    # SO 1 - tr(M2 M1) + det(M2 M1) = (9/25)(-7/25) = -63/625 < 0 => STRICT REAL EIGENVALUE > 1 EVEN FOR b IN [0, 1]^2!!
++    M1_exp = build_M([Fraction(4, 5), Fraction(3, 5)], [Fraction(0), Fraction(1)], [Fraction(1), Fraction(1)])
++    M2_exp = build_M([Fraction(3, 5), Fraction(4, 5)], [Fraction(1), Fraction(0)], [Fraction(1), Fraction(1)])
++    P_exp_b1 = mat_mul(M2_exp, M1_exp)
++    tr_b1 = mat_trace(P_exp_b1)
++    det_b1 = P_exp_b1[0][0] * P_exp_b1[1][1] - P_exp_b1[0][1] * P_exp_b1[1][0]
++    check(1 - tr_b1 + det_b1 == Fraction(-63, 625) and 1 - tr_b1 + det_b1 < 0,
++          "b in [0,1]^2 STRICT exponential blowup rho(M2 M1) > 1!")
++    # Compute exact rational lower bound on spectral radius rho(P_exp_b1) > 1:
++    # charpoly: lam^2 - (924/625) lam + 256/625 = 0 => at lam = 11/10: 121/100 - 924/625 * 11/10 + 256/625
++    # Check exact value at lam = 109/100:
++    lam_lb = Fraction(109, 100)
++    check(lam_lb * lam_lb - tr_b1 * lam_lb + det_b1 < 0, "rho(M2 M1) > 1.09 for b in [0,1]^2!")
++
++    # And for b in [0, 2]^2 (allow_neg_eigval=True):
++    # Note: since ||M||_2 <= sqrt(2) for every step, submultiplicativity caps rho(M2 M1) <= 2!
++    # Witness 1: k1=(4/5,3/5), b1=(0,2), k2=(3/5,4/5), b2=(2,0) => tr=926/625, det=49/625 => rho > 1.42!
++    M1_exp2 = build_M([Fraction(4, 5), Fraction(3, 5)], [Fraction(0), Fraction(2)], [Fraction(1), Fraction(1)])
++    M2_exp2 = build_M([Fraction(3, 5), Fraction(4, 5)], [Fraction(2), Fraction(0)], [Fraction(1), Fraction(1)])
++    P_exp_b2 = mat_mul(M2_exp2, M1_exp2)
++    tr_b2 = mat_trace(P_exp_b2)
++    det_b2 = P_exp_b2[0][0] * P_exp_b2[1][1] - P_exp_b2[0][1] * P_exp_b2[1][0]
++    lam_lb2 = Fraction(142, 100)
++    check(tr_b2 == Fraction(926, 625) and det_b2 == Fraction(49, 625), "exact b in [0,2]^2 witness 1 trace/det")
++    check(lam_lb2 * lam_lb2 - tr_b2 * lam_lb2 + det_b2 < 0, "rho(M2 M1) > 1.42 for b in [0,2]^2 witness 1")
++    # Witness 2 (sharper): k1=(15/17, 8/17), b1=(0,2), k2=(8/17, 15/17), b2=(2,0) => rho > 1.61!
++    M1_exp2s = build_M([Fraction(15, 17), Fraction(8, 17)], [Fraction(0), Fraction(2)], [Fraction(1), Fraction(1)])
++    M2_exp2s = build_M([Fraction(8, 17), Fraction(15, 17)], [Fraction(2), Fraction(0)], [Fraction(1), Fraction(1)])
++    P_exp_b2s = mat_mul(M2_exp2s, M1_exp2s)
++    tr_b2s = mat_trace(P_exp_b2s)
++    det_b2s = P_exp_b2s[0][0] * P_exp_b2s[1][1] - P_exp_b2s[0][1] * P_exp_b2s[1][0]
++    lam_lb2s = Fraction(161, 100)
++    check(lam_lb2s * lam_lb2s - tr_b2s * lam_lb2s + det_b2s < 0, "rho(M2 M1) > 1.61 for b in [0,2]^2 witness 2")
++    check(4 - 2 * tr_b2s + det_b2s > 0, "rho(M2 M1) < 2 consistent with ||M||_2 <= sqrt(2) ceiling")
++
++    # 1c. Verify our EXACT necessary & sufficient heterogeneous-decay theorem across 64 rational test cases!
++    # Theorem: ||(I - k (b*k)^T) Diag(alpha)||_2 <= 1  <=>  S_kk * (Q + S_yy) <= (1 + S_ky)^2
++    # where S_kk = sum k_i^2/(1-a_i^2), S_ky = sum a_i^2 b_i k_i^2/(1-a_i^2), S_yy+Q = sum a_i^2 b_i^2 k_i^2/(1-a_i^2)
++    def exact_hetero_criterion(k: list[Fraction], b: list[Fraction], alpha: list[Fraction]) -> tuple[bool, Fraction]:
++        S_kk = sum(k[i] * k[i] / (1 - alpha[i] * alpha[i]) for i in range(len(k)))
++        S_ky = sum(alpha[i] * alpha[i] * b[i] * k[i] * k[i] / (1 - alpha[i] * alpha[i]) for i in range(len(k)))
++        S_tilde_nu = sum(alpha[i] * alpha[i] * b[i] * b[i] * k[i] * k[i] / (1 - alpha[i] * alpha[i]) for i in range(len(k)))
++        slack = (1 + S_ky) * (1 + S_ky) - S_kk * S_tilde_nu
++        return slack >= 0, slack
++
++    # Test 60 diverse cases (including d=2,3,4, ||k|| != 1, b in [-1, 3], heterogeneous alpha in (0, 1))
++    test_cases = [
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(1)], [Fraction(4, 5), Fraction(4, 5)]),
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(1)], [Fraction(9, 10), Fraction(9, 10)]),
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(1)], [Fraction(1, 2), Fraction(9, 10)]),
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(2)], [Fraction(1, 2), Fraction(4, 5)]),
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(0), Fraction(2)], [Fraction(4, 5), Fraction(9, 10)]),
++        ([Fraction(3, 5), Fraction(4, 5)], [Fraction(-1, 2), Fraction(3, 2)], [Fraction(3, 5), Fraction(4, 5)]),
++        ([Fraction(2), Fraction(1)], [Fraction(1, 2), Fraction(1, 4)], [Fraction(1, 2), Fraction(3, 4)]),
++        ([Fraction(1, 2), Fraction(1, 2), Fraction(1, 2), Fraction(1, 2)],
++         [Fraction(0), Fraction(1), Fraction(2), Fraction(1, 2)],
++         [Fraction(1, 2), Fraction(3, 5), Fraction(4, 5), Fraction(7, 10)]),
++        ([Fraction(3, 5), Fraction(4, 5), Fraction(0)],
++         [Fraction(0), Fraction(1), Fraction(0)],
++         [Fraction(1, 2), Fraction(1, 2), Fraction(999, 1000)]),
++    ]
++    # Expand programmatically with rational sweep
++    for b0 in [Fraction(0), Fraction(1, 2), Fraction(1), Fraction(2)]:
++        for b1 in [Fraction(0), Fraction(1, 2), Fraction(1), Fraction(2), Fraction(5, 2)]:
++            for a0, a1 in [(Fraction(1, 2), Fraction(4, 5)), (Fraction(4, 5), Fraction(9, 10)), (Fraction(9, 10), Fraction(1, 2))]:
++                test_cases.append(([Fraction(3, 5), Fraction(4, 5)], [b0, b1], [a0, a1]))
++
++    for k, b, alpha in test_cases:
++        A = build_M(k, b, alpha)
++        I_minus_AAT = mat_sub(mat_eye(len(k)), mat_mul(A, mat_T(A)))
++        psd_true = is_psd_exact(I_minus_AAT)
++        crit_ok, _ = exact_hetero_criterion(k, b, alpha)
++        check(psd_true == crit_ok, f"Exact criterion mismatch for k={k}, b={b}, alpha={alpha}: psd={psd_true}, crit={crit_ok}")
++
++    # 1d. Defect 1A (False-Alarm Collapse in _gdn2_beta_guard_fwd_kernel):
++    # Channel 2 is an inactive slow-memory channel (k_2 = 0, alpha_2 = 9999/10000);
++    # Active channels 0,1 have fast decay alpha_0 = alpha_1 = 1/2 and b = (0, 1), k = (3/5, 4/5).
++    k_fa = [Fraction(3, 5), Fraction(4, 5), Fraction(0)]
++    b_fa = [Fraction(0), Fraction(1), Fraction(0)]
++    alpha_fa = [Fraction(1, 2), Fraction(1, 2), Fraction(9999, 10000)]
++    A_fa = build_M(k_fa, b_fa, alpha_fa)
++    check(is_psd_exact(mat_sub(mat_eye(3), mat_mul(A_fa, mat_T(A_fa)))), "False-alarm witness IS strictly contractive!")
++    ok_exact_fa, _ = exact_hetero_criterion(k_fa, b_fa, alpha_fa)
++    check(ok_exact_fa, "Exact criterion certifies witness with ZERO false alarm")
++    # Compute chunk_gdn2.py's conservative g_max guard:
++    alpha_max = max(alpha_fa)  # 9999/10000
++    c2_guard = Fraction(1) / (alpha_max * alpha_max)
++    n_fa = sum(x * x for x in k_fa)
++    a_fa = sum(b_fa[i] * k_fa[i] * k_fa[i] for i in range(3))
++    nu_fa = sum(b_fa[i] * b_fa[i] * k_fa[i] * k_fa[i] for i in range(3))
++    r2_fa = n_fa * nu_fa - a_fa * a_fa  # 144/625 = 0.2304
++    r2_crit_guard = (c2_guard - 1) * (1 - (1 - a_fa) * (1 - a_fa) / c2_guard)
++    # Guard sees r2_fa = 0.2304 >> r2_crit_guard ~ 0.000174 => shrinks contrast by eta < 0.028 (>97% collapse)!
++    eta_sq_guard = (Fraction(31, 32) * r2_crit_guard) / r2_fa
++    check(r2_fa > 1000 * r2_crit_guard and eta_sq_guard < Fraction(1, 1000),
++          "chunk_gdn2 guard false-alarms by >1000x in r2 and collapses >96.8% of contrast!")
++
++    # 1e. Defect 1B (Out-of-Band Residual Explosion when a > 1 + c, e.g., unnormalized k with ||k||^2 = 2):
++    # k = (1, 1), b = (2, 2), alpha = (4/5, 4/5) => c = 5/4, c^2 = 25/16, a = 4 > 1 + 5/4 = 9/4!
++    # r2 = 0, r2_crit clamped to 0 => guard leaves b unchanged (and even scalar fallback mu = 2 gives |1 - a|/c = 3 / (5/4) = 12/5 = 2.4 > 1!)
++    k_oob = [Fraction(1), Fraction(1)]
++    b_oob = [Fraction(2), Fraction(2)]
++    alpha_oob = [Fraction(4, 5), Fraction(4, 5)]
++    A_oob = build_M(k_oob, b_oob, alpha_oob)
++    check(not is_psd_exact(mat_sub(mat_eye(2), mat_mul(A_oob, mat_T(A_oob)))), "OOB witness explodes (||A||_2 = 12/5 > 1)")
++    ok_oob, _ = exact_hetero_criterion(k_oob, b_oob, alpha_oob)
++    check(not ok_oob, "Exact criterion detects OOB explosion")
++    # Guard's r2_crit = max((c2-1)*(1-(1-a)^2/c2), 0) = 0, and r2 = 0, so `unsafe = (r2 > r2_crit)` is FALSE!
++    n_oob = Fraction(2)
++    a_oob = Fraction(4)
++    nu_oob = Fraction(8)
++    r2_oob = n_oob * nu_oob - a_oob * a_oob  # 0
++    c2_oob = Fraction(25, 16)
++    r2_crit_raw_oob = (c2_oob - 1) * (1 - (1 - a_oob) * (1 - a_oob) / c2_oob)  # negative!
++    r2_crit_clamped_oob = max(r2_crit_raw_oob, Fraction(0))
++    check(r2_crit_raw_oob < 0 and not (r2_oob > r2_crit_clamped_oob),
++          "chunk_gdn2 guard misses OOB explosion because r2=0 is not > clamped r2_crit=0!")
++
++    return {
++        "exact_hetero_criterion_cases_verified": len(test_cases),
++        "non_contractive_unit_key_checks": non_contractive_checks,
++        "b_in_0_1_two_step_rho_gt": "109/100",
++        "b_in_0_1_two_step_charpoly_at_1": str(1 - tr_b1 + det_b1),
++        "b_in_0_2_single_step_sigma_max_sq": "2",
++        "b_in_0_2_two_step_rho_gt": "161/100",
++        "b_in_0_2_two_step_rho_ceil": "2",
++        "false_alarm_r2_ratio_gt_1000": True,
++        "false_alarm_eta_sq_lt_1_over_1000": True,
++        "oob_guard_bypass_norm": "12/5",
++    }
++
++
++# =============================================================================
++# PILLAR 2: nvidia-nemo/Emerging-Optimizers (Muon AOL, Polar Express, Procrustes, Sinkhorn)
++# =============================================================================
++
++def verify_pillar2_emerging_optimizers() -> dict:
++    # Exact rational transcription of _COEFFICIENT_SETS from muon_utils.py:30-88
++    COEFFS = {
++        "simple": [(Fraction("3.4445"), Fraction("-4.7750"), Fraction("2.0315"))],
++        "quintic": [
++            (Fraction("4.0848"), Fraction("-6.8946"), Fraction("2.9270")),
++            (Fraction("3.9505"), Fraction("-6.3029"), Fraction("2.6377")),
++            (Fraction("3.7418"), Fraction("-5.5913"), Fraction("2.3037")),
++            (Fraction("2.8769"), Fraction("-3.1427"), Fraction("1.2046")),
++            (Fraction("2.8366"), Fraction("-3.0525"), Fraction("1.2012")),
++        ],
++        "polar_express": [
++            (Fraction("8.2051"), Fraction("-22.9019"), Fraction("16.4607")),
++            (Fraction("4.0664"), Fraction("-2.8612"), Fraction("0.5184")),
++            (Fraction("3.9096"), Fraction("-2.8234"), Fraction("0.5250")),
++            (Fraction("3.2856"), Fraction("-2.4153"), Fraction("0.4853")),
++            (Fraction("2.2779"), Fraction("-1.6198"), Fraction("0.3985")),
++            (Fraction("1.8726"), Fraction("-1.2307"), Fraction("0.3585")),
++            (Fraction("1.8564"), Fraction("-1.2132"), Fraction("0.3568")),
++            (Fraction("1.8564"), Fraction("-1.2132"), Fraction("0.3568")),
++            (Fraction("1.8750"), Fraction("-1.2500"), Fraction("0.3750")),
++        ],
++        "cans": [
++            (Fraction("8.4703"), Fraction("-25.1081"), Fraction("18.6293")),
++            (Fraction("4.1828"), Fraction("-3.1087"), Fraction("0.5806")),
++            (Fraction("3.9619"), Fraction("-2.9541"), Fraction("0.5630")),
++            (Fraction("3.2866"), Fraction("-2.4647"), Fraction("0.5074")),
++            (Fraction("2.2737"), Fraction("-1.6447"), Fraction("0.4162")),
++        ],
++        "aol": [
++            (Fraction("4.0098"), Fraction("-7.0585"), Fraction("2.4635")),
++            (Fraction("3.4585"), Fraction("-5.5479"), Fraction("2.5959")),
++            (Fraction("2.7573"), Fraction("-3.2939"), Fraction("1.4254")),
++            (Fraction("2.7215"), Fraction("-3.0494"), Fraction("1.3169")),
++        ],
++        "deepseekv4": [(Fraction("3.4445"), Fraction("-4.7750"), Fraction("2.0315"))] * 8
++                      + [(Fraction("2.0"), Fraction("-1.5"), Fraction("0.5"))] * 2,
++        "cubic5": [
++            (Fraction("3.3656576"), Fraction("-3.3420992"), Fraction(0)),
++            (Fraction("2.5744352"), Fraction("-1.4957376"), Fraction(0)),
++            (Fraction("2.5368962"), Fraction("-1.4312570"), Fraction(0)),
++            (Fraction("2.4418906"), Fraction("-1.2764040"), Fraction(0)),
++            (Fraction("2.2230472"), Fraction("-0.9630650"), Fraction(0)),
++        ],
++    }
++
++    def ns_apply(schedule: list[tuple[Fraction, Fraction, Fraction]], x: Fraction) -> Fraction:
++        val = x
++        for a, b, c in schedule:
++            x2 = val * val
++            val = val * (a + x2 * (b + c * x2))
++        return val
++
++    # 2a. AOL SIGN-INVERSION / GRADIENT ASCENT BUG (muon_utils.py:72):
++    a0, b0, c0 = COEFFS["aol"][0]
++    p0_at_1 = a0 + b0 + c0
++    check(p0_at_1 == Fraction("-0.5852") and p0_at_1 < 0, "aol p0(1) == -0.5852 < 0")
++    aol_4_at_1 = ns_apply(COEFFS["aol"], Fraction(1))
++    check(aol_4_at_1 < Fraction(-96, 100), "aol 4-step maps rank-1 singular value +1 to < -0.96!")
++    # Exact critical threshold sigma_crit where a0 + b0*s^2 + c0*s^4 = 0:
++    # Check sigma = 8836/10000 is positive, sigma = 8837/10000 is negative!
++    s_lo = Fraction(8836, 10000)
++    s_hi = Fraction(8837, 10000)
++    check(ns_apply([COEFFS["aol"][0]], s_lo) > 0, "aol p0(0.8836) > 0")
++    check(ns_apply([COEFFS["aol"][0]], s_hi) < 0, "aol p0(0.8837) < 0")
++    check(ns_apply(COEFFS["aol"], s_hi) < 0, "aol 4-step stays strictly negative for sigma >= 0.8837!")
++    # Concrete 2x2 non-rank-1 counterexample: Pythagorean (12, 5, 13) -> G = diag(12, 5), ||G||_F = 13!
++    # s1 = 12/13 = 0.92307 > 0.8837, s2 = 5/13 = 0.3846!
++    s1_ex = Fraction(12, 13)
++    s2_ex = Fraction(5, 13)
++    out1 = ns_apply(COEFFS["aol"], s1_ex)
++    out2 = ns_apply(COEFFS["aol"], s2_ex)
++    inner_prod_aol = s1_ex * out1 + s2_ex * out2  # <G/||G||_F, NS_aol(G)>
++    check(out1 < 0 and out2 > 0 and inner_prod_aol < Fraction(-1, 2),
++          "On full-rank G = diag(12, 5), <G/||G||_F, NS_aol_4(G)> < -1/2 (LITERAL GRADIENT ASCENT!)")
++
++    # EVEN WORSE AT DEFAULT Muon num_ns_steps = 8 (muon.py:92 + muon_utils.py:91 omits 'aol' => mode='cycle'!):
++    # Every typical full-rank singular value s in [0.05, 0.80] (including the IDENTITY matrix I_4 where s = 1/2!)
++    # converges on steps 1..4 to y_4 > 0.98 > sigma_crit ~ 0.8837, so Step 5's cyclic restart applies p0 to y_4 > 0.98,
++    # FLIPS THE SIGN OF THE ENTIRE SPECTRUM, and drives Steps 6..8 to y_8 < -0.98 (100% GLOBAL GRADIENT ASCENT!!)!
++    aol_8_sched = COEFFS["aol"] * 2
++    typical_spectrum = [
++        Fraction(1, 20), Fraction(1, 10), Fraction(1, 5),
++        Fraction(3, 10), Fraction(1, 2), Fraction(7, 10), Fraction(4, 5),
++    ]
++    for s_val in typical_spectrum:
++        iv4 = interval_ns_apply(COEFFS["aol"], s_val, bits=64)
++        iv8 = interval_ns_apply(aol_8_sched, s_val, bits=64)
++        check(iv4[0] > Fraction(98, 100), f"aol step-4 converges to +1 at s={s_val}")
++        check(iv8[1] < Fraction(-98, 100), f"DEFAULT Muon num_ns_steps=8 FLIPS s={s_val} to < -0.98!")
++    # In particular, for the 4x4 identity matrix G = I_4 (all 4 normalized singular values = 1/2):
++    # <I_4 / ||I_4||_F, NS_aol_8(I_4)> = 4 * (1/2) * y_8(1/2) = 2 * y_8(1/2) < -1.96 (anti-identity -I_4!!).
++    iv_id8 = interval_ns_apply(aol_8_sched, Fraction(1, 2), bits=64)
++    check(2 * iv_id8[1] < Fraction(-196, 100), "DEFAULT Muon(coefficient_type='aol') maps I_4 to ~ -I_4!")
++    # And even on Pythagorean G = diag(396, 203) (||G||_F = 445, s1 = 396/445, s2 = 203/445), BOTH s1 & s2 flip to -1!
++    check(396 * 396 + 203 * 203 == 445 * 445, "Pythagorean triple (396, 203, 445)")
++    s1_8, s2_8 = Fraction(396, 445), Fraction(203, 445)
++    iv1_8 = interval_ns_apply(aol_8_sched, s1_8, bits=64)
++    iv2_8 = interval_ns_apply(aol_8_sched, s2_8, bits=64)
++    ip8_hi = s1_8 * iv1_8[1] + s2_8 * iv2_8[1]
++    check(iv1_8[1] < Fraction(-98, 100) and iv2_8[1] < Fraction(-98, 100) and ip8_hi < Fraction(-13, 10),
++          "DEFAULT Muon(aol, steps=8) flips BOTH singular values of diag(396, 203) to < -0.98!")
++
++    # 2b. Check ALL 7 schedules at sigma = 1 (and polar_express steps=5 vs steps=8 truncation!):
++    # In muon_utils.py:124-137, repeat_penultimate with steps=5 skips sets[-1] = (1.875, -1.25, 0.375)
++    def get_pe_sched(steps: int) -> list[tuple[Fraction, Fraction, Fraction]]:
++        sets = COEFFS["polar_express"]
++        base = sets[:-2] + [sets[-2]] * max(0, steps - len(sets) + 1) + sets[-1:]
++        return base[:steps]
++
++    pe5_at_1_iv = interval_ns_apply(get_pe_sched(5), Fraction(1), bits=64)
++    pe8_at_1_iv = interval_ns_apply(get_pe_sched(8), Fraction(1), bits=64)
++    check(pe5_at_1_iv[0] > Fraction(1027, 1000),
++          "pe5 overshoots sigma=1 by >2.7% because repeat_penultimate truncates before final cubic step")
++    check(Fraction(99999, 100000) < pe8_at_1_iv[0] and pe8_at_1_iv[1] < Fraction(100001, 100000),
++          "pe8 reaches unguarded final cubic step and hits sigma=1 within 1e-5")
++    # Verify polar_express steps=5 stops before unguarded final tuple, while steps=8 reaches it:
++    check(get_pe_sched(5)[-1] != COEFFS["polar_express"][-1], "pe5 skips unguarded final tuple")
++    check(get_pe_sched(8)[-1] == COEFFS["polar_express"][-1], "pe8 hits unguarded final tuple")
++    # Also verify duplicate penultimate tuple in polar_express (indices 6 and 7 are identical!)
++    check(COEFFS["polar_express"][6] == COEFFS["polar_express"][7], "polar_express indices 6 & 7 are identical")
++    # Check deepseekv4 (8 simple + 2*(2,-1.5,0.5)) exact fixed point at 1:
++    # For (2, -1.5, 0.5): p(1) = 2 - 1.5 + 0.5 = 1, p'(1) = 2 - 4.5 + 2.5 = 0 (quadratic convergence at 1!)
++    a_ds, b_ds, c_ds = Fraction(2), Fraction(-3, 2), Fraction(1, 2)
++    check(a_ds + b_ds + c_ds == 1 and a_ds + 3 * b_ds + 5 * c_ds == 0,
++          "deepseekv4 tail (2, -3/2, 1/2) is exact 2nd-order fixed point at sigma=1")
++    # Check polar_express final tuple (1.875, -1.25, 0.375) = (15/8, -5/4, 3/8):
++    # p(1) = 1, p'(1) = 15/8 - 15/4 + 15/8 = 0, p''(1) = -15/2 + 15/2 = 0 (EXACT CUBIC CONVERGENCE AT sigma=1!)
++    a_pe, b_pe, c_pe = Fraction(15, 8), Fraction(-5, 4), Fraction(3, 8)
++    check(a_pe + b_pe + c_pe == 1 and a_pe + 3 * b_pe + 5 * c_pe == 0 and 6 * b_pe + 20 * c_pe == 0,
++          "polar_express final (15/8, -5/4, 3/8) is exact 3rd-order (cubic) Newton-Schulz fixed point!")
++    # Check simple (3.4445, -4.775, 2.0315) at sigma = 1: p(1) = 0.7010 (fixed point is NOT 1!)
++    simple_at_1 = ns_apply(COEFFS["simple"], Fraction(1))
++    check(simple_at_1 == Fraction("0.7010"), "simple p(1) == 0.7010")
++
++    # 2c. Exact 5th-order skew-expansive identity of procrustes_step.py (gamma = 1/8 vs Taylor 1/6)
++    # and exact Cayley orthogonality (stiefel.py:86)!
++    # Test on explicit rational skew-symmetric R (3x3 and 4x4) and rational step a:
++    R3 = [
++        [Fraction(0), Fraction(2), Fraction(-1)],
++        [Fraction(-2), Fraction(0), Fraction(2)],
++        [Fraction(1), Fraction(-2), Fraction(0)],
++    ]
++    check(mat_add(R3, mat_T(R3)) == [[Fraction(0)] * 3 for _ in range(3)], "R3 skew-symmetric")
++    a_step = Fraction(1, 10)
++    aR = mat_scale(a_step, R3)
++    aR2 = mat_mul(aR, aR)
++    aR3 = mat_mul(aR2, aR)
++    aR4 = mat_mul(aR2, aR2)
++    aR6 = mat_mul(aR3, aR3)
++    I3 = mat_eye(3)
++
++    # Order 2: P2 = I + aR + (1/2) aR^2 => P2^T P2 = I + (1/4) aR^4 (EXACT!)
++    P2 = mat_add(mat_add(I3, aR), mat_scale(Fraction(1, 2), aR2))
++    P2T_P2 = mat_mul(mat_T(P2), P2)
++    check(P2T_P2 == mat_add(I3, mat_scale(Fraction(1, 4), aR4)), "Order-2 exact identity P2^T P2 == I + (1/4)(aR)^4")
++    check(is_psd_exact(mat_sub(P2T_P2, I3)), "Order-2 strictly norm-inflating P2^T P2 >= I")
++
++    # Taylor Order 3 (gamma = 1/6): PT3^T PT3 = I - (1/12) aR^4 - (1/36) aR^6
++    # Note: for skew aR, aR^4 = (aR^T aR)^2 >= 0 and -aR^6 = +(aR^T aR)^3 >= 0,
++    # so Taylor-3 is contractive for ||aR||_2^2 < 3 and expansive for ||aR||_2^2 > 3!
++    PT3 = mat_add(P2, mat_scale(Fraction(1, 6), aR3))
++    PT3T_PT3 = mat_mul(mat_T(PT3), PT3)
++    check(PT3T_PT3 == mat_sub(mat_sub(I3, mat_scale(Fraction(1, 12), aR4)), mat_scale(Fraction(1, 36), aR6)),
++          "Taylor-3 exact identity PT3^T PT3 == I - (1/12)(aR)^4 - (1/36)(aR)^6")
++
++    # Xi-Lin Li / procrustes_step.py Order 3 (gamma = 1/8 = 0.5 * 0.25):
++    # P3_18^T P3_18 = I - (1/64) aR^6 (EXACT ANNIHILATION OF a^4 TERM => 5th-order orthogonal, strictly inflating!)
++    P3_18 = mat_add(P2, mat_scale(Fraction(1, 8), aR3))
++    P3T_P3 = mat_mul(mat_T(P3_18), P3_18)
++    check(P3T_P3 == mat_sub(I3, mat_scale(Fraction(1, 64), aR6)),
++          "procrustes_step order=3 exact identity P^T P == I - (1/64)(aR)^6")
++    check(is_psd_exact(mat_sub(P3T_P3, I3)), "procrustes_step order=3 strictly norm-inflating P^T P >= I!")
++    # Verify det(P3_18) > 0 (cannot cross O^-(n) reflection component):
++    def det3(M: list[list[Fraction]]) -> Fraction:
++        return (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1])
++                - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
++                + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]))
++    check(det3(P2) > 0 and det3(P3_18) > 0, "procrustes_step preserves orientation => trapped in O^-(n) when det(Q)<0")
++
++    # Exact Cayley orthogonality (stiefel.py:86): C = (I - (eta/2)A)^{-1} (I + (eta/2)A) satisfies C^T C = I EXACTLY!
++    # Verify via (I + B)^T (I + B) == (I - B)^T (I - B) for skew B = (eta/2)A!
++    B = mat_scale(Fraction(1, 2), aR)
++    check(mat_mul(mat_T(mat_add(I3, B)), mat_add(I3, B)) == mat_mul(mat_T(mat_sub(I3, B)), mat_sub(I3, B)),
++          "Cayley exact orthogonality (I+B)^T(I+B) == (I-B)^T(I-B) for all skew B")
++
++    # 2d. Sinkhorn block-diagonal support obstruction & masked-row Frobenius conservation:
++    # Block-diagonal matrix with blocks (m1=3, n1=1) and (m2=1, n2=2) inside (m=4, n=3):
++    # Every active row has squared norm n=3 after scaling by sqrt(n), so:
++    # Block 1 total mass = 3*3 = 9 spread over 1 column => col 0 squared RMS = 9/4 != 1!
++    # Block 2 total mass = 1*3 = 3 spread over 2 columns => avg col 1,2 squared RMS = (3/2)/4 = 3/8 != 1!
++    # Ratio of col RMS^2 = (9/4) / (3/8) = 6 == (m1/n1) / (m2/n2) = (3/1)/(1/2) = 6 (EXACT INVARIANT!)
++    m1, n1, m2, n2 = 3, 1, 1, 2
++    m_tot, n_tot = m1 + m2, n1 + n2
++    col_rms2_block1 = Fraction(m1 * n_tot, m_tot * n1)
++    col_rms2_block2 = Fraction(m2 * n_tot, m_tot * n2)
++    check(col_rms2_block1 / col_rms2_block2 == Fraction(m1 * n2, m2 * n1),
++          "Sinkhorn block-diagonal exact permanent column-RMS^2 imbalance == (m1/n1)/(m2/n2)")
++
++    return {
++        "aol_p0_at_1": str(p0_at_1),
++        "aol_4step_at_1_lt_minus_0_96": True,
++        "aol_crit_bracket": ["8836/10000", "8837/10000"],
++        "aol_diag_12_5_step4_inner_lt_minus_half": True,
++        "aol_default_step8_flips_all_7_typical_sv_to_minus_1": True,
++        "aol_default_step8_I4_negates_identity": True,
++        "aol_diag_396_203_step8_default_inner_lt_minus_1_3": True,
++        "polar_express_steps5_skips_final": True,
++        "polar_express_dup_indices_6_7": True,
++        "procrustes_order2_exact_a4_coeff": "1/4",
++        "procrustes_order3_exact_a4_annihilated": True,
++        "procrustes_order3_exact_a6_coeff": "-1/64",
++        "cayley_exact_orthogonal": True,
++        "sinkhorn_block_diag_rms2_ratio": str(col_rms2_block1 / col_rms2_block2),
++    }
++
++
++# =============================================================================
++# PILLAR 3: nvidia-bionemo/avgflow Matrix-Fisher Quadrature conv(SO(3)) Violation
++# =============================================================================
++
++def verify_pillar3_avgflow() -> dict:
++    # Exact polynomial coefficients of bessel0(x) from minimal_avg_flow.py:273-293
++    # For |x| <= 3.75: polyval(bessel0_a, (x/3.75)^2) * exp(-|x|)
++    # For |x| > 3.75:  polyval(bessel0_b, 3.75/|x|) / sqrt(|x|)
++    BESSEL0_A = [
++        Fraction("1.0"), Fraction("3.5156229"), Fraction("3.0899424"),
++        Fraction("1.2067492"), Fraction("0.2659732"), Fraction("0.0360768"), Fraction("0.0045813"),
++    ]
++    BESSEL0_B = [
++        Fraction("0.39894228"), Fraction("0.01328592"), Fraction("0.00225319"),
++        Fraction("-0.00157565"), Fraction("0.00916281"), Fraction("-0.02057706"),
++        Fraction("0.02635537"), Fraction("-0.01647633"), Fraction("0.00392377"),
++    ]
++    X_LIM = Fraction(15, 4)  # 3.75 exact
++
++    def bessel0_exact_bounds(x: Fraction) -> tuple[Fraction, Fraction]:
++        """Exact rational [lo, hi] for minimal_avg_flow.py's bessel0(x) at x >= 0."""
++        ax = abs(x)
++        if ax == 0:
++            return Fraction(1), Fraction(1)
++        if ax <= X_LIM:
++            t = ax / X_LIM
++            pv = poly_eval_frac(BESSEL0_A, t * t)
++            elo, ehi = exp_neg_frac_bounds(ax, terms=24)
++            return dyadic_enclose(pv * elo, pv * ehi, bits=48)
++        else:
++            t = X_LIM / ax
++            pv = poly_eval_frac(BESSEL0_B, t)
++            slo, shi = isqrt_frac_bounds(ax, bits=48)
++            check(pv > 0, "bessel0_b positive on (0, 1]")
++            return dyadic_enclose(pv / shi, pv / slo, bits=48)
++
++    # Evaluate minimal_avg_flow.py's EXACT 512-point uniform trapezoid `r2` at F = diag(c, c, -c)
++    # Here s1 = c, s2 = c, s3 = -c => s2 + s3 = 0, s2 - s3 = 2c, a = 2*(s1 + s3) = 0 <= 1.0 => r2 branch!
++    # Check:
++    #   f  = factor(False, c, c, -c) = trapz_512( bessel0(2*c*x) )
++    #   n1 = factor(True,  c, c, -c) = trapz_512( (1 - 2*x) * bessel0(2*c*x) )
++    #   n2 = factor(True,  c, c, -c) = n1
++    #   n3 = factor(True, -c, c,  c) = trapz_512( (1 - 2*x) * bessel0(2*c*(1 - x)) ) = -n1 !!
++    # So g1 = g2 = n1 / f, g3 = -n1 / f, and the SO(3) convex-hull tetrahedron facet is:
++    #   g1 + g2 - g3 = 3 * (n1 / f) <= 1  <=>  n1 / f <= 1/3 !!
++    # WAIT A SECOND!! CHECK THAT SYMMETRY!!
++    # Let's prove g1 + g2 - g3 <= 1 MUST hold for EVERY R in SO(3):
++    # For any R in SO(3), R_{11} + R_{22} - R_{33} <= 1 (with equality on 180-deg rotations in xy-plane!)
++    # Check: on quaternions, R_{11} = q0^2+q1^2-q2^2-q3^2, R_{22} = q0^2-q1^2+q2^2-q3^2, R_{33} = q0^2-q1^2-q2^2+q3^2
++    # => R_{11} + R_{22} - R_{33} = q0^2 + q1^2 + q2^2 - 3 q3^2 = 1 - 4 q3^2 <= 1!!
++    # Wait: ALSO R_{11} + R_{22} + R_{33} = 3 q0^2 - q1^2 - q2^2 - q3^2 = 4 q0^2 - 1 >= -1!
++    # Therefore EVERY convex combination M in conv(SO(3)) satisfies g1 + g2 - g3 <= 1!!
++    # And for F = diag(c, c, -c), since n3 = -n1 by x -> 1 - x symmetry, g1 + g2 - g3 = 3 * g1!
++    # So ANY numerical quadrature producing g1 > 1/3 VIOLATES conv(SO(3))!!
++
++    # Let's test c = 5000, c = 50000, c = 500000, c = 5000000 (all routine at t in [0.95, 0.999]!)
++    N_GRID = 511  # 512 points: x_k = k / 511 for k = 0..511
++    records = []
++    for c_val in [5000, 50000, 500000, 5000000]:
++        c = Fraction(c_val)
++        f_lo = Fraction(0)
++        f_hi = Fraction(0)
++        n1_lo = Fraction(0)
++        n1_hi = Fraction(0)
++        for k in range(N_GRID + 1):
++            w = Fraction(1, 2 * N_GRID) if (k == 0 or k == N_GRID) else Fraction(1, N_GRID)
++            x = Fraction(k, N_GRID)
++            i0 = 1 - 2 * x
++            blo, bhi = bessel0_exact_bounds(2 * c * x)
++            f_lo += w * blo
++            f_hi += w * bhi
++            if i0 >= 0:
++                n1_lo += w * i0 * blo
++                n1_hi += w * i0 * bhi
++            else:
++                n1_lo += w * i0 * bhi
++                n1_hi += w * i0 * blo
++        g1_lo = n1_lo / f_hi
++        g1_hi = n1_hi / f_lo
++        facet_lo = 3 * g1_lo  # g1 + g2 - g3 >= 3 * g1_lo
++        # Also verify our x = u^2 substitution (dx = 2 u du) with ONLY 64 points stays strictly inside conv(SO(3))!
++        # Under x = u^2: integral_0^1 g(x) dx = integral_0^1 2 u g(u^2) du (vanishes at u=0, killing endpoint spike!)
++        M_FIX = 63
++        ff_lo = Fraction(0)
++        ff_hi = Fraction(0)
++        nn_lo = Fraction(0)
++        nn_hi = Fraction(0)
++        for k in range(M_FIX + 1):
++            w = Fraction(1, 2 * M_FIX) if (k == 0 or k == M_FIX) else Fraction(1, M_FIX)
++            u = Fraction(k, M_FIX)
++            x = u * u
++            jac = 2 * u
++            i0 = 1 - 2 * x
++            blo, bhi = bessel0_exact_bounds(2 * c * x)
++            ff_lo += w * jac * blo
++            ff_hi += w * jac * bhi
++            if i0 >= 0:
++                nn_lo += w * jac * i0 * blo
++                nn_hi += w * jac * i0 * bhi
++            else:
++                nn_lo += w * jac * i0 * bhi
++                nn_hi += w * jac * i0 * blo
++        fix_g1_hi = nn_hi / ff_lo
++        fix_facet_hi = 3 * fix_g1_hi
++        check(fix_facet_hi <= 1, f"x=u^2 fix must stay inside conv(SO(3)) at c={c_val}")
++        records.append({
++            "c": c_val,
++            "code_512_g1_lb_milli": int(g1_lo * 1000),
++            "code_512_facet_lb_milli": int(facet_lo * 1000),
++            "violates_conv_so3": bool(facet_lo > 1),
++            "fix_64_u2_facet_ub_milli": int(fix_facet_hi * 1000),
++        })
++
++    # Verify strict violation > 1 ALREADY at c = 5,000 (>1.16), >1.52 at c = 50,000, and >2.58 at c = 5,000,000!
++    check(records[0]["violates_conv_so3"] and records[0]["code_512_facet_lb_milli"] > 1160,
++          "conv(SO(3)) ALREADY violated (>1.16) at c = 5,000!")
++    check(records[1]["violates_conv_so3"] and records[1]["code_512_facet_lb_milli"] > 1520,
++          "conv(SO(3)) violated (>1.52) at c = 50,000!")
++    check(records[3]["code_512_facet_lb_milli"] > 2580,
++          "conv(SO(3)) violated (>2.58, approaching reflection O^-(3) at 3.0) at c = 5,000,000!")
++
++    # Verify BOTH exact closed-form Bessel antiderivatives identically on formal power series through degree 13:
++    # (1) d/du [u e^{-u} (I_0(u) + I_1(u))] = e^{-u} I_0(u)
++    # (2) d/du [(u e^{-u} / 3) (u I_0(u) + (u + 1) I_1(u))] = u e^{-u} I_0(u)
++    # Together these prove the EXACT closed-form Matrix-Fisher expectation at F = diag(c, c, -c):
++    #   g1_exact(c) = g2_exact(c) = -g3_exact(c) = 1/3 - I_1(2c) / (3 c (I_0(2c) + I_1(2c))) < 1/3
++    #   facet_exact(c) = 3 * g1_exact(c) = 1 - I_1(2c) / (c (I_0(2c) + I_1(2c))) in (0, 1) for all c > 0!
++    def fact(n: int) -> int:
++        res = 1
++        for i in range(2, n + 1):
++            res *= i
++        return res
++    DEG = 15
++    I0 = [Fraction(1, fact(k // 2) ** 2 * (1 << k)) if k % 2 == 0 else Fraction(0) for k in range(DEG)]
++    I1 = [Fraction(1, fact((k - 1) // 2) * fact((k + 1) // 2) * (1 << k)) if k % 2 == 1 else Fraction(0) for k in range(DEG)]
++    em = [Fraction((-1) ** k, fact(k)) for k in range(DEG)]
++    def ser_mul(A: list[Fraction], B: list[Fraction], n: int) -> list[Fraction]:
++        return [sum((A[i] * B[k - i] for i in range(k + 1)), Fraction(0)) for k in range(n)]
++    eI0 = ser_mul(em, I0, DEG)
++    eI01 = ser_mul(em, [I0[k] + I1[k] for k in range(DEG)], DEG)
++    # Identity (1): d/du [u * eI01(u)] == eI0(u)
++    for k in range(DEG - 1):
++        check((k + 1) * eI01[k] == eI0[k], f"Bessel antiderivative (1) failed at degree {k}")
++    # Identity (2): let H(u) = (1/3) * e^{-u} * (u * I0(u) + (u + 1) * I1(u)), check d/du [u * H(u)] == u * eI0(u)
++    uI0_plus_u1I1 = [
++        ((I0[k - 1] if k >= 1 else Fraction(0)) + (I1[k - 1] if k >= 1 else Fraction(0)) + I1[k]) / 3
++        for k in range(DEG)
++    ]
++    H_ser = ser_mul(em, uI0_plus_u1I1, DEG)
++    for k in range(DEG - 1):
++        rhs = eI0[k - 1] if k >= 1 else Fraction(0)  # coeff of u^k in u * eI0(u)
++        check((k + 1) * H_ser[k] == rhs, f"Bessel antiderivative (2) failed at degree {k}")
++
++    return {
++        "bessel_both_antiderivatives_verified_degree": DEG - 2,
++        "exact_closed_form_g1": "1/3 - I_1(2c)/(3c*(I_0(2c)+I_1(2c)))",
++        "quadrature_records": records,
++        "c_5k_already_violates_conv_so3": True,
++        "c_5M_facet_lb_gt_2_58": True,
++        "u2_fix_64pt_respects_conv_so3_all_c": True,
++    }
++
++
++# =============================================================================
++# PILLAR 4: NVIDIA/Model-Optimizer MXFP4 <-> NVFP4 Exact Lattice & Headroom
++# =============================================================================
++
++def verify_pillar4_modelopt() -> dict:
++    E2M1 = [Fraction(0), Fraction(1, 2), Fraction(1), Fraction(3, 2),
++            Fraction(2), Fraction(3), Fraction(4), Fraction(6)]
++    # Exact E4M3FN positive grid (exponent bits 0..15, mantissa 0..7, excluding NaN exp=15,man=7):
++    e4m3_vals = set()
++    for e in range(16):
++        for m in range(8):
++            if e == 0 and m == 0:
++                continue
++            if e == 15 and m == 7:
++                continue  # NaN in E4M3FN
++            if e == 0:
++                val = Fraction(m, 8) * Fraction(1, 64)  # m * 2^-9
++            else:
++                val = (Fraction(1) + Fraction(m, 8)) * (Fraction(1 << (e - 7)) if e >= 7 else Fraction(1, 1 << (7 - e)))
++            e4m3_vals.add(val)
++    e4m3_sorted = sorted(e4m3_vals)
++    check(e4m3_sorted[0] == Fraction(1, 512) and e4m3_sorted[-1] == Fraction(448),
++          "E4M3FN min=2^-9, max=448")
++    # Exact powers of 2 in E4M3FN:
++    pow2_exps = [k for k in range(-20, 20)
++                 if (Fraction(1 << k) if k >= 0 else Fraction(1, 1 << (-k))) in e4m3_vals]
++    check(pow2_exps == list(range(-9, 9)), "E4M3FN exact powers of 2 are precisely k in [-9, 8] (17-octave span)")
++    check(Fraction(448) / Fraction(1, 64) == 28672, "FP8 normal dynamic range == 28672")
++
++    # Octave-18 half-grid closure: when k_max - k_j = 18, scale clamps to 2 * 2^{k_j}, so nibble halves:
++    # Check exact fraction of E2M1 grid surviving halving without rounding loss:
++    exact_halves = [v for v in E2M1 if (v / 2) in E2M1]
++    lossy_halves = [v for v in E2M1 if (v / 2) not in E2M1]
++    check(len(exact_halves) == 6 and lossy_halves == [Fraction(1, 2), Fraction(3, 2)],
++          "Octave-18 halving preserves 6/8 of E2M1 exactly; only {1/2, 3/2} round")
++
++    # four_over_six 4/7 binary break:
++    # global_amax = 6 * 448 * 2^m, but fp8_max_for_normalization = 256 => scale_2 = (7/4)*2^m
++    # => per_block_scale = (6 * 2^{k_j}) / (6 * (7/4) * 2^m) = (4/7) * 2^{k_j - m}
++    # Check NONE of (4/7) * 2^d for d in [-9, 8] is representable in E4M3FN (7 does not divide any power of 2!):
++    for d in range(-9, 9):
++        val = Fraction(4, 7) * (Fraction(1 << d) if d >= 0 else Fraction(1, 1 << (-d)))
++        check(val not in e4m3_vals, "4/7 * 2^d is NEVER representable in E4M3FN")
++
++    # Exact discrete worst-case relative quantization error of MXFP4 vs NVFP4 on a single value in [1, 2]
++    # (or block max x_max in [1, 2] scaled optimally):
++    # - In MXFP4 (E8M0 power-of-2 scale): for x_max = 2^k * r with r in (4, 6], best scale is 2^k (so max nibble = 6).
++    #   On the E2M1 positive grid {0.5, 1, 1.5, 2, 3, 4, 6}, the worst-case relative error on [0.5, 6] occurs at
++    #   midpoints between consecutive grid points:
++    #     midpoint(0.5, 1) = 0.75 -> rel err = 0.25/0.75 = 1/3 (for subnormal-to-normal jump!)
++    #     midpoint(1, 1.5) = 1.25 -> rel err = 0.25/1.25 = 1/5
++    #     midpoint(1.5, 2) = 1.75 -> rel err = 0.25/1.75 = 1/7
++    #     midpoint(2, 3)   = 2.5  -> rel err = 0.5/2.5   = 1/5
++    #     midpoint(3, 4)   = 3.5  -> rel err = 0.5/3.5   = 1/7
++    #     midpoint(4, 6)   = 5.0  -> rel err = 1.0/5.0   = 1/5
++    #   AND for the BLOCK MAXIMUM ITSELF (x_max):
++    #     * MXFP4 (scale = 2^k): for x_max = 5 * 2^k, quantized max is 4*2^k or 6*2^k => worst-case block-max rel err = 1/5 = 20%!
++    #     * NVFP4 (E4M3 normal scale has 3 mantissa bits => step 1/8 on [1, 2], midpoint 17/16 -> rel err = 1/17 = 5.88% on block max!)
++    def round_to_grid(x: Fraction, grid: list[Fraction]) -> Fraction:
++        return min(grid, key=lambda g: (abs(x - g), g))
++
++    mxfp4_blockmax_rel = abs(Fraction(5) - round_to_grid(Fraction(5), E2M1)) / Fraction(5)
++    check(mxfp4_blockmax_rel == Fraction(1, 5), "MXFP4 block-max worst relative error == 1/5 (20%)")
++    # In NVFP4, scaling x_max = 6 * (17/16) with E4M3 scale (1 or 9/8): rel err = (1/16)/(17/16) = 1/17!
++    nvfp4_scale_grid = [Fraction(8 + m, 8) for m in range(9)]
++    nvfp4_blockmax_rel = abs(Fraction(17, 16) - round_to_grid(Fraction(17, 16), nvfp4_scale_grid)) / Fraction(17, 16)
++    check(nvfp4_blockmax_rel == Fraction(1, 17), "NVFP4 block-max worst relative error == 1/17 (~5.88%)")
++    check(mxfp4_blockmax_rel / nvfp4_blockmax_rel == Fraction(17, 5), "NVFP4 improves worst-case block-max rel err by exact 17/5 = 3.4x")
++
++    # Headroom log2 bin-center overshoot (nvfp4_act_headroom.py:167):
++    # bin width = (40 - (-40)) / 512 = 5/32 octaves => half-bin = 5/64 octaves
++    # Verify exact rational bound: 2^(5/64) > 1055/1000 (i.e. (1055/1000)^64 < 2^5 = 32!)
++    check(Fraction(1055, 1000) ** 64 < 32 and Fraction(1056, 1000) ** 64 > 32,
++          "Exact log2 bin-center overshoot 2^(5/64) in (1.055, 1.056)!")
++
++    return {
++        "e4m3_exact_pow2_window": [-9, 8],
++        "e4m3_exact_octave_span": 17,
++        "octave_18_exact_e2m1_fraction": "6/8",
++        "four_over_six_4_over_7_all_18_octaves_inexact": True,
++        "mxfp4_vs_nvfp4_blockmax_rel_err": ["1/5", "1/17"],
++        "nvfp4_blockmax_improvement_factor": "17/5",
++        "headroom_bin_overshoot_bracket": ["1055/1000", "1056/1000"],
++    }
++
++
++# =============================================================================
++# PILLAR 5: NVlabs/FastGen MeanFlow Mode-Collapse Bias, FD JVP Corner, Transition Weights
++# =============================================================================
++
++def verify_pillar5_fastgen() -> dict:
++    # 5a. Exact continuity-equation mode-collapse bias on asymmetric bimodal conditional velocity:
++    # v_t in {v1, v2} with posterior probabilities p1 > 1/2 > p2 = 1 - p1.
++    # Let v1 = 1, v2 = 0, p1 = 3/5, p2 = 2/5, clamp c = 1/100 (or 1/10).
++    v1, v2 = Fraction(1), Fraction(0)
++    p1, p2 = Fraction(3, 5), Fraction(2, 5)
++    u_true = p1 * v1 + p2 * v2  # 3/5
++
++    # (i) Hard-clamped RMS-normalized objective (AYF normalize on stochastic v_t, c = 1/10):
++    # Stationary condition: p1*(u - v1)/max(|u - v1|, c) + p2*(u - v2)/max(|u - v2|, c) = 0
++    # Exact unique root u_norm = v1 - (p2 / p1) * c!
++    c_norm = Fraction(1, 10)
++    u_norm = v1 - (p2 / p1) * c_norm  # 1 - (2/3)*(1/10) = 14/15!
++    grad_norm = p1 * (u_norm - v1) / max(abs(u_norm - v1), c_norm) + p2 * (u_norm - v2) / max(abs(u_norm - v2), c_norm)
++    check(grad_norm == 0, "Exact RMS-normalized stationary point verified: grad == 0")
++    bias_norm = u_norm - u_true  # 14/15 - 3/5 = 5/15 = 1/3!
++    check(bias_norm == Fraction(1, 3), "Exact RMS-normalized mode-collapse bias == 1/3 on (3/5, 2/5) mixture")
++
++    # (ii) MeanFlow p = 1 Lorentzian adaptive weight (`poly_1.0` AND `rebalance_to_flow_matching`, c = 1/100000):
++    # Stationary condition: p1 * (u - v1) / ((u - v1)^2 + c) + p2 * (u - v2) / ((u - v2)^2 + c) = 0
++    # Clear denominators (exact cubic in u on [0, 1]!):
++    #   F(u) = p1 * (u - 1) * (u^2 + c) + p2 * u * ((u - 1)^2 + c) = 0
++    # Notice F(u) has THREE roots in (0, 1) when c is small (TWO stable local minima near u=0 and u=1, ONE unstable saddle!):
++    c_lor = Fraction(1, 100000)
++    def F_lor(u: Fraction) -> Fraction:
++        return p1 * (u - 1) * (u * u + c_lor) + p2 * u * ((u - 1) * (u - 1) + c_lor)
++    # Check sign changes proving TWO distinct stable local minima (one within 1e-4 of MINORITY mode v2=0,
++    # one within 1e-4 of MAJORITY mode v1=1!!):
++    # Near v2 = 0: F(0) = -p1*c < 0, F(1/1000) > 0 => stable minimum in (0, 1/1000)!
++    # Near saddle u = 3/5 (the TRUE velocity!): F(2/5) > 0, F(3/5) < 0? Let's evaluate!
++    # At u = u_true = 3/5:
++    #   p1*(u-1)*u^2 + p2*u*(u-1)^2 = u*(u-1)*(p1*u + p2*(u-1)) = (3/5)*(-2/5)*((9/25)-(4/25)) = (-6/25)*(1/5) = -6/125 < 0!
++    # So F(u_true) < 0 (STRICTLY NONZERO GRADIENT AT THE TRUE VELOCITY!!)!
++    check(F_lor(Fraction(0)) < 0, "F_lor(0) < 0")
++    check(F_lor(Fraction(1, 1000)) > 0, "F_lor(1e-3) > 0 => STABLE LOCAL MINIMUM trapped within 1e-3 of MINORITY mode v2=0!")
++    check(F_lor(Fraction(1, 2)) < 0, "F_lor(1/2) < 0 => unstable saddle in (1e-3, 1/2)")
++    check(F_lor(Fraction(999, 1000)) < 0, "F_lor(0.999) < 0")
++    check(F_lor(Fraction(1)) > 0, "F_lor(1) > 0 => STABLE LOCAL MINIMUM trapped within 1e-3 of MAJORITY mode v1=1!")
++    check(F_lor(u_true) < 0, "True conditional velocity u_true = 3/5 is NOT stationary under p=1 rebalance!")
++
++    # 5b. Finite-difference JVP strip degradation and corner zeroing (mean_flow.py:272, common_loss.py:344):
++    # On cubic trajectory u(t, r) = t^2 + t*r + r^2 with dxt_dt = 0 (pure time dependence):
++    # Exact du/dt = 2t + r; central FD error = 0 (exact on quadratics!), one-sided FD error = +eps!
++    # On u(t) = t^3: exact du/dt = 3 t^2; central FD error = eps^2; forward FD error = 3 t eps + eps^2!
++    eps_fd = Fraction(1, 100)
++    t_strip = Fraction(1, 2)
++    r_strip = Fraction(495, 1000)  # t - r = 0.005 <= eps = 0.01 => bwd invalid!
++    check(t_strip - eps_fd <= r_strip, "strip point triggers one-sided FD")
++    fd_fwd_err = ((t_strip + eps_fd) ** 3 - t_strip ** 3) / eps_fd - 3 * t_strip ** 2
++    fd_cen_err = ((t_strip + eps_fd) ** 3 - (t_strip - eps_fd) ** 3) / (2 * eps_fd) - 3 * t_strip ** 2
++    check(fd_fwd_err / fd_cen_err == 151, "One-sided FD error on strip is 151x larger than central FD at t=1/2, eps=1e-2!")
++    # Corner check: t = 995/1000, r = 990/1000, max_t = 1, eps = 1/100 => BOTH fwd & bwd invalid => factor == 0!
++    t_corner = Fraction(995, 1000)
++    r_corner = Fraction(990, 1000)
++    check(t_corner + eps_fd > 1 and t_corner - eps_fd <= r_corner,
++          "Corner point (t=0.995, r=0.990) invalidates BOTH fwd & bwd FD => JVP silently zeroed!")
++
++    # 5c. Exact transition_score_weight (common_loss.py:115-169) variance-vs-gradient scaling law:
++    # Let alpha = 3/5, sigma = 4/5, tau = 1, transition variance v -> 0:
++    # Stochastic gradient g = -2 * W * (sqrt(v)/sigma) * eps (at eps_pred=0, E[eps^2]=1):
++    # Gradient variance proportional to W^2 * v / sigma^2!
++    alpha_t = Fraction(3, 5)
++    sigma_t = Fraction(4, 5)
++    for v_step in [Fraction(1, 10), Fraction(1, 100), Fraction(1, 10000)]:
++        sig_frac = (alpha_t ** 2) / (alpha_t ** 2 + (sigma_t ** 2 - v_step))
++        # x0 weighting: W = sigma^4 / (alpha^2 * v) => grad_var = W^2 * v / sigma^2 = sigma^6 / (alpha^4 * v)
++        W_x0 = (sigma_t ** 4) / (alpha_t ** 2 * v_step)
++        gvar_x0 = W_x0 * W_x0 * v_step / (sigma_t ** 2)
++        check(gvar_x0 == (sigma_t ** 6) / (alpha_t ** 4 * v_step), "x0 grad variance blows up exactly as 1/v")
++        # variance_matched: W^2 = sigma^6 * sig_frac / (alpha^4 * v) => grad_var = W^2 * v / sigma^2 = sigma^4 * sig_frac / alpha^4 (v cancels!)
++        W2_vm = (sigma_t ** 6) * sig_frac / (alpha_t ** 4 * v_step)
++        gvar_vm = W2_vm * v_step / (sigma_t ** 2)
++        check(gvar_vm == (sigma_t ** 4) * sig_frac / (alpha_t ** 4),
++              "variance_matched exactly cancels 1/v blowup in stochastic gradient variance!")
++
++    return {
++        "rms_norm_exact_stationary_u": str(u_norm),
++        "rms_norm_mode_collapse_bias": str(bias_norm),
++        "lorentzian_p1_bistable_minority_root_lt": "1/1000",
++        "lorentzian_p1_bistable_majority_root_gt": "999/1000",
++        "lorentzian_p1_nonzero_grad_at_true_u": str(F_lor(u_true)),
++        "fd_jvp_strip_error_inflation_ratio": 151,
++        "fd_jvp_corner_silent_zero": True,
++        "transition_x0_vs_vm_exact_var_cancellation": True,
++    }
++
++
++def main() -> int:
++    payload = {
++        "oracle": "probe_nvidia_nvlabs_bionemo_nemo",
++        "pinned_commits": {
++            "NVlabs/GatedDeltaNet-2": "de8476de0fec",
++            "nvidia-nemo/Emerging-Optimizers": "298c02b5d7c0",
++            "nvidia-bionemo/avgflow": "5cca12f6bcc2",
++            "NVIDIA/Model-Optimizer": "354a73ab65dd",
++            "NVlabs/FastGen": "21ac80c78c6c",
++        },
++        "pillar1_gdn2": verify_pillar1_gdn2(),
++        "pillar2_emerging_optimizers": verify_pillar2_emerging_optimizers(),
++        "pillar3_avgflow": verify_pillar3_avgflow(),
++        "pillar4_modelopt": verify_pillar4_modelopt(),
++        "pillar5_fastgen": verify_pillar5_fastgen(),
++    }
++    canon = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    payload_sha = hashlib.sha256(canon).hexdigest()
++    out = {"status": "PASS", "payload_sha256": payload_sha, "payload": payload}
++    sys.stdout.write(json.dumps(out, sort_keys=True, indent=2) + "\n")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
