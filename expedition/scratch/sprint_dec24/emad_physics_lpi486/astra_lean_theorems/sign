@@ -1,0 +1,57 @@
+
+/-- Complete the classification for either sign of the cubic term. -/
+theorem signed_clock {H L B c a b : ℝ} (n : H ≠ 0) (motion : a ≠ 0 ∨ b ≠ 0) :
+    (∀ t, Residual H L B c a b (X H t) (Y H t) = 0) ↔
+      (c = 0 ∧ b = 0 ∧ H^2 = L ∧ B*a^2 = 2*L) ∨
+      (c = 0 ∧ a = 0 ∧ L = -2*H^2 ∧ B*b^2 = L) := by
+  constructor
+  · intro all
+    have g := interpolation (c*(B*c^2+3*B*b^2-L)) ((H^2-L+3*B*c^2+3*B*b^2)*a)
+      (3*B*c*(a^2-b^2)) (a*(B*a^2-3*B*b^2-2*H^2))
+      (b*(B*b^2+3*B*c^2-L)) (6*B*c*a*b) (b*(3*B*a^2-B*b^2-2*H^2)) (by
+        intro x y hx q
+        obtain ⟨t,rfl,rfl⟩ := realize n hx q
+        have e := all t
+        simp only [Residual,second] at e
+        linear_combination e - (B*b^2*(3*c+3*a*X H t+b*Y H t))*q)
+    obtain ⟨e,f,u,v⟩ := g
+    by_cases bn : b = 0
+    · left
+      subst b
+      have an := motion.resolve_right (by simp)
+      have k := (mul_eq_zero.mp u).resolve_left an
+      have bp : 0 < B := by
+        by_contra! hn
+        nlinarith [mul_nonpos_of_nonpos_of_nonneg hn (sq_nonneg a),sq_pos_of_ne_zero n]
+      exact (classify n bp motion).mp all
+    right
+    have p := (mul_eq_zero.mp v).resolve_left bn
+    have nb : B ≠ 0 := by
+      intro h
+      rw [h] at p
+      nlinarith [sq_pos_of_ne_zero n]
+    have cross : a * (2*B*b*(a^2+b^2)) = 0 := by linear_combination a*v-b*u
+    have s : 0 < a^2+b^2 := by positivity
+    have az := (mul_eq_zero.mp cross).resolve_right (by exact mul_ne_zero
+      (mul_ne_zero (mul_ne_zero (by norm_num) nb) bn) s.ne')
+    subst a
+    have cz : c = 0 := by
+      have d : (0:ℝ)^2-b^2 ≠ 0 := by nlinarith [sq_pos_of_ne_zero bn]
+      exact (mul_eq_zero.mp ((mul_eq_zero.mp f).resolve_right d)).resolve_left
+        (mul_ne_zero (by norm_num) nb)
+    subst c
+    obtain ⟨t,tx,ty⟩ := realize n (x:=3/5) (y:=4/5) (by norm_num) (by norm_num)
+    have j := all t
+    rw [tx,ty] at j
+    simp only [Residual,second] at j
+    have q : b * (B*b^2-L) = 0 := by linear_combination (5/4)*j - (9/25)*b*p
+    have eq := (mul_eq_zero.mp q).resolve_left bn
+    exact ⟨rfl,rfl,by linarith,sub_eq_zero.mp eq⟩
+  · rintro (⟨rfl,rfl,rfl,k⟩|⟨rfl,rfl,rfl,k⟩) t
+    · unfold Residual second
+      dsimp only
+      linear_combination (a*X H t^3)*k
+    · have circle := (quadratures H t).2.2
+      unfold Residual second
+      dsimp only
+      linear_combination (b*Y H t^3)*k - (2*H^2*b*Y H t)*circle

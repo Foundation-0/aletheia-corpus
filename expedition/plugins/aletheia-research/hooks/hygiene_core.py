@@ -1986,6 +1986,38 @@ def _classify_git_command(
         )
 
 
+_LEANCHECKER_HELP_MSG = (
+    "[HYGIENE-LEANCHECKER-HELP BLOCKED] `leanchecker --help` / `leanchecker -h` triggers a runaway memory leak "
+    "(17.7 GiB RSS in 110s, near-OOM host kill) on Lean 4.37.1. "
+    "Call `leanchecker --fresh <Module>` (or `leanchecker <Module>`) directly instead."
+)
+
+
+def check_leanchecker_help(cmd: str, _depth: int = 0) -> str | None:
+    """Fail-closed ban on `leanchecker --help`/`-h` in shell commands (Lean 4.37.1 OOM leak); None when clean.
+
+    Parses segments so `leanchecker --fresh <Module>` / `leanchecker <Module>` stay allowed, and recurses
+    into `sh -c`/`eval` inline code and `$(...)`/backtick substitutions.
+    """
+    if "leanchecker" not in cmd:
+        return None
+    segments, subs, _heredocs, _env = parse_command(cmd)
+    for seg in segments:
+        if seg.verb == "leanchecker" and any(a in ("--help", "-h") for a in seg.args):
+            return _LEANCHECKER_HELP_MSG
+        inline = _shell_code(seg)
+        if inline is not None and _depth < 3:
+            nested = check_leanchecker_help(inline, _depth + 1)
+            if nested is not None:
+                return nested
+    if _depth < 3:
+        for body in subs:
+            nested = check_leanchecker_help(body, _depth + 1)
+            if nested is not None:
+                return nested
+    return None
+
+
 def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0) -> CommandVerdict:
     cfg = policy["h2_commands"]
     h3 = policy["h3_budget"]
@@ -1994,6 +2026,10 @@ def classify_command(cmd: str, policy: dict[str, Any], cwd: str, _depth: int = 0
     symbolic_dump_verbs = {"cuobjdump", "objdump", "readelf", "nm"}
     max_scan = int(policy["h1_read_file"].get("max_scan_bytes", 16_777_216))
     verdict = CommandVerdict()
+    help_ban = check_leanchecker_help(cmd)
+    if help_ban is not None:
+        verdict.violations.append(help_ban)
+        return verdict
     segments, subs, _heredocs, _env = parse_command(cmd)
     worker_clis = set(cfg["worker_clis"])
     report_globs = list(cfg["report_globs"])

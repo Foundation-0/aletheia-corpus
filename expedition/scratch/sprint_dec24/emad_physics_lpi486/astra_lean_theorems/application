@@ -1,0 +1,71 @@
+
+open Physics Physics.BeatSpectrum Physics.RotatedTransport Foundation.Root
+open Equilibrium.Round (heat heat_coeff decay)
+universe u v
+variable {L : Type u} {G : Type v} {S : Consequence L G}
+    {y : (ℝ → Trial) × AllScales}
+
+/-- A bound on each column suffices even without a scalar-family hypothesis. -/
+theorem records_norm_iff (r : Entailment.run S y) (h : ℝ) (C : Single.Cov) :
+    BeatMass.Records y.2 h C ∧
+      (∀ m : ScalarMode, ‖C (fullMode m)‖ ≤ (eigenvalue m + 2)⁻¹) ↔
+    C = massiveResolvent 2 (by norm_num) := by
+  rw [BeatMass.adjacent r h, ← norm_test C]
+  apply and_congr_left
+  intro _
+  refine forall_congr' fun m => ?_
+  have eq : 4 * Zonal.weight m.1 * Zonal.weight (m.1+1) = (eigenvalue m + 2)⁻¹ := by
+    rw [eigenvalue_exact]
+    unfold lambda Zonal.weight
+    push_cast
+    have h0 : 0 ≤ (m.1:ℝ) := Nat.cast_nonneg _
+    have h1 : (m.1:ℝ) * (m.1 + 5 - 2) + 2 ≠ 0 := by nlinarith
+    field_simp
+    <;> ring
+  rw [eq]
+
+local notation "SpinMode" => FieldTheory.Vacuum.WeylBasis.Mode
+
+private theorem signal_eq (r : Entailment.run S y) (h t : ℝ) (n : ℕ)
+    {i j : SpinMode} (ne : i ≠ j) :
+    signal y.2 h t i j n = |Real.cos (delta i j * Real.sqrt (2*(t/4)/n))| ^ n := by
+  rw [signal, repeated r _ _ ne, norm_smul,mul_div_cancel_right₀ _ (norm_ne_zero_iff.mpr
+    (distinct ne)),Complex.norm_real,norm_pow,Real.norm_eq_abs]
+
+/-- Even arbitrary off-diagonal entries cannot repair the uniform error. -/
+theorem beat_error (r : Entailment.run S y) (h : ℝ) {t : ℝ} (ht : 0 < t)
+    (i l : SpinMode) (j : ScalarMode → SpinMode) (w : ∀ m, matchesShell m i (j m) l)
+    (n : ℕ) (T : Single.Cov)
+    (diag : ∀ m, coeff (T (fullMode m)) m = (ratio y.2 h t i (j m) l n : ℂ)) :
+    1 ≤ ‖T - heat t‖ := by
+  let a := Real.sqrt (2*(t/4)/n)
+  have b (m : ScalarMode) :
+      abs (|Real.cos ((2*(m.1:ℝ)+3)*a)|^n / |Real.cos (3*a)|^n -
+        Real.exp (-(t*eigenvalue m))) ≤ ‖T - heat t‖ := by
+    have u : i ≠ j m := by
+      intro e
+      have d := (w m).1
+      rw [e,delta,sub_self] at d
+      linarith [Nat.cast_nonneg (α := ℝ) m.1]
+    have v : i ≠ l := by
+      intro e
+      have d := (w m).2
+      rw [e,delta,sub_self] at d
+      norm_num at d
+    have one : coeff (fullMode m) m = 1 := by
+      rw [coeff,inner_self_eq_norm_sq_to_K,orthonormal_fullMode.norm_eq_one]
+      norm_num
+    have q : ‖coeff ((T - heat t) (fullMode m)) m‖ ≤ ‖T - heat t‖ := by
+      refine (norm_inner_le_norm _ _).trans ?_
+      rw [orthonormal_fullMode.norm_eq_one,one_mul]
+      simpa only [orthonormal_fullMode.norm_eq_one,mul_one] using
+        (T - heat t).le_opNorm (fullMode m)
+    have sub (x z : Space) : coeff (x-z) m = coeff x m - coeff z m := inner_sub_right ..
+    rw [ContinuousLinearMap.sub_apply, sub, diag, heat_coeff, one, mul_one, max_eq_left ht.le,
+      ← Complex.ofReal_sub,Complex.norm_real,Real.norm_eq_abs,ratio,signal_eq r h t n u,
+      signal_eq r h t n v,(w m).1,(w m).2] at q
+    exact q
+  by_cases z : |Real.cos (3*a)|^n = 0
+  · obtain ⟨k,hk⟩ := shell 0
+    simpa [z,eigenvalue_exact,hk,lambda] using b k
+  exact alias_bound a t ht n z b

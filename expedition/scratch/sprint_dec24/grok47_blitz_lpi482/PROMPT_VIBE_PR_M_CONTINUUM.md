@@ -1,0 +1,26 @@
+# Phase-2 Packaging & PR M — `Foundation-0/continuum`: General 2×2 Hurwitz Kreiss Theorem, Global Rational-Minor Windows, 2-Adic Horizon vs ULP Cliff, & Viscous Shell-Flux Obstruction
+
+FIRST read `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/SKILL.md` AND `[REDACTED_SECRET:unix_home_path]/.gemini/config/plugins/aletheia-research/references/SHIPPING_AND_OPS_CHECKLIST.md`! Every single external prose file (README + PR title/body + live read-back) MUST pass `verify_apros_gate.py --dupes --strict` with `0 failure(s), 0 warning(s)` (British English, ZERO em/en dashes, ZERO curly quotes, ZERO `/home/<user>` paths, ZERO internal IDs like `LPI-*`/`SOP-*`/`G2`/`Track *`, ZERO vendor/model/CLI names, include the required automated-posting blockquote in the PR body!).
+
+## Authoritative Verified Sources (Cross-Check Everything!)
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok47_blitz_lpi482/GROK_PHYSICS_NS_EQUILIBRIUM_MAP.md`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_grok47_physics_silicon/SYNTHESIS_PHYSICS_SILICON.md`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_grok47_physics_silicon/ASTRA_THEOREMS.md`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_grok47_physics_silicon/astra_extensions.py`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_grok47_physics_silicon/grok_k_barrier_check.py`
+
+## Task (Clean Self-Contained Package + Dual R4 Parity + Live PR on `Foundation-0/continuum`)
+1. Locate or shallow-clone `Foundation-0/continuum` into a clean temp worktree `/tmp/pr_m_continuum_work` (`git clone --depth 1 https://github.com/Foundation-0/continuum.git /tmp/pr_m_continuum_work` or reuse/branch cleanly off `origin/main` — do NOT disturb any existing workspace repos!).
+2. Create branch `feat/hurwitz-kreiss-dyadic-entropy-horizon` and folder `studies/hurwitz_kreiss_dyadic_horizon/` containing:
+   - `README.md` (clean technical monograph in Raz's voice per `apros`, `0/0` strict gate! Explain the exact general `2×2` Hurwitz Kreiss constant $K_{12} = |c|/(m+2\sqrt{D})$ and $K_{\mathrm{op}} = 1 \iff \delta \le m$ else $(m^2+b^2)/(2b\sqrt{D}+m\delta)$, the $n\times n$ strictly upper-triangular asymptotic law $\nu^h K \to \sup_{\mathrm{Re}\zeta>0} \mathrm{Re}(\zeta)\|B(SB)^h\|$, global rational-minor proof of the planar `k=4..17`, triple `{2}∪{8..13}`, and dwell-32 windows, exact separation of Kreiss transient amplification from exact-lattice 2-adic coarse-graining entropy $r \ge m - v_2(s)$ and continuous ULP bin-escape cliff $\Gamma 2^{-B}$, corrected viscous shell-flux identity $\Pi_\nu = \Pi + \int 2\nu e^{2\alpha\sigma}\rho$ showing source-free iff $\nu=0$, and explicit bridge to `#101`, `#102`, `#104`, `#110`, `#111`, `#115`!).
+   - `verify_hurwitz_kreiss_horizon.py` (clean R4 verifier, **ZERO bare `assert`s** — use explicit `if not cond: raise SystemExit(...)`! Must produce deterministic byte-identical stdout across `-I -B`, `-I -O -B`, and `-I -B -W error`!).
+   - `independent_oracle_hurwitz_kreiss.py` (completely independent zero-shared-code exact `fractions.Fraction`/integer + resolvent grid oracle verifying ALL theorems: 2x2 Hurwitz Kreiss formula across triangular & reverse-coupled draws, rational-minor global certification of planar/triple/dwell-32, exact 2-adic valuation horizon $r \ge m - v_2(s)$ & ULP bin-escape cliff $\Gamma 2^{-B}$, viscous shell-flux obstruction $\nu=0$ iff source-free, and the corrected `Q_R = 45/4` vs `Q_M = 3825/16` threshold!).
+   - `SHA256SUMS.txt` covering all files in `studies/hurwitz_kreiss_dyadic_horizon/` (verified with `sha256sum -c`).
+3. Verify ALL gates before pushing:
+   - `grep -n -E '^[[:space:]]*assert([[:space:]]|\()' studies/hurwitz_kreiss_dyadic_horizon/*.py` returns NOTHING!
+   - 3-mode parity (`-I -B`, `-I -O -B`, `-I -B -W error`) produces identical SHA-256 stdout for BOTH Python scripts!
+   - Zero `/home/<user>`, zero secrets, zero internal IDs/vendor names (`grep -rnE '/home/|LPI-|SOP-|grok|astra|mistral|gemini|claude|codex' studies/hurwitz_kreiss_dyadic_horizon/` returns NOTHING!).
+   - `python3 -I -B [REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict studies/hurwitz_kreiss_dyadic_horizon/README.md` -> `PASS` (`0 failure(s), 0 warning(s)`).
+4. Push `feat/hurwitz-kreiss-dyadic-entropy-horizon` to `origin` and open a PR on `Foundation-0/continuum` (normal ready PR, NOT draft, since everything is verified!).
+5. **LIVE READ-BACK CHECK:** Run `gh pr view <PR_NUM> --repo Foundation-0/continuum --json body -q .body > /tmp/pr_m_live.md && python3 -I -B [REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict /tmp/pr_m_live.md`. If ANY failure or warning appears, edit the PR body with `gh pr edit` and re-check until `0 failure(s), 0 warning(s)`!
+6. Write receipt `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok47_blitz_lpi482/PR_M_CONTINUUM_RECEIPT.md` (`<=35` lines) with exact PR URL, commit SHA, R4 3-mode hashes, `sha256sum -c` output, and live `apros` `0/0` verdict.

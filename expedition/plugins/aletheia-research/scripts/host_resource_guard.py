@@ -73,6 +73,14 @@ POOL_SPECS: dict[str, dict[str, Any]] = {
 }
 _CROSS_POOL = {"heavy": "lean", "lean": "heavy"}
 _LEAN_EXECUTABLES = {"lake", "leanchecker"}
+# Lean 4.37.1 `leanchecker --help`/`-h` leaks memory runaway (17.7 GiB RSS in 110s, near-OOM): fail-closed ban.
+_LEANCHECKER_HELP_RE = re.compile(r"\bleanchecker\b[^\n;&|]*\s(--help|-h)(\s|$)")
+_SHELL_WRAPPER_BASENAMES = {"sh", "bash", "dash", "zsh", "ksh"}
+_LEANCHECKER_HELP_OOM_MSG = (
+    "Lean 4.37.1 `leanchecker --help` / `leanchecker -h` triggers a runaway memory leak "
+    "(17.7 GiB RSS in 110s, near-OOM host kill); refusing to launch it. "
+    "Call `leanchecker --fresh <Module>` directly instead."
+)
 
 _HEAVY_CMD_PATTERNS = (
     "from_pretrained",
@@ -128,6 +136,18 @@ def _require_pos_number(val: Any, name: str, *, allow_zero: bool = False) -> flo
 def _require_nonneg_int(val: Any, name: str) -> int:
     _require(type(val) is int and val >= 0, "INVALID_ARGUMENT", f"{name} must be non-negative int")
     return val
+
+
+def _leanchecker_help_oom_message(cmd: list[str]) -> str | None:
+    """Return the OOM ban message when `cmd` invokes `leanchecker --help`/`-h` (directly or via a shell wrapper), else None."""
+    if not cmd:
+        return None
+    base = os.path.basename(cmd[0])
+    if base == "leanchecker" and any(arg in ("--help", "-h") for arg in cmd[1:]):
+        return _LEANCHECKER_HELP_OOM_MSG
+    if base in _SHELL_WRAPPER_BASENAMES and any(_LEANCHECKER_HELP_RE.search(arg) for arg in cmd[1:]):
+        return _LEANCHECKER_HELP_OOM_MSG
+    return None
 
 
 def default_lock_dir() -> Path:
@@ -2120,6 +2140,9 @@ def main(argv: list[str] | None = None) -> int:
         if exec_cmd is not None:
             cmd = list(exec_cmd)
             _require(bool(cmd), "MISSING_EXEC_COMMAND", "--exec requires a command after `--`")
+            oom_message = _leanchecker_help_oom_message(cmd)
+            if oom_message is not None:
+                raise HostResourceGuardError("LEANCHECKER_HELP_OOM", oom_message)
             timeout_s = _require_pos_number(args.timeout_seconds, "timeout_seconds", allow_zero=True)
             rep, held_fd = evaluate_host_resources(
                 min_mem_gib=eff_min_mem,

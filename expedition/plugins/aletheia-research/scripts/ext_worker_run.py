@@ -61,7 +61,7 @@ MAX_LINES = 18
 MAX_BYTES = 1800
 LINE_COLS = 160
 MAX_PROMPT_ARGV = 120_000
-CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin", "codex")
+CLIS = ("qwen", "claude", "vibe", "muse", "opencode", "hermes", "commandcode", "devin", "codex", "grok")
 DEFAULT_MODELS = {
     "qwen": "qwen4-max",
     "claude": "claude-opus-5-6",
@@ -71,6 +71,17 @@ DEFAULT_MODELS = {
     "vibe": "mistral-5-0-flash",
     "devin": "swe-2-1",
     "codex": "gpt-6.3-astra",
+    "grok": "grok-4.7",
+}
+GROK_THINKING_MAP = {
+    "off": "low",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "max": "xhigh",
+    "ultra": "xhigh",
+    "persistent": "xhigh",
 }
 CODEX_EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max", "ultra", "persistent"})
 OPENCODE_GO_GLM_ALLOWED = frozenset({"opencode-go/glm-5.3", "opencode-go/glm-5.3-flash"})
@@ -330,6 +341,24 @@ def build_argv(
             "-m", m_base,
             "--effort", effort,
             prompt_text,
+        ]
+    if cli == "grok":
+        effort = GROK_THINKING_MAP.get(t_level.lower()) if t_level else "high"
+        if effort is None:
+            raise ValueError(
+                f"[ROUTING-GUARD] grok does not support reasoning effort {t_level!r}; "
+                f"use off|low|medium|high|xhigh|max|ultra|persistent."
+            )
+        return [
+            "grok",
+            "--model", m,
+            "--effort", effort,
+            "--permission-mode", "plan" if read_only else "bypassPermissions",
+            "--no-memory",
+            "--no-subagents",
+            "--output-format", "stream-json",
+            "--cwd", cwd,
+            "--prompt-file", prompt_path,
         ]
     raise ValueError(f"unsupported cli {cli!r}")
 

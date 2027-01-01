@@ -1,0 +1,39 @@
+/-- Apply the compressed matrix to the doublet, at phase one. -/
+def field (D : Three) (z : Pair) : Pair := observe (K D) 1 z *ᵥ z
+
+theorem field_eq (D : Three) (z : Pair) :
+    field D z = (1-Higgs.size z) • (low D *ᵥ z) := by
+  have e : (Higgs.size z : ℂ) = ∑ i, z i * star (z i) := by
+    rw [Higgs.size,Fin.sum_univ_two,Complex.ofReal_add,Complex.star_def,
+      Complex.mul_conj,Complex.mul_conj]
+  rw [field,observe_K,Matrix.smul_mulVec,← Complex.coe_smul,Complex.ofReal_sub,
+    Complex.ofReal_one,e,star_one,one_mul,one_mul]
+
+/-- A scalar coefficient contributes three copies of a single axis.
+The trace-one representative therefore gives the normalized gradient. -/
+theorem trace_field (c : ℂ) (z : Pair) :
+    field (c • (1 : Three)) z = (3*c) • response 0 z := by
+  have e : low (c • (1 : Three)) = (-(3*c)) • (1 : Two) := by
+    ext i j
+    fin_cases i <;> fin_cases j <;>
+      simp [low,Matrix.trace,Matrix.one_apply,Fin.sum_univ_succ] <;> ring
+  rw [field_eq,e,Matrix.smul_mulVec,Matrix.one_mulVec,cubic,smul_comm,neg_smul,
+    ← neg_smul,neg_sub]
+
+theorem radial_complement {z : Pair} (hz : unitPoint z) (w : Pair) :
+    let tangent := w - pairing z w • z
+    pairing z tangent = 0 ∧
+    HasDerivAt (fun t : ℝ => field ((1/3:ℂ) • (1 : Three)) (z + t • w))
+      ((2:ℝ) • (w - tangent)) 0 := by
+  intro tangent
+  constructor
+  · have e : pairing z z = 1 := by
+      simpa [pairing,Higgs.size,Complex.normSq_apply] using (unit_iff z).mp hz
+    have lin : pairing z tangent = pairing z w - pairing z w * pairing z z := by
+      simp [tangent,pairing,Complex.real_smul]
+      ring
+    rw [lin,e,mul_one,sub_self]
+  · simp_rw [trace_field]
+    rw [show w - tangent = pairing z w • z from sub_sub_cancel _ _,smul_smul]
+    simpa using stiffness 0 hz w
+

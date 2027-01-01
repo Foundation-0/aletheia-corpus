@@ -549,7 +549,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
     def _ozaki_split_smallk_kernel(
         a_ptr, out_slices_ptr, out_m0_ptr,
         M, K, K_pad, M_pad, stride_am, stride_slice,
-        K_SLICES: tl.constexpr, B_BITS: tl.constexpr, BLOCK_K: tl.constexpr,
+        K_SLICES: tl.constexpr, B_BITS: tl.constexpr, SHIFT: tl.constexpr, BLOCK_K: tl.constexpr,
     ):
         """1-pass register-resident fixed-shift Ozaki split for K <= 256 (Q, K)."""
         row = tl.program_id(0)
@@ -570,7 +570,6 @@ def _build_gpu_kernels() -> dict[str, Any]:
         m0_clean = tl.where(is_normal, m0, tl.full((), 0, dtype=tl.int64))
         tl.store(out_m0_ptr + row, m0_clean.to(tl.int32))
 
-        SHIFT = B_BITS + 1
         for s in tl.static_range(0, K_SLICES):
             e_s = m0_clean - B_BITS - s * SHIFT
             valid = is_normal & (e_s > -950) & (e_s < 950)
@@ -590,7 +589,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
     def _ozaki_split_largek_kernel(
         a_ptr, row_m0_ptr, row_norm_ptr, out_slices_ptr,
         M, K, K_pad, stride_am, stride_slice,
-        K_SLICES: tl.constexpr, B_BITS: tl.constexpr, BLOCK_K: tl.constexpr,
+        K_SLICES: tl.constexpr, B_BITS: tl.constexpr, SHIFT: tl.constexpr, BLOCK_K: tl.constexpr,
     ):
         """1-pass tiled fixed-shift Ozaki split for large K > 256 (P, V^T)."""
         row = tl.program_id(0)
@@ -604,7 +603,6 @@ def _build_gpu_kernels() -> dict[str, Any]:
         m0_clean = tl.load(row_m0_ptr + row).to(tl.int64)
         is_normal = tl.load(row_norm_ptr + row) != 0
 
-        SHIFT = B_BITS + 1
         for s in tl.static_range(0, K_SLICES):
             e_s = m0_clean - B_BITS - s * SHIFT
             valid = is_normal & (e_s > -950) & (e_s < 950)
@@ -627,6 +625,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
         M, N, K_pad, M_pad, N_pad,
         K_SLICES: tl.constexpr,
         B_BITS: tl.constexpr,
+        SHIFT: tl.constexpr,
         K_CHUNK_STEPS: tl.constexpr,
         SINGLE_K: tl.constexpr,
         BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr,
@@ -653,7 +652,6 @@ def _build_gpu_kernels() -> dict[str, Any]:
         offs_n = tn * BN + tl.arange(0, BN)
         offs_k = tl.arange(0, BK)
 
-        SHIFT = B_BITS + 1
         sh1 = tl.full((), SHIFT, dtype=tl.int64)
         sh2 = tl.full((), 2 * SHIFT, dtype=tl.int64)
         sh3 = tl.full((), 3 * SHIFT, dtype=tl.int64)
@@ -748,7 +746,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
             _ozaki_split_smallk_kernel[(M,)](
                 A, slices, m0_t,
                 M, K, K_pad, M_pad, A.stride(0), stride_slice,
-                K_SLICES=k_slices, B_BITS=b_bits, BLOCK_K=block_k,
+                K_SLICES=k_slices, B_BITS=b_bits, SHIFT=b_bits + 1, BLOCK_K=block_k,
                 num_warps=4,
             )
         else:
@@ -766,7 +764,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
             _ozaki_split_largek_kernel[(M, n_kb)](
                 A, m0_t, norm_u8, slices,
                 M, K, K_pad, A.stride(0), stride_slice,
-                K_SLICES=k_slices, B_BITS=b_bits, BLOCK_K=block_k,
+                K_SLICES=k_slices, B_BITS=b_bits, SHIFT=b_bits + 1, BLOCK_K=block_k,
                 num_warps=4,
             )
         return slices, m0_t, M_pad, K_pad
@@ -807,6 +805,7 @@ def _build_gpu_kernels() -> dict[str, Any]:
             M, N, K_pad, M_pad, N_pad,
             K_SLICES=k_slices,
             B_BITS=b_bits,
+            SHIFT=b_bits + 1,
             K_CHUNK_STEPS=k_chunk_steps,
             SINGLE_K=(K_pad == BK),
             BM=BM, BN=BN, BK=BK, GROUP=8,
@@ -1704,9 +1703,13 @@ def run_gpu_benchmark(out_json_path: str) -> dict[str, Any]:
         require(fw_w == 0, f"witness hybrid fault_word={fw_w}")
         S_gpu_hyb_np = S_gpu_hyb.cpu().numpy()
 
-        # Verify GPU Ozaki k=6 matches CPU integer-diagonal Ozaki k=6 to <= 1 ULP!
+        # Verify GPU Ozaki k=6 matches CPU integer-diagonal Ozaki k=6 to <= 1e-12!
         S_cpu_oz6 = ozaki_gemm_cpu_exact_int(Q_w, K_w, k_slices=6, b_bits=9, alpha=scale_w)
         gpu_cpu_oz6_max_diff = float(np.max(np.abs(S_gpu_oz6 - S_cpu_oz6)))
+        require(
+            math.isfinite(gpu_cpu_oz6_max_diff) and gpu_cpu_oz6_max_diff < 1e-12,
+            f"GPU vs CPU Ozaki k=6 mismatch at cond={w_cond}: max_diff={gpu_cpu_oz6_max_diff}",
+        )
 
         frac_norm = float(np.linalg.norm(S_frac))
         w_rec: dict[str, Any] = {
@@ -1966,7 +1969,8 @@ def run_gpu_benchmark(out_json_path: str) -> dict[str, Any]:
     })
     del At6, Bt6
 
-    require(all(nc["caught"] for nc in neg_controls), "one or more negative controls failed to catch planted bug!")
+    failed_ncs = [nc for nc in neg_controls if not nc["caught"]]
+    require(not failed_ncs, f"negative controls failed to catch planted bug: {json.dumps(failed_ncs)}")
 
     # =========================================================================
     # SECTION 5: Strict Kill Gate Evaluation (G1 / G2 / G3)

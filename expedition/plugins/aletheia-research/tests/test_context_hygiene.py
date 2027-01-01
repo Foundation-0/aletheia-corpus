@@ -977,6 +977,39 @@ class TestExtWorkerRun(unittest.TestCase):
         self.assertIn("--thinking low", cp.stdout.decode())
         self.assertIn("--enabled-tools read_file", cp.stdout.decode())
 
+    def test_grok_argv_and_thinking_map(self) -> None:
+        sys.path.insert(0, str(SCRIPTS))
+        import ext_worker_run as ewr
+        self.assertIn("grok", ewr.CLIS)
+        self.assertEqual(ewr.DEFAULT_MODELS["grok"], "grok-4.7")
+        g_def = ewr.build_argv("grok", "p.md", "hi", "/work", 360, "")
+        self.assertEqual(g_def[0], "grok")
+        self.assertEqual(g_def[g_def.index("--model") + 1], "grok-4.7")
+        self.assertEqual(g_def[g_def.index("--effort") + 1], "high")
+        self.assertEqual(g_def[g_def.index("--permission-mode") + 1], "bypassPermissions")
+        self.assertIn("--no-memory", g_def)
+        self.assertEqual(g_def[g_def.index("--output-format") + 1], "json")
+        self.assertEqual(g_def[g_def.index("--cwd") + 1], "/work")
+        self.assertEqual(g_def[g_def.index("--prompt-file") + 1], "p.md")
+        self.assertNotIn("hi", g_def)
+        for thinking, effort in (("off", "low"), ("low", "low"), ("medium", "medium"),
+                                 ("high", "high"), ("xhigh", "xhigh"), ("max", "xhigh"),
+                                 ("ultra", "xhigh"), ("persistent", "xhigh")):
+            argv = ewr.build_argv("grok", "p.md", "hi", "/work", 360, "grok-4.7", thinking=thinking)
+            self.assertEqual(argv[argv.index("--effort") + 1], effort, thinking)
+        g_ro = ewr.build_argv("grok", "p.md", "hi", "/work", 360, "grok-4.7", thinking="low", read_only=True)
+        self.assertEqual(g_ro[g_ro.index("--permission-mode") + 1], "plan")
+        self.assertEqual(g_ro[g_ro.index("--effort") + 1], "low")
+        cp = self.ewr("--cli", "grok", "--model", "grok-4.7", "--thinking", "low",
+                      "--prompt", "PROMPT_UI.md", "--log", "g.log", "--dry-run")
+        self.assertEqual(cp.returncode, 0, cp.stdout.decode())
+        out = cp.stdout.decode()
+        self.assertIn("DRY-RUN cli=grok", out)
+        self.assertIn("route=PASS h4=PASS", out)
+        self.assertIn("--effort low", out)
+        self.assertIn("--permission-mode bypassPermissions", out)
+        self.bounded(out)
+
     def test_devin_argv_ro_config_and_write_mode(self) -> None:
         sys.path.insert(0, str(SCRIPTS))
         import ext_worker_run as ewr

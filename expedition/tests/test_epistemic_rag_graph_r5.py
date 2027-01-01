@@ -735,6 +735,30 @@ class TestEpistemicRagGraphR5(unittest.TestCase):
         finally:
             shutil.rmtree(tmp)
 
+    def test_06_theorem_lean_mapping_and_harmless_home_prose(self) -> None:
+        erg.validate_privacy_guard(
+            "repo:Foundation-0/ok",
+            "Foundation-0",
+            ("0 `/home/` leaks", "<author-home>/"),
+        )
+        doc = _sample_web_index()
+        doc["nodes"].append({
+            "id": "lean:scratch/sprint_dec24/demo/Demo.lean",
+            "kind": "theorem_lean",
+            "org": "expedition",
+            "title": "Demo standalone theorem module",
+            "summary": "Two formal proof declarations with exact rational invariant.",
+            "url": "",
+            "operator_tags": ["lean4_pure_init", "formal_statement_fidelity"],
+            "obstruction_tags": [],
+            "web_hit_count": 0,
+            "top_connections": [],
+        })
+        graph = erg.build_rag_graph_data(doc, built_utc="2027-01-01T00:00:00Z")
+        node = next(n for n in graph["nodes"] if n["id"] == "lean:scratch/sprint_dec24/demo/Demo.lean")
+        self.assertEqual(node["node_type"], "theorem_lean")
+        self.assertEqual(erg.KIND_TO_NODE_TYPE["theorem_lean"], "theorem_lean")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

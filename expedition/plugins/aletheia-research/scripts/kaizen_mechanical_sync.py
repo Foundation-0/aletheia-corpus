@@ -88,6 +88,11 @@ REPOS = (
      "Foundation-0", "counterfactual-harness"),
     ("continuum", ("continuum", "expedition/repos/continuum", "expedition/publish/continuum"), "Foundation-0", "continuum"),
     ("aletheia-s168-velocity-engine", ("expedition/publish/aletheia-s168-velocity-engine",), "Foundation-0", "aletheia"),
+    ("grok-swarm", ("grok-swarm", "expedition/repos/grok-swarm"), "ahrazzle", "grok-swarm"),
+    ("vibe-swarm", ("vibe-swarm", "expedition/repos/vibe-swarm"), "ahrazzle", "vibe-swarm"),
+    ("physics0", ("physics0", "expedition/repos/physics0"), "Foundation-0", "physics0"),
+    ("n0sys", ("n0sys", "expedition/repos/n0sys"), "n0sys", "n0sys"),
+    ("diffusion", ("diffusion", "expedition/repos/diffusion"), "Moissanite-Labs", "diffusion"),
 )
 SCAN_DIRS = ("cartography", "verification", "scratch", "synthesis")
 SELF_ARTIFACTS = (
@@ -104,7 +109,7 @@ PRUNE_DIRS = frozenset(
 DELTA_EXCLUDED_DIRS = frozenset(("raw", "checkout"))
 # Listed ahead of logs/data when the manifest has to be cut to MAX_MANIFEST_FILES.
 PRIORITY_EXTS = (".md", ".tex", ".lean", ".py")
-NOISE_DIRS = frozenset(("generated", "obj", "__pycache__", ".lake", ".build", "node_modules"))
+NOISE_DIRS = frozenset(("generated", "obj", "__pycache__", ".lake", ".build", "node_modules", "vibe_swarm_boards"))
 NOISE_EXTS = frozenset((".log", ".o", ".a", ".so", ".bin", ".elf", ".pt", ".pth", ".safetensors", ".gguf"))
 WEBIDX_INPUTS = (
     "cartography/frontier_portals.md",
@@ -115,6 +120,7 @@ WEBIDX_INPUTS = (
     "cartography/KAIZEN_CHANGELOG.md",
     "cartography/RECOVERY_AND_CONVERGENCE_MAP.md",
     "cartography/crystals",
+    "cartography/PHASE0_GENESIS_LOG.md",
     "verification/AUDIT_LOG.md",
 )
 
@@ -561,7 +567,7 @@ def collect_inbox(exp: Path, since_epoch: float) -> tuple[list[dict[str, Any]], 
                 "id": str(obj.get("id", "?"))[:24],
                 "status": str(obj.get("status", "?"))[:16],
                 "ts_utc": ts,
-                "text": re.sub(r"\s+", " ", str(obj.get("text") or obj.get("pi_clause_summary") or ""))[:120],
+                "text": re.sub(r"\s+", " ", str(obj.get("text") or obj.get("pi_clause_summary") or obj.get("title") or obj.get("summary") or ""))[:120],
             }
         )
     items.sort(key=lambda item: _parse_iso_utc(item["ts_utc"]) or 0.0, reverse=True)

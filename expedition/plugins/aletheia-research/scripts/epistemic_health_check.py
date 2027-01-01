@@ -7,7 +7,8 @@ epistemic retention directly (`GAP-02..GAP-08` from `cave-expedition` Issue #39 
           zlib contraction & period-1/2 Markov trapping check on summary sequences.
   - K-08: Living PI Ideas fidelity (`PI_INBOX.jsonl > 0 B` strict JSONL + `PI_IDEAS_LEDGER.md`
           coverage of `ALIVE`/`PARTIAL`/`RESCUE` threads without premature ticket death).
-  - K-09: Epistemic RAG index freshness (`epistemic_rag.sqlite`, `EPISTEMIC_WEB_INDEX.json` <= 72h)
+  - K-09: Epistemic RAG index freshness (`epistemic_rag.sqlite`, `EPISTEMIC_WEB_INDEX.json` <= 24h
+          and <= 6h behind the newest `frontier_portals.md`/`PI_IDEAS_LEDGER.md` mtime)
           + `EXPERIMENTATION_QUEUE.md` open WIP backlog accounting + track survival summary.
   - K-10: `Track S20d` prose-to-witness & permutation Holm p-value floor check (`p_Holm >= m/(B+1)`).
   - K-11: Portal anti-skim convergence depth check (`SOP-26` / `CS-36`): verifies recent portal
@@ -159,21 +160,49 @@ def check_k08_pi_fidelity(exp: Path) -> dict[str, Any]:
     }
 
 
-def check_k09_rag_and_queues(exp: Path, *, max_rag_age_hours: float = 96.0, now: float | None = None) -> dict[str, Any]:
+def check_k09_rag_and_queues(
+    exp: Path,
+    *,
+    max_rag_age_hours: float = 24.0,
+    max_ledger_lag_hours: float = 6.0,
+    now: float | None = None,
+) -> dict[str, Any]:
     ref_now = time.time() if now is None else now
-    rag = exp / "cartography" / "epistemic_rag.sqlite"
-    web_idx = exp / "cartography" / "EPISTEMIC_WEB_INDEX.json"
-    map_md = exp / "cartography" / "RECOVERY_AND_CONVERGENCE_MAP.md"
-    q_md = exp / "cartography" / "EXPERIMENTATION_QUEUE.md"
+    cartography = exp / "cartography"
+    rag = cartography / "epistemic_rag.sqlite"
+    web_idx = cartography / "EPISTEMIC_WEB_INDEX.json"
+    map_md = cartography / "RECOVERY_AND_CONVERGENCE_MAP.md"
+    q_md = cartography / "EXPERIMENTATION_QUEUE.md"
+    ledger_paths = (cartography / "frontier_portals.md", cartography / "PI_IDEAS_LEDGER.md")
     warnings: list[str] = []
     errors: list[str] = []
 
-    rag_age_h = round((ref_now - rag.stat().st_mtime) / 3600.0, 2) if rag.is_file() else -1.0
-    idx_age_h = round((ref_now - web_idx.stat().st_mtime) / 3600.0, 2) if web_idx.is_file() else -1.0
-    if rag_age_h < 0 or rag_age_h > max_rag_age_hours:
-        errors.append(f"epistemic_rag.sqlite stale or missing (age_hours={rag_age_h} > {max_rag_age_hours})")
-    if idx_age_h < 0 or idx_age_h > max_rag_age_hours:
-        errors.append(f"EPISTEMIC_WEB_INDEX.json stale or missing (age_hours={idx_age_h} > {max_rag_age_hours})")
+    rag_age_raw = (ref_now - rag.stat().st_mtime) / 3600.0 if rag.is_file() else -1.0
+    idx_age_raw = (ref_now - web_idx.stat().st_mtime) / 3600.0 if web_idx.is_file() else -1.0
+    rag_age_h = round(rag_age_raw, 2)
+    idx_age_h = round(idx_age_raw, 2)
+    if rag_age_raw < 0 or rag_age_raw > max_rag_age_hours:
+        errors.append(f"K-09 RAG_AGE_ALERT: epistemic_rag.sqlite stale or missing (age_hours={rag_age_h} > {max_rag_age_hours})")
+    if idx_age_raw < 0 or idx_age_raw > max_rag_age_hours:
+        errors.append(f"K-09 RAG_AGE_ALERT: EPISTEMIC_WEB_INDEX.json stale or missing (age_hours={idx_age_h} > {max_rag_age_hours})")
+
+    ledger_mtimes = [p.stat().st_mtime for p in ledger_paths if p.is_file()]
+    for path in ledger_paths:
+        if not path.is_file():
+            errors.append(f"K-09 FRESHNESS_LEDGER_MISSING: {path.name}")
+    newest_ledger_mtime = max(ledger_mtimes) if ledger_mtimes else None
+    rag_lag_raw = (newest_ledger_mtime - rag.stat().st_mtime) / 3600.0 if newest_ledger_mtime is not None and rag.is_file() else None
+    idx_lag_raw = (newest_ledger_mtime - web_idx.stat().st_mtime) / 3600.0 if newest_ledger_mtime is not None and web_idx.is_file() else None
+    if rag_lag_raw is not None and rag_lag_raw > max_ledger_lag_hours:
+        errors.append(
+            f"K-09 RAG_LEDGER_LAG_ALERT: epistemic_rag.sqlite is {round(rag_lag_raw, 2)}h behind newest ledger "
+            f"(> {max_ledger_lag_hours}h)"
+        )
+    if idx_lag_raw is not None and idx_lag_raw > max_ledger_lag_hours:
+        errors.append(
+            f"K-09 RAG_LEDGER_LAG_ALERT: EPISTEMIC_WEB_INDEX.json is {round(idx_lag_raw, 2)}h behind newest ledger "
+            f"(> {max_ledger_lag_hours}h)"
+        )
     if not map_md.is_file() or map_md.stat().st_size < 2048:
         errors.append("RECOVERY_AND_CONVERGENCE_MAP.md missing or under-populated")
 
@@ -191,6 +220,11 @@ def check_k09_rag_and_queues(exp: Path, *, max_rag_age_hours: float = 96.0, now:
         "status": status,
         "rag_age_hours": rag_age_h,
         "web_index_age_hours": idx_age_h,
+        "newest_ledger_mtime": newest_ledger_mtime,
+        "rag_ledger_lag_hours": round(rag_lag_raw, 2) if rag_lag_raw is not None else None,
+        "web_index_ledger_lag_hours": round(idx_lag_raw, 2) if idx_lag_raw is not None else None,
+        "max_rag_age_hours": max_rag_age_hours,
+        "max_ledger_lag_hours": max_ledger_lag_hours,
         "queue_open_rows": queued_rows,
         "warnings": warnings,
         "errors": errors,
@@ -1119,7 +1153,7 @@ def check_k16_aging_doors(
     return base
 
 
-def run_all(exp: Path, *, max_rag_age_hours: float = 96.0) -> dict[str, Any]:
+def run_all(exp: Path, *, max_rag_age_hours: float = 24.0) -> dict[str, Any]:
     gates = [
         check_k07_crystals(exp),
         check_k08_pi_fidelity(exp),
@@ -1155,6 +1189,27 @@ def _self_test() -> dict[str, Any]:
         k08_bad = check_k08_pi_fidelity(tmp)
         if k08_bad["status"] != "ALERT":
             raise RuntimeError("Zero-byte PI_INBOX.jsonl failed to trigger K-08 ALERT")
+
+        # K-09 self-test: fresh artifacts PASS; a seven-hour ledger lag fails loudly.
+        k09_exp = tmp / "k09_exp"
+        k09_cart = k09_exp / "cartography"
+        k09_cart.mkdir(parents=True)
+        now_k09 = 1_800_000_000.0
+        for name in ("epistemic_rag.sqlite", "EPISTEMIC_WEB_INDEX.json", "frontier_portals.md", "PI_IDEAS_LEDGER.md"):
+            path = k09_cart / name
+            path.write_text("fixture\n", encoding="utf-8")
+            os.utime(path, (now_k09 - 3600.0, now_k09 - 3600.0))
+        (k09_cart / "RECOVERY_AND_CONVERGENCE_MAP.md").write_text("x" * 2048, encoding="utf-8")
+        k09_fresh = check_k09_rag_and_queues(k09_exp, now=now_k09)
+        if k09_fresh["status"] != "PASS":
+            raise RuntimeError(f"K-09 fresh fixture failed expected PASS: {k09_fresh}")
+        os.utime(k09_cart / "frontier_portals.md", (now_k09 - 7200.0, now_k09 - 7200.0))
+        for name in ("epistemic_rag.sqlite", "EPISTEMIC_WEB_INDEX.json"):
+            os.utime(k09_cart / name, (now_k09 - 10 * 3600.0, now_k09 - 10 * 3600.0))
+        k09_stale = check_k09_rag_and_queues(k09_exp, now=now_k09)
+        if k09_stale["status"] != "ALERT" or not any("RAG_LEDGER_LAG_ALERT" in e for e in k09_stale["errors"]):
+            raise RuntimeError(f"K-09 seven-hour ledger lag failed expected ALERT: {k09_stale}")
+
         (tmp / "cartography" / "frontier_portals.md").write_text("## Portal 998: Foo\n## Portal 999: Bar\n", encoding="utf-8")
         (tmp / "cartography" / "CONVERGENCE_WEAVES.md").write_text("Verified P998 via CONV-TEST PASS.\n", encoding="utf-8")
         k11_skim = check_k11_portal_convergence_depth(tmp)
@@ -1401,7 +1456,7 @@ def _self_test() -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Standalone Epistemic Health Checker (K-07..K-16).")
     ap.add_argument("--expedition", default=os.path.expanduser("~/Projects/expedition"))
-    ap.add_argument("--max-rag-age-hours", type=float, default=96.0)
+    ap.add_argument("--max-rag-age-hours", type=float, default=24.0)
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--json", action="store_true")
     ns = ap.parse_args(argv)

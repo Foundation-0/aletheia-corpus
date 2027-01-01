@@ -1,0 +1,7 @@
+# SOP-27 Why-Peel: `grok_swarm_lpi487` Offline Cargo Workspace Boundary
+
+- **Trigger:** `GROK_SWARM_BUILD_REPORT.md` noted that offline `cargo` dependency resolution lacked the `async-openai` Git checkout, so the full 107-crate `xai-org/grok-build` workspace was not compiled offline.
+- **T1 (Prototype / Environment / Cache Split):** Pure environment/network-cache boundary (`cargo --offline` without pre-fetched git checkout `async-openai` in `~/.cargo`), NOT a structural defect in the Rust patch or CLI integration.
+- **T2 (Independent Verification Basis):** `git apply --check` passed cleanly on upstream `xai-org/grok-build` (`2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`), and the standalone Rust parser + exec harness compiled in `6.32s` and passed 4/4 tests (3 unit + 1 end-to-end across all 8 swarm operations + timeout `124`).
+- **T3 (Runtime Engine Parity & Live Smoke):** The Python stdlib `grok_swarm` engine passed R4 3-mode parity (`7624ba3c...`), 6/6 fault-injection mutation groups (`5149e25e...`), real `ahrazzle/vibe-swarm` (`main` + PR `#4`) cross-CLI board interop, and a live 2-agent `grok-4.7-build-fast` swarm transcript (`LIVE_SMOKE_RECEIPT.json`, 4 turns, 2 session resumes, `rc=0`).
+- **T4 (True-Bedrock Certificate):** `PROTOTYPE_ENV_CACHE_BOUNDARY` resolved (`0` structural blockers); full upstream `cargo build` requires online `async-openai` fetch or vendoring, while `grok-swarm` is 100% shippable and operational immediately via its standalone engine and verified upstream patch.

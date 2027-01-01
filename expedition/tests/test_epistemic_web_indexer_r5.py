@@ -182,8 +182,9 @@ class TestEpistemicWebIndexerR5(unittest.TestCase):
             _err_code(lambda: ewi.validate_privacy_guard("repo:Foundation-0/ok", "Foundation-0", (fake_tok,))),
             "PRIVACY_VIOLATION",
         )
-        # Valid public node passes
+        # Valid public node and harmless audit prose pass; real user paths fail closed.
         ewi.validate_privacy_guard("repo:Foundation-0/aletheia", "Foundation-0", ("clean public summary",))
+        ewi.validate_privacy_guard("repo:Foundation-0/aletheia", "Foundation-0", ("0 `/home/` leaks", "<author-home>/"))
         self.assertEqual(ewi.scrub_host_paths(f"see {host_leak} now"), "see <local-path> now")
 
         # validate_node refusals
@@ -582,6 +583,49 @@ class TestEpistemicWebIndexerR5(unittest.TestCase):
             self.assertIn("<local-path>", p["summary"])
             # Passes fail-closed privacy & node validator cleanly
             ewi.validate_node(p)
+        finally:
+            shutil.rmtree(tmp)
+
+    def test_07_lpi_recent_portal_and_standalone_lean_ingestion(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="ewi_retro_lpi480_"))
+        try:
+            cart = tmp / "cartography"
+            cart.mkdir(parents=True)
+            host_leak = "/" + "home/alice/private_dir/file.txt"
+            (cart / "PI_IDEAS_LEDGER.md").write_text(
+                "### LPI-350 — Fiber theorem\n"
+                f"- **Directive:** exact contraction and local path {host_leak}.\n"
+                "- **`LPI-401` (ALIVE — Graph layer):** deterministic graph certificate and Lean 4 proof.\n",
+                encoding="utf-8",
+            )
+            (cart / "frontier_portals.md").write_text(
+                "## Portal 1 — Legacy\nCayley SU(2).\n"
+                "### Portal Batch `LPI-467` (2027-01-01T00:37:47Z)\n"
+                "- Navier-Stokes certificate and Schur complement.\n"
+                "- **`LPI-468` (ALIVE — Recent bullet):** quaternion holonomy and float64 cliff.\n",
+                encoding="utf-8",
+            )
+            lean_dir = tmp / "scratch" / "sprint_dec24" / "demo" / "deliverable" / "lean"
+            lean_dir.mkdir(parents=True)
+            (lean_dir / "Demo.lean").write_text(
+                "theorem alpha : 1 + 1 = 2 := by rfl\n"
+                "lemma beta : 2 + 2 = 4 := by rfl\n",
+                encoding="utf-8",
+            )
+            lpi_nodes = ewi._ingest_pi_idea_threads(tmp)
+            self.assertEqual({n["id"] for n in lpi_nodes}, {"lpi:LPI-350", "lpi:LPI-401"})
+            self.assertIn("<local-path>", lpi_nodes[0]["summary"])
+            portal_nodes = ewi._ingest_frontier_portals(tmp)
+            self.assertTrue(any(n["id"] == "portal:P001" for n in portal_nodes))
+            self.assertTrue(any(n["id"].startswith("portal:recent:LPI-467") for n in portal_nodes))
+            self.assertTrue(any(n["id"].startswith("portal:recent:LPI-468") for n in portal_nodes))
+            lean_nodes = ewi._ingest_standalone_lean(tmp)
+            self.assertEqual(len(lean_nodes), 1)
+            self.assertEqual(lean_nodes[0]["kind"], "theorem_lean")
+            self.assertEqual(lean_nodes[0]["meta"]["theorem_count"], 1)
+            self.assertEqual(lean_nodes[0]["meta"]["lemma_count"], 1)
+            doc = ewi.build_web_index(lpi_nodes + portal_nodes + lean_nodes, built_utc="2027-01-01T00:00:00Z")
+            self.assertTrue(ewi.verify_index_dict(doc)["verified"])
         finally:
             shutil.rmtree(tmp)
 

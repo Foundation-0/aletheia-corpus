@@ -1,0 +1,38 @@
+
+/-- A nonzero skew coefficient is detected off the sphere and its field
+admits no scalar potential, even without any normalization at the events. -/
+theorem skew_response {D : Three} (skew : Dᵀ = -D) (nz : D ≠ 0) :
+    (∃ z, ¬unitPoint z ∧ field D z ≠ 0) ∧
+    ¬∃ V : Pair → ℝ, ∀ z w : Pair, HasDerivAt (fun t : ℝ => V (z + t • w))
+      (pairing (field D z) w) 0 := by
+  have diag (i) : D i i = 0 := by
+    have e : D i i = -D i i := congrFun (congrFun skew i) i
+    linear_combination e/2
+  have tr : (low D).trace = 0 := by
+    simp [Matrix.trace,low,Fin.sum_univ_succ,diag]
+    ring
+  have no : ¬∃ V : Pair → ℝ, ∀ z w : Pair, HasDerivAt (fun t : ℝ => V (z + t • w))
+      (pairing (field D z) w) 0 := by
+    rintro ⟨V,d⟩
+    have e : low D = 0 := by
+      apply traceless_gradient _ tr V
+      intro z w
+      convert d z w using 1
+      rw [field_eq]
+      simp [pairing,Complex.real_smul]
+      ring
+    have sym := ((low_zero_iff D).mp e).1
+    apply nz
+    ext i j
+    have eq : D i j = -D i j := congrFun (congrFun (sym.symm.trans skew) i) j
+    rw [Matrix.zero_apply]
+    linear_combination eq/2
+  refine ⟨?_,no⟩
+  by_contra! h
+  apply no
+  refine ⟨fun _ => 0, fun z w => ?_⟩
+  have zero : field D z = 0 := by
+    by_cases hz : unitPoint z
+    · rw [field_eq,(unit_iff z).mp hz,sub_self,zero_smul]
+    exact h z hz
+  simpa [zero,pairing] using hasDerivAt_const (0:ℝ) (0:ℝ)

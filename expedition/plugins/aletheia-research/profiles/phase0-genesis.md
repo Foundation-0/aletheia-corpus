@@ -1,0 +1,15 @@
+# Phase 0 — Portal-Free Reality Genesis (`LPI-490`)
+
+Phase 0 sits **strictly ahead of Phase 1 (Portal Resonance) and Phase 2 (Formalisation & Shipping)**. Its sole mandate is breaking out of "math/science sudoku" (filling implied gaps on pre-existing external boards) by discovering **unnamed empirical phenomena**, **compressive new definitions**, and **axiom-subtracted rigid worlds**.
+
+## Hard Phase-0 Firewall
+- **Zero-Portal Entry:** Never open a Phase-0 run from an external paper, PR, repo, or named conjecture. Input is either (a) a virgin computational parameter space, (b) a list of 3–6 raw stripped structural walls/obstructions, or (c) an invisible background axiom slated for deletion.
+- **Zero Shipping Boilerplate:** Zero Lean proof files, zero `apros` prose formatting, zero PR drafts, zero `SHA256SUMS.txt` inside Phase-0 prompts.
+- **Mandatory Anti-Crank Guillotine:** Every Phase-0 output must clear a hard falsifiability gate before it can graduate to Phase 1 or Phase 2:
+  1. **Engine 0A (Faraday Wild-Anomaly Farming):** Fast compiled C / Python sweeps over unmapped discrete, algebraic, dynamical, or physical spaces wired to an automated exact-surprise detector (unexplained rank drop, unexpected integrability or conservation law without Noether/symplectic symmetry, persistent modular congruence, discontinuous scaling-exponent jump). **Gate:** Must persist across $\ge 4$ consecutive scales, survive trivial-cause elimination (nilpotent/diagonal/permutation/known-symplectic), and reproduce in a standalone `<50`-line script.
+  2. **Engine 0B (Obstruction-Collapse Definition Foundry):** Search over candidate *new* coordinate-free definitions $D^*$ given 3–6 disjoint structural walls. **Gate:** (i) strictly compresses $\ge 3$ disjoint walls into short consequences of $D^*$, AND (ii) **Zero-Shot Out-of-Domain Prediction** — forces a counterintuitive, computable prediction in a domain *excluded* from constructing $D^*$, confirmed by an independent zero-shared-code oracle. Mere relabeling is immediately tagged `KILLED_RELABELING`.
+  3. **Engine 0C (Executable Axiom-Subtraction Universes):** Delete/invert one invisible background axiom (associativity, probability positivity, static topology, commutative time order, integer dimension) and compute inside the minimal executable universe until *forced structural rigidity* yields a new invariant absent from the parent axiom system.
+
+## Portfolio Allocation & Escalation Rule
+- **Initial Split (Option A):** `40%` Phase-0 Genesis / `40%` Phase-1+2 flagship frontier solves / `20%` tangential cross-pillar strikes.
+- **Escalation Trigger:** Track every Phase-0 pilot verdict in `cartography/PHASE0_GENESIS_LOG.md`. Once $\ge 1$ pilot yields a zero-shot-confirmed unnamed phenomenon or compressive primitive that clears a negative prior-art check, shift allocation to **`60/30/10`** (60% Phase-0 Genesis, 30% Phase-1+2 formalisation so genuine Phase-0 discoveries still graduate into kernel-verified trophies, 10% tangential) or **`60/20/20`** if tangential anomaly intake dominates.

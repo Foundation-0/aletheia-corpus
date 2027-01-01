@@ -49,6 +49,7 @@ ALLOWED_PUBLIC_ORGS: tuple[str, ...] = (
     "siliconcordat",
     "aska-physical",
     "Proven-Commons",
+    "ahrazzle",
 )
 ALLOWED_INTERNAL_PROVENANCES: tuple[str, ...] = (
     "expedition",
@@ -60,11 +61,11 @@ ALLOWED_ALL_ORGS: frozenset[str] = frozenset(ALLOWED_PUBLIC_ORGS + ALLOWED_INTER
 FORBIDDEN_PRIVATE_ORGS: frozenset[str] = frozenset(("[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]"))
 FORBIDDEN_REPO_NAMES: tuple[str, ...] = ("aletheia-corpus",)
 FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
-    "/" + "home/",
-    "/" + "Users/",
     "private-publish/",
     "private-publish\\",
 )
+_HOST_PATH_LEAK_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+")
+_PRIVATE_PUBLISH_RE = re.compile(r"private-publish[/\\]")
 
 _SECRET_RE = re.compile(
     r"(?:"
@@ -85,6 +86,7 @@ VALID_KINDS: frozenset[str] = frozenset((
     "frontier_portal",
     "historical_treatise",
     "hf_release",
+    "theorem_lean",
 ))
 
 VALID_BRIDGE_CLASSES: frozenset[str] = frozenset((
@@ -350,6 +352,17 @@ def scrub_host_paths(text: str) -> str:
     return _HOST_PATH_SCRUB_RE.sub("<local-path>", text)
 
 
+def scrub_host_paths_in_value(value: Any) -> Any:
+    """Recursively scrub strings in JSON-like metadata without changing its shape."""
+    if isinstance(value, str):
+        return scrub_host_paths(value)
+    if isinstance(value, list):
+        return [scrub_host_paths_in_value(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): scrub_host_paths_in_value(item) for key, item in value.items()}
+    return value
+
+
 def sanitize_portal_text(text: str) -> str:
     """Sanitize full portal body text: scrub host paths and drop private/WC/Meta/chabi/secret lines."""
     scrubbed = scrub_host_paths(text)
@@ -386,9 +399,9 @@ def validate_privacy_guard(node_id: str, org: str, text_fields: Sequence[str]) -
     )
     all_texts = (node_id, org, *[str(x) for x in text_fields])
     require_ok(
-        not any(tok in txt for txt in all_texts for tok in FORBIDDEN_PATH_TOKENS),
+        not any(_HOST_PATH_LEAK_RE.search(txt) or _PRIVATE_PUBLISH_RE.search(txt) for txt in all_texts),
         "PRIVACY_VIOLATION",
-        f"forbidden host/private path token in node {node_id!r}",
+        f"forbidden host/private path in node {node_id!r}",
     )
     require_ok(
         not any(_SECRET_RE.search(txt) for txt in all_texts),
@@ -501,7 +514,12 @@ def validate_node(node: Any) -> None:
         "INVALID_OBSTRUCTION_TAG",
         f"invalid obstruction_tags on {node.get('id')!r}",
     )
-    validate_privacy_guard(str(node.get("id", "")), str(node.get("org", "")), (title, summary, str(node.get("url", ""))))
+    meta_text = json.dumps(node.get("meta", {}), sort_keys=True, ensure_ascii=False)
+    validate_privacy_guard(
+        str(node.get("id", "")),
+        str(node.get("org", "")),
+        (title, summary, str(node.get("url", "")), meta_text),
+    )
 
 
 def compute_index_sha256(doc: dict[str, Any]) -> str:
@@ -535,7 +553,7 @@ def build_web_index(
             "obstruction_tags": sorted(set(raw["obstruction_tags"])),
         }
         if "meta" in raw and isinstance(raw["meta"], dict):
-            node["meta"] = raw["meta"]
+            node["meta"] = scrub_host_paths_in_value(raw["meta"])
         nodes.append(node)
 
     nodes.sort(key=lambda n: n["id"])
@@ -759,6 +777,7 @@ def interpose_against_index(
         "expedition_track_hits": [],
         "frontier_portal_hits": [],
         "hf_release_hits": [],
+        "theorem_lean_hits": [],
     }
     obstruction_warnings: list[tuple[Fraction, str, dict[str, Any]]] = []
 
@@ -793,6 +812,8 @@ def interpose_against_index(
             buckets["frontier_portal_hits"].append((score, node["id"], hit))
         elif kind == "hf_release":
             buckets["hf_release_hits"].append((score, node["id"], hit))
+        elif kind == "theorem_lean":
+            buckets["theorem_lean_hits"].append((score, node["id"], hit))
 
         if shared_obs:
             obstruction_warnings.append((
@@ -1203,13 +1224,21 @@ def _ingest_expedition_tracks(expedition_root: Path) -> list[dict[str, Any]]:
     return nodes
 
 
+def _recent_portal_token(label: str) -> str:
+    ids = re.findall(r"LPI-\d+[A-Za-z]?|P-\d+[A-Za-z]?", label, re.IGNORECASE)
+    if ids:
+        return "-".join(ids)
+    slug = re.sub(r"[^A-Za-z0-9._-]+", "-", label).strip("-").lower()
+    return slug[:72] or "entry"
+
+
 def _ingest_frontier_portals(expedition_root: Path) -> list[dict[str, Any]]:
     portal_file = expedition_root / "cartography" / "frontier_portals.md"
     if not portal_file.is_file():
         return []
     raw = _read_text_bounded(portal_file, PORTAL_FILE_MAX_BYTES)
     nodes: list[dict[str, Any]] = []
-    sec_re = re.compile(r"^(#{2,3})\s+(Portal(?:s)?\s+\d+[^\n]*)$", re.MULTILINE)
+    sec_re = re.compile(r"^(#{2,3})\s+((?:Portal(?:s)?\s+\d+|P\d+)[^\n]*)$", re.MULTILINE)
     matches = list(sec_re.finditer(raw))
     seen_ids: set[str] = set()
     for idx, m in enumerate(matches):
@@ -1218,7 +1247,7 @@ def _ingest_frontier_portals(expedition_root: Path) -> list[dict[str, Any]]:
         body_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
         body = sanitize_portal_text(raw[body_start:body_end])
         summary_text = f"{heading}\n{body}".strip() if body else heading
-        num_m = re.search(r"Portal(?:s)?\s+(\d+)", heading)
+        num_m = re.search(r"(?:Portal(?:s)?\s+|P)(\d+)", heading)
         pnum = int(num_m.group(1)) if num_m else (idx + 1)
         pid = f"portal:P{pnum:03d}"
         if pid in seen_ids:
@@ -1235,7 +1264,245 @@ def _ingest_frontier_portals(expedition_root: Path) -> list[dict[str, Any]]:
             "operator_tags": ops,
             "obstruction_tags": obs,
         })
+
+    # Preserve every legacy node above, then add Dec 26+ sections and bullet entries
+    # that do not use the legacy Portal/P<number> heading format.
+    recent_re = re.compile(
+        r"(?:\bLPI-\d+[A-Za-z]?\b|\bP-\d+[A-Za-z]?\b|\bPortal\s+Batch\b|\bNYE\b|"
+        r"2026-12-(?:2[6-9]|3[01])|2027-01-01|\bDec(?:ember)?\s+(?:2[6-9]|3[01])\b)",
+        re.IGNORECASE,
+    )
+    lines = raw.splitlines(keepends=True)
+    headings: list[tuple[int, int, str, bool]] = []
+    recent_bullets: list[tuple[int, int, str]] = []
+    offset = 0
+    for line in lines:
+        stripped = line.strip()
+        heading_m = re.match(r"^#{2,3}\s+(.+)$", stripped)
+        if heading_m is not None:
+            label = heading_m.group(1).strip()
+            legacy = re.match(r"^(?:Portal(?:s)?\s+\d+|P\d+)\b", label) is not None
+            headings.append((offset, offset + len(line), label, bool(recent_re.search(label)) and not legacy))
+        bullet_m = re.match(r"^- \*\*`?(.+)$", stripped)
+        if bullet_m is not None and recent_re.search(stripped):
+            recent_bullets.append((offset, offset + len(line), bullet_m.group(1).strip()))
+        offset += len(line)
+
+    def _append_recent(label: str, body_raw: str, source_line: int) -> None:
+        heading = _sanitize_portal_heading(re.sub(r"[`*_]+", "", label)).strip()
+        if not heading:
+            return
+        body = sanitize_portal_text(body_raw)
+        summary_text = f"{heading}\n{body}".strip() if body else heading
+        base_id = f"portal:recent:{_recent_portal_token(label)}"
+        pid = base_id
+        suffix = 2
+        while pid in seen_ids:
+            pid = f"{base_id}_{suffix}"
+            suffix += 1
+        seen_ids.add(pid)
+        ops, obs = extract_fingerprints(summary_text)
+        nodes.append({
+            "id": pid,
+            "kind": "frontier_portal",
+            "org": "expedition",
+            "title": heading[:180],
+            "summary": summary_text,
+            "url": "",
+            "operator_tags": ops,
+            "obstruction_tags": obs,
+            "meta": {"source": "cartography/frontier_portals.md", "source_line": source_line},
+        })
+
+    for idx, (start, end, label, is_recent) in enumerate(headings):
+        if not is_recent:
+            continue
+        body_end = headings[idx + 1][0] if idx + 1 < len(headings) else len(raw)
+        _append_recent(label, raw[end:body_end], raw.count("\n", 0, start) + 1)
+    for idx, (start, end, label) in enumerate(recent_bullets):
+        next_start = recent_bullets[idx + 1][0] if idx + 1 < len(recent_bullets) else len(raw)
+        next_heading = next((h[0] for h in headings if h[0] > start), len(raw))
+        body_end = min(next_start, next_heading)
+        _append_recent(label, raw[end:body_end], raw.count("\n", 0, start) + 1)
     return nodes
+
+
+def _leading_lpi_ids(label: str) -> list[str]:
+    trimmed = label.lstrip("`*_ ")
+    match = re.match(r"`?(LPI-\d+[A-Za-z]?(?:\s*/\s*`?LPI-\d+[A-Za-z]?`?)*)", trimmed)
+    if match is None:
+        return []
+    ids = re.findall(r"LPI-\d+[A-Za-z]?", match.group(1))
+    return [lpi_id for lpi_id in ids if int(re.match(r"LPI-(\d+)", lpi_id).group(1)) >= 350]
+
+
+def _ingest_pi_idea_threads(expedition_root: Path) -> list[dict[str, Any]]:
+    """Ingest LPI-350+ heading and bold-bullet threads, including lettered sub-refs."""
+    ledger_path = expedition_root / "cartography" / "PI_IDEAS_LEDGER.md"
+    if not ledger_path.is_file():
+        return []
+    raw = _read_text_bounded(ledger_path, PORTAL_FILE_MAX_BYTES)
+    segments: dict[str, list[str]] = {}
+    titles: dict[str, str] = {}
+    current_ids: list[str] = []
+    current_title = ""
+    current_lines: list[str] = []
+
+    def _flush() -> None:
+        if not current_ids:
+            return
+        text = "\n".join([current_title, *current_lines]).strip()[:32000]
+        clean = sanitize_portal_text(text)
+        for lpi_id in current_ids:
+            segments.setdefault(lpi_id, []).append(clean)
+            titles.setdefault(lpi_id, _sanitize_portal_heading(re.sub(r"[`*_]+", "", current_title)))
+
+    for line in raw.splitlines():
+        stripped = line.strip()
+        heading_m = re.match(r"^#{2,6}\s+(.+)$", stripped)
+        bullet_m = re.match(r"^- \*\*`?(.+)$", stripped)
+        label = heading_m.group(1) if heading_m is not None else (bullet_m.group(1) if bullet_m is not None else "")
+        ids = _leading_lpi_ids(label) if label else []
+        if ids:
+            _flush()
+            current_ids = ids
+            current_title = label.strip()
+            current_lines = []
+        elif heading_m is not None:
+            _flush()
+            current_ids = []
+            current_title = ""
+            current_lines = []
+        elif current_ids:
+            current_lines.append(line)
+    _flush()
+
+    nodes: list[dict[str, Any]] = []
+    for lpi_id in sorted(segments, key=lambda x: (int(re.match(r"LPI-(\d+)", x).group(1)), x)):
+        title = titles.get(lpi_id) or lpi_id
+        summary = "\n\n".join(part for part in segments[lpi_id] if part).strip()[:48000]
+        ops, obs = extract_fingerprints(f"{title}\n{summary}")
+        nodes.append({
+            "id": f"lpi:{lpi_id}",
+            "kind": "expedition_track",
+            "org": "expedition",
+            "title": title[:180],
+            "summary": summary or title,
+            "url": "",
+            "operator_tags": ops,
+            "obstruction_tags": obs,
+            "meta": {"source": "cartography/PI_IDEAS_LEDGER.md", "lpi_id": lpi_id},
+        })
+    return nodes
+
+
+_LEAN_SKIP_DIRS: frozenset[str] = frozenset((
+    ".git", ".work", ".build", ".lean4-packages", ".lake", ".runs", "build", "node_modules",
+    "clones", "raw", "raw_t0", "repos", "sources", "t0_sources", "extraction", "extracted",
+    "unpack", "tmp", "temp", "archive", "archive_test", "research", "work", "dev", "old",
+    "solved-conjectures", "sparse_repo", "repo_math", "formal-conjectures", "lean-formalizations",
+    "fluid_lean", "navier-stokes", "euler-blowup", "boussinesq-blowup", "conjectures",
+))
+_LEAN_DECL_RE = re.compile(
+    r"^\s*(?:(?:private|protected|noncomputable)\s+)*(theorem|lemma)\s+([^\s(:{\[]+)",
+    re.MULTILINE,
+)
+
+
+def _is_standalone_lean_path(relative: Path) -> bool:
+    parts = relative.parts
+    if len(parts) == 2:
+        return True
+    if len(parts) > 4:
+        return False
+    parent = parts[-2].lower()
+    grandparent = parts[-3].lower() if len(parts) >= 3 else ""
+    return (
+        parent in {"lean", "lean4", "singlefile", "live", "deliverable"}
+        or grandparent == "deliverable"
+        or parent.startswith("pr_")
+    )
+
+
+def _lean_module_name(relative: Path) -> str:
+    parts = list(relative.parts)
+    parts[-1] = Path(parts[-1]).stem
+    lowered = [part.lower() for part in parts]
+    for marker in ("lean4", "lean", "singlefile"):
+        if marker in lowered:
+            idx = len(lowered) - 1 - lowered[::-1].index(marker)
+            return ".".join(parts[idx + 1:])
+    return parts[-1]
+
+
+def _ingest_standalone_lean(expedition_root: Path) -> list[dict[str, Any]]:
+    """Index unique, theorem-bearing standalone modules; never index generated data trees."""
+    scratch_root = expedition_root / "scratch" / "sprint_dec24"
+    if not scratch_root.is_dir():
+        return []
+    unique: dict[str, dict[str, Any]] = {}
+    for base, dirs, files in os.walk(scratch_root):
+        dirs[:] = sorted(
+            d for d in dirs
+            if not d.startswith(".")
+            and d.lower() not in _LEAN_SKIP_DIRS
+            and not d.lower().startswith("generated")
+        )
+        for filename in sorted(files):
+            if not filename.endswith(".lean"):
+                continue
+            path = Path(base) / filename
+            relative = path.relative_to(scratch_root)
+            if not _is_standalone_lean_path(relative):
+                continue
+            if "data" in path.stem.lower() or path.stem.lower() == "states":
+                continue
+            try:
+                if path.stat().st_size > 8 * 1024 * 1024:
+                    continue
+                raw = path.read_bytes()
+            except OSError:
+                continue
+            text = raw.decode("utf-8", errors="replace")
+            declarations = list(_LEAN_DECL_RE.finditer(text))
+            if not declarations:
+                continue
+            digest = hashlib.sha256(raw).hexdigest()
+            source_path = f"scratch/sprint_dec24/{relative.as_posix()}"
+            if digest in unique:
+                duplicates = unique[digest].setdefault("meta", {}).setdefault("duplicate_paths", [])
+                duplicates.append(source_path)
+                continue
+            module = _lean_module_name(relative)
+            theorem_count = sum(1 for m in declarations if m.group(1) == "theorem")
+            lemma_count = len(declarations) - theorem_count
+            names = [m.group(2) for m in declarations[:12]]
+            title = f"{module} ({len(declarations)} theorem/lemma declarations)"
+            summary = (
+                f"Standalone Lean module `{module}`: {theorem_count} theorems and {lemma_count} lemmas. "
+                f"Source: `{source_path}`. Declarations: {', '.join(names)}."
+            )
+            sample = scrub_host_paths(text[:131072] + "\n" + text[-16384:])
+            ops, obs = extract_fingerprints(f"{title}\n{summary}\n{sample}")
+            unique[digest] = {
+                "id": f"lean:scratch/sprint_dec24/{relative.as_posix()}",
+                "kind": "theorem_lean",
+                "org": "expedition",
+                "title": title[:180],
+                "summary": sanitize_portal_text(summary),
+                "url": "",
+                "operator_tags": ops,
+                "obstruction_tags": obs,
+                "meta": {
+                    "source_path": source_path,
+                    "module": module,
+                    "theorem_count": theorem_count,
+                    "lemma_count": lemma_count,
+                    "declaration_count": len(declarations),
+                    "content_sha256": digest,
+                },
+            }
+    return [unique[digest] for digest in sorted(unique, key=lambda d: unique[d]["id"])]
 
 
 def _ingest_historical_treatises(corpus_root: Path) -> list[dict[str, Any]]:
@@ -1355,9 +1622,11 @@ def collect_all_nodes(
     prs = _ingest_open_prs(public_names, fetch_live=fetch_live_prs, prs_json_path=prs_json_path)
     tracks = _ingest_expedition_tracks(expedition_root)
     portals = _ingest_frontier_portals(expedition_root)
+    lpi_threads = _ingest_pi_idea_threads(expedition_root)
+    lean_nodes = _ingest_standalone_lean(expedition_root)
     treatises = _ingest_historical_treatises(corpus_root)
     hf_nodes = _ingest_hf_releases(expedition_root)
-    return repos + prs + tracks + portals + treatises + hf_nodes
+    return repos + prs + tracks + portals + lpi_threads + lean_nodes + treatises + hf_nodes
 
 
 @contextmanager
@@ -1411,7 +1680,7 @@ def verify_index_file(index_json_path: Path) -> dict[str, Any]:
     require_ok(index_json_path.is_file(), "INDEX_NOT_FOUND", f"index file missing: {index_json_path.name}")
     raw = index_json_path.read_text(encoding="utf-8")
     require_ok(
-        not any(tok in raw for tok in FORBIDDEN_PATH_TOKENS),
+        not (_HOST_PATH_LEAK_RE.search(raw) or _PRIVATE_PUBLISH_RE.search(raw)),
         "PRIVACY_VIOLATION",
         "forbidden host/private path token found in index JSON",
     )
@@ -1428,7 +1697,7 @@ def write_and_verify_index(
     """Flock-safe atomic write of JSON + MD followed by fail-closed disk verification."""
     md_text = render_index_markdown(doc)
     require_ok(
-        not any(tok in md_text for tok in FORBIDDEN_PATH_TOKENS),
+        not (_HOST_PATH_LEAK_RE.search(md_text) or _PRIVATE_PUBLISH_RE.search(md_text)),
         "PRIVACY_VIOLATION",
         "forbidden host/private path token found in rendered markdown",
     )

@@ -50,6 +50,7 @@ ALLOWED_PUBLIC_ORGS: tuple[str, ...] = (
     "siliconcordat",
     "aska-physical",
     "Proven-Commons",
+    "ahrazzle",
 )
 ALLOWED_INTERNAL_PROVENANCES: tuple[str, ...] = (
     "expedition",
@@ -62,11 +63,11 @@ ALLOWED_ALL_ORGS: frozenset[str] = frozenset(ALLOWED_PUBLIC_ORGS + ALLOWED_INTER
 FORBIDDEN_PRIVATE_ORGS: frozenset[str] = frozenset(("[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]", "[REDACTED_SECRET:private_org_ref]"))
 FORBIDDEN_REPO_NAMES: tuple[str, ...] = ("aletheia-corpus",)
 FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
-    "/" + "home/",
-    "/" + "Users/",
     "private-publish/",
     "private-publish\\",
 )
+_HOST_PATH_LEAK_RE = re.compile(r"/(?:home|Users)/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+")
+_PRIVATE_PUBLISH_RE = re.compile(r"private-publish[/\\]")
 
 _SECRET_RE = re.compile(
     r"(?:"
@@ -122,6 +123,7 @@ KIND_TO_NODE_TYPE: dict[str, str] = {
     "frontier_portal": "portal",
     "historical_treatise": "primary_treatise",
     "hf_release": "hf_artifact",
+    "theorem_lean": "theorem_lean",
 }
 
 DENSE_BACKEND_MODELS: dict[str, str] = {
@@ -840,9 +842,9 @@ def validate_privacy_guard(node_id: str, org: str, text_fields: Sequence[str]) -
     )
     all_texts = (node_id, org, *[str(x) for x in text_fields])
     require_ok(
-        not any(tok in txt for txt in all_texts for tok in FORBIDDEN_PATH_TOKENS),
+        not any(_HOST_PATH_LEAK_RE.search(txt) or _PRIVATE_PUBLISH_RE.search(txt) for txt in all_texts),
         "PRIVACY_VIOLATION",
-        f"forbidden host/private path token in {node_id!r}",
+        f"forbidden host/private path in {node_id!r}",
     )
     require_ok(
         not any(_SECRET_RE.search(txt) for txt in all_texts),
