@@ -7336,3 +7336,26 @@ Full wave log: `verification/AUDIT_LOG.md` section `2026-12-30 Dec-30 SOP-7/SOP-
 - **Completed `LPI-460`** (`arXiv:2502.17779v1` Williams STOC 2025 sqrt-space, `antifold.com` `NO_FORCED_LINK`) — receipts in `scratch/sprint_dec24/portals_dec31_arxiv2502_antifold/`.
 - **Active `LPI-461`** (`arXiv:2612.49072v1`) — T0 harvest + SOP-18/9/10/19 dispatched to `scratch/sprint_dec24/portals_dec31_arxiv2612_49072/`.
 - **Active Swarms #12 & #13** — launched, tracking in `ahrazzle/vibe-swarm#2`.
+
+### Portal Batch `LPI-467` (2027-01-01T00:37:47Z)
+- `https://github.com/tavisrudd/init-working-notes` (raw harvest: `scratch/sprint_dec24/portals_dec31_buckmaster_glibc_rudd/tavisrudd/`)
+- `https://mastodon.social/@tristanbuckmaster/117883185303731119` + `tristanbuckmaster/{navier-stokes,navier-stokes-certificate-audit,navier-stokes-certificate-julia}` + `hf://datasets/tristanbuckmaster/navier-stokes-certificate` (`scratch/sprint_dec24/portals_dec31_buckmaster_glibc_rudd/buckmaster/`)
+- `https://members.loria.fr/PZimmermann/papers/glibc244.pdf` (`scratch/sprint_dec24/portals_dec31_buckmaster_glibc_rudd/zimmermann/`)
+
+### Portal Batch `LPI-468` (2027-01-01T00:45:04Z)
+- `https://github.com/emad-ii/physics` (`scratch/sprint_dec24/portals_dec31_emad_buckmaster_headliner/emad_physics/`)
+- `https://isitsolved.com/lean/receipts/a0d6d58a42c7` (`scratch/sprint_dec24/portals_dec31_emad_buckmaster_headliner/isitsolved/`)
+
+### NYE 9-Portal Drop (`LPI-471`, 2027-01-01T01:14:30Z, prereg `421be621cfd9de42`)
+- `arxiv:2612.47880v1` (`ATR_0` does not prove Fraïssé's conjecture — signed trees & unfoldings)
+- `github:poteto/brainmaxxing` (`2,013★`, `open_prs=4`, persistent markdown vault & skill improvement)
+- `TRELLIS.3` (`microsoft.github.io/TRELLIS.3/`, `github:microsoft/TRELLIS.3`, `arxiv:2612.49085v1` — unified VAE-free 3D flow matching on explicit geometry)
+- `github:CassOnMars/dsarho` (`30★`, Rust + custom Metal NFS-DL solver)
+- `zenodo:25848114` (`PolySatElim`: zero-axiom Lean 4 arbitrary-CNF Davis–Putnam decision procedure with linear round count — audit exact complexity vs clause blowup)
+- `arxiv:2612.47081v1` (Replica symmetry breaking in long-range spin glasses: Dyson hierarchical + 1D long-range model) + `quantamagazine.org/the-strange-physics-that-gave-birth-to-ai-20250430/`
+- Raw T⁰ dir: `scratch/sprint_dec24/portals_dec31_nye_9portal_drop/raw/`
+
+### Weissman `deconstructed-fields` & Two-Operation $I_1$ Actor (`LPI-473`, 2027-01-01T01:22:30Z, prereg `3f1ca0ede1f43aec`)
+- `github:MartyWeissman/DigestingLLMath` (`deconstructed-fields/`, branches=['main'], open_prs=0)
+- Two-Operation $I_1$ Equivalence (3 PI screenshots): nonidentity Boolean-matrix actor `J` on `R = <M, M^T, Delta_x>_(NOR, ;)` over `A = P(D)` fixing `M` claimed equivalent over ZFC to rank-into-rank `I_1`, minimal `|D| = lambda` via finite pairing closure of ordinals `< lambda`.
+- Harvest dir: `scratch/sprint_dec24/portals_dec31_weissman_i1_actor/`

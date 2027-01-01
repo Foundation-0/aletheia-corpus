@@ -1,0 +1,18 @@
+You are an autonomous Mistral 5 Flash PR Fast-Shipper.
+Target repo: `Foundation-0/math0`
+Branch: `studies/comparator-wave3-hitting-projection-ramsey`
+Folder in repo: `studies/comparator-wave3-hitting-projection-ramsey/`
+Source sealed directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_comparator_wave3`
+Receipt output path: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM30_COMPARATOR_W3_PR_RECEIPT.md`
+
+### Steps (execute cleanly end-to-end)
+1. Clone `Foundation-0/math0` fresh into `/tmp/ship_math0_swarm30` (`gh repo clone Foundation-0/math0 /tmp/ship_math0_swarm30 -- --depth=1`), create branch `studies/comparator-wave3-hitting-projection-ramsey` from `main`.
+2. Copy the 7 sealed deliverables into `studies/comparator-wave3-hitting-projection-ramsey/`:
+   `COMPARATOR_WAVE3_FULL_SOLVES.md`, `COMPARATOR_WAVE3_ADVERSARIAL_AUDIT.md`, `RECURSIVE_WHY_PEEL_COMPARATOR_WAVE3.md`, `COMPARATOR_WAVE3_RECEIPT.md`, `COMPARATOR_WAVE3_SCAN.tsv`, `verify_comparator_wave3.py`, `verify_comparator_wave3_independent.py`. (DO NOT copy `BRIEF_*`, `refs/`, or logs.)
+3. Test BOTH Python verifiers standalone inside the cloned directory (`./refs/` absent). If either tries to read `./refs/...` and fails when absent, patch ONLY the external-refs check cleanly so it skips external-ref file checks gracefully when `./refs/` is missing while running 100% of exact mathematical, rational ratio (`22355476/22020096 > 1`), coloring, hitting-order, and in-memory mutation-rejection checks standalone!
+4. Write a crisp `README.md` in `studies/comparator-wave3-hitting-projection-ramsey/` summarizing the 3 complete mathematical full solves (`FormulaHitting`, `ProjectionVolume`, `EuclideanRamseySpherical`) + `uncompiled_source` tag for Lean 4 blueprints, following `apros` (British spelling, ZERO em/en dashes, ZERO internal IDs, ZERO model/vendor names, ZERO `/home/` host paths; retain `openai/math` as upstream provenance).
+5. Scrub ALL copied `.md` files and `README.md` of any em/en dashes (`—`/`–`), `/home/` paths, internal IDs (`Swarm`, `LPI-`, `SOP-`, `EXP-Q`, `Track`, `Wave 3` -> rewrite neutrally e.g. "comparator batch" if needed, or neutral title), or model/vendor names.
+6. Run BOTH Python verifiers under all 3 R4 modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`): confirm RC=0, byte-identical stdout across all 3 modes, `0 B` stderr, `PYCACHE=0`. Regenerate `SHA256SUMS.txt` covering all folder deliverables except `SHA256SUMS.txt` itself, and verify `sha256sum -c SHA256SUMS.txt` PASS 100%.
+7. Run `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict` on `README.md`, all `.md` files, and `/tmp/pr_body_swarm30.md` — confirm `0` failures and `0` warnings! Confirm grep returns 0 `/home/` paths, 0 em/en dashes, 0 vendor/model names.
+8. `git add`, `git commit`, `git push -u origin studies/comparator-wave3-hitting-projection-ramsey`, open PR via `gh pr create --repo Foundation-0/math0 --base main --head studies/comparator-wave3-hitting-projection-ramsey --title "..." --body-file /tmp/pr_body_swarm30.md`. Re-verify live PR body via `gh pr view` through `verify_apros_gate.py --dupes --strict`.
+9. Clean up `/tmp/ship_math0_swarm30` and `/tmp/pr_body_swarm30.md`. Write a compact `<= 20L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM30_COMPARATOR_W3_PR_RECEIPT.md` with PR URL, commit SHA, verifier stdout SHA-256s, `sha256sum -c` count, and `apros 0/0`.

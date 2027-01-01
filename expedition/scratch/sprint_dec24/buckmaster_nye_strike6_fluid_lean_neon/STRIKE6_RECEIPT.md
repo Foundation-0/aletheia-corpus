@@ -1,0 +1,24 @@
+# STRIKE 6 RECEIPT — `fluid_lean` Excavation & `navier-stokes`/`fluid_lean` Live Issues Forensic Audit
+
+- **Agent / Assignment:** `buckmaster-neon-euler` (board `#8886`), strictly read-only toward upstream (SOP-23: 0 upstream writes/PRs/issues).
+- **Workspace:** `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/buckmaster_nye_strike6_fluid_lean_neon/`
+- **T0 Census:**
+  - `fluid_lean` (`d012468`, Lean `v4.32.2`, `enable_nanoda: true`): 3,806 total / 3,777 non-`.git` / 3,748 `.lean` (1,811,649 LoC) across `boussinesq-blowup` (1,462), `affinecore` (1,192), `euler-blowup` (1,123); `sorry` in 3 `Challenge.lean` files only; 0 custom axioms; 0 `native_decide`. All 3 formalize **forced inviscid multi-scale `Staircase` blow-up** (NOT continuous self-similar); `boussinesq-blowup` & `euler-blowup` decide interval certificates inside Lean's kernel (`decide +kernel`), while `affinecore` uses purely symbolic rational inequalities.
+  - `navier-stokes` (`04d6f97`, Lean `v4.33.1`, `enable_nanoda: false`): 2,468 total / 2,439 non-`.git` / 2,271 `.lean` (616,060 LoC) + 154 `certificate/nsorbit` + 89p paper; `sorry` in 10 `*Challenge.lean`/`CellLayerTheorems.lean` files only; 0 custom axioms; 0 `native_decide`. Formalizes **unforced viscous 3D rotating-DSS blow-up** `W(s+P,y)=R W(s,R^{-1}y)` (and fractional NS `1 < α < 5/4`, `501/500`).
+- **Forensic Verdicts on Live Issues:**
+  - **NS `#26`:** Confirmed 19/27 theorems in 6 comparators (exact 8 unchecked: 5 aux with 5/5 exact sig match + 3 1-line consequences) and `CellLayerChallenge.lean` unchecked procedurally; **ZERO actual drift found (`787/787` exact declaration matches, `5,393`-line consecutive byte-identical tail)**.
+  - **NS `#27`:** **Silently resolved in 31 Dec 2026 paper (`04d6f97` p. 35 eq. (7.27))**, which now matches Lean `small_third` & `nsorbit` quadratically (`(2 b_*/ω) ε` inside `ε`-bracket). Under `ad53419` linear (7.27), real abstract gap for `ε > 1` (sharp `ε = 2` counterexample passes (7.25)/(7.26)/linear-(7.27)/(7.28) with physical Xie `c_w`, violates `small_third` `129.2816 > 100`), yet automatically vacuous under Appendix B (`ε < 0.0075 ≪ 1`; shipped H200 `sizeBound = 59/250000`).
+  - **NS `#28`:** Documentation gap confirmed; exact affine equivalence `target = ℓ̄ + ℓ(W^a) ⟺ targetGap = ℓ̄`; cell layer `target_eq` (`CLC:3854`) forces `targetGap ≡ 0` (`InstOffsetClause.lean:321`) and derives `target_continuous` (`InstAssembly.lean:127–133`).
+  - **NS `#29`:** Spec-completeness gap confirmed (`modelLabels` filter & unwritten Prop. B.14 clauses make `CellSystemCondition` the de facto spec); mathematically lossless because vanishing model harmonics contribute `0`.
+  - **FL `#2`:** Confirmed `affinecore` omits `Challenge`/`Solution` from `defaultTargets` & comparator pending; `Challenge.lean` matches `ChainPlanar`/`External.lean` 100% verbatim.
+  - **FL `#3`:** Feature proposal for standalone 3D vorticity equation & periodic enstrophy balance (not a defect).
+  - **FL `#4`:** Confirmed `euler-blowup/Solution.lean` instantiates `r₀ = 1` & discards 10 fields of `Theorem01prime_Statement'`, omitted from `formalization.yaml` `fidelity.divergences`; zero soundness impact.
+- **Lean 4.37.1 Verification:** `FluidBlowupFidelityBridge.lean` (`import Init` only, 0 Mathlib, 0 `sorry`, 0 custom axioms, 0 warnings) passed `lean -o` + `[REDACTED_SECRET:unix_home_path]/.local/bin/leanchecker --fresh` -> **`RC=0`** via `host_resource_guard.py --exec --pool lean --min-mem-gib 10 --timeout-seconds 240` (`/tmp/strike6_lean` cleaned).
+- **R4 3-Mode Dual Exact Verifiers (0 shared code, 0 bare `assert`s, pure `int`/`Fraction`/`IntRat`, byte-identical across `-I -B`, `-I -O -B`, `-I -B -W error`):**
+  - `verify_fluid_fidelity.py`: **258/258 PASS** (`stderr=0`, 3-mode identical).
+  - `verify_fluid_fidelity_independent.py`: **63/63 PASS** (`stderr=0`, 3-mode identical).
+- **Core Deliverable SHA-256 Digests:**
+  - `FLUID_LEAN_AND_GAPS_TOMOGRAPHY.md`: `dcb486756b749acecd81ba96dae1c56d5b7e08a2a3250061796a8dee015b3a1f`
+  - `FluidBlowupFidelityBridge.lean`: `53b38c60bf4eea86a44be62098efd844b86353ed0864ba354ed6bd75674ccf33`
+  - `verify_fluid_fidelity.py`: `0cf1d13daa9e25b1d17a43858dd59bbdf984b971b09bf8c4d0ab6444a3d8faf2`
+  - `verify_fluid_fidelity_independent.py`: `29f1f41f6926662490f78fb4c323d3f3d83919fd7d92de5ae723099704179695`

@@ -1,0 +1,22 @@
+# Role: `astra-orda-prover` (Frontier Mathematical Physics & Equilibrium-Resolution Synthesizer — `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run `lake build`. Pure stdlib exact `int`/`Fraction` Python only (zero bare `assert`s, zero floats in exact claims).
+
+## Mission (Grand Challenge #17 — Unified Equilibrium-as-Bedrock × Resolution-Horizon Entropy × Multi-Shell Cascade Synthesis for `Foundation-0/continuum`)
+Excavate `./refs/continuum_pr101/`, `./refs/orda_aska_portal/`, `./refs/ns388_gr390_frontier/NS388_GR390_ANALYTIC_FRONTIER.md`, and `./refs/twopass_analytic/TWOPASS_ANALYTIC_THEOREMS.md` verbatim (`file:line` citations!) to synthesize a **rigorous, self-contained, collaboration-ready mathematical study** directly unifying the Principle of Equilibrium (deterministic microscopic dynamics -> local coarse-grained entropy as a resolution-horizon artifact at limited observer resolution $R$) with our freshly proved Two-Pass / 3D Cascade / NS388-GR390 Finite-Shell Operator theorems!
+
+### Three Unconditional Exact Theorems (`CONTINUUM_EQUILIBRIUM_RESOLUTION_SYNTHESIS.md`)
+1. **Theorem C1 (Exact Deterministic Micro-Dynamics -> Coarse-Grained Entropy Emergence Law):**
+   On an exact finite-state bijective / measure-preserving dynamical system $(X, T)$ (zero stochasticity at full Laplace-demon resolution!), prove an exact rational theorem quantifying how a coarse-graining projection $\Pi_R : X \to Y_R$ of resolution $R$ induces strictly positive apparent Markov transition entropy $H_{\text{app}}(R) > 0$ AND exact deterministic reversibility defect $\Delta_{\text{rev}}(R) > 0$, while BOTH vanish identically ($H_{\text{app}}(R_{\max}) = 0$, $\Delta_{\text{rev}}(R_{\max}) = 0$) at full resolution — with an exact sharp critical resolution threshold $R^*$ separating zero-apparent-entropy faithful tracking from irreversible macro-diffusion (explicit exact finite bijective witness + rational computation!).
+2. **Theorem C2 (Exact Equilibrium-Pullback & Multi-Shell Non-Normal Dissipation Bridge):**
+   Couple the coarse-graining quotient of Theorem C1 to a finite $N$-shell discrete transport/cascade operator (braiding our exact 2-vs-3 tail-block full gap sign flip from `./refs/ns388_gr390_frontier/` and exact weighted triple dwell `32`!), proving an exact rational criterion for when unresolved sub-grid shells act as a stabilizing equilibrium bath (positive Schur-complement damping gap!) versus injecting non-normal transient amplification that breaks macroscopic equilibrium closure (sharp exact rational witness for both regimes!).
+3. **Theorem C3 (Exact Universal Conservation-Quotient Compatibility with `[REDACTED_SECRET:private_org_ref]` Two-Pass Sufficiency):**
+   Prove an exact structural equivalence showing that an observer at resolution $R$ can reconstruct the exact global equilibrium invariant WITHOUT full micro-state visibility if and only if the coarse-graining fiber satisfies the two-pass sufficiency / quotient-commutation condition (`\Pi_R \circ T = \bar{T}_R \circ \Pi_R` on the invariant slice), and give an explicit minimal counterexample where broken fiber commutation produces spurious apparent entropy production even inside an exact micro-equilibrium!
+- Mark strict `NO_FORCED_LINK` separating these unconditional finite-dimensional theorems from speculative cosmology, global 3D Navier-Stokes regularity, or quantum gravity claims!
+
+### Deliverables (in CWD, PR-ready)
+- `CONTINUUM_EQUILIBRIUM_RESOLUTION_SYNTHESIS.md` (complete self-contained proofs of C1–C3, raw `file:line` convergence links, explicit witnesses & counterexamples, `NO_FORCED_LINK` boundary)
+- `RECURSIVE_WHY_PEEL_CONTINUUM_SYNTHESIS.md` (explicit operational T1–T4 false-bedrock sieve)
+- `verify_continuum_synthesis.py` (standalone stdlib exact `int`/`Fraction`, zero bare `assert`s, zero floats in exact claims, skipping `./refs/` cleanly when absent while executing 100% of exact bijection/coarse-graining/Schur-complement/fiber-commutation checks + matched negative controls, 3-mode byte-identical under `-I -B`, `-I -O -B`, `-I -B -W error`, `0 B` stderr, `PYCACHE=0`)
+- `SHA256SUMS.txt` (`sha256sum -c` PASS) + `CONTINUUM_SYNTHESIS_RECEIPT.md` (`<= 20L`).
+Ping-pong with `@astra-orda-adversary`, fix every flaw, freeze `SHA256SUMS.txt`, and post `[FINAL_SEAL]`!
+Keep all files free of internal campaign IDs, model/CLI names, em/en dashes, and `/home/` host paths.

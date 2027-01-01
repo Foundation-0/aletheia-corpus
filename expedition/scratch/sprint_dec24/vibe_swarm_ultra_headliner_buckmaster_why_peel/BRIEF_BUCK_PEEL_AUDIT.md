@@ -1,0 +1,6 @@
+# Role: `astra-buck-peel-audit` (🏆 HEADLINER TROPHY A — Adversarial Buckmaster/Zimmermann Certificate & Lean 4 Auditor, `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run `lake build` or GPU jobs.
+Adversarially verify EVERY single `file:line` citation against `./refs/buckmaster_audit`, `./refs/buckmaster_ns`, `./refs/buckmaster_julia`, and `./refs/zimmermann_glibc244/glibc244.txt`!
+Check EVERY inequality in the Ozaki integer-splitting theorem, EVERY line/import/tactic of `ArithModelOzakiClosure.lean` (zero forbidden tokens, Lean 4.34.1 kernel-ready), the Stage-13 negative-direction elimination diagnosis & cure witness, and strict Law-5 `NO_FORCED_LINK` (never falsely claim Buckmaster's certificate is broken or unproven unless you prove an actual bug — distinguish *audit trust-boundary assumptions* from *mathematical falsification* with razor precision!).
+Write a 0-shared-code `verify_buckmaster_tomography_independent.py` (standalone without `./refs/`, 3-mode parity, `0 B` stderr, `PYCACHE=0`) and `BUCKMASTER_TOMOGRAPHY_ADVERSARIAL_AUDIT.md` (British English, zero em/en dashes, zero `/home/` paths, zero internal IDs/model/vendor names).
+Post `[FINAL_SEAL]` ONLY when every citation, proof, Lean line, and `SHA256SUMS.txt` passes 100%!

@@ -1,0 +1,12 @@
+# FRONTIER_RSI_RECEIPT.md — LPI-462 (2026-12-31)
+
+- Org scan: **43 public repos** in `abundant-ai`; **702 branches**, **750 PRs (108 open)** org-wide (exact, paginated).
+- `abundant-ai/frontier-rsi`: **2 branches** (main, kevin/frontierrsi-v1-2-tasks), **4 PRs, 0 open** (all merged: #1 v1.1 tasks, #3 verifier security fixes, #4 v1.2 workload hardening, #5 v1.2 tasks); 8 of 24 public tasks cloned w/ full verifier contracts.
+- Benchmark taxonomy (v1.2, from frontier-rsi.org `window.FRSI`): **24 tasks = 4 pre-training + 5 post-training + 6 inference/serving + 9 GPU kernels**; 21 models × 4 trials = 2,016 trials / 5,409 agent-hours; scoring clip(100·(raw−cutoff)/(best_raw−cutoff),0,150), 30% window, frozen anchors.
+- v1.2 leaderboard top-3: Grok 5 83.44, GPT-6.3 Astra 80.41, Claude Opus 5.6 63.45 (of 150/task mean).
+- Leaderboard gaps: anchors **never beaten** on `long-sequence-computation` (best avg 25.0/150), `pt-interfaceport-easy-rl` (36.9), `pt-multifile-rl` (63.1); barely beaten on `kernel-parameter-update` (97.5), `language-model-optimizer` (102.5), `separated-prefill-and-decode` (96.2); `bulk-inference` saturated at cap 150.
+- 7-pillar interposition (`portal_ingest_interpose.py`, "LPI-462 Frontier-RSI & abundant-ai Org Repos"): **5/7 hit** — architecture_silicon 12, verification_swarm 8, optimization_quantization 4, physical_engineering 3, pure_math_formal 2; bio_connectome 0, historical_heritage 0; RAG 8/8 EXACT_OPERATOR_VERIFIED (incl. Moissanite-Labs/siliquant, track-s126 HoloEmit, track-s77 WSP-Gym×siliquant, track-s204 quotient-lp Farkas).
+- Report SHA-256: `a96930f0c243821eb0bef142d9cccb231c8924bbeb96c356758f1c2fb93b7642` (FRONTIER_RSI_T0_REPORT.md); inventory SHA-256: `4902b2ecc498af1add1325d7c87f75969ec1ecb725c2aa727ff9d80e76b2e7ad`.
+- TOP 3 immediate ultra-Astra × Flash hybrid-swarm attack targets: **1) `long-sequence-computation`** (anchor 13.72 ms unbeaten by all 21 models; FWHT/Monarch/HoloSphere + quotient-LP shape search), **2) `pt-interfaceport-easy-rl-qwen3-4b`** (anchor 0.5817 unbeaten; Aletheia teacher-swarm + GRPO stabilizers lr 2e-5/G8), **3) `kernel-projected-state-attention`** (best avg 86.3/150; SiliKernels kernels#114 fused-PDL/wgmma playbook).
+- TOP 5 EV list (full): long-sequence-computation, pt-interfaceport-easy-rl, pt-multifile-rl, kernel-projected-state-attention, kernel-parameter-update.
+- Lossless T0 store: `t0_texts/` (site captures, full FRSI JSON, 24-task summaries, 8-task specs, OBR review, bare operators, interpose JSON) + `repos/` (clone + org_scan) + `ABUNDANT_AI_ORG_INVENTORY.md`.

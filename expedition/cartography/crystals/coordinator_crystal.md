@@ -173,21 +173,17 @@ $$
 - 2. `EXP-SGQ4`:`B4+\gamma\Delta W_{A5}`
 - 3.RAG`PRIV=0`,Caelis(.9587)
 ## Slot 4 Living PI Threads
-- **Dec 30 `20:30Z` CORPUS_AND_ORDA_SYNC:** math0#511 `18f708ea` (Hagihara 3.7 `N1_prov`) + math0#512 `6a6d9bae` (Conj 3.3 II-2 `N1_prov`); physics0#45 `2c140ec8` (24/24 NC-SOS `N0`) + HF `7beadf69`; qlp#53 `a998ebff` (101/101 Terwilliger `N0`, 4,828 blocks) + HF `97677ef9`; orda-aska continuum#102 `ae7f9904c` bridge + fourth-bounce x86_64-verified (L `0.64045227` exact-Decimal, worst F-dev 0.153%), apros 0/0 reply posted. In-flight: ASTRA-56-QEC, OPUS-54, HR3519, ASTRA-54/55-GPU. WIP `20/25`. LPI-428/429/430 ALIVE.
-- **Dec 30 `18Z` TRACKERS_AND_CORPUS_SYNC:** physics0#43 comment `8230984648` (physics0#44 `1f7b44c9` 3D magnets LTI 24 certs/40 proofs + HF magnets v3 `6b6dc5f0` 78 certs/10 lattices); math0#54 comment `8230984616` (HF QEC v2 `2e2d5c75` 37 certs linked math0#509 `55cb41b8`); continuum#106 bounce-4 `9a87dc4e`; weft-loom#63/holosphere#35 x86_64 cross-verify. Local-only: ASTRA-46-AUDIT PWF (16/16 flag certs, 90/90 probes); ASTRA-53 sealed (101 Terwilliger certs, 608/608 mut); OPUS-50 sealed (24/24 NC-SOS, 1,140/1,140 mut); ASTRA-52 diagnosed (G3 3,212 MiB @512K). Rows 164/165 closed. WIP `21/25`. LPI-428/429/430 ALIVE.
-- **Dec 30 `17:25Z`:** kernels#102 `0a2cc32b` (pretrained epigate 256K LIVE: SmolLM2-360M 161/576->533/576, 0.9700 OOD AUROC, 352/352 mut); OPUS-46 COMPLETE (16/16 flag certs, 259/259 mut, R4_pass=True, blinded r1 0-leak seal); LPI-430 NEW ALIVE (OPUS-50 NC-SOS/NPA Bell+DIQRNG). WIP `23/25`.
-- **Dec 30 `17Z`:** qlp-bounds#52 `8a697025` (18 BV-3pt SDP+SOS, 11 N2_prov/7 N0, OPUS-41 PWF, 75/75 mut); kernels#100 `f341bcbc` (SPANCONF-32 640 B/seq parity @256K, 178/178 mut); kernels#101 `15f4d744` (EPIGATE-32 SOP-25 falsified: poisoned 25.95-27.95% vs clean 93.92-95.57%, 613/613 mut). LPI-428 ALIVE + LPI-429 NEW ALIVE (O(1) 3-way epigate co-proc). WIP `22/25`.
-- **Dec 30 `16Z`:** physics0#41 `f57be0a7`; physics0#42 `336f43c9`; math0#508 `e9d46a85`; kernels#98 `66af47de`; kernels#99 `0e28ec3f`. WIP `25/25`.
-- **Dec 30 `13Z`:** math0#505 `5de49de2`; math0#506 `902a96c6`; physics0#40 `3601dc8`; kernels#95 `a4918a3f`; HF `e7f27087`. WIP `22/25`.
-- **Dec 29 `00Z`:** Triple Crown LIVE (`87ea768a`/`84ef1792`; `8453673f`/`529735bd`; `72bb3512`). WIP `22/25`.
-
-- LPI67..339b;HWI67($\Delta^3$)
-- `CrystalSpec v6` FAIL (Ph1 Modal `$2.3557/$2.50`)
-- D39-D41 (compacted): `math0#351` `f6c35d23`; `math0#354` `62ff0496`; `connected_k4` `e1de9c57`; v5.1 `c664c66c47d2`.
-- `LPI-364` SHIPPED math0#347 `de34e49bf45e`. `LPI-365` P813 PARTIAL_CONVERGENCE.
+- **2027-01-01 `02:52Z` NYE Wave 2 (`LPI-474..477`, 5 new PRs OPEN, `12/12` Lean 4.37.1 `leanchecker --fresh` RC=0, `f0#108` addendum `#8271527365`):**
+  - `definition#76` (`d8438e4c`): $1-\vartheta=K_{\mathrm{tot}}M$, $4\kappa_2 B_{\mathrm{lin}}\le M^2(\delta\le\frac{4}{81})$, $2\gamma_{\mathrm{dil}}+\gamma_{L^2}=\frac1\alpha$, O1–O4 obstructions (`63` thms, `26/26` kills).
+  - `continuum#115` (`30731bba`): 4 Lean modules (`Stage13` $b=48+r_{\mathrm{glob}}+b_0+2p_{\mathbb C}$, `DSS` $E_{\mathrm{toll}}=\frac{4\alpha}{5-4\alpha}$ / $H^1:\frac14\to\frac{42}{167}\to\frac25$, `AuditGapClosure` 192-cell coord-verified Table 3, `FluidBlowup` 2.43M LoC `0` soundness defects).
+  - `kernels#123` (`3a83bb54`): SM_86 (`UNCONTROLLED_LAPTOP_NOT_CLAIMED`, `0 B` teardown) `1024^3` `rns62` `2.57x` / `rns84` `6.97e19x` tighter + coord-verified Table 3 (`CUDA hypot=1.89`, `cosh=1.40`, `tanh=1.48`, `glibc sinh=1.94e19`, `LLVM cosh/tanh` blank, `tan margin=0.92u`).
+  - `math0#623` (`99e06714`): Herbert BSD $E_5$ (`213` thms, $\frac15<L'<\frac{109}{20}$, $\mathrm{ratio}<\frac{981}{280}<4$, T4 odd-rank $A(t)\ge 0$ kill, CM $\mathbb Z[i]$, `UPSTREAM_PR_QUEUE` `AWAITING_PI_SIGN_OFF`).
+  - `definition#75` (`d168c80d`): Stepanov-Shtuka-Skolem (`86` thms, order-3 zero at `n=12`, closed `DegreeWalk` cancellation).
+- **Dec 29–30 Archived Wave Syncs:** `math0#505..512`, `physics0#40..45`, `qlp#52..53`, `kernels#95..102`, `continuum#102/#106`, Triple Crown (`87ea768a`/`84ef1792`/`72bb3512`) — full receipts in `AUDIT_LOG.md`.
+- LPI67..339b;HWI67($\Delta^3$); `CrystalSpec v6` FAIL (`$2.3557/$2.50`); D39-D41 (`math0#351/#354`, `connected_k4`, `v5.1`); `LPI-364` `math0#347`; `LPI-365` P813.
 ## Slot 5 Next-Wake Queue
-- **Dec 30 20:30Z:** math0#511/#512, physics0#45 + HF `7beadf69`, qlp#53 + HF `97677ef9` LIVE; orda-aska continuum#102 `ae7f9904c` verified x86_64 + replied (apros 0/0). Next: ASTRA-56-QEC blinded audit, OPUS-54 Hagihara 3.3 continuation, HR3519 all-ranks strike, ASTRA-55-GPU (roster/registry fix). WIP `20/25`.
-- **Dec 30 18Z:** OPUS-43 -> math0#509 `55cb41b8` + HF QEC v2 `2e2d5c75`; OPUS-50 SEALED; ASTRA-46-AUDIT PWF; ASTRA-53 sealed; ASTRA-52 diagnosed. physics0#44 + HF magnets v3 LIVE; tracker comments on physics0#43 + math0#54. WIP `21/25`.
+- **Operational Guards (MANDATORY):** (1) **BAN `leanchecker --help`** in Lean 4.37.1 (`17.7 GiB` RSS leak in `110s` -> OOM risk); call `leanchecker --fresh <Module>` strictly via `host_resource_guard.py --exec --pool lean --min-mem-gib 10 --timeout-seconds 240` (patch guard + `hygiene_core.py` fail-closed). (2) **BAN `pdftotext` whitespace column-splitting on sparse PDF tables** (`glibc244.pdf` Table 3 shifted `CUDA hypot=1.89->1.21` & blank `LLVM cosh/tanh`); enforce coordinate-verified extraction + cross-table check.
+- **Immediate Hygiene/Ledger:** Clear `autopeel=unpeeled:1` false positive (`LEAN4_WAVE4_FORMALIZATION_REPORT.md` `"partial maps"` + symlinked/3m-older `RECURSIVE_WHY_PEEL_LEAN4_WAVE4.md`); reconcile `EXPERIMENTATION_QUEUE.md` (`LPI-453..477`); add `herbert_bsd_zenodo_25838980/SHA256SUMS.txt`; triage dirty `aletheia-s168-velocity-engine` (`22` dirty, `+2/-53`). Note `c=4/25 != c_0=3/50` (`block_options.json` vs `AuditGapClosure`).
 - `LPI-347`/`LPI-349` reconcile; `LPI-357` ML-5b NO-GO, ML-6 HOLD; kernels#46 `ab46b4d0`, weft#560 `b220be6`.
 
 

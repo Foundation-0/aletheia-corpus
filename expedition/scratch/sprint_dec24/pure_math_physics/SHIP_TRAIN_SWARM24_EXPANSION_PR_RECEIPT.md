@@ -1,0 +1,15 @@
+# SHIP_TRAIN_SWARM24_EXPANSION_PR_RECEIPT
+- PR: https://github.com/Moissanite-Labs/train/pull/9
+- Commit: c86b4d67e346fba47eaf342078c7d3635af2d13b
+- Branch: studies/non-normal-ratchet-theory-of-capacity-expansion
+- Folder: studies/non-normal-ratchet-theory-of-capacity-expansion/ (9 files)
+- Check counts: theory 18/18, sim 92/92, oracle 21/21, attacks 26/26 (157 total)
+- 3-mode parity (-I -B / -I -O -B / -I -B -W error): all 12 runs RC=0, byte-identical stdout, 0 B stderr, PYCACHE=0
+- Stdout SHA-256: theory=78e4f16ad7365d048164b61f84e6068fc17b193a34826f8131cc700a8e1a2407
+- Stdout SHA-256: sim=a3a348a7b978d8491901facdc5bfdf9b15b246a1cc9829caf00126d6efdd8ead
+- Stdout SHA-256: oracle=d2f49df2a2fe72a070b85d75e0e9e0b48361ec2c71d422c38e115c6ecffff797
+- Stdout SHA-256: attacks=e701dcba818f39d1873a3159eef7306c067bc4253f3ebec3743306f2f130d90c
+- SHA256SUMS.txt: 8 files, sha256sum -c PASS 100%
+- apros gate --dupes --strict: README 0/0, PR body (local+live) 0/0; 3 technical .md have 0 failures (A8 paragraph-length warnings only, always-warning rule)
+- Scrubbed: 0 em/en dashes, 0 /home/ paths, 0 campaign IDs, 0 model/vendor names, SOP27->RECURSIVE rename done
+- /tmp/ship_train_swarm24_expansion deleted

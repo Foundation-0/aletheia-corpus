@@ -156,13 +156,14 @@ def state_count(n, r, t):
     return sum(comb(n * r, j) * n ** j for j in range(min(t, n * r) + 1))
 
 
-def cliff(h, w):
+def cliff(h, w, initial=None):
     """One dropped low bit, then h exact inverse shears modulo 2**w."""
     _check(h >= 1 and w >= 2, "bad cliff parameters")
     mask = (1 << w) - 1
 
     def trial(lossy):
-        x = [0] * h + [1]
+        x = [0] * h + [1] if initial is None else list(initial)
+        _check(len(x) == h + 1 and all(0 <= v <= mask for v in x), "invalid shear tape")
 
         def visit(i):
             if i == h:
@@ -264,6 +265,44 @@ def frontier(nodes, root, b, chunks=(1,)):
     return _schedules(nodes, root, b, tuple(chunks))
 
 
+def uniform_frontier(b, d, h, chunks=None):
+    """Complete d-ary trees, uniform catalytic bottom, explicit DFS controller.
+
+    Return (bits, node_entries, bottom_height, chunk) for each Pareto point.
+    The zero-height bottom denotes pure direct evaluation.
+    """
+    _check(b >= 1 and d >= 2 and h >= 1, "bad shape")
+    chunks = tuple(range(1, b + 1) if chunks is None else chunks)
+    _check(all(1 <= c <= b for c in chunks), "bad chunk")
+    points = []
+    for j in range(h + 1):
+        levels = h - j
+        siblings = (d - 1) * levels
+        leaves = d ** levels
+        internal = (leaves - 1) // (d - 1)
+        count = internal + leaves
+        pc = count.bit_length()   # postorder step or halt
+        direct_peak = (siblings + 2) * b if levels else 0
+        if not j:
+            points.append((pc + direct_peak, count, 0, 0))
+            continue
+        for c in chunks:
+            full, tail = divmod(b, c)
+            limbs = full + int(tail != 0)
+            samples = 1 + d * (full * ((1 << c) - 1) + (1 << tail) - 1)
+            pool = d * limbs * samples.bit_length()
+            raw = core.space(b, d, j, chunk=c)
+            peak = raw + max(0, siblings * b - pool)
+            fan = 2 * d * samples
+            work = internal + leaves * ((fan ** (j + 1) - 1) // (fan - 1))
+            points.append((pc + max(direct_peak, peak), work, j, c))
+    result = []
+    for point in sorted(points):
+        if not result or point[1] < result[-1][1]:
+            result.append(point)
+    return tuple(result)
+
+
 def _ordinary(nodes, root):
     values = {}
     for v, (inputs, fn) in nodes.items():
@@ -294,8 +333,18 @@ def demo():
     dag, top, width, arity, depth = balanced(*tiny)
     p = core.Plan(width, arity)
     pool = [1] * (arity * p.words)
-    got = core.evaluate(dag, top, p, pool)
-    _check(got == direct(*tiny) == 0 and pool == [1] * len(pool), "balanced restore")
+    saved_pool = pool.copy()
+    returns = [0] * (depth + 1)
+
+    def audit(node, level, target, before, after):
+        lo, hi = target * p.words, (target + 1) * p.words
+        _check(before[:lo] == after[:lo] and before[hi:] == after[hi:],
+               "interference outside the target")
+        returns[level] += 1
+
+    got = core.evaluate(dag, top, p, pool, audit=audit)
+    _check(got == direct(*tiny) == 0 and pool == saved_pool, "balanced restore")
+    _check(all(returns) and sum(returns) == core.calls(dag, top, p), "missing return")
 
     seed = 15071
 
@@ -328,12 +377,19 @@ def demo():
         for height in range(1, 2 * w + 2):
             clean, dirty = cliff(height, w)
             _check(clean == (0,) * height + (1,), "clean corruption")
+            _check(clean != dirty and cliff(height, w, dirty) == (dirty, dirty),
+                   "failed collision witness")
             _check(all((x - y + (-2) ** (height - i)) % (1 << w) == 0
                        for i, (x, y) in enumerate(zip(dirty, clean))), "cliff law")
-    return {"endpoint": exact, "scrambled": null, "direct_cases": 128,
+    envelope = uniform_frontier(32, 2, 16)
+    _check(len(envelope) == 14 and envelope[-1] == (593, 131071, 0, 0)
+           and envelope[0] == (395, 7 + 8 * sum(8164 ** i for i in range(14)), 13, 8),
+           "missing storage crossover")
+    return {"uniform_points": len(envelope), "uniform_min_bits": envelope[0],
+            "uniform_min_work": envelope[-1], "endpoint": exact, "scrambled": null, "direct_cases": 128,
             "shared_shape": [b, d, h], "balanced_shape": [width, arity, depth],
             "shared_calls": core.calls(nodes, root, plan),
-            "balanced_calls": core.calls(dag, top, p),
+            "balanced_calls": sum(returns), "returns_by_depth": returns,
             "frontier": mixed, "permanent_slots": len(witness),
             "online_bits_2_1_2": _ceil_log(state_count(2, 1, 2)),
             "cliff_6_8": cliff(6, 8), "cliff_checks": 140}

@@ -1,0 +1,11 @@
+# LPI-461 RECEIPT — arXiv:2612.49072v1 (2026-12-31 excavation)
+
+Title: **Existential Modular Bootstrap** — Authors: **Simeon Hellerman, Sage Xu** (U. Tokyo / Kavli IPMU), submitted 30 Dec 2026, 71 pp, hep-th.
+Harvest: `arxiv_2612.49072v1.txt` (555,858 B; HTML+ABS+PDF lossless, 124 links) — sha256 `d1f41e72…ce9a7f`.
+Linked repos (SOP-9/10, `LINK_DAG_LPI461.md`): `simeonhellerman1-coder/emb-formal-verification` @ `86a9f512` (main only, **0 PRs**, release v1.0.0, Actions run 52604144475 success, 1,202-target Lean audit); depth-2: `emb-lean-verification` (15 branches, 0 PRs; certified dev revision `91530a4e` on `tp12/emb02-r19-corrected`), `schauder-lean`, `souls` (unrelated). No HF links; no LICENSE anywhere.
+Main result (Prop 3.1): every finite subthreshold seed (0 < h_min < 3a/8, a=(c−1)/12, c>1) admits an exactly SL(2,ℤ)-invariant discrete completion via Poincaré restoration + Schauder fixed point; abundance ε = C·C_rec²/8 ≤ 1; Z(i) ≥ K/|η(i)|².
+Interpose (SOP-19, `interpose_lpi461.json`): 4/7 pillars hit, all lexical-level; RAG hit `Foundation-0/ramanujan` = genuine operator adjacency (S(J,0;m) = Ramanujan sum c_m(J)).
+Swarm verdicts (NO forced links): #12 catalytic/sqrt-space **NO_FORCED_LINK** (no shared operator); #13 composite-base digit-sum/carry **NO_FORCED_LINK** (unit-group adjacency only, operators differ) — nothing posted.
+Probe: `verify_lpi461_probe.py` sha256 **`214deeda9f921c7d58ae01016a953a85f4acb8cb43fcd1e04bdfdbe4c4c612d9`** — eq (3.7) Kloosterman claims in exact ℤ[ζ_m]/(Φ_m) int arithmetic: **72/72 PASS**, 3-mode byte-identical (`-I -B`/`-I -O -B`/`-I -B -W error`), 0 B stderr, PYCACHE=0, ~0.07 s (`PROBE_VERIFICATION_LOG.txt`).
+Top-3 convergences: (1) math0/ramanujan — Ramanujan-sum slice of eq (3.7), probe-verified; (2) Lean-4 formalization pillar — 1,202-target audit reproduction target; (3) Schauder fixed-point existential pattern — transfer template, no swarm equation match.
+Top-3 astra-ultra attack targets: (1) independent Lean axiom audit of `86a9f512` (zero sorry/admit check vs Prop 3.1 hypotheses); (2) constructivize Prop 2.1 (explicit iteration + basin of attraction, computable K_min); (3) sharpen |S| ≤ φ(m) to Weil bound inside abundance ε → lower K_min / Z(i) cost.

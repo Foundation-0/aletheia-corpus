@@ -1,0 +1,3169 @@
+Accuracy of Mathematical Functions in Single, Double,
+Double Extended, and Quadruple Precision
+Brian Gladman, Vincenzo Innocente∗, John Mather†, Katsuhisa Ozaki‡, Paul Zimmermann§
+August 2026
+
+Computer users, most of whom assume they are working with reliable routines, unwittingly accept results from functions where the accuracies vary significantly from one
+mathematical library to another, from one library function to another, and even over
+different argument intervals of the same function. [...] Users are not likely to demand
+an improved situation because most of them, having neither the time nor the inclination
+to test manufacturer-supplied software, do not know the problem exists. This paper contains the results of such tests of elementary functions from several computer companies.
+The data [...] demonstrate that the industry does not satisfy the needs of those who
+require accurate and efficient mathematical software.
+These lines, written more than four decades ago by Black, Burton and Miller [8], are unfortunately
+still very true today.
+The IEEE 754 standard, even in its latest 2019 revision [1], does not require correctly rounded
+mathematical functions, it only recommends them. In turn, current mathematical libraries do
+not provide correct rounding, which is the best possible result. Thus, users might get different
+results with different libraries, or different versions of the same library. This can have dramatic
+consequences: for example missed collisions in the Large Hadron Collider [7] or reproducibility
+issues in neuroimaging [19, 10].
+This document compares the accuracy of several mathematical libraries for the evaluation
+of mathematical functions, in single, double, and quadruple precision (respectively binary32,
+binary64, and binary128 in the IEEE 754 standard), and also in the extended double format.
+A similar study is done in [32] for small precision for Matlab, GNU Octave, MSVC, MinGW,
+CUDA and NumPy, and in [26] for the Julia language. For single precision, an exhaustive search
+is possible for univariate functions, thus the given values are upper bounds. For larger precisions
+or bivariate functions, since an exhaustive search is not possible with academic resources, we use a
+black-box algorithm that tries to locate the values with the largest error; the given values are only
+lower bounds, but comparing them can give an idea of the relative accuracy of different libraries.
+An interesting fact is that, for several functions, different libraries yield the same largest known
+error, for the exact same input value, which probably means they use the same code base. While
+∗ CERN
+
+† Side Effects Software Inc.
+
+‡ Department of Mathematical Sciences, Shibaura Institute of Technology
+§ Université de Lorraine, CNRS, Inria, LORIA
+
+1
+
+GCC clearly says that the accuracy of mathematical functions is unknown [15], some libraries document the largest known errors or their specification [12, 30]. The GNU libc documentation now
+refers to this paper, see [16]. Also, in [23], the authors have proven rigorous upper bounds for some
+double-precision functions (exp, log, sin, tan) of the Intel Math Library, in some domains (however
+the code might have changed since then).
+Today, at least for single precision and most double precision functions, it is known how to get
+correct rounding (for all rounding modes, not only for rounding to nearest) at very low cost, and
+reference implementations exist that outperform current libraries (see references in [9]).
+
+1
+
+Introduction
+
+In this document we compare the accuracy of the following mathematical libraries: GNU libc 2.44
+[20], the Intel Math Library shipped with the Intel oneAPI DPC++ Compiler 2026.1.0 (IML)
+[21], AMD LibM 5.3 [3], Newlib 4.6.0 [34], OpenLibm 0.8.7 [31], Musl 1.2.6 [28], the Apple Math
+Library 26.5.2 available under Darwin 25.5.0 [4], the LLVM libc 22.1.8 [24], the Microsoft library
+from Visual Studio 2026 (MSVC) [25], the mathematical library from FreeBSD 15.1 [18], libamath
+from the Arm Performance Libraries 26.07 [5], the CUDA mathematical library 13.3.1 [29], and
+the ROCm mathematical library 7.2.4 [13]. We only consider rounding to nearest-even; with other
+rounding modes one did get disastrous results with some libraries in the past [22], as reported
+already in 2002 by Vincent Lefèvre.1 We do not compare to the x87 instructions fsin and others,
+which are known to have bad accuracy [14].
+For each function, assuming 𝑦 is the value returned by the library, and 𝑧 is the exact result
+(as with infinite precision), we denote by 𝑒 the absolute difference between 𝑦 and 𝑧 in terms of
+units-in-last-place of 𝑧 (i.e., when 𝑧 is in the subnormal range, in terms of multiples of the smallest
+positive subnormal). The value 𝑧 is approximated with the GNU MPFR library [17], using a larger
+precision. Our definition of ulp (unit-in-last-place) is from [27]: for 2𝑒−1 ≤ |𝑥| < 2𝑒 , and precision
+𝑝, we define ulp(𝑥) = 2𝑒− 𝑝 . i.e., the distance between two consecutive 𝑝-bit floating-point numbers
+in the binade [2𝑒−1 , 2𝑒 ). When one of 𝑦 and 𝑧 is NaN or ±∞, we use the following rules:
+• if both 𝑦 and 𝑧 are NaN, we consider the error is 0;
+• if only one of 𝑦 and 𝑧 is NaN, we consider the error is infinite;
+• if both 𝑦 and 𝑧 are ±∞, we consider the error is 0 if they have the same sign, and infinite
+otherwise;
+• if the library result is +∞ (resp. −∞), and the MPFR result is finite, we assume the library
+result is the next floating-point number after the largest finite number (resp. before the
+smallest finite number) in the format (assuming unbounded exponent);
+• if the library result is finite, and the MPFR result is ±∞, we recompute the MPFR result
+using unbounded exponent, and compute the difference with this value.
+The results for GNU libc, AMD LibM, Newlib, and LLVM libc were obtained on an Intel Core
+Ultra 7 265 with GCC 15.3.0 under Debian; those for OpenLibm, and Musl on an Intel Core i5-4590
+or i7-8700, with GCC 15.3.0 under Debian. Newlib was configured with default flags (in particular,
+1 https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=153022
+
+2
+
+without use of hardware FMA), and with the default configuration.2 An Intel Xeon Silver 4214
+was used for the Intel Math Library (IML in short), with the Intel compiler version 2026.1.0, using
+-fp-model=precise, including mathimf.h instead of math.h (see [11] for more details about the
+Intel compiler). The results for the Apple math library were obtained on a Mac M1 (arm64)
+with clang 21.0.0. The results with the Microsoft library were obtained on Intel(R) Core(TM)
+Ultra 7 255H, with Visual Studio 2026 Developer Command Prompt v18.1.1, under Windows 11
+Pro (25H2). These results were obtained using the /MT compiler command line option, which
+uses libucrt.lib, and only depends on the compiler; in contrast, /MD uses ucrtbase.dll, which
+depends on the operating system. The FreeBSD results were obtained with a libvirt image running
+on a Intel Xeon Silver 4214. The results for libamath from the Arm Performance Libraries were
+obtained on an Ampere Altra Max M128-26 machine running Ubuntu 24.04.4 LTS. The CUDA
+library was tested on a NVidia T4 GPU hosted on an AMD EPYC 9754 system running CUDA
+13.3.1. The ROCm library was tested on an AMD Instinct MI300X running ROCm 7.2.4 hosted
+on a nAMD EPYC 9534.
+In all tables, values of 𝑒 are given with 3 decimal digits, rounded up; thus for example 𝑒 = 2.17
+for a univariate single-precision function means that the relative error is bounded by 2.17 ulps for
+all binary32 inputs, and in all other cases (larger formats or bivariate functions) it means the
+largest known error is bounded by 2.17 ulps, with at least one case giving an error of more than
+2.16 ulps.
+It should be noted that one might get different results for a given library on different hardware,
+for at least two reasons. Firstly some libraries have a runtime dispatcher which invokes different
+source code for different cpus, for example using the fused multiply-add, or extensions SSE, AVX,
+AVX2, or AVX512. This is the case for the GNU libc and for the Intel Math library. Secondly
+the very same binary might produce different results on different hardware due to the use of some
+assembly instructions that are implemented differently. This is, for example, the case with the
+rsqrt and rcp instructions that differ on Intel and AMD hardware, see §3.2.
+
+2
+
+Single Precision
+
+2.1
+
+Univariate Functions
+
+The IEEE 754 single-precision format (binary32) has 232 − 224 values, not counting +Inf, -Inf, and
+NaN. For a function with a single input, it is thus possible to check all values by exhaustive search.
+Table 1 summarizes the largest known ulp error for each function and each library. For univariate
+functions, it is the largest error, and the corresponding input can easily be found by exhaustive
+search, while Table 2 gives the corresponding inputs for bivariate functions.
+In all tables, empty cells mean the corresponding function is not available, and boldface entries
+correspond to the best largest known error.
+We see that for all libraries, the sqrt function is correctly rounded for all binary32 inputs, as
+required by IEEE 754.3 Note that ArmPL doesn’t provide symbols for single or double precision
+square root, which explains the empty cells in Tables 1 and 3. Apart from sqrt, several functions
+2 For binary32, by default, the old SunPro functions are used; with OBSOLETE MATH DEFAULT=0, Newlib will use
+
+instead a new set of mathematical functions provided by Arm, that use binary64 for intermediate computations.
+3 As pointed out by Hugues de Lassus, correct rounding implies a maximal error of 0.5 ulp, but the converse is not
+necessarily true. Indeed, when the “round-to-even” rule applies, the value with an “odd” significand has error 0.5
+ulp, but is not correctly rounded. However, we also checked the results agree with GNU MPFR.
+
+3
+
+library
+version
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+sinpi
+tanpi
+rsqrt
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc IML AMD Newlib OpenLibm Musl Apple LLVM MSVC FreeBSD ArmPL CUDA ROCm
+2.44
+2026.1.0 5.3
+4.6.0
+0.8.7
+1.2.6 26.5.2 22.1.8 2026
+15.1
+26.07 13.3.1 7.2.4
+0.500
+0.501 0.897 0.899
+0.918
+0.918 0.634 0.500 0.653
+0.895
+1.32
+1.34
+1.47
+0.500
+0.501 0.504 2.01
+2.01
+2.01 0.502 0.500 2.89
+2.01
+2.79
+2.10
+0.564
+0.500
+0.501 0.781 0.926
+0.743
+0.743 0.634 0.500 0.846
+0.672
+2.41
+1.36
+2.54
+0.500
+0.527 0.518 1.78
+1.78
+1.78 0.515 0.500 1.99
+1.78
+3.57
+1.74
+0.573
+0.500
+0.541 0.501 0.853
+0.853
+0.853 0.722 0.500 0.501
+0.853
+2.88
+1.21
+2.10
+0.500
+0.507 0.547 1.73
+1.73
+1.73 0.511 0.500 2.35
+1.73
+3.09
+3.16
+0.574
+0.500
+0.520 0.548 3.56
+0.500
+0.500 0.500 0.500 1.83
+0.500
+1.53
+0.99
+1.14
+0.561
+0.548 0.729 2.91
+0.501
+0.501 0.846 0.500 0.530
+0.501
+0.561
+1.52
+1.61
+0.500
+0.506
+1.03
+2.51
+1.36
+1.03 0.579 0.500 0.500
+1.36
+1.89
+2.34
+0.567
+0.500
+0.502 0.531 0.968
+0.943
+0.968 0.631 0.500 3.98
+0.890
+1.93
+1.02
+1.51
+0.500
+0.934
+3.00
+63.9
+3.17
+3.13 0.750
+5.79
+3.18
+1.64
+4.49
+3.33
+0.502
+0.506 0.501 0.911
+0.911
+0.502 0.514 0.500 0.501
+0.911
+0.502
+1.94
+1.00
+0.502
+0.507 0.501 1.00
+3.88 0.514 0.500
+2.07
+1.00
+0.502
+0.519 0.501 1.00
+0.501
+0.502 0.514 0.500 0.502
+0.501
+0.502
+2.39
+0.871
+0.500
+0.544 0.508 0.813
+0.813
+0.813 0.687 0.500 3.02
+0.813
+1.51
+1.36
+1.45
+9.00
+0.678
+6.18e6
+3.66e6
+3.66e6
+3.66e6
+3.78e10 7.60e7
+9.00
+1.69
+1.68e7
+2.25e6
+2.25e6
+2.25e6
+7.48e9 7.53e7
+0.500
+0.510
+7.50e6
+7.50e6
+7.50e6 0.501
+2.92e5 7.50e6
+1.35e7 5.09e6
+0.818
+0.509 0.577 0.888
+0.888
+0.818 0.563 0.500 0.562
+0.888
+0.818
+0.865
+2.34
+0.500
+0.508
+1.40
+2.10
+0.832
+0.832 0.502 0.500 0.626
+0.832
+0.82
+2.09
+2.20
+0.500
+0.525 0.501 1.30
+0.839
+0.835 0.563 0.500 1.44
+0.839
+2.02
+0.887 0.579
+0.752
+0.507 0.766 1.65
+0.865
+0.752 0.502 0.500 0.752
+0.865
+0.752
+0.919
+1.00
+0.561
+0.546 0.530 1.37
+0.501
+0.501 0.846 0.500 0.530
+0.501
+0.561
+1.50
+1.61
+0.500
+0.538 0.500 2.51
+1.83
+1.83 0.579 0.500 0.501
+1.83
+2.26
+2.94
+0.922
+0.500
+0.500 0.500 0.500
+0.500
+0.500 0.500 0.500 0.500 0.500
+0.500 0.500
+0.500
+0.520 0.509 3.48
+0.800
+0.800 0.746 0.500 0.502
+0.800
+3.30
+3.10
+2.33
+0.500
+0.514 0.500 2.19
+2.19
+2.19 0.817 0.500 1.24
+2.19
+2.59
+1.82
+1.41
+0.500
+0.510
+239
+0.501
+0.501 0.501
+3.58e5 0.501
+4.34
+8.31
+8.98
+3.40
+4.84e6
+4.84e6
+4.84e6
+4.84e6
+2.36e10 7.53e7
+9.00
+2.07
+6.18e6
+4.17e6
+3.66e6
+4.17e6
+4.96e10 9.35e7
+0.500
+0.504
+0.500
+0.506
+0.500
+0.545
+0.500
+0.501
+1.95
+0.501 0.500
+0.501
+2.65
+0.966 0.966
+0.500
+0.500
+0.500
+0.500
+0.500
+0.500
+0.500
+0.501
+1.96
+0.501 0.500
+0.755
+2.49
+0.967 0.967
+0.500
+1.00
+2.22
+0.523 0.500
+0.800
+2.63
+1.50
+0.500
+0.500
+1.52
+0.864
+0.500
+0.550 0.584 1.52
+1.55
+1.55 0.722 0.500 0.584
+1.55
+2.93
+1.86
+3.28
+0.500
+0.525
+0.501
+0.501 0.501 1.21
+1.21
+0.927 0.501 0.500 0.501
+1.21
+1.03
+1.57
+0.817
+0.515
+1.56
+1.00
+0.970
+0.817 0.514 0.501 1.00
+0.970
+0.817
+2.60
+1.40
+Inf
+0.501
+1.01
+1.84
+
+Table 1: Single precision: largest value of 𝑒 (for univariate functions), and largest known value of 𝑒
+(for bivariate functions).
+4
+
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+atan2
+hypot
+pow
+
+GNU libc 2.44
+𝑥
+𝑦
+0x1.960176p-63
+0x1.f88dp+80
+-0x1.e64632p-74
+-0x1.1e706cp-95
+-0x1.003222p-20
+-0x1.6a2d58p-32
+0x1.025736p+0
+0x1.309f94p+13
+0x1.d0004cp-32 5263617841566842879
+0x1.ffff7cp-1
+21325791
+0x1.05986cp-123
+15
+
+AMD LibM 5.3
+𝑥
+𝑦
+0x1.fffe24p+59
+0x1.000adcp+73
+-0x1.0554acp+44 -0x1.6dc9e6p+32
+0x1.10fff4p+0
+0x1.58fd76p+10
+
+Newlib 4.6.0
+𝑥
+𝑦
+-0x1.f9cf48p+49
+0x1.f60598p+51
+-0x1.6b05c4p-127 0x1.6b3146p-126
+0x1.d6411cp-102
+0x1.793482p+0
+
+OpenLibm 0.8.7
+atan2
+hypot
+pow
+
+Musl 1.2.6
+
+𝑥
+
+𝑦
+
+𝑥
+
+𝑦
+
+0x1.a10104p+123
+-0x1.6b05c4p-127
+0x1.343e4ep+0
+
+0x1.99f182p+125
+0x1.6b3146p-126
+0x1.af3c4p+8
+
+0x1.a10104p+123
+0x1.26b188p-127
+1.025736p+0
+
+0x1.99f182p+125
+-0x1.a4f2fp-128
+1.309f94p+13
+
+Apple 26.5.2
+atan2
+hypot
+pow
+
+LLVM 22.1.8
+
+𝑥
+
+𝑦
+
+𝑥
+
+𝑦
+
+-0x1.ce62cep-116
+-0x1.003222p-20
+0x1.95e42cp-27
+
+0x1.cbf9bp-113
+-0x1.6a2d58p-32
+0x1.369972p-14
+
+0x1.960176p-63
+0x1.65e2cp+124
+0x1.ffff38p-1
+
+0x1.f88dp+80
+0x1.ac1p+112
+0x1.bd5894p+23
+
+MSVC 2026
+atan2
+hypot
+pow
+
+IML 2026.1.0
+𝑥
+𝑦
+-0x1.58a7ecp-118 0x1.58a7bep-123
+0x1.896284p-52
+0x1.f4dfccp+63
+-0x1.003222p-20 -0x1.6a2d58p-32
+0x1.fe7782p-1
+-0x1.c361cap+14
+-0x1.bfbc42p-19
+14034238
+
+FreeBSD 15.1
+
+𝑥
+
+𝑦
+
+𝑥
+
+𝑦
+
+0x1.fffe24p+59
+-0x1.003222p-20
+0x1.e7051p+41
+
+0x1.000adcp+73
+-0x1.6a2d58p-32
+-0x1.c6e076p+1
+
+0x1.a10104p+123
+-0x1.6b05c4p-127
+0x1.343e4ep+0
+
+0x1.99f182p+125
+0x1.6b3146p-126
+0x1.af3c4p+8
+
+ArmPL 26.07
+atan2
+pow
+
+𝑥
+
+𝑦
+
+-0x1.9be82ap-101
+0x1.025736p+0
+
+0x1.92cfb2p-101
+0x1.309f94p+13
+
+CUDA 13.3.1
+atan2
+hypot
+pow
+
+ROCm 7.2.4
+
+𝑥
+
+𝑦
+
+𝑥
+
+𝑦
+
+-0x1.eda3fep-120
+0x1.007594p+1
+0x1.6794b6p+0
+
+0x1.e3bfa8p-118
+-0x1.003512p+1
+0x1.f9f1bap+7
+
+-0x1.00f6f2p+44
+0x1.b881fep+7
+0x1.93000ap-10
+
+0x1.ffe934p+46
+0x1.7f482ep+15
+0x1.affc98p+3
+
+Table 2: Inputs for single precision bivariate functions giving the largest known error.
+5
+
+from GNU libc and LLVM libc are correctly rounded; those from GNU libc use the CORE-MATH
+implementation [35], like AMD’s tanhf.
+We get large errors for j0f, j1f, y0f, y1f, and lgammaf for all libraries where these functions
+are available, except for GNU libc, IML, and the Apple library.
+In summary, for almost all single precision univariate functions, it is now possible to choose a
+library which provides presumably correct rounding (the only exceptions are the Bessel functions).
+
+2.2
+
+Bivariate Functions
+
+For single precision bivariate functions, it is not possible to perform an exhaustive search with
+academic resources, since there are up to 264 possible pairs of inputs. For example, for the power
+function 𝑥 𝑦 , there are about 261 input pairs 𝑥, 𝑦 > 0 that do not yield underflow nor overflow. We
+thus used the algorithm described in §3.1 to obtain the values for bivariate functions in Table 1,
+which are lower bounds for the largest error.
+Notes about GNU libc. For 𝑥 = 0x1.d0004cp-32 and 𝑛 = 5263617841566842879, compoundnf
+yields NaN instead of +Inf.
+Notes about the Intel Math Library. There is no compoundn function, taking a long long
+integer as second argument (as in the C standard). Instead, there is a compound function taking
+as input two floating-point numbers. As a consequence, we test compound instead of compoundn,
+restricting to a second argument which is both integer and representable exactly in the target format (the same remark applies to other formats). The Intel Math Library includes some cr_xxx
+functions (using the reserved names from the C standard) for which we found no documentation,
+and which are correctly rounded for all four C rounding modes, apart from the issues mentioned below: cr_acosf, cr_asinf, cr_atanf, cr_cbrtf, cr_coshf, cr_invsqrtf or cr_rsqrtf, cr_logf,
+cr_log10f, cr_log1pf, cr_log2f, cr_sinf, cr_sinhf, cr_cosf, cr_sincosf, cr_tanf, cr_tanhf:
+• for 𝑥 = 1 and rounding down, cr_acosf yields −0 instead of +0 (same issue with cr_logf,
+cr_log10f and cr_log2f);
+• cr_invsqrtf and cr_rsqrtf yield spurious invalid exceptions, for 𝑥 = 0x1.fff002p-27 for
+example;
+• for 𝑥 = 0 and rounding down, cr_log1pf yields −0 instead of +0. It also yields a missing
+underflow exception for 𝑥 = 0x1p-149 and rounding to nearest (same issue for cr_sinf and
+cr_sincosf) and a missing division-by-zero exception for 𝑥 = −1;
+• for rounding to nearest, cr_tanf yields a spurious invalid exception for 𝑥 = 0x1.000002p-14;
+• for 𝑥 = ±∞ and rounding toward zero, cr_tanhf yields ±0x1.fffffep-1 instead of ±1 (same
+issue with rounding up and −∞, and rounding down and +∞).
+Notes about Newlib. For negative integers, Newlib tgammaf returns an infinite value, whereas
+other libraries return NaN. We use the lgammaf_r function, since we were unable to compile the
+lgammaf function (undefined reference to ‘_impure_ptr’).
+
+6
+
+Notes about the Apple Math Library. The lgammaf and tgammaf functions seem to call
+the corresponding double function, which explains their very good accuracy. The single precision
+exp10 function is available as __exp10f, same for cospi, sinpi, and tanpi. The function acosf
+yields an error of 0.634 ulp for 𝑥 = −1, for which it returns 𝜋 rounded down, probably to ensure the
+output is in [0, 𝜋], whereas 𝜋 rounded to nearest would exceed 𝜋. If we exclude 𝑥 = −1, the largest
+error for acosf is 0.575 ulp.
+Notes about LLVM libc. Some inputs are not correctly rounded for other rounding modes, for
+example for 𝑥 = 0x1.9a1p-20 and 𝑦 = 0x1.ep+0, LLVM powf yields 0x1.b5e4d4p-37 for rounding
+towards zero instead of 0x1.b5e4d6p-37 (𝑥 𝑦 is exact).
+Notes about the Microsoft mathematical library. With the Microsoft compiler (MSVC),
+there are two options for the mathematical library: /MT uses libucrt.lib, which only depends on
+the compiler version, and /MD uses ucrtbase.dll, which depends on the operating system, thus
+results can vary depending on the version of Windows. These options can give different results.
+For example, for 𝑥 = -0x1.72f388p+0, the erff function yields -0x1.eb4b94p-1 with /MT, and
+-0x1.eb4b9ap-1 with /MD. Other differences are obtained with erfcf, lgammaf and tgammaf. The
+Bessel functions are not available in single precision (they are only available in double precision).
+Notes about FreeBSD. We use the generic x86_64 binary from the FreeBSD distribution. Some
+slightly different results might be obtained if you recompile FreeBSD using fused-multiply-add.
+
+3
+
+Double Precision
+
+For double precision it is not possible to perform an exhaustive search with academic resources.
+We thus use a black-box algorithm—described in §3.1—that tries to find large errors. Therefore,
+the values in the double-precision tables are only lower bounds of the largest error.
+Remark: We did not want to analyze the code of each library, since this approach would need more
+human work, and would require to start again from scratch for each new version of the library. We
+did not want either to design code specific to each function: for example for the double precision
+sine or cosine, one could test inputs near 21024 , to check the argument reduction is correctly done.
+We expect our search algorithm automatically detects such issues.
+
+3.1
+
+Search Algorithm
+
+The idea of the algorithm is to subdivide recursively the set of values to search for. We describe it
+for a univariate double precision function, but it works for any IEEE format, as long as there is a
+corresponding integer type with the same bit-width, and it also works for bivariate functions.
+Assume 𝑓 (𝑥) is a univariate double precision function. The number of possible inputs of 𝑓 is
+less than 264 , thus each one can be mapped to a 64-bit integer. Assume we have a conversion
+function to_double from uint64_t to double. The algorithm takes as input a range [𝑎, 𝑏] of
+uint64_t values, and a threshold 𝑡. If 𝑏 − 𝑎 < 𝑡, it checks exhaustively all double precision values
+x=to_double(i) for 𝑎 ≤ 𝑖 < 𝑏. This means for each 𝑥, we compute the ulp-error 𝑒 between the value
+𝑦 ≈ 𝑓 (𝑥) returned by the corresponding library, and the exact result 𝑧 (as with infinite precision),
+as described in §1, and record the largest error.
+7
+
+If 𝑏 − 𝑎 ≥ 𝑡, we subdivide the interval [𝑎, 𝑏] into two (almost) equal intervals, in each one we
+generate 𝑡 random values and compute the corresponding errors. We then recurse in the interval
+where we found the largest error.
+In practice we use a variant of this algorithm suggested by Eric Schneider: instead of recursing
+only in the sub-interval giving the largest error on the random sample, we keep at each level of
+the search tree a list of say 20 intervals with the largest sample errors. Then we subdivide each of
+these intervals, which yields 40 smaller intervals (or 80 for bivariate functions), and keep again the
+20 most promising ones.
+We tried three variants of this algorithm, depending on how we choose the “best” sub-interval.
+The first strategy—described above—keeps the sub-interval with the largest ulp-error. A second
+strategy keeps the sub-interval with the maximal average ulp-error (considering only inputs which
+yield a meaningful ulp-error, discarding those giving NaN, zero or ±∞). A third strategy keeps
+the sub-interval with the largest expected ulp-error; for this, we estimate the mean and standard
+deviation of the ulp-error on each sub-interval, from which we deduce an estimate of the largest
+ulp-error for the number of points in the sub-interval [33]. In practice we found the first strategy
+to be more effective, with the second and third strategies finding sometimes larger errors. Thus
+when the search program is run on a machine with 𝑛 cores, we assign one core to the second and
+third strategies, and 𝑛 − 2 cores to the first one.
+The program also keeps track of the worst cases found for each library, and tries these input values for the other libraries. This helps determining the libraries using the same code base. The search
+programs (check_sample.c for univariate functions, and check_sample2.c for bivariate functions), the exhaustive search program for binary32 univariate functions (check_exhaustive.c)
+and the source code of this article (containing in comment the 𝑥-values yielding the largest errors
+for binary32) are available from https://gitlab.inria.fr/zimmerma/math_accuracy.
+We also use the worst cases found by Vincent Lefèvre, publicly available at https://www.
+vinc17.net/research/testlibm/. We also use the worst cases from the CORE-MATH project in
+this new update: this gave a few new results.
+
+3.2
+
+Results
+
+We use a threshold of at least 𝑡 = 106 for all libraries, often on processors with at least 32 cores,
+and the search program is run multiple times, cycling over all libraries, to detect common large
+errors.
+Table 3 summarizes the largest known errors found using the above algorithm, for example the
+0.531 entry for acos and IML means that for all inputs tried by the above algorithm, the error
+for the arc-cosine function with the Intel Math Library was bounded by 0.531 ulp. On each line,
+boldface entries correspond to the best largest known error. Detailed tables (Tables 4-11) give the
+input values (in hexadecimal) yielding the corresponding maximal ulp-error 𝑒, which enables the
+reader to reproduce our results.
+In double precision, GNU libc is the only library that provides all C23 functions, and it gives the
+best results in most cases, in particular ten functions seem to be correctly rounded (acosh, asinh,
+atanh, cosh, erf, erfc, lgamma, sqrt, tanh, tgamma). However, it yields huge errors for sinh, due
+to a bug in the integration from the CORE-MATH code in GNU libc 2.44. It was observed that the
+Intel Math Library gives better results on AMD hardware than on Intel hardware for acosh, asin,
+asinh, and atan2; a possible explanation is that these functions use the rsqrt instruction, which is
+known to be more accurate on AMD hardware [6]. The square root function seems to be correctly
+8
+
+rounded for all libraries, as required by IEEE 754. All LLVM functions except atan, atan2, and
+pow seem to be correctly rounded. Large errors occur for the j0, j1, y0, and y1 functions for
+all libraries that provide them except the Intel Math Library, for the lgamma function from all
+libraries but the GNU and Intel libraries, for the tgamma function from Newlib, OpenLibm, the
+Apple library, MSVC and FreeBSD, for the power function from OpenLibm, LLVM and FreeBSD,
+and for compoundn in GNU libc. On the positive side, for all functions of the upper part of Table 3
+except atan, j0, j1, sinh, y0, y1, an implementation with correct rounding now exists in one of
+the well-established libraries (it would be the case of sinh without the integration bug in GNU
+libc 2.44).
+We also observe that about two years after the adoption of the C23 standard (October 31st,
+2024), only a few libraries implement the new C23 functions.
+
+Notes about the Intel Math Library. The rsqrt function is only available as invsqrt,
+although it is a standard C23 function, and in single precision rsqrtf is available (the same holds
+in double extended precision). The Intel Math Library also provides an undocumented function
+cr_log which seems to be correctly rounded for all rounding modes.
+Notes about Newlib. For negative integers, Newlib tgamma returns an infinite value, whereas
+other libraries return NaN. The C standard says that a domain error or pole error may occur for
+a negative integer, but due to some non-standard dealing of Newlib with errno, we were unable to
+check whether it is the case. We however excluded negative integers for Newlib tgamma in our tests.
+Notes about Musl.
+instead of NaN.
+
+For 𝑥 = -0x1.34e729fd08086p+21, Musl acosh yields 0x1.075fa39542c7fp+3
+
+Notes about LLVM libc. For 𝑥 = 0x1.b4234939ab74ap+997 and 𝑦 = 0x1.59ccddd614389p+62,
+the power function yields −∞ instead of ∞, which explains the Inf entry in Table 3.
+Notes about MSVC. The /MT and /MD options yield different results for erf, erfc, exp2,
+lgamma, and tgamma (we use /MT in this document).
+
+4
+
+Double Extended Precision
+
+This format corresponds to the C type long double on x86_64 processors. Some libraries do not
+provide double extended precision, or do not provide mathematical functions for this format. The
+results are summarized in Table 12, and detailed in Tables 13-16. We see that in this format, the
+Intel Math library is better than all other libraries for all functions it provides, both univariate and
+bivariate, except for the hypot function.
+Notes about GNU libc. We noticed that for extended double precision, the GNU libc can
+give different results on x86_64 hardware, whether it is Intel or AMD hardware. For example
+for 𝑥 = 0xb.1722e675ab2f4c1p-5, expm1l yields 0xd.413ec8a7dda564ap-5 on AMD cpu, and
+0xd.413ec8a7dda5648p-5 on Intel cpu. This also happens for the same binary, whether it is
+
+9
+
+library
+version
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+sinpi
+tanpi
+rsqrt
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc IML AMD Newlib OpenLibm Musl Apple LLVM MSVC FreeBSD ArmPL CUDA ROCm
+2.44 2026.1.0 5.3
+4.6.0
+0.8.7
+1.2.6 26.5.2 22.1.8 2026
+15.1
+26.07 13.3.1 7.2.4
+0.523
+0.531 1.36 0.930
+0.930
+0.930 1.06 0.500 0.932
+0.930
+1.52
+1.53 0.772
+0.500
+0.509 1.32 2.25
+2.25
+Inf
+2.25
+3.22
+2.25
+2.66
+2.52 0.662
+0.516
+0.531 1.06 0.981
+0.981
+0.981 0.711 0.500 0.960
+0.981
+2.69
+1.99 0.710
+0.500
+0.507 1.65 1.92
+1.92
+1.92
+1.58
+2.05
+1.92
+2.04
+2.29 0.662
+0.523
+0.528 0.863 0.861
+0.861
+0.861 0.876 1.00 0.863
+0.861
+2.24
+1.77
+1.74
+0.500
+0.507 1.04 1.81
+1.81
+1.80
+2.01
+2.50
+1.81
+3.00
+2.50 0.664
+3.67
+0.523 0.503 0.670
+0.668
+0.668 0.729 0.500 1.86
+0.668
+1.79
+0.501 0.501
+0.516
+0.518 10.1 0.887
+0.834
+0.834 0.948 0.500 0.897
+0.834
+1.52 0.798
+0.500
+0.516 1.85 2.67
+1.47
+1.04 0.523
+1.42
+1.47
+1.93
+1.40 0.563
+0.500
+0.538 1.00 1.02
+1.02
+1.02
+6.41
+3.32
+1.02
+2.29
+1.50
+1.12
+0.500
+0.827 4.49 4.08
+4.08
+3.72
+10.7
+6.04
+4.08
+1.71
+4.51
+4.13
+0.511
+0.530 1.01 0.949
+0.949
+0.511 0.521 0.500 1.50
+0.949
+0.511 0.928 0.929
+0.513
+0.538 1.02 0.896
+4.14 0.521 0.500
+0.510
+1.11
+1.11
+0.511
+0.535 1.05 0.896
+0.751
+0.511 0.521 0.500 0.505
+0.751
+0.509 0.948 0.947
+0.913
+0.512 0.670 0.909
+0.909
+0.909 0.706 0.500 3.06
+0.909
+2.18
+1.18
+1.91
+4.51e14 0.600
+9.01e15 4.51e14 4.51e14 3.83e14
+2.42e33 4.51e14
+3.08e20 1.25e13
+4.47e14 0.615
+9.01e15 1.10e15 1.10e15 1.10e15
+8.19e32 1.10e15
+1.73e21 4.80e13
+0.500
+0.515
+4.45e15 4.45e15 4.45e15 2.33e16
+5.10e13 4.45e15
+5.11e15 4.45e15
+0.520
+0.518 0.611 0.946
+0.946
+0.520 0.508 0.500 0.577
+0.946
+0.520 0.564 0.663
+1.62
+0.532 1.09 2.08
+0.814
+0.814 0.514 0.500 0.633
+0.814
+1.62
+1.43 0.787
+0.899
+0.521 0.636 0.896
+0.896
+0.900 0.667 0.500 1.44
+0.896
+1.74
+1.50
+1.00
+0.548
+0.509 1.72 2.06
+0.921
+0.555 0.515 0.500 0.812
+0.921
+0.554
+1.31 0.735
+0.516
+0.518 10.1 0.888
+0.831
+0.831 0.944 0.500 0.799
+0.831
+1.52 0.800
+1.94e19 0.521 1.49 2.67
+1.88
+1.88 0.539
+1.41
+1.88
+2.59
+1.51 0.868
+0.500
+0.500 0.500 0.500
+0.500
+0.500 0.500 0.500 0.500 0.500
+0.500 0.500
+0.619
+0.550 2.17 1.02
+1.02
+1.02
+3.53 0.500 1.32
+1.02
+2.09
+1.31
+0.500
+0.556 1.40 2.22
+2.22
+2.22 0.613
+1.33
+2.22
+2.76
+1.48 0.866
+0.500
+0.519
+2.27e3
+1.03e3
+16.0 1.03e3
+9.01e15 1.03e3
+10.1
+10.6
+5.93e15
+1.14
+1.42e15 1.42e15 1.42e15 1.42e15
+8.19e32 1.42e15
+1.18e21 1.95e13
+5.56e15
+1.25
+5.56e15 5.56e15 5.56e15 5.56e15
+2.42e33 5.56e15
+1.17e21 6.14e13
+1.51
+0.541
+1.50
+0.521
+1.51
+0.942
+1.86
+0.503 2.47
+1.53
+0.812
+3.18
+1.52 0.894
+3.54
+1.93
+1.95
+1.88
+1.86
+0.532 2.56
+1.53
+0.812
+3.17
+1.52 0.892
+2.85
+1.00
+2.56
+3.96
+0.969
+2.23
+1.50
+0.501
+0.510 1.00
+0.524
+0.548 1.51 1.55
+1.55
+1.55 0.747 0.501 1.00
+1.55
+2.23
+1.77
+1.82
+1.49
+0.528
+0.792
+0.751 1.03 1.21
+1.21
+1.04
+1.21 0.500 1.22
+1.21
+1.89
+1.21
+0.523
+1.73
+1.00 0.895
+636.
+0.525 0.757
+Inf 0.505
+636.
+0.523
+1.84
+1.40
+712.
+0.519
+0.508
+1.91
+
+Table 3: Double precision: Largest known error.
+10
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+sinpi
+tanpi
+rsqrt
+
+GNU libc 2.44
+𝑥
+0x1.dffffb3488a4p-1
+0x1.c29124ea23a1cp+950
+-0x1.0000045b2c904p-3
+-0x1.7137449123ef7p-26
+0x1.f9004c4fef9eap-4
+0x1.a6a58d55e307bp-26
+0x1.7a337e1ba1ec2p-257
+-0x1.7120161c92674p+0
+0x1p-26
+-0x1.6e9b204d2167dp-539
+-0x1.c5bf891b4ef6ap-54
+-0x1.49f33ad2c1c58p+9
+-0x1.585fadeab79d4p-7
+-0x1.1a4ce073ea908p-5
+0x1.63e063d87938p-2
+0x1.33d152e971b4p+1
+-0x1.ea75575af6f09p+1
+0x0.00000002f6806p-1022
+0x1.1211bef8f68e9p+0
+0x1.de02157073b31p-1
+-0x1.2bf183e0344b2p-2
+0x1.1406d79e1b574p+0
+-0x1.f8b791cafcdefp+4
+0x1.2b705c15abeb9p+5
+0x1.fffffffffffffp-1
+-0x1.317cd745dd37cp+9
+0x1.d12ed0af1a27fp-27
+0x1.8b9710d0adf83p-702
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+0x1.da0ee5e5d4298p-1
+-0x1.8805060cb885cp-3
+0x1.9601a785ff35dp-3
+-0x1.1a0a2fa299b92p+6
+0x1.e880c5bafbd41p-2
+0x1.d047583a6c6dp-1
+-0x1.4c2971893052fp-1
+0x1.a7b725780ff2cp-2
+-0x1.45f3e53e1d707p-7
+-0x1.fae7d0ef22d4ep-2
+0x1.000080005p-620
+
+IML 2026.1.0
+𝑥
+0x1.6c05eb219ec46p-1
+0x1.01825ca7da7e5p+0
+0x1.6c042a6378102p-1
+-0x1.000276d9cf31ap-4
+-0x1.ffff8020d3d1dp-7
+-0x1.e2cfb2667f17ep-9
+-0x1.f7af4893d1d51p-616
+-0x1.d19ebc5567dcdp+311
+-0x1.5a364e6b98134p+9
+-0x1.386615790c013p+0
+0x1.a8cf81fa2a28fp+4
+0x1.fce66609f7428p+5
+-0x1.5cd9d94d49a85p+1
+-0x1.8002f29666b99p-6
+-0x1.62fe464c64f65p-8
+0x1.aff859518c846p+7
+-0x1.67b5541c7d8b7p+7
+-0x1.3f62c60e23b31p+2
+0x1.008000db2e8bep+0
+0x1.feda7b62c1033p-1
+0x1.000aee2a2757fp-9
+0x1.fea11b9451f9bp-1
+-0x1.0e16eb809a35dp+944
+-0x1.adc135eb544c1p-2
+0x1.fffffffffffffp-1
+0x1.49adfd996a81dp+18
+0x1.002629fd74484p+0
+-0x1.3e0001ad3bee3p+6
+0x1.4cdee58a47eddp-31
+0x1.c513c569fe78ep+0
+0x1.6a1efc80ddbb1p-1
+0x1.921fabd2a2b25p-750
+0x1.a7fb417ac774ap-2
+-0x1.f01d619f61e5bp-8
+
+0x0.07f16ec91c164p-1022
+0x1.49b79692667bp+46
+0x1.00018f5913816p-458
+
+Table 4: Double precision: inputs giving the largest known error in GNU libc and the Intel Math
+Library (univariate functions).
+11
+
+function
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc 2.44
+𝑥, 𝑦
+0x1.ed6060626eecfp-429
+0x1.f42ebb62994dcp-426
+-0x1.07ee414995c6dp-99
+0x1.9e8b07666db9ep-138
+0x0.603e52daf0bfdp-1022
+-0x0.a622d0a9a433bp-1022
+0x1.010e2e7ee71aep+0
+0x1.44bf0047427f6p+17
+0x1.62e33ec26d2bbp-53
+4611733747624586752
+0x1.4509b1baf557ep-1
+531
+0x1.e23e265264585p-949
+41
+
+IML 2026.1.0
+𝑥, 𝑦
+0x1.b77ade79a36d5p-326
+0x1.ff6a37b72b52bp-319
+-0x1.c6bad820b26a9p-471
+0x1.21801e79bf379p-449
+0x0.19deaac345ffap-1022
+0x0.92c8727c389b6p-1022
+0x1.fffff9c61ce4p-1
+0x1.c4e304ed4c734p+31
+-0x1.b7153a586c46p-58
+6356776891531843
+
+Table 5: Double precision: inputs giving the largest known error in GNU libc and the Intel Math
+Library (bivariate functions).
+compiled on Intel or AMD hardware; it appears this is due to the fx2m1 assembly instruction
+(which approximates 2 𝑥 − 1) giving different results on Intel and AMD hardware. This is a similar
+issue as in §3.2.
+Notes about the Intel Math Library. The j0l, j1l, y0l, and y1l functions call the corresponding quadruple precision function, which explains why the largest error is near 0.5 ulp in our
+experiments (for the j1l, y0l, and y1l functions, we found inputs that are not correctly rounded
+thanks to the BaCSeL software tool). For some functions not available in the Intel Math Library,
+it can call the GNU libc. This is the case for exp10m1, exp2m1, log10p1, and log2p1. We do not
+mention these functions for IML since it would give identical results to GNU libc.
+Notes about Newlib. Newlib only provides long double functions for platforms where long
+double is the same as double (which is not the case of the x86_64 processor) with two exceptions:
+sqrt and hypot. However, in Newlib, the hypotl function does not work properly: for 𝑥 ≥ 28192 ,
+the call hypotl(x,0) gives infinity.
+Notes about OpenLibm. The powl function does not seem to be thread-safe, the tgammal function yields +Inf for x=-0x6.db747ae147ae148p+8 instead of 0x0.01dbd551da54538p-16385, and
+expm1l yields NaN instead of 0xf.ffffcfce79e56d5p+16380 for x=0x2.c5c85fdf170c604cp+12.
+However, even with only one thread, for 𝑥 = 0x1.98p-3072 and 𝑦 = 0xa.ab43b6dba9a6383p+16364,
+powl yields NaN instead of +0.
+Notes about Musl. For 𝑥 = −16384, expl returns 2−16384 instead of 0, maybe the code was
+copied from exp2l. And for 𝑥, 𝑦 = -0x8p-16448,-0x1p+0, powl returns +Inf instead of -Inf.
+
+12
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+cospi
+sinpi
+tanpi
+function
+atan2
+hypot
+pow
+
+AMD LibM 5.3
+𝑥
+0x1.35b03e336a82bp-1
+0x1.209fae707a0edp+0
+-0x1.00d44cccfa99p-1
+0x1.005ae8d126f7ep+0
+-0x1.60370d15396b7p-1
+-0x1.d8fb311a52173p-2
+-0x1.0c8125f4f1c39p+998
+0x1.9eb7148f354d6p+20
+0x1.ff76fb3f476d5p+0
+0x1.11642f2eab9edp+0
+0x1.3bce0a408603fp+0
+0x1.b97dc8345c55p+5
+-0x1.285d82b75258fp+2
+0x1.fffbff4152bafp+9
+0x1.9a5796c0b73b8p-2
+
+0x1.108058fed54b3p+0
+0x1.10fdf4211fd45p+0
+0x1.e0013fd35cbbp-4
+0x1.0b541b6746bd1p+0
+0x1.9eb7148f354d6p+21
+0x1.1feb2a79f307p+3
+0x1.fffffffffffffp-1
+0x1.93c05c9ed3cbcp+18
+-0x1.fde5bd2769a01p-1
+
+Newlib 4.6.0
+𝑥
+-0x1.0068b067c6feep-1
+0x1.0001ff6afc4bap+0
+-0x1.004d1c5a9400bp-1
+-0x1.02657ff36d5f3p-2
+0x1.62ff6a1682c25p-1
+-0x1.f97fabc0650c4p-4
+-0x1.00ddafe7d9deep-885
+-0x1.4ae182c1ab422p+21
+0x1.633cc2ae1c934p+9
+-0x1.c57541b55c8ebp-16
+0x1.5182d8799b84bp+0
+0x1.2e8f20cf3cbe7p+8
+0x1.ce7ef793d4b0ap-2
+-0x1.ff95ecb4e6331p-2
+0x1.62ff47a01658fp-2
+0x1.45f3067a0f4b2p+847
+0x1.45f3066f80258p+325
+-0x1.3a7fc9600f86cp+1
+0x1.48ae5a67204f5p+0
+0x1.55535a0140a21p+0
+-0x1.2bf1de6b04a8ap-2
+0x1.68d778f076021p+0
+-0x1.842d8ec8f752fp+21
+-0x1.633cae1335f26p+9
+0x1.fffffffffffffp-1
+0x1.3f9605aaeb51bp+21
+-0x1.e134557098e37p-3
+-0x1.535175475cc8dp+7
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+
+-0x1.fffffffffffffp-28
+-0x1.ffffed20ca4dep-14
+0x1.ffffce32e4a7cp-15
+𝑥, 𝑦
+-0x1.ec2003fe89e36p-433
+0x1.ec173ed5fd8f5p-427
+-0x1.a9a537a197f59p+427
+0x1.254f84c458eb4p+428
+0x1.156c99097c8cdp-753
+0x1.6d3023561e86dp+0
+
+𝑥, 𝑦
+-0x1.358bb5eb25bdcp+813
+0x1.2f86b82481a0ap+815
+0x1.6a0a41410b1abp-1004
+-0x0.a24afe71b539fp-1022
+0x1.a26d96e778dc8p+163
+0x1.90d5de9f964f6p-9
+
+Table 6: Double precision: inputs giving the largest known error in AMD LibM and Newlib.
+
+13
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+function
+atan2
+hypot
+pow
+
+OpenLibm 0.8.7
+𝑥
+-0x1.0068b067c6feep-1
+0x1.0001ff6afc4bap+0
+-0x1.004d1c5a9400bp-1
+-0x1.02657ff36d5f3p-2
+0x1.62ff6a1682c25p-1
+-0x1.f97fabc0650c4p-4
+-0x1.13a5ccd87c9bbp+1008
+-0x1.34e729fd08086p+21
+-0x1.6310ab92794a8p+9
+-0x1.c57541b55c8ebp-16
+0x1.5182d8799b84bp+0
+0x1.2e8f20cf3cbe7p+8
+-0x1.ff1eb5acee46bp+9
+0x1.62ff47a01658fp-2
+0x1.33d152e971b4p+1
+-0x1.ea75575af6f09p+1
+-0x1.3a7fc9600f86cp+1
+0x1.48ae5a67204f5p+0
+0x1.553e1cb579ee9p+0
+-0x1.2bf1de6b04a8ap-2
+0x1.67eaf07ce24d1p+0
+0x1.4d84db080b9fdp+21
+-0x1.63324af2fb5b7p-1
+0x1.fffffffffffffp-1
+0x1.3f9605aaeb51bp+21
+-0x1.e134557098e37p-3
+-0x1.540b170c4e65ep+7
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+
+Musl 1.2.6
+𝑥
+-0x1.0068b067c6feep-1
+-0x1.34e729fd08086p+21
+-0x1.004d1c5a9400bp-1
+-0x1.0240f2bdb3f25p-2
+0x1.62ff6a1682c25p-1
+-0x1.f8a404597baf4p-4
+-0x1.13a5ccd87c9bbp+1008
+-0x1.34e729fd08086p+21
+-0x1.502bf5ad80729p+0
+-0x1.c57541b55c8ebp-16
+0x1.527f4fb0d9331p+0
+-0x1.18209ecd19a8cp+6
+-0x1.fe8c27141c94ap+3
+-0x1.1a4ce073ea908p-5
+0x1.62ff47a01658fp-2
+-0x1.33d152e971b4p+1
+0x1.ea75575af6f09p+1
+-0x1.3a7fc9600f86cp+1
+0x1.dc0b586f2b26p-1
+0x1.553e1cb579ee9p+0
+-0x1.2bf32aaf122e2p-2
+0x1.0b53197bd66c8p+0
+0x1.4d84db080b9fdp+21
+-0x1.63324af2fb5b7p-1
+0x1.fffffffffffffp-1
+0x1.3f9605aaeb51bp+21
+-0x1.e134557098e37p-3
+-0x1.fc4b534c8eccp+2
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+
+𝑥, 𝑦
+-0x1.358bb5eb25bdcp+813
+0x1.2f86b82481a0ap+815
+0x1.6a0a41410b1abp-1004
+-0x0.a24afe71b539fp-1022
+0x1.000002c5e2e99p+0
+0x1.c9eee35374af6p+31
+
+𝑥, 𝑦
+-0x1.358bb5eb25bdcp+813
+0x1.2f86b82481a0ap+815
+0x1.00014d4b1c6b9p-1015
+-0x1.000105ba9bf4p-1015
+0x1.010e2e7ec0c83p+0
+0x1.44bf00479249dp+17
+
+Table 7: Double precision: inputs giving the largest known error in OpenLibm and Musl.
+
+14
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+cospi
+sinpi
+tanpi
+function
+atan2
+hypot
+pow
+
+Apple 26.5.2
+𝑥
+-0x1.8d313198a2e03p-53
+0x1.00007fb3703ddp+0
+0x1.eaeca101513d2p-2
+-0x1.fdefd03df4cd7p-3
+0x1.01e0be37af68fp+1
+0x1.ffd834a270fp-10
+0x1.fed1fe9f1122dp+11
+0x1.2f29eb4e99fa2p+7
+-0x1.62dabd4848dc4p-2
+-0x1.e057e7a0e494cp-2
+0x1.bba14dc3507ccp+1
+-0x1.4133f4fd79c1cp-13
+-0x1.c37443e446523p-16
+-0x1.b3d9b47ad1b2fp-13
+0x1.e7f93188565ecp-5
+0x1.6148f5b2c2e45p+2
+-0x1.ea75575af6f09p+1
+-0x1.bffcbf76b86fp+2
+0x1.490af72a25a81p-1
+0x1.2501ee5628b08p-1
+-0x1.ffffff3fffffdp-28
+0x1.6d0092bcf066dp-1
+-0x1.07e4c92b5349dp+4
+0x1.d7131e11fc6b3p-2
+0x1.fffffffffffffp-1
+-0x1.a81d98fc58537p+6
+0x1.00cf9f273d84p+1
+-0x1.5456e56919a19p+7
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+-0x1.554bb66ede184p-1
+0x1.54c657059ae8dp-3
+-0x1.fe9eb8d802c61p-3
+𝑥, 𝑦
+-0x1.6a539153430d8p-416
+0x1.d2b5b9dc716d8p-415
+0x1.6a0a41410b1abp-1004
+-0x1.4495fce36a73ep-1023
+0x1.111616f835fb1p-72
+0x1.c6cfa07925d49p+3
+
+LLVM 22.1.8
+𝑥
+-0x1.cb3b399d747f3p-55
+-0x1.7137449123ef6p-26
+-0x1.085b3fdb46cbp+0
+0x1.a202bfc89ddffp-1
+0x1.16e534ee3658p-4
+
+0x1p-53
+0x1.bcb7b1526e50dp-55
+0x1.71547652b82fep-53
+0x1p-52
+
+0x1.5b6e7e4e96f86p+2
+0x1.e12d66744ff81p+429
+0x1p-53
+0x1.b4ebe40c95a01p+0
+0x1.1031fb019618p-8
+0x1.fffffffffffffp-1
+-0x1.13a5ccd87c9bbp+1008
+
+𝑥, 𝑦
+-0x1.bdb2c358b0b81p-93
+0x1.c717a5969be93p-86
+0x1.a308e1455f447p+0
+0x1.9d931a83ef879p+0
+0x1.b4234939ab74ap+997
+0x1.59ccddd614389p+62
+
+Table 8: Double precision: inputs giving the largest known error in the Apple and LLVM Math
+Libraries.
+15
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+cospi
+sinpi
+tanpi
+function
+atan2
+hypot
+pow
+
+MSVC 2026
+𝑥
+-0x1.01f97a9d82a5dp-1
+0x1.0007fd4307b75p+0
+0x1.003d8c089658bp-1
+-0x1.00212bb59c31ep-4
+-0x1.60370d15396b7p-1
+-0x1.ffbe8dd88527fp-9
+-0x1.55cd285f321f6p-64
+-0x1.9200634d4471fp-1
+0x1.ed991002dc978p+0
+-0x1.bf3c82e5f58dfp-8
+0x1.f5c5a6822a341p+1
+-0x1.ffffffa000001p-27
+-0x1.e383ca1fd4462p+9
+-0x1.62d7c116d2e32p-1
+0x1.782b7a20df6d4p+66
+0x1.99caa5236feeap+75
+-0x1.bffe071eea741p+2
+0x1.0ffc349469a2fp+0
+0x1.e005e1e891807p-1
+-0x1.8000000000000p-53
+0x1.160732376ad7fp+0
+-0x1.11b624b546894p+9
+0x1.1fd8c752e39f5p+3
+0x1.fffffffffffffp-1
+-0x1.4d7c8b8320237p+11
+0x1.fefc7206bc932p-1
+-0x1.5c00000003c15p+7
+0x1.99caa5236feeap+75
+0x1.782b7a20df6d4p+66
+
+FreeBSD 15.1
+𝑥
+-0x1.0068b067c6feep-1
+0x1.0001ff6afc4bap+0
+-0x1.004d1c5a9400bp-1
+-0x1.02657ff36d5f3p-2
+0x1.62ff6a1682c25p-1
+-0x1.f97fabc0650c4p-4
+-0x1.13a5ccd87c9bbp+1008
+-0x1.34e729fd08086p+21
+-0x1.6310ab92794a8p+9
+-0x1.c57541b55c8ebp-16
+0x1.5182d8799b84bp+0
+0x1.2e8f20cf3cbe7p+8
+-0x1.ff1eb5acee46bp+9
+0x1.62ff47a01658fp-2
+0x1.33d152e971b4p+1
+-0x1.ea75575af6f09p+1
+-0x1.3a7fc9600f86cp+1
+0x1.48ae5a67204f5p+0
+0x1.553e1cb579ee9p+0
+-0x1.2bf1de6b04a8ap-2
+0x1.67eaf07ce24d1p+0
+0x1.4d84db080b9fdp+21
+-0x1.63324af2fb5b7p-1
+0x1.fffffffffffffp-1
+0x1.3f9605aaeb51bp+21
+-0x1.e134557098e37p-3
+-0x1.547cf3ddaaddap+7
+0x1.c982eb8d417eap-1
+0x1.193bed4dff243p+1
+-0x1.fe3bb5207682dp-3
+0x1.400ad6f5900efp+0
+0x1.c9542a6e8f18fp+0
+
+𝑥, 𝑦
+0x1.fffffffffffffp-627
+0x1.0000000000000p+448
+-0x1.6a5a0ce661358p+890
+-0x1.0151c108425b1p+890
+0x1.b8fa241e68c0ep-434
+0x1.4ec0af8e9feb1p-18
+
+𝑥, 𝑦
+-0x1.358bb5eb25bdcp+813
+0x1.2f86b82481a0ap+815
+0x1.6a0a41410b1abp-1004
+-0x1.4495fce36a73ep-1023
+0x1.000002c5e2e99p+0
+0x1.c9eee35374af6p+31
+
+Table 9: Double precision: inputs giving the largest known error in the Microsoft and FreeBSD
+Math Libraries.
+
+16
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+log
+log10
+log1p
+log2
+sinh
+tanh
+cospi
+sinpi
+tanpi
+function
+atan2
+pow
+
+ArmPL 26.07
+𝑥
+0x1.251869c3f7881p-1
+0x1.071334daf83adp+0
+0x1.0479b37d95e5cp-1
+-0x1.000eeed78380ap+0
+0x1.032b4811f3dc5p+0
+-0x1.e7c1f36602014p-4
+0x1.fffad1cec59fep-332
+-0x1.628af341989dap+9
+0x1.0000187085e56p-8
+0x1.46cffdf330b13p+4
+-0x1.49f33ad2c1c58p+9
+-0x1.5acf96f42165bp-7
+-0x1.f7087fb1cf9e8p+9
+0x1.633f993a730c9p-2
+0x1.1211bef8f68e9p+0
+0x1.de02157073b31p-1
+-0x1.2e496d25897ecp-2
+0x1.0b53f741fb8c4p+0
+0x1.9fa32b1149d35p-2
+-0x1.c416448380debp-3
+0x1.5a33cc258p-22
+-0x1.00000d362cd4dp-1
+0x1.68bf660eea82p-2
+𝑥, 𝑦
+0x1.d5de7a294d493p-935
+0x1.d030d7b608be1p-935
+0x1.010e2e7ee71aep+0
+0x1.44bf0047427f6p+17
+
+Table 10: Double precision: inputs giving the largest known error in the Arm Performance Library.
+
+17
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+cospi
+sinpi
+rsqrt
+function
+atan2
+hypot
+pow
+
+CUDA 13.3.1
+𝑥
+0x1.266637a3d2bbcp-1
+0x1.1d7bc19163966p+0
+-0x1.2ef2481799c7cp-1
+-0x1.8190e51c77d16p-1
+0x1.52184b1b9bd9bp+0
+-0x1.f586714622a66p-3
+-0x1.588a24f7a97d3p+535
+0x1.25133ca3904dfp+20
+0x1.e7ffe229fe99ep+1
+0x1.340ff534d52bfp-2
+0x1.8659a03b35abcp-7
+-0x1.625f1b359729ep+9
+-0x1.a7d980016dc5ap+0
+-0x1.ff40169bd093bp+9
+0x1.a0e95d59498e9p-2
+-0x1.0e126bbcb3e65p+25
+-0x1.635ab5a8baf45p+26
+-0x1.fa471547c2fe5p+1
+0x1.69e7aa6da2df5p-1
+0x1.803dea263187fp-1
+-0x1.ffffffbaefe27p-2
+0x1.670c5aa6680abp+0
+-0x1.1c49ad613ff3bp+19
+0x1.bde0cd0efdef8p+0
+0x1.fffffffffffffp-1
+0x1.da7a85a88bbecp+11
+-0x1.19398a9a24319p-1
+-0x1.2baa17692a3f2p+7
+0x1.16bad92479879p+25
+0x1.2391e4c8faa6p+26
+0x1.add84bac106b1p-2
+-0x1.4778e04770c45p-4
+0x1.f81ab000eb7d9p+479
+
+ROCm 7.2.4
+𝑥
+-0x1.3702dc3201849p-1
+0x1.0aaade11e199ap+0
+0x1.df2c6032adcd8p-2
+0x1.2aab2f0a9d9dp-2
+0x1.00bb805435ccfp+0
+-0x1.2493fecd07e5p-3
+-0x1.1683e6953f0ep+235
+0x1.2a33ae1a620b1p+1
+-0x1.e7f9c78a5c332p+1
+-0x1.10c4c3d3b6cdbp+0
+0x1.f1ed3a0316eabp-19
+-0x1.625f1c27780c8p+9
+0x1.5c4992ee4319bp+0
+-0x1.ff3e09d141586p+9
+0x1.6339ea76a70cap-2
+0x1.ddca13ef271d2p+3
+0x1.aa5baf310e5a2p+3
+-0x1.3a7fc9600f86cp+1
+0x1.5556123e8a2bp-1
+0x1.55558bf0b2328p+0
+-0x1.5efad5491a79bp-1022
+0x1.55571e90ee956p+0
+-0x1.f05ed802c1cc7p+5
+0x1.ffa5d2e7b5p-5
+0x1.fffffffffffffp-1
+0x1.5a7ee2ab3840cp+14
+0x1.004a396a065e3p-4
+-0x1.e7b39f8d17722p+3
+0x1.ab8e1c4a1e74ap+3
+0x1.e9e480605283cp+4
+0x1.ff9afe723de93p-3
+0x1.0092557af9571p-2
+0x1.0000000000002p+484
+
+𝑥, 𝑦
+0x1.2632db402a593p+52
+0x1.255022bb76d28p+52
+-0x1.41fcfeeb2e246p+420
+-0x1.8d4d41eacdeccp+420
+0x1.6b2d4fdb85ba1p-1
+-0x1.f0d1d713b0262p+10
+
+𝑥, 𝑦
+0x1.401ec07d65549p+888
+0x1.3c3976605bb0cp+888
+0x1.afa7134ad6d8p-403
+0x1.6a0ff6e086067p-384
+0x1.17efb14831458p-421
+0x1.f8c34d6504b2p-7
+
+Table 11: Double precision: inputs giving the largest known error in CUDA and ROCm.
+
+18
+
+Notes about the Apple Math Library. The Apple Darwin ABI for ARM processors maps
+the C long double type to double, thus there is no real “double extended” format. The same holds
+for the Microsoft math library.
+Notes about LLVM libc. The LLVM libc library only implements the square root function in
+double-extended precision, and for this function we could not find any error larger than 0.5 ulp
+(for rounding to nearest). Since a single function is implemented, we don’t mention LLVM libc in
+Tables 12-16.
+Notes about FreeBSD. For x=-0x6.e000000000000008p+8 which is very near a negative integer, the tgammal function yields -0 instead of -0x4.b40cdf839d0bbp-16392. FreeBSD suffers from
+the same issue than OpenLibm: for 𝑥 = 0x1.98p-3072 and 𝑦 = 0xa.ab43b6dba9a6383p+16364,
+powl yields NaN instead of +0.
+
+5
+
+Quadruple Precision
+
+LLVM libc only provides two quadruple precision functions: sqrtf128 and atan2f128. The
+sqrtf128 function seems to be correctly rounded, while atan2f128 has large errors: for 𝑦 =
+-0x3.c2c372668762d218p-1876 and 𝑥 = 0x1.e161b93343b169856p+6196, it yields 0 instead of
+-0x1.ffffffffffffff7ee7aaa346ae9bp-8072.
+Apart from LLVM libc, only the GNU libc and the Intel Math Library support quadruple
+precision, through the _Float128 type in GNU libc, and _Quad in the Intel Math Library (using
+the option of the Intel C compiler -Qoption,cpp,--extended_float_types). The results are
+summarized in Table 17, and detailed in Tables 18-19. Only the square root function is correctly
+rounded (or at least seems to be). The Intel Math Library gives better results than the GNU libc
+for all functions it provides, except for lgamma and tgamma. Apart from these two functions, and
+from the Bessel functions j0, j1, y0, y1, the observed error for the Intel Math Library is at most
+1.4 ulps. The GNU libc has large errors for j0, j1, y0, y1, and pow.
+Acknowledgements. The authors thank Claude-Pierre Jeannerod, Vincent Lefèvre, Terje Mathisen, Xavier Bonnetain and Paul Caprioli who helped improving that article, Alexei Sibidanov who
+helped compiling Newlib, Eric Schneider, Nick Timmons, Hugues de Lassus, Fred J. Tydeman and
+Sélène Corbineau for interesting discussions. Joseph Myers suggested including the double extended
+format. Experiments presented in this article were carried out using the Grid’5000 testbed, supported by a scientific interest group hosted by Inria and including CNRS, RENATER and several
+Universities as well as other organizations (see https://www.grid5000.fr). This work was also
+supported by the French “Ministère de l’Enseignement Supérieur et de la Recherche”, by the “Conseil Régional de Lorraine”, and by the European Union, through the “Cyber-Entreprises” project.
+Experiments on GPU were performed on hardware made available by CERN. Experiments with
+the Microsoft library in previous updates were possible thanks to Brice Goglin and the TADaaM
+project-team from Inria.
+
+19
+
+library
+version
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+sinpi
+tanpi
+rsqrt
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc
+2.44
+1.75
+2.99
+1.15
+2.96
+0.640
+2.88
+0.824
+1.51
+3.40
+1.17
+4.73
+1.27
+1.50
+0.788
+3.08
+9.79e17
+3.38e18
+12.2
+0.998
+1.36
+2.49
+0.995
+1.51
+3.40
+0.500
+1.76
+3.22
+9.77
+1.38e18
+4.61e18
+2.86
+2.09
+1.56
+1.80
+3.57
+3.20
+4.17
+3.95
+1.80
+3.02
+1.50
+0.751
+1.60
+0.584
+0.914
+3.73
+1.24
+2.06
+
+Intel Math Library
+IML 2026.1.0
+0.505
+0.502
+0.506
+0.506
+0.501
+0.501
+0.503
+0.502
+0.502
+0.518
+0.527
+0.501
+0.501
+0.501
+0.502
+0.501
+0.501
+0.549
+0.501
+0.502
+0.501
+0.502
+0.502
+0.503
+0.500
+0.504
+0.506
+0.551
+0.501
+0.501
+
+OpenLibm
+0.8.7
+0.938
+3.14
+1.03
+3.19
+1.10
+85.4
+0.890
+0.799
+4.86
+1.17
+5.77
+2.00
+
+FreeBSD
+15.1
+0.938
+2.25
+1.03
+1.63
+1.10
+1.52
+0.890
+0.799
+0.937
+0.995
+1.38e8
+0.752
+
+2.18
+Inf
+
+Musl
+1.2.6
+1.75
+2.99
+2.00
+2.96
+0.640
+3.19
+0.890
+0.799
+3.73
+1.17
+5.12
+2.31e18
+40.1
+0.788
+9.71e3
+
+9.08e19
+1.22
+1.22
+2.60
+1.64
+0.799
+4.85
+0.500
+1.90
+2.56
+Inf
+
+9.08e19
+0.998
+1.36
+2.49
+0.995
+0.799
+9.71e3
+0.500
+1.90
+2.95
+3.69e19
+
+1.65e20
+0.512
+0.511
+0.516
+0.509
+0.799
+0.803
+0.500
+1.90
+0.640
+4.24e16
+
+0.753
+0.517
+
+0.798
+
+0.797
+1.50
+0.501
+0.501
+0.751
+0.501
+0.502
+
+1.69
+
+0.751
+
+1.69
+
+0.981
+Inf
+
+1.08
+Inf
+
+1.27
+Inf
+
+Table 12: Double extended precision: Largest known error.
+20
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+sinpi
+tanpi
+rsqrt
+
+GNU libc 2.44
+𝑥
+0xf.fe002cabd608585p-4
+0x1.1ecdb5b8f0c5d79p+0
+0x8.171fd358c4cb27bp-4
+-0x8.0bb656992eac437p-4
+-0x1.0411ae010d4c5b1ep+0
+-0x3.337ceaccc9025258p-4
+-0xc.f4fd71a450e6a0bp-14732
+-0x3.d067a048093bdf94p+9160
+0x2.c5d375f827733ac4p+12
+0xd.7fe64ab05cf75e8p-4
+0x1.59723d7ee47e3034p+0
+0x5.8b9111182b4467ep-4
+0x1.2da9675e95849c3ep+12
+-0x7.3f819acf048f1678p-4
+0x5.8b910bbe3c26818p-4
+-0x2.67a2a5d2e367f784p+0
+0x3.d4eaaeb5ede115p+0
+-0x3.ec9403f23a1f21cp+0
+0x1.20dad075f537ae56p+0
+0x1.272b7c3bbb08ae12p+0
+-0x6.451f6c3fd0d4a218p-4
+0x1.058f12b8b3ac44bep+0
+-0x6.e2368c07522a0ae8p+16
+0x2.c5d375f827733ac4p+12
+0xf.fffffffffffffffp-4
+0x1.974cd2181086913p+8
+0x3.b9979a543d0fbfa8p-4
+-0x1.70a55b2628a7cb68p+4
+0xe.4c175c6a0bf51e8p-4
+0xb.bfc89c6a1903022p+0
+0xf.fec85670a4b0761p-4
+0x8.14d7e32b5c44642p-4
+0xc.8fbfd718042ec7fp-8
+0x7.ae7f47c44e5c27dp-4
+0x2.c7fd02fd98797bf4p-4
+0x9.3c1d13fc7c58944p-4
+0x4.a52e0d96d6e59b1p-4
+0x5.843d01be597f38fp-4
+0x2.8bea50886e293398p-8
+-0x3.a8c5dc49265fd13p+0
+0x4.0002485fa9f22ecp+12296
+
+IML 2026.1.0
+𝑥
+0x8.af256cd27462348p-4
+0x1.1f9c4feedfe4f2cp+0
+-0x8.018aef8787e5a6bp-4
+0x7.ff15da44c3651abp-4
+-0x8.00f60592e42d79p+8
+0x3.e7be418257523408p-4
+-0x2.320375fd33ed311cp-13376
+-0x4.b0df0d7d55044918p+8
+-0x7.f6a09874512cf768p-4
+-0x1.c55160e785ee1cbap-4
+0x3.03c7b9f943690558p-4
+0x2.c590e6ab0d71c77p+12
+-0x1.2ab76ac25255a1aap+12
+-0x3.fe9a346527a75d98p-16
+-0x1.0040016b56008656p-8
+-0x1.6a09e667f3bd238cp-32
+0x4.65094f4e55f9201p-28
+-0x4.07fe15510b6a28p+0
+0x1.1001246349edf00cp+0
+0x1.010141e1049fce68p+0
+-0xe.fefa23913fa3eb7p-8
+0x1.01004bfffe4316bep+0
+-0xc.141cf155623856bp+8
+0x7.b0af44fc25df3efp-4
+0xf.fffffffffffffffp-4
+0xc.845cb771b06f4c5p+0
+0x7.fb808a1ef99076ep-4
+-0x6.9c7abe63dbbb52bp+8l
+0x1.000213a50d97fd8ep+0
+0x4.002362c1b67ad6cp+0
+
+0x1.61e30a1ac16221eap+12600
+
+Table 13: Double extended precision: inputs giving the largest known error in GNU libc and the
+Intel Math Library (univariate functions).
+21
+
+function
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc 2.44
+𝑥, 𝑦
+-0x7.9301460b8463cbp+15368
+0xf.25cd5eb1280b4d1p+15372
+0x4.8010e21a5d13ad38p+212
+0x5.bb4879ec6325337p+10940
+-0x2.97b86706043d619p+7240
+0x1.8256bdd12d2e163ep+7240
+0x2.21dda4bcec55b158p-3616
+0x7.ef1ef5fbe3df50dp-16
+0xd.e923ca0615c7327p-64
+9140000946556511015
+0x3.0e19903093cf4a18p-4
+3
+0x1.14f740a2240daa3cp+14776
+165
+
+IML 2026.1.0
+𝑥, 𝑦
+-0x5.c0c9cc5a59632f88p+16340
+0x5.db7810fba1ce4908p+16348
+
+-0x3.00bad8a56d87a0cp-16384
+-0xe.6d794db04791398p-16388
+0xc.b80572af668bb57p+152
+-0x6.8a6d3d7b442f3c18p+4
+-0x1.8519710bc613bacep-60
+7189822741325238
+
+Table 14: Double extended precision: inputs giving the largest known error in GNU libc and the
+Intel Math Library (bivariate functions).
+
+22
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+function
+atan2
+hypot
+pow
+
+OpenLibm 0.8.7
+𝑥
+-0x8.040541d0054d89p-4
+0x1.10384b24aec007fcp+0
+0x8.0519515d1e15a6bp-4
+-0x5.c9866cb231f2c7c8p-4
+0x6.fffde214a06fb5f8p-4
+-0xf.ffffffffffffe78p-32
+-0x3.fffffffa5623708p+4588
+0x3.e0db6fa4b23541ap+4
+0x2.c5d374f9436efd1p+12
+0xd.7fe64ab05cf75e8p-4
+0x1.5cc0e1cc32a3dc98p+0
+0x8.aa2253c0d601dedp+0
+-0xf.ffffd9f32ee1e06p-12
+0x2.c5c85fdf170c604cp+12
+-0x2.74ff92c01f0d82acp+0
+0xb.504a14384e9b137p-4
+0xb.ffac4b4c47e00c3p-4
+-0x4.c669bd1813ec8bd8p-4
+0x1.6646b082fd1065cep+0
+-0x2.a2a4a117ff34b034p+8
+-0x2.c5d375cbe7e4a81cp+12
+0xf.fffffffffffffffp-4
+0xa.c1e2fa44p+2256l
+0x3.8b2602d43bdf4c28p-4
+-0x6.db747ae147ae148p+8
+
+Musl 1.2.6
+𝑥
+0xf.fe002cabd608585p-4
+0x1.1ecdb5b8f0c5d79p+0
+-0x3.fff0a397b8dea17cp-8
+-0x8.0bb656992eac437p-4
+-0x1.0411ae010d4c5b1ep+0
+0x3.344a915e34e5e6b8p-4
+-0x3.fffffffa5623708p+4588
+0x3.e0db6fa4b23541ap+4
+0x2.c5d37484e4c162bp+12
+0xd.7fe64ab05cf75e8p-4
+0x1.5c9262fa4210902p+0
+-0x4p+1
+0xd.41cfea690e121b5p+8
+-0x7.3f819acf048f1678p-4
+0x2.c5c85fdf170c604cp+12
+-0x2.74ff92c01f0d82acp+0
+0x1.20dad075f537ae56p+0
+0x1.272b7c3bbb08ae12p+0
+-0x6.451f6c3fd0d4a218p-4
+0x1.058f12b8b3ac44bep+0
+-0x2.a2a4a117ff34b034p+8l
+0x2.c5c85fdbc1ccc354p+12
+0xf.fffffffffffffffp-4
+0xa.c1e2fa44p+2256l
+0x4.024182351388d15p-4
+-0x2.8d19fd20f3aa62cp+4
+
+𝑥, 𝑦
+0x3.d34c9d81dcd29354p+5568
+0xf.3afc4f6c9f5c4a2p+5568
+0x1.73f339f61eda21dp-16384
+0x2.e45f9f9500877e2p-16384
+0x1.98p-3072
+0xa.ab43b6dba9a6383p+16364
+
+𝑥, 𝑦
+-0x7.9301460b8463cbp+15368
+0xf.25cd5eb1280b4d1p+15372
+0x2.00007da75fd5903cp-8960
+0x2.d42207352184bff4p-8960
+-0x8p-16448
+-0x1p+0
+
+Table 15: Double extended precision: inputs giving the largest known error in OpenLibm and Musl.
+
+23
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp2
+expm1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+cospi
+sinpi
+tanpi
+function
+atan2
+hypot
+pow
+
+FreeBSD 15.1
+𝑥
+-0x8.040541d0054d89p-4
+0x1.00001ff8b4e1e0b4p+0
+0x8.0519515d1e15a6bp-4
+-0x8.4d30725ad98215ap-4
+0x6.fffde214a06fb5f8p-4
+-0x7.ff5cbca0e5646c78p-12
+-0x3.fffffffa5623708p+4588
+0x3.e0db6fa4b23541ap+4
+-0xf.c1106e638b8c7f6p-4
+0x1.c5a9ec676d7e551ep-24
+0x3.fffffff7fffffc34p-36
+-0x2.c5b2c2542958ca3cp+12
+-0x3.ffe0d002661900a8p+12
+0x3.80e4f0677c553158p-4
+-0x2.74ff92c01f0d82acp+0
+0x1.01007b374aa28d8ep+0
+0x1.0101ff27167c589ap+0
+0x1.0071fc209b87c88p-8
+0x1.0101e3c5cde465ccp+0
+-0x2.a2a4a117ff34b034p+8
+0xd.ae04a309c0411f3p-4
+0xf.fffffffffffffffp-4
+0xa.c1e2fa44p+2256l
+0x1.80371de2d031a66ep+0
+-0x6.e000000000000008p+8
+0x3.ff1aff44df737564p-4
+-0x4.019c9d05624aa028p-4
+-0x1.7fffffffd731f108p+0
+𝑥, 𝑦
+0x3.d34c9d81dcd29354p+5568
+0xf.3afc4f6c9f5c4a2p+5568
+-0x8.d1ab82969da23p-16392
+0x2.e05f59c2fee13bfp-16384
+0x1.98p-3072
+0xa.ab43b6dba9a6383p+16364
+
+Table 16: Double extended precision: inputs giving the largest known error in FreeBSD.
+
+24
+
+library
+version
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+rsqrt
+sinpi
+tanpi
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc
+2.44
+1.28
+4.00
+1.20
+3.95
+1.41
+3.89
+0.736
+1.52
+1.92
+1.42
+4.38
+0.751
+2.00
+1.08
+1.64
+4.10e32
+3.57e33
+13.0
+1.05
+2.01
+3.51
+3.31
+1.52
+2.07
+0.500
+1.47
+2.39
+10.7
+1.69e33
+3.47e33
+1.70
+1.86
+2.32
+1.79
+3.25
+2.23
+3.47
+3.35
+1.50
+1.79
+3.03
+1.89
+2.81
+0.792
+30.3
+3.80
+15.7
+1.97
+
+Intel Math Library
+IML 2026.1.0
+0.502
+0.501
+0.502
+0.501
+0.501
+0.501
+0.501
+0.501
+0.501
+0.501
+0.504
+0.546
+0.501
+0.501
+0.501
+2.90e28
+3.33e31
+2.79e30
+0.501
+0.501
+0.501
+0.501
+0.501
+0.501
+0.500
+0.502
+0.501
+8.20e3
+4.79e27
+1.45e30
+
+0.501
+
+0.501
+0.501
+1.40
+0.501
+
+Table 17: Quadruple precision: Largest known error.
+25
+
+function
+acos
+acosh
+asin
+asinh
+atan
+atanh
+cbrt
+cos
+cosh
+erf
+erfc
+exp
+exp10
+exp2
+expm1
+j0
+j1
+lgamma
+log
+log10
+log1p
+log2
+sin
+sinh
+sqrt
+tan
+tanh
+tgamma
+y0
+y1
+acospi
+asinpi
+atanpi
+cospi
+exp10m1
+exp2m1
+log10p1
+log2p1
+rsqrt
+sinpi
+tanpi
+
+GNU libc 2.44
+𝑥
+0x9.fdbe71e81d65064f0f24b2602998p-4
+0x1.0f97586eba090200118df0902f99p+0
+0x7.79659a0b568bad280c8ec7eb8278p-4
+0x5.a924236647ffb723576b172b52fcp-4
+0x3.7ff864717fc99760d470d1a994cp-4
+0x2.c02a24f3472c7840afbd8cfb68bap-4
+-0x5.a837d1198a72e5a89695db79896cp-13792
+-0x3.08db9df46e0cd142071fdec7eb6p+64
+-0x2.c5d376ed8b2baa3495ff2c979808p+12
+0xd.f3a140b19b0e7d0fafae7eec5ebp-4
+0x1.517e84504890cba9f9f65ff93206p+0
+-0x2.c5b7caf48b73c48ae93e771a15fap+12
+0x3.e9d3cc7e0cbdc5bc7fdfc1932fd6p+0
+0x1.ffffb6f859bbffd34c60667468a8p+0
+0x5.a1195b05aec378d0b236943f4a18p-4
+-0x8.a75ab6666f64eae68f8eb383dad8p+0
+-0x1.7059c8d303730c6b82b12d9941b9p+8
+-0x3.ec2152452b5eaf0f070d215b3418p+0
+0xf.d016f49074a9c4fe793af2394278p-4
+0x1.6a291ea0aa11fb374f1df8b3ac6bp+0
+0x6.a0aed5f6dad05d6ff33ecd883dc8p-4
+0xb.54170d5cfa8fd72a47d6bda19068p-4
+0x5.6a5005df151cbf4507db261f1da4p+64
+0x6.7e79f3aada38698b910c300b19b8p-4
+0xf.fffffffffffffffffffffffffff8p-4
+0x1.67f07e02ea57707a8c1f9cp+13000
+-0x3.c26abeca541298cca288adbd1e12p-4
+-0x1.62ab0823decc5cf957d9a218cf27p+4
+0x6.b99c822052e965e1754eb5ffeb08p+4
+0x2.3277da9bfe485c85c35e5bcc806p+0
+0xb.50b04f0a7917332097372387f018p-4
+-0xa.7ca6c96caefe80b9d757de58a578p-4
+0x3.2d7177f38d6ee175de059ee6394p-4
+-0x2.5845a017ae769ea1c20e04c7e47cp+28
+0xb.2ee9062818e91afe8e80fae1818p-4
+0xb.2ee9062818e91afe8e80fae1818p-4
+-0x6.eec527c6a8d6e31ca9f0dcdd747cp-4
+-0x7.fff3a57fdd2666bcecba33bd89f4p-4
+0x4.000c6aa9b1f6e0ff6654b438c3c8p-15316
+-0x1.45f52c8be3999ba924f1f3e5a7b7p-8
+-0x1.a8c117800f4a648c213cd0b6db1fp+0
+
+IML 2026.1.0
+𝑥
+0xf.f80616c2416bf63c33a739ae3a08p-4
+0x1.004ae7a1e9d7b621b12baeda616dp+0
+0x7.ff86cc20db4e6f7fd33ce212282cp-8
+0x1.0000f6bea05a0cafd1e775e627d3p-4
+-0x1.15eb4e54ee6ca35bf8b1764f30d4p+0
+-0xd.9fe29c463116c87fa567e436489p-8
+-0x2.10d29fbb2036d1d7ffdd8bf63184p+10912
+-0x6.081f6e15f81d27ac2a6038eed3bp+2232
+-0x2.ba5adc2ddaf3f5466db2cd018394p+4
+0x5.a5182e2e3fce6963a492839ebb3cp-8
+0x6.0a5ca72c4efcd78f90acc0aefbbp+0
+-0x2.ca9600000002p+12
+0x1.1e2a2ef09a4f66e4d3648a85045bp+12
+-0x7.cab667376a3dd98217d7b028adccp-8
+0x8.ca3ec068eee81b45c0adcae049ap+4
+0x3.7c3f883498c0d5e0dab7e54a98b2p+4
+-0x1.7059c8d303730c6b82b12d9941b9p+8
+-0x3.24c1b793cb35efb8be699ad3d9bap+0
+0xc.4806c5e4877bbeb4b44ed03d9f18p-5364
+0x1.9b621e77f399e4a8c1a85a964e94p-12364
+-0x6.2611e37be5cf4388865319f859b4p-12
+0xf.f63cee8e97ac6783532625273eap-4
+0x4.246e3c1f1094e4159999f13cff24p+5604
+-0x1.6606d9c89bc66d481844a8589dcbp+0
+0xf.fffffffffffffffffffffffffff8p-4
+0xb.eb95e948d6f2a74a1d3a7694bd88p+3816
+-0x2.01d7bf6773e2b04acd388c84cd4ep-4
+0x2.00003274fc8659f8ed68e96e0378p-16224
+0x3.9561432d16442ec543c74876d1c8p+4
+0x2.80bc307275f6a6a3feb2ab211838p+4
+
+0x1.00db76159f986d3a3614199fd36fp-188
+
+Table 18: Quadruple precision: inputs giving the largest known error in GNU libc and the Intel
+Math Library (1/2).
+
+26
+
+function
+atan2
+atan2pi
+hypot
+pow
+compoundn
+pown
+rootn
+
+GNU libc 2.44
+
+IML 2026.1.0
+
+𝑥, 𝑦
+0x1.41df5aa214612c7e019fa6ade88p-13316
+0x5.e53b26a270a29eb9f77ef8ef7af8p-13316
+-0x2.c6994d7f40fae88117550b428404p+16040
+0xe.181a2c7696ba5cf23a6eab680b2p+16040
+-0x1.80e7403e1b344c4a78edeced92e4p-16384
+-0x2.986c750d01c32e4c807c12ad685p-16384
+0x1.364dcbbad0512d7bacaae2a8d56bp+0
+-0xe.68759219434c37725fdf30d17d2p+12
+0x3.cdb067015dda5a46da054ddef174p-4
+4082
+0x1.364dcbbad0512d7bacaae2a8d56bp+0
+-59015
+0x8.89f8c91f0d8322325a5e27930618p-15372
+1875
+
+𝑥, 𝑦
+-0x1.fb41ff205f5ade930a9fcbba8ea8p-16384
+0x2.23f098fd6b8799dbeb03219bfa08p-10520
+
+0x8.79ec30b61f9b839fe507bbdf414p-11908
+0xb.94f6832f64d0729ebd68035ed7a8p-11908
+0x4p-16496
+0x3.ffffff39c102f0aa11bb2c8a91dp-128
+0x5.02ff9de4fcf096b4dd848385e0ap-52
+8242432133810478537
+
+Table 19: Quadruple precision: inputs giving the largest known error in GNU libc and the Intel
+Math Library (2/2).
+
+References
+[1] IEEE Std 754-2019. 2019. IEEE Standard for Floating-Point Arithmetic. Institute of Electrical
+and Electronics Engineers, New York, NY, USA. 84 pages. https://doi.org/10.1109/
+IEEESTD.2019.8766229
+[2] Ramesh C. Agarwal, James W. Cooley, Fred G. Gustavson, James B. Shearer, Gordon Slishman, and Bryant Tuckerman. 1986. New scalar and vector elementary functions for the IBM
+System/370. IBM J. Res. Develop. 30, 2 (1986), 126–144.
+[3] AMD. 2026.
+AMD LibM version 5.3.
+amd-math-library-libm/.
+
+https://developer.amd.com/amd-aocl/
+
+[4] Apple. 2026. Apple Math Library (MacOS 26.5.2, Apple M1).
+[5] ARM. 2026. Arm Performance Libraries version 26.07.
+downloads/-/arm-performance-libraries.
+
+https://developer.arm.com/
+
+[6] Jeff M. Arnold. 2016. A Study of the rsqrt and rcp Instructions on Intel and AMD Platforms.
+https://github.com/jeff-arnold/math_routines.git. 22 pages.
+[7] David H. Bailey. 2020. Variable precision computing: Applications and challenges. Slides
+presented at the ICERM workshop on Variable Precision in Mathematical and Scientific Computing. https://www.davidhbailey.com/dhbtalks/dhb-icerm-2020.pdf.
+[8] Cheryl M. Black, Robert P. Burton, and Thomas H. Miller. 1984. The Need for an Industry
+Standard of Accuracy for Elementary-Function Programs. ACM Trans. Math. Software 10, 4
+(1984), 361–366.
+
+27
+
+[9] Nicolas Brisebarre, Guillaume Hanrot, Jean-Michel Muller, and Paul Zimmermann. 2025. Correctly rounded evaluation of a function: why, how, and at what cost? ACM Computing Surveys
+(2025). https://doi.org/10.1145/3747840
+[10] Yohann Chatelain, Andrzej Soko-Iowiski, Madeleine Sharp, Jean-Baptiste Poline, and Tristan
+Glatard. 2026. The practical impact of numerical variability on structural MRI measures of
+Parkinson’s disease. https://www.biorxiv.org/content/10.64898/2026.01.09.698203v1.
+[11] Dr. Martyn J. Corden and David Kreitzer. 2010. Consistency of Floating-Point Results
+using the Intel(r) Compiler or Why doesn’t my application always give the same answer? https://www.intel.com/content/dam/develop/external/us/en/documents/pdf/
+fp-consistency-121918.pdf.
+[12] NVIDIA Corporation. 2026.
+CUDA C Programming Guide v13.3, Section 5.5.7
+CUDA C++ Mathematical Standard Library Functions.
+https://docs.nvidia.
+com/cuda/cuda-programming-guide/05-appendices/mathematical-functions.html#
+cuda-c-mathematical-standard-library-functions
+[13] Advanced Micro Devices, Inc. 2025. AMD ROCm Software and Libraries, version 7.2.4. https:
+//github.com/RadeonOpenCompute/ROCm.
+https://github.com/ROCm/llvm-project/
+blob/amd-staging/amd/device-libs/doc/OCML.md.
+[14] Warren Ferguson, Marius Cornea, Cristina Anderson, and Eric Schneider. 2015. The Difference Between x87 Instructions FSIN, FCOS, FSINCOS, and FPTAN and Mathematical Functions sin, cos, sincos, and tan.
+https://www.arithmazium.org/library/lib/
+x87trigonometricinstructionsvsmathfunctions.pdf.
+[15] Free Software Foundation, Inc. 2026. GCC Online Manual.
+onlinedocs/gcc/Floating-point-implementation.html.
+
+https://gcc.gnu.org/
+
+[16] Free Software Foundation, Inc. 2026. GNU libc: Errors in Math Functions.
+https://
+sourceware.org/glibc/manual/2.44/html_mono/libc.html#Errors-in-Math-Functions
+[17] Laurent Fousse, Guillaume Hanrot, Vincent Lefèvre, Patrick Pélissier, and Paul Zimmermann.
+2007. MPFR: A Multiple-Precision Binary Floating-Point Library With Correct Rounding.
+ACM Trans. Math. Software 33, 2 (2007), article 13.
+[18] FreeBSD. 2026. FreeBSD libc version 15.1. https://www.freebsd.org/releases/15.1R/
+announce/.
+[19] Tristan Glatard, Lindsay B. Lewis, Rafael Ferreira da Silva, Reza Adalat, Natacha Beck,
+Claude Lepage, Pierre Rioux, Marc-Etienne Rousseau, Tarek Sherif, Ewa Deelman, Najmeh
+Khalili-Mahani, and Alan C. Evans. 2015. Reproducibility of neuroimaging analyses across
+operating systems. Frontiers Neuroinformatics 9 (2015). https://doi.org/10.3389/fninf.
+2015.00012 article 12.
+[20] GLIBC. 2026. GNU libc version 2.44. https://www.gnu.org/software/libc/.
+[21] Intel. 2026. Intel Math Library. Distributed with the Intel oneAPI DPC++ Compiler 2026.1.0.
+
+28
+
+[22] Soonho Kong, Sicun Gao, and Edmund M. Clarke. 2013. Floating-point Bugs in Embedded
+GNU C Library. Technical Report CMU-CS-13-130. Carnegie Mellon University. Available at
+http://reports-archive.adm.cs.cmu.edu/anon/2013/CMU-CS-13-130.pdf.
+[23] Wonyeol Lee, Rahul Sharma, and Alex Aiken. 2017. On automatically proving the correctness
+of math.h implementations. In Proceedings of the ACM on Programming Languages (POPL).
+41:1–47:32. https://doi.org/10.1145/3158135.
+[24] LLVM. 2026.
+LLVM-libc C Standard Library 22.1.8.
+llvm-project/releases.
+
+https://github.com/llvm/
+
+[25] Microsoft. 2026. Microsoft Visual Studio 2026.
+[26] Mantas Mikaitis and Tejaswa Rizyal. 2025. Accuracy of Mathematical Functions in Julia.
+Technical Report. University of Leeds. https://arxiv.org/abs/2509.05666.
+[27] Jean-Michel Muller. 2005. On the definition of ulp(x). Research Report RR-5504, LIP RR2005-09. INRIA, LIP. 16 pages. https://hal.inria.fr/inria-00070503
+[28] MUSL. 2026. Musl version 1.2.6. https://musl.libc.org/.
+[29] Nvidia. 2026.
+index.html.
+
+CUDA Math Library.
+
+https://docs.nvidia.com/cuda/cuda-math-api/
+
+[30] OpenCL. 2026. OpenCL Relative Error as ULPs. https://registry.khronos.org/OpenCL/
+specs/unified/html/OpenCL_C.html#relative-error-as-ulps
+[31] OpenLibm. 2025. OpenLibm version 0.8.7. https://openlibm.org/.
+[32] Katsuhisa Ozaki. 2025. Accuracy of Low-Precision Elementary and Special Functions Using
+Verified Numerical Computations. J. Adv. Simulat. Sci. Eng. 12, 1 (2025), 113–130.
+[33] Max Petzold. 2000. A note on the first moment of extreme order statistics from the normal
+distribution. Technical Report. Göteborg University. School of Business, Economics and Law.
+6 pages, https://gupea.ub.gu.se/handle/2077/3092.
+[34] RedHat. 2026. RedHat Newlib version 4.6.0. https://sourceware.org/newlib/.
+[35] Alexei Sibidanov, Paul Zimmermann, and Stéphane Glondu. 2022. The CORE-MATH Project.
+In ARITH 2022 - 29th IEEE Symposium on Computer Arithmetic. virtual, France, 26–34.
+https://hal.inria.fr/hal-03721525
+
+29
+
+

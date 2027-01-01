@@ -1,0 +1,15 @@
+# Catalytic evaluation receipt
+
+Six programs passed three isolated modes with identical output, empty stderr and no bytecode cache.
+SHA-256 digests follow. The complete manifest includes this receipt.
+
+```
+7ebc239507c7cb64e7deed63412352f509197c6c3b2edea81387dc17ec179809  catalytic_sqrt_space.py
+57dd343488f539329c05887b8f04afc836a671153ae6194090dbaa23b52885e0  catalytic_graph_inference.py
+23c7cf9f99d297a4ea72b7e64681710bcf98e9251161ffcef634b5fb93ebb2f0  independent_replay.py
+621736801fe85f6f7bfd6cc0a3f429a71136144dcdc1947d036356838f32f012  audit_catalytic.py
+fefcb027d7fb5649d27e68057d66e52ba342cfc3f7f012c15542fe1b4c57a04e  SWARM_CATALYTIC_SQRT_SPACE_REPORT.md
+13f835e72a913562be831d203ba555e2500e230db7ed26378ab2b4c4eb2b9492  SOP27_WHY_PEEL_CATALYTIC.md
+d068f8a567f7a0bcbe852fe60aab0eb4cd2b46df48f2477443fcac97a0fbd398  VERIFICATION.txt
+```
+NO_PROMOTION for learned or hardware performance.

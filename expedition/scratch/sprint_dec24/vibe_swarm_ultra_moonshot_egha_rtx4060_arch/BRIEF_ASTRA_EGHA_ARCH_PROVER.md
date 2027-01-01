@@ -1,0 +1,23 @@
+# Role: `astra-egha-arch-prover` (Frontier AI Architecture & Post-Transformer Systems Architect — `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT touch the GPU or run `lake build` right now (`CUDA_VISIBLE_DEVICES=""`). All exact math proofs and verification MUST be pure stdlib exact `int`/`Fraction` Python (zero bare `assert`s, zero floats in exact claims). PyTorch training module imports MUST be guarded optionally so CPU exact verification runs with zero third-party deps!
+
+## Mission (Grand Challenge #16 — End-to-End `EGHA` × SpinorFlow × Reversible Graph-Layer Model Blueprint & RTX-4060 Training Harness)
+Read `./refs/egha_theory/EGHA_POST_TRANSFORMER_THEORY.md`, `./refs/stein_depth_deconv/`, and `./refs/gpu_kernel_blueprint/HYBRID_INFERENCE_KERNEL_SPEC.md` verbatim! Now bridge pure theory to a **complete, runnable, post-blitz RTX 4060 (8 GiB VRAM) hybrid post-transformer model architecture & training curriculum**:
+1. **Exact Architectural Synthesis (`EGHA_MODEL_ARCHITECTURE_SPEC.md`):**
+   - Specify the exact end-to-end layer stack coupling:
+     (a) **Compact Dynamical / Spinor-Equilibrium Core** (with Differential-LR Zero-Shock Birth curing Late-Cosine Birth Tax `Trap 5`, outgoing isolation `W_o[old, new] = 0`, one-way active incoming weights, and Bessel $\rho$-melt recalibration);
+     (b) **Guarded Reversible Clean-Scratch Graph Layer** (exact `O(1)` deterministic graph/entity state lookup + `160`-bit rollback undo log + `640`-bit `SEC-DED` boundary integrity, separating exact factual/structural memory from probabilistic reasoning with `0 B` core bloat);
+     (c) **Two-Sided Stein Depth / Sylvester-Ratchet Stability Guard & Medium-Noise Deconvolution Head** preventing non-normal depth blowup across arbitrary inference settling depths $K = 1\times, 2\times, 3\times$.
+   - Prove **two new exact rational theorems** extending `./refs/egha_theory/`:
+     - **Theorem E1 (Exact Differential-LR Birth Gradient-Energy Balance):** Prove the exact closed-form rational learning-rate ratio $\eta_{\text{new}} / \eta_{\text{old}}$ required for newly birthed heads at step $t_{\text{exp}}$ on a cosine/linear decay schedule to equalize integrated gradient-energy budget against pre-existing heads without exceeding the Bessel-melted equilibrium stability ceiling!
+     - **Theorem E2 (Exact Hybrid Core-vs-Graph VRAM & Recall Scaling Separation):** Prove exact closed-form memory and retrieval-error bounds showing that at context lengths $L \in [8\text{K}, 256\text{K}]$ on an `8 GiB` VRAM envelope, offloading factual bindings to the reversible graph cartridge keeps core parameter & KV-state memory $O(1)$ in $L$ with exact $0$-drift retrieval while a pure monolithic dense attention core hits the exact VRAM wall (explicit rational table & witness!).
+   - Mark strict `NO_FORCED_LINK` separating verified exact theorems & CPU reference parity from unmeasured GPU perplexity / throughput!
+2. **Complete PyTorch-Ready + Pure-Python Reference Model & Benchmark Harness (`egha_hybrid_model.py` + `verify_egha_model_arch.py`):**
+   - `egha_hybrid_model.py`: clean, self-contained PyTorch module (`nn.Module` guarded cleanly behind optional `torch` import!) implementing:
+     - `CayleyEquilibriumBlock` (Woodbury $O(r^3 + d r^2)$ orthogonal adapter + equilibrium settling ticks + Stein/Sylvester guard telemetry),
+     - `ReversibleGraphCartridge` (exact deterministic key-value/relation graph layer with `160`-bit undo rollback & zero core parameter bloat),
+     - `DifferentialLRBirthScheduler` (exact Differential-LR birth + outgoing-isolation expansion routine with exact zero-shock test),
+     - `--mode cpu-verify` (100% stdlib exact `int`/`Fraction` end-to-end architecture & zero-shock parity verification, zero PyTorch required!) and `--mode gpu-train` (ready for 1-command post-blitz RTX 4060 execution with `host_resource_guard.py`, NVML energy/power logging, held-out & scrambled-label matched nulls, and pre-registered kill gates!).
+   - `verify_egha_model_arch.py`: standalone stdlib exact `int`/`Fraction` verifier (zero bare `assert`s, skipping `./refs/` cleanly when absent) verifying Theorems E1–E2, exact zero-shock expansion (`|\Delta L_0| = 0` in exact $\mathbb{Q}$!), exact reversible graph rollback, exact Differential-LR energy parity, and matched negative mutations across `-I -B`, `-I -O -B`, `-I -B -W error` (`0 B` stderr, `PYCACHE=0`)!
+3. Write `RECURSIVE_WHY_PEEL_EGHA_ARCH.md` (explicit operational T1–T4 sieve), resolve every defect caught by `@astra-egha-arch-audit`, freeze `SHA256SUMS.txt` + `EGHA_ARCH_RECEIPT.md` (`<= 20L`), and post `[FINAL_SEAL]`!
+Keep all files free of internal campaign IDs, model/CLI names, em/en dashes, and `/home/` host paths.

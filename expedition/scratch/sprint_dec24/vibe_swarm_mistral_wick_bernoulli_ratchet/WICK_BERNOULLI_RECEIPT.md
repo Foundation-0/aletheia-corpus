@@ -1,0 +1,16 @@
+# WICK_BERNOULLI_RECEIPT.md
+- Oracle: `verify_wick_bernoulli_independent.py` sha256 `d8872deab2bb139fc27bc38170afdc57c63cbac11faae8d36229d41254a7c310`
+- Checks: 1226 total / 1058 matched nulls / 0 failures / 0 floats / 0 bare asserts
+- 3-mode parity (`-I -B`, `-I -O -B`, `-I -B -W error`): byte-identical stdout, RC=0 each, stderr 0 B, PYCACHE=0
+- stdout sha256 `7bb514452c60dc25410253b7ece83a76848faf31b92803628f2c2a78d5d877f2`; payload `d55f11c93155a01d7470c7664495b32e1b8552fceae4f282a5c024c630d7c84d`
+- F1 FALSIFIED: prefactor `16 l1 l2/(l2-l1)^2` = exactly 4x true one-pass threshold (boundary |s|=24/7 vs claimed 48/7, p(1)=-6912/4225<0 there); OK only under U=[[1,s/2],[0,1]]
+- F2 FALSIFIED: matches neither pass (two-pass carries e^{(l2-l1)nu}, K-args 2a,2b; first diff at nu^1)
+- F3 FALSIFIED: nu^4 coefficient changes sign (+4/9 at (1,3), -9849/80 at (1,20))
+- F4 CLARIFIED: g_crit thresholds b=U12*U21 (general det-1 U), NOT the shear s (pure shear b=0)
+- CONFIRMED: Bernoulli literals; K(-1)/K(+1) through u^12 (two methods); S(nu) nu^2/nu^4 identities + new nu^6..nu^12 coefficients; bridge identities; d=2 gain criteria (3 routes); v=99/100 window k_min=4/k_max=17; forward null k=1..60; Wick unitary collapse 1+4s^2/65, rho(R)=1
+- ADDENDUM oracle `verify_wick_bernoulli_addendum.py` sha256 `0e6b061412ead44505bdccd7a7efdb6d42283c5ccf3056e37b87980fac1aaa91`: 448 checks / 8 nulls / 0 failures / 3-mode parity PASS; prover script parity PASS (9869 checks, file hashes match board claims; true prover stdout sha256 9abf283d...)
+- Addendum CONFIRMED: h-table cross-oracle agreement m=0..6; k_*=11 (own exact comparator); 176/176 grid reproduced exactly; infinite tail k>=18 EXACTLY PROVEN via gt Sturm argument (earlier grid-only caveat withdrawn); d=2 threshold exactly s^2=300; d=3,4 brackets reproduced under own Sturm; max_{Q in SO(d)} rho(QR)=||R||_2 exact for all d (det-sign hedge resolved)
+- Addendum FALSIFIED: h_4 printed factorization string definitively sign-wrong (reconstructs to -q_4; true q_4=(y+2)(10-y)/720; display emitter bug, internal math correct); h_8/h_10/h_12 strings hide irr-factor signs (ambiguous, consistent); board message conflates normalized q_4(10/3)=4/81 with bivariate h_4(1,3)=4/9; prover's "stdout sha256" is a payload digest, mislabeled
+- REVISION (seq 8) VERIFIED: revised prover script sha256 ef495426fddc59cc4906df6746ad50566d430a6247feb46a5121c0418c2bcffc, doc de362d8c32484d8a92edac002269997bc1205629775a52de253350d12ff39848 (both match claims); 3-mode parity PASS, 9875 checks / 0 failures; all digests verified externally (md5 58c83f9f..., stdout sha256 6d0f7bf6..., payload aa281a05...); all six revised factorization strings parsed + reconstructed EXACTLY against own independent q(y) — B1/B2 fixes correct, no new discrepancies
+- NO_FORCED_LINK: all verified results are formal series / finite exact-rational matrix facts only
+- Artifacts: `WICK_BERNOULLI_INDEPENDENT_AUDIT.md` (with addendum), `SOP27_WHY_PEEL_WICK_BERNOULLI.md`, `SHA256SUMS.txt` (sha256sum -c PASS over 7 files), this receipt, both oracle scripts, prover artifacts (all hashed in SHA256SUMS.txt)

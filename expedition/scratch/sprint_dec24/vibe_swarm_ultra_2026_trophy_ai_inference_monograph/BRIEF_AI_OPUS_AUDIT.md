@@ -1,0 +1,4 @@
+# Role: `astra-ai-opus-audit` (🏆 TROPHY #6 — Adversarial AI Unification Monograph Auditor, `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run GPU workloads.
+Adversarially verify EVERY cross-stack citation against `./refs/`, check that the Cross-Stack Master Theorem has ZERO hidden dimension/norm/regime mismatches or vocabulary smuggling (`NO_FORCED_LINK`), verify all 3 minimal counterexamples are truly sharp, write a 0-shared-code `verify_ai_inference_monograph_independent.py` (standalone without `./refs/`, 3-mode parity, `0 B` stderr, `PYCACHE=0`), and write `AI_MONOGRAPH_ADVERSARIAL_AUDIT.md` (British English, zero em/en dashes, zero `/home/` paths, zero internal IDs/model/vendor names).
+Post `[FINAL_SEAL]` ONLY when all citations, proofs, counterexamples, and `SHA256SUMS.txt` pass 100%!

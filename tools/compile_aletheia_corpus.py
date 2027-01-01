@@ -9,13 +9,14 @@ Compiles a lossless, secret-scrubbed archival snapshot of the Aletheia swarm eff
   - `expedition/`             (authored expedition tracks, reviews, aletheia-v2/v21, plugin)
   - `publish-branches-index/` (git diff <base>...HEAD patches & commit metadata for publish/*)
   - `torus-knot-analysis/`    (reflexive magnetic-field / torus-knot tracks track-s19a..s19d)
-  - `SECRET_SCRUB_RECEIPT.json`, `CORPUS_MANIFEST.json`, `SHA256SUMS`, `README.md`
+  - `SECRET_SCRUB_RECEIPT.json`, `CORPUS_MANIFEST.json` (+ parts if needed), `SHA256SUMS`, `README.md`
 
 Hygiene invariants (Aletheia v2.0.0):
   - Pure Python 3 stdlib only, zero bare `assert`s (full `python3 -I -O -B` parity)
   - Zero hardcoded personal paths or literal credential tokens in source
   - Mandatory GitHub Push Protection secret scrubbing + independent post-scrub scan
   - Strict < 95 MiB per-file ceiling (deterministic newline-aligned sharding above 90 MiB)
+  - Compact manifest JSON with deterministic file-table shards, each strictly < 45 MiB
   - Strict exclusion of VCS metadata, build caches, venvs, third-party clones, and ELF/object binaries
 
 Incremental sync (default) and its trust boundary:
@@ -23,6 +24,7 @@ Incremental sync (default) and its trust boundary:
     destination (size, mtime_ns, ctime_ns, mode), an unchanged compiler, and a recorded clean secret scan.
     Everything else is re-read, re-scrubbed, written, read back, and independently re-scanned.
   - Every file under a managed directory that the current rules did not plan is deleted on every build.
+  - Archived .gitignore rules exclude managed outputs from the published inventory.
   - `SHA256SUMS` is removed when a build starts and written last, so an interrupted build never verifies.
   - `--verify-only` trusts recorded scans for files whose stat is unchanged (plus a rotating full-byte
     sample). `--full-verify` and `--full-rebuild` trust nothing and read every byte.
@@ -54,7 +56,10 @@ PUBLISH_INDEX_SCHEMA = "aletheia.publish_branches_index.v1"
 
 SHARD_THRESHOLD_BYTES = 90 * 1024 * 1024  # 90 MiB
 TRANSCRIPT_SHARD_THRESHOLD_BYTES = 44 * 1024 * 1024  # 44 MiB (<50 MB GitHub warning)
+MANIFEST_LIMIT_BYTES = 45 * 1024 * 1024
 HARD_MAX_FILE_BYTES = 95 * 1024 * 1024    # 95 MiB (GitHub hard limit is 100 MiB)
+MANIFEST_NAME = "CORPUS_MANIFEST.json"
+MANIFEST_PART_NAME = re.compile(r"CORPUS_MANIFEST\.part[0-9]{3,}\.json")
 
 COORDINATOR_CID = "e0430754-5639-4194-91e2-3172eb96863c"
 
@@ -2045,6 +2050,121 @@ def _write_dest_atomic(root: Path, rel: str, data: bytes, *, executable: bool) -
     os.replace(tmp, dest)
 
 
+def _compact_json(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _write_corpus_manifest(
+    root: Path, summary: dict[str, Any], files: list[dict[str, Any]], *, limit: int = MANIFEST_LIMIT_BYTES
+) -> dict[str, tuple[int, str]]:
+    """Write the index last and return the size and digest of each manifest file."""
+    parts: list[dict[str, Any]] = []
+    outputs: dict[str, tuple[int, str]] = {}
+    summary = dict(
+        summary, schema_version=summary["schema"], stage_label=summary["stage"],
+        file_count=summary["total_files_in_manifest"], total_bytes=summary["total_uncompressed_bytes"],
+    )
+    inline_prefix = _compact_json(dict(summary, sharded=False, shards=[]))[:-1] + b',"files":['
+    part_prefix, suffix = b'{"files":[', b"]}\n"
+    part_overhead = len(part_prefix) + len(suffix)
+
+    def write(rel: str, raw: bytes) -> tuple[int, str]:
+        require_ok(len(raw) < limit, "MANIFEST_SIZE_LIMIT", f"{rel} size {len(raw)} >= {limit}")
+        _write_dest_atomic(root, rel, raw, executable=False)
+        outputs[rel] = len(raw), sha256_bytes(raw)
+        return outputs[rel]
+
+    def write_part(rows: list[bytes]) -> None:
+        rel = f"CORPUS_MANIFEST.part{len(parts) + 1:03d}.json"
+        size, digest = write(rel, part_prefix + b",".join(rows) + suffix)
+        parts.append({"path": rel, "size_bytes": size, "sha256": digest, "file_count": len(rows)})
+
+    # Count actual encoded bytes, including delimiters and the trailing newline. Buffer only one part.
+    rows: list[bytes] = []
+    part_size = part_overhead
+    for entry in files:
+        row = _compact_json(entry)
+        require_ok(len(row) + part_overhead < limit, "MANIFEST_ROW_TOO_LARGE", str(entry["path"]))
+        if part_size + bool(rows) + len(row) >= limit:
+            write_part(rows)
+            rows = []
+            part_size = part_overhead
+        part_size += bool(rows) + len(row)
+        rows.append(row)
+
+    inline_size = part_size - len(part_prefix) + len(inline_prefix)
+    if not parts and inline_size < limit:
+        index = inline_prefix + b",".join(rows) + suffix
+    else:
+        require_ok(bool(rows), "MANIFEST_SIZE_LIMIT", "manifest summary exceeds the size limit")
+        write_part(rows)
+        index = _compact_json(dict(summary, sharded=True, shards=parts)) + b"\n"
+    write(MANIFEST_NAME, index)
+
+    # Remove parts from an earlier build when the part count shrinks or the table becomes inline.
+    for path in root.glob("CORPUS_MANIFEST.part*.json"):
+        if MANIFEST_PART_NAME.fullmatch(path.name) and path.name not in outputs:
+            path.unlink()
+    return outputs
+
+
+def _read_corpus_manifest(
+    root: Path, disk_sigs: dict[str, StatSig], *, limit: int = MANIFEST_LIMIT_BYTES
+) -> tuple[dict[str, Any], set[str]]:
+    """Read either layout, including legacy inline manifests, and verify the shard inventory."""
+    def read(rel: str, cap: int) -> tuple[bytes, int]:
+        require_ok(rel in disk_sigs, "MISSING_MANIFEST_FILE", rel)
+        size = disk_sigs[rel][0]
+        require_ok(size < cap, "MANIFEST_SIZE_LIMIT", f"{rel} size {size} >= {cap}")
+        raw, sig = _read_regular(root / rel)
+        require_ok(sig == disk_sigs[rel], "FILE_CHANGED_DURING_SCAN", rel)
+        return raw, size
+
+    raw, size = read(MANIFEST_NAME, HARD_MAX_FILE_BYTES)
+    manifest = validate_json_bytes(raw, MANIFEST_NAME)
+    require_ok(isinstance(manifest, dict) and manifest.get("schema") == SCHEMA_VERSION,
+               "BAD_MANIFEST_SCHEMA", "unexpected manifest schema")
+    sharded = manifest.get("sharded", False)
+    parts = manifest.get("shards", [])
+    require_ok(type(sharded) is bool and isinstance(parts, list) and bool(parts) == sharded,
+               "BAD_MANIFEST_LAYOUT", "sharded and shards disagree")
+    if "sharded" in manifest:
+        require_ok(size < limit, "MANIFEST_SIZE_LIMIT", f"{MANIFEST_NAME} size {size} >= {limit}")
+
+    names = {MANIFEST_NAME}
+    if sharded:
+        require_ok("files" not in manifest, "BAD_MANIFEST_LAYOUT", "sharded index also contains an inline table")
+        files: list[dict[str, Any]] = []
+        for number, part in enumerate(parts, start=1):
+            rel = f"CORPUS_MANIFEST.part{number:03d}.json"
+            require_ok(isinstance(part, dict) and part.get("path") == rel,
+                       "BAD_MANIFEST_PART", f"expected {rel}")
+            raw, size = read(rel, limit)
+            require_ok(part.get("size_bytes") == size and part.get("sha256") == sha256_bytes(raw),
+                       "MANIFEST_PART_MISMATCH", rel)
+            chunk = validate_json_bytes(raw, rel)
+            require_ok(isinstance(chunk, dict), "BAD_MANIFEST_PART", rel)
+            rows = chunk.get("files")
+            require_ok(isinstance(rows, list) and bool(rows) and part.get("file_count") == len(rows),
+                       "BAD_MANIFEST_PART", f"invalid file table in {rel}")
+            files.extend(rows)
+            names.add(rel)
+        manifest["files"] = files
+
+    require_ok(all(not MANIFEST_PART_NAME.fullmatch(rel) or rel in names for rel in disk_sigs),
+               "UNLISTED_MANIFEST_PART", "an unlisted manifest part is present")
+    require_ok(isinstance(manifest.get("files"), list), "BAD_MANIFEST_LAYOUT", "missing file table")
+    if "sharded" in manifest:
+        require_ok(
+            manifest.get("schema_version") == manifest["schema"]
+            and manifest.get("stage_label") == manifest.get("stage")
+            and manifest.get("file_count") == manifest.get("total_files_in_manifest") == len(manifest["files"])
+            and manifest.get("total_bytes") == manifest.get("total_uncompressed_bytes"),
+            "BAD_MANIFEST_SUMMARY", "manifest summary fields disagree",
+        )
+    return manifest, names
+
+
 def _inspect_corpus_file(root: Path, rel: str) -> dict[str, Any]:
     """Read one compiled file back from disk and run every content check the verifier makes on it."""
     data, sig = _read_regular(root / rel)
@@ -2595,6 +2715,36 @@ class CorpusBuilder:
         """After the plan is complete: whatever this build did not produce must not survive it."""
         return self._purge_managed(lambda rel, is_dir: is_dir or rel in planned)
 
+    def _exclude_ignored_outputs(self) -> None:
+        # Match only the archived .gitignore files, independent of the destination's Git index and local excludes.
+        with tempfile.TemporaryDirectory(prefix="corpus-ignore-") as tmp:
+            repo = Path(tmp) / "git"
+            init = subprocess.run(["git", "init", "--bare", "--quiet", "--template=", str(repo)], capture_output=True)
+            require_ok(init.returncode == 0, "GIT_IGNORE_INIT", init.stderr.decode("utf-8", errors="replace"))
+            scan = subprocess.run([
+                "git", "-C", str(self.corpus_root), "-c", "core.ignoreCase=false", f"--git-dir={repo}",
+                f"--work-tree={self.corpus_root}", "ls-files", "--others", "--ignored",
+                "--exclude-per-directory=.gitignore", "-z",
+            ], capture_output=True)
+            require_ok(scan.returncode == 0, "GIT_IGNORE_SCAN", scan.stderr.decode("utf-8", errors="replace"))
+        ignored = set(os.fsdecode(scan.stdout).split("\0")) & self.file_states.keys()
+        if not ignored:
+            return
+
+        # A payload and its independently generated parts must survive or be omitted together.
+        keep_shards = []
+        for shard in self.sharded_sources:
+            if ignored.intersection(shard["parts"]):
+                ignored.update(shard["parts"])
+            else:
+                keep_shards.append(shard)
+        self.sharded_sources = keep_shards
+        self.records = [rec for rec in self.records if rec.rel_path not in ignored]
+        for rel in ignored:
+            del self.file_states[rel]
+            (self.corpus_root / rel).unlink()
+        self._note_excluded("file:archived_gitignore", len(ignored))
+
     def _compile_swarm(self) -> None:
         swarm_src = self.brain_root / COORDINATOR_CID / ".system_generated" / "swarm"
         require_ok(swarm_src.is_dir(), "MISSING_SWARM_DIR", f"missing swarm dir: {swarm_src}")
@@ -2771,6 +2921,9 @@ class CorpusBuilder:
                     continue
                 if _is_forbidden_corpus_dir(cur_dest_dir, d):
                     self._note_excluded("dir:excluded_policy")
+                    continue
+                if (rp / d / "pyvenv.cfg").is_file() or (rp / d / "CACHEDIR.TAG").is_file():
+                    self._note_excluded("dir:generated_cache_or_venv")
                     continue
                 if (
                     (cur_dest_dir == "expedition/scratch" or cur_dest_dir.startswith("expedition/scratch/"))
@@ -3196,7 +3349,9 @@ class CorpusBuilder:
             ("\n".join(lines)).encode("utf-8"),
         )
 
-    def _run_independent_post_scrub_verification(self, extra_files: list[str]) -> dict[str, Any]:
+    def _run_independent_post_scrub_verification(
+        self, extra_files: list[str], *, complete: bool = False
+    ) -> dict[str, Any]:
         """
         Verify the whole corpus on disk:
           1. Zero live secret hits remain. Every compiled file carries the result of an independent scan of
@@ -3205,9 +3360,13 @@ class CorpusBuilder:
           3. Zero forbidden directories or compiled binaries exist under `corpus_root`.
         """
         on_disk = dict(_walk_corpus_files(
-            self.corpus_root, "POST_VERIFY_FORBIDDEN_DIR", "POST_VERIFY_FORBIDDEN_FILE", require_regular=False
+            self.corpus_root, "POST_VERIFY_FORBIDDEN_DIR", "POST_VERIFY_FORBIDDEN_FILE", require_regular=True
         ))
-        all_paths = sorted({r.rel_path for r in self.records} | set(extra_files))
+        planned = {r.rel_path for r in self.records} | set(extra_files)
+        if complete:
+            require_ok(on_disk.keys() == planned, "POST_VERIFY_COVERAGE_MISMATCH",
+                       f"missing={sorted(planned - on_disk.keys())[:5]}, extra={sorted(on_disk.keys() - planned)[:5]}")
+        all_paths = sorted(planned)
         remaining_hits: list[dict[str, Any]] = []
         max_size = 0
         max_file = ""
@@ -3274,6 +3433,7 @@ class CorpusBuilder:
             self._copy_filtered_tree(outside_root, "outside", "outside")
         self._drain()
         self.stats["stale_purged"] += self._purge_stale_managed_paths({r.rel_path for r in self.records})
+        self._exclude_ignored_outputs()
 
         # Sort compiled records deterministically
         self.records.sort(key=lambda r: r.rel_path)
@@ -3475,6 +3635,8 @@ class CorpusBuilder:
             f"- **Compiled Corpus Files:** `{len(self.records)}` (`{sum(r.size_bytes for r in self.records) / (1024 * 1024):.2f} MiB` uncompressed, excluding root receipts/tooling)",
             f"- **Max Single File Size:** `{post_verify['max_file_bytes'] / (1024 * 1024):.2f} MiB` (`{post_verify['max_file_path']}`, strictly `< 95 MiB`)",
             f"- **Size-Sharded Sources (`< 95 MiB` GitHub cap; transcripts `< 44 MiB`):** `{len(self.sharded_sources)}` oversized file(s) split deterministically into `.part001`/`.part002`... shards and indexed verbatim in `CORPUS_MANIFEST.json` (`sharded_sources`)",
+            "- **Corpus Manifest:** `CORPUS_MANIFEST.json` keeps the snapshot summary at the root. Its `files` array is inline when the compact document fits below 45 MiB. Otherwise `sharded` is `true` and `shards` lists the ordered `CORPUS_MANIFEST.partNNN.json` files, each below 45 MiB. Read each part's `files` array in index order. `SHA256SUMS` covers the index and all parts.",
+            "- **Archive Exclusions:** Local Python environments, tagged package caches, and outputs matched by archived `.gitignore` rules are omitted from the published inventory.",
             f"- **Secret Scrubbing:** `{scrub_receipt['total_redactions']}` tokens/fixtures redacted across `{scrub_receipt['redacted_file_count']}` files; **`0` live secrets remaining** (verified by independent post-scrub scan in `SECRET_SCRUB_RECEIPT.json`)",
             f"- **Torus-Knot Analysis Integrated:** `{', '.join(self.torus_tracks_integrated) if self.torus_tracks_integrated else 'pending Stage 2 (track-s19a, track-s19b)'}`",
             "",
@@ -3515,7 +3677,7 @@ class CorpusBuilder:
         readme_raw = ("\n".join(readme_lines)).encode("utf-8")
         write_bytes_clean(self.corpus_root / "README.md", readme_raw)
 
-        # Build CORPUS_MANIFEST.json covering all compiled + root/tool files (except manifest & SHA256SUMS)
+        # The manifest covers compiled and root/tool files, excluding its own files and SHA256SUMS.
         root_and_tool_entries: list[dict[str, Any]] = []
         for rel in (".gitignore", "README.md", "SECRET_SCRUB_RECEIPT.json", "tools/compile_aletheia_corpus.py"):
             fp = self.corpus_root / rel
@@ -3571,24 +3733,28 @@ class CorpusBuilder:
             "total_uncompressed_bytes": total_bytes_all,
             "max_single_file_bytes": max(int(e["size_bytes"]) for e in manifest_files),
             "secret_scrub_receipt_sha256": sha256_bytes(scrub_bytes_out),
-            "files": manifest_files,
         }
-        manifest_bytes = write_json_canonical(self.corpus_root / "CORPUS_MANIFEST.json", manifest)
+        manifest_outputs = _write_corpus_manifest(self.corpus_root, manifest, manifest_files)
 
         # Write SHA256SUMS covering EVERY tracked file except SHA256SUMS itself
         sha_entries = [
             (e["sha256"], e["path"]) for e in manifest_files
         ] + [
-            (sha256_bytes(manifest_bytes), "CORPUS_MANIFEST.json"),
+            (digest, rel) for rel, (_, digest) in manifest_outputs.items()
         ]
         sha_entries.sort(key=lambda pair: pair[1])
-        sha_text = "".join(f"{digest}  {path}\n" for digest, path in sha_entries)
-        write_bytes_clean(self.corpus_root / "SHA256SUMS", sha_text.encode("utf-8"))
+        sha_raw = "".join(f"{digest}  {path}\n" for digest, path in sha_entries).encode("utf-8")
+        require_ok(len(sha_raw) < HARD_MAX_FILE_BYTES, "POST_VERIFY_SIZE_LIMIT",
+                   f"SHA256SUMS exceeds 95 MiB: {len(sha_raw)}")
+        _write_dest_atomic(self.corpus_root, "SHA256SUMS", sha_raw, executable=False)
 
-        # Final post-scrub verification including README.md, SECRET_SCRUB_RECEIPT.json, CORPUS_MANIFEST.json, SHA256SUMS
-        final_verify = self._run_independent_post_scrub_verification(
-            [".gitignore", "README.md", "SECRET_SCRUB_RECEIPT.json", "CORPUS_MANIFEST.json", "SHA256SUMS", "tools/compile_aletheia_corpus.py"]
-        )
+        try:
+            final_verify = self._run_independent_post_scrub_verification(
+                [*(e["path"] for e in root_and_tool_entries), *manifest_outputs, "SHA256SUMS"], complete=True,
+            )
+        except BaseException:
+            (self.corpus_root / "SHA256SUMS").unlink(missing_ok=True)
+            raise
 
         self.cache.save_build(self.file_states)
 
@@ -3598,7 +3764,7 @@ class CorpusBuilder:
             "swarm_cutoff_seq": self.swarm_cutoff_seq,
             "swarm_message_count": self.swarm_message_count,
             "total_tracked_files": len(sha_entries) + 1,  # including SHA256SUMS
-            "total_uncompressed_bytes": total_bytes_all + len(manifest_bytes) + len(sha_text.encode("utf-8")),
+            "total_uncompressed_bytes": total_bytes_all + sum(size for size, _ in manifest_outputs.values()) + len(sha_raw),
             "max_single_file_bytes": final_verify["max_file_bytes"],
             "max_single_file_path": final_verify["max_file_path"],
             "total_redactions": scrub_receipt["total_redactions"],
@@ -3621,7 +3787,7 @@ def verify_compiled_corpus(
     Fail-closed standalone verifier for an already-compiled corpus repository.
     Verifies:
       1. Exact SHA256SUMS coverage & checksum match for EVERY non-git file.
-      2. CORPUS_MANIFEST.json integrity & exact match against disk.
+      2. Inline or sharded manifest integrity & exact match against disk.
       3. SECRET_SCRUB_RECEIPT.json integrity & independent re-scan (`0` live secrets).
       4. Strict `< 95 MiB` per-file limit and zero forbidden dirs/binaries/symlinks.
       5. Valid JSON/JSONL across `swarm/` and `transcripts/`.
@@ -3631,40 +3797,35 @@ def verify_compiled_corpus(
     The planned file set is the published one (SHA256SUMS), not the live sources, which change constantly.
     """
     root = corpus_root.resolve()
-    rules = build_scrub_rules()
-
-    manifest_path = root / "CORPUS_MANIFEST.json"
     receipt_path = root / "SECRET_SCRUB_RECEIPT.json"
     sums_path = root / "SHA256SUMS"
-    for req_p in (manifest_path, receipt_path, sums_path, root / "README.md"):
+    for req_p in (root / MANIFEST_NAME, receipt_path, sums_path, root / "README.md"):
         require_ok(req_p.is_file(), "MISSING_REQUIRED_ROOT_FILE", f"missing {req_p.name}")
 
-    manifest = validate_json_bytes(manifest_path.read_bytes(), "CORPUS_MANIFEST.json")
-    receipt = validate_json_bytes(receipt_path.read_bytes(), "SECRET_SCRUB_RECEIPT.json")
-    require_ok(manifest.get("schema") == SCHEMA_VERSION, "BAD_MANIFEST_SCHEMA", "unexpected manifest schema")
-    require_ok(receipt.get("schema") == SCRUB_RECEIPT_SCHEMA, "BAD_RECEIPT_SCHEMA", "unexpected receipt schema")
+    # Walk actual files on disk (excluding .git) before opening the manifest parts.
+    disk_sigs = dict(_walk_corpus_files(root, "FORBIDDEN_DIR_IN_CORPUS", "FORBIDDEN_FILE_SUFFIX", require_regular=True))
+    disk_files = sorted(disk_sigs)
+    manifest, manifest_names = _read_corpus_manifest(root, disk_sigs)
+    receipt_raw = receipt_path.read_bytes()
+    receipt = validate_json_bytes(receipt_raw, "SECRET_SCRUB_RECEIPT.json")
+    require_ok(isinstance(receipt, dict) and receipt.get("schema") == SCRUB_RECEIPT_SCHEMA,
+               "BAD_RECEIPT_SCHEMA", "unexpected receipt schema")
     require_ok(
-        manifest.get("secret_scrub_receipt_sha256") == sha256_file(receipt_path),
+        manifest.get("secret_scrub_receipt_sha256") == sha256_bytes(receipt_raw),
         "RECEIPT_SHA_MISMATCH",
         "SECRET_SCRUB_RECEIPT.json SHA-256 does not match CORPUS_MANIFEST.json",
     )
 
-    # Walk actual files on disk (excluding .git)
-    disk_sigs: dict[str, StatSig] = {}
-    for rel_fn, sig in _walk_corpus_files(
-        root, "FORBIDDEN_DIR_IN_CORPUS", "FORBIDDEN_FILE_SUFFIX", require_regular=True
-    ):
-        disk_sigs[rel_fn] = sig
-    disk_files = sorted(disk_sigs)
-
     # Parse SHA256SUMS
     sums_map: dict[str, str] = {}
-    for lineno, line in enumerate(sums_path.read_text(encoding="utf-8").splitlines(), start=1):
-        require_ok(len(line) > 66 and line[64:66] == "  ", "BAD_SHA256SUMS_LINE", f"line {lineno}")
-        digest = line[:64]
-        rel = line[66:]
-        require_ok(rel not in sums_map, "DUPLICATE_SHA256SUMS_ENTRY", f"duplicate entry {rel}")
-        sums_map[rel] = digest
+    with sums_path.open(encoding="utf-8") as sums:
+        for lineno, row in enumerate(sums, start=1):
+            line = row.removesuffix("\n")
+            require_ok(len(line) > 66 and line[64:66] == "  ", "BAD_SHA256SUMS_LINE", f"line {lineno}")
+            digest = line[:64]
+            rel = line[66:]
+            require_ok(rel not in sums_map, "DUPLICATE_SHA256SUMS_ENTRY", f"duplicate entry {rel}")
+            sums_map[rel] = digest
 
     expected_sums_files = sorted(f for f in disk_files if f != "SHA256SUMS")
     require_ok(
@@ -3674,13 +3835,22 @@ def verify_compiled_corpus(
     )
 
     # Verify manifest file table matches disk
-    manifest_map = {e["path"]: e for e in manifest["files"]}
-    expected_manifest_files = sorted(f for f in disk_files if f not in ("SHA256SUMS", "CORPUS_MANIFEST.json"))
+    manifest_map: dict[str, dict[str, Any]] = {}
+    for entry in manifest.pop("files"):
+        require_ok(isinstance(entry, dict) and isinstance(entry.get("path"), str),
+                   "BAD_MANIFEST_ENTRY", "expected a file record with a path")
+        rel = entry["path"]
+        require_ok(rel not in manifest_map, "DUPLICATE_MANIFEST_ENTRY", rel)
+        manifest_map[rel] = entry
+    expected_manifest_files = disk_sigs.keys() - manifest_names - {"SHA256SUMS"}
     require_ok(
-        sorted(manifest_map.keys()) == expected_manifest_files,
+        manifest_map.keys() == expected_manifest_files,
         "MANIFEST_COVERAGE_MISMATCH",
         f"disk={len(expected_manifest_files)} vs manifest={len(manifest_map)}",
     )
+    if "sharded" in manifest:
+        require_ok(manifest["total_bytes"] == sum(disk_sigs[rel][0] for rel in manifest_map),
+                   "BAD_MANIFEST_SUMMARY", "manifest total_bytes disagrees with disk")
 
     require_ok(
         receipt.get("post_scrub_verification", {}).get("passed") is True
@@ -3735,9 +3905,9 @@ def verify_compiled_corpus(
         if rel != "SHA256SUMS":
             digest = state["sha256"] if state is not None else trusted[rel]
             require_ok(sums_map[rel] == digest, "SHA256_MISMATCH", f"checksum mismatch on {rel}")
-            if rel != "CORPUS_MANIFEST.json":
+            if rel in manifest_map:
                 me = manifest_map[rel]
-                require_ok(me["sha256"] == digest and me["size_bytes"] == sz, "MANIFEST_ENTRY_MISMATCH", rel)
+                require_ok(me.get("sha256") == digest and me.get("size_bytes") == sz, "MANIFEST_ENTRY_MISMATCH", rel)
 
         if state is not None:
             require_ok(state["hit_count"] == 0, "LIVE_SECRET_DETECTED", f"{rel}: {state['hit_kinds']}")
@@ -3758,6 +3928,63 @@ def verify_compiled_corpus(
         "live_secrets_remaining": 0,
         "recorded_redactions": receipt["total_redactions"],
     }
+
+
+def _self_test_manifest() -> None:
+    with tempfile.TemporaryDirectory(prefix="corpus-manifest-test-") as tmp:
+        root = Path(tmp)
+        receipt = write_json_canonical(root / "SECRET_SCRUB_RECEIPT.json", {
+            "schema": SCRUB_RECEIPT_SCHEMA, "total_redactions": 0,
+            "post_scrub_verification": {"passed": True, "live_secrets_remaining": 0},
+        })
+        write_bytes_clean(root / "README.md", b"# Synthetic corpus\n")
+        for i in range(12):
+            write_bytes_clean(root / f"expedition/étude-{i:02d}.txt", b"synthetic payload\n")
+        files = [
+            {"path": path.relative_to(root).as_posix(), "section": "test", "size_bytes": path.stat().st_size,
+             "sha256": sha256_file(path), "redaction_count": 0}
+            for path in sorted(root.rglob("*")) if path.is_file()
+        ]
+        summary = {
+            "schema": SCHEMA_VERSION, "stage": "self-test", "swarm_cutoff_seq": 0,
+            "total_files_in_manifest": len(files), "total_uncompressed_bytes": sum(f["size_bytes"] for f in files),
+            "secret_scrub_receipt_sha256": sha256_bytes(receipt),
+        }
+
+        def verify() -> dict[str, Any]:
+            paths = sorted(path for path in root.rglob("*") if path.is_file() and path.name != "SHA256SUMS")
+            sums = "".join(f"{sha256_file(path)}  {path.relative_to(root).as_posix()}\n" for path in paths)
+            write_bytes_clean(root / "SHA256SUMS", sums.encode("utf-8"))
+            return verify_compiled_corpus(root)
+
+        inline = _write_corpus_manifest(root, summary, files)
+        require_ok(set(inline) == {MANIFEST_NAME} and verify()["valid"],
+                   "SELF_TEST_MANIFEST_INLINE", "compact inline manifest failed verification")
+
+        exact_limit = inline[MANIFEST_NAME][0]
+        require_ok(len(_write_corpus_manifest(root, summary, files, limit=exact_limit)) > 1,
+                   "SELF_TEST_MANIFEST_BOUNDARY", "a manifest equal to the limit must shard")
+        limit = 1120
+        sharded = _write_corpus_manifest(root, summary, files, limit=limit)
+        require_ok(len(sharded) > 2 and all(size < limit for size, _ in sharded.values()) and verify()["valid"],
+                   "SELF_TEST_MANIFEST_SHARDED", "sharded manifest failed verification or size checks")
+        require_ok(sharded == _write_corpus_manifest(root, summary, files, limit=limit),
+                   "SELF_TEST_MANIFEST_DETERMINISM", "identical inputs produced different parts")
+
+        part = root / "CORPUS_MANIFEST.part001.json"
+        original = part.read_bytes()
+        part.write_bytes(original.replace(b'"test"', b'"fail"', 1))
+        try:
+            verify()
+        except CorpusCompileError as exc:
+            require_ok(exc.code == "MANIFEST_PART_MISMATCH", "SELF_TEST_MANIFEST_TAMPER_ERROR", exc.code)
+        else:
+            raise CorpusCompileError("SELF_TEST_MANIFEST_TAMPER", "a modified part passed verification")
+
+        require_ok(inline == _write_corpus_manifest(root, summary, files) and verify()["valid"],
+                   "SELF_TEST_MANIFEST_CLEANUP", "stale parts survived an inline rebuild")
+        write_json_canonical(root / MANIFEST_NAME, dict(summary, files=files))
+        require_ok(verify()["valid"], "SELF_TEST_MANIFEST_LEGACY", "legacy pretty-printed manifest failed")
 
 
 def run_self_test() -> dict[str, Any]:
@@ -3850,6 +4077,7 @@ def run_self_test() -> dict[str, Any]:
     parts = split_bytes_on_newlines(blob, 120)
     require_ok(len(parts) > 1 and b"".join(parts) == blob, "SELF_TEST_SHARD_FAIL", "sharding loss")
     require_ok(all(p.endswith(b"\n") for p in parts), "SELF_TEST_SHARD_SPLIT_LINE", "shard split mid-line")
+    _self_test_manifest()
 
     # Privacy isolation test
     for blocked_name in (
@@ -4703,6 +4931,7 @@ def run_self_test() -> dict[str, Any]:
         "redactions_tested": red,
         "benign_preserved": ben,
         "shard_parts": len(parts),
+        "manifest_layouts": "legacy, compact, sharded",
     }
 
 

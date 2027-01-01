@@ -1,0 +1,14 @@
+# Definition headliner bundle shipment receipt
+- PR URL: https://github.com/[REDACTED_SECRET:private_org_ref]/pull/72
+- PR number: 72, open; live URL returned HTTP 200.
+- Branch: `feat/2026-headliner-definition-pillar-intersection`
+- Commit: `eebea2d6f4a9c1c000d2cfeb640cdbfaf13bbe69`
+- Destination: `studies/2026-headliner-definition-pillar-intersection/`
+- Contents: seven source files, `README.md` and `SHA256SUMS.txt`; nine regular files, all mode `0644`.
+- Prose gate: README `0` failures and `0` warnings; PR body `0/0`; fetched live body `0/0` and byte-identical.
+- Verifier modes: both scripts passed `-I -B`, `-I -O -B` and `-I -B -W error`.
+- Verifier output: byte-identical stdout per script across all modes; primary 439 B, independent 461 B.
+- All six runs had `0 B` stderr and `PYCACHE=0`; no `refs` symlink or directory changes occurred.
+- Manifest: regenerated for eight shipped files; `sha256sum -c SHA256SUMS.txt` passed 8/8.
+- Leak scan: all destination files passed; Lean and both Python verifiers remain byte-identical to source.
+- Build: `lake build` was not run, as instructed.

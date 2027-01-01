@@ -1,0 +1,4 @@
+# Role: `astra-nseq-audit` (🏆 TROPHY #8 — Adversarial Continuum Monograph & Lean 4 Auditor, `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run `lake build`.
+Adversarially verify EVERY citation against `./refs/`, every Lean 4.34.1 import/binder/tactic in `ResolutionHorizonEquilibrium.lean` (zero forbidden tokens, clean Mathlib/Std compatibility), strict Law-5 `NO_FORCED_LINK` (zero Millennium regularity overclaim!), write a 0-shared-code `verify_ns_equilibrium_monograph_independent.py` (standalone without `./refs/`, 3-mode parity, `0 B` stderr, `PYCACHE=0`), and write `NS_EQUILIBRIUM_ADVERSARIAL_AUDIT.md` (British English, zero em/en dashes, zero `/home/` paths, zero internal IDs/model/vendor names).
+Post `[FINAL_SEAL]` ONLY when all proofs, Lean source, counterexamples, and `SHA256SUMS.txt` pass 100%!

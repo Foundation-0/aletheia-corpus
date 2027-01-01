@@ -1,0 +1,22 @@
+You are an autonomous PR fast-shipper for `Foundation-0/math0`. Do NOT run `lake build`.
+Ship the verified double-sealed 50-file Trophy #3 bundle (Analysis & Physics Titans: `OAI/MatchingEntropy.lean` + `OAI/ForcedNavierStokesComputation.lean`, 39 checked Lean 4 modules!) from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_2026_trophy_analysis_physics/` into `Foundation-0/math0` under `studies/2026-trophy-analysis-physics-matching-entropy-forced-ns/` on a new branch `feat/2026-trophy-analysis-physics-matching-entropy-forced-ns`.
+
+Exact steps:
+1. Create a fresh shallow clone of `Foundation-0/math0` in `/tmp/ship_math0_trophy3` (remove if pre-existing):
+   `git clone --depth 1 https://github.com/Foundation-0/math0.git /tmp/ship_math0_trophy3`
+   Create branch `feat/2026-trophy-analysis-physics-matching-entropy-forced-ns`.
+2. Copy ONLY the 50 files listed in `SHA256SUMS.txt` (preserving the `OAI/` subdirectory structure; NO `BRIEF_*.md`, NO `refs/`, NO `SOP27_*.md` symlink) from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_2026_trophy_analysis_physics/` into `studies/2026-trophy-analysis-physics-matching-entropy-forced-ns/`. Set clean permissions (`chmod -R u+rwX,go+rX,go-w` on the destination folder, no `0600`/`0700` files!).
+3. Add a crisp, accurate `README.md` in `studies/2026-trophy-analysis-physics-matching-entropy-forced-ns/` (British English, ZERO em/en dashes, ZERO internal campaign IDs, ZERO model/CLI/vendor names, ZERO `/home/` host paths) summarizing:
+   - Both verified Lean 4 targets across 39 checked modules (`OAI/MatchingEntropy.lean` proving `entropy_main` with coefficient 8 and stronger `entropy_four` with coefficient 4; `OAI/ForcedNavierStokesComputation.lean` proving all three uniform families, comparison uniqueness, and both viscosity clauses), with both original propositions passing direct application after joint import and standard axioms only (`propext`, `Classical.choice`, `Quot.sound`), honestly tagged as `uncompiled_source` (no `.olean` objects bundled).
+   - How to run both standalone exact Python verifiers (`python3 -I -B verify_trophy_analysis_physics.py` and `python3 -I -B verify_trophy_analysis_physics_independent.py`).
+4. Scan ALL files in the destination folder for leaks:
+   - ZERO `/home/` or `/Users/` host paths
+   - ZERO internal campaign IDs (`Track S*`, `LPI-*`, `SOP-*`, `Swarm #*`, `EXP-Q*`, `CS-*`, `AUDIT-*`, `K-0*`)
+   - ZERO model/CLI/vendor names (`codex`, `astra`, `vibe`, `mistral`, `claude`, `opus`, `sonnet`, `gemini`, `neon`, `gpt-6`, `aletheia`) — note: do NOT break upstream repo name `openai/math` if cited factually in the receipt/audit as the benchmark source, OR replace vendor names in prose cleanly while preserving mathematical/URL accuracy!
+   - ZERO em/en dashes (`—` / `–`) in `README.md` and prose `.md` files (keep all `.lean` and `.py` files byte-identical unless a host-path leak exists!).
+5. Run BOTH standalone Python verifiers in the destination folder WITHOUT any `./refs/` symlink, in all 3 modes (`-I -B`, `-I -O -B`, `-I -B -W error`), asserting byte-identical stdout per script, `0 B` stderr, `PYCACHE=0`!
+6. Regenerate `SHA256SUMS.txt` covering all shipped files in the study folder (all 50 source files + `README.md`, excluding `SHA256SUMS.txt` itself) and verify `sha256sum -c SHA256SUMS.txt` passes 100%!
+7. Write the PR body to `/tmp/ship_math0_trophy3_pr_body.md` and run `python3 -I -B [REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict` on BOTH `README.md` and `/tmp/ship_math0_trophy3_pr_body.md` until `0/0` violations!
+8. Commit cleanly, `git push -u origin feat/2026-trophy-analysis-physics-matching-entropy-forced-ns`, and open the PR on `Foundation-0/math0` with `gh pr create --repo Foundation-0/math0 --base main --head feat/2026-trophy-analysis-physics-matching-entropy-forced-ns --title "Add analysis and physics formalisation study: matching entropy and forced Navier-Stokes computation" --body-file /tmp/ship_math0_trophy3_pr_body.md`.
+9. Write a compact receipt (`<=30` lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM55_TROPHY3_ANALYSIS_PHYSICS_PR_RECEIPT.md` containing: PR URL, PR number, branch name, commit SHA, `apros` check result, 3-mode verifier results, and `SHA256SUMS.txt` check.
+10. Remove `/tmp/ship_math0_trophy3` only after confirming the PR URL is live.

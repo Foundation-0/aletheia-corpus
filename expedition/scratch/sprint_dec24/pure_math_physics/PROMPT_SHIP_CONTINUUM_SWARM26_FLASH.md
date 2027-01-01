@@ -1,0 +1,18 @@
+You are an autonomous Mistral 5 Flash PR Fast-Shipper.
+Target repo: `Foundation-0/continuum`
+Branch: `studies/ns388-gr390-exact-operator-frontier`
+Folder in repo: `studies/ns388-gr390-exact-operator-frontier/`
+Source sealed directory: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_ns388_gr390_frontier`
+Receipt output path: `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_CONTINUUM_SWARM26_PR_RECEIPT.md`
+
+### Steps (execute cleanly end-to-end)
+1. Clone `Foundation-0/continuum` fresh into `/tmp/ship_continuum_swarm26` (using `gh repo clone Foundation-0/continuum /tmp/ship_continuum_swarm26 -- --depth=1`), create branch `studies/ns388-gr390-exact-operator-frontier` from `main`.
+2. Copy the sealed deliverables from source into `studies/ns388-gr390-exact-operator-frontier/`:
+   `NS388_GR390_ANALYTIC_FRONTIER.md`, `NS388_SOURCE_NOTES.md`, `GR390_SOURCE_NOTES.md`, `RECURSIVE_WHY_PEEL_PDE_FRONTIER.md`, `PDE_FRONTIER_ADVERSARIAL_AUDIT.md`, `PDE_FRONTIER_RECEIPT.md`, `verify_ns388_gr390_frontier.py`, `verify_ns388_gr390_independent.py`, `SOURCE_SHA256SUMS.txt`. (DO NOT copy `BRIEF_*`, `refs/`, or logs.)
+3. Check if `verify_ns388_gr390_frontier.py` or `verify_ns388_gr390_independent.py` fails when `./refs/` is absent. If either attempts to open `./refs/...` and fails when missing, patch ONLY the external-refs check cleanly so it skips external-ref file checks cleanly (printing a clear note) when `./refs` is absent while still executing 100% of exact mathematical, modular-minor, Galerkin, window, and mutation-rejection checks standalone!
+4. Write a concise, crisp `README.md` in `studies/ns388-gr390-exact-operator-frontier/` following Raz's voice (`apros`: British spelling, ZERO em/en dashes, ZERO internal campaign IDs like `Swarm`/`LPI`/`SOP`/`Track`/`EXP-Q`/`AUDIT-`, ZERO model/CLI/vendor names, ZERO `/home/` host paths; retain `openai/math` as upstream provenance and preserve strict `NO_FORCED_LINK` scope).
+5. Scrub ALL copied `.md` files (and `README.md`) of any em/en dashes (`—`/`–`), `/home/` host paths, internal IDs, or model/vendor names (without altering any mathematics, numbers, or upstream provenance).
+6. Run BOTH Python verifiers standalone in the cloned folder under all 3 R4 modes (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`): confirm RC=0, byte-identical stdout across all 3 modes, `0 B` stderr, `PYCACHE=0`. Regenerate `SHA256SUMS.txt` covering all folder deliverables except `SHA256SUMS.txt` itself, and confirm `sha256sum -c SHA256SUMS.txt` PASS 100%.
+7. Run `[REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict` on `README.md` and every `.md` file + your PR body file (`/tmp/pr_body_swarm26.md`) — confirm `0` failures and `0` warnings! Also run a grep check confirming 0 `/home/` paths, 0 em/en dashes, 0 `Swarm`/`LPI-`/`SOP-`/`claude`/`codex`/`astra`/`mistral`/`gemini`.
+8. `git add`, `git commit`, `git push -u origin studies/ns388-gr390-exact-operator-frontier`, and open the PR via `gh pr create --repo Foundation-0/continuum --base main --head studies/ns388-gr390-exact-operator-frontier --title "..." --body-file /tmp/pr_body_swarm26.md`. Verify live PR body via `gh pr view` through `verify_apros_gate.py --dupes --strict`.
+9. Delete `/tmp/ship_continuum_swarm26` and `/tmp/pr_body_swarm26.md`. Write a compact `<= 20L` receipt to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_CONTINUUM_SWARM26_PR_RECEIPT.md` with PR URL, commit SHA, SHA-256 of verifier stdouts, `sha256sum -c` count, and `apros 0/0`.

@@ -1,0 +1,12 @@
+# SHIP_DEF_SWARM20_WICK_PR_RECEIPT.md
+- PR: https://github.com/[REDACTED_SECRET:private_org_ref]/pull/69
+- Commit: a5e9ef9ab750cc5ae3647daf808585707ce65b7f
+- Branch: studies/wick-bernoulli-ratchet-and-prefactor-audit
+- stdout SHA-256 (3-mode byte-identical, RC=0, 0B stderr, PYCACHE=0, all 9 runs):
+  - ratchet: 6d0f7bf68ac1926e2806b5e165094e461b10e46a8bf68dbb6925a6eda3f6b7b8 (9875 checks / 0 fail / 3 nulls)
+  - independent: 076bc070956c71cb2eb4fd8df2863304224a8ef013c5db7d0142f5e045dcf182 (1226 checks / 1058 nulls / 0 fail)
+  - addendum: 7fdd1679f21e2ff571b2f96763ba9aed2b0c281962c1b72d5b503b346fe846d2 (448 checks / 8 nulls / 0 fail)
+- SHA256SUMS.txt: sha256sum -c PASS 7/7
+- apros gate --dupes --strict: all 4 staged .md RC=0; live PR body re-fetched RC=0 (0 fail / 0 warn)
+- Scrubbed: zero em/en dashes, zero /home/ paths, zero internal IDs (SOP27/LPI-/etc), zero vendor names, zero board/prover refs
+- SOP27_WHY_PEEL_WICK_BERNOULLI.md renamed to RECURSIVE_WHY_PEEL_WICK_BERNOULLI.md

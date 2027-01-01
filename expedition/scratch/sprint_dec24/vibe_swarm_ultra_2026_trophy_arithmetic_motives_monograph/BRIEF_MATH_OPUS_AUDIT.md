@@ -1,0 +1,4 @@
+# Role: `astra-math-opus-audit` (🏆 TROPHY #7 — Adversarial Pure-Math Unification Monograph Auditor, `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run `lake build`.
+Adversarially verify EVERY cross-pillar citation against `./refs/`, police strict Law-5 `NO_FORCED_LINK` (reject any vocabulary smuggling or overstated global conjecture claims!), verify all 4 explicit realizations and all 4 minimal counterexamples with a 0-shared-code `verify_math_unification_monograph_independent.py` (standalone without `./refs/`, 3-mode parity, `0 B` stderr, `PYCACHE=0`), and write `MATH_MONOGRAPH_ADVERSARIAL_AUDIT.md` (British English, zero em/en dashes, zero `/home/` paths, zero internal IDs/model/vendor names).
+Post `[FINAL_SEAL]` ONLY when all proofs, counterexamples, citations, and `SHA256SUMS.txt` pass 100%!

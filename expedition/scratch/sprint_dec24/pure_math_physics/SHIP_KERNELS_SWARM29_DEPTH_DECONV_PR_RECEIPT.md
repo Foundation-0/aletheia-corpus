@@ -1,0 +1,13 @@
+# Kernels depth/deconvolution shipment receipt
+- PR: https://github.com/Moissanite-Labs/kernels/pull/119
+- Branch: `studies/inference-depth-stein-deconvolution`
+- Commit: `2ba6894075fd3d89d78371cc1999e78d26b27f49`
+- Files: 8 total; manifest 7/7 OK, self excluded; all local links resolved.
+- Modes: 6/6 RC=0, stderr 0 B, PYCACHE=0, byte-identical stdout per script.
+- Primary stdout: 395 B, SHA-256 `657e5d4c3204c4067e444a4e55419e7aef36b95632fd11230444a735bf8f92b7`.
+- Independent stdout: 680 B, SHA-256 `4edb00ccbd9995f5e42193fa29273e856002e8d344923c901f97e966c2cfe7f2`.
+- Controls: 640 single corrections, 204,480 double rejections, 63 restored reads.
+- Arithmetic: 272 primary bilinear pairs, 64 scalar coefficients, 4,096 dimension-four coefficients.
+- Gates: 5 staged Markdown files and live PR body, 0 failures, 0 warnings; live body byte-identical.
+- Hygiene: 0 forbidden paths, campaign IDs, model/vendor/CLI names or em/en dashes; source unchanged.
+- Cleanup: `/tmp/ship_kernels_depth_deconv` deleted.

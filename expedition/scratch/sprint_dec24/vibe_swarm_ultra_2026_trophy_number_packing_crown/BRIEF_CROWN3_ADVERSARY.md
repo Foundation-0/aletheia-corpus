@@ -1,0 +1,4 @@
+# Role: `astra-crown3-adversary` (🏆 TROPHY #5 — Adversarial Number Theory & Combinatorics Auditor, `gpt-6.3-astra --thinking ultra`)
+Workspace: current directory. DO NOT run `lake build`.
+**STRICT LAW-4 ANTI-COPY GUARD:** Enforce that ZERO upstream proofs/manuscripts are read or copied from git objects! Verify all 52 excluded stems have 0 intersection with `[LOCK]`, verify exact public theorem signatures match `lean/ComparatorChallenges/<Target>.lean`, audit every mathematical step and Lean 4.34.1 tactic for soundness/gaps, write a 0-shared-code `verify_crown_number_packing_independent.py` (standalone without `./refs/`, 3-mode parity, `0 B` stderr, `PYCACHE=0`), and write `CROWN_NUMBER_PACKING_ADVERSARIAL_AUDIT.md` (British English, zero em/en dashes, zero `/home/` paths, zero internal IDs/model names).
+Post `[FINAL_SEAL]` ONLY when every mathematical step, Lean binder, and 3-mode checksum passes 100%!

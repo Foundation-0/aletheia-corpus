@@ -11,7 +11,7 @@ def _check(x, k, B):
         raise ValueError("require nonnegative input and positive block dimensions")
 
 
-def direct(x, k, B):
+def _physical(x, k, B):
     """Execute individual cell transitions on independent sparse tapes."""
     _check(x, k, B)
     mem = ({}, {})
@@ -38,7 +38,12 @@ def direct(x, k, B):
         start = (end // k) * k
         for r in range(k):
             answer |= mem[head][start + r] << (head * k + r)
-    return code, answer
+    return (code, answer), pos, delta, mem
+
+
+def direct(x, k, B):
+    """Return the true movement code and the last updated pair of blocks."""
+    return _physical(x, k, B)[0]
 
 
 class BlockGraph:
@@ -102,7 +107,7 @@ class BlockGraph:
         return parents, transition
 
 
-def trial(x, k, B, code, core=None, tape=None, audit=None):
+def trial(x, k, B, code, core=None, tape=None, audit=None, *, chunk=1):
     """Evaluate a single movement hypothesis. Failure is exactly 1 << (2*k)."""
     graph = BlockGraph(x, k, B, code)
     if core is None:
@@ -113,25 +118,62 @@ def trial(x, k, B, code, core=None, tape=None, audit=None):
             parents, transition = graph[j]
             values.append(transition(tuple(values[p] for p in parents)))
         return values[-1]
-    plan = core.Plan(2 * k + 1, 2)
+    plan = core.Plan(2 * k + 1, 2, chunk=chunk)
     if tape is None:
         tape = [plan.size - 1] * (2 * plan.words)
     return core.evaluate(graph, B - 1, plan, tape, audit=audit)
 
 
-def solve(x, k, B, core=None, tape=None, audit=None):
+def solve(x, k, B, core=None, tape=None, audit=None, *, chunk=1):
     """Increment the movement word until all local checks pass."""
     _check(x, k, B)
     for code in range(1 << B):
-        root = trial(x, k, B, code, core, tape, audit)
+        root = trial(x, k, B, code, core, tape, audit, chunk=chunk)
         if root < 1 << (2 * k):
             return code, root
     raise ArithmeticError("no consistent movement word")
 
 
+def final_block(x, k, B, code, head, z, core=None, tape=None, audit=None, *, chunk=1):
+    """Read a final tape block by replaying only up to its last writer after validation."""
+    if head not in (0, 1) or type(z) is not int:
+        raise ValueError("expected tape 0 or 1 and integer block coordinate")
+    root = trial(x, k, B, code, core, tape, audit, chunk=chunk)
+    if root >= 1 << (2 * k):
+        raise ValueError("inconsistent movement word")
+    graph = BlockGraph(x, k, B, code)
+    mask = (1 << k) - 1
+    for j in range(B - 1, -1, -1):
+        if graph.source(head, j)[0] == z:
+            if j + 1 < B:
+                prefix = code & ((1 << (j + 1)) - 1)
+                root = trial(x, k, j + 1, prefix, core, tape, audit, chunk=chunk)
+            return (root >> (head * k)) & mask
+    return ((x >> (z * k)) & mask) if head == 0 and z >= 0 else 0
+
+
+def _check_configuration(x, k, B):
+    (code, _), positions, directions, memory = _physical(x, k, B)
+    graph = BlockGraph(x, k, B, code)
+    for head in (0, 1):
+        z, direction, _ = graph.source(head, B)
+        cell = z * k + (k - 1 if direction < 0 else 0)
+        if cell != positions[head] or direction != directions[head]:
+            raise ArithmeticError("head reconstruction failed")
+        for z in range(-B, B + 1):
+            expected = 0
+            for j in range(k):
+                i = z * k + j
+                initial = (x >> i) & 1 if head == 0 and i >= 0 else 0
+                expected |= memory[head].get(i, initial) << j
+            if final_block(x, k, B, code, head, z) != expected:
+                raise ArithmeticError("final tape mismatch")
+    return 2 * (2 * B + 1)
+
+
 def demo(core=None):
     """Exhaust movement words on small traces, stress long traces, run a revisit."""
-    trials = traces = 0
+    trials = traces = blocks = 0
     for k in range(1, 5):
         for B in range(1, 7):
             for x in range(16):
@@ -142,6 +184,7 @@ def demo(core=None):
                         raise ArithmeticError((x, k, B, code, result))
                     trials += 1
                 traces += 1
+                blocks += _check_configuration(x, k, B)
     for k in (1, 5, 12):
         for B in (37, 128):
             x = ((1 << (k * B)) - 1) // 3
@@ -169,7 +212,7 @@ def demo(core=None):
     reversed_scan = solve(x, k, B, core, dirty)
     if reversed_scan != direct(x, k, B) or (dirty is not None and tuple(dirty) != saved):
         raise ArithmeticError("reversed scan or tape restoration failed")
-    return dict(traces=traces, trials=trials, revisit=parents, solution=actual,
+    return dict(traces=traces, trials=trials, readbacks=blocks, revisit=parents, solution=actual,
                 reversed_scan=reversed_scan, catalytic=core is not None)
 
 

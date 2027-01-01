@@ -1,0 +1,22 @@
+You are an autonomous PR fast-shipper for `Foundation-0/math0`. Do NOT run `lake build`.
+Ship the verified frozen 13-file artifact bundle from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_moonshot_lean4_full_solves/` into `Foundation-0/math0` under `studies/2026-lean4-wave1-congruence-ramsey-gaussian-dim10/` on a new branch `feat/2026-lean4-wave1-congruence-ramsey-gaussian-dim10`.
+
+Exact steps:
+1. Create a fresh shallow clone of `Foundation-0/math0` in `/tmp/ship_math0_swarm42_lean4w1` (remove if pre-existing):
+   `git clone --depth 1 https://github.com/Foundation-0/math0.git /tmp/ship_math0_swarm42_lean4w1`
+   Create branch `feat/2026-lean4-wave1-congruence-ramsey-gaussian-dim10`.
+2. Copy ONLY the 13 files listed in `SHA256SUMS.txt` (NO `BRIEF_*.md`, NO `refs/`, NO `SOP27_*.md` symlink) from `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/vibe_swarm_ultra_moonshot_lean4_full_solves/` into `studies/2026-lean4-wave1-congruence-ramsey-gaussian-dim10/`.
+3. Add a concise `README.md` in `studies/2026-lean4-wave1-congruence-ramsey-gaussian-dim10/` clearly stating:
+   - Exact contents: three full standalone Lean 4 target source modules (`FiniteCongruenceGraph_Solution.lean`, `EuclideanRamseyNine_Solution.lean`, `GaussianFiniteEntropy_Solution.lean`) plus the `DimensionTenPair_Lemmas.lean` blueprint up to `pair_from_two_primes` with compact integer certificates (`1,296` ordered divisibilities, `241` integral quotients, two-sided inverse, both residue cycle types).
+   - Honest scope tag: all four `.lean` modules are currently `uncompiled_source` (static zero-`sorry`/zero-axiom/zero-`native_decide` source verified by three exact stdlib verifiers; `OAI.DimensionTen.main_pair` remains open pending the final `eliminant.integralNormalization` lift and full `lake build` + `leanchecker --fresh` compilation).
+   - How to run the standalone exact Python verifiers (`python3 -I -B verify_dimension_blueprint.py`, `python3 -I -B verify_lean4_solutions_independent.py`, `python3 -I -B verify_lean4_solutions_static.py`).
+4. Sanitize ALL `.md` and `.py` files in the destination folder (keep the four `.lean` source files intact unless there is a literal `/home/` host path or internal campaign ID/model name — inspect first!):
+   - ZERO `/home/` or `/Users/` host paths
+   - ZERO internal campaign IDs (`Track S*`, `LPI-*`, `SOP-*`, `Swarm #*`, `EXP-Q*`, `CS-*`, `AUDIT-*`, `K-0*`)
+   - ZERO model/CLI/vendor names (`codex`, `astra`, `vibe`, `mistral`, `claude`, `opus`, `sonnet`, `gemini`, `neon`, `gpt-6`, `aletheia`)
+   - ZERO em/en dashes (`—` / `–`) in `README.md` and prose `.md` files (use ASCII hyphens, commas, or colons; British spelling).
+5. Run all standalone Python verifiers in the destination folder WITHOUT any `./refs/` symlink! Note: `verify_lean4_solutions_static.py` or `verify_lean4_solutions_independent.py` may have a strict mode expecting `main_pair` (which exits 1 when `main_pair` is absent — check its flags/behaviour and ensure the documented default command passes cleanly OR clearly document its expected diagnostic output; do NOT weaken mathematical checks!). Verify 3-mode parity (`-I -B`, `-I -O -B`, `-I -B -W error`, `0 B` stderr, `PYCACHE=0`) on `verify_dimension_blueprint.py` and the default checks, and regenerate `SHA256SUMS.txt` covering all shipped files in the study folder.
+6. Run `python3 -I -B [REDACTED_SECRET:unix_home_path]/.agents/skills/apros/scripts/verify_apros_gate.py --dupes --strict` on `README.md` and `PR_BODY.md` (write PR body to `/tmp/ship_math0_swarm42_pr_body.md`) and fix until `0/0` violations!
+7. Commit cleanly, `git push -u origin feat/2026-lean4-wave1-congruence-ramsey-gaussian-dim10`, and open the PR on `Foundation-0/math0` with `gh pr create --repo Foundation-0/math0 --base main --head feat/2026-lean4-wave1-congruence-ramsey-gaussian-dim10 --title "Add Lean 4 Wave 1 study: finite congruence graphs, 9-point Euclidean Ramsey, Gaussian finite entropy, and dimension-10 blueprint" --body-file /tmp/ship_math0_swarm42_pr_body.md`.
+8. Write a compact receipt (`<=30` lines) to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/pure_math_physics/SHIP_MATH0_SWARM42_LEAN4W1_PR_RECEIPT.md` containing: PR URL, PR number, branch name, commit SHA, `apros` check result, verifier results, and `SHA256SUMS.txt` verification status.
+9. Clean up `/tmp/ship_math0_swarm42_lean4w1` only after confirming the PR URL is live.
