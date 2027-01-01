@@ -1,0 +1,6464 @@
+
+
+ReDAPT: Recurrent Depth Adaptation for Large Reasoning Models
+
+- 
+
+- 
+
+- 
+
+- 
+
+- 
+
+- 
+
+- 
+- 
+
+- 
+
+Skip to main content
+
+ Title:
+
+Content selection saved. Describe the issue below:
+
+ Description:
+
+ License: CC BY 4.0
+
+arXiv:2612.44397v1 [cs.LG] 28 Dec 2026
+
+# ReDAPT: Recurrent Depth Adaptation for Large Reasoning Models
+
+Yecheng Wu
+
+Affiliation: Massachusetts Institute of Technology
+
+Correspondence to: wyc557@mit.edu
+
+Song Han
+
+Affiliation: Massachusetts Institute of Technology
+
+Affiliation: NVIDIA
+
+Han Cai
+
+Affiliation: NVIDIA
+
+Abstract
+
+Looped Transformers give each token more computation by applying the
+same layers repeatedly. Existing approaches typically train looped models
+from scratch or adapt pretrained base models to use loops. We introduce
+ReDAPT, a two-stage pipeline that converts fully post-trained
+non-recurrent Transformers into looped models with three passes through
+their middle layers. Supervised fine-tuning (SFT) first adapts the
+model to recurrence. On-policy distillation (OPD) then uses feedback
+on the model’s own responses to help it reason more effectively
+with the added depth. We apply ReDAPT to six models across
+the Qwen3, OLMo 3, and Ministral 3 families, ranging from a 1.7B
+dense model to a 30B mixture-of-experts model.
+The average gains over the starting models are 13.4 percentage
+points on competition math and 19.3 points on code generation
+for all six models, and 17.1 points on multi-turn tool use
+for the four Qwen3 models. With the same training recipe, the
+looped models also outperform their non-recurrent counterparts
+in all three domains.
+We find that (1) SFT teaches the model to use recurrent
+depth, (2) recurrence shifts OPD gains toward harder math
+problems, and (3) the same OPD update improves accuracy more
+in the later passes than in the first. Together, our experiments
+establish ReDAPT as an effective route for
+converting existing reasoning models into stronger looped models. Code is released at https://github.com/jet-ai-projects/ReDAPT.
+
+Keywords: Recurrent transformers, on-policy distillation, reasoning models
+
+## 1 Introduction
+
+Reasoning LLMs can solve difficult problems by writing out
+intermediate steps in a chain of thought (Yang et al., 2025; Wei et al., 2022).
+Recent work on looped Transformers explores whether models can
+also reason step by step in their hidden
+states (Geiping et al., 2025; Wang et al., 2026a; Saunshi et al., 2025).
+Before predicting each token, a looped Transformer makes several
+passes through a shared block of layers (Dehghani et al., 2019).
+Each pass can refine the representation produced by the previous one.
+
+Language models can learn to use these repeated passes during
+pretraining (Geiping et al., 2025; Zhu et al., 2026). Loops can also be
+introduced later, when a pretrained base model undergoes
+supervised fine-tuning (SFT) on reasoning
+traces (Zhao et al., 2026b; Sukthanker and Cameron, 2026).
+Even then, the model learns to use loops as it learns to
+generate chains of thought. Neither approach draws on the
+strengths of a fully post-trained LLM, which already excels
+at challenging reasoning tasks without loops (Yang et al., 2025).
+This motivates our central question:
+How can we use post-training to turn such a model into a
+looped model while further improving its reasoning ability?
+
+Figure 1: ReDAPT improves performance on math, code, and multi-turn tool use.
+By adapting models to recurrence with SFT and then refining their reasoning
+with OPD, ReDAPT outperforms both the starting models and their
+non-recurrent counterparts trained with the same recipe.
+Full results are reported in Tab. 1.
+
+Since the starting model can already generate high-quality
+solutions, we first test whether it can learn to use the extra
+depth through on-policy distillation (OPD). In OPD, a teacher
+provides token-level feedback on the model’s own
+responses (Agarwal et al., 2024; Gu et al., 2024).
+We compare Qwen3-4B with a looped variant that uses
+LoopRes (Zhao et al., 2026b). On HMMT25, OPD alone yields
+51.35% accuracy for the original model but completely fails for the
+looped model.
+This contrast suggests that even a strong reasoning model
+cannot learn to use the extra passes through OPD alone.
+After SFT, however, OPD raises the looped model’s accuracy
+to 62.81%, well above the 54.69% achieved by the
+non-recurrent model trained with the same recipe.
+
+These results motivate ReDAPT, a two-stage pipeline that
+combines SFT and OPD for recurrent depth adaptation.
+During SFT, the model learns to use recurrent depth by imitating
+expert demonstrations. During OPD, it learns from teacher feedback
+on the solutions it generates with the loop.
+On AIME 2026, our looped Qwen3-8B achieves 86.35% accuracy,
+greatly improving upon both the 68.44% accuracy of our
+non-recurrent starting model and the 75.42% it reaches
+with OPD alone. This result also surpasses the looped
+model’s 79.38% with SFT alone and the original model’s
+80.52% with the full recipe, suggesting that recurrence and
+two-stage post-training are complementary. To understand why,
+we analyze how recurrence interacts with SFT and OPD. We
+highlight three main findings.
+
+SFT teaches the model to use recurrent depth.
+After we convert the model to a looped architecture, OPD alone
+cannot teach it to use the extra passes, while SFT is necessary
+to drive this adaptation.
+We observe that SFT strengthens activations in later passes
+relative to the first, while OPD preserves this pattern.
+This may explain why SFT helps models adapt to recurrent reasoning.
+
+Recurrence shifts OPD gains toward harder problems.
+Compared with non-recurrent models, looped models gain more
+from OPD on hard problems. Recurrent depth increases the
+student’s capacity to learn from the teacher, while OPD
+helps the student use that depth effectively.
+
+The same OPD update helps more in later passes.
+We find that the OPD update to the shared layers has little
+effect in the first pass but yields substantial gains in both
+later passes, especially the second. We hypothesize that OPD
+helps the model solve hard problems by refining the reasoning
+strategy it develops in the first pass.
+
+We conduct extensive experiments to evaluate the generality of our
+method. We apply this two-stage pipeline to six post-trained models
+from the Qwen3, OLMo 3, and Ministral 3 families (Yang et al., 2025; Team Olmo et al., 2026; Liu et al., 2026), covering dense and
+mixture-of-experts architectures. Our training and evaluation span
+competition math, code generation, and multi-turn tool use.
+Figure 1 compares four models. Across all six starting models,
+ReDAPT gains an average of
+13.4 points on competition math and 19.3 points on
+code generation. The four converted Qwen3 models gain 17.1 points on
+BFCL multi-turn tasks (Patil et al., 2025). Notably, conversion raises
+Qwen3-30B-A3B’s mean math accuracy from 66.11% to 85.00% and
+Ministral-3-8B-Reasoning’s LiveCodeBench v6 accuracy from 29.58% to 66.41%.
+The looped Qwen3 models also greatly outperform non-recurrent counterparts
+trained with the same post-training recipe across all domains.
+These results demonstrate ReDAPT as an effective way to turn existing
+reasoning models into stronger looped models.
+
+Figure 2: Overview of ReDAPT.
+We first convert a post-trained reasoning model into a looped student by running
+its middle layers three times per token with shared weights. Stage 1 (SFT): The student learns to use all three passes to predict the next token yty_{t}
+from the prefix. Stage 2 (OPD).
+The adapted student generates a response to prompt xx. At each step,
+we use log-probability differences between two frozen teacher anchors
+to reweight the student’s distribution bb. We then train the student to
+match the resulting target qq.
+
+## 2 Related Work
+
+#### Looped Transformers.
+
+Sharing layers across depth enables iterative computation in
+Transformers (Dehghani et al., 2019; Dabre and Fujita, 2019; Giannou et al., 2023; Yang et al., 2024; Saunshi et al., 2025; Kohli et al., 2026).
+Recent work trains language models with depth recurrence during
+pretraining (Geiping et al., 2025; Alabdulmohsin and Zhai, 2025; Zhu et al., 2026; Prairie et al., 2026; Gao et al., 2026),
+allocates recurrent depth adaptively (Bae et al., 2025b; Jeddi et al., 2026; Fu et al., 2026a; Wei et al., 2026),
+and studies or improves computation within individual
+passes (Yang et al., 2026; Williams et al., 2026; Kaissis et al., 2026; Yu et al., 2026a; Chen et al., 2026a).
+Another line adds loops to pretrained
+models (Bae et al., 2025a; Park et al., 2026; Chen et al., 2026c; Zeng et al., 2026; Sukthanker and Cameron, 2026; McLeish et al., 2026; Xie et al., 2026).
+ReDAPT adopts LoopRes (Zhao et al., 2026b) as its loop architecture
+and adapts fully post-trained reasoning models to benefit from the added depth.
+
+#### On-Policy Distillation.
+
+OPD builds on knowledge distillation (Hinton et al., 2015; Kim and Rush, 2016)
+and imitation learning (Ross et al., 2011; Lin et al., 2020)
+by supervising student-generated rollouts (Gu et al., 2024; Agarwal et al., 2024).
+Recent work improves distillation objectives (Ko et al., 2024; Jin et al., 2026),
+studies when teacher feedback helps (Fu et al., 2026b; Li et al., 2026b; Wang et al., 2026b),
+and caches supervision for offline updates (Wu et al., 2026b; Wu et al., 2026a; Sun et al., 2026).
+Multi-teacher methods combine specialists (Ma et al., 2026; Chen et al., 2026b).
+Self-distillation constructs teachers using privileged
+information (Zhao et al., 2026a; Shenfeld et al., 2026; Hübotter et al., 2026; Penaloza et al., 2026)
+or a weakened copy (Wu et al., 2026d). Direct On-Policy Distillation (DOPD) and related weak-to-strong methods
+use differences in token log probabilities between paired models as
+supervision (Feng et al., 2026; Yu et al., 2026b; Gu et al., 2026).
+For looped models, prior work applies OPD during
+conversion (Huang et al., 2026a) or distills the final pass into an
+earlier one (Wang et al., 2026a).
+ReDAPT uses Lightning Weave’s offline DOPD with the tilted-target
+objective (Wu et al., 2026c).
+We study how recurrence changes which problems benefit from OPD
+and how each pass uses the shared update.
+
+## 3 ReDAPT: Recurrent Depth Adaptation for Large Reasoning Models
+
+As Figure 2 shows, ReDAPT converts a fully
+post-trained reasoning model by applying
+its middle layers three times per token with shared weights. The same
+layers must now process representations from their own earlier
+passes. We first adapt the model to this computation on worked
+solutions. We then use on-policy distillation to improve its
+predictions on trajectories it generates with the adapted loop.
+
+### 3.1 Introducing Recurrence
+
+For a transformer with LL layers, we use the first ⌊L/4⌋\lfloor L/4\rfloor
+layers as the prelude PP and the last ⌊L/4⌋\lfloor L/4\rfloor as the coda
+CC. We split the remaining layers into two blocks that together form
+the recurrent core. We initialize them from the starting weight
+and adopt LoopRes (Zhao et al., 2026b) to let each pass read both the
+prelude output and the previous pass.
+
+For an embedding sequence xx, let h=P⁡(x)h=P(x) and let BsB_{s} be the two
+block outputs from pass ss. With B0=∅B_{0}=\varnothing, the recurrent
+computation and final readout are
+
+| 
+ | 
+ | Bs\displaystyle B_{s}
+ | =F(h,Bs−1;W,ϕs),s=1,2,3,\displaystyle=F(h,B_{s-1};W,\phi_{s}),\quad s=1,2,3,
+ | 
+ | (1)
+
+| 
+ | 
+ | z\displaystyle z
+ | =C⁡(Read⁡(h,B2,B3)).\displaystyle=C\bigl(\mathrm{Read}(h,B_{2},B_{3})\bigr).
+ | 
+ | (2)
+
+All three passes share the original core weights WW. The residual
+vectors ϕs\phi_{s} let each pass learn how to weight its input sources.
+The coda receives a learned combination of the prelude and the last
+two passes, and the language modeling head predicts the next token
+from zz. With LcoreL_{\mathrm{core}} layers in the core, the model
+requires L+2​LcoreL+2L_{\mathrm{core}} layer evaluations per token.
+Appendix B.1 details the residual reads and decoding caches.
+
+### 3.2 SFT for Recurrent Adaptation
+
+Supervised fine-tuning (SFT) adapts the shared layers to process
+representations from their own earlier passes. Following
+LoopRes (Zhao et al., 2026b), we condition predictions on
+demonstration prefixes and minimize next-token cross-entropy at the
+final output. The loss backpropagates through all three passes and
+updates the model weights and the new residual vectors together.
+
+In Section 5.1, we show that SFT is necessary
+for the model to learn to use recurrent depth. After SFT, the
+model shifts from its original single-pass mode to reasoning
+across all three passes while OPD alone cannot induce this shift.
+
+### 3.3 OPD for Stronger Recurrent Reasoning
+
+On-policy distillation (OPD) improves the adapted model using
+feedback on responses it generates with all three passes active.
+At a fixed student-generated prefix, let bb be the generating
+student’s next-token distribution and T−T^{-} and T+T^{+} be the reference
+and post-trained teacher distributions. Direct On-Policy Distillation
+(DOPD) (Feng et al., 2026) uses the log-probability difference
+r⁡(v)=log⁡T+​(v)−log⁡T−​(v)r(v)=\log T^{+}(v)-\log T^{-}(v) as the signal for token vv.
+
+Following Lightning Weave (Wu et al., 2026c), we form a tilted target
+on A=K∪{⊥}A=K\cup\{\bot\}, where KK contains the 16 highest-probability
+tokens under bb and ⊥\bot collects the remaining probability mass.
+With r⁡(⊥)=0r(\bot)=0 and α=2\alpha=2, the target is
+
+| 
+ | 
+ | q⁡(v)=b⁡(v)​exp⁡(r⁡(v)/α)∑u∈Ab⁡(u)​exp⁡(r⁡(u)/α),v∈A.q(v)=\frac{b(v)\exp(r(v)/\alpha)}{\sum_{u\in A}b(u)\exp(r(u)/\alpha)},\quad v\in A.
+ | 
+ | (3)
+
+Let pθp_{\theta} be the current student’s distribution over the same
+17 outcomes. We fit qq with the per-token loss
+
+| 
+ | 
+ | ℓ⁡(θ)=α2​mb​∑v∈Ab⁡(v)​(log⁡pθ​(v)−log⁡q⁡(v))2,\ell(\theta)=\frac{\alpha}{2m_{b}}\sum_{v\in A}b(v)\bigl(\log p_{\theta}(v)-\log q(v)\bigr)^{2},
+ | 
+ | (4)
+
+where mb=∑v∈Kb⁡(v)m_{b}=\sum_{v\in K}b(v). We apply the loss at the final output
+and keep the prefixes and targets fixed within each 200-update OPD
+block. The updated student generates fresh trajectories for the next
+block (Appendix B.3).
+
+Section 5.2 shows that after SFT, looped models
+gain more from OPD on hard problems than their non-recurrent
+counterparts. In Section 5.3, we find that the same
+OPD update yields little benefit in the first pass but substantial
+gains in both later passes, especially the second.
+Our analysis suggests that the extra computation from recurrence
+helps the student better absorb knowledge from the teacher, while OPD in turn strengthens reasoning in recurrent passes.
+
+## 4 Experiments
+
+Table 1: Main results across six reasoning models.
+On all 34 model–benchmark pairs, ReDAPT outperforms both the
+starting model and the non-recurrent baseline trained with the same
+SFT and OPD recipe. We report math accuracy (Avg@32), code accuracy
+(Avg@4), and BFCL success rates in percent. Avg. covers the five math
+and code benchmarks. Bold and underline mark the best and second-best
+scores per model. Blue highlights ReDAPT. *We evaluate these
+models on math and code only.
+ReDAPT outperforms all baselines on average in each evaluated task
+domain, setting the performance frontier across different model architectures and scales.
+
+| 
+ | 
+
+Model
+
+ | Method
+ | Math
+ | LiveCodeBench
+ | BFCL
+ | Avg.
+
+| 
+ | AIME25
+ | AIME26
+ | HMMT25
+ | v5
+ | v6
+ | Multi-turn
+
+| 
+ | 
+
+Qwen3-1.7B
+
+ | Original
+ | 35.52
+ | 37.40
+ | 21.98
+ | 33.69
+ | 30.34
+ | 12.88
+ | 31.79
+
+| 
+ | + OPD
+ | 46.77
+ | 49.79
+ | 30.94
+ | 43.55
+ | 34.73
+ | 18.50
+ | 41.16
+
+| 
+ | + SFT
+ | 22.50
+ | 20.42
+ | 11.77
+ | 11.38
+ | 13.36
+ | 21.50
+ | 15.89
+
+| 
+ | + SFT + OPD
+ | 37.40
+ | 36.88
+ | 16.98
+ | 35.84
+ | 32.44
+ | 30.88
+ | 31.91
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 38.65
+ | 43.44
+ | 23.96
+ | 23.48
+ | 19.66
+ | 32.50
+ | 29.83
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 50.63
+ | 60.10
+ | 32.29
+ | 50.36
+ | 41.79
+ | 38.63
+ | 47.03
+
+| 
+ | 
+
+Qwen3-4B
+
+ | Original
+ | 64.69
+ | 65.21
+ | 45.52
+ | 54.30
+ | 47.33
+ | 32.88
+ | 55.41
+
+| 
+ | + OPD
+ | 75.73
+ | 75.31
+ | 51.35
+ | 61.20
+ | 52.86
+ | 39.25
+ | 63.29
+
+| 
+ | + SFT
+ | 57.60
+ | 61.98
+ | 40.21
+ | 43.28
+ | 39.69
+ | 38.00
+ | 48.55
+
+| 
+ | + SFT + OPD
+ | 67.50
+ | 75.00
+ | 54.69
+ | 65.86
+ | 56.87
+ | 44.25
+ | 63.98
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 71.77
+ | 75.73
+ | 54.17
+ | 51.08
+ | 42.56
+ | 43.00
+ | 59.06
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 76.35
+ | 82.71
+ | 62.81
+ | 68.19
+ | 60.11
+ | 46.38
+ | 70.04
+
+| 
+ | 
+
+Qwen3-8B
+
+ | Original
+ | 68.65
+ | 68.44
+ | 43.85
+ | 56.81
+ | 48.85
+ | 41.50
+ | 57.32
+
+| 
+ | + OPD
+ | 77.60
+ | 75.42
+ | 56.15
+ | 64.78
+ | 55.73
+ | 47.13
+ | 65.94
+
+| 
+ | + SFT
+ | 66.77
+ | 69.58
+ | 47.50
+ | 55.56
+ | 44.85
+ | 46.25
+ | 56.85
+
+| 
+ | + SFT + OPD
+ | 77.60
+ | 80.52
+ | 59.90
+ | 71.86
+ | 61.83
+ | 50.63
+ | 70.34
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 77.71
+ | 79.38
+ | 61.88
+ | 63.35
+ | 52.86
+ | 47.00
+ | 67.03
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 83.96
+ | 86.35
+ | 69.69
+ | 75.54
+ | 67.18
+ | 51.88
+ | 76.54
+
+| 
+ | 
+
+Qwen3-30B-A3B
+
+ | Original
+ | 73.02
+ | 71.98
+ | 53.33
+ | 61.56
+ | 55.73
+ | 32.63
+ | 63.12
+
+| 
+ | + OPD
+ | 80.83
+ | 82.81
+ | 61.67
+ | 66.85
+ | 58.40
+ | 40.13
+ | 70.11
+
+| 
+ | + SFT
+ | 76.35
+ | 80.73
+ | 61.88
+ | 64.52
+ | 56.49
+ | 45.63
+ | 67.99
+
+| 
+ | + SFT + OPD
+ | 83.02
+ | 84.79
+ | 68.23
+ | 75.09
+ | 67.75
+ | 49.63
+ | 75.78
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 82.40
+ | 85.31
+ | 69.90
+ | 67.47
+ | 62.21
+ | 47.88
+ | 73.46
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 87.29
+ | 90.21
+ | 77.50
+ | 78.05
+ | 72.33
+ | 51.38
+ | 81.07
+
+| 
+ | 
+
+OLMo-3-7B-
+Think
+
+ | Original
+ | 68.02
+ | 72.50
+ | 45.00
+ | 55.02
+ | 49.24
+ | —
+ | 57.96*
+
+| 
+ | + OPD
+ | 75.83
+ | 73.44
+ | 52.92
+ | 51.16
+ | 43.70
+ | —
+ | 59.41*
+
+| 
+ | + SFT
+ | 57.19
+ | 62.50
+ | 44.48
+ | 44.89
+ | 41.22
+ | —
+ | 50.06*
+
+| 
+ | + SFT + OPD
+ | 68.33
+ | 69.90
+ | 50.83
+ | 58.06
+ | 53.63
+ | —
+ | 60.15*
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 70.63
+ | 70.00
+ | 52.60
+ | 52.96
+ | 43.51
+ | —
+ | 57.94*
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 77.81
+ | 75.63
+ | 56.15
+ | 66.49
+ | 61.26
+ | —
+ | 67.47*
+
+| 
+ | 
+
+Ministral-3-8B-
+Reasoning
+
+ | Original
+ | 78.85
+ | 82.40
+ | 59.38
+ | 27.87
+ | 29.58
+ | —
+ | 55.61*
+
+| 
+ | + OPD
+ | 75.94
+ | 80.31
+ | 61.56
+ | 38.71
+ | 35.31
+ | —
+ | 58.37*
+
+| 
+ | + SFT
+ | 67.19
+ | 70.63
+ | 49.69
+ | 51.70
+ | 47.52
+ | —
+ | 57.34*
+
+| 
+ | + SFT + OPD
+ | 73.02
+ | 75.52
+ | 52.81
+ | 64.25
+ | 59.16
+ | —
+ | 64.95*
+
+| 
+ |  
+
+| 
+ | 
+ | + SFT
+ | 78.44
+ | 81.56
+ | 63.33
+ | 61.56
+ | 55.15
+ | —
+ | 68.01*
+
+| 
+ | 
+
++LoopRes
+
+ | + SFT + OPD
+ | 80.63
+ | 83.75
+ | 63.02
+ | 70.52
+ | 66.41
+ | —
+ | 72.87*
+
+### 4.1 Setup
+
+#### Models and baselines.
+
+We evaluate Qwen3-1.7B, 4B, 8B, and 30B-A3B (Yang et al., 2025),
+OLMo-3-7B-Think (Team Olmo et al., 2026), and
+Ministral-3-8B-Reasoning (Liu et al., 2026). These six post-trained
+reasoning models include dense and mixture-of-experts architectures.
+For each model, we train recurrent and non-recurrent students with the same SFT
+demonstrations, OPD prompts, and anchor pairs. Each student generates
+its own OPD trajectories. We also evaluate the starting model and its
+OPD-only variant. We denote the non-recurrent and recurrent checkpoints
+by N0\mathrm{N}_{0} and R0\mathrm{R}_{0} after SFT and by N1\mathrm{N}_{1} and R1\mathrm{R}_{1} after OPD.
+
+#### Training data.
+
+For SFT, we draw 70% of the training data from
+Logics-STEM (Xu et al., 2026a) for mathematical reasoning,
+25% from TESSY-Code (Huang et al., 2026b) for code generation,
+and 5% from EnvFactory (Xu et al., 2026b) demonstrations
+for multi-turn tool use. This yields a mixture of 96,000 training samples.
+For OPD, we collect student trajectories on Skywork-OR1-RL-Data (He et al., 2025)
+for math, KlearReasoner-CodeSub-15K (Su et al., 2026) for code, and
+EnvFactory tasks for multi-turn function calling.
+
+#### Training settings.
+
+We run 12,000 SFT updates with a global batch size of 16 and a peak
+learning rate of 3×10−53\times 10^{-5}. For OPD, we use a global batch size
+of 64 and a constant learning rate of 10−610^{-6}. We run 400 OPD updates
+on math and then 200 on code. The four Qwen3 models receive another
+200 OPD updates on multi-turn function calling. Because OLMo-3-7B-Think
+and Ministral-3-8B-Reasoning lack support for these tasks, we skip
+this OPD stage for both models.
+We sample OPD rollouts at temperature 1.0 with a limit of 2,048
+generated tokens per response or multi-turn episode.
+Every 200 OPD updates, we refresh the cache for the next block by
+generating trajectories from the updated student and rescoring them
+with the anchors. Appendix B gives the optimization
+and sampling settings.
+
+#### Anchor pairs.
+
+For Qwen3 models, we use Qwen3-8B-Base and Klear-Reasoner-8B for
+math and code, and Qwen3-30B-A3B-Base and Qwen3-30B-A3B-Thinking-2507
+for function calling. For OLMo-3-7B-Think, we use Qwen3-30B-A3B-Base
+and Qwen3-30B-A3B-Thinking-2507 for math and code. For
+Ministral-3-8B-Reasoning, we use Ministral-3-14B-Base-2512 and
+Ministral-3-14B-Reasoning-2512 for math and code.
+
+#### Benchmarks and metrics.
+
+For competition math, we use AIME 2025 and 2026 (Mathematical Association of America, 2026)
+and the February 2025 HMMT (Harvard–MIT Mathematics Tournament, 2025), averaging accuracy
+over 32 responses per problem. For code generation, we use
+LiveCodeBench v5 and v6 (Jain et al., 2025), averaging
+accuracy over four programs per problem. For tool use, we report the
+success rate over 800 BFCL v3 multi-turn
+conversations (Patil et al., 2025). We set the maximum generation
+length to 81,920 tokens for all benchmark evaluations.
+Appendix C gives further details on the benchmarks and
+evaluation settings.
+
+### 4.2 Results
+
+Table 1 shows that all six converted models outperform
+their starting models on every evaluated benchmark. On average,
+ReDAPT raises accuracy by 13.4 percentage points on competition
+math and 19.3 points on code generation across all six models,
+and by 17.1 points on BFCL across the four Qwen3 models.
+The gain in the five-benchmark average ranges from 9.51 points
+for OLMo-3-7B-Think to 19.22 points for Qwen3-8B.
+
+#### Comparison with matched non-recurrent models.
+
+With the same SFT and OPD recipe, recurrence improves downstream
+performance for all 34 model–benchmark pairs.
+The gains average 9.1 points on math and 6.3 points
+on code across the six models, and 3.2 points on BFCL across the
+four Qwen3 models. Notably, all six looped models achieve higher
+mean math accuracy with SFT alone than their non-recurrent
+counterparts do with both SFT and OPD. As our Qwen3 analysis in
+Sections 5.1 and 5.2 shows, SFT
+teaches the model to use the extra passes to solve a wider range
+of hard problems. OPD then helps it solve them more reliably.
+
+#### Comparison with SFT-only looped models.
+
+All six looped models improve further with OPD, gaining an
+average of 6.4 points on competition math and 15.1 points on
+code generation. The four Qwen3 models also gain an average of
+4.5 points on BFCL multi-turn tool use.
+In section 5.2, we will show that OPD expands the range of
+problems that looped models can solve, with the largest
+gains on the harder ones. In Section 5.3, we trace
+these gains primarily to the recurrent passes.
+
+Figure 3: Performance on LiveCodeBench v6 across generation budgets.
+We compare ReDAPT with five baselines at budgets from 8K to 82K tokens.
+ReDAPT leads on all three models at 32K and above. From 32K to 64K,
+its lead over the strongest baseline widens on each model, rising from
+4.45 to 5.85 percentage points on average.
+
+#### Performance across generation budgets.
+
+We also compare ReDAPT with five baselines at generation
+budgets ranging from 8K to 82K tokens. Figure 3
+shows the results on LiveCodeBench v6 for Qwen3-8B,
+Qwen3-30B-A3B, and Ministral-3-8B-Reasoning. At 32K tokens
+and above, ReDAPT outperforms all five baselines. Doubling
+the budget from 32K to 64K widens its lead over the strongest
+baseline on all three models, from 4.45 to 5.85 points on
+average. During SFT, ReDAPT may help models better capture
+the reasoning patterns in long chains of thought distilled
+from teachers, making longer generations more effective.
+
+Table 2: Performance of Qwen3-8B across recurrent depths.
+We train separate models with SFT and OPD at each depth. Average accuracy peaks at 76.54% with three passes. A fourth pass improves code scores but lowers scores on other tasks.
+
+| 
+ | Variant
+ | Math
+ | LiveCodeBench
+ | 
+
+BFCL
+
+ | 
+
+Avg.
+
+| 
+ | 
+
+AIME25
+
+ | 
+
+AIME26
+
+ | 
+
+HMMT25
+
+ | 
+
+v5
+
+ | 
+
+v6
+
+ | 
+
+Multi-turn
+
+ | 
+
+| 
+ | Original
+ | 
+
+68.65
+
+ | 
+
+68.44
+
+ | 
+
+43.85
+
+ | 
+
+56.81
+
+ | 
+
+48.85
+
+ | 
+
+41.50
+
+ | 
+
+57.32
+
+| 
+ | Non-recurrent
+ | 
+
+77.60
+
+ | 
+
+80.52
+
+ | 
+
+59.90
+
+ | 
+
+71.86
+
+ | 
+
+61.83
+
+ | 
+
+50.63
+
+ | 
+
+70.34
+
+| 
+ | 2 passes
+ | 
+
+81.98
+
+ | 
+
+85.31
+
+ | 
+
+66.67
+
+ | 
+
+75.09
+
+ | 
+
+69.27
+
+ | 
+
+50.75
+
+ | 
+
+75.66
+
+| 
+ | 3 passes
+ | 
+
+83.96
+
+ | 
+
+86.35
+
+ | 
+
+69.69
+
+ | 
+
+75.54
+
+ | 
+
+67.18
+
+ | 
+
+51.88
+
+ | 
+
+76.54
+
+| 
+ | 4 passes
+ | 
+
+81.04
+
+ | 
+
+84.58
+
+ | 
+
+66.67
+
+ | 
+
+76.52
+
+ | 
+
+69.66
+
+ | 
+
+51.50
+
+ | 
+
+75.69
+
+#### Performance across recurrent depths.
+
+When adapting a base model to a looped architecture,
+Zhao et al. (2026b) find that performance begins to
+plateau after several passes.
+We observe a similar limit at a shallower depth with ReDAPT. As Table 2
+shows, average accuracy for Qwen3-8B peaks at 76.54% with
+three passes. With a fourth pass, performance declines on
+some downstream tasks. We therefore use three passes as
+our default setting.
+
+## 5 Analysis
+
+We analyze how ReDAPT turns extra computation per token into
+better reasoning. We ask how SFT helps the model use extra passes,
+whether recurrence unlocks more of OPD’s potential, and how OPD
+interacts with each pass. Appendix A analyzes how
+each pass affects the output.
+
+#### Experimental setup.
+
+We study the four Qwen3 models in Table 1. At each
+scale, we initialize the non-recurrent and looped models from the
+same checkpoint and use the same post-training settings. We
+compare the two models after SFT, N0\mathrm{N}_{0} and R0\mathrm{R}_{0}, and after
+OPD, N1\mathrm{N}_{1} and R1\mathrm{R}_{1}. For competition math and code generation,
+we follow the evaluation protocol in Section 4.1.
+
+### 5.1 SFT Teaches the Model to Use Recurrent Depth
+
+Table 3: Effect of SFT on recurrent adaptation.
+We report mean accuracy (%) across AIME25, AIME26, and HMMT25.
+(a) Both looped models collapse with OPD alone but
+perform best with SFT followed by OPD.
+(b) With OPD alone, neither model adapts to recurrence,
+and each extra pass lowers accuracy. SFT shifts both models
+from favoring one pass to relying on all three.
+(c) Performance of Qwen3-8B across SFT steps. Accuracy rises from 3,000 to 12,000
+steps as both variants learn the reasoning patterns in the data
+and the looped model adapts to recurrence. OPD further boosts the performance of every SFT model.
+
+ | 
+
+| 
+ | (a) Post-training with and without recurrence
+
+| 
+ | Method
+ | Qwen3-4B
+ | Qwen3-8B
+
+| 
+ | 
+
+Non-rec.
+
+ | 
+
+Looped
+
+ | 
+
+Non-rec.
+
+ | 
+
+Looped
+
+| 
+ | Original
+ | 
+
+58.47
+
+ | 
+
+–
+
+ | 
+
+60.31
+
+ | 
+
+–
+
+| 
+ | OPD only
+ | 
+
+67.47
+
+ | 
+
+0.07
+
+ | 
+
+69.72
+
+ | 
+
+1.46
+
+| 
+ | SFT only
+ | 
+
+53.26
+
+ | 
+
+67.22
+
+ | 
+
+61.28
+
+ | 
+
+72.99
+
+| 
+ | SFT + OPD
+ | 
+
+65.73
+
+ | 
+
+73.96
+
+ | 
+
+72.67
+
+ | 
+
+80.00
+
+ | 
+
+| 
+ | (b) Effect of extra passes at inference
+
+| 
+ | Method
+ | Qwen3-4B
+ | Qwen3-8B
+
+| 
+ | 
+
+1 pass
+
+ | 
+
+2 passes
+
+ | 
+
+3 passes
+
+ | 
+
+1 pass
+
+ | 
+
+2 passes
+
+ | 
+
+3 passes
+
+| 
+ | OPD only
+ | 
+
+36.49
+
+ | 
+
+7.92
+
+ | 
+
+0.07
+
+ | 
+
+49.34
+
+ | 
+
+35.14
+
+ | 
+
+1.46
+
+| 
+ | SFT only
+ | 
+
+0.17
+
+ | 
+
+3.75
+
+ | 
+
+67.22
+
+ | 
+
+0.07
+
+ | 
+
+4.10
+
+ | 
+
+72.99
+
+ | 
+
+| 
+ | (c) Effect of SFT duration on Qwen3-8B
+
+| 
+ | SFT steps
+ | Before OPD
+ | After OPD
+
+| 
+ | 
+
+Non-rec.
+
+ | 
+
+Looped
+
+ | 
+
+Non-rec.
+
+ | 
+
+Looped
+
+| 
+ | 0
+ | 
+
+60.31
+
+ | 
+
+0.00
+
+ | 
+
+69.72
+
+ | 
+
+1.46
+
+| 
+ | 3,000
+ | 
+
+43.30
+
+ | 
+
+58.65
+
+ | 
+
+57.01
+
+ | 
+
+62.01
+
+| 
+ | 6,000
+ | 
+
+49.03
+
+ | 
+
+63.37
+
+ | 
+
+65.94
+
+ | 
+
+72.33
+
+| 
+ | 12,000
+ | 
+
+61.28
+
+ | 
+
+72.99
+
+ | 
+
+72.67
+
+ | 
+
+80.00
+
+#### OPD alone fails after conversion.
+
+Table 3 reports average accuracy across the three
+competition math benchmarks AIME25, AIME26, and HMMT25.
+On the original Qwen3-4B and Qwen3-8B, OPD alone yields
+67.47% and 69.72% accuracy, respectively.
+As Table 3(a) shows, applying the same recipe
+immediately after converting these models to a looped architecture
+yields just 0.07% and 1.46% accuracy.
+With SFT before OPD, the looped models
+surpass their non-recurrent counterparts at both scales,
+reaching 73.96% at 4B and 80.00% at 8B. These results suggest
+that OPD alone cannot adapt these models to recurrence and
+that SFT is necessary before OPD.
+
+#### SFT shifts the model from single-pass to recurrent reasoning.
+
+As Table 3(b) shows, both models perform best
+with a single pass after OPD alone, even though they were
+trained with three. Each additional pass lowers accuracy.
+After SFT, both models rely on all three passes to reason.
+Their accuracy collapses when we stop after one or two.
+SFT is thus key to teaching models to use recurrent depth.
+
+#### Ablation on SFT steps.
+
+Table 3(c) shows that both variants initially
+underperform the original Qwen3-8B, consistent with the early
+drop in accuracy observed by Shen et al. (2026).
+This is because the models have not yet fully adapted to the
+SFT data. As SFT progresses, the models gradually learn to
+follow teachers’ reasoning patterns, and the advantage
+of recurrence becomes clear. After 12,000 SFT steps, the
+looped model achieves 72.99% accuracy compared with 61.28%
+for its non-recurrent counterpart. OPD further boosts the performance of every SFT checkpoint.
+
+Table 4: Activation magnitude by pass in Qwen3-8B.
+We measure AsA_{s} relative to the prelude. SFT shifts peak
+activation magnitude from the first pass to the third.
+Subsequent OPD just preserves this pattern.
+
+ | 
+
+| 
+ | Method
+ | SFT steps
+ | 
+
+A1A_{1}
+
+ | 
+
+A2A_{2}
+
+ | 
+
+A3A_{3}
+
+ | 
+
+A3/A1A_{3}/A_{1}
+
+| 
+ | Initialization
+ | 0
+ | 
+
+6.28
+
+ | 
+
+4.39
+
+ | 
+
+4.65
+
+ | 
+
+0.74
+
+| 
+ | OPD only
+ | 0
+ | 
+
+6.27
+
+ | 
+
+4.73
+
+ | 
+
+4.90
+
+ | 
+
+0.78
+
+| 
+ | SFT only
+ | 6,000
+ | 
+
+5.32
+
+ | 
+
+5.33
+
+ | 
+
+6.05
+
+ | 
+
+1.14
+
+| 
+ | SFT + OPD
+ | 6,000
+ | 
+
+5.38
+
+ | 
+
+5.30
+
+ | 
+
+5.93
+
+ | 
+
+1.10
+
+| 
+ | SFT only
+ | 12,000
+ | 
+
+5.12
+
+ | 
+
+5.06
+
+ | 
+
+5.79
+
+ | 
+
+1.13
+
+| 
+ | SFT + OPD
+ | 12,000
+ | 
+
+5.15
+
+ | 
+
+5.05
+
+ | 
+
+5.70
+
+ | 
+
+1.11
+
+#### SFT strengthens activations in the later passes.
+
+We compare the three passes of Qwen3-8B on the fixed response
+prefixes described in Appendix D. As
+Table 4 shows, the first
+pass has the largest mean activation magnitude at initialization
+and after OPD alone. By 6,000 SFT steps, the third pass has
+the largest magnitude on every problem we examine. OPD preserves
+this pattern at both SFT checkpoints. This reversal mirrors
+the change in reasoning behavior in Table 3(b).
+SFT teaches the model to use recurrent depth, and OPD builds
+on that adaptation.
+
+Table 5: OPD gains and pass@32 on competition math.
+At every scale, hard problems account for a larger share of
+OPD gains in looped models than in non-recurrent models.
+Looped models also solve a wider range of problems, as
+measured by pass@32.
+
+ | 
+
+| 
+ | Qwen3
+ | Loop
+ | Accuracy gain
+ | pass@32
+
+| 
+ | 
+
+Hard
+
+ | 
+
+Other
+
+ | 
+
+All
+
+ | 
+
+SFT
+
+ | 
+
++ OPD
+
+| 
+ | 1.7B
+ | –
+ | 
+
++0.84+0.84
+
+ | 
+
++16.80+16.80
+
+ | 
+
++12.19+12.19
+
+ | 
+
+50.00
+
+ | 
+
+58.89
+
+| 
+ | ✓\checkmark
+ | 
+
++3.13\mathbf{+3.13}
+
+ | 
+
++16.06+16.06
+
+ | 
+
++12.33+12.33
+
+ | 
+
+72.22
+
+ | 
+
+83.33
+
+| 
+ | 4B
+ | –
+ | 
+
++9.13+9.13
+
+ | 
+
++13.82+13.82
+
+ | 
+
++12.47+12.47
+
+ | 
+
+81.11
+
+ | 
+
+84.44
+
+| 
+ | ✓\checkmark
+ | 
+
++12.02\mathbf{+12.02}
+
+ | 
+
++4.59+4.59
+
+ | 
+
++6.74+6.74
+
+ | 
+
+86.67
+
+ | 
+
+90.00
+
+| 
+ | 8B
+ | –
+ | 
+
++12.02+12.02
+
+ | 
+
++11.13+11.13
+
+ | 
+
++11.39+11.39
+
+ | 
+
+86.67
+
+ | 
+
+87.78
+
+| 
+ | ✓\checkmark
+ | 
+
++12.74\mathbf{+12.74}
+
+ | 
+
++4.69+4.69
+
+ | 
+
++7.01+7.01
+
+ | 
+
+91.11
+
+ | 
+
+91.11
+
+| 
+ | 30B-A3B
+ | –
+ | 
+
++7.81+7.81
+
+ | 
+
++4.83+4.83
+
+ | 
+
++5.69+5.69
+
+ | 
+
+90.00
+
+ | 
+
+90.00
+
+| 
+ | ✓\checkmark
+ | 
+
++14.54\mathbf{+14.54}
+
+ | 
+
++2.25+2.25
+
+ | 
+
++5.80+5.80
+
+ | 
+
+94.44
+
+ | 
+
+95.56
+
+### 5.2 Recurrence Shifts OPD Gains toward Harder Problems
+
+To understand where looped models gain the most from OPD, we
+group the 90 competition math problems by difficulty.
+We use the same measure of difficulty for all models. For
+each math problem, we sample 16 responses from each of the
+four starting Qwen3 models. The fraction correct across all
+64 responses defines the problem’s reference accuracy.
+We classify the 26 problems with reference accuracy at or
+below 25% as hard.
+
+#### Recurrence amplifies OPD gains on hard problems.
+
+As Table 5 shows, looped models gain more from
+OPD on hard problems and less on the rest at all four scales.
+At 30B-A3B, OPD adds about six points to overall math
+accuracy with either architecture. Recurrence nearly doubles
+the gain on hard problems from 7.81 to 14.54 points.
+Figure 4 gives an example from HMMT25.
+On the easier problems, the looped model’s accuracy is
+already quite strong after SFT, leaving less room for
+further gains from OPD.
+These results suggest that the extra computation provided by
+recurrence helps models learn more advanced reasoning skills
+through OPD. Recurrence thus unlocks more of OPD’s potential.
+
+Figure 4: A case study from HMMT25 comparing ReDAPT with two baselines on Qwen3-30B-A3B.
+The model trained with ReDAPT shows the strongest reasoning on this
+hard problem, finding the correct answer of 2,304 while both baselines fail.
+
+#### Recurrence broadens the range of problems a model can solve.
+
+After SFT, looped models lead their non-recurrent counterparts
+by 4.44 to 22.22 points in pass@32. OPD further raises pass@32
+for three of the four looped models and widens their lead at
+1.7B and 30B-A3B. This suggests that recurrence brings more
+hard problems within reach during SFT and that OPD can further
+extend such lead.
+
+Table 6: Effect of the OPD update by pass in Qwen3-4B.
+Checked passes use the OPD core, and the others use the SFT
+core. The prelude and coda use OPD weights.
+Applying the OPD update only in the first pass barely improves
+accuracy. The update in the second or third pass yields much larger gains.
+
+| 
+ | Updated pass
+ | Math
+ | LiveCodeBench
+
+| 
+ | 
+
+1
+
+ | 
+
+2
+
+ | 
+
+3
+
+ | 
+
+AIME25
+
+ | 
+
+AIME26
+
+ | 
+
+HMMT25
+
+ | 
+
+v5
+
+ | 
+
+v6
+
+| 
+ | 
+
+–
+
+ | 
+
+–
+
+ | 
+
+–
+
+ | 
+
+75.31
+
+ | 
+
+79.69
+
+ | 
+
+57.50
+
+ | 
+
+57.17
+
+ | 
+
+50.38
+
+| 
+ | 
+
+✓\checkmark
+
+ | 
+
+–
+
+ | 
+
+–
+
+ | 
+
+74.90
+
+ | 
+
+79.79
+
+ | 
+
+59.69
+
+ | 
+
+58.15
+
+ | 
+
+48.66
+
+| 
+ | 
+
+–
+
+ | 
+
+✓\checkmark
+
+ | 
+
+–
+
+ | 
+
+79.06
+
+ | 
+
+83.65
+
+ | 
+
+63.23
+
+ | 
+
+64.61
+
+ | 
+
+60.50
+
+| 
+ | 
+
+–
+
+ | 
+
+–
+
+ | 
+
+✓\checkmark
+
+ | 
+
+76.67
+
+ | 
+
+83.65
+
+ | 
+
+61.04
+
+ | 
+
+65.41
+
+ | 
+
+56.87
+
+| 
+ | 
+
+✓\checkmark
+
+ | 
+
+✓\checkmark
+
+ | 
+
+✓\checkmark
+
+ | 
+
+76.35
+
+ | 
+
+82.71
+
+ | 
+
+62.81
+
+ | 
+
+68.19
+
+ | 
+
+60.11
+
+### 5.3 Later Passes Benefit More from OPD
+
+The three passes share the same core weights, but only the second
+and third can build on an earlier pass. To test where the OPD
+update helps most, we run all three passes of Qwen3-4B and
+vary which passes use the updated core weights W1W_{1} in place
+of the SFT weights W0W_{0} at inference. All other parameters
+retain their post-OPD values.
+
+#### The OPD update matters most in the recurrent passes.
+
+As Table 6 shows, applying the OPD update only
+in the first pass barely improves downstream performance. In contrast, the
+same update yields substantial gains on both tasks in either later
+pass, with the largest gains in the second pass.
+We hypothesize this is because the first pass lays out a basic reasoning
+strategy, while success on hard problems depends more on how
+the recurrent passes refine it. This would explain why the OPD
+training has little effect in the first pass alone but improves
+substantially in later passes.
+
+Table 7: Next-token agreement with the post-trained teacher.
+When the two anchors disagree, OPD increases student–teacher
+agreement more in the second and third passes than in the first.
+At both scales, most of this gain is already visible by the
+second pass.
+
+ | 
+
+| 
+ | Anchors
+ | Pass
+ | Qwen3-4B
+ | Qwen3-8B
+
+| 
+ | SFT
+ | + OPD
+ | Δ\Delta
+ | SFT
+ | + OPD
+ | Δ\Delta
+
+| 
+ | Disagree
+ | 1
+ | 28.83
+ | 33.77
+ | +4.93+4.93
+ | 28.01
+ | 32.90
+ | +4.89+4.89
+
+| 
+ | 2
+ | 37.78
+ | 47.60
+ | +9.81+9.81
+ | 37.54
+ | 47.96
+ | +10.42+10.42
+
+| 
+ | 3
+ | 39.00
+ | 50.43
+ | +11.43+11.43
+ | 39.24
+ | 50.36
+ | +11.12+11.12
+
+| 
+ | Agree
+ | 1
+ | 84.23
+ | 81.02
+ | −3.21-3.21
+ | 78.14
+ | 75.76
+ | −2.38-2.38
+
+| 
+ | 2
+ | 91.96
+ | 90.04
+ | −1.92-1.92
+ | 92.11
+ | 90.46
+ | −1.65-1.65
+
+| 
+ | 3
+ | 93.22
+ | 91.54
+ | −1.68-1.68
+ | 93.44
+ | 91.91
+ | −1.53-1.53
+
+#### Later passes better reflect the teacher’s preferences.
+
+To trace what the student learns from OPD, we focus on positions
+where post-training changed the teacher’s preferred next token.
+We compare the SFT and OPD checkpoints on the same partial
+math solutions, measuring agreement with the post-trained
+teacher after each pass. As Table 7 shows,
+OPD increases agreement at these positions and slightly reduces it elsewhere.
+At both scales, the gain roughly doubles from the first pass
+to the second and grows only slightly in the third. By the
+second pass, the student already shows most of the shift
+toward the teacher’s new preferences.
+
+## 6 Conclusion
+
+We introduced ReDAPT, a two-stage approach that turns fully
+post-trained reasoning models into looped Transformers.
+SFT teaches the model to use recurrent depth, bringing a
+wider range of hard problems within reach. Recurrence shifts
+the gains from OPD toward these harder problems, helping the
+model solve them more reliably.
+The same OPD update yields larger gains in later passes,
+when the model can refine its earlier representations.
+These findings show how our post-training strategy translates
+the extra computation provided by recurrent depth into better
+reasoning. Extensive experiments across diverse models and tasks
+demonstrate consistent and substantial gains, establishing
+ReDAPT as an effective route for converting existing reasoning
+models into stronger looped models.
+
+## References
+
+- Agarwal et al. (2024)
+R. Agarwal, N. Vieillard, Y. Zhou, P. Stanczyk, S. Ramos Garea, M. Geist, and O. Bachem
+
+On-Policy Distillation of Language Models: Learning from Self-Generated Mistakes.
+
+In International Conference on Learning Representations, B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun (Eds.),
+
+Vol. 2024, pp. 21246–21263.
+
+External Links: Link
+
+Cited by: §1,
+§2.
+
+- Alabdulmohsin and Zhai (2025)
+I. Alabdulmohsin and X. Zhai
+
+Recursive Inference Scaling: A Winning Path to Scalable Inference in Language and Multimodal Systems.
+
+In Advances in Neural Information Processing Systems, D. Belgrave, C. Zhang, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, and N. Chen (Eds.),
+
+Vol. 38, Main Conference, pp. 109020–109049.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Bae et al. (2025a)
+S. Bae, A. Fisch, H. Harutyunyan, Z. Ji, S. Kim, and T. Schuster
+
+Relaxed Recursive Transformers: Effective Parameter Sharing with Layer-wise LoRA.
+
+In International Conference on Learning Representations, Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (Eds.),
+
+Vol. 2025, pp. 34282–34327.
+
+External Links: Link
+
+Cited by: §2.
+
+- Bae et al. (2025b)
+S. Bae, Y. Kim, R. Bayat, S. Kim, J. Ha, T. Schuster, A. Fisch, H. Harutyunyan, Z. Ji, A. Courville, and S. Yun
+
+Mixture-of-Recursions: Learning Dynamic Recursive Depths for Adaptive Token-Level Computation.
+
+In Advances in Neural Information Processing Systems, D. Belgrave, C. Zhang, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, and N. Chen (Eds.),
+
+Vol. 38, Main Conference, pp. 96572–96617.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Chen et al. (2026a)
+H. Chen, J. Elsdon, and C. Goksen
+
+Learning from Recurrence: Internalizing Depth-Induced Preferences in Looped Language Models.
+
+External Links: 2611.33468,
+Link
+
+Cited by: §2.
+
+- Chen et al. (2026b)
+T. Chen, J. Ou, Z. Liu, R. Tang, J. Liang, and H. Li
+
+Counteraction-Aware Multi-Teacher On-Policy Distillation for General Capability Recovery with Domain Preservation.
+
+In Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing, H. Lee, S. Dev, J. J. Li, and D. Elliott (Eds.),
+
+Budapest, Hungary, pp. 46591–46607.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-459-0
+
+Cited by: §2.
+
+- Chen et al. (2026c)
+T. Chen, H. Liu, Y. Zhang, S. Li, T. Pan, W. Lin, and J. Li
+
+UpLoop: Upcycling Large Language Models with Gated Loop.
+
+External Links: 2610.25004,
+Link
+
+Cited by: §2.
+
+- Dabre and Fujita (2019)
+R. Dabre and A. Fujita
+
+Recurrent Stacking of Layers for Compact Neural Machine Translation Models.
+
+Proceedings of the AAAI Conference on Artificial Intelligence 33 (01), pp. 6292–6299.
+
+External Links: ISSN 2159-5399,
+Link,
+Document
+
+Cited by: §2.
+
+- Dehghani et al. (2019)
+M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and Ł. Kaiser
+
+Universal Transformers.
+
+In International Conference on Learning Representations,
+
+External Links: Link
+
+Cited by: §1,
+§2.
+
+- Feng et al. (2026)
+S. Feng, H. Gao, H. Chi, H. Wu, Z. Zhang, Z. Jiang, B. He, W. Ma, Y. Zhang, and H. Zhou
+
+Weak-to-Strong Generalization via Direct On-Policy Distillation.
+
+External Links: 2607.05394,
+Link
+
+Cited by: §2,
+§3.3.
+
+- Fu et al. (2026a)
+T. Fu, Y. You, Z. Chen, G. Dai, H. Yang, and Y. Wang
+
+Think-at-Hard: Dynamic Looped Transformers for Improved Reasoning.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 32129–32154.
+
+External Links: Link
+
+Cited by: §2.
+
+- Fu et al. (2026b)
+Y. Fu, H. Huang, K. Jiang, J. Liu, Z. Jiang, Y. Zhu, and D. Zhao
+
+Revisiting On-Policy Distillation: Empirical Failure Modes and Simple Fixes.
+
+In Conference On Language Models, Y. Artzi, G. Durrett, Y. Tsvetkov, A. Kumar, and Y. Kim (Eds.),
+
+Vol. 3, pp. 23587–23613.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Gao et al. (2026)
+Z. Gao, Y. Chen, Y. Xiao, X. Yang, R. Tao, J. Zhou, and B. Dai
+
+Loop the Loopies!.
+
+External Links: 2607.16051,
+Link
+
+Cited by: §2.
+
+- Geiping et al. (2025)
+J. Geiping, S. McLeish, N. Jain, J. Kirchenbauer, S. Singh, B. Bartoldson, B. Kailkhura, A. Bhatele, and T. Goldstein
+
+Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth Approach.
+
+In Advances in Neural Information Processing Systems, D. Belgrave, C. Zhang, H. Lin, R. Pascanu, P. Koniusz, M. Ghassemi, and N. Chen (Eds.),
+
+Vol. 38, Main Conference, pp. 41340–41391.
+
+External Links: Document,
+Link
+
+Cited by: §1,
+§1,
+§2.
+
+- Giannou et al. (2023)
+A. Giannou, S. Rajput, J. Sohn, K. Lee, J. D. Lee, and D. Papailiopoulos
+
+Looped Transformers as Programmable Computers.
+
+In Proceedings of the 40th International Conference on Machine Learning, A. Krause, E. Brunskill, K. Cho, B. Engelhardt, S. Sabato, and J. Scarlett (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 202, pp. 11398–11442.
+
+External Links: Link
+
+Cited by: §2.
+
+- Gu et al. (2026)
+N. Gu, Q. Si, C. Yang, C. Qin, J. Zhou, P. Fu, Z. Lin, and W. Wang
+
+CompassOPD: Cross-Family On-Policy Distillation via Within-Family Likelihood Shifts.
+
+External Links: 2609.10154,
+Link
+
+Cited by: §2.
+
+- Gu et al. (2024)
+Y. Gu, L. Dong, F. Wei, and M. Huang
+
+MiniLLM: Knowledge Distillation of Large Language Models.
+
+In International Conference on Learning Representations, B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun (Eds.),
+
+Vol. 2024, pp. 32694–32717.
+
+External Links: Link
+
+Cited by: §1,
+§2.
+
+- Harvard–MIT Mathematics Tournament (2025)
+Harvard–MIT Mathematics Tournament
+
+Archive of February 2025.
+
+External Links: Link
+
+Cited by: §4.1.
+
+- He et al. (2025)
+J. He, J. Liu, C. Y. Liu, R. Yan, C. Wang, P. Cheng, X. Zhang, F. Zhang, J. Xu, W. Shen, S. Li, L. Zeng, T. Wei, C. Cheng, B. An, Y. Liu, and Y. Zhou
+
+Skywork Open Reasoner 1 Technical Report.
+
+External Links: 2505.22312,
+Link
+
+Cited by: §4.1.
+
+- Hinton et al. (2015)
+G. Hinton, O. Vinyals, and J. Dean
+
+Distilling the Knowledge in a Neural Network.
+
+In NIPS Deep Learning and Representation Learning Workshop,
+
+External Links: Link
+
+Cited by: §2.
+
+- Huang et al. (2026a)
+Z. Huang, J. Gu, E. Shechtman, Y. J. Lee, and Z. Wu
+
+Bridging Teacher-Student Capability Gaps with Recurrent Computation.
+
+External Links: 2611.28603,
+Link
+
+Cited by: §2.
+
+- Huang et al. (2026b)
+Z. Huang, K. Yang, X. Huang, F. Hao, Q. Ge, B. Li, H. Du, K. Chen, and Q. Guo
+
+How to Fine-Tune a Reasoning Model? A Teacher-Student Cooperation Framework to Synthesize Student-Consistent SFT Data.
+
+External Links: 2604.14164,
+Link
+
+Cited by: §4.1.
+
+- Hübotter et al. (2026)
+J. Hübotter, F. Lübeck, L. D. Behric, A. Baumann, M. Bagatella, D. Marta, I. Hakimi, I. Shenfeld, T. Kleine Buening, C. Guestrin, and A. Krause
+
+Reinforcement Learning via Self-Distillation.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 48677–48721.
+
+External Links: Link
+
+Cited by: §2.
+
+- Jain et al. (2025)
+N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica
+
+LiveCodeBench: Holistic and Contamination Free Evaluation of Large Language Models for Code.
+
+In International Conference on Learning Representations, Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (Eds.),
+
+Vol. 2025, pp. 58791–58831.
+
+External Links: Link
+
+Cited by: §4.1.
+
+- Jeddi et al. (2026)
+A. Jeddi, M. Ciccone, and B. Taati
+
+LoopFormer: Elastic-Depth Looped Transformers for Latent Reasoning via Shortcut Modulation.
+
+In International Conference on Learning Representations, C. Vondrick, B. Hariharan, C. Raffel, L. Pinto, D. Yang, and A. Faust (Eds.),
+
+Vol. 2026, pp. 47529–47546.
+
+External Links: Link
+
+Cited by: §2.
+
+- Jin et al. (2026)
+W. Jin, T. Min, Y. Yang, D. Wei, Y. Zhou, S. R. Kadhe, N. Baracaldo, and K. Lee
+
+Entropy-Aware On-Policy Distillation of Language Models.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 53926–53943.
+
+External Links: Link
+
+Cited by: §2.
+
+- Kaissis et al. (2026)
+G. Kaissis, D. Mildenberger, J. F. Gomez, M. J. Menten, and E. Triantafillou
+
+Step-Resolved Data Attribution for Looped Transformers.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 55202–55235.
+
+External Links: Link
+
+Cited by: §A.2,
+§2.
+
+- Kim and Rush (2016)
+Y. Kim and A. M. Rush
+
+Sequence-Level Knowledge Distillation.
+
+In Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing, J. Su, K. Duh, and X. Carreras (Eds.),
+
+Austin, Texas, pp. 1317–1327.
+
+External Links: Link,
+Document
+
+Cited by: §2.
+
+- Ko et al. (2024)
+J. Ko, S. Kim, T. Chen, and S. Yun
+
+DistiLLM: Towards Streamlined Distillation for Large Language Models.
+
+In Proceedings of the 41st International Conference on Machine Learning, R. Salakhutdinov, Z. Kolter, K. Heller, A. Weller, N. Oliver, J. Scarlett, and F. Berkenkamp (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 235, pp. 24872–24895.
+
+External Links: Link
+
+Cited by: §2.
+
+- Kohli et al. (2026)
+H. Kohli, S. Parthasarathy, H. Sun, and Y. Yao
+
+Loop, Think, & Generalize: Implicit Reasoning in Recurrent-Depth Transformers.
+
+In Conference On Language Models, Y. Artzi, G. Durrett, Y. Tsvetkov, A. Kumar, and Y. Kim (Eds.),
+
+Vol. 3, pp. 5276–5296.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Li et al. (2026a)
+H. Li, Y. Zhang, Z. Guo, C. Wang, S. Tang, Q. Zhang, Y. Chen, B. Qi, P. Ye, L. Bai, Z. Wang, and S. Hu
+
+LLMRouterBench: a massive benchmark and unified framework for LLM routing.
+
+In Findings of the Association for Computational Linguistics: ACL 2026, M. Liakata, V. P. Moreira, J. Zhang, and D. Jurgens (Eds.),
+
+San Diego, California, United States, pp. 37733–37754.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-395-1
+
+Cited by: §E.2.
+
+- Li et al. (2026b)
+Y. Li, Y. Zuo, B. He, J. Zhang, C. Xiao, C. Qian, T. Yu, H. Gao, W. Yang, Z. Liu, and N. Ding
+
+Rethinking On-Policy Distillation of Large Language Models: Phenomenology, Mechanism, and Recipe.
+
+Transactions on Machine Learning Research.
+
+Note: J2C Certification
+
+External Links: ISSN 2835-8856,
+Link
+
+Cited by: §2.
+
+- Lin et al. (2020)
+A. Lin, J. Wohlwend, H. Chen, and T. Lei
+
+Autoregressive Knowledge Distillation through Imitation Learning.
+
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing (EMNLP), B. Webber, T. Cohn, Y. He, and Y. Liu (Eds.),
+
+Online, pp. 6121–6133.
+
+External Links: Link,
+Document
+
+Cited by: §2.
+
+- Liu et al. (2026)
+A. H. Liu, K. Khandelwal, S. Subramanian, V. Jouault, A. Rastogi, A. Sadé, A. Jeffares, A. Jiang, A. Cahill, A. Gavaudan, A. Sablayrolles, A. Héliou, A. You, A. Ehrenberg, A. Lo, A. Eliseev, A. Calvi, A. Sooriyarachchi, B. Bout, B. Rozière, B. D. Monicault, C. Lanfranchi, C. Barreau, C. Courtot, D. Grattarola, D. Dabert, D. de las Casas, E. Chane-Sane, F. Ahmed, G. Berrada, G. Ecrepont, G. Guinet, G. Novikov, G. Kunsch, G. Lample, G. Martin, G. Gupta, J. Ludziejewski, J. Rute, J. Studnia, J. Amar, J. Delas, J. S. Roberts, K. Yadav, K. Chandu, K. Jain, L. Aitchison, L. Fainsin, L. Blier, L. Zhao, L. Martin, L. Saulnier, L. Gao, M. Buyl, M. Jennings, M. Pellat, M. Prins, M. Poirée, M. Guillaumin, M. Dinot, M. Futeral, M. Darrin, M. Augustin, M. Chiquier, M. Schimpf, N. Grinsztajn, N. Gupta, N. Raghuraman, O. Bousquet, O. Duchenne, P. Wang, P. von Platen, P. Jacob, P. Wambergue, P. Kurylowicz, P. R. Muddireddy, P. Chagniot, P. Stock, P. Agrawal, Q. Torroba, R. Sauvestre, R. Soletskyi, R. Menneer, S. Vaze, S. Barry, S. Gandhi, S. Waghjale, S. Gandhi, S. Ghosh, S. Mishra, S. Aithal, S. Antoniak, T. L. Scao, T. Cachet, T. S. Sorg, T. Lavril, T. N. Saada, T. Chabal, T. Foubert, T. Robert, T. Wang, T. Lawson, T. Bewley, T. Bewley, T. Edwards, U. Jamil, U. Tomasini, V. Nemychnikova, V. Phung, V. Maladière, V. Richard, W. Bouaziz, W. Li, W. Marshall, X. Li, X. Yang, Y. E. Ouahidi, Y. Wang, Y. Tang, and Z. Ramzi
+
+Ministral 3.
+
+External Links: 2601.08584,
+Link
+
+Cited by: §1,
+§4.1.
+
+- Ma et al. (2026)
+W. Ma, J. Wei, L. Zhao, H. Zhang, B. Xiao, L. Li, Q. Yang, B. Gao, Y. Wang, R. Li, J. Dong, Z. Sui, and F. Luo
+
+MOPD: Multi-Teacher On-Policy Distillation for Capability Integration in LLM Post-Training.
+
+External Links: 2606.30406,
+Link
+
+Cited by: §2.
+
+- Mathematical Association of America (2026)
+Mathematical Association of America
+
+MAA Invitational Competitions.
+
+External Links: Link
+
+Cited by: §4.1.
+
+- McLeish et al. (2026)
+S. McLeish, A. Li, J. Kirchenbauer, D. S. Kalra, B. R. Bartoldson, B. Kailkhura, A. Schwarzschild, J. Geiping, T. Goldstein, and M. Goldblum
+
+Teaching Pretrained Language Models to Think Deeper with Retrofitted Recurrence.
+
+In Conference On Language Modeling, Y. Artzi, G. Durrett, Y. Tsvetkov, A. Kumar, and Y. Kim (Eds.),
+
+Vol. 3, pp. 7872–7916.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Park et al. (2026)
+T. Park, Y. Lee, D. Kim, and H. Bae
+
+LoopUS: Recasting Pretrained LLMs into Looped Latent Refinement Models.
+
+External Links: 2605.11011,
+Link
+
+Cited by: §2.
+
+- Patil et al. (2025)
+S. G. Patil, H. Mao, F. Yan, C. C. Ji, V. Suresh, I. Stoica, and J. E. Gonzalez
+
+The Berkeley Function Calling Leaderboard (BFCL): From Tool Use to Agentic Evaluation of Large Language Models.
+
+In Proceedings of the 42nd International Conference on Machine Learning, A. Singh, M. Fazel, D. Hsu, S. Lacoste-Julien, F. Berkenkamp, T. Maharaj, K. Wagstaff, and J. Zhu (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 267, pp. 48371–48392.
+
+External Links: Link
+
+Cited by: §1,
+§4.1.
+
+- Penaloza et al. (2026)
+E. Penaloza, D. Vattikonda, N. Gontier, A. Lacoste, L. Charlin, and M. Caccia
+
+Privileged Information Distillation for Language Models.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 97829–97868.
+
+External Links: Link
+
+Cited by: §2.
+
+- Prairie et al. (2026)
+H. Prairie, Z. Novack, T. Berg-Kirkpatrick, and D. Y. Fu
+
+Parcae: Scaling Laws For Stable Looped Language Models.
+
+In Conference On Language Models, Y. Artzi, G. Durrett, Y. Tsvetkov, A. Kumar, and Y. Kim (Eds.),
+
+Vol. 3, pp. 13933–13975.
+
+External Links: Document,
+Link
+
+Cited by: §2.
+
+- Ross et al. (2011)
+S. Ross, G. Gordon, and D. Bagnell
+
+A Reduction of Imitation Learning and Structured Prediction to No-Regret Online Learning.
+
+In Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics, G. Gordon, D. Dunson, and M. Dudík (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 15, Fort Lauderdale, FL, USA, pp. 627–635.
+
+External Links: Link
+
+Cited by: §2.
+
+- Saunshi et al. (2025)
+N. Saunshi, N. Dikkala, Z. Li, S. Kumar, and S. J. Reddi
+
+Reasoning with Latent Thoughts: On the Power of Looped Transformers.
+
+In International Conference on Learning Representations, Y. Yue, A. Garg, N. Peng, F. Sha, and R. Yu (Eds.),
+
+Vol. 2025, pp. 14855–14881.
+
+External Links: Link
+
+Cited by: §1,
+§2.
+
+- Shen et al. (2026)
+Z. Shen, J. Hu, Z. Qin, H. Chen, W. Ye, Z. Huang, Y. Zhuang, G. Lu, J. Zhou, and J. Zhao
+
+Training-trajectory-aware token selection.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 110970–110994.
+
+External Links: Link
+
+Cited by: §5.1.
+
+- Shenfeld et al. (2026)
+I. Shenfeld, M. Damani, J. Hübotter, and P. Agrawal
+
+Self-Distillation Enables Continual Learning.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 111542–111558.
+
+External Links: Link
+
+Cited by: §2.
+
+- Su et al. (2026)
+Z. Su, L. Pan, X. Bai, D. Liu, G. Dong, J. Huang, M. Lv, W. Hu, F. Zhang, K. Gai, and G. Zhou
+
+Klear-Reasoner: Advancing Reasoning Capability via Gradient-Preserving Clipping Policy Optimization.
+
+External Links: 2508.07629,
+Link
+
+Cited by: §4.1.
+
+- Sukthanker and Cameron (2026)
+R. S. Sukthanker and P. Cameron
+
+There Is No Free Loop: When Does Looping a Trained Model Pay for Its Inference Compute?.
+
+External Links: 2610.42030,
+Link
+
+Cited by: §1,
+§2.
+
+- Sun et al. (2026)
+Q. Sun, S. Zhang, T. Song, Y. Zhao, and C. Zhao
+
+Rethinking Offline On-Policy Distillation: From Scalar Advantages to Distributional Supervision.
+
+External Links: 2611.18648,
+Link
+
+Cited by: §2.
+
+- Team Olmo et al. (2026)
+Team Olmo, A. Ettinger, A. Bertsch, B. Kuehl, D. Graham, D. Heineman, D. Groeneveld, F. Brahman, F. Timbers, H. Ivison, J. Morrison, J. Poznanski, K. Lo, L. Soldaini, M. Jordan, M. Chen, M. Noukhovitch, N. Lambert, P. Walsh, P. Dasigi, R. Berry, S. Malik, S. Shah, S. Geng, S. Arora, S. Gupta, T. Anderson, T. Xiao, T. Murray, T. Romero, V. Graf, A. Asai, A. Bhagia, A. Wettig, A. Liu, A. Rangapur, C. Anastasiades, C. Huang, D. Schwenk, H. Trivedi, I. Magnusson, J. Lochner, J. Liu, L. J. V. Miranda, M. Sap, M. Morgan, M. Schmitz, M. Guerquin, M. Wilson, R. Huff, R. L. Bras, R. Xin, R. Shao, S. Skjonsberg, S. Z. Shen, S. S. Li, T. Wilde, V. Pyatkin, W. Merrill, Y. Chang, Y. Gu, Z. Zeng, A. Sabharwal, L. Zettlemoyer, P. W. Koh, A. Farhadi, N. A. Smith, and H. Hajishirzi
+
+Olmo 3.
+
+External Links: 2512.13961,
+Link
+
+Cited by: §1,
+§4.1.
+
+- Wang et al. (2026a)
+Y. Wang, R. Qian, Y. Li, H. Yao, and W. Wang
+
+Recurrent Self-Improvement: Dynamic Cross-Loop On-Policy Distillation for Looped Language Models.
+
+External Links: 2610.10623,
+Link
+
+Cited by: §1,
+§2.
+
+- Wang et al. (2026b)
+Y. Wang, S. Lu, Y. Gu, P. Wang, Y. Yang, Z. Yan, C. Xie, J. Wu, and H. Yang
+
+Not All Disagreement Is Learnable: Token Teachability in On-Policy Distillation.
+
+External Links: 2605.26844,
+Link
+
+Cited by: §2.
+
+- Wei et al. (2022)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, B. Ichter, F. Xia, E. Chi, Q. V. Le, and D. Zhou
+
+Chain-of-Thought Prompting Elicits Reasoning in Large Language Models.
+
+In Advances in Neural Information Processing Systems, S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+
+Vol. 35, pp. 24824–24837.
+
+External Links: Document,
+Link
+
+Cited by: §1.
+
+- Wei et al. (2026)
+Z. Wei, K. Huang, L. Sheng, J. Wu, J. Wu, and X. Wang
+
+Direct Mixture Optimization: Your Looped Language Model is Secretly a Finite Mixture Model.
+
+External Links: 2612.14712,
+Link
+
+Cited by: §2.
+
+- Williams et al. (2026)
+J. Williams, O. Russakovsky, and E. Tureci
+
+Prioritize the Process, Not Just the Outcome: Rewarding Latent Thought Trajectories Improves Reasoning in Looped Language Models.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 135054–135093.
+
+External Links: Link
+
+Cited by: §2.
+
+- Wu et al. (2026a)
+Y. Wu, S. Han, and H. Cai
+
+Lightning OPD 2.0: Mitigating Style Bias in Cross-Teacher On-Policy Distillation for Large Reasoning Models.
+
+External Links: 2607.28449,
+Link
+
+Cited by: §2.
+
+- Wu et al. (2026b)
+Y. Wu, S. Han, and H. Cai
+
+Lightning OPD: Efficient Post-Training for Large Reasoning Models with Offline On-Policy Distillation.
+
+External Links: 2604.13010,
+Link
+
+Cited by: §2.
+
+- Wu et al. (2026c)
+Y. Wu, S. Han, and H. Cai
+
+Lightning Weave: Improving the Accuracy-Efficiency Frontier of Reasoning Models through Capability Composition.
+
+External Links: 2609.14708,
+Link
+
+Cited by: §2,
+§3.3.
+
+- Wu et al. (2026d)
+Y. Wu, S. Han, and H. Cai
+
+Weaken to Strengthen: Weakening-Induced On-Policy Self-Distillation for Large Reasoning Models.
+
+External Links: 2610.38681,
+Link
+
+Cited by: §2.
+
+- Xie et al. (2026)
+B. Xie, Y. Wei, P. Dong, T. Zhang, H. Yang, Q. Jiang, Y. Chang, Z. Li, K. Zhou, and Y. Li
+
+Post-Training Loops Work in Hybrid LLMs.
+
+External Links: 2612.35102,
+Link
+
+Cited by: §2.
+
+- Xu et al. (2026a)
+M. Xu, C. Fang, K. Jiang, Y. Zheng, Y. Xiao, B. Zhou, Q. Zhao, S. Zheng, X. Zhu, J. Tang, Y. Zhao, Y. Luo, Z. Bai, Y. Xu, W. Su, W. Wang, B. Zhao, L. Qu, and X. Xu
+
+Logics-STEM: Empowering LLM Reasoning via Failure-Driven Post-Training and Document Knowledge Enhancement.
+
+External Links: 2601.01562,
+Link
+
+Cited by: §4.1.
+
+- Xu et al. (2026b)
+M. Xu, Z. Wang, M. DENG, Z. Li, Z. Yang, X. Zhu, Y. Liu, B. Zhu, B. Huang, C. Chen, H. Deng, F. Mi, L. Shang, X. Zeng, and Z. Guo
+
+EnvFactory: Scaling Tool-Use Agents via Executable Environments Synthesis and Robust RL.
+
+External Links: 2605.18703,
+Link
+
+Cited by: §4.1.
+
+- Yang et al. (2025)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, C. Zheng, D. Liu, F. Zhou, F. Huang, F. Hu, H. Ge, H. Wei, H. Lin, J. Tang, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Zhou, J. Lin, K. Dang, K. Bao, K. Yang, L. Yu, L. Deng, M. Li, M. Xue, M. Li, P. Zhang, P. Wang, Q. Zhu, R. Men, R. Gao, S. Liu, S. Luo, T. Li, T. Tang, W. Yin, X. Ren, X. Wang, X. Zhang, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Zhang, Y. Wan, Y. Liu, Z. Wang, Z. Cui, Z. Zhang, Z. Zhou, and Z. Qiu
+
+Qwen3 Technical Report.
+
+External Links: 2505.09388,
+Link
+
+Cited by: §1,
+§1,
+§1,
+§4.1.
+
+- Yang et al. (2024)
+L. Yang, K. Lee, R. Nowak, and D. Papailiopoulos
+
+Looped Transformers are Better at Learning Learning Algorithms.
+
+In International Conference on Learning Representations, B. Kim, Y. Yue, S. Chaudhuri, K. Fragkiadaki, M. Khan, and Y. Sun (Eds.),
+
+Vol. 2024, pp. 42195–42214.
+
+External Links: Link
+
+Cited by: §2.
+
+- Yang et al. (2026)
+X. Yang, Z. Han, X. Zhang, W. Wei, J. Shao, L. Guo, and Y. Li
+
+Stabilizing Recurrent Dynamics for Test-Time Scalable Latent Reasoning in Looped Language Models.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 144670–144682.
+
+External Links: Link
+
+Cited by: §2.
+
+- Yu et al. (2026a)
+B. Yu, J. So, and E. Park
+
+LoopCD: loop-wise contrastive decoding for improving reasoning in looped language models.
+
+In Proceedings of the 2026 Conference on Empirical Methods in Natural Language Processing, H. Lee, S. Dev, J. J. Li, and D. Elliott (Eds.),
+
+Budapest, Hungary, pp. 31185–31199.
+
+External Links: Link,
+Document,
+ISBN 979-8-89176-459-0
+
+Cited by: §2.
+
+- Yu et al. (2026b)
+F. Yu, W. Xu, M. Xu, T. Zhou, and Z. Lin
+
+Weak-to-Strong On-Policy Distillation.
+
+External Links: 2607.26246,
+Link
+
+Cited by: §2.
+
+- Zeng et al. (2026)
+B. Zeng, J. Wei, B. Yang, Z. Li, S. Cao, Z. Lin, and F. Luo
+
+Scaling Looped Language Models: Regularization and Efficiency in Depth.
+
+External Links: 2612.13385,
+Link
+
+Cited by: §2.
+
+- Zhao et al. (2026a)
+S. Zhao, Z. Xie, M. Liu, J. Huang, G. Pang, F. Chen, and A. Grover
+
+Self-Distilled Reasoner: On-Policy Self-Distillation for Large Language Models.
+
+In Proceedings of the 43rd International Conference on Machine Learning, T. Zhang, M. Dudik, M. Jaggi, A. Agarwal, S. Li, D. Schuurmans, J. Zhu, F. Berkenkamp, H. Dong, and A. Bietti (Eds.),
+
+Proceedings of Machine Learning Research, Vol. 306, pp. 162433–162448.
+
+External Links: Link
+
+Cited by: §2.
+
+- Zhao et al. (2026b)
+X. Zhao, H. Xu, K. Wang, Y. Luo, Y. Ren, Z. Zhu, Y. Lou, K. Xu, Y. Wang, K. Sarkar, and Y. You
+
+Unlocking the Power of Loops in Pretrained LLMs with Loop Residuals.
+
+External Links: 2611.31094,
+Link
+
+Cited by: Appendix A,
+§B.1,
+Appendix C,
+§1,
+§1,
+§2,
+§3.1,
+§3.2,
+§4.2.
+
+- Zhu et al. (2026)
+R. Zhu, Z. Wang, K. Hua, T. Zhang, Z. Li, H. Que, B. Wei, Z. Wen, F. Yin, H. Xing, L. Li, J. Shi, K. Ma, S. Li, T. Kergan, A. Smith, X. Qu, M. Hui, B. Wu, Q. Min, H. Huang, X. Zhou, W. Ye, J. Liu, J. Yang, Y. Shi, C. Lin, E. Zhao, T. Cai, G. Zhang, W. Huang, Y. Bengio, and J. Eshraghian
+
+Scaling Latent Reasoning via Looped Language Models.
+
+External Links: 2510.25741,
+Link
+
+Cited by: §1,
+§2.
+
+## Appendix A Theoretical Analysis of Recurrent Adaptation
+
+We study two features of LoopRes (Zhao et al., 2026b). Moving the readout forward by one
+pass changes which states the coda can use. Sharing the core also lets one OPD update affect
+several passes. We isolate the predictive value of the third pass and measure how much of the
+decrease in OPD loss comes from each use of the shared weights.
+
+### A.1 The Predictive Value of a Third Pass
+
+At a fixed checkpoint, the two-pass exit reads (h,B1,B2)(h,B_{1},B_{2}) and the three-pass exit reads
+(h,B2,B3)(h,B_{2},B_{3}). An extra pass both adds B3B_{3} and removes direct access to B1B_{1}.
+We separate these effects with a common readout r¯=Read⁡(h,B2)\bar{r}=\mathrm{Read}(h,B_{2}).
+This preserves the influence of B1B_{1} on B2B_{2} through the recurrent core.
+
+#### Holding the shared sources fixed.
+
+For j∈{1,3}j\in\{1,3\}, let μj\mu_{j} be the softmax average of the two blocks of BjB_{j} alone,
+and αj\alpha_{j} their total weight when combined with (h,B2)(h,B_{2}).
+Each score in Equation 16 depends only on its own source and key for a fixed
+output query. The shared sources therefore retain their relative weights at both exits.
+Writing r2r_{2} and r3r_{3} for the two inputs to the coda at one position gives
+
+| 
+ | 
+ | r2=r¯+α1​(μ1−r¯),r3=r¯+α3​(μ3−r¯).r_{2}=\bar{r}+\alpha_{1}(\mu_{1}-\bar{r}),\qquad r_{3}=\bar{r}+\alpha_{3}(\mu_{3}-\bar{r}).
+ | 
+ | (5)
+
+At conversion, the five sources have equal weight, so 5​(r3−r2)5(r_{3}-r_{2}) is the difference between
+the two block sums whose magnitudes we measure in Table 4.
+
+#### An oracle over earlier exits.
+
+The one-pass exit reads (h,B1)(h,B_{1}), the two-pass exit reads (h,B1,B2)(h,B_{1},B_{2}), and the common
+readout uses (h,B2)(h,B_{2}). For each e∈ℰ={1,2,∗}e\in\mathcal{E}=\{1,2,*\} and for exit three, we recompute the
+coda on the entire prefix with that readout. Let Pe​(w)P_{e}(w) be the probability of a window ww of
+mm reference tokens given its prefix, and let Le​(w)=−m−1​log⁡Pe​(w)L_{e}(w)=-m^{-1}\log P_{e}(w).
+The oracle picks one earlier exit per window in hindsight. We fix the coda and all
+readout parameters, including q,c,gq,c,g in Equation 16. During three-pass
+training this readout scores only h,B2,B3h,B_{2},B_{3}.
+
+Proposition A.1 (Advantage over a mixture of earlier exits).
+
+A predictor chooses a prior π∈Δ⁡(ℰ)\pi\in\Delta(\mathcal{E}) over exits at the start of each window
+and updates it by Bayes’ rule after each token. Its loss LπL_{\pi} satisfies
+
+| 
+ | 
+ | 𝔼w​[Lπ​(w)−L3​(w)]≥Γ=𝔼w​[mine∈ℰ⁡Le​(w)−L3​(w)].\mathbb{E}_{w}[L_{\pi}(w)-L_{3}(w)]\ \geq\ \Gamma=\mathbb{E}_{w}\!\left[\min_{e\in\mathcal{E}}L_{e}(w)-L_{3}(w)\right].
+ | 
+ | (6)
+
+The right side is the oracle’s mean loss minus that of exit three, averaging uniformly over windows.
+
+Proof.
+
+Set Zt=∑eπePe(w1:t)Z_{t}=\sum_{e}\pi_{e}P_{e}(w_{1:t}) and Z0=1Z_{0}=1. Posterior weighting gives probability
+Zt/Zt−1Z_{t}/Z_{t-1} to token tt. Multiplication yields Pπ​(w)=Zm≤maxe⁡Pe​(w)P_{\pi}(w)=Z_{m}\leq\max_{e}P_{e}(w).
+Taking negative logs, dividing by mm, and averaging proves the claim. Placing all the weight
+on a maximizing exit gives equality for that window.
+∎
+
+Table 8: Predictive value of the third pass in Qwen3-8B.
+The cost of dropping B1B_{1} is L∗−L2L_{*}-L_{2}, and the gain from adding B3B_{3} is L∗−L3L_{*}-L_{3}.
+With the readout and coda fixed, the third pass beats the per-window oracle on average after SFT.
+Losses are in nats per token.
+
+ | 
+
+| 
+ | Method
+ | 
+
+SFT steps
+
+ | Cost of dropping B1B_{1}
+ | Gain from adding B3B_{3}
+ | 
+
+L2−L3L_{2}-L_{3}
+
+ | Oracle gap Γ\Gamma
+
+| 
+ | Initialization
+ | 
+
+0
+
+ | +0.817+0.817
+ | +0.145+0.145
+ | 
+
+−0.672-0.672
+
+ | −0.757-0.757
+
+| 
+ | OPD only
+ | 
+
+0
+
+ | +0.122+0.122
+ | −0.040-0.040
+ | 
+
+−0.163-0.163
+
+ | −0.189-0.189
+
+| 
+ | SFT only
+ | 
+
+6,000
+
+ | −0.013-0.013
+ | +0.046+0.046
+ | 
+
++0.058+0.058
+
+ | +0.041+0.041
+
+| 
+ | SFT + OPD
+ | 
+
+6,000
+
+ | −0.003-0.003
+ | +0.061+0.061
+ | 
+
++0.064+0.064
+
+ | +0.046+0.046
+
+| 
+ | SFT only
+ | 
+
+12,000
+
+ | −0.001-0.001
+ | +0.032+0.032
+ | 
+
++0.033+0.033
+
+ | +0.025+0.025
+
+| 
+ | SFT + OPD
+ | 
+
+12,000
+
+ | +0.007+0.007
+ | +0.053+0.053
+ | 
+
++0.046+0.046
+
+ | +0.035+0.035
+
+#### SFT reduces the cost of losing direct access to pass one.
+
+We score nine 128-token windows per problem on the 91 Skywork problems in
+Appendix G.1. At 8B, adding B3B_{3} helps at conversion, yet dropping B1B_{1}
+costs more on every problem. After 12,000 SFT steps, the largest absolute cost across problems
+is 0.058 nats per token, below the smallest with OPD alone, 0.064. In Table 8,
+the third pass beats the oracle by 0.025 after SFT and 0.035 after subsequent OPD.
+At 4B, Γ\Gamma is −0.457-0.457 with OPD alone, +0.036+0.036 after SFT and +0.043+0.043 after both stages.
+
+### A.2 How a Shared Update Distributes the OPD Loss Reduction
+
+A shared gradient step applies the sum of three gradients at every pass. We derive when
+this common direction reduces the OPD loss mainly through the later passes.
+
+#### Teacher feedback at each use of the core.
+
+For NN cached positions, let ℱ⁡(W1′,W2′,W3′)\mathcal{F}(W_{1}^{\prime},W_{2}^{\prime},W_{3}^{\prime}) average Equation 4
+with a separate core copy per pass and all other parameters fixed. Evaluate at Ws′=WW_{s}^{\prime}=W.
+Write pp for the stacked probabilities and a=−∇pℱa=-\nabla_{p}\mathcal{F}.
+For positive px,bx,qxp_{x},b_{x},q_{x} on the 17 outcomes Ax=Kx∪{⊥}A_{x}=K_{x}\cup\{\bot\} at position xx,
+
+| 
+ | 
+ | ax​(v)=α​bx​(v)N​mbx​px​(v)​log⁡qx​(v)px​(v).a_{x}(v)=\frac{\alpha b_{x}(v)}{Nm_{b_{x}}p_{x}(v)}\log\frac{q_{x}(v)}{p_{x}(v)}.
+ | 
+ | (7)
+
+For the first OPD cache, the generating SFT model gives p=bp=b. Equation 3 then gives
+ax​(v)=rx​(v)/(N​mbx)a_{x}(v)=r_{x}(v)/(Nm_{b_{x}}) up to a constant in vv, which drops out since
+∑vpx​(v)=1\sum_{v}p_{x}(v)=1. For a hybrid with updated non-core weights we use Equation 7.
+
+Following Kaissis et al. (2026), we unroll Equation 1. Let UsU_{s} be the partial
+Jacobian of pass ss with respect to its core weights and JsJ_{s} its partial Jacobian with respect
+to Bs−1B_{s-1} for s≥2s\geq 2.
+Let RjR_{j} differentiate pp through the readout and coda with respect to BjB_{j}, holding the
+other readout inputs fixed. All states include the entire prefix. The chain rule gives the
+negative gradients gs=−∇Ws′ℱg_{s}=-\nabla_{W_{s}^{\prime}}\mathcal{F} and the shared direction gg,
+
+| 
+ | 
+ | w2=(R2⊤+J3⊤​R3⊤)​a,g1=U1⊤​J2⊤​w2,g2=U2⊤​w2,g3=U3⊤​R3⊤​a,g=∑s=13gs.w_{2}=(R_{2}^{\top}+J_{3}^{\top}R_{3}^{\top})a,\qquad g_{1}=U_{1}^{\top}J_{2}^{\top}w_{2},\qquad g_{2}=U_{2}^{\top}w_{2},\qquad g_{3}=U_{3}^{\top}R_{3}^{\top}a,\qquad g=\sum_{s=1}^{3}g_{s}.
+ | 
+ | (8)
+
+Feedback reaches pass two directly and via pass three. Both signals reach pass one through
+J2⊤J_{2}^{\top}. Although the weights are shared, the inputs and residual parameters ϕs\phi_{s} differ,
+so the three UsU_{s} can differ.
+
+#### One displacement shared by all passes.
+
+For a change dd to the core, let f⁡(t)=ℱ⁡(W+t1​d,W+t2​d,W+t3​d)f(t)=\mathcal{F}(W+t_{1}d,W+t_{2}d,W+t_{3}d) on [0,1]3[0,1]^{3}.
+Starting at zero, switch the three coordinates to one in any order. Let IsI_{s} be the signed
+loss decrease when pass ss switches. The total I=∑sIs=f⁡(0)−f⁡(𝟏)I=\sum_{s}I_{s}=f(0)-f(\mathbf{1}) is fixed.
+
+Theorem A.2 (Contribution of the recurrent passes).
+
+Assume ‖g1‖≤τ​‖g2+g3‖\|g_{1}\|\leq\tau\|g_{2}+g_{3}\| with 0≤τ<10\leq\tau<1.
+Let G=⟨g,d⟩>0G=\langle g,d\rangle>0, γ=G/(‖g‖​‖d‖)\gamma=G/(\|g\|\|d\|), and let L<∞L<\infty be the least
+Euclidean Lipschitz constant of ∇f\nabla f on the cube. If ϵ=L/G<2/3\epsilon=L/G<2/3, then I>0I>0 and
+every ordering satisfies
+
+| 
+ | 
+ | I2+I3I≥ 1−τ⁡(γ−1−τ)/(1−τ2)+3​ϵ1−3​ϵ/2.\frac{I_{2}+I_{3}}{I}\ \geq\ 1-\frac{\tau(\gamma^{-1}-\tau)/(1-\tau^{2})+\sqrt{3}\,\epsilon}{1-3\epsilon/2}.
+ | 
+ | (9)
+
+For g≠0g\neq 0, d=η​gd=\eta g and locally bounded second derivatives of ℱ\mathcal{F}, the bound approaches
+1/(1+τ)1/(1+\tau) as η↓0\eta\downarrow 0.
+
+Proof.
+
+Squaring ‖g1‖≤τ​‖g−g1‖\|g_{1}\|\leq\tau\|g-g_{1}\| and completing the square gives
+‖(1−τ2)​g1+τ2​g‖≤τ​‖g‖\|(1-\tau^{2})g_{1}+\tau^{2}g\|\leq\tau\|g\|. Taking the inner product with dd yields
+⟨g1,d⟩≤G​τ​(γ−1−τ)/(1−τ2)\langle g_{1},d\rangle\leq G\tau(\gamma^{-1}-\tau)/(1-\tau^{2}).
+Since ∂sf⁡(0)=−⟨gs,d⟩\partial_{s}f(0)=-\langle g_{s},d\rangle, integrating along the diagonal yields
+|I−G|≤L​‖𝟏‖2/2=3​L/2|I-G|\leq L\|\mathbf{1}\|^{2}/2=3L/2. Every point on the edge where pass one switches
+lies within 3\sqrt{3} of zero. Integrating −∂1f-\partial_{1}f along that edge therefore gives
+I1≤⟨g1,d⟩+3​LI_{1}\leq\langle g_{1},d\rangle+\sqrt{3}L. Dividing the upper bound by G−3​L/2G-3L/2 proves
+Equation 9. For d=η​gd=\eta g, γ=1\gamma=1, G=η​‖g‖2G=\eta\|g\|^{2}, and bounded second
+derivatives of ℱ\mathcal{F} give L=O⁡(η2)L=O(\eta^{2}), so ϵ→0\epsilon\to 0.
+The limiting bound is tight when g1=τ⁡(g2+g3)g_{1}=\tau(g_{2}+g_{3}) since then
+⟨g1,g⟩/‖g‖2=τ/(1+τ)\langle g_{1},g\rangle/\|g\|^{2}=\tau/(1+\tau).
+∎
+
+#### What weight sharing changes.
+
+For d=η​gd=\eta g, Taylor expansion at zero gives Is=η⁡⟨gs,g⟩+O⁡(η2)I_{s}=\eta\langle g_{s},g\rangle+O(\eta^{2})
+under the same local smoothness assumption. Subtracting cancels the cross term between
+the first two passes, leaving
+
+| 
+ | 
+ | I2−I1=η⁡(‖g2‖2−‖g1‖2+⟨g2−g1,g3⟩)+O⁡(η2).I_{2}-I_{1}=\eta\bigl(\|g_{2}\|^{2}-\|g_{1}\|^{2}+\langle g_{2}-g_{1},g_{3}\rangle\bigr)+O(\eta^{2}).
+ | 
+
+With separate updates η​gs\eta g_{s} to untied copies, only the squared norms remain at first order.
+Thus even with equal gradient norms, the shared update helps pass two more if its gradient
+aligns more closely with the final pass.
+
+#### When the bound is informative.
+
+If ‖J2⊤​w2‖≤ρ​‖w2‖\|J_{2}^{\top}w_{2}\|\leq\rho\|w_{2}\|, ‖U1‖op≤M\|U_{1}\|_{\rm op}\leq M,
+‖U2⊤​w2‖≥m​‖w2‖\|U_{2}^{\top}w_{2}\|\geq m\|w_{2}\| with m>0m>0, and ⟨g2,g3⟩≥0\langle g_{2},g_{3}\rangle\geq 0, then
+‖g1‖≤M​ρ​‖w2‖≤(ρ​M/m)​‖g2+g3‖\|g_{1}\|\leq M\rho\|w_{2}\|\leq(\rho M/m)\|g_{2}+g_{3}\|.
+For g≠0g\neq 0, ρ​M/m<1/2\rho M/m<1/2 suffices for the later passes to contribute more than two thirds
+for small steps along gg. For a general displacement, put
+A=τ⁡(γ−1−τ)/(1−τ2)A=\tau(\gamma^{-1}-\tau)/(1-\tau^{2}). The bound is positive exactly when
+A+(3+3/2)​ϵ<1A+(\sqrt{3}+3/2)\epsilon<1. Even with τ=0\tau=0, this requires
+ϵ<(3+3/2)−1≈0.309\epsilon<(\sqrt{3}+3/2)^{-1}\approx 0.309.
+
+### A.3 Measuring Pass Contributions on Cached OPD Trajectories
+
+We sample 64 of the 12,800 trajectories uniformly without replacement from the first math
+OPD cache at each scale. We score all training positions, 123,415 at 4B and 123,650 at 8B,
+against their original targets.
+
+#### All six update orders.
+
+Let ℒS\mathcal{L}_{S} be the mean loss with the step-200 core in passes SS and the SFT core
+elsewhere. All other parameters retain their step-200 values. We use three bits in pass order,
+so 010010 updates only pass two. If I=ℒ000−ℒ111>0I=\mathcal{L}_{000}-\mathcal{L}_{111}>0, the smallest
+fraction of this reduction contributed by passes two and three is
+
+| 
+ | 
+ | λmin=1−maxS⊆{2,3}⁡(ℒS−ℒS∪{1})I.\lambda_{\min}=1-\frac{\max_{S\subseteq\{2,3\}}(\mathcal{L}_{S}-\mathcal{L}_{S\cup\{1\}})}{I}.
+ | 
+ | (10)
+
+Every subset SS can precede pass one. The later passes share the remainder.
+
+The full update illustrates the limits of the local analysis. Let
+K=|ℒ111−ℒ110−ℒ101+ℒ100|K=|\mathcal{L}_{111}-\mathcal{L}_{110}-\mathcal{L}_{101}+\mathcal{L}_{100}|.
+Integrating ∂3f\partial_{3}f along two parallel unit edges one unit apart gives K≤LK\leq L.
+Under the theorem’s assumptions, I≥G−3​L/2I\geq G-3L/2, so the right side of
+Equation 9 is at most 1−3​K/I1-\sqrt{3}K/I, or 53.3% at 4B and 48.3% at 8B.
+Equation 10 uses the observed losses directly.
+
+Table 9: OPD loss on cached trajectories, scaled by 1,000.
+SFT denotes the full model before OPD. All eight assignments use step-200 weights
+outside the core. The last two passes account for at least 89% of the loss reduction
+from 000000 to 111111 in every order.
+
+ | 
+
+| 
+ | Qwen3
+ | 
+
+SFT
+
+ | 
+
+000000
+
+ | 
+
+100100
+
+ | 
+
+010010
+
+ | 
+
+001001
+
+ | 
+
+110110
+
+ | 
+
+101101
+
+ | 
+
+011011
+
+ | 
+
+111111
+
+ | λmin\lambda_{\min}
+
+| 
+ | 4B
+ | 
+
+291.45
+
+ | 
+
+204.99
+
+ | 
+
+196.35
+
+ | 
+
+165.35
+
+ | 
+
+147.36
+
+ | 
+
+158.88
+
+ | 
+
+141.12
+
+ | 
+
+127.04
+
+ | 
+
+125.18
+
+ | 89.19%
+
+| 
+ | 8B
+ | 
+
+286.82
+
+ | 
+
+200.06
+
+ | 
+
+192.26
+
+ | 
+
+155.15
+
+ | 
+
+141.42
+
+ | 
+
+150.12
+
+ | 
+
+135.97
+
+ | 
+
+119.07
+
+ | 
+
+118.26
+
+ | 90.47%
+
+#### Later passes dominate the core update.
+
+We first switch all non-core parameters to their step-200 values, including the prelude, residual vectors, readout and coda.
+This takes SFT to 000000 in Table 9. Switching the core next accounts for the remaining
+48.0% and 48.5% of the loss decrease at 4B and 8B. We measure λmin\lambda_{\min} within this
+second change. On every trajectory, I>0I>0 and λmin\lambda_{\min} is at least 71.28% at 4B and
+80.03% at 8B. For any probability weights wiw_{i} on trajectories, each order’s share is an
+average weighted by wi​Iiw_{i}I_{i}, where IiI_{i} is the loss decrease on trajectory ii.
+
+#### Rescoring fixed predictions under a different target.
+
+Let zS=log⁡pSz_{S}=\log p_{S}, y=log⁡qy=\log q, and use the weighted norm from Equation 4,
+
+| 
+ | 
+ | ‖u‖b2=α2​N​∑x1mbx​∑v∈Axbx​(v)​ux​(v)2,ℒS=‖zS−y‖b2.\|u\|_{b}^{2}=\frac{\alpha}{2N}\sum_{x}\frac{1}{m_{b_{x}}}\sum_{v\in A_{x}}b_{x}(v)u_{x}(v)^{2},\qquad\mathcal{L}_{S}=\|z_{S}-y\|_{b}^{2}.
+ | 
+ | (11)
+
+Define v=z111−z000v=z_{111}-z_{000} and vS=zS∪{1}−zSv_{S}=z_{S\cup\{1\}}-z_{S} for S⊆{2,3}S\subseteq\{2,3\}.
+Let aS=ℒS−ℒS∪{1}a_{S}=\mathcal{L}_{S}-\mathcal{L}_{S\cup\{1\}}.
+
+Proposition A.3 (Stability under changes to the target).
+
+Suppose I>0I>0 and λmin>2/3\lambda_{\min}>2/3. In the ambient space of unrestricted log-target vectors
+with norm ∥⋅∥b\|\cdot\|_{b}, the largest open ball around yy on which I>0I>0 and λmin>2/3\lambda_{\min}>2/3
+has radius
+
+| 
+ | 
+ | r∗=min⁡{I2​‖v‖b,minS⊆{2,3}⁡I/3−aS2​‖v/3−vS‖b},r_{*}=\min\left\{\frac{I}{2\|v\|_{b}},\ \min_{S\subseteq\{2,3\}}\frac{I/3-a_{S}}{2\|v/3-v_{S}\|_{b}}\right\},
+ | 
+ | (12)
+
+where a zero denominator gives +∞+\infty.
+
+Proof.
+
+Replacing yy by y+uy+u changes II by 2​⟨v,u⟩b2\langle v,u\rangle_{b} and aSa_{S} by
+2​⟨vS,u⟩b2\langle v_{S},u\rangle_{b}. The required inequalities are I>0I>0 and I/3−aS>0I/3-a_{S}>0
+for every SS. Each is affine in uu. Cauchy–Schwarz gives the distance to each
+boundary in Equation 12, attained by moving opposite its normal.
+∎
+
+At 4B and 8B, r∗r_{*} is 24.8% and 26.0% of ‖z000−y‖b\|z_{000}-y\|_{b}, or 20.8% and 21.7% of
+‖zSFT−y‖b\|z_{\rm SFT}-y\|_{b}. For normalized targets these are sufficient radii for rescoring fixed
+predictions. Retraining would also change the predictions.
+
+### A.4 Separating the Two Paths from the Penultimate Pass
+
+For T≥2T\geq 2, pass T−1T-1 feeds both the readout and pass TT. Let (X0,Y0)(X_{0},Y_{0}) and (X1,Y1)(X_{1},Y_{1})
+denote (BT−1,BT)(B_{T-1},B_{T}) before and after restoring the SFT core only in pass T−1T-1.
+Recompute ra​b=Read⁡(h,Xa,Yb)r_{ab}=\mathrm{Read}(h,X_{a},Y_{b}) over the prefix with softmax denominator Za​bZ_{ab}.
+The direct, indirect and joint interventions use r10,r01,r11r_{10},r_{01},r_{11}, respectively. At each position,
+
+| 
+ | 
+ | r11−r00=Z10Z11​(r10−r00)+Z01Z11​(r01−r00).r_{11}-r_{00}=\frac{Z_{10}}{Z_{11}}(r_{10}-r_{00})+\frac{Z_{01}}{Z_{11}}(r_{01}-r_{00}).
+ | 
+ | (13)
+
+Both Za​bZ_{ab} and Za​b​ra​bZ_{ab}r_{ab} sum separate terms for h,Xa,Ybh,X_{a},Y_{b} in Equation 16.
+Substituting S11=S10+S01−S00S_{11}=S_{10}+S_{01}-S_{00} for each yields Equation 13.
+
+#### Interaction in the OPD loss.
+
+On the same cache as Table 9, let ea​b=log⁡pa​b−log⁡qe_{ab}=\log p_{ab}-\log q be the residual
+after the coda and language modeling head. Define
+D=e10−e00D=e_{10}-e_{00}, V=e01−e00V=e_{01}-e_{00}, and H=e11−e00−D−VH=e_{11}-e_{00}-D-V.
+Write Ga​b=‖ea​b‖b2−‖e00‖b2G_{ab}=\|e_{ab}\|_{b}^{2}-\|e_{00}\|_{b}^{2} for the loss increase after restoration.
+Expanding the square gives the exact interaction
+
+| 
+ | 
+ | G11−G10−G01=2​⟨D,V⟩b⏟alignment of the two changes+⟨H,2​(e00+D+V)+H⟩b⏟departure from additivity in log probabilities.G_{11}-G_{10}-G_{01}=\underbrace{2\langle D,V\rangle_{b}}_{\text{alignment of the two changes}}+\underbrace{\langle H,2(e_{00}+D+V)+H\rangle_{b}}_{\text{departure from additivity in log probabilities}}.
+ | 
+ | (14)
+
+In Table 10(a), the alignment term outweighs the negative remainder.
+On every one of the 64 trajectories at each scale, ⟨D,V⟩b\langle D,V\rangle_{b} is positive and
+joint restoration raises the loss more than the two individual increases combined.
+
+Table 10: Jointly restoring both paths raises OPD loss more than restoring each separately.
+(a) Loss increases and both terms in Equation 14 are scaled by 1,000.
+Cosine denotes ⟨D,V⟩b/(‖D‖b​‖V‖b)\langle D,V\rangle_{b}/(\|D\|_{b}\|V\|_{b}).
+(b) Mean total variation distances are scaled by 100. Pass one uses the SFT core only
+in the first pass. The last column reports the lower bound in Equation 15.
+
+ | 
+
+| 
+ | (a) OPD loss on cached student trajectories after 200 updates
+
+| 
+ | Qwen3
+ | 
+
+Direct G10G_{10}
+
+ | 
+
+Via pass 3 G01G_{01}
+
+ | 
+
+Both G11G_{11}
+
+ | 
+
+Cosine
+
+ | 
+
+Alignment
+
+ | 
+
+Remainder
+
+| 
+ | 4B
+ | 
+
+6.83
+
+ | 
+
+4.59
+
+ | 
+
+15.94
+
+ | 
+
+0.67
+
+ | 
+
++6.40+6.40
+
+ | 
+
+−1.86-1.86
+
+| 
+ | 8B
+ | 
+
+5.92
+
+ | 
+
+5.74
+
+ | 
+
+17.71
+
+ | 
+
+0.74
+
+ | 
+
++8.21+8.21
+
+ | 
+
+−2.16-2.16
+
+| 
+ | (b) Change in next-token distributions after all OPD stages
+
+| 
+ | Qwen3
+ | 
+
+Task
+
+ | 
+
+Pass one
+
+ | 
+
+Direct
+
+ | 
+
+Via pass 3
+
+ | 
+
+Both
+
+ | 
+
+Bound
+
+| 
+ | 4B
+ | 
+
+Math
+
+ | 
+
+1.21
+
+ | 
+
+2.03
+
+ | 
+
+2.21
+
+ | 
+
+3.65
+
+ | 
+
+1.26
+
+| 
+ | 
+
+Code
+
+ | 
+
+1.28
+
+ | 
+
+2.54
+
+ | 
+
+1.98
+
+ | 
+
+3.99
+
+ | 
+
+1.35
+
+| 
+ | 8B
+ | 
+
+Math
+
+ | 
+
+1.04
+
+ | 
+
+1.86
+
+ | 
+
+2.27
+
+ | 
+
+3.71
+
+ | 
+
+1.30
+
+| 
+ | 
+
+Code
+
+ | 
+
+1.14
+
+ | 
+
+2.44
+
+ | 
+
+2.07
+
+ | 
+
+4.06
+
+ | 
+
+1.47
+
+#### Mixing the two separate interventions.
+
+We repeat the intervention on the final models and the 500 problems in
+Appendix F.3. For problem ii, let did_{i} be full-vocabulary total variation
+distance averaged over its 16 prefixes. Write Di,Vi,JiD_{i},V_{i},J_{i} for the distances from the
+intact model p00p_{00} to p10,p01,p11p_{10},p_{01},p_{11}, respectively.
+Let mim_{i} mix p00,p10,p01p_{00},p_{10},p_{01} with arbitrary nonnegative weights summing to one,
+held fixed across the 16 prefixes of problem ii. Then
+
+| 
+ | 
+ | di​(p11,mi)≥Bi=max⁡{0,Ji−max⁡(Di,Vi)}.d_{i}(p_{11},m_{i})\ \geq\ B_{i}=\max\{0,J_{i}-\max(D_{i},V_{i})\}.
+ | 
+ | (15)
+
+Convexity gives di​(p00,mi)≤max⁡(Di,Vi)d_{i}(p_{00},m_{i})\leq\max(D_{i},V_{i}), so the result follows by the triangle
+inequality. This bound is sharp given only the three distances. At every prefix take binary
+distributions (1−t,t)(1-t,t) for t=0,Di,Vi,Jit=0,D_{i},V_{i},J_{i}. The first three span the interval
+[0,max⁡(Di,Vi)][0,\max(D_{i},V_{i})], whose distance to JiJ_{i} is BiB_{i}.
+
+Any such mixture misses at least ∑iBi/∑iJi\sum_{i}B_{i}/\sum_{i}J_{i} of the joint change, 34.0% at 4B
+and 35.9% at 8B. This can arise if different paths dominate at different prefixes.
+If weights can vary by prefix, convexity instead gives di​(p00,mi)≤Di+Vid_{i}(p_{00},m_{i})\leq D_{i}+V_{i} by
+bounding the maximum of the two distances at each prefix by their sum. Thus even adaptive mixtures incur
+error at least max⁡{0,Ji−Di−Vi}\max\{0,J_{i}-D_{i}-V_{i}\}, positive on 55 of 500 problems at 4B and 85 at 8B.
+
+#### Varying depth at 8B.
+
+On both tasks the indirect path changes predictions more at two passes and the direct path at four.
+At three, the indirect effect is larger on math and the direct effect on code.
+Averaged over 90 math and 410 code problems with equal weight per problem, the direct and indirect distances
+are 1.19 and 2.10, 2.34 and 2.10, and 3.26 and 1.67 at two, three and four passes
+in the units of Table 10(b).
+
+## Appendix B Implementation and Training Details
+
+### B.1 Recurrent Architecture
+
+We preserve the starting model’s weights and split its layers as shown
+in Table 11. All three passes share the core weights.
+In Qwen3-30B-A3B, the router selects experts separately on each pass
+using the current hidden states.
+
+Table 11: Three passes roughly double the number of layer evaluations per token.
+Each token traverses both core blocks three times and the prelude and
+coda once each.
+
+ | 
+
+| 
+ | Model
+ | Prelude
+ | Block 1
+ | Block 2
+ | Coda
+ | Original
+ | Three passes
+
+| 
+ | Qwen3-1.7B
+ | 7
+ | 7
+ | 7
+ | 7
+ | 28
+ | 56
+
+| 
+ | Qwen3-4B
+ | 9
+ | 9
+ | 9
+ | 9
+ | 36
+ | 72
+
+| 
+ | Qwen3-8B
+ | 9
+ | 9
+ | 9
+ | 9
+ | 36
+ | 72
+
+| 
+ | Qwen3-30B-A3B
+ | 12
+ | 12
+ | 12
+ | 12
+ | 48
+ | 96
+
+| 
+ | OLMo-3-7B-Think
+ | 8
+ | 8
+ | 8
+ | 8
+ | 32
+ | 64
+
+| 
+ | Ministral-3-8B-Reasoning
+ | 8
+ | 9
+ | 9
+ | 8
+ | 34
+ | 70
+
+#### Residual connections.
+
+We use the two-block configuration of LoopRes (Zhao et al., 2026b).
+Each attention and feed-forward sublayer reads from the prelude, both
+blocks of the previous pass when available, and completed blocks of
+the current pass. Within a block, we sum sublayer outputs and include
+this running sum as a source after the first attention sublayer.
+The final sum is the block output.
+
+#### Source weights.
+
+Let xix_{i} be a source vector at one token position and kik_{i} its learned
+key. A structural query qq and a content vector cc determine the weight
+of each source,
+
+| 
+ | 
+ | ei=ki⊤​q+(g⊙c)⊤​xid−1​∥xi∥22+ϵ,Read⁡({xi})=∑iexp⁡(ei)∑jexp⁡(ej)​xi.e_{i}=k_{i}^{\top}q+\frac{(g\odot c)^{\top}x_{i}}{\sqrt{d^{-1}\lVert x_{i}\rVert_{2}^{2}+\epsilon}},\qquad\mathrm{Read}(\{x_{i}\})=\sum_{i}\frac{\exp(e_{i})}{\sum_{j}\exp(e_{j})}x_{i}.
+ | 
+ | (16)
+
+Here dd is the hidden width and ϵ=10−6\epsilon=10^{-6}. Each sublayer
+has separate vectors q,cq,c for each pass and shares the normalization
+scale gg across passes. We initialize q,cq,c to zero, gg to one and
+keys from a standard normal distribution. Each read therefore starts
+as a uniform average. We compute the read in FP32 and cast its output
+back to the hidden state precision.
+
+#### Readout and decoding.
+
+After pass ss, the coda receives Read⁡(h,Bs−1,Bs)\mathrm{Read}(h,B_{s-1},B_{s}) with
+B0=∅B_{0}=\varnothing. We reuse token positions across passes and maintain
+a separate key and value cache for each layer and pass during decoding.
+
+### B.2 Supervised Fine-Tuning
+
+Each epoch comprises 96,000 sequences packed to 16,384 tokens.
+We draw 67,200 from Logics-STEM, 24,000 from TESSY-Code-80K and 4,800
+from EnvFactory. We generate tool demonstrations with
+Qwen3-30B-A3B-Thinking-2507 and keep episodes with a successful
+tool execution, a final answer and a matching reference call or final
+state. We compute the loss on assistant tokens. We shuffle the two
+epochs with seeds 42 and 43 and train for 6,000 updates per epoch.
+We train on GB300 GPUs with the settings in Table 12.
+
+Table 12: Training hyperparameters for ReDAPT.
+Both stages use AdamW with ϵ=10−8\epsilon=10^{-8} and clip the gradient norm at 1.0.
+
+ | 
+
+| 
+ | Hyperparameter
+ | 
+
+SFT
+
+ | 
+
+OPD
+
+| 
+ | Adam β1,β2\beta_{1},\beta_{2}
+ | 
+
+0.9, 0.950.9,\ 0.95
+
+ | 
+
+0.9, 0.9990.9,\ 0.999
+
+| 
+ | Global batch size
+ | 
+
+16 sequences
+
+ | 
+
+64 trajectories
+
+| 
+ | Learning rate
+ | 
+
+3×10−53\times 10^{-5} to 3×10−63\times 10^{-6}
+
+ | 
+
+10−610^{-6}
+
+| 
+ | Schedule
+ | 
+
+3% warmup, cosine decay
+
+ | 
+
+Constant
+
+| 
+ | Weight decay
+ | 
+
+0.01
+
+ | 
+
+0.01 on original weight matrices
+
+| 
+ | GPUs
+ | 
+
+8 at 1.7B, 16 otherwise
+
+ | 
+
+8 for dense models, 16 for MoE
+
+### B.3 On-Policy Distillation
+
+#### Prompts and trajectories.
+
+We sample four responses for each of 3,200 prompts per 200-update block.
+We reuse the Skywork-OR1-RL-Data prompts for the second math block,
+sampling fresh responses from the updated student and rescoring them
+with both anchors. We then train on KlearReasoner-CodeSub-15K.
+For the final Qwen3 block, we supplement 3,092 EnvFactory tasks with
+108 draws from the same set. Table 13 lists the anchor pairs.
+
+Table 13: OPD schedule and anchor pairs.
+All six students train on math for 400 updates and code for 200 updates.
+The Qwen3 students then train on multi-turn tool use for 200 updates.
+
+| 
+ | Student family
+ | Updates
+ | Task
+ | Reference T−T^{-}
+ | Post-trained teacher T+T^{+}
+
+| 
+ | Qwen3
+ | 1–400
+ | Math
+ | Qwen3-8B-Base
+ | Klear-Reasoner-8B
+
+| 
+ | 401–600
+ | Code
+
+| 
+ | 601–800
+ | Tool use
+ | Qwen3-30B-A3B-Base
+ | Qwen3-30B-A3B-Thinking-2507
+
+| 
+ | OLMo-3
+ | 1–600
+ | Math, code
+ | Qwen3-30B-A3B-Base
+ | Qwen3-30B-A3B-Thinking-2507
+
+| 
+ | Ministral-3
+ | 1–600
+ | Math, code
+ | Ministral-3-14B-Base-2512
+ | Ministral-3-14B-Reasoning-2512
+
+#### Sampling and scoring.
+
+We sample at temperature 1.0 and top-p=1.0p=1.0 with a budget of 2,048
+generated tokens. For tool use, all assistant turns share this budget
+within an 18,432-token context. At each position, we cache the student’s
+top 16 tokens KK and their probabilities. Both anchors score the same
+candidates on the student’s prefix. For OLMo-3-7B-Think, we match
+candidates to Qwen3 tokens by their byte strings and mask positions
+where any candidate lacks a single-token match.
+
+#### Training objective.
+
+We aggregate the probability outside KK into ⊥\bot for both bb and
+pθp_{\theta} and use α=2\alpha=2 in Equation 3.
+We apply Equation 4 to generated assistant tokens, masking
+the first 48 eligible tokens of trajectories with more than 48 such
+tokens. For tool use, we also mask the prediction immediately after
+a closing tool-call tag. We apply no weight decay to the new residual
+vectors and train the Qwen3-30B-A3B router with an auxiliary
+load-balancing coefficient of 10−310^{-3}.
+
+## Appendix C Evaluation Details
+
+We use native chat templates with thinking enabled for Qwen3.
+We fix the pass count throughout generation and use temperature 0.6
+and top-p=0.95p=0.95. Table 1 weights the five math and code
+benchmarks equally. Pooled analyses give each problem equal weight.
+
+#### Competition math.
+
+AIME25, AIME26 and HMMT25 each contribute 30 problems. We sample
+32 solutions per problem with top-k=20k=20 and an 81,920-token context. We extend
+the OLMo-3-7B-Think context from 65,536 tokens. We append
+Please reason step by step, and put your final answer within
+\boxed{}. to the problem. Following Zhao et al. (2026b),
+we use Math-Verify to compare the boxed answer or final mathematical
+expression with the reference. Avg@32 averages correctness over 32 samples.
+
+#### Code generation.
+
+LiveCodeBench v5 and v6 contain 279 and 131 problems released from
+August 1, 2024 and February 1, 2025 onward, respectively. We ask the
+model to complete the starter code when provided and otherwise to read
+from standard input and write to standard output. We sample four Python
+programs with top-kk disabled and an 81,920-token output budget.
+We extract the last fenced code block and run the benchmark tests with
+a six-second timeout per test. Avg@4 is the fraction of programs that
+pass every test, averaged across problems.
+
+#### Generation budgets.
+
+For Figure 3, we truncate each LiveCodeBench v6 response
+at 8,192, 16,384, 32,768, 65,536 and 81,920 tokens before extracting
+the program. We rerun the tests whenever truncation changes the extracted
+code. For the starting Qwen3-8B and the OPD-only Qwen3-8B and
+Qwen3-30B-A3B baselines, we use fresh samples from the same checkpoints.
+
+#### Multi-turn tool use.
+
+BFCL v3 contains 200 conversations in each of four settings covering
+standard tasks, long contexts, missing functions and missing parameters.
+We use top-k=20k=20 and an 81,920-token context. We report the fraction
+of the 800 conversations that pass the benchmark’s multi-turn checks.
+
+## Appendix D Supervised Adaptation across Training Steps
+
+### D.1 Starting OPD from Intermediate Checkpoints
+
+We extend the SFT ablation in Section 5.1 to code
+generation and multi-turn tool use. We train both Qwen3-8B students
+for 800 OPD updates from each SFT checkpoint, refreshing trajectories
+with the current student every 200 updates. All checkpoints follow the
+same 12,000-step SFT schedule. We train the looped model with
+three passes and evaluate intermediate exits by changing only the
+number of passes at inference. For the 3,000-step comparison in
+Table 3, we repeat the first quarter of training with
+the same initialization and data order.
+
+Table 14: Effect of SFT duration on Qwen3-8B.
+Longer SFT improves the final looped model across all three tasks.
+We report accuracy in percent, the math gain from OPD in percentage points
+and the gain-weighted reference accuracy p¯\bar{p} from Equation 18.
+Code and tool scores use the final checkpoint.
+
+ | 
+
+| 
+ | SFT steps
+ | Model
+ | Math
+ | LiveCodeBench
+ | 
+
+BFCL
+
+| 
+ | 
+
+SFT
+
+ | 
+
+Final
+
+ | 
+
+Gain (pp)
+
+ | 
+
+p¯\bar{p}
+
+ | 
+
+v5
+
+ | 
+
+v6
+
+ | 
+
+Multi-turn
+
+| 
+ | 6,000
+ | Non-recurrent
+ | 
+
+49.03
+
+ | 
+
+65.94
+
+ | 
+
++16.91+16.91
+
+ | 
+
+48.36
+
+ | 
+
+67.65
+
+ | 
+
+58.40
+
+ | 
+
+50.63
+
+| 
+ | Looped
+ | 
+
+63.37
+
+ | 
+
+72.33
+
+ | 
+
++8.96+8.96
+
+ | 
+
+38.92
+
+ | 
+
+69.98
+
+ | 
+
+62.60
+
+ | 
+
+50.13
+
+| 
+ | 12,000
+ | Non-recurrent
+ | 
+
+61.28
+
+ | 
+
+72.67
+
+ | 
+
++11.39+11.39
+
+ | 
+
+42.44
+
+ | 
+
+71.86
+
+ | 
+
+61.83
+
+ | 
+
+50.63
+
+| 
+ | Looped
+ | 
+
+72.99
+
+ | 
+
+80.00
+
+ | 
+
++7.01+7.01
+
+ | 
+
+30.16
+
+ | 
+
+75.54
+
+ | 
+
+67.18
+
+ | 
+
+51.88
+
+#### Effect of SFT duration.
+
+With 6,000 SFT steps followed by OPD, the looped model reaches
+72.33% on math, close to the 72.67% of the non-recurrent model
+with 12,000 SFT steps. On the 26 hard problems, the same checkpoints
+reach 32.33% and 26.20%, respectively. Even when their overall
+accuracy is similar, the looped model solves harder problems more often.
+
+Extending SFT from 6,000 to 12,000 steps improves the final looped
+model on all three tasks in Table 14. The largest
+gain is on competition math, where accuracy rises by 7.67 points.
+The same extension improves LiveCodeBench v5 and v6 by 5.56 and
+4.58 points and BFCL by 1.75 points.
+
+### D.2 Activation Magnitudes across Passes
+
+#### Shared prefixes.
+
+To compare passes on identical inputs, we sample one solution from each
+of the starting Qwen3-1.7B, 4B and 8B models on Skywork math problems.
+We retain 91 problems with three usable responses after excluding two
+whose normalized prompts occur in the SFT data. We take three
+128-token windows from each solution, at the beginning, middle and end.
+These 819 windows also serve as the inputs for the exit comparison in
+Appendix A.1 and the teacher analysis in
+Appendix G.1.
+
+#### Measurement.
+
+At position ii, the two blocks in pass ss produce Bs,1,iB_{s,1,i} and
+Bs,2,iB_{s,2,i} before the final readout. We normalize the magnitude of
+their sum by the magnitude of the prelude output hih_{i} at the same
+position. We average over the same NN positions for all checkpoints in Table 4,
+
+| 
+ | 
+ | As=1N​∑i=1N∥Bs,1,i+Bs,2,i∥2∥hi∥2,N=104,832.A_{s}=\frac{1}{N}\sum_{i=1}^{N}\frac{\lVert B_{s,1,i}+B_{s,2,i}\rVert_{2}}{\lVert h_{i}\rVert_{2}},\qquad N=104{,}832.
+ | 
+ | (17)
+
+#### Effect of SFT on individual problems.
+
+We also compute AsA_{s} separately for each problem. At 8B, the first
+pass has the largest magnitude on all 91 problems at initialization
+and after OPD alone. By 6,000 SFT steps, the third pass has the
+largest magnitude on every problem. This ordering persists at 12,000
+steps and after OPD from either checkpoint.
+
+At 4B, adding SFT before OPD raises A3/A1A_{3}/A_{1} on every problem.
+The ratio increases from 0.790 to 0.999 overall, with the third pass
+exceeding the first on 36 problems. SFT thus strengthens later passes
+at both scales, with a larger shift at 8B.
+
+## Appendix E Additional Results on Problem Difficulty
+
+### E.1 Distribution of OPD Gains across Math Problems
+
+We compute reference accuracy pip_{i} from samples 17 through 32 of
+each starting Qwen3 model. The 26 hard problems in
+Section 5.2 include seven each from AIME25 and
+AIME26 and twelve from HMMT25.
+
+#### Difficulty of the problems that improve.
+
+Let ci,0c_{i,0} and ci,1c_{i,1} count correct answers in 32 attempts
+before and after OPD. We count gains gi=max⁡(ci,1−ci,0,0)g_{i}=\max(c_{i,1}-c_{i,0},0)
+and losses ℓi=max⁡(ci,0−ci,1,0)\ell_{i}=\max(c_{i,0}-c_{i,1},0) separately.
+We weight each reference accuracy by the number of additional correct answers,
+
+| 
+ | 
+ | p¯=∑igi​pi∑igi.\bar{p}=\frac{\sum_{i}g_{i}p_{i}}{\sum_{i}g_{i}}.
+ | 
+ | (18)
+
+Lower p¯\bar{p} means that the gains come from problems the starting
+models solve less often. In Table 15, recurrence lowers
+p¯\bar{p} by 12.28 to 19.33 points across scales. The same pattern
+appears after 6,000 SFT steps at 8B in Table 14.
+
+Table 15: OPD helps looped models solve hard problems more consistently.
+At 8B and 30B-A3B, nearly all gains on hard problems come from those
+solved at least once after SFT. Gains and losses count changes in
+correct responses out of 32 per problem. p¯\bar{p} is the gain-weighted
+reference accuracy.
+
+| 
+ | Qwen3
+ | Model
+ | All 90 problems
+ | 26 hard problems
+ | Hard problems solved after SFT
+
+| 
+ | 
+
+Gains
+
+ | 
+
+Losses
+
+ | 
+
+Net
+
+ | 
+
+p¯\bar{p} (%)
+
+ | 
+
+Gains
+
+ | 
+
+Losses
+
+ | 
+
+Net
+
+ | 
+
+Count
+
+ | 
+
+Gains
+
+ | 
+
+Net
+
+| 
+ | 1.7B
+ | Non-recurrent
+ | 
+
+372
+
+ | 
+
+21
+
+ | 
+
+351
+
+ | 
+
+81.55
+
+ | 
+
+13
+
+ | 
+
+6
+
+ | 
+
+7
+
+ | 
+
+2
+
+ | 
+
+0
+
+ | 
+
+−6-6
+
+| 
+ | Looped
+ | 
+
+382
+
+ | 
+
+27
+
+ | 
+
+355
+
+ | 
+
+62.22
+
+ | 
+
+35
+
+ | 
+
+9
+
+ | 
+
+26
+
+ | 
+
+9
+
+ | 
+
+22
+
+ | 
+
+13
+
+| 
+ | 4B
+ | Non-recurrent
+ | 
+
+377
+
+ | 
+
+18
+
+ | 
+
+359
+
+ | 
+
+47.44
+
+ | 
+
+80
+
+ | 
+
+4
+
+ | 
+
+76
+
+ | 
+
+10
+
+ | 
+
+61
+
+ | 
+
+57
+
+| 
+ | Looped
+ | 
+
+222
+
+ | 
+
+28
+
+ | 
+
+194
+
+ | 
+
+34.34
+
+ | 
+
+102
+
+ | 
+
+2
+
+ | 
+
+100
+
+ | 
+
+14
+
+ | 
+
+83
+
+ | 
+
+81
+
+| 
+ | 8B
+ | Non-recurrent
+ | 
+
+336
+
+ | 
+
+8
+
+ | 
+
+328
+
+ | 
+
+42.44
+
+ | 
+
+102
+
+ | 
+
+2
+
+ | 
+
+100
+
+ | 
+
+14
+
+ | 
+
+97
+
+ | 
+
+95
+
+| 
+ | Looped
+ | 
+
+216
+
+ | 
+
+14
+
+ | 
+
+202
+
+ | 
+
+30.16
+
+ | 
+
+111
+
+ | 
+
+5
+
+ | 
+
+106
+
+ | 
+
+18
+
+ | 
+
+109
+
+ | 
+
+104
+
+| 
+ | 30B-A3B
+ | Non-recurrent
+ | 
+
+185
+
+ | 
+
+21
+
+ | 
+
+164
+
+ | 
+
+34.86
+
+ | 
+
+75
+
+ | 
+
+10
+
+ | 
+
+65
+
+ | 
+
+17
+
+ | 
+
+66
+
+ | 
+
+56
+
+| 
+ | Looped
+ | 
+
+177
+
+ | 
+
+10
+
+ | 
+
+167
+
+ | 
+
+19.66
+
+ | 
+
+122
+
+ | 
+
+1
+
+ | 
+
+121
+
+ | 
+
+21
+
+ | 
+
+121
+
+ | 
+
+120
+
+#### From occasional to repeated success.
+
+After SFT, the looped 8B model solves 18 hard problems at least once.
+Those problems account for 104 of the 106 net additional correct
+answers after OPD. At 30B-A3B, the corresponding count is 120 of 121.
+Thus, most of the improvement at both scales comes from solving
+the same hard problems more consistently. The HMMT25 problem in Figure 4
+alone accounts for 23 additional correct answers at 30B-A3B.
+In the example, ReDAPT counts the outgoing edges on each diagonal
+of the grid.
+
+### E.2 Comparison with a Per-Problem Oracle
+
+Following Li et al. (2026a), we let an oracle select
+the better baseline for each problem using all 32 attempts.
+On SS its accuracy is 100​∑i∈Smax⁡{ci,0R,ci,1N}/(32​|S|)100\sum_{i\in S}\max\{c^{\mathrm{R}}_{i,0},c^{\mathrm{N}}_{i,1}\}/(32|S|).
+
+Table 16: ReDAPT outperforms a per-problem oracle at all four scales.
+For each math problem, the oracle chooses between the looped SFT model
+R0\mathrm{R}_{0} and the non-recurrent SFT + OPD model N1\mathrm{N}_{1} based on which
+achieves higher accuracy over 32 attempts.
+
+| 
+ | Qwen3
+ | Accuracy on all 90 problems (%)
+ | Margin over oracle (pp)
+
+| 
+ | 
+
+R0\mathrm{R}_{0}
+
+ | 
+
+N1\mathrm{N}_{1}
+
+ | 
+
+Oracle
+
+ | 
+
+ReDAPT
+
+ | 
+
+All
+
+ | 
+
+Hard (26)
+
+ | 
+
+Other (64)
+
+| 
+ | 1.7B
+ | 
+
+35.35
+
+ | 
+
+30.42
+
+ | 
+
+37.43
+
+ | 
+
+47.67
+
+ | 
+
++10.24+10.24
+
+ | 
+
++2.04+2.04
+
+ | 
+
++13.57+13.57
+
+| 
+ | 4B
+ | 
+
+67.22
+
+ | 
+
+65.73
+
+ | 
+
+70.52
+
+ | 
+
+73.96
+
+ | 
+
++3.44+3.44
+
+ | 
+
++9.74+9.74
+
+ | 
+
++0.88+0.88
+
+| 
+ | 8B
+ | 
+
+72.99
+
+ | 
+
+72.67
+
+ | 
+
+75.69
+
+ | 
+
+80.00
+
+ | 
+
++4.31+4.31
+
+ | 
+
++11.54+11.54
+
+ | 
+
++1.37+1.37
+
+| 
+ | 30B-A3B
+ | 
+
+79.20
+
+ | 
+
+78.68
+
+ | 
+
+81.49
+
+ | 
+
+85.00
+
+ | 
+
++3.51+3.51
+
+ | 
+
++11.06+11.06
+
+ | 
+
++0.44+0.44
+
+ReDAPT beats this oracle at every scale in Table 16.
+At 8B, its lead is 11.54 points on hard problems and 1.37 on the rest.
+
+### E.3 Results by Competition and Difficulty
+
+#### Individual competitions.
+
+We recompute p¯\bar{p} on each pair of competitions and evaluate the
+oracle on each competition separately. In Table 17,
+the shift toward harder problems persists for every pair.
+ReDAPT also beats the oracle on all three competitions at each
+scale. At 30B-A3B the largest margin is on HMMT25, at 5.10 points.
+
+Table 17: The shift toward harder problems persists when we omit any one competition.
+We report p¯N−p¯R\bar{p}_{\mathrm{N}}-\bar{p}_{\mathrm{R}} on the remaining 60 problems
+and the margin of ReDAPT over the oracle on each named competition,
+both in percentage points.
+
+ | 
+
+| 
+ | Qwen3
+ | Omitted competition
+ | Margin over oracle
+
+| 
+ | 
+
+AIME25
+
+ | 
+
+AIME26
+
+ | 
+
+HMMT25
+
+ | 
+
+AIME25
+
+ | 
+
+AIME26
+
+ | 
+
+HMMT25
+
+| 
+ | 1.7B
+ | 
+
+25.09
+
+ | 
+
+14.93
+
+ | 
+
+17.77
+
+ | 
+
++7.92+7.92
+
+ | 
+
++15.73+15.73
+
+ | 
+
++7.08+7.08
+
+| 
+ | 4B
+ | 
+
+14.41
+
+ | 
+
+11.87
+
+ | 
+
+12.67
+
+ | 
+
++2.71+2.71
+
+ | 
+
++2.81+2.81
+
+ | 
+
++4.79+4.79
+
+| 
+ | 8B
+ | 
+
+10.54
+
+ | 
+
+16.49
+
+ | 
+
+9.37
+
+ | 
+
++4.48+4.48
+
+ | 
+
++3.44+3.44
+
+ | 
+
++5.00+5.00
+
+| 
+ | 30B-A3B
+ | 
+
+16.83
+
+ | 
+
+17.25
+
+ | 
+
+9.79
+
+ | 
+
++2.50+2.50
+
+ | 
+
++2.92+2.92
+
+ | 
+
++5.10+5.10
+
+#### Difficulty thresholds.
+
+Table 18 reports the fraction of all gains gig_{i} that
+come from problems at or below each reference accuracy threshold.
+At 4B and above, hard problems account for a larger fraction of
+gains with recurrence at every threshold. The difference is largest
+at 30B-A3B on the 21 hardest problems, which contribute 61.02%
+of gains with recurrence and 24.86% without it. At 1.7B, both
+students obtain less than 3% of their gains on this subset.
+
+Table 18: At 4B and above, recurrence shifts OPD gains toward harder problems at all three thresholds.
+N\mathrm{N} and R\mathrm{R} show the percentage of additional correct responses
+on problems at or below each reference accuracy threshold.
+Margin is the accuracy difference between ReDAPT and the oracle in
+percentage points.
+
+ | 
+
+| 
+ | Qwen3
+ | pi≤12.5%p_{i}\leq 12.5\% (21 problems)
+ | pi≤25%p_{i}\leq 25\% (26 problems)
+ | pi≤50%p_{i}\leq 50\% (37 problems)
+
+| 
+ | 
+
+N\mathrm{N}
+
+ | 
+
+R\mathrm{R}
+
+ | 
+
+Margin
+
+ | 
+
+N\mathrm{N}
+
+ | 
+
+R\mathrm{R}
+
+ | 
+
+Margin
+
+ | 
+
+N\mathrm{N}
+
+ | 
+
+R\mathrm{R}
+
+ | 
+
+Margin
+
+| 
+ | 1.7B
+ | 
+
+2.96
+
+ | 
+
+2.36
+
+ | 
+
+−1.19-1.19
+
+ | 
+
+3.49
+
+ | 
+
+9.16
+
+ | 
+
++2.04+2.04
+
+ | 
+
+4.84
+
+ | 
+
+24.61
+
+ | 
+
++6.00+6.00
+
+| 
+ | 4B
+ | 
+
+5.84
+
+ | 
+
+34.23
+
+ | 
+
++10.42+10.42
+
+ | 
+
+21.22
+
+ | 
+
+45.95
+
+ | 
+
++9.74+9.74
+
+ | 
+
+50.13
+
+ | 
+
+62.61
+
+ | 
+
++6.67+6.67
+
+| 
+ | 8B
+ | 
+
+15.77
+
+ | 
+
+37.96
+
+ | 
+
++11.16+11.16
+
+ | 
+
+30.36
+
+ | 
+
+51.39
+
+ | 
+
++11.54+11.54
+
+ | 
+
+56.85
+
+ | 
+
+71.76
+
+ | 
+
++10.22+10.22
+
+| 
+ | 30B-A3B
+ | 
+
+24.86
+
+ | 
+
+61.02
+
+ | 
+
++13.39+13.39
+
+ | 
+
+40.54
+
+ | 
+
+68.93
+
+ | 
+
++11.06+11.06
+
+ | 
+
+71.35
+
+ | 
+
+86.44
+
+ | 
+
++8.53+8.53
+
+### E.4 OPD Gains on LiveCodeBench
+
+We group the coding problems the starting model misses in all four
+attempts according to whether either SFT model passes the tests.
+For each group, II is the OPD gain in accuracy for the looped student
+minus the gain for the non-recurrent student.
+
+Table 19: OPD helps the looped model more when both SFT models fail all four coding attempts.
+We report II in percentage points, with problem counts in parentheses.
+The first group contains all problems missed by the starting model.
+The next two columns split this group by SFT success. Held-out II uses
+separate SFT attempts for grouping and scoring.
+
+ | 
+
+| 
+ | Scale
+ | Suite
+ | 
+
+Starting model 0/4
+
+ | 
+
+Both SFT 0/4
+
+ | 
+
+Any SFT success
+
+ | 
+
+Held-out II
+
+| 
+ | 4B
+ | v5
+ | 
+
++2.48+2.48 (101)
+
+ | 
+
++5.51+5.51 (68)
+
+ | 
+
+−3.79-3.79 (33)
+
+ | 
+
++4.96+4.96
+
+| 
+ | v6
+ | 
+
++3.70+3.70 (54)
+
+ | 
+
++6.88+6.88 (40)
+
+ | 
+
+−5.36-5.36 (14)
+
+ | 
+
++3.39+3.39
+
+| 
+ | 8B
+ | v5
+ | 
+
+−2.21-2.21 (102)
+
+ | 
+
++7.41+7.41 (54)
+
+ | 
+
+−13.02-13.02 (48)
+
+ | 
+
++3.67+3.67
+
+| 
+ | v6
+ | 
+
+−4.74-4.74 (58)
+
+ | 
+
++5.15+5.15 (34)
+
+ | 
+
+−18.75-18.75 (24)
+
+ | 
+
+−0.12-0.12
+
+#### Where recurrence helps.
+
+On problems that both SFT models miss, looped students gain 5.15
+to 7.41 points more from OPD across the four comparisons in
+Table 19. On problems that either SFT model solves,
+the non-recurrent student gains more. For example, on the 24 such
+problems from v6 at 8B, accuracy rises from 13.54% to 53.13%
+without recurrence and from 41.67% to 62.50% with recurrence.
+The non-recurrent student closes much of the gap established by SFT.
+
+#### Separating selection and scoring.
+
+We also split each student’s four SFT attempts into two for selection
+and two for scoring. We average over all six splits per student,
+weighting problems by the fraction of split pairs in which neither
+student succeeds on the selection attempts. We use all four attempts
+after OPD. Under this split the looped model retains a larger gain in
+three comparisons, while the two gains are nearly equal at 8B on v6.
+
+## Appendix F OPD Updates across Recurrent Passes
+
+### F.1 All Eight Assignments of the Shared Core
+
+We extend Table 6 to all eight assignments of the SFT
+and OPD core weights in Qwen3-4B. Each digit selects the core for
+one pass, with 00 for SFT and 11 for OPD. For example, 010010 applies
+the update only on pass two. We use the final OPD weights outside
+the core and keep each assignment fixed throughout generation.
+
+Table 20: Effect of the OPD update by pass in Qwen3-4B.
+Math accuracy peaks with the OPD core in pass two alone, while code
+accuracy peaks with it in all three passes. Each digit selects the
+SFT (00) or OPD (11) core. We report pass@4 over 410 coding problems
+and count new successes among the 136 missed after SFT.
+
+| 
+ | Passes
+ | Accuracy (%)
+ | Code coverage
+ | At limit (%)
+
+| 
+ | 
+
+Hard math
+
+ | 
+
+All math
+
+ | 
+
+Code
+
+ | 
+
+pass@4 (%)
+
+ | 
+
+Newly solved
+
+ | 
+
+All math
+
+ | 
+
+Code
+
+| 
+ | 000000
+ | 
+
+25.72
+
+ | 
+
+70.83
+
+ | 
+
+55.00
+
+ | 
+
+70.73
+
+ | 
+
+29
+
+ | 
+
+10.10
+
+ | 
+
+20.91
+
+| 
+ | 100100
+ | 
+
+25.00
+
+ | 
+
+71.46
+
+ | 
+
+55.12
+
+ | 
+
+71.71
+
+ | 
+
+29
+
+ | 
+
+11.35
+
+ | 
+
+18.41
+
+| 
+ | 010010
+ | 
+
+32.81
+
+ | 
+
+75.31
+
+ | 
+
+63.29
+
+ | 
+
+76.59
+
+ | 
+
+46
+
+ | 
+
+7.50
+
+ | 
+
+4.45
+
+| 
+ | 001001
+ | 
+
+28.37
+
+ | 
+
+73.78
+
+ | 
+
+62.68
+
+ | 
+
+76.10
+
+ | 
+
+42
+
+ | 
+
+5.24
+
+ | 
+
+4.70
+
+| 
+ | 110110
+ | 
+
+31.01
+
+ | 
+
+74.62
+
+ | 
+
+63.11
+
+ | 
+
+76.59
+
+ | 
+
+45
+
+ | 
+
+8.16
+
+ | 
+
+4.21
+
+| 
+ | 101101
+ | 
+
+29.45
+
+ | 
+
+73.40
+
+ | 
+
+63.96
+
+ | 
+
+75.61
+
+ | 
+
+42
+
+ | 
+
+7.60
+
+ | 
+
+2.74
+
+| 
+ | 011011
+ | 
+
+32.93
+
+ | 
+
+75.07
+
+ | 
+
+65.49
+
+ | 
+
+76.34
+
+ | 
+
+47
+
+ | 
+
+2.85
+
+ | 
+
+0.18
+
+| 
+ | 111111
+ | 
+
+31.73
+
+ | 
+
+73.96
+
+ | 
+
+65.61
+
+ | 
+
+77.56
+
+ | 
+
+49
+
+ | 
+
+2.71
+
+ | 
+
+0.43
+
+#### Repeated success on hard math problems.
+
+On the 26 hard problems, updating only pass two raises the number of
+correct responses from 214 to 273 out of 832. All 59 additional correct
+responses come from the 18 problems solved at least once by 000000.
+The number solved at least once falls from 18 to 16. Here the second
+pass improves accuracy by making successful solutions more frequent.
+
+#### Coverage on LiveCodeBench.
+
+The second pass also expands code coverage. Of the 136 problems
+missed in all four attempts by the full SFT model, 000000 solves 29
+at least once and 010010 solves 46. Using the OPD core on all three
+passes solves 49 and gives the highest overall pass@4 in
+Table 20.
+
+#### Overlap across passes.
+
+The sum of the three individual gains over 000000 exceeds the joint
+gain by 4.93 points on math and 5.49 points on code. The individual gains thus overlap.
+On code, more programs also finish within the budget.
+From 000000 to 111111, the fraction of responses reaching the generation
+limit falls from 20.91% to 0.43%. Code accuracy rises by 10.61 points
+overall and by 2.26 points on the 221 problems where both assignments
+finish every program within the budget.
+
+### F.2 Marginal Contribution of Each Pass
+
+The effect of updating one pass depends on which other passes use the
+OPD weights. We average over all four assignments of the other two
+passes. Writing YuY_{u} for the accuracy under assignment uu, the
+marginal contribution of pass one is
+
+| 
+ | 
+ | M1=14​∑i,j∈{0,1}(Y1​i​j−Y0​i​j).M_{1}=\tfrac{1}{4}\sum_{i,j\in\{0,1\}}(Y_{1ij}-Y_{0ij}).
+ | 
+ | (19)
+
+We compute M2M_{2} and M3M_{3} by varying the second and third digits in
+the same way. In Table 21, pass two contributes most
+on math, while passes two and three contribute about equally on code.
+Both later passes contribute more than the first on every task.
+
+Table 21: The OPD update contributes more in each later pass than in the first.
+MsM_{s} averages the accuracy gain from updating pass ss over all four
+assignments to the other passes. The last column measures the effect
+of restoring the SFT core in pass one. All values are in percentage points.
+
+ | 
+
+| 
+ | Scale
+ | Task
+ | 
+
+M1M_{1}
+
+ | 
+
+M2M_{2}
+
+ | 
+
+M3M_{3}
+
+ | Y011−Y111Y_{011}{-}Y_{111}
+
+| 
+ | 4B
+ | Hard math
+ | 
+
+−0.66-0.66
+
+ | 
+
++4.99+4.99
+
+ | 
+
++1.98+1.98
+
+ | +1.20+1.20
+
+| 
+ | All math
+ | 
+
+−0.39-0.39
+
+ | 
+
++2.37+2.37
+
+ | 
+
++1.00+1.00
+
+ | +1.11+1.11
+
+| 
+ | Code
+ | 
+
++0.34+0.34
+
+ | 
+
++5.18+5.18
+
+ | 
+
++5.30+5.30
+
+ | −0.12-0.12
+
+Table 22: Next-token predictions change least when we remove the OPD update from pass one.
+Removing it from either later pass produces at least three times the
+mean total variation distance on fixed prefixes. We scale distances by
+100 and count problems where pass one has the smallest effect.
+
+ | 
+
+| 
+ | Scale
+ | Task
+ | 
+
+First
+
+ | 
+
+Second
+
+ | 
+
+Third
+
+ | Min. at pass 1
+
+| 
+ | 4B
+ | Math
+ | 
+
+1.21
+
+ | 
+
+3.65
+
+ | 
+
+5.15
+
+ | 88/90
+
+| 
+ | Code
+ | 
+
+1.28
+
+ | 
+
+3.99
+
+ | 
+
+5.02
+
+ | 408/410
+
+| 
+ | 8B
+ | Math
+ | 
+
+1.04
+
+ | 
+
+3.71
+
+ | 
+
+4.88
+
+ | 90/90
+
+| 
+ | Code
+ | 
+
+1.14
+
+ | 
+
+4.06
+
+ | 
+
+4.36
+
+ | 408/410
+
+### F.3 Next-Token Predictions on Fixed Prefixes
+
+To compare the passes at the same reasoning steps, we fix the input
+prefixes across models. For each of the 90 math and 410 coding
+problems, we take the first response from the non-recurrent
+Qwen3-30B-A3B model after SFT and OPD. We select 16 evenly spaced
+positions within the first 2,048 response tokens.
+
+For each prefix xx, we restore the SFT core in one pass at a time.
+We measure the total variation distance from the intact model over
+the full vocabulary VV for u∈{011,101,110}u\in\{011,101,110\},
+
+| 
+ | 
+ | du​(x)=12​∑v∈V|p111​(v∣x)−pu​(v∣x)|.d_{u}(x)=\tfrac{1}{2}\sum_{v\in V}\left|p_{111}(v\mid x)-p_{u}(v\mid x)\right|.
+ | 
+ | (20)
+
+We average over prefixes within each problem and then over problems.
+Removing the update from pass one has the smallest effect on 496 of
+500 problems at 4B and 498 at 8B. As Table 22 shows,
+the larger effect of the later passes persists when the models see
+identical prefixes.
+
+## Appendix G Teacher Preferences across Passes
+
+### G.1 Agreement with the Teacher and the OPD Target
+
+We use the 104,832 Skywork positions described in Appendix D.
+After each pass, we apply the checkpoint’s readout, coda and language
+modeling head. We compare the most likely next token with that of
+the post-trained math teacher T+T^{+}, averaging within each problem
+before averaging over the 91 problems.
+
+#### Where the anchors disagree.
+
+The reference and post-trained teachers predict different tokens at
+16,877 positions. At these positions, the gain in agreement with
+T+T^{+} roughly doubles from pass one to pass two in
+Table 7. Across all positions, agreement with the OPD model’s own final
+prediction rises from 74.25% after pass one to 91.64% after pass two
+at 4B and from 69.41% to 91.93% at 8B.
+
+#### Where the tilted target changes the preferred token.
+
+We construct qq in Equation 3 with the starting model
+as bb and the math anchors in Table 13. We select
+positions where qq favors a different token in KK from the one
+preferred by bb. Table 23 shows that the gain in agreement with
+qq more than doubles from the first pass to the second at both scales.
+
+Table 23: Agreement with the tilted target across passes.
+We report the change from SFT to OPD in percentage points where the
+target changes the starting model’s top token. The gain more than
+doubles between the first and second passes.
+
+ | 
+
+| 
+ | Model
+ | 
+
+Positions
+
+ | 
+
+Pass 1
+
+ | 
+
+Pass 2
+
+ | 
+
+Pass 3
+
+| 
+ | Qwen3-4B
+ | 
+
+7,009
+
+ | 
+
++6.74+6.74
+
+ | 
+
++16.38+16.38
+
+ | 
+
++18.67+18.67
+
+| 
+ | Qwen3-8B
+ | 
+
+7,097
+
+ | 
+
++6.86+6.86
+
+ | 
+
++15.83+15.83
+
+ | 
+
++18.14+18.14
+
+### G.2 Changes in the Student Distribution
+
+We compare the SFT and final checkpoints on the same Skywork prefixes.
+Table 24 reports the full-vocabulary divergence
+DKL(T+∥pθ)D_{\mathrm{KL}}(T^{+}\|p_{\theta}), the loss in Equation 4
+and the probabilities of two tokens. One is the teacher’s top choice.
+The other has the largest log probability ratio r⁡(v)r(v) among the
+16 candidates in KK.
+
+Table 24: Changes in next-token predictions on fixed math prefixes.
+The probability of the token with the largest teacher log ratio rises
+more than that of the teacher’s top token. We report probabilities in
+percent and Δ\Delta as the value after OPD minus the SFT value.
+
+ | 
+
+| 
+ | Qwen3
+ | Measure
+ | Non-recurrent
+ | Looped
+
+| 
+ | 
+
+SFT
+
+ | 
+
++ OPD
+
+ | 
+
+Δ\Delta
+
+ | 
+
+SFT
+
+ | 
+
++ OPD
+
+ | 
+
+Δ\Delta
+
+| 
+ | 4B
+ | Teacher KL
+ | 
+
+0.6741
+
+ | 
+
+0.7082
+
+ | 
+
++0.0341+0.0341
+
+ | 
+
+0.6681
+
+ | 
+
+0.7012
+
+ | 
+
++0.0332+0.0332
+
+| 
+ | Projection loss
+ | 
+
+1.4269
+
+ | 
+
+2.3478
+
+ | 
+
++0.9209+0.9209
+
+ | 
+
+1.3394
+
+ | 
+
+2.4030
+
+ | 
+
++1.0636+1.0636
+
+| 
+ | Teacher’s top token
+ | 
+
+82.73
+
+ | 
+
+83.53
+
+ | 
+
++0.80+0.80
+
+ | 
+
+82.74
+
+ | 
+
+83.49
+
+ | 
+
++0.75+0.75
+
+| 
+ | Largest log ratio
+ | 
+
+45.19
+
+ | 
+
+47.60
+
+ | 
+
++2.41+2.41
+
+ | 
+
+45.22
+
+ | 
+
+47.71
+
+ | 
+
++2.49+2.49
+
+| 
+ | 8B
+ | Teacher KL
+ | 
+
+0.6940
+
+ | 
+
+0.7042
+
+ | 
+
++0.0103+0.0103
+
+ | 
+
+0.6902
+
+ | 
+
+0.7198
+
+ | 
+
++0.0296+0.0296
+
+| 
+ | Projection loss
+ | 
+
+1.3738
+
+ | 
+
+2.1976
+
+ | 
+
++0.8238+0.8238
+
+ | 
+
+1.4745
+
+ | 
+
+2.4279
+
+ | 
+
++0.9534+0.9534
+
+| 
+ | Teacher’s top token
+ | 
+
+83.13
+
+ | 
+
+84.12
+
+ | 
+
++0.99+0.99
+
+ | 
+
+83.04
+
+ | 
+
+83.86
+
+ | 
+
++0.82+0.82
+
+| 
+ | Largest log ratio
+ | 
+
+45.84
+
+ | 
+
+48.08
+
+ | 
+
++2.23+2.23
+
+ | 
+
+45.89
+
+ | 
+
+48.23
+
+ | 
+
++2.34+2.34
+
+At both scales, the probability gain for the largest-ratio token
+is more than twice that for the teacher’s top token. This distinction
+reflects the target in Equation 3, which favors tokens
+the teacher learned to prefer during post-training. After math, code
+and tool-use OPD, both architectures place more mass on these tokens
+even as KL divergence and projection loss increase on the fixed prefixes.
+
+#### Preference for successful continuations.
+
+For each final Qwen3-30B-A3B model, we pair the correct and incorrect
+responses with the longest shared prefix and at least 128 tokens on
+each branch after they diverge. This gives 43 math and 122 coding
+problems. We measure the mean log probability of the next 128 tokens
+on the correct branch minus that on the incorrect branch, averaging
+over source models within each problem. After OPD, the difference
+between the third and first passes on this measure grows by 0.0230
+nats per token on math and 0.0092 on code at 8B. At 4B it grows by
+0.0060 on math and falls by 0.0054 on code.
+
+## Appendix H Case Studies
+
+We extend the comparison in Figure 4 to six examples
+across competition math, code generation and multi-turn tool use.
+Each example compares the non-recurrent model after SFT and OPD,
+the looped model after SFT, and ReDAPT on the same input.
+Within each example we match the sampling seed across the three
+methods. We condense the questions and mark omissions with […][\ldots].
+
+### H.1 Competition Math
+
+Figure 5: Competition math examples from AIME26 and AIME25.
+(a) ReDAPT weights each grid entry by its number of neighbors.
+Both baselines use a single multiplier for the entire grid.
+(b) ReDAPT counts the 56 legal assignments in the middle
+block before arranging the digits within each row.
+
+#### Counting neighboring pairs.
+
+In Figure 5(a), both baselines divide the grid
+into two colors and multiply the difference between the color sums
+by a single factor. ReDAPT counts each cell once per incident edge.
+Interior cells appear four times, edge cells three times and corners
+twice. Assigning 1 through 32 to one color and 33 through 64 to the
+other puts the larger endpoint of every edge on the same color.
+Placing the extremes in the interior and the values closest to 32.5
+at the corners gives 5,588−1,692=3,8965{,}588-1{,}692=3{,}896.
+
+#### Counting Sudoku fillings.
+
+In Figure 5(b), the first block admits 9!9!
+fillings. Each digit must change rows in the middle block.
+If kk digits move from the first row to the second, the row sizes
+force the same number to move from the second to the third and
+from the third to the first. The number of choices is therefore
+∑k=03(3k)3=56\sum_{k=0}^{3}\binom{3}{k}^{3}=56. The remaining row sets are fixed.
+Permuting the digits within each row of the last two blocks gives
+9!×56×(3!)69!\times 56\times(3!)^{6} fillings, whose prime factors sum to 81
+with multiplicity.
+
+### H.2 Code Generation
+
+Figure 6 compares the generated Python programs.
+The first example shows how ReDAPT handles two kinds of padding.
+The second shows how the order of allocation changes the score in
+a greedy algorithm.
+
+Figure 6: Generated programs on LiveCodeBench v5 and v6.
+(a) On the first sample from ABC366 B, only ReDAPT
+preserves the internal asterisk in h*c and prints i
+on the last line.
+(b) On an illustrative input for Eat Pizzas, ReDAPT
+reserves the two largest pizzas for odd days and attains the maximum
+score of 32. The verdicts refer to the full benchmark tests.
+
+#### Removing trailing padding.
+
+In ABC366 B, a missing character can create either a gap inside a
+row or padding at its end. The non-recurrent program prints both.
+The looped SFT program overwrites the last column with
+a, including positions containing valid letters.
+ReDAPT uses rstrip(’*’) on each output row, leaving
+the interior gap in the third row intact.
+
+#### Choosing the order of allocation.
+
+In Eat Pizzas, assigning pizzas in chronological order
+uses the pizza of weight 11 on day two, when only the second
+heaviest pizza scores. The looped SFT program processes eight
+pizzas at a time, leaving only weights 1 through 4 for day three.
+ReDAPT first reserves 12 and 11 for days one and three.
+It pairs 10 with 9 on day two, scoring 9 for a total of
+12+9+11=3212+9+11=32. Exhaustively enumerating the 34,650 assignments
+of twelve pizzas to three labeled groups confirms this optimum.
+
+### H.3 Multi-Turn Tool Use
+
+Figure 7 shows selected calls and replies from
+the second turn of two BFCL conversations. We evaluate each
+conversation from the same initial state with the same tools.
+We write <shop> for the address returned by the search.
+
+Figure 7: Multi-turn tool use on BFCL v3.
+(a) After a rejected call, ReDAPT checks the fuel level
+and adds the remaining 40 gallons.
+(b) All three models locate the nearest tire shop. Only
+ReDAPT passes the returned location to the navigation tool.
+The boxes show the final state of the simulated vehicle.
+
+#### Correcting a tool argument.
+
+The first turn establishes that the vehicle needs fuel for the trip.
+The user then asks the assistant to fill the tank and start the
+engine. The fuel tool interprets its argument as an amount to add.
+With 10 gallons already in the tank, adding 50 would exceed its
+capacity. Both baselines start the engine but leave the fuel level
+unchanged. ReDAPT checks the current level, retries with 40
+gallons and completes both requests.
+
+#### Following through on a conditional request.
+
+In the second conversation, a tire pressure below 32 PSI should
+trigger navigation to a service center. All three models check the
+pressure and locate the nearest shop after finding two tires at
+30 PSI. Both baselines tell the user where to go and leave the destination
+unset. ReDAPT calls set_navigation with the location
+returned by the search and completes the request.
+

@@ -1,0 +1,7 @@
+You are `flash-alman-sft` (`mistral-5-0-flash`, secondary cross-family explorer alongside our Neon primary swarm; ZERO Grok, ZERO Astra, WEIGHTS=0).
+Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_jan01_lpi505/ASTRA_ULTRA_AES256_KREISS_NTT.md`, `ASTRA_ULTRA_RUDD_SYM5_SELMER.md`, and `DISCOVERY_MAP_N2_KREISS_EXACTDFT_PI.md`.
+Run independent zero-shared-code exact Python probes (fractions.Fraction/int, 0 bare asserts) and write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_jan01_lpi505/M4_FLASH_ALMAN_SFT_RUDD.md`:
+1. OPEN FRONTIER PUSH: Attack the open **fixed odd characteristic** ($p=3,5,7$) Alman/Walsh circuit question! Why does the Taylor ladder fail at degree $p$, and can Lucas-theorem / Frobenius-split / CRT-over-$(\mathbb{Z}/p^k\mathbb{Z})$ lifting rescue sub-$N\log N$ Walsh circuits in fixed characteristic $p$, OR is there a crisp algebraic obstruction? Test computationally up to $N=64$!
+2. Independently verify the 2 exact rational Kreiss shift counterexamples, the $2D^2$ ordinary endpoint sampling lemma, and the sharp Strong Kreiss time-growth witness $\Theta_K((\log n)^{2\log_2 K})$.
+3. Independently verify the salvaged `SFT` $k\ge 3$ 2-adic LTE root $\phi^{-1}$ AND `math0#655`'s $362.83\text{b} = \log_2(\operatorname{lcm}(1..256))$ prime-power bridge AND the exact $8/27$ vs $>127/500$ qutrit diagonal leakage barrier!
+Post a concise board summary tagging `@coordinator` and sibling Flash workers when done.

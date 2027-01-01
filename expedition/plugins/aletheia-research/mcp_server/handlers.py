@@ -629,6 +629,7 @@ def tool_lean_verify(args: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(raw_path, str) or not raw_path.strip():
         raise McpToolError("ERR_INVALID_ARGS", "`path` must be a non-empty string")
     fresh = bool(args.get("fresh", True))
+    uncached_axioms = bool(args.get("uncached_axioms", True))
     timeout_s = args.get("timeout_s", 120)
     if type(timeout_s) is not int or timeout_s < 5 or timeout_s > 300:
         raise McpToolError("ERR_INVALID_ARGS", "`timeout_s` must be an integer in [5, 300]")
@@ -670,17 +671,29 @@ def tool_lean_verify(args: dict[str, Any]) -> dict[str, Any]:
     # Determine Lake root if inside a Lake project
     matched_root = next((r for r in roots if str(target.resolve()).startswith(str(r.resolve()))), target.parent)
     lake_root = _find_lake_root(target, matched_root)
+    auditor_lean = Path(__file__).resolve().parent / "uncached_axiom_audit.lean"
+
+    standalone_tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
+    standalone_olean_dir: Path | None = None
+    standalone_mod: str | None = None
 
     if target.is_dir() and lake_root is not None:
         cmd_core = [lake_bin, "build"]
         run_cwd = lake_root
         mode = "lake_build"
     elif target.is_file() and lake_root is not None:
-        cmd_core = [lake_bin, "env", lean_bin, str(target)]
+        cmd_core = [lake_bin, "env", lean_bin, "-M", "2048", "-j", "1", str(target)]
         run_cwd = lake_root
         mode = "lake_env_lean"
     elif target.is_file():
-        cmd_core = [lean_bin, str(target)]
+        if uncached_axioms and auditor_lean.is_file():
+            standalone_tmp_ctx = tempfile.TemporaryDirectory(prefix="aletheia_mcp_olean_")
+            standalone_olean_dir = Path(standalone_tmp_ctx.name)
+            standalone_mod = target.stem
+            standalone_olean = standalone_olean_dir / f"{standalone_mod}.olean"
+            cmd_core = [lean_bin, "-M", "2048", "-j", "1", "-o", str(standalone_olean), str(target)]
+        else:
+            cmd_core = [lean_bin, "-M", "2048", "-j", "1", str(target)]
         run_cwd = target.parent
         mode = "standalone_lean"
     else:
@@ -707,60 +720,139 @@ def tool_lean_verify(args: dict[str, Any]) -> dict[str, Any]:
 
     env = os.environ.copy()
     env.pop("LEAN_PATH", None)
+    if mode == "standalone_lean":
+        env["LEAN_PATH"] = str(target.parent)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
 
     try:
-        cp = subprocess.run(
-            full_cmd,
-            cwd=str(run_cwd),
-            capture_output=True,
-            text=True,
-            timeout=timeout_s,
-            env=env,
-        )
-        rc = cp.returncode
-        stdout_tail = (cp.stdout or "")[-2000:]
-        stderr_tail = (cp.stderr or "")[-2000:]
-    except subprocess.TimeoutExpired:
-        rc = 124
-        stdout_tail = ""
-        stderr_tail = f"lean_verify timed out after {timeout_s}s"
-    except OSError as exc:
-        raise McpToolError("ERR_LEAN_EXEC", f"Failed to execute Lean toolchain: {exc}") from exc
-
-    fresh_checked = False
-    fresh_rc: int | None = None
-    fresh_tail = ""
-    if rc == 0 and fresh and lake_root is not None and leanchecker_bin:
-        checker_core = [lake_bin, "env", leanchecker_bin, "--fresh"]
-        checker_cmd = (
-            [sys.executable, "-I", "-B", str(guard_script), "--pool", "lean", "--wait-seconds", "15", "--exec", "--", *checker_core]
-            if guard_script.is_file()
-            else checker_core
-        )
-        rem_timeout = max(10, int(timeout_s - (time.perf_counter() - t0)))
         try:
-            cp2 = subprocess.run(
-                checker_cmd,
-                cwd=str(lake_root),
+            cp = subprocess.run(
+                full_cmd,
+                cwd=str(run_cwd),
                 capture_output=True,
                 text=True,
-                timeout=rem_timeout,
+                timeout=timeout_s,
                 env=env,
             )
-            fresh_checked = True
-            fresh_rc = cp2.returncode
-            fresh_tail = ((cp2.stdout or "") + "\n" + (cp2.stderr or "")).strip()[-1000:]
-            if fresh_rc != 0:
-                rc = fresh_rc
+            rc = cp.returncode
+            stdout_tail = (cp.stdout or "")[-2000:]
+            stderr_tail = (cp.stderr or "")[-2000:]
         except subprocess.TimeoutExpired:
-            fresh_checked = True
-            fresh_rc = 124
             rc = 124
-            fresh_tail = "leanchecker --fresh timed out"
+            stdout_tail = ""
+            stderr_tail = f"lean_verify timed out after {timeout_s}s"
+        except OSError as exc:
+            raise McpToolError("ERR_LEAN_EXEC", f"Failed to execute Lean toolchain: {exc}") from exc
+
+        fresh_checked = False
+        fresh_rc: int | None = None
+        fresh_tail = ""
+        if rc == 0 and fresh and lake_root is not None and leanchecker_bin:
+            checker_core = [lake_bin, "env", leanchecker_bin, "--fresh"]
+            checker_cmd = (
+                [sys.executable, "-I", "-B", str(guard_script), "--pool", "lean", "--wait-seconds", "15", "--exec", "--", *checker_core]
+                if guard_script.is_file()
+                else checker_core
+            )
+            rem_timeout = max(10, int(timeout_s - (time.perf_counter() - t0)))
+            try:
+                cp2 = subprocess.run(
+                    checker_cmd,
+                    cwd=str(lake_root),
+                    capture_output=True,
+                    text=True,
+                    timeout=rem_timeout,
+                    env=env,
+                )
+                fresh_checked = True
+                fresh_rc = cp2.returncode
+                fresh_tail = ((cp2.stdout or "") + "\n" + (cp2.stderr or "")).strip()[-1000:]
+                if fresh_rc != 0:
+                    rc = fresh_rc
+            except subprocess.TimeoutExpired:
+                fresh_checked = True
+                fresh_rc = 124
+                rc = 124
+                fresh_tail = "leanchecker --fresh timed out"
+
+        uncached_checked = False
+        uncached_rc: int | None = None
+        uncached_violations = 0
+        uncached_findings: list[str] = []
+        if rc == 0 and uncached_axioms and auditor_lean.is_file():
+            audit_targets: list[tuple[str, list[str], Path, dict[str, str]]] = []
+            if standalone_olean_dir is not None and standalone_mod is not None:
+                u_env = env.copy()
+                u_env["LEAN_PATH"] = f"{standalone_olean_dir}:{target.parent}"
+                audit_targets.append((
+                    standalone_mod,
+                    [lean_bin, "-M", "2048", "-j", "1", "--run", str(auditor_lean), standalone_mod],
+                    standalone_olean_dir,
+                    u_env,
+                ))
+            elif lake_root is not None:
+                for lf in lean_files:
+                    try:
+                        rel_parts = lf.resolve().relative_to(lake_root.resolve()).with_suffix("").parts
+                    except ValueError:
+                        continue
+                    if not rel_parts:
+                        continue
+                    mod_name = ".".join(rel_parts)
+                    audit_targets.append((
+                        mod_name,
+                        [lake_bin, "env", lean_bin, "-M", "2048", "-j", "1", "--run", str(auditor_lean), mod_name],
+                        lake_root,
+                        env,
+                    ))
+            if audit_targets:
+                uncached_checked = True
+                uncached_rc = 0
+                for mod_name, a_core, a_cwd, a_env in audit_targets:
+                    a_cmd = (
+                        [sys.executable, "-I", "-B", str(guard_script), "--pool", "lean", "--wait-seconds", "15", "--exec", "--", *a_core]
+                        if guard_script.is_file()
+                        else a_core
+                    )
+                    rem_timeout = max(10, int(timeout_s - (time.perf_counter() - t0)))
+                    try:
+                        cp3 = subprocess.run(
+                            a_cmd,
+                            cwd=str(a_cwd),
+                            capture_output=True,
+                            text=True,
+                            timeout=rem_timeout,
+                            env=a_env,
+                        )
+                    except subprocess.TimeoutExpired:
+                        uncached_rc = 124
+                        uncached_violations += 1
+                        uncached_findings.append(f"{mod_name}: uncached axiom audit timed out")
+                        break
+                    for ln in (cp3.stdout or "").splitlines():
+                        st = ln.strip()
+                        if st.startswith("UNPERMITTED_AXIOM "):
+                            uncached_violations += 1
+                            uncached_findings.append(st[:240])
+                    if cp3.returncode != 0:
+                        uncached_rc = cp3.returncode
+                        if not uncached_findings:
+                            uncached_violations += 1
+                            uncached_findings.append(f"{mod_name}: rc={cp3.returncode} {((cp3.stderr or cp3.stdout) or '').strip()[-200:]}")
+                if uncached_rc != 0 or uncached_violations > 0:
+                    rc = uncached_rc if uncached_rc not in (None, 0) else 1
+    finally:
+        if standalone_tmp_ctx is not None:
+            standalone_tmp_ctx.cleanup()
 
     elapsed_s = round(time.perf_counter() - t0, 3)
-    ok = (rc == 0) and (total_sorries == 0) and (len(all_axioms) == 0) and (len(all_forbidden) == 0)
+    ok = (
+        (rc == 0)
+        and (total_sorries == 0)
+        and (len(all_axioms) == 0)
+        and (len(all_forbidden) == 0)
+        and (uncached_violations == 0)
+    )
     payload: dict[str, Any] = {
         "ok": ok,
         "rc": rc,
@@ -774,6 +866,10 @@ def tool_lean_verify(args: dict[str, Any]) -> dict[str, Any]:
         "forbidden_constructs": sorted(all_forbidden),
         "fresh_checked": fresh_checked,
         "fresh_rc": fresh_rc,
+        "uncached_axioms_checked": uncached_checked,
+        "uncached_axioms_rc": uncached_rc,
+        "uncached_policy_violations": uncached_violations,
+        "uncached_findings": uncached_findings[:20],
         "pool_gated": pool_gated,
         "elapsed_s": elapsed_s,
         "stdout_tail": stdout_tail,

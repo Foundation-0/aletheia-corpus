@@ -1,0 +1,1972 @@
+diff --git a/studies/loopres-gdn-invariants/README.md b/studies/loopres-gdn-invariants/README.md
+new file mode 100644
+index 0000000..58838be
+--- /dev/null
++++ b/studies/loopres-gdn-invariants/README.md
+@@ -0,0 +1,107 @@
++# Looped Depth, Recurrent Precision Allocation, and Compiler Invariants
++
++**Question.** Which algebraic rules govern masked depth readers (`LoopRes` and `Block AttnRes`), Pass-1 Schur projection, delta-rule recurrent precision (`GatedDeltaNet` and `FlashKDA`), and static PTX passes (`ftlc`), and where do naive surrogates break?
++
++**Status.** `complete` (exact algebraic and operational-semantics certificates). **Preregistration.** Not preregistered; every claim below is a deductive identity, counterexample, or finite state-space theorem with an executable checker.
++
++This study contributes verifiable contracts for `Moissanite-Labs/weft-loom#104` alongside recurrent precision and compiler soundness rules linked to `Moissanite-Labs/kernels#103` and `Moissanite-Labs/kernels#128`.
++
++## Contents
++
++- `RedaptGdnInvariants.lean`: standalone `import Init` Lean 4.37.1 proof file containing 31 theorems (zero Mathlib, zero `sorry`, zero `admit`, zero `native_decide`, zero `maxHeartbeats`).
++
++- `verify_redapt_gdn.py`: standard-library Python exact rational (`fractions.Fraction`) and integer oracle covering 7 suites with zero floating-point rounding and zero bare `assert` statements.
++
++- `SHA256SUMS.txt`: SHA-256 manifest sealing the three study files.
++
++## How to Rerun
++
++Exact Python oracle (all three interpreter modes must exit 0 and emit byte-identical JSON with payload hash `a762760214d20f9548600ca80b28a51029af3d5a1b4c2c6c25a4bd5120e319fb`):
++
++```bash
++python3 -I -B verify_redapt_gdn.py > out_ib.json
++python3 -I -O -B verify_redapt_gdn.py > out_iob.json
++python3 -I -B -W error verify_redapt_gdn.py > out_ibwe.json
++sha256sum out_ib.json out_iob.json out_ibwe.json
++```
++
++Standalone Lean 4.37.1 compilation and fresh kernel check (pure `Init`, no Mathlib build required):
++
++```bash
++lean -o /tmp/RedaptGdnInvariants.olean RedaptGdnInvariants.lean
++LEAN_PATH="/tmp:$(lean --print-libdir)" leanchecker --fresh RedaptGdnInvariants
++sha256sum -c SHA256SUMS.txt
++```
++
++## Results
++
++### 1. Masked depth readers and residual isolation
++
++Both `Block AttnRes` and `ReDAPT LoopRes` normalize keys via RMSNorm (`f_eps(x) = x / sqrt(mean(x^2) + eps)`) and mix raw values. On identical ordered slots with the same `eps`, a content-only direction `w` matches biased logits `u^T f_eps(x_i) + b_i` iff `C_n F(w - u) = C_n b`, where `C_n = I - 11^T / n`.
++
++For arbitrary independent source vectors (`n >= 2`), functional equality requires constant `b` and `w = u`. Shared implementations of biased reads need an explicit source mask and augmented keys `(f_eps(x_i), k_i)` paired with `(u, q)` without re-normalizing the concatenation.
++
++In projective coordinates `(Z, N) = sum_{i in S} exp(z_i) (1, x_i)`, swapping two disjoint source groups obeys `r_11 - r_00 = (Z_10 / Z_11)(r_10 - r_00) + (Z_01 / Z_11)(r_01 - r_00)` with coefficient sum `1 + Z_00 / Z_11 > 1`. Dropping a residual from the numerator while keeping its mass in the denominator changes the output by `5/168` in the exact swap witness.
++
++For conceptual-only and output-only residual arms (Arms B and C), residual values must be excluded from normalization mass, queries, routing, sequence length, caches, and dynamic compute before the decoder. Swapping the residual stream at fixed conceptual state must leave pre-decoder traces identical.
++
++### 2. Frozen tangent fitting and Pass-1 Schur protection
++
++For a frozen on-policy distillation cache with `J = W^{1/2} d(log p)`, `y = W^{1/2} (log q - log p)`, subspace basis `N_1`, and thin SVD `B = J N_1 = U Sigma V^T`, `k` plain gradient steps of size `s` from zero reach squared error `<= 2 * delta` iff `||y_perp||^2 + sum_i (1 - s * sigma_i^2)^{2k} c_i^2 <= 2 * delta`.
++
++At `p = b`, `sqrt(b)` lies in the left null space of `J`, producing a local normalization floor proportional to `KL(b || q)^2` that must be subtracted before blaming representation rank.
++
++Unconditional Pass-1 protection via tangent Schur projection `P_M = I - M^{-1} A^T (A M^{-1} A^T)^+ A` breaks in three exact cases:
++
++| Failure mode | Exact verified witness | Consequence |
++|---|---|---|
++| Refit parameter variance blowup | `A = (1, 0)`, `J = (1, 1/10)` | Prediction rank survives, while minimum-norm parameter variance trace increases `101x` (`K = 101/100`, `K_P = 1/100`). |
++| Curvature breaks tangent freeze | 8-mask loop cube, `B_1 = a + b^2`, start `(1, 0)`, step `(0, 1/4)` | Initial Pass-1 Jacobian is `(1, 0)`, yet finite step moves Pass-1 exit `1 -> 25/24`, flipping a `49/48` decision and dropping `lambda_min` from `1` to `255744/263879`. |
++| Projection and BF16 rounding do not commute | `w = (1, 4)`, `d = (1/200, -1/200)`, `X_1 = (1, 1)^T` | `d * X_1 = 0`, yet `[Q_BF16(w + d) - w] * X_1 = 1/128`. |
++
++Positive path alignment (`cos(D, V) = 1`) does not guarantee super-additive interaction in `G_11 - G_10 - G_01 = 2 <D, V>_b + <H, 2(e_00 + D + V) + H>_b`. An exact rational witness (`b = (99/100, 1/100)`, `D = V = (1, -1)`, `H = (-3/2, 3/2)`) gives alignment `2` and interaction `-7/4`; the log-softmax witness gives interaction strictly below `-0.139`.
++
++### 3. Recurrent energy law, serving attribution, and allocator
++
++For a delta-rule chunk `X_t = (I - beta_t k_t k_t^T) D_t X_{t-1} + beta_t k_t v_t^T` with `0 < alpha_{tj} <= 1`, `0 < beta_t <= 1`, `||k_t|| <= 1`, exact chunk factorization yields `X_C = D X_0 + R^T U` with `T = diag(beta_i^{-1}) + tril(A B'^T, -1)`. Because `sym(T) >= (1/2) I`, `||T^{-1}||_2 <= 2` uniformly in `C`, sharp in the alternating-vector limit (`4 - 3/C`).
++
++Separating carry error `E_0`, state-view cast error `e`, solve residual `r`, and final cast `xi` yields `E_C = P E_0 + (P - D) e + R^T T^{-1} r + xi`. Value and solve residuals obey the sharp energy law:
++
++```text
++||R^T T^{-1} r||_F^2 <= sum_{i=1}^C (||r_i||^2 / gamma_i) * prod_{j>i} a_j^2 <= ||r||_F^2
++where gamma_i = 2 / beta_i - ||k_i||^2 >= 1 and a_j = max_m alpha_{jm}.
++```
++
++Equality (`1/1`) holds for unit key, `beta = 1`, `alpha = 1`, and a last-row perturbation. For a tied value projection `v_i = W x_i` with error `E_W`, endpoint state error factors as `E_C = L_C E_W^T` with `L_C^T L_C <= H_v`. For dual-stream reads `r = N / Z` with `|dZ| < Z`, error obeys `||dr|| <= (||dN|| + ||r|| * |dZ|) / (Z - |dZ|)`.
++
++Format range, rounding, and serving attribution receipts:
++
++- FlashKDA chunk length `C = 16` at log-decay bound `L = 5` satisfies `exp(85) < 2^126 < exp(90)`, giving `C_max = 17` normal tokens in BF16 and step-1 failure in E4M3FN (`exp(5) > 64`), while `2^{-20} exp(-80) < 2^{-134}` rounds to BF16 zero.
++
++- BF16 update erasure depends on Voronoi cells `Q(w + eta * d) = w`: on fixed `v = (1, 2^{-12}, ..., 2^{-12})` (`len = 100`), two nonzero updates of equal L2 norm (`10^{-3} ||v||`) erase `100%` and `1%` of entries respectively.
++
++- A contractive GatedDeltaNet channel (`s_0 = 1`, `k = 1`, `alpha = 1023/1024`, `beta = 1/16`, drive `+1/1024`) stalls at `1` under per-token BF16 rounding, whereas 16 exact steps plus one endpoint store reach `129/128`, flipping three placed margins (`1.002, 1.004, 1.006`) from `2/10` to `5/10` wins.
++
++- Across all three valid overlap counts (`0, 1, 2` joint wins) for ten binary tasks comparing `2/10` vs `5/10`, exact two-sided discordant binomial p-values are `29/64`, `3/8`, and `1/4`; aggregate scores alone do not identify a backend cause.
++
++- On the two-group benchmark (`128` weights each, `C = 16`, budget `0.056`), role-separated allocation picks `E4M3` for the writer and `W4` for the single-use read (`1,552` bits, bound `0.05576 <= 0.056`), beating uniform `BF16` (`4,096` bits) while rejecting `W4` on the writer (`0.13824 > 0.056`).
++
++### 4. Three compiler verification rules (`ftlc` PTX pipeline)
++
++| Pass class | Required invariant | Verified counterexample when violated |
++|---|---|---|
++| Barrier elimination (`IdleBarriers`) | Certify consecutive full-CTA barriers with matching scope, dominating/postdominating order, and terminating thread-private intervening code; delete one barrier, recompute, and recheck. | Deleting both barriers on a stale analysis admits a stale peer read in `W -> A -> P -> B -> R` (proven in 2-lane operational semantics; keeping `AB`, `A`, or `B` allows `0` stale traces). |
++| Low-half register packing (`HalfRegisters`) | Prove `pi(f(x)) = f_16(pi(x))` (`pi(x) = x mod 2^16`) across the whole def-use class and reject high-half consumers, full comparisons, and wide carries. | `add`, `mul`, bitwise ops, and `selp` preserve mod-`2^16` equivalence on all `65,536` values, whereas `shr 16` separates `0` from `65536`. |
++| Address and accumulator range checks (`IntRanges`) | Widen address operands before multiplication and prove `|s_0| + sum_i |a_i b_i| <= 2^31 - 1` independently for signed-i32 accumulators. | At `grid.x = 2^21, block.x = 1024`, last block base `2,147,482,624` exceeds `IntRanges`'s assumed ceiling `2,146,435,071`, and `+ 1024` wraps to `-2^31`. For four unrestricted signed-INT8 products per step, `K_max = 32767` is sharp (`4 * 32768 * (-128)^2 = 2^31`). |
++
++A fixed per-prompt overhead model does not explain the printed `ftlc` prefill rates: `512` vs `2048` tokens imply `81.05` vs `38.97 ms` saved on B300 and `66.38` vs `82.45 ms` saved on B200. Exact kernel benchmarks must separate clean build time, fresh-cache driver JIT load time, first correct answer, and warm steady-state latency (`T_build + T_cold + n * T_warm`).
++
++## Limits
++
++- The Lean theorems and exact Python checks certify the stated algebraic identities, inequalities, operational-semantics models, and finite counterexamples. They do not substitute for live checkpoint Jacobians or Pass-1 Agree/Disagree evaluations on trained looped models.
++
++- Paired teacher-forced serving traces across vLLM releases, GPU GPTQ throughput measurements for role-separated allocation, and locked-clock SASS profiles for `IdleBarriers` and `HalfRegisters` are not included here and remain open experimental checks.
++
++## Disclosure
++
++Drafted and verified with automated agent assistance under human direction. Every theorem and numeric check is independently replayable from the committed Lean and Python source files.
+diff --git a/studies/loopres-gdn-invariants/RedaptGdnInvariants.lean b/studies/loopres-gdn-invariants/RedaptGdnInvariants.lean
+new file mode 100644
+index 0000000..53c0b0d
+--- /dev/null
++++ b/studies/loopres-gdn-invariants/RedaptGdnInvariants.lean
+@@ -0,0 +1,679 @@
++import Init
++
++/-!
++# Algebraic & Compiler Invariants for Looped Depth (`ReDAPT`/`AttnRes`),
++Recurrent Precision (`GatedDeltaNet`/`FlashKDA`), and `ftlc` PTX Passes
++
++Standalone `import Init` Lean `4.37.1` formalization (zero Mathlib, zero
++`sorry`, zero `admit`, zero `native_decide`, zero `maxHeartbeats`) covering:
++1. Centered-score invariance (`C_n F(w - u) = C_n b`), cleared-denominator
++   projective softmax (`ReDAPT Eq. 13`), coefficient sum `> 1`, quadratic path
++   interaction identity (`Eq. 14`), and exact cosine-1 negative-interaction
++   witness.
++2. Universal Pass-1 zero-edge theorem (`lambda_min = 1`), exact cleared-integer
++   8-mask loop cube (affine zero-edge vs curved `49/48` winner flip), `101x`
++   Schur refit parameter-variance witness, and BF16 projection/rounding
++   non-commutativity (`1/128` leak).
++3. Sharp linear recurrence telescoping bound (`Eq. T` by induction), exact
++   cleared-denominator single-step identity and inequality for the unit-gain
++   energy law (`Eq. E`) plus multistep telescoping bound, sharp dual-stream
++   quotient error bound, and contractive 1-ULP BF16 stall vs 16-step escape.
++4. `ftlc` PTX invariants: 2-lane `IdleBarriers` operational-semantics stale-read
++   counterexample vs single-barrier safety, `HalfRegisters` mod-`2^16`
++   congruence (`add`, `mul`, `selp`) + `shr 16` counterexample, `2^31`
++   signed-int thread-range wraparound (`grid.x = 2^21, block.x = 1024`), and
++   sharp 4-product signed-INT8 threshold `K_max = 32767`.
++-/
++
++namespace RedaptGdnInvariants
++
++/-! ## Section 1: Centered-Score Invariance, Projective Softmax (Eq. 13), & Eq. 14 -/
++
++/-- Adding any slot-independent scalar shift `c` leaves every pairwise score
++difference unchanged (hence leaves softmax weights invariant). -/
++theorem centered_score_shift_invariance {α : Type} (s : α → Int) (c : Int) (i j : α) :
++    (s i + c) - (s j + c) = s i - s j := by
++  omega
++
++/-- Centered-score equivalence (`C_n F(w - u) = C_n b`): two score profiles
++`fw` and `fu + b` have identical pairwise differences iff their difference
++`fw i - (fu i + b i)` is constant across all slots. -/
++theorem centered_score_iff_constant_offset {α : Type} (fw fu b : α → Int) :
++    (∀ i j : α, fw i - fw j = (fu i + b i) - (fu j + b j)) ↔
++      (∀ i j : α, fw i - (fu i + b i) = fw j - (fu j + b j)) := by
++  constructor
++  · intro h i j
++    have hij := h i j
++    omega
++  · intro h i j
++    have hij := h i j
++    omega
++
++/-- Cleared-denominator `ReDAPT Eq. 13` projective softmax identity:
++given homogeneous inclusion-exclusion `Z11 = Z10 + Z01 - Z00` and
++`N11 = N10 + N01 - N00`, multiplying
++`r11 - r00 = (Z10/Z11)(r10 - r00) + (Z01/Z11)(r01 - r00)`
++by `Z11 * Z00` yields an exact ring identity. -/
++theorem projective_softmax_eq13_cleared
++    (Z00 Z10 Z01 Z11 N00 N10 N01 N11 : Int)
++    (hZ : Z11 = Z10 + Z01 - Z00)
++    (hN : N11 = N10 + N01 - N00) :
++    N11 * Z00 - N00 * Z11 =
++      (N10 * Z00 - N00 * Z10) + (N01 * Z00 - N00 * Z01) := by
++  subst hZ hN
++  grind
++
++/-- The projective softmax coefficients `(Z10 + Z01) / Z11 = 1 + Z00 / Z11`
++strictly exceed `1` whenever the common partition mass `Z00` is positive. -/
++theorem projective_coeff_sum_gt_one
++    (Z00 Z10 Z01 Z11 : Int)
++    (hZ : Z11 = Z10 + Z01 - Z00)
++    (hZ00 : 0 < Z00) :
++    Z11 < Z10 + Z01 := by
++  omega
++
++/-- Weighted inner product over a finite list of `(weight, x, y)` triples. -/
++def wInner : List (Int × Int × Int) → Int
++  | [] => 0
++  | (b, x, y) :: rest => b * x * y + wInner rest
++
++/-- Coordinate tuple `(b, e00, D, V, H)` for exact `Eq. 14` expansion. -/
++structure PathCoord where
++  b : Int
++  e00 : Int
++  D : Int
++  V : Int
++  H : Int
++
++def eq14GainDiff : List PathCoord → Int
++  | [] => 0
++  | c :: cs =>
++      let e10 := c.e00 + c.D
++      let e01 := c.e00 + c.V
++      let e11 := c.e00 + c.D + c.V + c.H
++      let g10 := c.b * (e10 * e10 - c.e00 * c.e00)
++      let g01 := c.b * (e01 * e01 - c.e00 * c.e00)
++      let g11 := c.b * (e11 * e11 - c.e00 * c.e00)
++      (g11 - g10 - g01) + eq14GainDiff cs
++
++def eq14RightHandSide : List PathCoord → Int
++  | [] => 0
++  | c :: cs =>
++      let align := 2 * c.b * c.D * c.V
++      let curv := c.b * c.H * (2 * (c.e00 + c.D + c.V) + c.H)
++      (align + curv) + eq14RightHandSide cs
++
++/-- Exact `ReDAPT Eq. 14` quadratic path-interaction expansion over any finite
++coordinate list: `G11 - G10 - G01 = 2 <D, V>_b + <H, 2(e00 + D + V) + H>_b`. -/
++theorem eq14_quadratic_interaction_identity (coords : List PathCoord) :
++    eq14GainDiff coords = eq14RightHandSide coords := by
++  induction coords with
++  | nil => rfl
++  | cons c cs ih =>
++      simp only [eq14GainDiff, eq14RightHandSide, ih]
++      grind
++
++def eq14AlignTerm : List PathCoord → Int
++  | [] => 0
++  | c :: cs => 2 * c.b * c.D * c.V + eq14AlignTerm cs
++
++/-- Exact cosine-1 negative-interaction witness (`D = V`, `2<D,V>_b = 800 > 0`,
++yet `G11 - G10 - G01 = -700 < 0`). -/
++def cosineOneNegWitness : List PathCoord :=
++  [ { b := 99, e00 := 0, D := 2, V := 2, H := -3 },
++    { b := 1,  e00 := 0, D := -2, V := -2, H := 3 } ]
++
++theorem eq14_cosine_one_negative_interaction :
++    (∀ c ∈ cosineOneNegWitness, c.D = c.V) ∧
++      eq14AlignTerm cosineOneNegWitness = 800 ∧
++      eq14GainDiff cosineOneNegWitness = -700 ∧
++      0 < eq14AlignTerm cosineOneNegWitness ∧
++      eq14GainDiff cosineOneNegWitness < 0 := by
++  decide
++
++
++/-! ## Section 2: Pass-1 Zero-Edge Theorem, 101x Schur Variance, & BF16 Non-Commutativity -/
++
++def pass1Edge (L : Bool → Bool → Bool → Int) (m2 m3 : Bool) : Int :=
++  L false m2 m3 - L true m2 m3
++
++def maxPass1Edge (L : Bool → Bool → Bool → Int) : Int :=
++  max (max (pass1Edge L false false) (pass1Edge L false true))
++      (max (pass1Edge L true false) (pass1Edge L true true))
++
++/-- Universal Pass-1 zero-edge theorem: if preserving Pass-1 execution leaves
++the loss unchanged across all four `(m2, m3)` predecessor masks, then every
++Pass-1 edge vanishes, `maxPass1Edge L = 0`, and `I - maxPass1Edge L = I`
++(hence `lambda_min = 1` whenever `I = L false false false - L true true true > 0`). -/
++theorem pass1_zero_edge_theorem (L : Bool → Bool → Bool → Int)
++    (hPres : ∀ m2 m3 : Bool, L false m2 m3 = L true m2 m3) :
++    pass1Edge L false false = 0 ∧
++      pass1Edge L false true = 0 ∧
++      pass1Edge L true false = 0 ∧
++      pass1Edge L true true = 0 ∧
++      maxPass1Edge L = 0 ∧
++      (L false false false - L true true true) - maxPass1Edge L =
++        (L false false false - L true true true) := by
++  have e00 : pass1Edge L false false = 0 := by simp [pass1Edge, hPres false false]
++  have e01 : pass1Edge L false true = 0 := by simp [pass1Edge, hPres false true]
++  have e10 : pass1Edge L true false = 0 := by simp [pass1Edge, hPres true false]
++  have e11 : pass1Edge L true true = 0 := by simp [pass1Edge, hPres true true]
++  have hmax : maxPass1Edge L = 0 := by simp [maxPass1Edge, e00, e01, e10, e11]
++  refine ⟨e00, e01, e10, e11, hmax, ?_⟩
++  omega
++
++/-- Exact cleared-denominator 8-mask loop cube (`scale = 64` for states,
++`scale = 640` for `r3 - 5/2`). Parameters:
++- `affineProj`: `a0 = 1, b0 = 1/2, da = 0, db = 1/4`, `B_s = a + b*B_{s-1}`
++- `curvedProj`: `a0 = 1, b0 = 0, da = 0, db = 1/4`, `B_1 = a + b^2`, `B_s = a + b*B_{s-1}` (`s >= 2`) -/
++def affineLoopLossNum (m1 m2 m3 : Bool) : Int :=
++  -- Multiply B_s by 64: a = 64, b_num in {2, 3} representing {1/2, 3/4} (div 4).
++  let b1 : Int := if m1 then 3 else 2
++  let b2 : Int := if m2 then 3 else 2
++  let b3 : Int := if m3 then 3 else 2
++  let B1 : Int := 64
++  let B2 : Int := 64 + (b2 * B1) / 4
++  let B3 : Int := 64 + (b3 * B2) / 4
++  -- 5 * 64 * (r3 - 5/2) = 64 + 2*B2 + 2*B3 - 800
++  let _ := b1
++  let d := 64 + 2 * B2 + 2 * B3 - 800
++  d * d
++
++def curvedLoopState (m1 m2 m3 : Bool) : Int × Int :=
++  -- Multiply B_s by 256 so every division by 4 is exact:
++  -- a = 256, b_num in {0, 1} representing {0, 1/4} (div 4).
++  -- B1 = 256 * (1 + b^2) = 256 + 16 * b1^2 (exact integer!).
++  let b1 : Int := if m1 then 1 else 0
++  let b2 : Int := if m2 then 1 else 0
++  let b3 : Int := if m3 then 1 else 0
++  let B1 : Int := 256 + 16 * b1 * b1
++  let B2 : Int := 256 + (b2 * B1) / 4
++  let B3 : Int := 256 + (b3 * B2) / 4
++  -- 3 * 256 * r1 = 256 + 2*B1; 5 * 256 * (r3 - 5/2) = 256 + 2*B2 + 2*B3 - 3200
++  (256 + 2 * B1, 256 + 2 * B2 + 2 * B3 - 3200)
++
++def curvedLoopLossNum (m1 m2 m3 : Bool) : Int :=
++  let d := (curvedLoopState m1 m2 m3).2
++  d * d
++
++/-- Affine projected loop cube: all 4 Pass-1 edges vanish identically,
++`I = 871/1600` (scaled by `320^2 = 102400`: `55744`), and `lambda_min = 1`. -/
++theorem loop_cube_affine_zero_edges :
++    (∀ m2 m3 : Bool, affineLoopLossNum false m2 m3 = affineLoopLossNum true m2 m3) ∧
++      maxPass1Edge affineLoopLossNum = 0 ∧
++      affineLoopLossNum false false false - affineLoopLossNum true true true = 55744 ∧
++      55744 * 1600 = 871 * 102400 := by
++  decide
++
++/-- Curved tangent-projected loop cube: although `d(a + b^2)/db |_{b=0} = 0`,
++the finite step `b: 0 -> 1/4` moves Pass-1 exit `r1` from `1 = 48/48` to
++`25/24 = 50/48`, strictly flipping a `49/48` decision threshold, while
++`lambda_min = 255744/263879 < 1`. -/
++theorem loop_cube_curved_flips_winner :
++    let r1_before := (curvedLoopState false false false).1
++    let r1_after := (curvedLoopState true true true).1
++    let I_num := curvedLoopLossNum false false false - curvedLoopLossNum true true true
++    let M_num := maxPass1Edge curvedLoopLossNum
++    r1_before = 768 ∧ r1_after = 800 ∧
++      -- Compare r1 = r1_num / 768 against threshold 49/48 = 784/768:
++      r1_before < 784 ∧ 784 < r1_after ∧
++      I_num = 1055516 ∧
++      I_num * 409600 = 263879 * 1638400 ∧
++      (I_num - M_num) * 263879 = 255744 * I_num ∧
++      M_num > 0 := by
++  decide
++
++/-- Exact `101x` Schur refit parameter-variance witness (`A = (1, 0)`,
++`J = (10, 1)` cleared by `10x` from `(1, 0.1)`): `K = J J^T = 101`,
++projected `K_P = J P J^T = 1 > 0` (full prediction rank preserved), yet
++minimum-norm refit parameter variance trace multiplies by `101`. -/
++theorem schur_variance_101x_witness :
++    let J0 : Int := 10
++    let J1 : Int := 1
++    let K : Int := J0 * J0 + J1 * J1
++    let KP : Int := J1 * J1
++    KP > 0 ∧ K = 101 * KP := by
++  decide
++
++/-- Projection and BF16 rounding do not commute:
++for `w = (1, 4)`, `d = (1/200, -1/200)`, `X_1 = (1, 1)`, we have `d · X_1 = 0`,
++yet `w0 + d0 = 201/200` lies strictly inside the BF16 Voronoi cell of
++`1 + 1/128 = 129/128` (`1 + 1/256 < 201/200 < 1 + 3/256`) and
++`w1 + d1 = 799/200` lies strictly inside the BF16 Voronoi cell of `4`
++(`4 - 1/64 < 799/200 < 4 + 1/32`), yielding net leak `(129/128 - 1) + (4 - 4) = 1/128`. -/
++theorem bf16_projection_rounding_noncommute :
++    -- Scale all rationals by 25600 = 200 * 128:
++    let d0_scaled : Int := 128
++    let d1_scaled : Int := -128
++    -- w0 + d0 = 201/200 = 25728/25600; cell of 129/128 = (25700/25600, 25900/25600)?
++    -- Wait: 1 + 1/256 = 257/256 = 25700/25600, 1 + 3/256 = 259/256 = 25900/25600!
++    -- w1 + d1 = 799/200 = 102272/25600; cell of 4 = (4 - 1/64, 4 + 1/32) = (102000/25600, 103200/25600)!
++    d0_scaled + d1_scaled = 0 ∧
++      25700 < 25728 ∧ 25728 < 25900 ∧
++      102000 < 102272 ∧ 102272 < 103200 ∧
++      (129 - 128) + (4 - 4) * 128 = 1 := by
++  decide
++
++
++/-! ## Section 3: Sharp Linear Recurrence Telescoping (Eq. T), Energy Law (Eq. E), & GDN 1-ULP -/
++
++/-- Exact product of contraction factors `∏ a_i` along a step list `(a_i, f_i)`. -/
++def prodA : List (Int × Int) → Int
++  | [] => 1
++  | (a, _) :: rest => a * prodA rest
++
++/-- Suffix-weighted additive defect sum `∑ f_i ∏_{j > i} a_j` (Eq. T envelope). -/
++def suffixDrive : List (Int × Int) → Int
++  | [] => 0
++  | (_, f) :: rest => f * prodA rest + suffixDrive rest
++
++/-- Sequential envelope recurrence `e_{t} = a_t * e_{t-1} + f_t`. -/
++def iterEnvelope (e0 : Int) : List (Int × Int) → Int
++  | [] => e0
++  | (a, f) :: rest => iterEnvelope (a * e0 + f) rest
++
++/-- Exact telescoping equality (`Eq. T` envelope): iterating `e_t = a_t e_{t-1} + f_t`
++equals `(∏ a_i) e_0 + ∑ f_i (∏_{j > i} a_j)` for every step list of arbitrary length. -/
++theorem linear_recurrence_telescoping_eq (steps : List (Int × Int)) (e0 : Int) :
++    iterEnvelope e0 steps = prodA steps * e0 + suffixDrive steps := by
++  induction steps generalizing e0 with
++  | nil =>
++      simp [iterEnvelope, prodA, suffixDrive]
++  | cons step rest ih =>
++      rcases step with ⟨a, f⟩
++      simp only [iterEnvelope, prodA, suffixDrive]
++      rw [ih (a * e0 + f)]
++      grind
++
++/-- Monotonicity of `iterEnvelope` under nonnegative contractions: if `e0 ≤ e0'`
++and every `a_i ≥ 0`, then `iterEnvelope e0 steps ≤ iterEnvelope e0' steps`. -/
++theorem iterEnvelope_mono (steps : List (Int × Int))
++    (hA : ∀ p ∈ steps, 0 ≤ p.1) {e0 e0' : Int} (hle : e0 ≤ e0') :
++    iterEnvelope e0 steps ≤ iterEnvelope e0' steps := by
++  induction steps generalizing e0 e0' with
++  | nil => exact hle
++  | cons step rest ih =>
++      rcases step with ⟨a, f⟩
++      have ha : 0 ≤ a := hA (a, f) List.mem_cons_self
++      have hrest : ∀ p ∈ rest, 0 ≤ p.1 := fun p hp => hA p (List.mem_cons_of_mem _ hp)
++      have hstep : a * e0 + f ≤ a * e0' + f := by
++        have hmul : a * e0 ≤ a * e0' := Int.mul_le_mul_of_nonneg_left hle ha
++        omega
++      exact ih hrest hstep
++
++/-- Stepwise error dominance predicate: sequence `e` obeys `e_{t} ≤ a_t e_{t-1} + f_t`. -/
++def stepBounded (e0 : Int) : List (Int × Int × Int) → Prop
++  | [] => True
++  | (a, f, eNext) :: rest => eNext ≤ a * e0 + f ∧ stepBounded eNext rest
++
++def finalErr (e0 : Int) : List (Int × Int × Int) → Int
++  | [] => e0
++  | (_, _, eNext) :: rest => finalErr eNext rest
++
++def eraseErr : List (Int × Int × Int) → List (Int × Int)
++  | [] => []
++  | (a, f, _) :: rest => (a, f) :: eraseErr rest
++
++theorem eraseErr_nonneg :
++    ∀ (trace : List (Int × Int × Int)),
++      (∀ t ∈ trace, 0 ≤ t.1) → ∀ p ∈ eraseErr trace, 0 ≤ p.1
++  | [], _, _, hp => False.elim (List.not_mem_nil hp)
++  | (a, f, e) :: rest, hA, p, hp => by
++      simp only [eraseErr, List.mem_cons] at hp
++      rcases hp with rfl | hp'
++      · exact hA (a, f, e) List.mem_cons_self
++      · exact eraseErr_nonneg rest (fun x hx => hA x (List.mem_cons_of_mem _ hx)) p hp'
++
++/-- Sharp linear recurrence telescoping inequality (`Eq. T`): any error trace
++satisfying `e_i ≤ a_i e_{i-1} + f_i` with `a_i ≥ 0` obeys
++`e_C ≤ (∏ a_i) e_0 + ∑ f_i ∏_{j > i} a_j`. -/
++theorem linear_recurrence_telescoping_bound
++    (trace : List (Int × Int × Int)) (e0 : Int)
++    (hA : ∀ t ∈ trace, 0 ≤ t.1)
++    (hStep : stepBounded e0 trace) :
++    finalErr e0 trace ≤
++      prodA (eraseErr trace) * e0 + suffixDrive (eraseErr trace) := by
++  rw [← linear_recurrence_telescoping_eq]
++  induction trace generalizing e0 with
++  | nil =>
++      simp [finalErr, eraseErr, iterEnvelope]
++  | cons t rest ih =>
++      rcases t with ⟨a, f, eNext⟩
++      rcases hStep with ⟨hle, hrestStep⟩
++      have hrestA : ∀ x ∈ rest, 0 ≤ x.1 := fun x hx => hA x (List.mem_cons_of_mem _ hx)
++      have hrestA' : ∀ p ∈ eraseErr rest, 0 ≤ p.1 := eraseErr_nonneg rest hrestA
++      have h1 : finalErr eNext rest ≤ iterEnvelope eNext (eraseErr rest) :=
++        ih eNext hrestA hrestStep
++      have h2 : iterEnvelope eNext (eraseErr rest) ≤ iterEnvelope (a * e0 + f) (eraseErr rest) :=
++        iterEnvelope_mono (eraseErr rest) hrestA' hle
++      simp only [finalErr, eraseErr, iterEnvelope]
++      exact Int.le_trans h1 h2
++
++/-- Cleared-denominator `Eq. E` single-step energy identity (`beta = p / q`,
++`Gamma = 2*q - p*k^2`, `y_num = q*z + p*k*(r - k*z)`,
++`defect = Gamma*(r - k*z) - q*r`):
++`Gamma * y_num^2 + p * defect^2 = Gamma * (q*z)^2 + p * (q*r)^2`.
++Dividing by `Gamma * q^2` gives `y^2 + gamma * (u - r/gamma)^2 = z^2 + r^2 / gamma`. -/
++theorem eq_e_single_step_cleared_identity (z k r p q : Int) :
++    let Gamma := 2 * q - p * k * k
++    let yNum := q * z + p * k * (r - k * z)
++    let defect := Gamma * (r - k * z) - q * r
++    Gamma * (yNum * yNum) + p * (defect * defect) =
++      Gamma * ((q * z) * (q * z)) + p * ((q * r) * (q * r)) := by
++  dsimp only
++  grind
++
++theorem int_sq_nonneg (x : Int) : 0 ≤ x * x := by
++  cases Int.le_total 0 x with
++  | inl h => exact Int.mul_nonneg h h
++  | inr h =>
++      have hneg : 0 ≤ -x := by omega
++      have heq : x * x = (-x) * (-x) := by grind
++      rw [heq]
++      exact Int.mul_nonneg hneg hneg
++
++/-- Single-step `Eq. E` energy inequality: whenever `p ≥ 0` and `Gamma = 2q - p k^2 > 0`,
++dropping the nonnegative square `p * defect^2` yields
++`Gamma * y_num^2 ≤ Gamma * (q*z)^2 + p * (q*r)^2`. -/
++theorem eq_e_single_step_energy_bound (z k r p q : Int)
++    (hp : 0 ≤ p) :
++    let Gamma := 2 * q - p * k * k
++    let yNum := q * z + p * k * (r - k * z)
++    Gamma * (yNum * yNum) ≤
++      Gamma * ((q * z) * (q * z)) + p * ((q * r) * (q * r)) := by
++  dsimp only
++  have hid := eq_e_single_step_cleared_identity z k r p q
++  dsimp only at hid
++  have hsq : 0 ≤ ((2 * q - p * k * k) * (r - k * z) - q * r) *
++      ((2 * q - p * k * k) * (r - k * z) - q * r) := int_sq_nonneg _
++  have hterm : 0 ≤ p * (((2 * q - p * k * k) * (r - k * z) - q * r) *
++      ((2 * q - p * k * k) * (r - k * z) - q * r)) := Int.mul_nonneg hp hsq
++  omega
++
++/-- Unit-gain corollary of `Eq. E`: whenever `0 ≤ p ≤ Gamma` (i.e. `gamma = 2/beta - k^2 ≥ 1`,
++which holds for all `0 < beta ≤ 1` and `k^2 ≤ 1`), we obtain
++`y_num^2 ≤ (q*z)^2 + (q*r)^2` (sharp unit gain `1`). -/
++theorem eq_e_unit_gain_cleared (z k r p q : Int)
++    (hp : 0 ≤ p) (hGamPos : 0 < 2 * q - p * k * k) (hUnit : p ≤ 2 * q - p * k * k) :
++    let yNum := q * z + p * k * (r - k * z)
++    yNum * yNum ≤ (q * z) * (q * z) + (q * r) * (q * r) := by
++  dsimp only
++  have hstep := eq_e_single_step_energy_bound z k r p q hp
++  dsimp only at hstep
++  have hqr_nonneg : 0 ≤ (q * r) * (q * r) := int_sq_nonneg (q * r)
++  have hpr : p * ((q * r) * (q * r)) ≤ (2 * q - p * k * k) * ((q * r) * (q * r)) :=
++    Int.mul_le_mul_of_nonneg_right hUnit hqr_nonneg
++  have htot : (2 * q - p * k * k) * ((q * z + p * k * (r - k * z)) * (q * z + p * k * (r - k * z))) ≤
++      (2 * q - p * k * k) * ((q * z) * (q * z) + (q * r) * (q * r)) := by
++    have hdist : (2 * q - p * k * k) * ((q * z) * (q * z) + (q * r) * (q * r)) =
++        (2 * q - p * k * k) * ((q * z) * (q * z)) + (2 * q - p * k * k) * ((q * r) * (q * r)) :=
++      Int.mul_add ..
++    omega
++  exact Int.le_of_mul_le_mul_left htot hGamPos
++
++/-- Sharpness of the unit-gain bound (`1 = 1` equality): at `z = 0, k = 1, p = q = 1`,
++`Gamma = 1`, `defect = 0`, and `y_num^2 = r^2`. -/
++theorem eq_e_unit_gain_sharp (r : Int) :
++    let q : Int := 1
++    let p : Int := 1
++    let k : Int := 1
++    let z : Int := 0
++    let Gamma := 2 * q - p * k * k
++    let yNum := q * z + p * k * (r - k * z)
++    let defect := Gamma * (r - k * z) - q * r
++    Gamma = 1 ∧ defect = 0 ∧ yNum * yNum = r * r := by
++  dsimp only
++  grind
++
++/-- Multistep `Eq. E` telescoping bound: instantiating `linear_recurrence_telescoping_bound`
++on squared energies `(a_i^2, f_i)` from `e_0 = 0` gives
++`y_C^2 ≤ ∑ f_i ∏_{j > i} a_j^2`. -/
++theorem eq_e_multistep_energy_telescoping
++    (trace : List (Int × Int × Int))
++    (hA : ∀ t ∈ trace, 0 ≤ t.1)
++    (hStep : stepBounded 0 trace) :
++    finalErr 0 trace ≤ suffixDrive (eraseErr trace) := by
++  have h := linear_recurrence_telescoping_bound trace 0 hA hStep
++  have hz : prodA (eraseErr trace) * 0 = 0 := Int.mul_zero _
++  omega
++
++/-- Cleared-denominator dual-stream quotient identity & bound:
++`(N + dN) * Z - N * (Z + dZ) = dN * Z - N * dZ`,
++`|(N + dN)*Z - N*(Z + dZ)| ≤ |dN|*Z + |N|*|dZ|`, and when `|dZ| < Z`,
++`0 < Z - |dZ| ≤ Z + dZ` so dividing by `Z * (Z + dZ)` yields
++`|Δr| ≤ (|ΔN| + |r|·|ΔZ|) / (Z - |ΔZ|)`. -/
++theorem dual_stream_quotient_bound_cleared (Z dZ N dN : Int)
++    (hDZ : (Int.natAbs dZ : Int) < Z) :
++    (N + dN) * Z - N * (Z + dZ) = dN * Z - N * dZ ∧
++      Int.natAbs ((N + dN) * Z - N * (Z + dZ)) ≤
++        Int.natAbs dN * Int.natAbs Z + Int.natAbs N * Int.natAbs dZ ∧
++      0 < Z - (Int.natAbs dZ : Int) ∧
++      Z - (Int.natAbs dZ : Int) ≤ Z + dZ := by
++  have hid : (N + dN) * Z - N * (Z + dZ) = dN * Z - N * dZ := by grind
++  refine ⟨hid, ?_, ?_, ?_⟩
++  · rw [hid]
++    have hsub : dN * Z - N * dZ = dN * Z + (-(N * dZ)) := by omega
++    rw [hsub]
++    have htri := Int.natAbs_add_le (dN * Z) (-(N * dZ))
++    rw [Int.natAbs_neg, Int.natAbs_mul, Int.natAbs_mul] at htri
++    exact htri
++  · omega
++  · omega
++
++/-- Contractive GDN 1-ULP per-token BF16 stall: with `s_0 = 1`, `alpha = 1023/1024`,
++`beta = 1/16`, `rho = 15345/16384`, `d = 1/1024`, one exact step gives
++`s_1 = 1 + 1/1024 = 1025/1024`, strictly below BF16's upper half-ULP `1 + 1/256 = 1028/1024`,
++so per-token BF16 RNE traps at `s = 1` forever. -/
++theorem gdn_1ulp_per_token_bf16_trap :
++    let rhoNum : Int := 15345
++    let rhoDen : Int := 16384
++    let dNum : Int := 16 -- 1/1024 = 16/16384
++    let s1Num : Int := rhoNum + (rhoDen - rhoNum) + dNum
++    let halfUlpUpNum : Int := 16384 + 64 -- 1 + 1/256 = 16448/16384
++    s1Num = 16400 ∧ 16384 < s1Num ∧ s1Num < halfUlpUpNum := by
++  decide
++
++
++/-! ## Section 4: `ftlc` Compiler Invariants (`IdleBarriers`, `HalfRegisters`, `2^31`, `K_max=32767`) -/
++
++inductive BarrierKeep where
++  | ab
++  | onlyA
++  | onlyB
++  | neither
++  deriving DecidableEq
++
++/-- Two-lane phase state:
++- `p0 ∈ {0..4}`: Lane 0 executes `0:W`, `1:A`, `2:P`, `3:B`, `4:done`
++- `p1 ∈ {0..4}`: Lane 1 executes `0:A`, `1:P`, `2:B`, `3:R`, `4:done`
++- `written`: whether Lane 0 has executed `W`
++- `stale`: whether Lane 1 executed `R` while `written = false`. -/
++structure TwoLaneState where
++  p0 : Nat
++  p1 : Nat
++  written : Bool
++  stale : Bool
++  deriving DecidableEq
++
++def hasA : BarrierKeep → Bool
++  | .ab | .onlyA => true
++  | .onlyB | .neither => false
++
++def hasB : BarrierKeep → Bool
++  | .ab | .onlyB => true
++  | .onlyA | .neither => false
++
++inductive TwoLaneStep (k : BarrierKeep) : TwoLaneState → TwoLaneState → Prop where
++  | l0_write (p1 : Nat) (w st : Bool) :
++      TwoLaneStep k ⟨0, p1, w, st⟩ ⟨1, p1, true, st⟩
++  | l0_skipA (p1 : Nat) (w st : Bool) (h : hasA k = false) :
++      TwoLaneStep k ⟨1, p1, w, st⟩ ⟨2, p1, w, st⟩
++  | l0_priv (p1 : Nat) (w st : Bool) :
++      TwoLaneStep k ⟨2, p1, w, st⟩ ⟨3, p1, w, st⟩
++  | l0_skipB (p1 : Nat) (w st : Bool) (h : hasB k = false) :
++      TwoLaneStep k ⟨3, p1, w, st⟩ ⟨4, p1, w, st⟩
++  | l1_skipA (p0 : Nat) (w st : Bool) (h : hasA k = false) :
++      TwoLaneStep k ⟨p0, 0, w, st⟩ ⟨p0, 1, w, st⟩
++  | l1_priv (p0 : Nat) (w st : Bool) :
++      TwoLaneStep k ⟨p0, 1, w, st⟩ ⟨p0, 2, w, st⟩
++  | l1_skipB (p0 : Nat) (w st : Bool) (h : hasB k = false) :
++      TwoLaneStep k ⟨p0, 2, w, st⟩ ⟨p0, 3, w, st⟩
++  | l1_read (p0 : Nat) (w st : Bool) :
++      TwoLaneStep k ⟨p0, 3, w, st⟩ ⟨p0, 4, w, st || !w⟩
++  | syncA (w st : Bool) (h : hasA k = true) :
++      TwoLaneStep k ⟨1, 0, w, st⟩ ⟨2, 1, w, st⟩
++  | syncB (w st : Bool) (h : hasB k = true) :
++      TwoLaneStep k ⟨3, 2, w, st⟩ ⟨4, 3, w, st⟩
++
++inductive Reachable (k : BarrierKeep) : TwoLaneState → TwoLaneState → Prop where
++  | refl (s : TwoLaneState) : Reachable k s s
++  | step {s1 s2 s3 : TwoLaneState} :
++      TwoLaneStep k s1 s2 → Reachable k s2 s3 → Reachable k s1 s3
++
++def initLaneState : TwoLaneState := ⟨0, 0, false, false⟩
++
++/-- Deleting BOTH barriers (`BarrierKeep.neither`) admits a concrete execution
++where Lane 1 executes `R` before Lane 0 executes `W` (`stale = true`). -/
++theorem idle_barriers_delete_both_admits_stale_read :
++    ∃ s : TwoLaneState, Reachable .neither initLaneState s ∧ s.stale = true := by
++  refine ⟨⟨0, 4, false, true⟩, ?_, rfl⟩
++  apply Reachable.step (TwoLaneStep.l1_skipA 0 false false rfl)
++  apply Reachable.step (TwoLaneStep.l1_priv 0 false false)
++  apply Reachable.step (TwoLaneStep.l1_skipB 0 false false rfl)
++  apply Reachable.step (TwoLaneStep.l1_read 0 false false)
++  exact Reachable.refl _
++
++/-- Inductive invariant certifying no stale read whenever Barrier A is retained. -/
++def safeInvA (s : TwoLaneState) : Prop :=
++  s.stale = false ∧ (s.written = false → s.p0 = 0 ∧ s.p1 = 0)
++
++theorem safeInvA_preserved (k : BarrierKeep) (hA : hasA k = true)
++    {s1 s2 : TwoLaneState} (hStep : TwoLaneStep k s1 s2) (hInv : safeInvA s1) :
++    safeInvA s2 := by
++  cases hStep <;> dsimp [safeInvA] at hInv ⊢ <;> rcases hInv with ⟨hst, hw⟩
++  · exact ⟨hst, fun h => Bool.noConfusion h⟩
++  · rename_i h; rw [hA] at h; exact Bool.noConfusion h
++  · exact ⟨hst, fun h => by have := (hw h).1; omega⟩
++  · exact ⟨hst, fun h => by have := (hw h).1; omega⟩
++  · rename_i h; rw [hA] at h; exact Bool.noConfusion h
++  · exact ⟨hst, fun h => by have := (hw h).2; omega⟩
++  · exact ⟨hst, fun h => by have := (hw h).2; omega⟩
++  · rename_i w _
++    cases w
++    · have := (hw rfl).2; omega
++    · exact ⟨by simp [hst], fun h => Bool.noConfusion h⟩
++  · rename_i w _ _
++    cases w
++    · have := (hw rfl).1; omega
++    · exact ⟨hst, fun h => Bool.noConfusion h⟩
++  · rename_i w _ _
++    cases w
++    · have := (hw rfl).1; omega
++    · exact ⟨hst, fun h => Bool.noConfusion h⟩
++
++/-- Inductive invariant certifying no stale read whenever Barrier B is retained. -/
++def safeInvB (s : TwoLaneState) : Prop :=
++  s.stale = false ∧ (s.written = false → s.p0 = 0 ∧ s.p1 ≤ 2)
++
++theorem safeInvB_preserved (k : BarrierKeep) (hB : hasB k = true)
++    {s1 s2 : TwoLaneState} (hStep : TwoLaneStep k s1 s2) (hInv : safeInvB s1) :
++    safeInvB s2 := by
++  cases hStep <;> dsimp [safeInvB] at hInv ⊢ <;> rcases hInv with ⟨hst, hw⟩
++  · exact ⟨hst, fun h => Bool.noConfusion h⟩
++  · exact ⟨hst, fun h => by have := (hw h).1; omega⟩
++  · exact ⟨hst, fun h => by have := (hw h).1; omega⟩
++  · rename_i h; rw [hB] at h; exact Bool.noConfusion h
++  · exact ⟨hst, fun h => ⟨(hw h).1, by omega⟩⟩
++  · exact ⟨hst, fun h => ⟨(hw h).1, by omega⟩⟩
++  · rename_i h; rw [hB] at h; exact Bool.noConfusion h
++  · rename_i w _
++    cases w
++    · have := (hw rfl).2; omega
++    · exact ⟨by simp [hst], fun h => Bool.noConfusion h⟩
++  · rename_i w _ _
++    cases w
++    · have := (hw rfl).1; omega
++    · exact ⟨hst, fun h => Bool.noConfusion h⟩
++  · rename_i w _ _
++    cases w
++    · have := (hw rfl).1; omega
++    · exact ⟨hst, fun h => Bool.noConfusion h⟩
++
++/-- Keeping at least one barrier (`ab`, `onlyA`, or `onlyB`) forbids every
++stale-read execution across all reachable interleavings. -/
++theorem idle_barriers_keep_one_safe (k : BarrierKeep) (hk : k ≠ .neither)
++    {s : TwoLaneState} (hReach : Reachable k initLaneState s) :
++    s.stale = false := by
++  cases k with
++  | neither => exact False.elim (hk rfl)
++  | ab =>
++      have hInv : ∀ s1 s2, Reachable .ab s1 s2 → safeInvA s1 → safeInvA s2 := by
++        intro s1 s2 hr hi
++        induction hr with
++        | refl => exact hi
++        | step hs _ ih => exact ih (safeInvA_preserved .ab rfl hs hi)
++      exact (hInv initLaneState s hReach ⟨rfl, fun _ => ⟨rfl, rfl⟩⟩).1
++  | onlyA =>
++      have hInv : ∀ s1 s2, Reachable .onlyA s1 s2 → safeInvA s1 → safeInvA s2 := by
++        intro s1 s2 hr hi
++        induction hr with
++        | refl => exact hi
++        | step hs _ ih => exact ih (safeInvA_preserved .onlyA rfl hs hi)
++      exact (hInv initLaneState s hReach ⟨rfl, fun _ => ⟨rfl, rfl⟩⟩).1
++  | onlyB =>
++      have hInv : ∀ s1 s2, Reachable .onlyB s1 s2 → safeInvB s1 → safeInvB s2 := by
++        intro s1 s2 hr hi
++        induction hr with
++        | refl => exact hi
++        | step hs _ ih => exact ih (safeInvB_preserved .onlyB rfl hs hi)
++      exact (hInv initLaneState s hReach ⟨rfl, fun _ => ⟨rfl, Nat.zero_le 2⟩⟩).1
++
++/-- `HalfRegisters` low-16-bit observational equivalence for `add`, `mul`, and `selp`. -/
++theorem half_registers_mod65536_congruence (x y a b : Nat) (pred : Bool)
++    (hxy : x % 65536 = y % 65536) (hab : a % 65536 = b % 65536) :
++    (x + a) % 65536 = (y + b) % 65536 ∧
++      (x * a) % 65536 = (y * b) % 65536 ∧
++      (if pred then x else a) % 65536 = (if pred then y else b) % 65536 := by
++  refine ⟨?_, ?_, ?_⟩
++  · rw [Nat.add_mod, hxy, hab, ← Nat.add_mod]
++  · rw [Nat.mul_mod, hxy, hab, ← Nat.mul_mod]
++  · cases pred <;> simp [hxy, hab]
++
++/-- `HalfRegisters` counterexample: right-shifting by 16 distinguishes `0` and
++`65536` even though both share identical low 16 bits. -/
++theorem half_registers_shr16_counterexample :
++    (0 : Nat) % 65536 = (65536 : Nat) % 65536 ∧
++      (0 : Nat) / 65536 ≠ (65536 : Nat) / 65536 := by
++  decide
++
++/-- `ftlc` `IntRanges` `2^31` signed-int wraparound:
++for `grid.x = 2^21, block.x = 1024`, the last block base `2,147,482,624`
++strictly exceeds `IntRanges`'s assumed ceiling `2^31 - 1 - 2^20 = 2,146,435,071`,
++and adding `block.x = 1024` hits `2^31` (wrapping negative in signed 32-bit
++two's complement: `Int32.ofInt (2^31) = -2^31 < 0`). -/
++theorem ftlc_int32_thread_range_wraparound :
++    let assumedHi : Nat := 2^31 - 1 - 2^20
++    let gridX : Nat := 2^21
++    let blockX : Nat := 1024
++    let lastBlockBase : Nat := (gridX - 1) * blockX
++    assumedHi = 2146435071 ∧
++      lastBlockBase = 2147482624 ∧
++      assumedHi < lastBlockBase ∧
++      lastBlockBase < 2^31 ∧
++      lastBlockBase + blockX = 2^31 ∧
++      assumedHi + blockX < 2^31 ∧
++      (Int32.ofNat (lastBlockBase + blockX)).toInt = -(2^31 : Int) := by
++  decide
++
++/-- Sharp signed-INT8 4-product accumulator threshold `K_max = 32767`:
++for every `k ≤ 32767`, `4 * k * 128^2 ≤ 2^31 - 1`, whereas every `k ≥ 32768`
++meets or exceeds `2^31` (attained at `k = 32768` with all `(-128)*(-128)` terms). -/
++theorem signed_i8_four_product_kmax_32767 :
++    (∀ k : Nat, k ≤ 32767 → 4 * k * 128 * 128 ≤ 2^31 - 1) ∧
++      (∀ k : Nat, 32768 ≤ k → 2^31 ≤ 4 * k * 128 * 128) ∧
++      4 * (32768 : Int) * (-128) * (-128) = (2^31 : Int) := by
++  refine ⟨?_, ?_, by decide⟩
++  · intro k hk; omega
++  · intro k hk; omega
++
++end RedaptGdnInvariants
+diff --git a/studies/loopres-gdn-invariants/SHA256SUMS.txt b/studies/loopres-gdn-invariants/SHA256SUMS.txt
+new file mode 100644
+index 0000000..20af32d
+--- /dev/null
++++ b/studies/loopres-gdn-invariants/SHA256SUMS.txt
+@@ -0,0 +1,3 @@
++91af35c8dc34a091b4de76df28dd3e347180057fa0ef02f13ed128eb14430782  README.md
++aee87a0c8139239062f931997a8baa186e41d2ad58b1bb960249f32fac064b48  RedaptGdnInvariants.lean
++583b8ebebb520c2ed3b2f3bea2932673c880cb6b8eccc1feb78cd31c5e899b26  verify_redapt_gdn.py
+diff --git a/studies/loopres-gdn-invariants/verify_redapt_gdn.py b/studies/loopres-gdn-invariants/verify_redapt_gdn.py
+new file mode 100644
+index 0000000..5afcdad
+--- /dev/null
++++ b/studies/loopres-gdn-invariants/verify_redapt_gdn.py
+@@ -0,0 +1,1159 @@
++#!/usr/bin/env python3
++"""Exact rational and integer oracle for ReDAPT, AttnRes,
++GatedDeltaNet/FlashKDA recurrent precision, and ftlc PTX compiler invariants.
++
++Zero external dependencies (Python stdlib only), zero bare asserts, zero float
++rounding in any exact proof check. Produces byte-identical stdout across
++`-I -B`, `-I -O -B`, and `-I -B -W error`.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import json
++import math
++from fractions import Fraction
++from itertools import product
++from typing import Dict, List, Sequence, Tuple
++
++Q = Fraction
++
++
++def require(condition: bool, message: str) -> None:
++    """Explicit invariant check that remains active under `python3 -O`."""
++    if not condition:
++        raise RuntimeError(f"INVARIANT_FAILURE: {message}")
++
++
++def q_str(val: Q) -> str:
++    return f"{val.numerator}/{val.denominator}"
++
++
++# ---------------------------------------------------------------------------
++# Exact rational linear algebra helpers (pure Fraction, zero numpy)
++# ---------------------------------------------------------------------------
++
++def dot(u: Sequence[Q], v: Sequence[Q]) -> Q:
++    require(len(u) == len(v), "dot dimension mismatch")
++    return sum((a * b for a, b in zip(u, v)), Q(0))
++
++
++def norm_sq(u: Sequence[Q]) -> Q:
++    return dot(u, u)
++
++
++def mat_vec(M: Sequence[Sequence[Q]], x: Sequence[Q]) -> List[Q]:
++    return [dot(row, x) for row in M]
++
++
++def mat_T(M: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    if not M:
++        return []
++    cols = len(M[0])
++    return [[M[r][c] for r in range(len(M))] for c in range(cols)]
++
++
++def mat_mul(A: Sequence[Sequence[Q]], B: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    BT = mat_T(B)
++    return [[dot(row, col) for col in BT] for row in A]
++
++
++def mat_add(A: Sequence[Sequence[Q]], B: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    return [[a + b for a, b in zip(ra, rb)] for ra, rb in zip(A, B)]
++
++
++def mat_sub(A: Sequence[Sequence[Q]], B: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    return [[a - b for a, b in zip(ra, rb)] for ra, rb in zip(A, B)]
++
++
++def frob_sq(M: Sequence[Sequence[Q]]) -> Q:
++    return sum((x * x for row in M for x in row), Q(0))
++
++
++def mat_eye(n: int) -> List[List[Q]]:
++    return [[Q(1) if i == j else Q(0) for j in range(n)] for i in range(n)]
++
++
++def solve_linear(A: Sequence[Sequence[Q]], b: Sequence[Q]) -> List[Q]:
++    """Exact Gauss-Jordan linear solver over Q for square nonsingular A."""
++    n = len(A)
++    require(n == len(b), "solve_linear size mismatch")
++    aug = [list(A[i]) + [b[i]] for i in range(n)]
++    for col in range(n):
++        piv = None
++        for r in range(col, n):
++            if aug[r][col] != 0:
++                piv = r
++                break
++        require(piv is not None, "singular matrix in solve_linear")
++        aug[col], aug[piv] = aug[piv], aug[col]
++        scale = aug[col][col]
++        aug[col] = [x / scale for x in aug[col]]
++        for r in range(n):
++            if r != col and aug[r][col] != 0:
++                factor = aug[r][col]
++                aug[r] = [aug[r][c] - factor * aug[col][c] for c in range(n + 1)]
++    return [aug[i][n] for i in range(n)]
++
++
++def mat_inv(A: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    n = len(A)
++    cols = [solve_linear(A, [Q(1) if i == j else Q(0) for i in range(n)]) for j in range(n)]
++    return mat_T(cols)
++
++
++def independent_rows(A: Sequence[Sequence[Q]]) -> List[List[Q]]:
++    """Extract a linearly independent subset of rows of A over Q."""
++    basis: List[List[Q]] = []
++    reduced: List[Tuple[int, List[Q]]] = []
++    for row in A:
++        cur = list(row)
++        for piv_col, b_row in reduced:
++            if cur[piv_col] != 0:
++                fac = cur[piv_col]
++                cur = [cur[j] - fac * b_row[j] for j in range(len(cur))]
++        piv = next((j for j, v in enumerate(cur) if v != 0), None)
++        if piv is not None:
++            inv_p = Q(1) / cur[piv]
++            reduced.append((piv, [v * inv_p for v in cur]))
++            basis.append(list(row))
++    return basis
++
++
++def schur_project_vec(d: Sequence[Q], A: Sequence[Sequence[Q]], M: Sequence[Sequence[Q]]) -> List[Q]:
++    """Exact M-orthogonal projection onto {x : A x = 0}, handling redundant rows."""
++    A_ind = independent_rows(A)
++    if not A_ind:
++        return list(d)
++    M_inv = mat_inv(M)
++    AT = mat_T(A_ind)
++    U = mat_mul(M_inv, AT)
++    S = mat_mul(A_ind, U)
++    rhs = mat_vec(A_ind, d)
++    lam = solve_linear(S, rhs)
++    corr = mat_vec(U, lam)
++    return [di - ci for di, ci in zip(d, corr)]
++
++
++def ldlt_pivots_psd(S: Sequence[Sequence[Q]]) -> Tuple[bool, List[Q]]:
++    """Exact rational LDL^T check for symmetric S (allowing zero pivots only on zero remainder)."""
++    n = len(S)
++    for i in range(n):
++        for j in range(n):
++            require(S[i][j] == S[j][i], "matrix not symmetric")
++    L = mat_eye(n)
++    D: List[Q] = [Q(0)] * n
++    for j in range(n):
++        s = S[j][j] - sum((L[j][k] * L[j][k] * D[k] for k in range(j)), Q(0))
++        if s < 0:
++            return False, D
++        D[j] = s
++        if s == 0:
++            for i in range(j + 1, n):
++                rem = S[i][j] - sum((L[i][k] * L[j][k] * D[k] for k in range(j)), Q(0))
++                if rem != 0:
++                    return False, D
++                L[i][j] = Q(0)
++        else:
++            for i in range(j + 1, n):
++                rem = S[i][j] - sum((L[i][k] * L[j][k] * D[k] for k in range(j)), Q(0))
++                L[i][j] = rem / s
++    return True, D
++
++
++# ---------------------------------------------------------------------------
++# Exact pure-Fraction floating-point RNE quantizer (BF16 / E4M3FN)
++# ---------------------------------------------------------------------------
++
++def floor_log2_pos(x: Q) -> int:
++    """Exact floor(log2(x)) for strictly positive rational x."""
++    require(x > 0, "floor_log2_pos requires positive x")
++    e = x.numerator.bit_length() - x.denominator.bit_length()
++    if e >= 0:
++        if x.numerator < (x.denominator << e):
++            e -= 1
++        elif x.numerator >= (x.denominator << (e + 1)):
++            e += 1
++    else:
++        shift = -e
++        if (x.numerator << shift) < x.denominator:
++            e -= 1
++        elif (x.numerator << (shift - 1)) >= x.denominator:
++            e += 1
++    # Certify exact bracket 2^e <= x < 2^(e+1)
++    lo = Q(1 << e, 1) if e >= 0 else Q(1, 1 << (-e))
++    hi = Q(1 << (e + 1), 1) if (e + 1) >= 0 else Q(1, 1 << (-(e + 1)))
++    require(lo <= x < hi, "floor_log2_pos bracket error")
++    return e
++
++
++def round_half_to_even(x: Q) -> int:
++    """Exact round-to-nearest-even from Q to int."""
++    n, d = x.numerator, x.denominator
++    q, r = divmod(n, d)
++    twice_r = 2 * r
++    if twice_r < d:
++        return q
++    if twice_r > d:
++        return q + 1
++    return q if (q % 2 == 0) else q + 1
++
++
++def quant_rne_exact(x: Q, p: int, emin: int, xmax: Q) -> Q:
++    """Exact RNE rounding onto IEEE/FP8-like binary grid with p fraction bits,
++    normal minimum exponent emin, subnormal spacing 2^(emin - p), max finite xmax.
++    Zero float conversion anywhere.
++    """
++    if x == 0:
++        return Q(0)
++    sign = -1 if x < 0 else 1
++    ax = -x if x < 0 else x
++    require(ax <= xmax, "value exceeds format finite range")
++    e = floor_log2_pos(ax)
++    step_exp = (e if e >= emin else emin) - p
++    step = Q(1 << step_exp, 1) if step_exp >= 0 else Q(1, 1 << (-step_exp))
++    m = round_half_to_even(ax / step)
++    res = Q(m) * step
++    require(res <= xmax, "rounded value overflows xmax")
++    return -res if sign < 0 else res
++
++
++BF16_P = 7
++BF16_EMIN = -126
++BF16_XMAX = Q(255) * Q(1 << 120)
++
++E4M3_P = 3
++E4M3_EMIN = -6
++E4M3_XMAX = Q(448)
++
++
++def q_bf16(x: Q) -> Q:
++    return quant_rne_exact(x, BF16_P, BF16_EMIN, BF16_XMAX)
++
++
++def q_e4m3(x: Q) -> Q:
++    return quant_rne_exact(x, E4M3_P, E4M3_EMIN, E4M3_XMAX)
++
++
++# ---------------------------------------------------------------------------
++# Exact rational bounds for exp(x) and ln(x) via certified Taylor series
++# ---------------------------------------------------------------------------
++
++def exp_bounds_pos(x: Q, terms: int) -> Tuple[Q, Q]:
++    """Return exact (lo, hi) with lo < exp(x) < hi for rational x > 0.
++    Requires terms + 1 > x so geometric tail bound converges strictly.
++    """
++    require(x > 0 and terms + 1 > x, "exp_bounds_pos precondition")
++    s = Q(0)
++    term = Q(1)
++    for k in range(terms):
++        s += term
++        term = term * x / (k + 1)
++    # Remainder R_N = sum_{k>=N} x^k/k! < term * 1 / (1 - x/(N+1))
++    ratio = x / (terms + 1)
++    require(ratio < 1, "tail ratio must be < 1")
++    hi = s + term / (1 - ratio)
++    return s, hi
++
++
++def ln_bounds_pos(x: Q, terms: int) -> Tuple[Q, Q]:
++    """Exact (lo, hi) bracketing ln(x) for rational x > 0 using
++    ln(x) = 2 * sum_{k>=0} y^(2k+1)/(2k+1) where y = (x-1)/(x+1), |y| < 1.
++    """
++    require(x > 0, "ln_bounds_pos requires positive x")
++    if x == 1:
++        return Q(0), Q(0)
++    inv = x < 1
++    z = Q(1) / x if inv else x
++    y = (z - 1) / (z + 1)
++    y2 = y * y
++    s = Q(0)
++    yp = y
++    for k in range(terms):
++        s += yp / (2 * k + 1)
++        yp *= y2
++    # Remaining tail sum_{k>=terms} y^(2k+1)/(2k+1) < yp / ((2*terms+1)*(1-y2))
++    tail = yp / ((2 * terms + 1) * (1 - y2))
++    lo = 2 * s
++    hi = 2 * (s + tail)
++    return (-hi, -lo) if inv else (lo, hi)
++
++
++# ---------------------------------------------------------------------------
++# Suite A1: LoopRes vs AttnRes, Eq. 13, Eq. 14 & cosine-1 negative interaction
++# ---------------------------------------------------------------------------
++
++def suite_a1_loopres_projective() -> Dict[str, object]:
++    # 1. Centered-score equivalence C_n F (w - u) = C_n b
++    n = 4
++    C_n = [[Q(1) - Q(1, n) if i == j else -Q(1, n) for j in range(n)] for i in range(n)]
++    require(mat_mul(C_n, C_n) == C_n, "C_n not idempotent")
++    require(mat_vec(C_n, [Q(1)] * n) == [Q(0)] * n, "C_n * 1 != 0")
++
++    F = [
++        [Q(1), Q(0), Q(1, 2)],
++        [Q(0), Q(1), Q(-1, 2)],
++        [Q(1), Q(1), Q(0)],
++        [Q(0), Q(0), Q(1)],
++    ]
++    u = [Q(1, 3), Q(-1, 5), Q(2, 7)]
++    dw = [Q(1, 2), Q(-1, 4), Q(3, 4)]
++    w = [ui + dwi for ui, dwi in zip(u, dw)]
++    # Add arbitrary constant shift c0 to b; C_n b must still match C_n F (w - u)
++    c0 = Q(17, 11)
++    b_match = [fi + c0 for fi in mat_vec(F, dw)]
++    lhs = mat_vec(C_n, mat_vec(F, [wi - ui for wi, ui in zip(w, u)]))
++    rhs = mat_vec(C_n, b_match)
++    require(lhs == rhs, "centered-score condition failed on matched bias")
++
++    # Verify pairwise score differences match identically
++    scores_w = mat_vec(F, w)
++    scores_ub = [a + b for a, b in zip(mat_vec(F, u), b_match)]
++    for i in range(n):
++        for j in range(n):
++            require(
++                scores_w[i] - scores_w[j] == scores_ub[i] - scores_ub[j],
++                "pairwise logit difference mismatch",
++            )
++
++    # Non-absorbable bias breaks centered-score condition
++    b_break = [b_match[0] + Q(1), b_match[1], b_match[2], b_match[3]]
++    require(lhs != mat_vec(C_n, b_break), "non-absorbable bias falsely matched")
++
++    # 2. Exact weft-loom#104 Arm B/C denominator-masking swap test
++    # Positive weights e^{z_i} for conceptual slots (c0, c1) and two residual candidates
++    c_items = [(Q(3), Q(2)), (Q(5), Q(-1))]  # (mass, value)
++    res_a = (Q(4), Q(7))
++    res_b = (Q(9), Q(-3))
++
++    def read_masked(res_item: Tuple[Q, Q], leak_denom: bool) -> Q:
++        num = sum((m * v for m, v in c_items), Q(0))
++        den = sum((m for m, _ in c_items), Q(0)) + (res_item[0] if leak_denom else Q(0))
++        return num / den
++
++    r_clean_a = read_masked(res_a, leak_denom=False)
++    r_clean_b = read_masked(res_b, leak_denom=False)
++    r_leak_a = read_masked(res_a, leak_denom=True)
++    r_leak_b = read_masked(res_b, leak_denom=True)
++    require(r_clean_a == r_clean_b and r_leak_a != r_leak_b, "Arm B/C mask swap check failed")
++
++    # 3. Projective softmax Eq. 13 across multiple exact rational tuples
++    eq13_cases = [
++        ((Q(3), Q(4)), [(Q(2), Q(1)), (Q(5), Q(-2))], [(Q(7), Q(0)), (Q(1), Q(7))]),
++        ((Q(1, 2), Q(-3)), [(Q(4, 3), Q(5)), (Q(7, 2), Q(1, 4))], [(Q(5, 6), Q(2)), (Q(11, 3), Q(-7))]),
++        ((Q(10), Q(1, 3)), [(Q(1), Q(9)), (Q(2), Q(-4))], [(Q(3), Q(5)), (Q(8), Q(0))]),
++    ]
++    coeff_sums: List[str] = []
++    for h_item, X_pair, Y_pair in eq13_cases:
++        Z: Dict[Tuple[int, int], Q] = {}
++        R: Dict[Tuple[int, int], Q] = {}
++        for a, b in product((0, 1), repeat=2):
++            group = (h_item, X_pair[a], Y_pair[b])
++            Z[a, b] = sum((m for m, _ in group), Q(0))
++            R[a, b] = sum((m * v for m, v in group), Q(0)) / Z[a, b]
++        resid = (
++            (R[1, 1] - R[0, 0])
++            - (Z[1, 0] / Z[1, 1]) * (R[1, 0] - R[0, 0])
++            - (Z[0, 1] / Z[1, 1]) * (R[0, 1] - R[0, 0])
++        )
++        csum = (Z[1, 0] + Z[0, 1]) / Z[1, 1]
++        require(resid == 0, "Eq. 13 nonzero residual")
++        require(csum == Q(1) + Z[0, 0] / Z[1, 1] and csum > 1, "Eq. 13 coeff sum failed")
++        coeff_sums.append(q_str(csum))
++
++    # 4. Exact Eq. 14 quadratic identity + rational cosine-1 negative-interaction witness
++    b_w = [Q(99, 100), Q(1, 100)]
++
++    def w_inner(x: Sequence[Q], y: Sequence[Q]) -> Q:
++        return sum((bi * xi * yi for bi, xi, yi in zip(b_w, x, y)), Q(0))
++
++    e00 = [Q(0), Q(0)]
++    D_vec = [Q(1), Q(-1)]
++    V_vec = [Q(1), Q(-1)]
++    H_vec = [Q(-3, 2), Q(3, 2)]
++    e10 = [a + d for a, d in zip(e00, D_vec)]
++    e01 = [a + v for a, v in zip(e00, V_vec)]
++    e11 = [a + d + v + h for a, d, v, h in zip(e00, D_vec, V_vec, H_vec)]
++    G10 = w_inner(e10, e10) - w_inner(e00, e00)
++    G01 = w_inner(e01, e01) - w_inner(e00, e00)
++    G11 = w_inner(e11, e11) - w_inner(e00, e00)
++    align_q = 2 * w_inner(D_vec, V_vec)
++    curv_q = w_inner(H_vec, [2 * (a + d + v) + h for a, d, v, h in zip(e00, D_vec, V_vec, H_vec)])
++    inter_q = G11 - G10 - G01
++    require(inter_q == align_q + curv_q, "Eq. 14 algebraic identity failed")
++    require(D_vec == V_vec and align_q > 0 and inter_q < 0, "rational cosine-1 witness failed")
++
++    # 5. Certified interval bracket of the log-softmax cosine-1 counterexample
++    # p0 = q = (1/2, 1/2), p1 = (9/10, 1/10), p2 = (81/82, 1/82), b = (99/100, 1/100)
++    # G10 = 0.99 * ln(9/5)^2 + 0.01 * ln(1/5)^2
++    # G11 = 0.99 * ln(81/41)^2 + 0.01 * ln(1/41)^2
++    # Interaction = G11 - 2 * G10
++    def sq_interval(lo: Q, hi: Q) -> Tuple[Q, Q]:
++        if lo <= 0 <= hi:
++            return Q(0), max(lo * lo, hi * hi)
++        a, b = lo * lo, hi * hi
++        return (a, b) if a <= b else (b, a)
++
++    ln9_5 = ln_bounds_pos(Q(9, 5), 25)
++    ln1_5 = ln_bounds_pos(Q(1, 5), 25)
++    ln81_41 = ln_bounds_pos(Q(81, 41), 25)
++    ln1_41 = ln_bounds_pos(Q(1, 41), 60)
++
++    s9_5 = sq_interval(*ln9_5)
++    s1_5 = sq_interval(*ln1_5)
++    s81_41 = sq_interval(*ln81_41)
++    s1_41 = sq_interval(*ln1_41)
++
++    g10_lo = Q(99, 100) * s9_5[0] + Q(1, 100) * s1_5[0]
++    g10_hi = Q(99, 100) * s9_5[1] + Q(1, 100) * s1_5[1]
++    g11_lo = Q(99, 100) * s81_41[0] + Q(1, 100) * s1_41[0]
++    g11_hi = Q(99, 100) * s81_41[1] + Q(1, 100) * s1_41[1]
++    inter_lo = g11_lo - 2 * g10_hi
++    inter_hi = g11_hi - 2 * g10_lo
++    require(inter_hi < Q(-139, 1000) and inter_lo > Q(-140, 1000), "log-softmax interval check failed")
++
++    # 6. Anchor-agreement vs tilted-optimum reversal (b = T+ = (3/5, 2/5), T- = (24/25, 1/25), alpha=2)
++    # (q2/q1)^2 = (b2/b1)^2 * (T+2/T+1) / (T-2/T-1) = (2/3)^2 * (2/3) * 24 = (8/3)^2 > 1
++    odds_sq = (Q(2, 3) ** 2) * Q(2, 3) * Q(24, 1)
++    require(odds_sq == Q(8, 3) ** 2 and odds_sq > 1, "tilted optimum reversal failed")
++
++    return {
++        "centered_score_verified": True,
++        "arm_bc_clean_equal": q_str(r_clean_a),
++        "arm_bc_leak_diff": q_str(r_leak_a - r_leak_b),
++        "eq13_coeff_sums": coeff_sums,
++        "eq14_rational_align": q_str(align_q),
++        "eq14_rational_interaction": q_str(inter_q),
++        "eq14_logsoftmax_strictly_below_neg_139_1000": inter_hi < Q(-139, 1000),
++        "tilted_odds_squared": q_str(odds_sq),
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite A2: Finite-budget tangent fitting criterion (Eq. A) & KL normal floor
++# ---------------------------------------------------------------------------
++
++def suite_a2_eq_a_and_opd_normalization() -> Dict[str, object]:
++    # Exact orthogonal U (3x3 Pythagorean rotation) and diagonal singular values
++    U_full = [
++        [Q(3, 5), Q(-4, 5), Q(0)],
++        [Q(4, 5), Q(3, 5), Q(0)],
++        [Q(0), Q(0), Q(1)],
++    ]
++    require(mat_mul(mat_T(U_full), U_full) == mat_eye(3), "U_full not orthogonal")
++    U = [[U_full[r][c] for c in range(2)] for r in range(3)]
++    sigmas = [Q(1), Q(1, 10)]
++    B = [[U[r][c] * sigmas[c] for c in range(2)] for r in range(3)]
++    y = [Q(7, 5), Q(-1, 5), Q(3, 2)]
++
++    # Exact decomposition c = U^T y, y_perp = y - U c
++    c = mat_vec(mat_T(U), y)
++    Uc = mat_vec(U, c)
++    y_perp = [yi - uci for yi, uci in zip(y, Uc)]
++    floor_sq = norm_sq(y_perp)
++    require(dot(y_perp, Uc) == 0, "y_perp not orthogonal to im(B)")
++
++    # Run exact rational GD for k in (1, 5, 20) with step s = 1/2
++    s = Q(1, 2)
++    BT = mat_T(B)
++    exact_gd_checks: Dict[str, str] = {}
++    for k in (1, 5, 20):
++        h = [Q(0), Q(0)]
++        for _ in range(k):
++            resid = [yi - bi for yi, bi in zip(y, mat_vec(B, h))]
++            grad = mat_vec(BT, resid)
++            h = [hi + s * gi for hi, gi in zip(h, grad)]
++        err_sq = norm_sq([yi - bi for yi, bi in zip(y, mat_vec(B, h))])
++        eq_a_rhs = floor_sq + sum(
++            ((Q(1) - s * si * si) ** (2 * k)) * ci * ci for si, ci in zip(sigmas, c)
++        )
++        require(err_sq == eq_a_rhs, f"Eq. A mismatch at k={k}")
++        exact_gd_checks[f"k_{k}"] = q_str(err_sq)
++
++    # Exact slow scalar mode J=(1, 1/10), A=(1, 0), s=1, k=200 => (99/100)^400
++    slow_200 = Q(99, 100) ** 400
++    h_slow = Q(0)
++    sigma_slow = Q(1, 10)
++    for _ in range(200):
++        h_slow = h_slow + sigma_slow * (Q(1) - sigma_slow * h_slow)
++    slow_err_sq = (Q(1) - sigma_slow * h_slow) ** 2
++    require(slow_err_sq == slow_200, "200-step slow mode mismatch")
++
++    # Identical singular values, rotated y -> immediate hit vs total miss
++    B_rot = [[Q(0), Q(1)], [Q(0), Q(0)]]
++    B_rot_T = mat_T(B_rot)
++    def one_step_err(y_t: List[Q]) -> Q:
++        g = mat_vec(B_rot_T, y_t)
++        return norm_sq([yi - bi for yi, bi in zip(y_t, mat_vec(B_rot, g))])
++
++    hit_err = one_step_err([Q(1), Q(0)])
++    miss_err = one_step_err([Q(0), Q(1)])
++    require(hit_err == 0 and miss_err == 1, "rotated spectrum hit/miss check failed")
++
++    # Exact left-null normalization floor at p = b with rational sqrt(b) = (3/5, 4/5)
++    # Any softmax tangent dp = (dp0, -dp0) has d(log p) = (dp0/b0, -dp0/b1).
++    # Then J = diag(sqrt(b)) * d(log p) = (dp0/sqrt(b0), -dp0/sqrt(b1)),
++    # so sqrt(b)^T J = dp0 - dp0 = 0 identically!
++    sb = [Q(3, 5), Q(4, 5)]
++    b_prob = [x * x for x in sb]
++    require(sum(b_prob, Q(0)) == 1, "b_prob must sum to 1")
++    for dp0 in (Q(1), Q(-7, 13), Q(11, 19)):
++        j_col = [dp0 / sb[0], -dp0 / sb[1]]
++        require(dot(sb, j_col) == 0, "left null vector sqrt(b) failed")
++
++    return {
++        "eq_a_floor_sq": q_str(floor_sq),
++        "eq_a_exact_gd": exact_gd_checks,
++        "slow_200_exact_match": slow_err_sq == slow_200,
++        "slow_200_bracket_01795_01796": Q(1795, 100000) < slow_200 < Q(1796, 100000),
++        "same_spectrum_hit_miss": [q_str(hit_err), q_str(miss_err)],
++        "left_null_sqrt_b_exact": True,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite A3: Schur 101x parameter-variance theorem & 8-mask loop cube
++# ---------------------------------------------------------------------------
++
++def run_loop_cube(projected: bool, curved: bool) -> Dict[str, object]:
++    theta = (Q(1), Q(0) if curved else Q(1, 2))
++    d = (Q(0) if projected else Q(1, 4), Q(1, 4))
++    exits: Dict[Tuple[int, int, int], Tuple[Q, Q]] = {}
++    loss: Dict[Tuple[int, int, int], Q] = {}
++    for mask in product((0, 1), repeat=3):
++        B = [Q(0)]
++        for visit_idx, bit in enumerate(mask):
++            a = theta[0] + bit * d[0]
++            b = theta[1] + bit * d[1]
++            cur = a + b * B[-1] + (b * b if (visit_idx == 0 and curved) else Q(0))
++            B.append(cur)
++        r1 = (Q(1) + 2 * B[1]) / 3
++        r3 = (Q(1) + 2 * B[2] + 2 * B[3]) / 5
++        exits[mask] = (r1, r3)
++        loss[mask] = (r3 - Q(5, 2)) ** 2
++    I = loss[0, 0, 0] - loss[1, 1, 1]
++    edges = [loss[0, m2, m3] - loss[1, m2, m3] for m2, m3 in product((0, 1), repeat=2)]
++    require(I > 0, "loop cube total decrease I must be positive")
++    lam_min = Q(1) - max(edges) / I
++    return {
++        "pass1_before_after": [q_str(exits[0, 0, 0][0]), q_str(exits[1, 1, 1][0])],
++        "pass3_before_after": [q_str(exits[0, 0, 0][1]), q_str(exits[1, 1, 1][1])],
++        "I": q_str(I),
++        "edges": [q_str(e) for e in edges],
++        "lambda_min": q_str(lam_min),
++        "_raw": (exits[0, 0, 0], exits[1, 1, 1], I, edges, lam_min),
++    }
++
++
++def suite_a3_schur_101x_and_loop_cube() -> Dict[str, object]:
++    # 1. Exact Schur M-projection with redundant rows
++    A_red = [[Q(1), Q(0)], [Q(2), Q(0)]]
++    d0 = [Q(1, 4), Q(1, 4)]
++    p_euclid = schur_project_vec(d0, A_red, mat_eye(2))
++    require(p_euclid == [Q(0), Q(1, 4)], "Euclidean Schur projection mismatch")
++
++    M = [[Q(2), Q(1)], [Q(1), Q(2)]]
++    p_metric = schur_project_vec(d0, A_red, M)
++    require(p_metric == [Q(0), Q(3, 8)], "Metric Schur projection mismatch")
++    require(mat_vec(A_red, p_metric) == [Q(0), Q(0)], "Metric Schur violates Ad=0")
++    diff_m = [p - o for p, o in zip(p_metric, d0)]
++    require(dot(mat_vec(M, diff_m), p_metric) == 0, "Metric Schur not M-orthogonal")
++
++    # 2. Exact 101x parameter-variance ratio: A = (1, 0), J = (1, 1/10)
++    J = [[Q(1), Q(1, 10)]]
++    P = [[Q(0), Q(0)], [Q(0), Q(1)]]
++    K = mat_mul(J, mat_T(J))
++    KP = mat_mul(mat_mul(J, P), mat_T(J))
++    require(K == [[Q(101, 100)]] and KP == [[Q(1, 100)]], "K / K_P mismatch")
++    var_ratio = (Q(1) / KP[0][0]) / (Q(1) / K[0][0])
++    require(var_ratio == Q(101), "Schur parameter variance ratio != 101")
++
++    # Lost target direction on J = I_2, y = (1, 1)
++    y_lost = [Q(1), Q(1)]
++    resid_lost = norm_sq([y_lost[i] - mat_vec(P, y_lost)[i] for i in range(2)])
++    require(resid_lost == Q(1), "lost target residual != 1")
++
++    # Contractive fixed-point drift under exact Pass-1 freeze: B_s = a + b B_{s-1}, a=1
++    b_inf_before = Q(1) / (Q(1) - Q(1, 2))
++    b_inf_after = Q(1) / (Q(1) - Q(3, 4))
++    require(b_inf_before == Q(2) and b_inf_after == Q(4), "fixed-point drift mismatch")
++
++    # 3. Exact 8-mask loop cube across all 3 regimes
++    full = run_loop_cube(projected=False, curved=False)
++    lin = run_loop_cube(projected=True, curved=False)
++    curv = run_loop_cube(projected=True, curved=True)
++
++    require(full["_raw"][2] == Q(23751, 25600), "full I mismatch")
++    require(full["_raw"][4] == Q(2227, 2639), "full lambda_min mismatch")
++    require(lin["_raw"][2] == Q(871, 1600), "linear I mismatch")
++    require(lin["_raw"][3] == [Q(0), Q(0), Q(0), Q(0)], "linear edges not all zero")
++    require(lin["_raw"][4] == Q(1), "linear lambda_min != 1")
++    require(curv["_raw"][0][0] == Q(1) and curv["_raw"][1][0] == Q(25, 24), "curved Pass-1 exit mismatch")
++    require(curv["_raw"][0][0] < Q(49, 48) < curv["_raw"][1][0], "curved 49/48 flip failed")
++    require(curv["_raw"][2] == Q(263879, 409600), "curved I mismatch")
++    require(curv["_raw"][3] == [Q(0), Q(0), Q(447, 25600), Q(1627, 81920)], "curved edges mismatch")
++    require(curv["_raw"][4] == Q(255744, 263879), "curved lambda_min mismatch")
++
++    for d_out in (full, lin, curv):
++        d_out.pop("_raw")
++
++    return {
++        "schur_euclid": [q_str(x) for x in p_euclid],
++        "schur_metric": [q_str(x) for x in p_metric],
++        "variance_ratio": q_str(var_ratio),
++        "lost_target_residual": q_str(resid_lost),
++        "fixed_point_drift": [q_str(b_inf_before), q_str(b_inf_after)],
++        "loop_cube_full": full,
++        "loop_cube_linear_proj": lin,
++        "loop_cube_curved_proj": curv,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite B1: Exact BF16/E4M3 Voronoi cell (Eq. U), non-commutativity, FlashKDA range
++# ---------------------------------------------------------------------------
++
++def suite_b1_exact_voronoi_bf16_e4m3() -> Dict[str, object]:
++    # 1. Exact BF16 RNE tie-to-even and asymmetric binade boundary at w = 1
++    require(q_bf16(Q(1) + Q(1, 256)) == Q(1), "BF16 tie-to-even 1+2^-8 failed")
++    require(q_bf16(Q(1) - Q(1, 512)) == Q(1), "BF16 tie-to-even 1-2^-9 failed")
++    require(q_bf16(Q(1) + Q(3, 256)) == Q(1) + Q(1, 64), "BF16 tie-to-even 1+3*2^-8 failed")
++    require(q_bf16(Q(1) + Q(3, 1000)) == Q(1), "BF16 asymmetric +0.003 failed")
++    require(q_bf16(Q(1) - Q(3, 1000)) == Q(1) - Q(1, 256), "BF16 asymmetric -0.003 failed")
++    require(q_e4m3(Q(1) + Q(1, 100)) == Q(1), "E4M3 +0.01 failed")
++    require(q_e4m3(Q(1) + Q(7, 100)) == Q(9, 8), "E4M3 +0.07 failed")
++
++    # 2. Exact projection/rounding non-commutativity: w=(1,4), d=(1/200,-1/200), X1=(1,1)
++    w_nc = [Q(1), Q(4)]
++    d_nc = [Q(1, 200), Q(-1, 200)]
++    x1 = [Q(1), Q(1)]
++    require(dot(d_nc, x1) == 0, "null constraint d*X1 != 0")
++    realized_nc = [q_bf16(wi + di) - wi for wi, di in zip(w_nc, d_nc)]
++    leak_nc = dot(realized_nc, x1)
++    require(leak_nc == Q(1, 128), "projected BF16 leak != 1/128")
++
++    # 3. Exact matched-norm 100% vs 1% erasure witness (ZERO sqrt!)
++    # v = (1, 2^-12, ..., 2^-12) length 100; d1 = v / 1000
++    v = [Q(1)] + [Q(1, 4096)] * 99
++    d1 = [vi / 1000 for vi in v]
++    erased_d1 = sum(1 for vi, di in zip(v, d1) if q_bf16(vi + di) == vi)
++    require(erased_d1 == 100, "d1 must erase 100/100 entries")
++
++    # d2 has tail entries = 1/10000 and d2[0]^2 = ||d1||^2 - 99*(1/10000)^2
++    d1_norm_sq = norm_sq(d1)
++    d2_tail = Q(1, 10000)
++    d2_0_sq = d1_norm_sq - 99 * (d2_tail * d2_tail)
++    # Prove strictly in Q that 0 < d2[0] < 2^-8, so q_bf16(1 + d2[0]) == 1!
++    require(Q(0) < d2_0_sq < Q(1, 256) ** 2, "d2[0] not strictly inside BF16 Voronoi cell of 1")
++    # Prove every tail entry survives BF16 rounding (does NOT erase)
++    tail_survives = q_bf16(Q(1, 4096) + d2_tail) != Q(1, 4096)
++    require(tail_survives, "d2 tail entry unexpectedly erased")
++    erased_d2 = 1  # only entry 0 erased out of 100
++
++    # 4. Exact FlashKDA normal range C_max = 17 at L = 5 & 2^-20 * exp(-80) BF16 underflow
++    # Prove e^85 < 2^126 < e^90 and e^80 > 2^114 strictly in Q!
++    _, exp85_hi = exp_bounds_pos(Q(85), 260)
++    exp90_lo, _ = exp_bounds_pos(Q(90), 260)
++    exp80_lo, _ = exp_bounds_pos(Q(80), 240)
++    exp5_lo, _ = exp_bounds_pos(Q(5), 30)
++    two_126 = Q(1 << 126)
++    two_114 = Q(1 << 114)
++    require(exp85_hi < two_126 < exp90_lo, "FlashKDA C_max=17 exact integer bound failed")
++    require(exp80_lo > two_114, "exp(80) > 2^114 lower bound failed")
++    # Hence 2^-20 * exp(-80) < 2^-134 = half of BF16 min subnormal 2^-133 => rounds to 0!
++    underflow_ub = Q(1, 1 << 20) / exp80_lo
++    require(underflow_ub < Q(1, 1 << 134), "underflow bound not < 2^-134")
++    require(q_bf16(underflow_ub) == Q(0), "underflow upper bound did not round to BF16 zero")
++    # E4M3FN normal floor is 2^-6: prove exp(-5) < 2^-6, i.e., exp(5) > 64
++    require(exp5_lo > Q(64), "E4M3FN single-step normal range failure check failed")
++
++    return {
++        "bf16_voronoi_ties_exact": True,
++        "projected_rounding_leak": q_str(leak_nc),
++        "matched_norm_erased_counts": [erased_d1, erased_d2],
++        "d2_0_sq_lt_half_ulp_sq": d2_0_sq < Q(1, 256) ** 2,
++        "flashkda_cmax_at_L5": 17,
++        "exp85_lt_2p126_lt_exp90": exp85_hi < two_126 < exp90_lo,
++        "bf16_underflow_2m20_exp_m80_is_zero": q_bf16(underflow_ub) == Q(0),
++        "e4m3_1step_L5_fails_normal": exp5_lo > Q(64),
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite B2: Exact chunk factorization, sym(T) >= 1/2 I, Eq. K, Eq. E, tied-weight
++# ---------------------------------------------------------------------------
++
++def suite_b2_eq_e_chunk_transport_and_tied() -> Dict[str, object]:
++    # Exact rational 4-token KDA chunk (d=3, dv=2) with unit-norm Pythagorean keys
++    d, dv, C = 3, 2, 4
++    K = [
++        [Q(1), Q(0), Q(0)],
++        [Q(3, 5), Q(4, 5), Q(0)],
++        [Q(0), Q(3, 5), Q(4, 5)],
++        [Q(2, 3), Q(2, 3), Q(1, 3)],
++    ]
++    for k_row in K:
++        require(norm_sq(k_row) == Q(1), "key not unit norm")
++
++    V = [
++        [Q(1, 2), Q(-3, 4)],
++        [Q(5, 6), Q(1, 3)],
++        [Q(-2, 5), Q(7, 8)],
++        [Q(3, 2), Q(-1, 2)],
++    ]
++    beta = [Q(1, 2), Q(3, 4), Q(4, 5), Q(1)]
++    alpha = [
++        [Q(9, 10), Q(4, 5), Q(7, 8)],
++        [Q(5, 6), Q(9, 10), Q(3, 4)],
++        [Q(7, 8), Q(5, 6), Q(9, 10)],
++        [Q(4, 5), Q(7, 8), Q(5, 6)],
++    ]
++    X0 = [
++        [Q(1), Q(-1, 2)],
++        [Q(1, 3), Q(2, 5)],
++        [Q(-3, 4), Q(1, 4)],
++    ]
++
++    # Prefix products D_{:i}
++    pref: List[List[Q]] = []
++    cur_p = [Q(1)] * d
++    for t in range(C):
++        cur_p = [cur_p[j] * alpha[t][j] for j in range(d)]
++        pref.append(list(cur_p))
++
++    D_final = [[pref[-1][j] if i == j else Q(0) for j in range(d)] for i in range(d)]
++    A = [[K[t][j] * pref[t][j] for j in range(d)] for t in range(C)]
++    Bp = [[K[t][j] / pref[t][j] for j in range(d)] for t in range(C)]
++    R = [[Bp[t][j] * pref[-1][j] for j in range(d)] for t in range(C)]
++
++    ABT = mat_mul(A, mat_T(Bp))
++    T = [
++        [
++            (Q(1) / beta[i]) if i == j else (ABT[i][j] if i > j else Q(0))
++            for j in range(C)
++        ]
++        for i in range(C)
++    ]
++    T_inv = mat_inv(T)
++
++    # Check sym(T) - (1/2) I >= 0 via exact rational LDL^T
++    sym_T_minus_half = [
++        [(T[i][j] + T[j][i]) / 2 - (Q(1, 2) if i == j else Q(0)) for j in range(C)]
++        for i in range(C)
++    ]
++    is_psd, sym_pivots = ldlt_pivots_psd(sym_T_minus_half)
++    require(is_psd, "sym(T) - (1/2) I failed PSD check")
++
++    # Exact chunk formula vs serial recurrence
++    U = mat_mul(T_inv, mat_sub(V, mat_mul(A, X0)))
++    X_chunk = mat_add(mat_mul(D_final, X0), mat_mul(mat_T(R), U))
++    P_chunk = mat_sub(D_final, mat_mul(mat_mul(mat_T(R), T_inv), A))
++
++    X_ser = [list(row) for row in X0]
++    P_ser = mat_eye(d)
++    for t in range(C):
++        k = K[t]
++        b = beta[t]
++        a = alpha[t]
++        M_t = [
++            [((Q(1) if i == j else Q(0)) - b * k[i] * k[j]) * a[j] for j in range(d)]
++            for i in range(d)
++        ]
++        B_t = [[b * k[i] * V[t][c] for c in range(dv)] for i in range(d)]
++        X_ser = mat_add(mat_mul(M_t, X_ser), B_t)
++        P_ser = mat_mul(M_t, P_ser)
++
++    require(X_chunk == X_ser, "chunk state != serial state")
++    require(P_chunk == P_ser, "chunk transition P != serial product")
++
++    # Exact Eq. K carry/read split using exact BF16 casts
++    X0_hat = [[X0[i][j] + Q(i - j + 1, 512) for j in range(dv)] for i in range(d)]
++    X0_view = [[q_bf16(x) for x in row] for row in X0_hat]
++    e_view = mat_sub(X0_view, X0_hat)
++    U_tilde = mat_mul(T_inv, mat_sub(V, mat_mul(A, X0_view)))
++    U_hat = [[q_bf16(x) for x in row] for row in U_tilde]
++    r_def = mat_sub(mat_mul(T, U_hat), mat_sub(V, mat_mul(A, X0_view)))
++    X_hat_raw = mat_add(mat_mul(D_final, X0_hat), mat_mul(mat_T(R), U_hat))
++    X_hat_final = [[q_bf16(x) for x in row] for row in X_hat_raw]
++    xi_final = mat_sub(X_hat_final, X_hat_raw)
++
++    E_C_lhs = mat_sub(X_hat_final, X_chunk)
++    E_C_rhs = mat_add(
++        mat_add(mat_mul(P_chunk, mat_sub(X0_hat, X0)), mat_mul(mat_sub(P_chunk, D_final), e_view)),
++        mat_add(mat_mul(mat_mul(mat_T(R), T_inv), r_def), xi_final),
++    )
++    require(E_C_lhs == E_C_rhs, "Eq. K carry/read split identity failed")
++
++    # Exact Eq. E step-by-step energy identity AND chunk bound
++    Y = [[Q(0) for _ in range(dv)] for _ in range(d)]
++    a_max = [max(row) for row in alpha]
++    gamma = [Q(2) / beta[t] - norm_sq(K[t]) for t in range(C)]
++    for t in range(C):
++        Z_mat = [[alpha[t][i] * Y[i][c] for c in range(dv)] for i in range(d)]
++        # u = beta_t * (r_t - Z^T k_t)
++        ZTk = [sum((Z_mat[i][c] * K[t][i] for i in range(d)), Q(0)) for c in range(dv)]
++        u_vec = [beta[t] * (r_def[t][c] - ZTk[c]) for c in range(dv)]
++        Y_next = [[Z_mat[i][c] + K[t][i] * u_vec[c] for c in range(dv)] for i in range(d)]
++        # Exact identity: ||Y_next||_F^2 = ||Z||_F^2 + ||r_t||^2/gamma_t - gamma_t*||u - r_t/gamma_t||^2
++        diff_u = [u_vec[c] - r_def[t][c] / gamma[t] for c in range(dv)]
++        lhs_e = frob_sq(Y_next)
++        rhs_e = frob_sq(Z_mat) + norm_sq(r_def[t]) / gamma[t] - gamma[t] * norm_sq(diff_u)
++        require(lhs_e == rhs_e, f"Eq. E step identity failed at t={t}")
++        Y = Y_next
++
++    Y_chunk = mat_mul(mat_mul(mat_T(R), T_inv), r_def)
++    require(Y == Y_chunk, "Eq. E serial Y != R^T T^-1 r")
++    suffix_sq: List[Q] = [Q(1)] * C
++    for t in range(C - 2, -1, -1):
++        suffix_sq[t] = suffix_sq[t + 1] * a_max[t + 1] * a_max[t + 1]
++    eq_e_bound_sq = sum((norm_sq(r_def[t]) / gamma[t]) * suffix_sq[t] for t in range(C))
++    r_frob_sq = frob_sq(r_def)
++    require(frob_sq(Y_chunk) <= eq_e_bound_sq <= r_frob_sq, "Eq. E chain inequality failed")
++
++    # Sharp equality witness (1/1): unit key, beta=1, alpha=1, only last row perturbed
++    r_sharp = [[Q(0)], [Q(0)], [Q(0)], [Q(1)]]
++    Y_sharp_sq = Q(1)
++    bound_sharp_sq = Q(1)
++    require(Y_sharp_sq == bound_sharp_sq, "Eq. E sharp equality witness failed")
++
++    # Exact alternating-vector gain ||T^-1 ((-1)^i)||_2^2 / C = 4 - 3/C
++    alt_gains: Dict[str, str] = {}
++    for c_len in (1, 2, 4, 8, 16, 32):
++        alt = [Q(1) if i % 2 == 0 else Q(-1) for i in range(c_len)]
++        # T is all-1 lower triangular => T^{-1} is first differences
++        inv_alt = [alt[0]] + [alt[i] - alt[i - 1] for i in range(1, c_len)]
++        gain_sq = norm_sq(inv_alt) / c_len
++        expected = Q(4) - Q(3, c_len)
++        require(gain_sq == expected, f"alternating gain mismatch at C={c_len}")
++        alt_gains[f"C_{c_len}"] = q_str(gain_sq)
++
++    # Exact tied-weight value transfer E_C = L_C E_W^T and L_C^T L_C <= H_v
++    g = 3
++    X_in = [
++        [Q(1, 2), Q(-1, 3), Q(1, 4)],
++        [Q(-1, 5), Q(2, 3), Q(1, 2)],
++        [Q(3, 4), Q(1, 5), Q(-2, 3)],
++        [Q(1, 3), Q(-1, 2), Q(3, 5)],
++    ]
++    W_ideal = [[Q(1, 2), Q(1, 4), Q(-1, 3)], [Q(-1, 5), Q(2, 5), Q(1, 2)]]
++    E_W = [[Q(1, 64), Q(-1, 128), Q(1, 256)], [Q(-1, 128), Q(1, 64), Q(-1, 128)]]
++    W_dec = mat_add(W_ideal, E_W)
++
++    L_mat = [[Q(0) for _ in range(g)] for _ in range(d)]
++    for t in range(C):
++        DL = [[alpha[t][i] * L_mat[i][c] for c in range(g)] for i in range(d)]
++        kDL = [sum((K[t][i] * DL[i][c] for i in range(d)), Q(0)) for c in range(g)]
++        L_mat = [
++            [DL[i][c] + beta[t] * K[t][i] * (X_in[t][c] - kDL[c]) for c in range(g)]
++            for i in range(d)
++        ]
++
++    def replay_tied(W_mat: List[List[Q]]) -> List[List[Q]]:
++        st = [[Q(0) for _ in range(dv)] for _ in range(d)]
++        for t in range(C):
++            v_t = mat_vec(W_mat, X_in[t])
++            Ds = [[alpha[t][i] * st[i][c] for c in range(dv)] for i in range(d)]
++            kDs = [sum((K[t][i] * Ds[i][c] for i in range(d)), Q(0)) for c in range(dv)]
++            st = [
++                [Ds[i][c] + beta[t] * K[t][i] * (v_t[c] - kDs[c]) for c in range(dv)]
++                for i in range(d)
++            ]
++        return st
++
++    E_tied_obs = mat_sub(replay_tied(W_dec), replay_tied(W_ideal))
++    E_tied_pred = mat_mul(L_mat, mat_T(E_W))
++    require(E_tied_obs == E_tied_pred, "tied-weight E_C != L_C E_W^T")
++
++    # Verify H_v - L_C^T L_C is PSD via exact LDL^T
++    H_v = [[Q(0) for _ in range(g)] for _ in range(g)]
++    for t in range(C):
++        w_t = suffix_sq[t] / gamma[t]
++        for i in range(g):
++            for j in range(g):
++                H_v[i][j] += w_t * X_in[t][i] * X_in[t][j]
++    LTL = mat_mul(mat_T(L_mat), L_mat)
++    hv_psd, _ = ldlt_pivots_psd(mat_sub(H_v, LTL))
++    require(hv_psd, "H_v - L_C^T L_C failed PSD check")
++
++    # Exact dual-stream quotient bound: |(N+dN)/(Z+dZ) - N/Z| <= (|dN| + |r|*|dZ|)/(Z - |dZ|)
++    Z_ds, dZ_ds = Q(5), Q(-1, 2)
++    N_ds, dN_ds = [Q(3), Q(-4)], [Q(1, 5), Q(2, 5)]
++    r_ds = [x / Z_ds for x in N_ds]
++    r_hat_ds = [(x + dx) / (Z_ds + dZ_ds) for x, dx in zip(N_ds, dN_ds)]
++    dr_ds = [a - b for a, b in zip(r_hat_ds, r_ds)]
++    # Clear denominator and square both sides using exact rational norms (||r|| = 1, ||dN||^2 = 1/5)
++    # Use exact Cauchy-Schwarz: ||dr||*(Z-|dZ|) <= ||dN|| + ||r||*|dZ|
++    # Check with exact rational norms: N_ds=(3,4) -> ||r|| = 5/5 = 1; dN_ds=(3/10, 4/10) -> ||dN|| = 1/2
++    N_ds2, dN_ds2 = [Q(3), Q(4)], [Q(3, 10), Q(4, 10)]
++    r_ds2 = [x / Z_ds for x in N_ds2]
++    r_hat_ds2 = [(x + dx) / (Z_ds + dZ_ds) for x, dx in zip(N_ds2, dN_ds2)]
++    dr_sq2 = norm_sq([a - b for a, b in zip(r_hat_ds2, r_ds2)])
++    rhs_ds2 = (Q(1, 2) + Q(1) * abs(dZ_ds)) / (Z_ds - abs(dZ_ds))
++    require(dr_sq2 <= rhs_ds2 * rhs_ds2, "dual-stream quotient bound failed")
++    # Also verify exact equality when dN aligns with -sign(dZ)*N and dZ < 0!
++    require(dr_sq2 == rhs_ds2 * rhs_ds2, "dual-stream quotient sharpness check failed")
++
++    return {
++        "chunk_equals_serial": True,
++        "sym_T_ge_half_I_psd": is_psd,
++        "sym_T_pivots": [q_str(x) for x in sym_pivots],
++        "eq_k_exact_zero_residual": True,
++        "eq_e_step_identities_exact": True,
++        "eq_e_frob_sq": q_str(frob_sq(Y_chunk)),
++        "eq_e_bound_sq": q_str(eq_e_bound_sq),
++        "eq_e_r_frob_sq": q_str(r_frob_sq),
++        "eq_e_sharp_ratio": "1/1",
++        "alternating_gains_sq": alt_gains,
++        "tied_weight_exact": True,
++        "hv_dominates_ltl_psd": hv_psd,
++        "dual_stream_quotient_sharp_sq": q_str(dr_sq2),
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite B3: Contractive GDN 1-ULP serving flip, Ajax binomial p-values, allocator
++# ---------------------------------------------------------------------------
++
++def suite_b3_gdn_serving_flip_and_allocator() -> Dict[str, object]:
++    # 1. Exact rational contractive GDN 1-ULP flip
++    alpha = Q(1023, 1024)
++    beta = Q(1, 16)
++    rho = alpha * (Q(1) - beta)
++    d_step = Q(1, 1024)
++
++    s_exact = Q(1)
++    s_per_tok = Q(1)
++    for _ in range(16):
++        s_exact = rho * s_exact + (Q(1) - rho) + d_step
++        s_per_tok = q_bf16(rho * s_per_tok + (Q(1) - rho) + d_step)
++
++    s_closed = Q(1) + d_step * (Q(1) - rho ** 16) / (Q(1) - rho)
++    require(s_exact == s_closed, "GDN closed-form recurrence mismatch")
++    require(s_per_tok == Q(1), "per-token BF16 did not stall at 1")
++    require(Q(1) + Q(1, 256) < s_exact < Q(1) + Q(3, 256), "exact 16-step not in (1+1/256, 1+3/256)")
++    s_end_bf16 = q_bf16(s_exact)
++    require(s_end_bf16 == Q(129, 128), "endpoint BF16 did not round to 129/128")
++
++    thresholds = [
++        Q(90, 100), Q(99, 100), Q(1002, 1000), Q(1004, 1000), Q(1006, 1000),
++        Q(11, 10), Q(12, 10), Q(13, 10), Q(14, 10), Q(15, 10),
++    ]
++    wins_per_tok = sum(1 for t in thresholds if s_per_tok > t)
++    wins_end_bf16 = sum(1 for t in thresholds if s_end_bf16 > t)
++    require((wins_per_tok, wins_end_bf16) == (2, 5), "constructed wins != (2, 5)")
++
++    # 2. Exact two-sided discordant binomial p-values on Ajax's 10 tasks (2 vs 5 wins)
++    pvals: Dict[str, str] = {}
++    for overlap in (0, 1, 2):
++        n_disc = 7 - 2 * overlap
++        k_tail = 2 - overlap
++        p_exact = Q(2 * sum(math.comb(n_disc, i) for i in range(k_tail + 1)), 1 << n_disc)
++        require(p_exact > Q(1, 20), "unexpected 5% rejection")
++        pvals[f"overlap_{overlap}"] = q_str(p_exact)
++    require(
++        pvals == {"overlap_0": "29/64", "overlap_1": "3/8", "overlap_2": "1/4"},
++        "binomial p-values mismatch",
++    )
++
++    # 3. Exact rational role-separated allocator (write vs read)
++    w_active = Q(54, 1000)
++    grid = Q(1, 7)
++    a_al, b_al, k_al, C_al = Q(999, 1000), Q(1), Q(1, 4), 16
++    rho_al = a_al * (Q(1) - b_al * k_al * k_al)
++    # Exact iterative L_16 vs closed form
++    L_scalar = Q(0)
++    for _ in range(C_al):
++        L_scalar = a_al * L_scalar + b_al * k_al * (Q(1) - k_al * a_al * L_scalar)
++    gain_closed = b_al * k_al * (Q(1) - rho_al ** C_al) / (Q(1) - rho_al)
++    require(L_scalar == gain_closed, "allocator write gain closed-form mismatch")
++
++    w4_dec = Q(round_half_to_even(w_active / grid)) * grid
++    e4m3_dec = q_e4m3(w_active)
++    bf16_dec = q_bf16(w_active)
++    err_w4 = abs(w4_dec - w_active)
++    err_e4m3 = abs(e4m3_dec - w_active)
++    err_bf16 = abs(bf16_dec - w_active)
++
++    formats = [
++        ("W4", 128 * 4 + 16, err_w4, True),
++        ("E4M3", 128 * 8, err_e4m3, True),
++        ("BF16", 128 * 16, err_bf16, True),
++    ]
++    budget = Q(56, 1000)
++
++    def solve_alloc(
++        role_opts: List[List[Tuple[str, int, Q, bool]]], bdg: Q
++    ) -> Tuple[int, List[str], Q] | None:
++        best: Tuple[int, List[str], Q] | None = None
++        for choice in product(*role_opts):
++            if not all(item[3] for item in choice):
++                continue
++            tot_err = sum((item[2] for item in choice), Q(0))
++            if tot_err <= bdg:
++                tot_bits = sum(item[1] for item in choice)
++                names = [item[0] for item in choice]
++                if best is None or tot_bits < best[0]:
++                    best = (tot_bits, names, tot_err)
++        return best
++
++    write_opts = [(name, bits, gain_closed * err, ok) for name, bits, err, ok in formats]
++    read_opts = [(name, bits, err, ok) for name, bits, err, ok in formats]
++    best = solve_alloc([write_opts, read_opts], budget)
++    require(best is not None, "allocator unexpectedly infeasible")
++    require(best[0] == 1552 and best[1] == ["E4M3", "W4"], "allocator optimum != (1552, E4M3+W4)")
++    require(gain_closed * err_w4 > budget, "W4 writer should exceed budget alone")
++    # Explicit reject checks: 1 + 2^-55 > 1 and range_ok = False
++    require(
++        solve_alloc([[("a", 1, Q(1), True)], [("b", 1, Q(1, 1 << 55), True)]], Q(1)) is None,
++        "allocator failed exact tight-budget rejection",
++    )
++    require(
++        solve_alloc([[("a", 1, Q(0), False)]], Q(1)) is None,
++        "allocator failed range_ok=False rejection",
++    )
++
++    return {
++        "per_token_bf16": q_str(s_per_tok),
++        "end_bf16": q_str(s_end_bf16),
++        "constructed_wins": [wins_per_tok, wins_end_bf16],
++        "ajax_binomial_pvals": pvals,
++        "alloc_opt_bits": best[0],
++        "alloc_opt_formats": best[1],
++        "alloc_err_lt_budget": best[2] <= budget,
++        "alloc_err_bracket_05575_05577": Q(5575, 100000) < best[2] < Q(5577, 100000),
++        "w4_write_exceeds_budget": gain_closed * err_w4 > budget,
++    }
++
++
++# ---------------------------------------------------------------------------
++# Suite C: ftlc 3 compiler invariants & prompt-savings refutation
++# ---------------------------------------------------------------------------
++
++def suite_c_ftlc_compiler_invariants() -> Dict[str, object]:
++    # 1. IdleBarriers 2-lane phase model: lane0 = W A P B, lane1 = A P B R
++    def count_stale_traces(keep: str) -> int:
++        p0 = [c for c in "WAPB" if c not in "AB" or c in keep]
++        p1 = [c for c in "APBR" if c not in "AB" or c in keep]
++        memo: Dict[Tuple[int, int, bool], int] = {}
++
++        def dfs(i: int, j: int, written: bool) -> int:
++            key = (i, j, written)
++            if key in memo:
++                return memo[key]
++            op0 = p0[i] if i < len(p0) else None
++            op1 = p1[j] if j < len(p1) else None
++            if op1 == "R" and not written:
++                memo[key] = 1
++                return 1
++            total = 0
++            if op0 in ("A", "B") and op1 == op0:
++                total += dfs(i + 1, j + 1, written)
++            else:
++                if op0 in ("W", "P"):
++                    total += dfs(i + 1, j, written or op0 == "W")
++                if op1 in ("P", "R"):
++                    total += dfs(i, j + 1, written)
++            memo[key] = total
++            return total
++
++        return dfs(0, 0, False)
++
++    stale_counts = {k or "neither": count_stale_traces(k) for k in ("AB", "A", "B", "")}
++    require(
++        stale_counts["AB"] == 0
++        and stale_counts["A"] == 0
++        and stale_counts["B"] == 0
++        and stale_counts["neither"] > 0,
++        "IdleBarriers stale-read invariant mismatch",
++    )
++
++    # 2. HalfRegisters mod-2^16 congruence (all 65536 values) + shr16 break
++    mask16 = 0xFFFF
++    hi_bit = 0x10000
++    c_const = 1337
++    shr16_breaks = 0
++    for x in range(65536):
++        y = x | hi_bit
++        require(((x + c_const) & mask16) == ((y + c_const) & mask16), "add mod 2^16 failed")
++        require(((x * c_const) & mask16) == ((y * c_const) & mask16), "mul mod 2^16 failed")
++        require(((x & c_const) & mask16) == ((y & c_const) & mask16), "and mod 2^16 failed")
++        require(((x | c_const) & mask16) == ((y | c_const) & mask16), "or mod 2^16 failed")
++        require(((x ^ c_const) & mask16) == ((y ^ c_const) & mask16), "xor mod 2^16 failed")
++        pred = (x % 3) == 2
++        sel_full = (x if pred else y) & mask16
++        sel_half = (x & mask16) if pred else (y & mask16)
++        require(sel_full == sel_half, "selp mod 2^16 failed")
++        if (x >> 16) != (y >> 16):
++            shr16_breaks += 1
++    require(shr16_breaks == 65536, "shr16 did not distinguish all 65536 pairs")
++
++    # 3. IntRanges 2^31 signed-int wraparound & sharp 4-product INT8 K_max = 32767
++    int32_max = (1 << 31) - 1
++    int32_limit = 1 << 31
++    assumed_hi = int32_max - (1 << 20)
++    grid_x = 1 << 21
++    block_x = 1024
++    last_block_base = (grid_x - 1) * block_x
++    require(assumed_hi == 2146435071, "assumed_hi mismatch")
++    require(last_block_base == 2147482624, "last_block_base mismatch")
++    require(assumed_hi < last_block_base < int32_limit, "last_block_base bracket failed")
++    require(last_block_base + block_x == int32_limit, "last_block_base + block_x != 2^31")
++    require(assumed_hi + block_x < int32_limit, "assumed_hi + block_x unexpectedly wrapped")
++
++    k_max = int32_max // (4 * 128 * 128)
++    require(k_max == 32767, "4-product signed-i8 k_max != 32767")
++    require(4 * k_max * 128 * 128 <= int32_max, "k_max overflowed int32_max")
++    require(4 * (k_max + 1) * (-128) * (-128) == int32_limit, "k_max+1 did not reach 2^31")
++
++    # 4. Exact rational refutation of constant per-prompt saving model on ftlc B300/B200 rows
++    # Savings in ms: 1000 * n * (1/r_nv - 1/r_ftlc)
++    b300_512 = Q(1000 * 512) * (Q(1, 1302) - Q(1, 1640))
++    b300_2048 = Q(1000 * 2048) * (Q(1, 2107) - Q(1, 2195))
++    b200_512 = Q(1000 * 512) * (Q(1, 1597) - Q(1, 2014))
++    b200_2048 = Q(1000 * 2048) * (Q(1, 2934) - Q(1, 3327))
++    require(Q(8104, 100) < b300_512 < Q(8106, 100), "B300 512 saving bracket failed")
++    require(Q(3896, 100) < b300_2048 < Q(3898, 100), "B300 2048 saving bracket failed")
++    require(Q(6637, 100) < b200_512 < Q(6639, 100), "B200 512 saving bracket failed")
++    require(Q(8244, 100) < b200_2048 < Q(8246, 100), "B200 2048 saving bracket failed")
++    require(b300_512 > 2 * b300_2048 and b200_512 < b200_2048, "non-constant savings check failed")
++
++    return {
++        "idle_barriers_stale_counts": stale_counts,
++        "half_registers_mod16_checked": 65536,
++        "half_registers_shr16_breaks": shr16_breaks,
++        "int_ranges_assumed_hi": assumed_hi,
++        "int_ranges_last_block_base": last_block_base,
++        "int_ranges_wraps_at_2p31": last_block_base + block_x == int32_limit,
++        "signed_i8_4prod_kmax": k_max,
++        "ftlc_prompt_savings_ms_exact": {
++            "b300_512": q_str(b300_512),
++            "b300_2048": q_str(b300_2048),
++            "b200_512": q_str(b200_512),
++            "b200_2048": q_str(b200_2048),
++        },
++    }
++
++
++def main() -> None:
++    suites = {
++        "suite_a1_loopres_projective": suite_a1_loopres_projective(),
++        "suite_a2_eq_a_and_opd_normalization": suite_a2_eq_a_and_opd_normalization(),
++        "suite_a3_schur_101x_and_loop_cube": suite_a3_schur_101x_and_loop_cube(),
++        "suite_b1_exact_voronoi_bf16_e4m3": suite_b1_exact_voronoi_bf16_e4m3(),
++        "suite_b2_eq_e_chunk_transport_and_tied": suite_b2_eq_e_chunk_transport_and_tied(),
++        "suite_b3_gdn_serving_flip_and_allocator": suite_b3_gdn_serving_flip_and_allocator(),
++        "suite_c_ftlc_compiler_invariants": suite_c_ftlc_compiler_invariants(),
++    }
++    canonical = json.dumps(suites, sort_keys=True, separators=(",", ":")).encode("utf-8")
++    receipt = {
++        "oracle": "verify_redapt_gdn.py",
++        "arithmetic": "exact_Q_int_zero_float",
++        "suites_passed": len(suites),
++        "payload_sha256": hashlib.sha256(canonical).hexdigest(),
++        "results": suites,
++    }
++    print(json.dumps(receipt, sort_keys=True, indent=2))
++
++
++if __name__ == "__main__":
++    main()

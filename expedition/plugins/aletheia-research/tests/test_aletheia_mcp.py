@@ -11,6 +11,7 @@ import ast
 import json
 import os
 from pathlib import Path
+import shutil
 import statistics
 import subprocess
 import sys
@@ -478,6 +479,8 @@ class TestAletheiaMcpEndToEnd(unittest.TestCase):
                 self.assertEqual(sc_clean["theorem_count"], 1)
                 self.assertEqual(sc_clean["sorry_count"], 0)
                 self.assertEqual(sc_clean["axioms"], [])
+                self.assertTrue(sc_clean["uncached_axioms_checked"])
+                self.assertEqual(sc_clean["uncached_policy_violations"], 0)
                 self.assertTrue(sc_clean["pool_gated"])
 
                 r_sorry = call_tool(2, "lean_verify", {"path": str(sneaky_sorry), "fresh": False, "timeout_s": 60})
@@ -485,6 +488,47 @@ class TestAletheiaMcpEndToEnd(unittest.TestCase):
                 sc_sorry = r_sorry["structuredContent"]
                 self.assertFalse(sc_sorry["ok"])
                 self.assertEqual(sc_sorry["sorry_count"], 1)
+
+                # Cyclic mutual-inductive hidden axiom: ModT.lean has ZERO static axiom/sorry
+                # keywords and Lean 4.37.1 `#print axioms thm_secret_C` prints empty [], yet
+                # uncached fixed-point verification inside lean_verify must fail closed!
+                mod_s = root / "ModS.lean"
+                mod_s.write_text(
+                    "axiom secretAxiom : Prop\n"
+                    "mutual\n"
+                    "  inductive CycleC : Type\n"
+                    "    | cleanC : CycleC\n"
+                    "    | fromD : CycleD → CycleC\n"
+                    "  inductive CycleD : Type\n"
+                    "    | fromC : CycleC → CycleD\n"
+                    "    | taintD : secretAxiom → CycleD\n"
+                    "end\n",
+                    encoding="utf-8",
+                )
+                mod_t = root / "ModT.lean"
+                mod_t.write_text(
+                    "import ModS\n"
+                    "theorem thm_secret_C : Nonempty CycleC := ⟨CycleC.cleanC⟩\n",
+                    encoding="utf-8",
+                )
+                lean_bin = shutil.which("lean")
+                if lean_bin is not None:
+                    comp_s = subprocess.run(
+                        [lean_bin, "-M", "2048", "-j", "1", "-o", str(root / "ModS.olean"), str(mod_s)],
+                        cwd=str(root),
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    self.assertEqual(comp_s.returncode, 0, comp_s.stderr or comp_s.stdout)
+                    r_cyc = call_tool(4, "lean_verify", {"path": str(mod_t), "fresh": False, "timeout_s": 60})
+                    self.assertFalse(r_cyc["isError"], r_cyc)
+                    sc_cyc = r_cyc["structuredContent"]
+                    self.assertFalse(sc_cyc["ok"], sc_cyc)
+                    self.assertEqual(sc_cyc["axioms"], [])
+                    self.assertTrue(sc_cyc["uncached_axioms_checked"])
+                    self.assertGreater(sc_cyc["uncached_policy_violations"], 0)
+                    self.assertTrue(any("secretAxiom" in f for f in sc_cyc["uncached_findings"]), sc_cyc)
 
                 r_audit = call_tool(3, "audit_gate", {"path": str(clean_lean), "safety_scan": True})
                 self.assertFalse(r_audit["isError"], r_audit)

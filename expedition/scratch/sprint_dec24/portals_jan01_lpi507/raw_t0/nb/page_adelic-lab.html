@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noai, noimageai">
+  <meta name="description" content="Explore how the prime factors of a fraction trace a curve on a torus. Change the fraction, follow the phases and compare their contributions.">
+  <link rel="canonical" href="https://nicholasbulka.com/adelic-lab/">
+  <link href="/house-style.css" rel="stylesheet">
+  <title>Adelic Lab · The Fₛ family</title>
+  <link href="mark.svg" rel="icon">
+  <link href="style.css" rel="stylesheet">
+  <link href="lessons.css" rel="stylesheet">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <a class="brand" href="/portfolio/f1-adelic-lab/" target="_top" title="Read the article and explore circle charts"><img src="mark.svg" width="37" height="37" alt="">Adelic Lab</a>
+      <nav aria-label="Main">
+        <a href="#explorer" aria-current="page">Explorer</a>
+        <a href="#arrows">Walkthrough</a>
+        <a href="#experiments">Experiments</a>
+        <a href="#guide">Field guide</a>
+      </nav>
+      <div class="lab-actions">
+        <a class="pdf-link" href="why-primes-draw-petals.pdf" target="_blank" rel="noopener" title="Open the illustrated guide in a new tab"><i data-icon="book"></i>PDF</a>
+        <button class="bare" id="copy" title="Copy a link to this view" aria-label="Copy link"><i data-icon="link"></i><span>Copy link</span></button>
+        <button class="outline" id="export" title="Download samples from the explorer" aria-label="Export CSV"><i data-icon="download"></i><span>Export CSV</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="explorer">
+      <h1 class="sr">Weighted adelic family explorer</h1>
+      <div class="rational-bar">
+        <label for="rational">Rational input <em>x</em></label>
+        <form id="rform" class="inputbox">
+          <input id="rational" type="text" maxlength="32" value="39/2" spellcheck="false" autocomplete="off"
+                 placeholder="Integer or fraction" aria-describedby="rhelp">
+          <button type="submit" class="icon" id="apply" title="Apply input" aria-label="Apply input" hidden><i data-icon="check"></i></button>
+          <button type="button" class="icon" id="invert" title="Take reciprocal" aria-label="Take reciprocal"><i data-icon="swap"></i></button>
+        </form>
+        <div class="rational-picker">
+          <button id="examples" aria-controls="choose" aria-expanded="false">Examples <i data-icon="chevron"></i></button>
+          <div id="choose" hidden>
+            <div id="choices" role="group" aria-label="Example inputs"></div>
+          </div>
+        </div>
+        <div id="rhelp" class="eq" aria-live="polite"></div>
+      </div>
+      <div class="layout">
+        <section class="panel graph" id="graph" aria-label="Family plot">
+          <div class="charthead">
+            <div role="group" aria-label="Plot type" class="tabs">
+              <button data-mode="orbit" aria-pressed="true"><i data-icon="orbit"></i>Complex orbit</button>
+              <button data-mode="real" aria-pressed="false"><i data-icon="curve"></i>Real slice</button>
+              <button data-mode="energy" aria-pressed="false"><i data-icon="wave"></i>Mean square</button>
+            </div>
+            <div class="plot-actions">
+              <div class="plot-help">
+                <button id="overlay" class="bare" aria-pressed="true" aria-describedby="arrows-tip"><i data-icon="vector"></i><span>Arrows</span></button>
+                <button class="hint" aria-label="About arrows" aria-controls="arrows-help" aria-expanded="false"><i data-icon="info"></i></button>
+                <div class="plot-tip" id="arrows-help" hidden>
+                  <p id="arrows-tip" role="tooltip">Each arrow shows one prime’s contribution. Follow them tip to tail from zero. The last tip marks their sum on the curve.</p>
+                  <a href="/portfolio/f1-adelic-lab/#prime-arrows" target="_top"><span class="read-above">Above · </span>How prime weights become arrows</a>
+                </div>
+              </div>
+              <div class="plot-help">
+                <button id="vectors-toggle" class="bare" aria-pressed="true" aria-describedby="derivatives-tip">Derivatives</button>
+                <button class="hint" aria-label="About derivatives" aria-controls="derivatives-help" aria-expanded="false"><i data-icon="info"></i></button>
+                <div class="plot-tip" id="derivatives-help" hidden>
+                  <p id="derivatives-tip" role="tooltip">Green shows velocity, how fast the point moves and in which direction. Gold shows acceleration, how velocity changes. Both arrows are scaled to fit.</p>
+                  <a href="/portfolio/f1-adelic-lab/#prime-derivatives" target="_top"><span class="read-above">Above · </span>5. Differentiating the prime rotations</a>
+                </div>
+              </div>
+              <button class="icon" id="expand" title="Expand plot" aria-label="Expand plot"><i data-icon="expand"></i></button>
+            </div>
+          </div>
+          <div class="viewport" id="viewport">
+            <canvas id="plot" aria-label="Interactive plot of the selected function"></canvas>
+            <canvas id="cursor" aria-hidden="true"></canvas>
+            <div class="reading">
+              <div class="eq" id="reading-label"></div>
+              <div class="mono" id="reading-value"></div>
+              <div class="mono" id="reading-extra"></div>
+            </div>
+            <div id="tooltip" hidden></div>
+            <div class="charttools">
+              <button class="icon" title="Lock the orbit scale while changing σ" aria-label="Lock orbit scale" aria-pressed="false" id="lock"><i data-icon="unlock"></i></button>
+              <button class="icon" title="Zoom in" aria-label="Zoom in" id="plus"><i data-icon="plus"></i></button>
+              <button class="icon" title="Zoom out" aria-label="Zoom out" id="minus"><i data-icon="minus"></i></button>
+              <button class="icon" title="Fit plot" aria-label="Fit plot" id="fit"><i data-icon="focus"></i></button>
+            </div>
+            <div id="legend"></div>
+          </div>
+          <div id="motion">
+            <canvas id="torus" width="840" height="600" aria-label="Phase torus, with a recent trail and the projected tangent"></canvas>
+            <div>
+              <h2 id="phase-title"></h2>
+              <div id="angles"></div>
+              <button id="clear-trail" class="outline" aria-controls="torus" hidden>Clear trail</button>
+            </div>
+            <dl>
+              <dt>Velocity</dt><dd id="velocity"></dd>
+              <dt>Acceleration</dt><dd id="acceleration"></dd>
+              <dt>σ derivative</dt><dd id="attenuation"></dd>
+            </dl>
+            <p id="motion-note">The green tangent and gold acceleration start at the tip. Arrow lengths are scaled for visibility.</p>
+          </div>
+          <div class="transport">
+            <button id="play" class="play" aria-label="Play" title="Play"><i data-icon="play"></i></button>
+            <label class="time eq" for="scrub-num" id="scrub-label">t</label>
+            <input type="number" id="scrub-num" min="0" max="64" step="any" aria-label="Imaginary part">
+            <div class="rail">
+              <input type="range" id="scrub" min="0" max="64" step="any" aria-label="Scrub imaginary part">
+              <div class="ticks mono" id="time-ticks"></div>
+            </div>
+            <label class="select speed">
+              <select id="speed" aria-label="Playback speed">
+                <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option>
+              </select>
+            </label>
+          </div>
+        </section>
+        <aside class="panel parameters">
+          <div class="sectionhead">
+            <h2><i data-icon="sliders"></i>Parameters</h2>
+            <button class="bare" id="reset"><i data-icon="reset"></i>Reset</button>
+          </div>
+          <div class="controls">
+            <div>
+              <div class="line">
+                <label for="sigma">Real part <em>σ</em></label>
+                <input type="number" id="sigma-num" min="-.5" max="5" step="any" aria-label="Real part">
+              </div>
+              <input type="range" id="sigma" min="-.5" max="5" step="0.01">
+              <div id="sigma-ticks" class="ticks mono"></div>
+            </div>
+            <div class="line">
+              <label for="window">Time window <em>T</em></label>
+              <label class="select"><select id="window" aria-label="Time window"></select></label>
+            </div>
+            <div class="line">
+              <label for="filter">Cancel a place <a class="hint" href="#filter-note" aria-label="About place cancellation"><i data-icon="info"></i></a></label>
+              <label class="select"><select id="filter" aria-label="Cancel a place"></select></label>
+            </div>
+          </div>
+          <div class="formula">
+            <div id="definition" class="eq"></div>
+            <div id="sval" class="eq"></div>
+          </div>
+        </aside>
+        <section class="panel places">
+          <div class="sectionhead">
+            <h2><i data-icon="layers"></i>Local contributions</h2>
+            <button id="balance" class="bare accent" aria-pressed="false">Product formula <i data-icon="swap"></i></button>
+          </div>
+          <div id="product" hidden>
+            <div class="scroll">
+              <table>
+                <thead><tr><th>Place v</th><th>|x|<sub>v</sub></th><th>log |x|<sub>v</sub></th></tr></thead>
+                <tbody id="abs-rows"></tbody>
+              </table>
+            </div>
+            <div class="caption" id="balance-note"></div>
+          </div>
+          <div id="vectors">
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Prime</th><th>v<sub>p</sub>(x)</th><th>Phase</th><th>Real</th><th>Imaginary</th><th>Magnitude</th></tr></thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="caption" id="table-note"></div>
+          </div>
+        </section>
+        <section class="panel anchors">
+          <div class="sectionhead"><h2><i data-icon="pin"></i>Special values</h2><a class="hint" href="#guide" aria-label="About special values"><i data-icon="info"></i></a></div>
+          <div id="values"></div>
+        </section>
+        <section class="panel insight">
+          <div class="sectionhead"><h2><i data-icon="spark"></i><span id="insight-title"></span></h2><a href="#guide" class="more">Field guide <i data-icon="arrow"></i></a></div>
+          <div id="insight-body"></div>
+        </section>
+        <div class="lessonlinks">
+          <a href="#arrows">Build the orbit one arrow at a time <i data-icon="arrow"></i></a>
+          <a href="#means">Understand the factorial mean <i data-icon="arrow"></i></a>
+          <a href="#phase">Test a bound on the mean <i data-icon="arrow"></i></a>
+        </div>
+      </div>
+    </section>
+    <section id="experiments" hidden>
+      <div class="intro">
+        <h1>Experiments</h1>
+        <p>Choose an orbit or a slice, or try averaging the family over <a href="#means">the first N integers</a>.</p>
+      </div>
+      <div id="gallery"></div>
+    </section>
+    <section id="walk" hidden>
+      <div class="walknav" aria-label="Walkthrough chapters">
+        <a href="#arrows"><b>01</b> Rotating arrows</a>
+        <a href="#means"><b>02</b> Factorial mean</a>
+        <a href="#phase"><b>03</b> Shared angles</a>
+      </div>
+      <section id="arrows" hidden>
+        <div class="intro">
+          <h1>Where do the petals come from?</h1>
+          <p>Every prime adds an arrow. The black point shows their sum. Move <em>t</em> to turn the arrows while their lengths stay fixed.</p>
+        </div>
+        <div class="story">
+          <div class="panel sketch">
+            <div class="line">
+              <div class="key" id="arrow-key"></div>
+              <label class="trace"><input type="checkbox" id="show-path" checked> Trace</label>
+            </div>
+            <svg id="arrow-svg" role="img" aria-label="Arrows added tip to tail in the complex plane" viewBox="0 0 560 370"></svg>
+            <div class="transport">
+              <button id="arrow-play" class="play" aria-label="Play"><i data-icon="play"></i></button>
+              <input type="range" id="arrow-time" min="0" step="any" aria-label="Time along orbit">
+              <output id="arrow-now" class="mono"></output>
+            </div>
+          </div>
+          <div class="panel lesson">
+            <h2>Build the fraction</h2>
+            <div class="choices" aria-label="Choose input">
+              <button data-stage="0">3</button>
+              <button data-stage="1">3/2</button>
+              <button data-stage="2">39/2</button>
+            </div>
+            <h3 id="stage-title"></h3>
+            <p id="stage-text"></p>
+            <div class="jump" id="jump"></div>
+            <div class="outcome">
+              <div class="line">Endpoint <output class="mono" id="arrow-value"></output></div>
+              <div class="line">Distance from center <output class="mono" id="radius"></output></div>
+              <div class="line">Center <output class="mono" id="center"></output></div>
+            </div>
+            <button class="proceed" id="stage-next"></button>
+          </div>
+        </div>
+        <section class="panel explanation">
+          <div>
+            <h2>What sets the speed?</h2>
+            <p>Write s = σ + it. The term from p has a factor e<sup>−it log(p−1)</sup>, so it turns clockwise by t log(p−1) radians. The slider changes σ, which sets the length. A factor in the denominator flips the arrow.</p>
+            <div class="line"><label for="arrow-sigma">Real part σ</label><output class="mono" id="arrow-s"></output></div>
+            <input type="range" id="arrow-sigma" min="0" max="2" step="any" value="0.5">
+            <div class="jump"><button class="outline" id="equal">Match the two lengths</button><button class="bare" id="half">Reset σ to ½</button></div>
+          </div>
+          <div>
+            <h2>What repeats?</h2>
+            <p id="beat"></p>
+            <p>In the full explorer, turn on <strong>Arrows</strong> to see the same construction for your own rational. The lock keeps the scale fixed as you change σ.</p>
+            <a href="#means">Next &nbsp;·&nbsp; What does a factorial average? <i data-icon="arrow"></i></a>
+          </div>
+        </section>
+      </section>
+      <section class="panel" id="means">
+        <div class="sectionhead">
+          <h1>What does a factorial average?</h1>
+          <a class="more" href="#mean-proof">Why it converges <i data-icon="arrow"></i></a>
+        </div>
+        <p>Fix s and vary the input. Since Fₛ turns products into sums, evaluating it on N! adds all the values from 1 through N. Dividing by N gives their ordinary average.</p>
+        <div class="display eq">F<sub>s</sub>(N!) / N = ( F<sub>s</sub>(1) + ⋯ + F<sub>s</sub>(N) ) / N</div>
+        <div class="mean-plot">
+          <div class="line">
+            <div class="key" id="mean-key"></div>
+            <div class="choices short">
+              <button data-component="re" aria-pressed="true">Real</button>
+              <button data-component="im">Imaginary</button>
+              <button data-component="error">Error</button>
+            </div>
+          </div>
+          <div id="mean-chart"></div>
+          <p id="mean-explain"></p>
+        </div>
+        <div class="mean-grid">
+          <div class="mean-input">
+            <div class="line"><label for="size">Sample size <em>N</em></label>
+              <label class="select"><select id="size" aria-label="Sample size">
+                <option value="6">6</option><option value="10">10</option><option value="100">100</option><option value="1000">1,000</option><option value="10000" selected>10,000</option><option value="100000">100,000</option><option value="1000000">1,000,000</option>
+              </select></label>
+            </div>
+            <div class="line"><label for="mean-sigma">Real part <em>σ</em></label><output id="ms" class="mono"></output></div>
+            <input type="range" min="0.25" max="3" step="0.01" value="1" id="mean-sigma">
+            <div class="line"><label for="mean-t">Imaginary part <em>t</em></label><output id="mt" class="mono"></output></div>
+            <input type="range" min="0" max="32" step="0.01" value="0" id="mean-t">
+            <div class="jump"><button class="outline" id="original">Return to s = 1</button><button class="bare accent" id="small-n">Work through 6!</button></div>
+          </div>
+          <div>
+            <div class="line">Mean &nbsp; Fₛ(N!) / N <output class="mono" id="mean"></output></div>
+            <div class="line">Prime sum &nbsp; C<sub>N</sub>(s) <output class="mono" id="partial"></output></div>
+            <div class="line">Digit correction <output class="mono" id="digits"></output></div>
+            <div class="line">Bound on the omitted tail <output class="mono" id="tail"></output></div>
+            <div class="line">Bound on |mean − C(s)| <output class="mono accent" id="total-bound"></output></div>
+          </div>
+        </div>
+        <div class="caption">The digit correction accounts for rounding down the counts of prime powers. The tail bound covers all primes above N. Both bounds use the positive weights at σ. Values are rounded.</div>
+        <section id="six">
+          <h2>Count the primes in 6!</h2>
+          <p>Each column counts copies of a prime, including repeated factors. The last column uses your current σ and t above. The sample here always contains the first six integers.</p>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>Input</th><th>2s</th><th>3s</th><th>5s</th><th>Fₛ(input)</th></tr></thead>
+              <tbody id="six-rows"></tbody>
+            </table>
+          </div>
+          <p id="six-result"></p>
+          <p>For a large sample, the average number of copies of p approaches 1/p + 1/p² + ⋯ = 1/(p−1). Multiplying by the value of each copy gives the limiting mean <em>C(s) = ∑<sub>p</sub> log p / (p−1)<sup>s+1</sup></em> for σ &gt; 0. The graph uses the partial sum through p ≤ N.</p>
+          <a href="#phase">Next &nbsp;·&nbsp; Can the limiting mean reach zero? <i data-icon="arrow"></i></a>
+        </section>
+      </section>
+      <section id="phase" hidden>
+        <div class="intro">
+          <h1>Can the limiting mean reach zero?</h1>
+          <p>The arrow for 2 in C(s) always points right. To balance it, other arrows need to pull left together. See why the speeds of 3 and 5 make that harder.</p>
+        </div>
+        <div class="story">
+          <section class="panel sketch">
+            <div class="key" id="phase-key"></div>
+            <svg viewBox="0 0 560 355" role="img" id="phase-svg" aria-label="Rotations and the sum of their horizontal components"></svg>
+            <div class="phase-caption">The dials show directions at equal size. The curves include the actual weights.</div>
+            <div class="transport">
+              <button id="phase-play" class="play" aria-label="Play"><i data-icon="play"></i></button>
+              <input type="range" min="0" max="360" step="any" value="180" id="angle" aria-label="Angle of prime 3 in degrees">
+              <output id="degrees" class="mono"></output>
+            </div>
+          </section>
+          <section class="panel lesson">
+            <h2>Link the angles</h2>
+            <div class="choices"><button data-harmonics="2" aria-pressed="true">3 and 5</button><button data-harmonics="3">Add 17</button></div>
+            <p id="phase-explain"></p>
+            <div class="jump"><button class="outline" id="half-turn">Point 3 left</button><button class="outline" id="minimum">Find minimum</button></div>
+            <div class="outcome">
+              <div class="line">Horizontal sum <output class="mono" id="phase-sum"></output></div>
+              <div class="line">Smallest linked sum <output class="mono" id="phase-min"></output></div>
+              <div class="line">If all could point left <output class="mono" id="phase-free"></output></div>
+            </div>
+            <div class="line"><label for="phase-sigma">Real part σ</label><output id="phase-s" class="mono"></output></div>
+            <input id="phase-sigma" type="range" min="0.5" max="1.5" step="0.00025" value="0.75">
+          </section>
+        </div>
+        <section class="panel explanation">
+          <div>
+            <h2>Two proved bounds</h2>
+            <div class="display eq">Re C(s) &gt; 0.070 &nbsp; for &nbsp; σ ≥ ¾<br>Re C(s) &gt; 0.001 &nbsp; for &nbsp; σ ≥ 21/32</div>
+            <p>Combine the terms for 3 and 5, then allow every other moving arrow to point left. Even this overestimate leaves a positive real part for σ ≥ ¾. Linking 17 as well extends the result to σ ≥ 21/32. These bounds apply to the limiting integer mean. Individual inputs can still give zero.</p>
+            <div class="jump"><a href="why-primes-draw-petals.pdf#page=9" target="_blank" rel="noopener">Read the proof <i data-icon="arrow"></i></a><a href="verify_bound.py" download>Exact check (.py)</a></div>
+          </div>
+          <div>
+            <h2>Next experiment</h2>
+            <p>Try a smaller σ and compare the numerical lower estimates below. They include primes up to one million and an integral bound on the rest.</p>
+            <div id="phase-bounds" class="outcome"></div>
+            <p id="phase-verdict"></p>
+            <div class="jump"><button id="challenge" class="outline">Try σ = 21/32</button><button class="bare" id="baseline">Back to ¾</button></div>
+            <a href="why-primes-draw-petals.pdf#page=12" target="_blank" rel="noopener">Investigate 7 and 13 next <i data-icon="arrow"></i></a>
+          </div>
+        </section>
+      </section>
+    </section>
+    <article id="guide" hidden>
+      <div class="intro"><h1>Field guide</h1><p>How the local absolute values of one rational produce an entire family of curves.</p></div>
+      <section class="panel prose">
+        <h2>01 &nbsp; From the product formula to a family</h2>
+        <p>Write a nonzero rational <em>x</em> as a signed product of primes. The exponent <em>v<sub>p</sub>(x)</em> is positive in the numerator and negative in the denominator, after cancellation. The sign of <em>x</em> has no effect on the absolute values.</p>
+        <p>Embed <em>x</em> diagonally into the idèles. Its component at each place is the same rational, measured there with a different absolute value. At a finite place, |<em>x</em>|<sub>p</sub> = <em>p</em><sup>−vₚ(x)</sup>. The <a href="https://math.mit.edu/~rud/592-siegel/talk4.html" target="_blank" rel="noopener">product formula</a> gives</p>
+        <div class="display eq">log |x|<sub>∞</sub> + ∑<sub>p</sub> log |x|<sub>p</sub> = 0.</div>
+        <p>Weight each finite term by (p − 1)<sup>−s</sup>, using the real natural logarithm to define complex powers.</p>
+        <div class="display eq">F<sub>s</sub>(x) = −∑<sub>p</sub> (p − 1)<sup>−s</sup> log |x|<sub>p</sub>.</div>
+        <p>Only finitely many terms contribute. Each is an entire function of <em>s</em> and the valuations add on products. Thus F<sub>s</sub>(xy) = F<sub>s</sub>(x) + F<sub>s</sub>(y) and reciprocation negates the curve. At <em>s</em> = 0 we recover log |<em>x</em>|. At <em>s</em> = 1 we obtain the original <em>f</em>(x). Changing the weights generally breaks the product formula's balance.</p>
+        <button data-example="0" class="outline">Explore 39/2 <i data-icon="arrow"></i></button>
+      </section>
+      <section class="panel prose">
+        <h2>02 &nbsp; Reading the complex orbit</h2>
+        <p>Set <em>s = σ + it</em>. At fixed σ, each prime contributes a rotating vector with signed coefficient <em>c<sub>p</sub></em> and angular speed <em>λ<sub>p</sub></em>.</p>
+        <div class="display eq">F<sub>σ+it</sub>(x) = ∑<sub>p</sub> c<sub>p</sub> e<sup>−itλₚ</sup></div>
+        <div class="display eq">c<sub>p</sub> = v<sub>p</sub>(x) log p · (p − 1)<sup>−σ</sup>, &nbsp; λ<sub>p</sub> = log(p − 1).</div>
+        <p>Increasing σ attenuates higher primes faster. The term for 2 is stationary because log 1 = 0. It is both the limit as σ → +∞ and the long-time average of the complex orbit, since every nonzero frequency averages to zero.</p>
+        <p>The orbit has a period exactly when all its nonzero frequencies are integer multiples of a common frequency. Indeed, a period must preserve each exponential coefficient by linear independence of distinct exponentials. For integer bases this means all active p − 1 greater than 1 are powers of a single integer. Otherwise the orbit is quasiperiodic. A trace can cross itself without repeating.</p>
+        <p>The torus shows the first two moving phases before weighting. The first angle goes around the central hole and the second goes around the tube. The pale trail is on the far side. Use <strong>Clear trail</strong> to draw a fresh path from the current point without changing the time. An outlined point means the phase is behind the surface. With more than two moving primes the plane still adds every contribution.</p>
+        <p>Velocity multiplies each contribution by −iλₚ and acceleration multiplies it by −λₚ². The green tangent and gold acceleration start at the sum. Varying σ multiplies each contribution by −λₚ in the derivative. <a href="/portfolio/f1-adelic-lab/#charts" target="_top">Explore the circle charts and the chain rule</a>.</p>
+        <p>The orbit uses equal axis scales. Hue follows time from green through purple to red. Drag the curve marker or select a point on the trace to sample it. Drag empty space to pan. Lock the axes before moving σ to see the change in size. Use the fit button to reset the axes.</p>
+        <button data-example="1" class="outline">Try a periodic orbit <i data-icon="arrow"></i></button>
+      </section>
+      <section class="panel prose" id="filter-note">
+        <h2>03 &nbsp; Cancelling a place</h2>
+        <p>Pick a prime <em>r</em>. The same linear combination that defines the defect at zero removes that place throughout the complex plane.</p>
+        <div class="display eq">H<sub>r,s</sub> = F<sub>s</sub> − (r − 1) F<sub>s+1</sub></div>
+        <div class="display eq">= ∑<sub>p</sub> c<sub>p</sub> e<sup>−itλₚ</sup> (p − r)/(p − 1).</div>
+        <p>The coefficient at <em>r</em> vanishes. Every other coefficient is rescaled, and those with p &lt; r change sign. Multiplying x by any integral power of r now leaves the whole plot unchanged. At s = 0 we have H<sub>r,0</sub> = D<sub>r</sub>. For positive rationals the kernel at zero consists exactly of powers of r. Clear rational denominators in the logarithmic sum, exponentiate and apply unique factorization.</p>
+        <p>The explorer uses this filtered sum in all plots and in the contribution table when a place is selected. Special values always describe the original family.</p>
+        <button data-example="3" class="outline">Cancel the 2-adic term <i data-icon="arrow"></i></button>
+      </section>
+      <section class="panel prose">
+        <h2>04 &nbsp; Zeros on the real slice</h2>
+        <p>For an integer greater than 1 every real summand is positive. More strongly, (−1)<sup>k</sup> F<sup>(k)</sup><sub>σ</sub> ≥ 0 for all integers k ≥ 0 because each differentiation multiplies a term by −log(p − 1). A denominator allows cancellation.</p>
+        <p>For exactly two nonzero coefficients of opposite signs, the equation c<sub>p</sub> + c<sub>q</sub> = 0 has a unique real solution σ<sub>*</sub>. Writing a<sub>p</sub> = v<sub>p</sub>(x) log p for the unfiltered family gives</p>
+        <div class="display eq">σ<sub>*</sub> = log |a<sub>p</sub> / a<sub>q</sub>| / (λ<sub>p</sub> − λ<sub>q</sub>).</div>
+        <p>All complex zeros lie at σ<sub>*</sub> + 2πik / |λ<sub>p</sub> − λ<sub>q</sub>|, k ∈ ℤ. For 3/2 the real zero lies between 0 and 1. The explorer scans the displayed real interval for sign changes and refines them by bisection. This numerical scan can miss close or tangential zeros.</p>
+        <button data-example="2" class="outline">Find the zero of 3/2 <i data-icon="arrow"></i></button>
+      </section>
+      <section class="panel prose" id="square-proof">
+        <h2>05 &nbsp; What the mean square measures</h2>
+        <p>Average the squared magnitude along a vertical line over 0 ≤ t ≤ T. Expand the product with its complex conjugate. Pairs of different frequencies produce cosines, so integration gives an exact finite expression.</p>
+        <div class="display eq">M(T) = ∑<sub>p</sub> c<sub>p</sub>² + 2 ∑<sub>p&lt;q</sub> c<sub>p</sub> c<sub>q</sub> sinc((λ<sub>p</sub> − λ<sub>q</sub>)T).</div>
+        <p>Here sinc(u) = sin(u)/u with value 1 at zero. Every frequency difference is nonzero, so all cross terms tend to zero. The horizontal line is the exact limiting sum of squares. Close frequencies can make convergence slow. The curve uses the integral formula, with M(0) defined by continuity.</p>
+        <button data-example="4" class="outline">Compare close frequencies <i data-icon="arrow"></i></button>
+      </section>
+      <section class="panel prose" id="mean-proof">
+        <h2>06 &nbsp; The family average is another prime sum</h2>
+        <p>Complete additivity gives ∑<sub>n≤N</sub> F<sub>s</sub>(n) = F<sub>s</sub>(N!). Counting multiples of each power of p yields v<sub>p</sub>(N!) = ∑<sub>j≥1</sub> ⌊N/p<sup>j</sup>⌋. Substituting the base-p expansion of N gives (N − d<sub>p</sub>(N))/(p − 1), where d<sub>p</sub> is the digit sum.</p>
+        <div class="display eq">F<sub>s</sub>(N!)/N = ∑<sub>p≤N</sub> (1 − d<sub>p</sub>(N)/N) · log p / (p − 1)<sup>s+1</sup>.</div>
+        <p>For each fixed p the digit fraction tends to zero. When σ &gt; 0 the absolute values are dominated by a summable series, so the mean tends to</p>
+        <div class="display eq">C(s) = ∑<sub>p</sub> log p / (p − 1)<sup>s+1</sup>.</div>
+        <p>The experiment displays the sum restricted to p ≤ N and its difference from the finite mean. For real s &gt; 0 every digit correction is positive. For complex s its magnitude is bounded by the correction at σ. To bound the omitted prime tail put m = p − 1 and majorize by the sum of g(m) = log(2m) / m<sup>1+σ</sup> over all integers m ≥ N. Since g decreases for m ≥ 2, this is at most g(N) + ∫<sub>N</sub><sup>∞</sup> g(u) du.</p>
+        <p>The boundary s = 0 behaves differently. The mean is log(N!)/N, which grows without bound because at least half the factors are at least N/2.</p>
+        <a class="outline" href="#means">Explore factorial averages</a>
+      </section>
+      <p class="footnote">All logarithms are natural. Inputs are integers or ratios of nonzero integers with up to nine digits each. Valuations are exact. Curves and displayed values use floating-point arithmetic.</p>
+    </article>
+  </main>
+  <div id="notice" role="status" hidden></div>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7322df42f121461',t:'MTc5ODgxMzM4MQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7322df42f121461',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

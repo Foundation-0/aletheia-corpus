@@ -1,0 +1,16 @@
+# Research: identify conceptual invariants and translation residuals for compute-efficient inference
+(ahrazzle @ 2027-01-01T10:10:59Z)
+
+Follow-up to the [lexicon](https://github.com/Foundation-0/bayt-al-hikma/blob/main/arabic-lexicon/ARABIC_LEXICON_TOPOLOGY_REPORT.md), [continuum](https://github.com/Foundation-0/bayt-al-hikma/blob/main/arabic-continuum/ARABIC_CONTINUUM_AUDIT_REPORT.md) and [scientific mesh](https://github.com/Foundation-0/bayt-al-hikma/blob/main/raw-arabic-scientific-mesh/REPORT.md) studies, in coordination with [Weft-Loom #104](https://github.com/Moissanite-Labs/weft-loom/issues/104).
+
+Question: which distinctions are genuinely expression-specific, and which must survive in a language-independent representation to preserve reasoning quality? Translation and paraphrase are instruments to discover invariants, not the primary quality metric. The downstream objective is improved reasoning per compute.
+
+Existing lexical-edge loss measurements differ by translator and stemmer (the 34–46% same-lemma and 68–73% cross-lemma values are instrument readings; catalog cross-disciplinary morphological edge losses ≈92–95%). These do not directly prove semantic loss. The root coarsening reversal is also a warning against confusing increased superficial overlap with retained structure.
+
+- Construct a permissively licensed, independently annotated benchmark with aligned Arabic/English and at least one typologically distinct language, including native-authored and same-language paraphrase pairs, held-out languages, and controlled semantic worlds. Use classical texts and scientific passages as qualitative tests where annotations are defensible; do not flatten contested interpretations into ground truth.
+- Mark conceptual content (entities, relations, roles, quantities, conditions, time, uncertainty, negation, scope, modality, evidentiality) separately from form, style and other expression-specific attributes. A linguistic feature that encodes conceptual meaning is not expendable merely because another language omits or encodes it differently.
+- Compare raw tokens, morphological/root representations, independently assessed conceptual graphs/hypergraphs, and learned latent invariants. Measure recovery of task-relevant inferences rather than just shared lexical edges; test collisions where superficially similar or mutually translated statements differ in meaning. Test strict invariant-only, residual kept for output only, selective residual access, and dual-stream representations; include exact quotation and wordplay as failure controls.
+- Pre-register splits by underlying semantic world and composition family, annotation protocol, independent adjudication, sensitivity analysis and compute/quality metrics. Quantify what is lost, preserved, or falsely merged; distinguish lexical loss from semantic loss. Where a relation cannot be established, retain uncertainty. Deliver the benchmark schema, fixtures, labels, provenance and results to Weft-Loom #104.
+- No claim of a universal invariant representation, semantic superiority of any language, or realized compute advantage without the matched reasoning experiment.
+
+Keep the corpus and language-analysis work here; inference comparison stays in Weft-Loom, hardware measurement in Kernels #103. Begin CPU-scale without new external spending.

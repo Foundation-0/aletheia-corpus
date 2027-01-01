@@ -1,0 +1,76 @@
+# rel-int org survey — FINAL REPORT (2027-01-01, read-only Phase 1)
+
+Method: GitHub connector search + shallow clones into /tmp/m3_pc_research/org_sweep (only writes allowed there). No posts, no boards, no training. ScalingPCtoLLMs NOT analyzed (README read only for relationship context). Inventories = `git ls-files` at default-branch HEAD.
+
+## Commit SHAs (default branch HEAD at survey time)
+- rel-int/rel-int.github.io @ bf79be5b466c2925521024abe60b55f340ca8d4c (main, 2026-11-25, "Merge PR #13 from rel-int/lambek-description"), 42 files
+- rel-int/optyx @ c8b7117991d9d4eeaba5b205f51a6fa0eb69f8ea (main, 2026-10-07, "Fix Box.determine_output_dimensions() for non-square array boxes (#55)"), 164 files, ARCHIVED fork
+- rel-int/CircularEP @ 86625abd2c823328005c6eec6dc229264a1226e4 (main, 2026-12-21, "README: the speedup range is approximate (ImageNet32 is 1.9x)"), 73 files; extra branch CircularEP-fast exists (not inspected)
+- rel-int/TRMP @ 287244a220f9fdf998a05eaf476b2c6b32f93ae9 (main, 2026-11-26, "Tiny Recursive Message Passing"), 61 files
+- rel-int/Category_Theory_Machine_Learning @ c1ae0fad6f35d6d4bdcf8d3bdcee058ad839a62c (master, 2026-10-02, "Update paper plot [skip ci]"), 5 files, fork
+- rel-int/desire @ 968794e1a1cd0a700ac0a515775087f0553bca1e (main, 2026-12-28, "Merge PR #6 from chalex-agent/papers-through-library"), 173 files, fork
+- rel-int/marimo @ f48b070f93d14371fdba5949c3a90fa8e78e3593 (main, 2026-08-04, "Update LLM model catalog (#10440)"), 4902 files, ARCHIVED fork
+- (context only) rel-int/ScalingPCtoLLMs @ 631802c833a33ae0b852bc99ca653188260f8dc7 (main, 2026-12-30)
+- (pinned dep) rel-int/discopy-next @ e84d797612000c59518f2c9f8a8bd6432d23dd39 (per TRMP requirements.txt)
+
+## Org (9 public repos)
+First-party research: TRMP (23★), CircularEP (15★), ScalingPCtoLLMs, rel-int.github.io (rel-int.ai site). Forks: discopy-next (4★, 254 issues, pushed 2027-01-01 — active), optyx (archived), desire, Category_Theory_Machine_Learning, marimo (archived). Site: Relational Intelligence, founded 2026 by Bob Coecke (CEO), Giovanni de Felice (CSO), Alexis Toumi (CTO), Tommaso Salvatori (Head of ML); Oxford/Paris; "Structured Language Models"; schema sameAs links github.com/relational-intelligence + LinkedIn.
+
+## Per-repo evidence
+- rel-int.github.io: Jekyll site (CNAME rel-int.ai). papers.md links arXiv 2610.18649 (TRMP), 2611.27610 (CPC), 2610.21562 (QML media recommendation, Abbaszadeh et al.) + 7 earlier papers. code.md: DisCoPy (discopy/discopy), lambek → rel-int/discopy-next/tree/main/discopy/lambek (successor of Quantinuum/lambeq), optyx → rel-int/discopy-next/tree/main/discopy/optyx ("now lives in discopy-next"), optyx paper arXiv 2512.09648. people.md links quantinuum-dev/optyx as original optyx.
+- CircularEP: ALL first-party Python + docs read (core/, vision/, sudoku/, recursive/, paper/; demo JS skimmed). See equations below.
+- TRMP: README + maze/{model,graph,lattice,solve}.py, sat/model.py, queens/model.py read fully; remaining files (sat/lattice.py, sat/act.py, sat/solve.py, sudoku/*, maze/{act,fast,kernel,data,train*,eval*}.py, queens/{data,train_act,eval_act}.py, kernel/*.cu/cuh/py, parity/*, bench.py, data generators) NOT read line-by-line (coverage limit). Generic machinery (cells, wirings, recursion, lattice, ACT, trainers, geometric backend) lives in discopy.neural @ rel-int/discopy-next#e84d7976 — clone attempted, not completed (coverage limit).
+- optyx: archived fork; ZX/ZW string-diagram library for networked qubit–photon architectures (DisCoPy ecosystem, quimb/cotengra backends); docs/notebooks, compiler (MBQC, SEMM), photonic.py, qubits.py, channel.py. Site says code moved to discopy-next as discopy.optyx. Paper arXiv 2512.09648.
+- desire: fork; "software engineering prompts inspired by Root" — agent operating rules (AGENTS.md, BIRDSONG.md, EVENING.md, OPERATIONS.md), .agents/skills/* (backlog, bob, brief, post-check, pr-status, remerge, rules-edit, work-notes, spawn), template/memory/ seed for a private MEMORY_REPO, 100+ CHANGELOG entries (2026-07..12) referencing further repos: "rel-int-wiki-joins-work", "rel-int-quantum-reservoir-joins", "next-repos". Not ML research.
+- Category_Theory_Machine_Learning: fork (master); 5 files: README.md (curated CT∩ML paper list: theses, general DL, backprop-as-functor, lenses/learners etc.), paper_plot.py, ct_intersection_ml.png, CITATION.cff, workflow. Links bgavran/Category_Theory_Resources.
+- marimo: LARGE UNRELATED FORK (of marimo-team/marimo per README links), archived, 4902 files (frontend 1781, marimo 1316, tests 906, docs 459, examples 242, packages 80...). Metadata + README + top-level inventory recorded; NO line-by-line review (out of scope, unrelated reactive-notebook project). Zero stars, no rel-int-specific changes evident at HEAD (commit is upstream "Update LLM model catalog (#10440)").
+- discopy-next (further linked repo, not in original scope list): fork, active (pushed 2027-01-01), hosts discopy.lambek, discopy.optyx, and discopy.neural (TRMP's generic ML machinery, pinned @ e84d7976).
+
+## Papers (fetched from arXiv via rel-int.ai papers page links)
+- arXiv 2611.27610 "Circular Predictive Coding Unlocks Effective Depth", Salvatori & Forasassi, submitted 2026-11-20, 25 pages. Abstract claims: circular PC nets get depth from energy minimization not layer stacking; proof that equilibrium convergence approximates DEQ fixed-point iteration; (i) image classification matching PC ResNets/VGG with fewer params; (ii) 99.3% Sudoku-hard via nested energy minimization loops; (iii) autoregressive LM: circular transformer on TinyStories and WikiText-103. NOTE: main-branch repo contains NO LM/transformer code (vision + sudoku only) — LM experiments not in this repo.
+- arXiv 2610.18649 "Tiny Recursive Message Passing", Salvatori, Forasassi, Toumi, de Felice, v1 2026-10-13, v2 2026-11-26, 27 pages. Abstract: applies recursive-transformer procedures (deep supervision, truncated recursion, adaptive halting, discrete deduction lattices) to MPNNs; 99% Sudoku-Extreme with 16k params (50× fewer than previous best; ~10 min H100 / 9 h CPU); zero-shot transfer to larger mazes/N-Queens; SOTA among neural methods on SAT. NOTE: repo README table lists Sudoku ACT model at 32,784 params (99.4% one pass, 100% best-of-64) — abstract's "16k" does not match repo table (possible version skew; flagged, not resolved).
+
+## Exact equations (from source, verbatim semantics)
+CircularEP (JAX):
+- Ring energy: E(z) = ½ Σ_i ‖z_i − ẑ_i(z_{i−1})‖², node 0 predicted from z[−1] (loop closure x₀ ≡ x_L).
+- Free phase: Gauss-Seidel block sweeps z ← f(z) (damped: z ← (1−d)z + d·f(z)), or Anderson acceleration on main node s=z[−1] (depth m, ridge λ=1e-2 relative to Gram scale, KKT solve min‖ΣαᵢGᵢ‖ s.t. Σαᵢ=1).
+- Nudged phase: F = E + βC; stationarity ⇒ e = −β·dC/dz with e = z − predict(z); coupled Gauss-Seidel on (s,e): forward z[i]=fns[i](z[i−1])+e[i]; backward e_new[j] = VJP_{fns[j+1]}(e[j+1]) − β·gC[j].
+- EP weight gradient (one-sided): Δθ = −(η/β)·∂E/∂θ(θ,x^β); code: −VJP_θ[θ→predict(θ,z_β,embed(θ,x))](w·e)/denom, w=1/β; ∂E/∂θ vanishes at free equilibrium. Centred variant (recursive Sudoku): (g(z⁺)−g(z⁻))/(2βB), g(z)=∂E/∂θ. Standard Sudoku "ec" estimator: mean of ±β one-sided grads, each gated by convergence mask w_i=1[‖sweep(z)−z‖/‖z‖<1e-3], normalised by max(Σw,1).
+- Vision model: z=(u,s) (+encoder nodes h₁..h_L with precision π): û(s)=act(conv1(s)); ŝ(u,x)=GN(act(conv2(u)+x_inj)); E=π/2·Σ‖h_l−ĥ_l‖²+½‖u−û‖²+½‖s−ŝ‖²; readout head((u+s)/2). Random sign of β per step. Fixed point = single-block conv DEQ s=ŝ(û(s),x).
+- Sudoku MLP-Mixer ring: z=(h_t,t,h_c,s); ĥ_t(s)=act(LN(s)ᵀW_t1+b_t1); t̂(h_t)=(h_tW_t2+b_t2)ᵀ; ĥ_c(t)=act(LN(t)W_c1+b_c1); ŝ(h_c,x)=h_cW_c2+b_c2+x_inj; E=½Σ₄ residuals²; readout per-cell affine-LN(s)@V+c. Recursive variant adds carried answer state: x_inj = embed(puz) + LN(y)@W_y; y ← (1−y_rate)y + y_rate·s_free; deep supervision 4–16 loops/batch, one optimiser step per loop; fused ±β nudged pair as one 2B-row heavy-ball relaxation: mo = mom·mo − lr_h·g(v); v += mo (mom≈0.99173, lr_h≈0.02083, T_nudg=500).
+- Spectral control: project mixing matrices/convs to spectral norm ≤ cap after every update (cap 0.7 sudoku, 5.019 CIFAR, 4.977 ImageNet32); per-epoch log-space P-controller on cap toward ρ(J)=1.25 (deadband 0.05, kp 0.2); var-penalty hinge relu(target−var)² bounds LN/GN gain 1/√var. ρ(J) via batched power iteration on composed s→s map.
+- Test-time: 64 digit-relabelling views; label-free selectors: self-cost C_self = −(1/81)Σ_p max_c log softmax(readout)_c (lowest wins), G_self = ‖∇_s C_self‖, validity verifier, plurality vote, oracle ceiling.
+- Results: CIFAR-10 93.54±0.11, CIFAR-100 72.38±0.32, ImageNet32 39.31±0.24; Sudoku-hard standard 66.4±3.4→90.1±1.1 (64 views), recursive 84.4±4.2→98.2±0.7.
+TRMP (PyTorch + discopy.neural):
+- Cell (Site): encode each incoming message with MLP on [h;m] (sat: Linear(state_dim+dim→hidden)+ReLU+Linear(hidden→hidden)), mean-pool over ports, update h with GRUCell(hidden+dim+y_dim→state_dim) + LayerNorm, emit belief = Linear(state_dim→dim); sends W·h to neighbours.
+- Unit (Relation, Deep Sets): φ=Linear(dim→hidden)+ReLU; pooled=Σ_members φ(incoming) (scatter_add over ragged arity); reply=ρ([incoming, pooled]), ρ=Linear(dim+hidden→dim).
+- Answer refresh between cycles: LayerNorm(GRUCell(state→y_dim)).
+- Round = one synchronous exchange (factor graph: variables↔clauses with polarity port embeddings; peer graph: cells read 20 peers directly); cycle = R rounds + answer refresh; supervision step = K cycles, first K−Kg detached (no grad), gradient window g·K·R rounds; deep supervision readout after each differentiated cycle.
+- Lattice: per-cell candidate symbol sets; low keep-probability candidates removed after each step; empty cell or conflict head ⇒ restart; else commit one undecided cell to sampled symbol (DPLL-like keep/commit/restart with learned propagation); many chains in parallel at test time; fixed-shape projection project(x, given, heads, θ, θ_cls, temp).
+- ACT: halting head reads answer state, smooth-min over per-vertex scores; test time best-of-k noisy rollouts ranked by halting head.
+- Wirings: factor graph (81 cells + 27 units for 9×9 Sudoku, degree independent of board size ⇒ size transfer) vs peer graph (2-section, more robust to truncated gradient); both exactly equivariant to graph automorphisms; digit relabelling by augmentation. Geometric backend runs network along symmetry-group blocks.
+- Results (README): Sudoku-Extreme ACT 32,784 params 99.4% one pass / 100% best-of-64; lattice peer 32,763 params 98.9%; Maze-unique ACT 60,720 params 100% (1000 test mazes); N-Queens 15,985 params 99.0/95.6/80.9% zero-shot 11×11/13×13/16×16 (trained 10×10); 3-SAT lattice 64,689 params 99.5/76.1/29.5% easy/medium/medium→hard.
+
+## Relationships to ScalingPCtoLLMs (README-level context only; its analysis NOT duplicated)
+ScalingPCtoLLMs @ 631802c (Forasassi, Qi, Salvatori): PC-EP pretrains Qwen3-0.6B on 1B FineWeb-Edu tokens to BP perplexity (ΔPC 26.69 / TanPC 26.49 / BP 26.38) and ViT-Ti/16 ImageNet-1k (62.64/62.71/62.48 vs BP 62.48). Three fixes: (1) equilibrated precisions (per-vertex error weights bounding relaxation condition number by squared depth), (2) heavy ball (steps grow ≤ linear in depth), (3) fp32 displacements (TanPC: linearised energy + frozen forward copy; ΔPC: derivatives at current state).
+- Same framework lineage: identical PC-EP free/nudged phase structure and local update rule ("prediction error of the vertex it projects to × activity of the vertex it reads from") as CircularEP core/ep.py; shared authors (Salvatori, Forasassi); both JAX, both deploy browser demos to rel-int.github.io Pages with vendored three.js.
+- CircularEP paper abstract (2611.27610) claims LM scaling via circular transformer on TinyStories/WikiText-103, but CircularEP main has no LM code; ScalingPCtoLLMS has the TinyStories reference transformer (proxy/) and Qwen3 runs — the LM continuation of the CPC line lives there. CircularEP mechanisms map directly onto ScalingPCtoLLMs fixes: stem_prec π precision-weighting ≈ equilibrated precisions; recursive/solvers.py heavy ball (mom 0.9917) ≈ fix (2); spectral caps/ρ(J) controller ≈ condition-number control; GN/LN variance floors ≈ precision/displacement stability in fp32.
+- TRMP is the complementary line: same group, same recursive-training procedures (deep supervision, truncated recursion, ACT, deduction lattices) that the TRMP abstract says come from recursive transformers, applied to MPNNs for constraint reasoning; PyTorch + discopy.neural instead of JAX. Relationship to ScalingPCtoLLMs is methodological kinship (local/energy-based or recursive training of small models) rather than shared code; no imports between the repos observed.
+
+## Further linked repos/records
+- rel-int/discopy-next (active fork; hosts discopy.lambek, discopy.optyx, discopy.neural @ e84d797612000c59518f2c9f8a8bd6432d23dd39 pinned by TRMP)
+- github.com/discopy/discopy (DisCoPy), github.com/Quantinuum/lambeq (lambeq predecessor), github.com/quantinuum-dev/optyx (optyx original per people.md), github.com/marimo-team/marimo (marimo upstream per README)
+- github.com/relational-intelligence (org named in site schema sameAs — unverified whether same org renamed)
+- desire CHANGELOG references: rel-int wiki repo, rel-int quantum-reservoir repo, "next-repos" work repos, MEMORY_REPO pattern (private)
+- arXiv: 2610.21562 (QML recommendation), 2512.09648 (optyx paper), plus 7 earlier-work papers on papers.md
+- External data deps: HF datasets (uoft-cs/cifar100, benjamin-paine/imagenet-1k-32x32, sudoku-extreme pinned revision, locuslab/EqR-data mazes, G4SATBench)
+- Fork parent names could NOT be confirmed via API (connector omits parent fields; unauthenticated curl rate-limited) — upstream attributions above are from README/site evidence only.
+
+## Coverage limits
+- CircularEP: all first-party Python + markdown read fully; demo/*.js (≈7k lines) skimmed at structure level only; demo/models/*.json (trained weights), demo/puzzles.json (data), demo/vendor/three (third-party) not read; branch CircularEP-fast not inspected; paper PDF/HTML full text not read (abstract + code equations only).
+- TRMP: README + 6 core files read fully (maze/model, maze/graph, maze/lattice, maze/solve, sat/model, queens/model); ~7k remaining lines (trainers, evals, data generators, CUDA/Triton kernels, parity tests, bench.py, sat/lattice.py, sat/act.py, sudoku/*) NOT read line-by-line; discopy.neural @ e84d7976 (the generic cell/recursion/lattice/ACT implementation) clone did not complete — its exact code not read (equations above from TRMP README + sat/model.py concrete Site/Relation/Refresh).
+- marimo: metadata + README + inventory only, per instructions (large unrelated fork); no line-by-line review claimed.
+- optyx/desire/CTML: inventory + README (+ site pages) level; optyx source not read line-by-line; desire's 100+ changelog entries not individually read.
+- ScalingPCtoLLMs: README only, for relationship context; no analysis duplicated.
+- arXiv papers: abstracts fetched; full text/PDF not parsed; theorem statements (Thm 1/2) known via repo README paraphrase, not verbatim from PDF.
+- All SHAs are default-branch HEADs at 2027-01-01T14:24–15:00Z; repos may have moved since.

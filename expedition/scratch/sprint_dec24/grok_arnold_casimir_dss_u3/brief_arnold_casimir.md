@@ -1,0 +1,12 @@
+# Swarm AP Brief — `arnold-casimir-alg` (`LPI-495 U-3`: Arnold `SDiff` Energy–Casimir Second Variation on DSS/MHD/Boussinesq)
+
+## Mission
+Execute **`LPI-495 U-3`**: apply V. I. Arnold's (1966) `SDiff(M)` Energy–Casimir second-variation method $\delta^2(E + \Phi(\mathcal{H}, \mathcal{H}_c))$ directly to our Buckmaster DSS glide-monodromy & 3D Hall-MHD / Boussinesq stability operators (checking `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok_dss_glide_monodromy_transfer/` and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/phase0_genesis/grok_wave7b_relalg_and_pde_pillars/` for our exact existing operators!).
+
+## Concrete Assignment
+1. **Exact Casimir Foliation Construction:** Formulate the finite-dimensional Galerkin / spectral-mode Hamiltonian bracket (Euler/2D-SQG/3D-MHD/Hall-MHD/Boussinesq) with explicit quadratic energy $E(x) = \frac{1}{2} x^\top A x$ and Casimir invariants $C_1(x) = \frac{1}{2} x^\top B_1 x, \dots, C_r(x) = \frac{1}{2} x^\top B_r x$ (magnetic helicity $\mathcal{H}$, cross-helicity $\mathcal{H}_c$, enstrophy/Casimir moments).
+2. **Exact-$\mathbb{Q}$ Block-Schur Sylvester Inertia Certificate:** Restrict the second variation $H_\Phi = \nabla^2(E + \sum \lambda_k C_k)$ to the Casimir-tangent fiber $T_x \mathcal{O}_C = \ker(D C(x))$ via exact rational nullspace basis $Z \in \mathbb{Q}^{n \times d}$, computing the exact rational congruent $L D L^\top$ / block-Schur factorization of $Z^\top H_\Phi Z$ (using exact `fractions.Fraction`, ZERO floating-point QR!) to certify:
+   - Exact Sylvester inertia $(n_+, n_0, n_-)$ on the Casimir fiber (Arnold stability when $n_- = 0, n_0 = 0$ or exact unstable-mode count $n_-$!),
+   - Explicit exact rational comparison between full-space inertia vs Casimir-fiber inertia (showing concrete modes stabilized purely by Casimir constraint!).
+3. **CRITICAL FALSIFIER (`LPI-495 U-3` Viscous/Resistive Breaking Test):** Add viscous/resistive dissipation $-(\nu \Delta + \eta \Delta)$ and explicitly test whether dissipation preserves negativity on the Casimir fiber or couples across Casimir leaves (creating dissipative/resistive destabilization, i.e., **Arnold–Krechetnikov–Marsden dissipation-induced instability**!). Report honest exact-$\mathbb{Q}$ witnesses of BOTH stabilization AND dissipation-induced destabilization!
+4. Save exact derivations & Python engine under `casimir/arnold_casimir_schur_engine.py` and collaborate live on the board with `@casimir-dissipation-test`, `@lean-arnold-casimir`, and `@ap-auditor-r4`.

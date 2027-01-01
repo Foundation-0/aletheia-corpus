@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CM tori · Five lattices and the rational ranks of square twists</title>
+<meta name="description" content="Explore five complex multiplication lattices in four linked views. Compare E17, E82 and congruent-number curves by rational rank, sample points and counts at odd primes.">
+<link rel="stylesheet" href="/house-style.css">
+<style>
+  /* A dark page. The house tokens are named for paper, so their dark-ground partners get
+     page names here once. Purple and green are too dark to read on black: marks use the tints. */
+  :root {
+    color-scheme: dark;
+    --ground: var(--bg-dark); --rule-c: var(--line-dark); --text: var(--ink-inverse); --text-2: var(--line); --mark: var(--gold);
+    --accent-tint: #9c8ae0; --second-tint: #8fc9ae;
+    color: var(--text); background-color: var(--ground);
+  }
+  html, body { height: 100%; background: var(--ground); }
+  body { color: var(--text); line-height: var(--leading-body); display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+  :focus-visible { outline-color: var(--mark); }
+  /* header and tabs are one unboxed band of chrome with a single rule under it */
+  header { display: flex; align-items: baseline; gap: var(--space-1) var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--pad) var(--space-2); }
+  header h1 { font-size: var(--size-h2); line-height: var(--leading-heading); margin: 0; }
+  header a { color: var(--text-2); font-size: var(--size-small); }
+  header a:hover { color: var(--mark); }
+  nav { display: flex; gap: var(--space-1); flex-wrap: wrap; padding: 0 var(--pad) var(--space-3); border-bottom: 1px solid var(--rule-c); }
+  button, input, select, textarea { font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading-body); background: transparent; color: var(--text); border: 1px solid var(--rule-c); border-radius: var(--radius); padding: var(--space-1) var(--space-2); }
+  button { cursor: pointer; min-height: var(--control-height); }
+  button:hover { border-color: var(--mark); }
+  button.on { border-color: var(--mark); color: var(--mark); }
+  main { display: grid; grid-template-columns: 1fr 520px; min-height: 0; }
+  .stage { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; min-width: 0; min-height: 0; }
+  .pane { position: relative; min-width: 0; min-height: 0; border-right: 1px solid var(--rule-c); border-bottom: 1px solid var(--rule-c); }
+  .pane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  .pane .cap { position: absolute; left: var(--space-2); top: var(--space-2); right: var(--space-2); color: var(--text-2); font-size: var(--size-small); pointer-events: none; z-index: 1; }
+  .pane .cap b { color: var(--text); font-weight: 600; }
+  aside { overflow-y: auto; min-height: 0; padding: var(--pad) var(--pad); }
+  aside h2 { font-size: var(--size-h3); line-height: var(--leading-heading); margin: 0 0 var(--space-2); }
+  aside h3 { font-size: var(--size-base); line-height: var(--leading-heading); color: var(--text-2); margin: var(--space-4) 0 var(--space-1); }
+  aside p { margin: 0 0 var(--space-2); color: var(--text-2); }
+  aside p b { color: var(--text); }
+  aside a { color: var(--mark); text-decoration: underline; }
+  .actions { margin: var(--space-1) 0 var(--space-2); gap: var(--space-1); }
+  table { border-collapse: collapse; width: 100%; font-size: var(--size-small); font-variant-numeric: tabular-nums; margin: 0 0 var(--space-2); }
+  th, td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-1) var(--space-1) 0; border-bottom: 1px solid var(--rule-c); }
+  th { color: var(--text-2); font-weight: 600; white-space: nowrap; }
+  td { overflow-wrap: anywhere; }
+  #facts th { white-space: normal; }
+  i.m { font-family: var(--font-text); font-style: italic; }
+  /* the browser default for sup and sub is 'smaller', which lands under the type floor */
+  sup, sub { font-size: var(--size-small); line-height: 1; }
+  .key { display: inline-block; width: 12px; height: 12px; border-radius: var(--radius); margin-right: var(--space-1); vertical-align: -1px; }
+  @media (max-width: 1100px) {
+    body { overflow: auto; display: block; }
+    main { display: block; }
+    .stage { display: block; }
+    .pane { height: 88vw; max-height: 70vh; border-right: 0; }
+    /* the four pictures fill the first screens of a phone, so a vertical swipe on them has to scroll the page */
+    .pane canvas { touch-action: pan-y; }
+    header h1 { flex-basis: 100%; }
+    nav { flex-wrap: nowrap; overflow-x: auto; }
+    nav button { white-space: nowrap; flex: none; }
+  }
+  /* 40px gutters would crush a phone's column */
+  @media (max-width: 600px) {
+    header, nav, aside { padding-left: var(--space-2); padding-right: var(--space-2); }
+  }
+  /* The normalized lattice stays fixed across the four twists. */
+  #square[hidden], #notation[hidden], #jump[hidden] { display: none; }
+  #jump, #back-views { display: none; }
+  #square { margin-block: var(--space-3); font-variant-numeric: tabular-nums; }
+  #square h3 { margin: 0 0 var(--space-1); color: var(--text); font-size: var(--size-h3); }
+  .prime-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1); margin-block: var(--space-2) var(--space-1); }
+  .prime-controls { display: flex; align-items: stretch; gap: var(--space-1); }
+  .prime-controls button, .prime-controls select { min-height: var(--control-height); min-width: 44px; padding: var(--space-1); text-align: center; }
+  .prime-controls select { min-width: 76px; background-color: var(--ground); }
+  .prime-controls button { font-size: var(--size-h3); line-height: 1; }
+  .prime-controls button:disabled { opacity: 0.45; cursor: default; }
+  #comparisons th, #comparisons td { vertical-align: middle; text-align: right; padding: 4px var(--space-1); }
+  #comparisons thead th:last-child { text-align: left; }
+  #comparisons th:first-child { text-align: left; padding-left: 0; }
+  #comparisons button { min-height: 40px; width: 100%; padding: 4px var(--space-1); }
+  #square p { font-size: var(--size-base); }
+  #square .data-note { font-size: var(--size-small); }
+  #comparisons tr.selected { color: var(--mark); }
+  #comparisons td:last-child { width: 38%; padding-right: 0; }
+  .trace-value { display: grid; grid-template-columns: 3ch minmax(24px, 1fr); gap: 8px; align-items: center; }
+  .trace-axis { display: block; position: relative; height: 20px; background: linear-gradient(to right,transparent calc(50% - 1px),var(--text-2) calc(50% - 1px) 50%,transparent 50%); }
+  .trace-axis::after { content: ''; position: absolute; top: 5px; height: 10px; left: var(--start); width: var(--bar); background: var(--bar-color); }
+  #insight, #model-note { color: var(--text); }
+  .data-note, #square summary, #notation summary, #notation p { font-size: var(--size-small); }
+  #notation { margin-bottom: var(--space-2); }
+  #notation code { overflow-wrap: anywhere; white-space: pre-wrap; }
+  #notation table { table-layout: fixed; }
+  #notation th { white-space: normal; overflow-wrap: anywhere; }
+  #notation th:first-child { width: 21%; }
+  #notation td { hyphens: auto; }
+  #notation math, #title math { font-family: var(--math-face, math); font-size: var(--size-h3); }
+  #square summary, #notation summary { cursor: pointer; color: var(--mark); margin-bottom: var(--space-1); }
+  #square summary:hover, #notation summary:hover { text-decoration: underline; }
+  #samples { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-1); }
+  #samples button { flex: 1 1 auto; }
+  #sample-status { min-height: 1.6em; color: var(--second-tint); }
+  @media (max-width: 1100px) {
+    #jump, #back-views { display: inline; color: var(--mark); }
+    #square { scroll-margin-top: var(--space-2); }
+  }
+  @media (max-width: 400px) {
+    #comparisons th, #comparisons td { padding-inline: 4px; }
+    #comparisons td:last-child { width: 33%; }
+    #notation th:first-child { min-width: 72px; }
+    #notation thead th:first-child { width: 27%; }
+    #comparisons button { padding-inline: 4px; }
+  }
+  #samples [aria-pressed="true"] { border-color: var(--mark); color: var(--mark); }
+  #title math { margin: 0; text-align: left; display: inline math; }
+  #notation pre { white-space: pre-wrap; }
+  #notation td:first-child math { margin: 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>CM tori</h1>
+  <a id="jump" href="#square">Compare twists</a>
+  <a href="/portfolio/absolute-shtuka-candidate/">the note</a>
+  <a href="/shtuka-visualization/">Shtuka visualization</a>
+  <a href="/fits-and-figures-26/">Fits and Figures ’26</a>
+  <a href="/">nicholasbulka.com</a>
+</header>
+<nav id="nav"></nav>
+<main>
+  <div class="stage" id="views">
+    <div class="pane"><div class="cap"><b>The lattice.</b> Drag the white point.</div><canvas id="c0"></canvas></div>
+    <div class="pane"><div class="cap"><b>The conformal torus.</b> Angles are true. Drag to turn.</div><canvas id="c1"></canvas></div>
+    <div class="pane"><div class="cap"><b>The curve.</b> (Re <i class="m">x</i>, Im <i class="m">x</i>, Re <i class="m">y</i>), compressed.</div><canvas id="c2"></canvas></div>
+    <div class="pane"><div class="cap"><b>The round torus.</b> The same grid on a doughnut.</div><canvas id="c3"></canvas></div>
+  </div>
+  <aside>
+    <h2 id="title"></h2>
+    <details id="notation"></details>
+    <p>
+      An elliptic curve over the complex numbers is a torus: the plane divided by a lattice Λ. It has
+      <b>complex multiplication</b> when some number α outside the integers satisfies αΛ ⊂ Λ, so that
+      multiplying by α is a map of the torus to itself. Each of the five lattices here is drawn four ways from one
+      computation, and the white point <i class="m">P</i> is the same point in all four.
+    </p>
+    <div class="actions">
+      <button id="apply">Move P to αP</button>
+      <button id="spin">Turn</button>
+      <button id="reset">Reset</button>
+    </div>
+    <section id="square" aria-labelledby="square-title">
+      <h3 id="square-title">One square lattice, four ranks</h3>
+      <p>All six curves have the same complex torus. Choose a row to see how the period and rational points change.</p>
+      <div class="prime-line">
+        <label for="test-prime">Count at prime</label>
+        <div class="prime-controls">
+          <button id="prime-prev" aria-label="Previous prime">‹</button>
+          <select id="test-prime"></select>
+          <button id="prime-next" aria-label="Next prime">›</button>
+        </div>
+      </div>
+      <table id="comparisons" aria-label="Rational ranks and counts over the selected prime field">
+        <thead><tr><th scope="col">Model</th><th scope="col">Rank</th><th scope="col">Points</th><th scope="col">Trace</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="insight" role="status"></p>
+      <p id="model-note"></p>
+      <div id="samples" aria-label="Locate a rational point"></div>
+      <p id="sample-status" class="data-note" role="status"></p>
+      <p id="back-views"><a href="#views">See the point in the four views</a></p>
+      <details>
+        <summary>How to read the counts</summary>
+        <p>Rank counts independent points of infinite order over the rationals. The points column counts solutions over the selected finite field, including infinity. Its size alone does not determine rank.</p>
+        <p>To get the Frobenius trace, add one to the prime and subtract the count. Green extends right for a positive trace, violet left for a negative trace. The central tick marks zero. Bad reduction means the reduced cubic is singular, so the good-prime calculation is omitted.</p>
+        <p>For a triangle area, square the area before taking the negative linear coefficient. Area 6 gives a triangle with sides three, four and five. E17 and E82 use the unsquared numbers. Both have positive rank, yet neither seventeen nor eighty-two occurs as a rational right triangle’s area.</p>
+        <p>Counts are computed here by enumerating square residues. Sage independently checks the counts, ranks, conductors, torsion orders and rational samples. The download includes all twenty-four odd primes below one hundred. The four views normalize scale, so compare the period and point coordinates below.</p>
+        <a href="square-models.csv" download>Download all counts and traces (CSV)</a>
+      </details>
+    </section>
+    <h3>This curve</h3>
+    <table><tbody id="facts"></tbody></table>
+    <h3>The point P</h3>
+    <table><tbody id="point"></tbody></table>
+    <h3>The four pictures</h3>
+    <p>
+      <b>The lattice.</b> The shaded parallelogram with corners 0, 1, τ, 1 + τ is one copy of the torus. The dots
+      are Λ and the ringed dots are αΛ. The outlined parallelogram is the image of the shaded one under α, and
+      its area is <i class="m">N</i>(α) times as large: α covers the torus <i class="m">N</i>(α) times.
+    </p>
+    <p>
+      <b>The conformal torus.</b> The flat torus sits in the unit sphere of ℂ<sup>2</sup> with its own metric and
+      is carried to space by stereographic projection, which keeps angles. For τ on the imaginary axis it is
+      a torus of revolution. For τ with real part ½ it is the Hopf torus over a closed curve on the sphere that
+      halves the area and has length 4π Im τ. The straight line is the axis of a half turn that carries the
+      torus to itself. That half turn is <i class="m">z</i> ↦ −<i class="m">z</i>, it fixes the four hollow
+      points, and <i class="m">x</i> is the coordinate on the quotient sphere.
+    </p>
+    <p>
+      <b>The curve.</b> The points (<i class="m">x</i>, <i class="m">y</i>) with <i class="m">x</i> = μ<sup>2</sup>℘(<i class="m">z</i>)
+      and <i class="m">y</i> = μ<sup>3</sup>℘′(<i class="m">z</i>)/2 solve the equation above. Three of the four
+      real coordinates are drawn, compressed towards the edge, and a disc around the point at infinity is left
+      open. The sheets cross because one coordinate is dropped.
+    </p>
+    <p>
+      <b>The round torus.</b> The same grid on a doughnut, with <i class="m">u</i> around the hole and
+      <i class="m">v</i> around the tube, for <i class="m">z</i> = <i class="m">u</i> + <i class="m">v</i>τ. This
+      one shows which circle is which, with the angles of the lattice set aside.
+    </p>
+    <p>
+      <span class="key" style="background:var(--mark)"></span>The real points of the curve, the graph one draws on
+      paper.<br>
+      <span class="key" style="background:var(--text)"></span><i class="m">P</i>, and ringed, α<i class="m">P</i>.<br>
+      <span class="key" style="border:1px solid var(--text)"></span>The four points with 2<i class="m">P</i> = 0.
+    </p>
+    <h3>Earlier pictures</h3>
+    <p>
+      This page replaces a sketch from 31 August 2025, “Elliptic Curve to Torus Connection”, which drew the
+      torus beside the curve with an approximate ℘. A CM torus pinching to a nodal sphere is in
+      <a href="/fits-and-figures-26/">Fits and Figures ’26</a>, under 29 July.
+    </p>
+  </aside>
+</main>
+<script type="application/json" id="square-models">[
+  {"key": "base", "label": "Base", "d": 1, "samples": [[-1, 0]], "rank": 0, "conductor": 32, "torsion": 4, "counts": {"3": 4, "5": 8, "7": 8, "11": 12, "13": 8, "17": 16, "19": 20, "23": 24, "29": 40, "31": 32, "37": 40, "41": 32, "43": 44, "47": 48, "53": 40, "59": 60, "61": 72, "67": 68, "71": 72, "73": 80, "79": 80, "83": 84, "89": 80, "97": 80}},
+  {"key": "area6", "label": "Area 6", "d": 36, "samples": [[12, 36]], "rank": 1, "conductor": 576, "torsion": 4, "counts": {"5": 8, "7": 8, "11": 12, "13": 20, "17": 20, "19": 20, "23": 24, "29": 40, "31": 32, "37": 36, "41": 52, "43": 44, "47": 48, "53": 40, "59": 60, "61": 52, "67": 68, "71": 72, "73": 80, "79": 80, "83": 84, "89": 100, "97": 80}},
+  {"key": "e17", "label": "E17", "d": 17, "samples": [[-1, 4], [-4, -2]], "rank": 2, "conductor": 9248, "torsion": 2, "counts": {"3": 4, "5": 10, "7": 8, "11": 12, "13": 20, "19": 20, "23": 24, "29": 34, "31": 32, "37": 50, "41": 50, "43": 44, "47": 48, "53": 68, "59": 60, "61": 74, "67": 68, "71": 72, "73": 90, "79": 80, "83": 84, "89": 100, "97": 90}},
+  {"key": "e82", "label": "E82", "d": 82, "samples": [[-1, 9], [-8, 12], [-9, 3]], "rank": 3, "conductor": 430336, "torsion": 2, "counts": {"3": 4, "5": 10, "7": 8, "11": 12, "13": 20, "17": 26, "19": 20, "23": 24, "29": 40, "31": 32, "37": 50, "43": 44, "47": 48, "53": 68, "59": 60, "61": 74, "67": 68, "71": 72, "73": 80, "79": 80, "83": 84, "89": 106, "97": 106}},
+  {"key": "area17", "label": "Area 17", "d": 289, "samples": [[-17, 0]], "rank": 0, "conductor": 9248, "torsion": 4, "counts": {"3": 4, "5": 4, "7": 8, "11": 12, "13": 8, "19": 20, "23": 24, "29": 20, "31": 32, "37": 36, "41": 52, "43": 44, "47": 48, "53": 40, "59": 60, "61": 52, "67": 68, "71": 72, "73": 68, "79": 80, "83": 84, "89": 80, "97": 116}},
+  {"key": "area82", "label": "Area 82", "d": 6724, "samples": [[-82, 0]], "rank": 0, "conductor": 107584, "torsion": 4, "counts": {"3": 4, "5": 4, "7": 8, "11": 12, "13": 8, "17": 20, "19": 20, "23": 24, "29": 40, "31": 32, "37": 36, "43": 44, "47": 48, "53": 40, "59": 60, "61": 52, "67": 68, "71": 72, "73": 80, "79": 80, "83": 84, "89": 100, "97": 116}}
+]
+</script>
+<script>
+// ---- MATH BEGIN ----
+// Complex numbers are [re, im].
+const C = {
+  add: (a, b) => [a[0] + b[0], a[1] + b[1]],
+  sub: (a, b) => [a[0] - b[0], a[1] - b[1]],
+  mul: (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]],
+  div: (a, b) => { const d = b[0] * b[0] + b[1] * b[1]; return [(a[0] * b[0] + a[1] * b[1]) / d, (a[1] * b[0] - a[0] * b[1]) / d]; },
+  sc: (a, s) => [a[0] * s, a[1] * s],
+  exp: (a) => { const r = Math.exp(a[0]); return [r * Math.cos(a[1]), r * Math.sin(a[1])]; },
+  abs: (a) => Math.hypot(a[0], a[1]),
+};
+const TAU = 2 * Math.PI;
+
+// The five imaginary quadratic orders of class number one with the smallest discriminants.
+// alpha = tau generates the order; alpha^2 = T alpha - N.
+const CURVES = [
+  { key: 'd4', D: -4, ring: 'ℤ[i]', tau: [0, 1], tauText: 'i', T: 0, N: 1, a: -1, b: 0, jExact: 1728, alphaText: 'i' },
+  { key: 'd3', D: -3, ring: 'ℤ[(1+√−3)/2]', tau: [0.5, Math.sqrt(3) / 2], tauText: '(1+√−3)/2', T: 1, N: 1, a: 0, b: -1, jExact: 0, alphaText: '(1+√−3)/2' },
+  { key: 'd8', D: -8, ring: 'ℤ[√−2]', tau: [0, Math.SQRT2], tauText: '√−2', T: 0, N: 2, a: -30, b: -56, jExact: 8000, alphaText: '√−2' },
+  { key: 'd7', D: -7, ring: 'ℤ[(1+√−7)/2]', tau: [0.5, Math.sqrt(7) / 2], tauText: '(1+√−7)/2', T: 1, N: 2, a: -35, b: -98, jExact: -3375, alphaText: '(1+√−7)/2' },
+  { key: 'd11', D: -11, ring: 'ℤ[(1+√−11)/2]', tau: [0.5, Math.sqrt(11) / 2], tauText: '(1+√−11)/2', T: 1, N: 3, a: -264, b: -1694, jExact: -32768, alphaText: '(1+√−11)/2' },
+];
+
+// Invariants of the lattice Z + Z tau, from the q-series of the Eisenstein series.
+function invariants(tau) {
+  const q = C.exp(C.mul([0, TAU], tau));
+  let s3 = [0, 0], s5 = [0, 0], qn = [1, 0];
+  for (let n = 1; n <= 40; n++) {
+    qn = C.mul(qn, q);
+    const t = C.div(qn, C.sub([1, 0], qn));
+    s3 = C.add(s3, C.sc(t, n ** 3)); s5 = C.add(s5, C.sc(t, n ** 5));
+  }
+  const g2 = C.sc(C.add([1, 0], C.sc(s3, 240)), 4 * Math.PI ** 4 / 3);
+  const g3 = C.sc(C.sub([1, 0], C.sc(s5, 504)), 8 * Math.PI ** 6 / 27);
+  const g2c = C.mul(g2, C.mul(g2, g2));
+  const j = C.sc(C.div(g2c, C.sub(g2c, C.sc(C.mul(g3, g3), 27))), 1728);
+  return { q, g2, g3, j };
+}
+
+// Weierstrass p and p' for Z + Z tau at z = u + v tau, from the q-expansion.
+function wp(u, v, tau, q) {
+  u -= Math.round(u); v -= Math.round(v);
+  const z = [u + v * tau[0], v * tau[1]];
+  const w = C.exp(C.mul([0, TAU], z)), wi = C.div([1, 0], w);
+  const F = (X) => { const d = C.sub([1, 0], X); return C.div(X, C.mul(d, d)); };
+  const G = (X) => { const d = C.sub([1, 0], X); return C.div(C.mul(X, C.add([1, 0], X)), C.mul(d, C.mul(d, d))); };
+  let p = C.add([1 / 12, 0], F(w)), dp = G(w), qn = [1, 0];
+  for (let n = 1; n <= 14; n++) {
+    qn = C.mul(qn, q);
+    const A = C.mul(qn, w), B = C.mul(qn, wi);
+    p = C.add(p, C.sub(C.add(F(A), F(B)), C.sc(F(qn), 2)));
+    dp = C.add(dp, C.sub(G(A), G(B)));
+  }
+  return { p: C.sc(p, -TAU * TAU), dp: C.mul(C.sc(dp, -TAU * TAU), [0, TAU]) };
+}
+
+// The scale mu with (x, y) = (mu^2 p, mu^3 p'/2) on y^2 = x^3 + a x + b.
+function scaleFor(curve, inv) {
+  const g2 = inv.g2[0], g3 = inv.g3[0];
+  let mu2;
+  if (curve.b === 0) mu2 = Math.sqrt(-4 * curve.a / g2);
+  else if (curve.a === 0) mu2 = Math.cbrt(-4 * curve.b / g3);
+  else mu2 = (curve.b / curve.a) * (g2 / g3);
+  return Math.sqrt(mu2);
+}
+
+function setup(curve) {
+  const inv = invariants(curve.tau);
+  const mu = scaleFor(curve, inv);
+  return { curve, inv, mu, q: inv.q, tau: curve.tau,
+    aNum: -inv.g2[0] * mu ** 4 / 4, bNum: -inv.g3[0] * mu ** 6 / 4 };
+}
+
+// The point of the curve over z = u + v tau.
+function pointOf(S, u, v) {
+  const r = wp(u, v, S.tau, S.q);
+  return { x: C.sc(r.p, S.mu ** 2), y: C.sc(r.dp, S.mu ** 3 / 2) };
+}
+
+// Multiplication by alpha = tau in lattice coordinates: an integer matrix of determinant N.
+function alphaOf(curve, u, v) { return [-curve.N * v, u + curve.T * v]; }
+
+// A closed curve on the sphere, colatitude pi/2 + eps cos(n phi), that halves the area.
+// Its Hopf torus is the flat torus of the lattice 2 pi (Z + Z (1/2 + i y)) when its length is 4 pi y (Pinkall).
+function hopfCurve(y) {
+  const M = 12000;
+  const len = (n, eps) => { let L = 0; for (let k = 0; k < M; k++) { const ph = (k + 0.5) * TAU / M; const th = Math.PI / 2 + eps * Math.cos(n * ph); const dth = -eps * n * Math.sin(n * ph); L += Math.hypot(dth, Math.sin(th)) * TAU / M; } return L; };
+  // more waves keep the curve near the equator, and the torus away from the centre of projection
+  let n = 3; while (len(n, 0.5) < 4 * Math.PI * y) n++;
+  let lo = 0, hi = 0.5;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (len(n, mid) < 4 * Math.PI * y) lo = mid; else hi = mid; }
+  const eps = (lo + hi) / 2;
+  const phi = new Float64Array(M + 1), cum = new Float64Array(M + 1), alpha = new Float64Array(M + 1);
+  const theta = (ph) => Math.PI / 2 + eps * Math.cos(n * ph);
+  for (let k = 0; k < M; k++) {
+    const p0 = k * TAU / M, pm = p0 + Math.PI / M;
+    const th = theta(pm), dth = -eps * n * Math.sin(n * pm);
+    phi[k] = p0;
+    cum[k + 1] = cum[k] + Math.hypot(dth, Math.sin(th)) * TAU / M;
+    alpha[k + 1] = alpha[k] - (1 - Math.cos(th)) / 2 * TAU / M;
+  }
+  phi[M] = TAU;
+  return { n, eps, M, phi, cum, alpha, theta, L: cum[M], hol: alpha[M] };
+}
+
+// The conformal torus as a point of the unit sphere of C^2.
+function inS3(S, u, v) {
+  const tau = S.tau;
+  if (tau[0] === 0) {
+    const a = Math.atan(tau[1]);
+    return [Math.cos(a) * Math.cos(TAU * u), Math.cos(a) * Math.sin(TAU * u), Math.sin(a) * Math.cos(TAU * v), Math.sin(a) * Math.sin(TAU * v)];
+  }
+  const H = S.hopf || (S.hopf = hopfCurve(tau[1]));
+  const k = Math.floor(v), f = v - k;
+  const target = f * H.L;
+  let lo = 0, hi = H.M;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (H.cum[mid] <= target) lo = mid; else hi = mid; }
+  const s = (target - H.cum[lo]) / (H.cum[lo + 1] - H.cum[lo]);
+  const ph = H.phi[lo] + s * (H.phi[lo + 1] - H.phi[lo]);
+  const al = H.alpha[lo] + s * (H.alpha[lo + 1] - H.alpha[lo]) + k * H.hol;
+  const th = H.theta(ph);
+  const ang = TAU * (u + v / 2) + al;
+  return [Math.cos(th / 2) * Math.cos(ang), Math.cos(th / 2) * Math.sin(ang), Math.sin(th / 2) * Math.cos(ang + ph + TAU * k * 0), Math.sin(th / 2) * Math.sin(ang + ph)];
+}
+
+// Stereographic projection from (z1, z2) = (0, 1). It is conformal, and the pole lies on the
+// circle of real points, so z -> -z becomes a half turn about a straight line.
+function stereo(X) { const d = 1 - X[2]; return [X[0] / d, X[1] / d, X[3] / d]; }
+// ---- APP ----
+const $ = (id) => document.getElementById(id);
+const cvs = [0, 1, 2, 3].map((i) => $('c' + i));
+// the canvases take their colours and face from the same tokens as the page
+const tok = (n, d) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d;
+const INK = tok('--ink-inverse', '#f9f7f1'), MUTED = tok('--line', '#dbd7cd'), ACC = tok('--gold', '#d6bb79'), LINE = tok('--line-dark', '#32313d'), GROUND = tok('--bg-dark', '#0f0e16');
+const FACE = tok('--font-text', 'sans-serif');
+const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const G0 = rgb(GROUND), G1 = rgb(INK);
+let S, meshes, P = { u: 0.21, v: 0.37 }, yaw = 0.6, pitch = 1.05, spinning = false, dirty = true;
+
+const sup = (s) => String(s).replace(/-/g, '−');
+function eqText(c) {
+  let t = 'y² = x³';
+  if (c.a) t += (c.a < 0 ? ' − ' : ' + ') + (Math.abs(c.a) === 1 ? '' : Math.abs(c.a)) + 'x';
+  if (c.b) t += (c.b < 0 ? ' − ' : ' + ') + Math.abs(c.b);
+  return t;
+}
+const fmt = (t, d = 4) => (Math.abs(t) < 5e-10 ? 0 : t).toFixed(d).replace('-', '−');
+const fmtC = (z, d = 4) => fmt(z[0], d) + (z[1] < -5e-10 ? ' − ' : ' + ') + fmt(Math.abs(z[1]), d) + ' i';
+
+// The affine curve, compressed so that the far part stays in the picture.
+function curvePoint(S, u, v) {
+  const c = S.curve, s = Math.max(Math.sqrt(Math.abs(c.a)), Math.cbrt(Math.abs(c.b)), 1);
+  const Q = pointOf(S, u, v);
+  const p = [Q.x[0] / s, Q.x[1] / s, Q.y[0] / s ** 1.5];
+  const r = Math.hypot(p[0], p[1], p[2]) || 1e-12, k = Math.asinh(r) / r;
+  return { p: [p[0] * k, p[2] * k, p[1] * k], far: C.abs(Q.x) / s > 9 };
+}
+function roundPoint(u, v) {
+  const R = 1, r = 0.42, a = TAU * u, b = TAU * v;
+  return [(R + r * Math.cos(b)) * Math.cos(a), (R + r * Math.cos(b)) * Math.sin(a), r * Math.sin(b)];
+}
+const EMB = [null, (u, v) => stereo(inS3(S, u, v)), (u, v) => curvePoint(S, u, v).p, (u, v) => roundPoint(u, v)];
+
+function buildMesh(k) {
+  const hopf = S.tau[0] !== 0;
+  const nu = k === 2 ? 96 : 56, nv = k === 2 ? 96 : (k === 1 && hopf ? 168 : 56);
+  const V = [], far = [];
+  for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+    const u = i / nu, v = j / nv;
+    if (k === 2) { const q = curvePoint(S, u, v); V.push(q.p); far.push(q.far || (Math.hypot(u - Math.round(u), v - Math.round(v)) < 1e-9)); }
+    else { V.push(EMB[k](u, v)); far.push(false); }
+  }
+  const quads = [];
+  for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+    const a = j * (nu + 1) + i, b = a + 1, c = a + nu + 2, d = a + nu + 1;
+    if (far[a] || far[b] || far[c] || far[d]) continue;
+    quads.push([a, b, c, d, (Math.floor(i * 8 / nu) + Math.floor(j * 8 / nv)) % 2]);
+  }
+  // marked curves: the real points
+  const lines = [];
+  const poly = (f, n, col, w, skipFar) => { const pts = []; for (let t = 0; t <= n; t++) { const [u, v] = f(t / n); if (skipFar && curvePoint(S, u, v).far) { if (pts.length > 1) lines.push({ pts: pts.slice(), col, w }); pts.length = 0; continue; } pts.push(EMB[k](u, v)); } if (pts.length > 1) lines.push({ pts, col, w }); };
+  poly((t) => [t, 0], 400, ACC, 2.5, k === 2);
+  if (!hopf) poly((t) => [t, 0.5], 400, ACC, 2.5, k === 2);
+  let rad = 0, cen = [0, 0, 0];
+  if (k === 1) { for (const p of V) for (let m = 0; m < 3; m++) cen[m] += p[m] / V.length; cen[1] = 0; cen[2] = 0; cen[0] = 0; }
+  quads.forEach((q) => { for (let m = 0; m < 4; m++) rad = Math.max(rad, Math.hypot(...V[q[m]])); });
+  return { V, quads, lines, rad, k };
+}
+
+function rot(p) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const x = p[0] * cy - p[1] * sy, y = p[0] * sy + p[1] * cy, z = p[2];
+  return [x, y * cp - z * sp, y * sp + z * cp];
+}
+
+function fit(cv) {
+  const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return { g, w: r.width, h: r.height };
+}
+
+function draw3(k) {
+  const { g, w, h } = fit(cvs[k]), M = meshes[k];
+  const top = 40, sc = 0.46 * Math.min(w, h - top) / M.rad, ox = w / 2, oy = top + (h - top) / 2;
+  const R = M.V.map(rot);
+  const items = [];
+  for (const q of M.quads) {
+    const a = R[q[0]], b = R[q[1]], c = R[q[2]], d = R[q[3]];
+    items.push({ z: (a[2] + b[2] + c[2] + d[2]) / 4, q, a, b, c, d });
+  }
+  for (const L of M.lines) {
+    const pts = L.pts.map(rot);
+    for (let i = 0; i + 1 < pts.length; i++) items.push({ z: (pts[i][2] + pts[i + 1][2]) / 2 + 0.02 * M.rad, seg: [pts[i], pts[i + 1]], col: L.col, w: L.w });
+  }
+  const dot = (u, v, kind) => {
+    if (k === 2 && curvePoint(S, u, v).far) return;
+    const p = rot(EMB[k](u, v)); items.push({ z: p[2] + 0.05 * M.rad, pt: p, kind });
+  };
+  [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]].forEach(([u, v]) => dot(u, v, 'tors'));
+  const [au, av] = alphaOf(S.curve, P.u, P.v);
+  dot(au - Math.floor(au), av - Math.floor(av), 'aP'); dot(P.u, P.v, 'P');
+  if (k === 1) {
+    // the axis of the half turn z -> -z is the first coordinate axis
+    const e = 1.08 * M.rad, n = 60;
+    for (let i = 0; i < n; i++) { const a = rot([-e + 2 * e * i / n, 0, 0]), b = rot([-e + 2 * e * (i + 1) / n, 0, 0]); items.push({ z: (a[2] + b[2]) / 2, seg: [a, b], col: MUTED, w: 1.2 }); }
+  }
+  items.sort((A, B) => A.z - B.z);
+  const X = (p) => ox + p[0] * sc, Y = (p) => oy - p[1] * sc;
+  for (const it of items) {
+    if (it.q) {
+      const { a, b, c, d } = it;
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, nl = Math.hypot(nx, ny, nz) || 1;
+      const lit = Math.abs((nx * 0.35 + ny * 0.45 + nz * 0.82) / nl);
+      const base = it.q[4] ? 92 : 66, s = Math.round(base * (0.4 + 0.95 * lit));
+      const t = s / 255; g.fillStyle = `rgba(${G0.map((c, m) => Math.round(c + (G1[m] - c) * t)).join()},0.93)`;   // a grey between the ground and the paper
+      g.beginPath(); g.moveTo(X(a), Y(a)); g.lineTo(X(b), Y(b)); g.lineTo(X(c), Y(c)); g.lineTo(X(d), Y(d)); g.closePath(); g.fill();
+    } else if (it.seg) {
+      g.strokeStyle = it.col; g.lineWidth = it.w; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(X(it.seg[0]), Y(it.seg[0])); g.lineTo(X(it.seg[1]), Y(it.seg[1])); g.stroke();
+    }
+  }
+  // the marked points stay readable from every side
+  for (const it of items) if (it.pt) marker(g, X(it.pt), Y(it.pt), it.kind);
+}
+
+function marker(g, x, y, kind) {
+  g.lineWidth = 1.5;
+  if (kind === 'tors') { g.fillStyle = GROUND; g.strokeStyle = INK; g.beginPath(); g.arc(x, y, 4.5, 0, TAU); g.fill(); g.stroke(); }
+  else if (kind === 'P') { g.fillStyle = INK; g.beginPath(); g.arc(x, y, 6, 0, TAU); g.fill(); }
+  else { g.fillStyle = INK; g.beginPath(); g.arc(x, y, 3.5, 0, TAU); g.fill(); g.strokeStyle = INK; g.beginPath(); g.arc(x, y, 8, 0, TAU); g.stroke(); }
+}
+
+let L0 = null;
+function draw0() {
+  const { g, w, h } = fit(cvs[0]), c = S.curve, t = S.tau;
+  const z = (u, v) => [u + v * t[0], v * t[1]];
+  const corners = [[0, 0], [1, 0], [1, 1], [0, 1]], [a1u, a1v] = alphaOf(c, 1, 0), [a2u, a2v] = alphaOf(c, 0, 1);
+  const acorn = [[0, 0], [a1u, a1v], [a1u + a2u, a1v + a2v], [a2u, a2v]];
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const q of corners.concat(acorn)) { const p = z(q[0], q[1]); x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  const m = 0.45; x0 -= m; x1 += m; y0 -= m; y1 += m;
+  const top = 40, sc = Math.min(w / (x1 - x0), (h - top) / (y1 - y0)), ox = w / 2 - sc * (x0 + x1) / 2, oy = top + (h - top) / 2 + sc * (y0 + y1) / 2;
+  const X = (p) => ox + p[0] * sc, Y = (p) => oy - p[1] * sc;
+  L0 = { sc, ox, oy };
+  const path = (qs) => { g.beginPath(); qs.forEach((q, i) => { const p = z(q[0], q[1]); i ? g.lineTo(X(p), Y(p)) : g.moveTo(X(p), Y(p)); }); g.closePath(); };
+  g.fillStyle = LINE; path(corners); g.fill(); g.strokeStyle = MUTED; g.lineWidth = 1; g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 1.5; g.setLineDash([6, 5]); path(acorn); g.stroke(); g.setLineDash([]);
+  // the real points
+  g.strokeStyle = ACC; g.lineWidth = 2.5;
+  const seg = (A, B) => { const a = z(...A), b = z(...B); g.beginPath(); g.moveTo(X(a), Y(a)); g.lineTo(X(b), Y(b)); g.stroke(); };
+  seg([0, 0], [1, 0]); if (t[0] === 0) seg([0, 0.5], [1, 0.5]);
+  // lattice points, and the sublattice alpha Lambda
+  const B = 6;
+  for (let i = -B; i <= B; i++) for (let j = -B; j <= B; j++) {
+    const p = z(i, j), px = X(p), py = Y(p);
+    if (px < 8 || px > w - 8 || py < top || py > h - 8) continue;
+    g.fillStyle = MUTED; g.beginPath(); g.arc(px, py, 3, 0, TAU); g.fill();
+    // (i, j) = alpha (m, n) = (-N n, m + T n) has an integer solution exactly when N divides i
+    if (i % c.N === 0) { g.strokeStyle = INK; g.lineWidth = 1.2; g.beginPath(); g.arc(px, py, 7, 0, TAU); g.stroke(); }
+  }
+  [[0.5, 0], [0, 0.5], [0.5, 0.5], [0, 0]].forEach((q) => { const p = z(...q); marker(g, X(p), Y(p), 'tors'); });
+  const [au, av] = alphaOf(c, P.u, P.v), ap = z(au - Math.floor(au), av - Math.floor(av)), pp = z(P.u, P.v);
+  marker(g, X(ap), Y(ap), 'aP'); marker(g, X(pp), Y(pp), 'P');
+  g.fillStyle = MUTED; g.font = `14px ${FACE}`;
+  const lab = (q, s, dx, dy) => { const p = z(...q); g.fillText(s, X(p) + dx, Y(p) + dy); };
+  lab([0, 0], '0', -16, 18); lab([1, 0], '1', 8, 18); lab([0, 1], 'τ', 10, -10);   // right of the point: the dashed edge leaves it to the left
+}
+
+// Use the same MathML fragments for the model and its symbol map.
+function showEquation(d) {
+  const n = d === 1 ? '' : String(d);
+  const x = '<mi>x</mi>', y = '<mi>y</mi>';
+  const sq = '<msup>' + y + '<mn>2</mn></msup>';
+  const cube = '<msup>' + x + '<mn>3</mn></msup>';
+  const coeff = n ? '<mn>' + n + '</mn>' : '';
+  const linear = coeff + x;
+  const source = 'y^2 = x^3 - ' + n + 'x';
+  const math = body => '<math display="block"><mrow>' + body + '</mrow></math>';
+  $('title').innerHTML = math(sq + '<mo>=</mo>' + cube + '<mo>−</mo>' + linear);
+  const symbols = [
+    [sq, 'y^2', 'The square of the vertical coordinate.', 'Opposite heights have the same square.'],
+    [y, 'y', 'The vertical coordinate on the affine model.', 'Its sign distinguishes a point from its inverse when the height is nonzero.'],
+    [sq, 'y^2', 'The raised two denotes squaring.', 'Multiply the coordinate by itself.'],
+    ['<mo>=</mo>', '=', 'Equality in the chosen field.', 'A point on the curve passes this test.'],
+    [cube, 'x^3', 'The cube of the horizontal coordinate.', 'This is the cubic part of the model.'],
+    [x, 'x', 'The horizontal coordinate on the affine model.', 'Choose this first when counting solutions.'],
+    [cube, 'x^3', 'The raised three denotes cubing.', 'Use three factors of the coordinate.'],
+    ['<mo>−</mo>', '-', 'Subtraction of the linear term.', 'This sign gives the chosen real form.'],
+  ];
+  if (n) symbols.push(
+    [linear, n+'x', 'Adjacency denotes multiplication of the coefficient and the coordinate.', 'Scale the linear term.'],
+    [coeff, n, 'Positive integer magnitude of the linear coefficient.', 'This number selects the model.']
+  );
+  const rows = symbols.map(([glyph, spelling, definition, intuition]) =>
+    '<tr><td>' + math(glyph) + '</td><td><code>' + spelling + '</code> — Definition: ' +
+    definition + '</td><td>Intuition: ' + intuition + '</td></tr>').join('');
+  $('notation').innerHTML = '<summary>Equation source and symbol map</summary>' +
+    '<b>LaTeX source</b><pre><code class="language-latex">\\[\n' + source + '\n\\]</code></pre>' +
+    '<b>Symbol map</b><p>Coordinates are dimensionless. The views use complex numbers, the samples use rationals and the counts use finite fields at good primes.</p>' +
+    '<table><thead><tr><th>Symbol</th><th>LaTeX spelling and definition</th><th>Intuition</th></tr></thead><tbody>' +
+    rows + '</tbody></table>';
+}
+
+// Every model uses the original square lattice. Keep the point in lattice
+// coordinates when the model changes, so the scale change can be inspected.
+const squareModels = JSON.parse($('square-models').textContent);
+const primes = Object.keys(squareModels[0].counts).map(Number);
+const primeSelect = $('test-prime');
+for (const p of primes) primeSelect.add(new Option(String(p), String(p)));
+primeSelect.value = '89';
+let modelIndex = 0;
+
+function finiteCount(d, p) {
+  if (d % p === 0) return null;
+  const roots = new Uint8Array(p);
+  for (let y = 0; y < p; y++) roots[y*y % p]++;
+  let count = 1; // projective point at infinity
+  for (let x = 0; x < p; x++) count += roots[((x*x*x - d*x) % p + p) % p];
+  return count;
+}
+
+function displayCounts() {
+  const p = Number(primeSelect.value);
+  $('prime-prev').disabled = primeSelect.selectedIndex === 0;
+  $('prime-next').disabled = primeSelect.selectedIndex === primes.length - 1;
+  const counts = squareModels.map(m => finiteCount(m.d, p));
+  const bad = [];
+  for (const [i, row] of Array.from($('comparisons').tBodies[0].rows).entries()) {
+    const count = counts[i], selected = modelIndex === i;
+    row.classList.toggle('selected', selected);
+    const button = row.querySelector('button');
+    button.classList.toggle('on', selected);
+    button.setAttribute('aria-pressed', String(selected));
+    if (count === null) {
+      bad.push(squareModels[i].label);
+      row.cells[2].textContent = 'Bad';
+      row.cells[3].textContent = '—';
+      continue;
+    }
+    row.cells[2].textContent = String(count);
+    const trace = p + 1 - count;
+    const span = Math.abs(trace) * 2.5; // fixed scale of twenty on each side
+    const start = trace < 0 ? 50 - span : 50;
+    const color = trace < 0 ? 'var(--accent-tint)' : 'var(--second-tint)';
+    row.cells[3].innerHTML = '<span class="trace-value">' + sup(trace) +
+      '<span class="trace-axis" aria-hidden="true" style="--start:' + start +
+      '%;--bar:' + span + '%;--bar-color:' + color + '"></span></span>';
+  }
+  const good = counts.filter(n => n !== null);
+  const message = p % 4 === 3
+    ? 'Inert prime. Every good model has ' + (p + 1) + ' points and trace zero.'
+    : 'Split prime. ' + (new Set(good).size === 1 ? 'All good models agree here.' :
+      'Counts range from ' + Math.min(...good) + ' to ' + Math.max(...good) + '.');
+  $('insight').textContent = message + (bad.length ? ' Bad reduction for ' + bad.join(', ') + '.' : '') +
+    (p === 89 ? ' Area 82, Area 6 and E17 each have a hundred points, with three different ranks. Try seven next.' : '');
+}
+
+for (const [i, m] of squareModels.entries()) {
+  const row = $('comparisons').tBodies[0].insertRow();
+  row.innerHTML = '<th scope="row"><button type="button">' + m.label + '</button></th><td>' +
+    m.rank + '</td><td></td><td></td>';
+  row.querySelector('button').onclick = () => choose(0, i);
+}
+primeSelect.onchange = displayCounts;
+for (const [name, step] of [['prime-prev', -1], ['prime-next', 1]]) {
+  $(name).onclick = () => { primeSelect.selectedIndex += step; displayCounts(); };
+}
+
+function clearSample() {
+  $('sample-status').textContent = '';
+  for (const button of $('samples').children) button.setAttribute('aria-pressed', 'false');
+}
+
+function locateSample([x, y], button) {
+  // On the inner oval the first coordinate increases along the upper half
+  // period. On the unbounded real component it decreases from the pole.
+  const v = x < 0 ? 0.5 : 0;
+  let lo = 0, hi = 0.5;
+  for (let k = 0; k < 52; k++) {
+    const mid = (lo + hi) / 2;
+    const value = pointOf(S, mid, v).x[0];
+    if (v ? value < x : value > x) lo = mid;
+    else hi = mid;
+  }
+  let u = y === 0 ? 0 : (lo + hi) / 2;
+  if (y && Math.sign(pointOf(S, u, v).y[0]) !== Math.sign(y)) u = 1 - u;
+  P = {u, v};
+  clearSample();
+  button.setAttribute('aria-pressed', 'true');
+  $('sample-status').textContent = 'White point · Horizontal coordinate ' + sup(x) +
+    ', vertical coordinate ' + sup(y) + '.';
+  dirty = true;
+}
+
+function showModel(m) {
+  const notes = {
+    base: 'The base curve has only torsion points over the rationals. The sample is a point of order two.',
+    area6: 'The sample gives a rational right triangle of area six. The base curve has no corresponding triangle of area one.',
+    e17: 'E17 and Area 17 share conductor 9,248. E17 has two independent points of infinite order. Area 17 has none.',
+    e82: 'E82 has three independent points of infinite order. Compare Area 82, then try the third point near the left end of the oval.',
+    area17: 'Squaring seventeen gives a linear coefficient of negative 289. The only rational points are infinity and the three points of order two. None gives a triangle.',
+    area82: 'Squaring eighty-two gives a linear coefficient of negative 6,724. As for Area 17, all rational points have order one or two. None gives a triangle.',
+  };
+  $('model-note').textContent = notes[m.key];
+  $('samples').replaceChildren();
+  m.samples.forEach((point, i) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = m.samples.length === 1 ? 'Locate the sample' : 'Point ' + (i + 1);
+    button.setAttribute('aria-label', 'Locate ' + m.label + ' point ' + (i + 1));
+    button.onclick = () => locateSample(point, button);
+    $('samples').appendChild(button);
+  });
+  clearSample();
+  displayCounts();
+  showEquation(m.d);
+}
+
+function readout() {
+  const c = S.curve, Q = pointOf(S, P.u, P.v), [au, av] = alphaOf(c, P.u, P.v), A = pointOf(S, au, av);
+  const res = C.abs(C.sub(C.mul(Q.y, Q.y), C.add(C.add(C.mul(Q.x, C.mul(Q.x, Q.x)), C.sc(Q.x, c.a)), [c.b, 0])));
+  const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
+  if (c.key !== 'd4') $('title').textContent = eqText(c);
+  $('facts').innerHTML =
+    (c.key === 'd4' ? row('Model', squareModels[modelIndex].label) +
+      row('Conductor', squareModels[modelIndex].conductor) +
+      row('Rational torsion order', squareModels[modelIndex].torsion) : '') +
+    row('Lattice', `Λ = ℤ + ℤτ, τ = ${c.tauText}`) +
+    row('Ring', `${c.ring}, discriminant ${sup(c.D)}`) +
+    row('α', `${c.alphaText}, with α² = ${c.T ? 'α − ' : '−'}${c.N} and N(α) = ${c.N}`) +
+    row('α in (u, v)', `(u, v) ↦ (${c.N === 1 ? '−v' : '−' + c.N + 'v'}, ${c.T ? 'u + v' : 'u'})`) +
+    row('j, computed', `${fmt(S.inv.j[0], 6)} (exact value ${sup(c.jExact)})`) +
+    row('g₂, g₃ of Λ', `${fmt(S.inv.g2[0])}, ${fmt(S.inv.g3[0])}`) +
+    row('μ', `${fmt(S.mu, 6)}`) +
+    row('a, b computed', `${fmt(S.aNum, 6)}, ${fmt(S.bNum, 6)}`) +
+    row('Real period of dx/y', `2/μ = ${fmt(2 / S.mu, 6)}`);
+  $('point').innerHTML =
+    row('z = u + vτ', `u = ${fmt(P.u)}, v = ${fmt(P.v)}`) +
+    row('x(P)', fmtC(Q.x)) + row('y(P)', fmtC(Q.y)) +
+    row('|y² − x³ − ax − b|', res.toExponential(1).replace('-', '−')) +
+    row('x(αP)', fmtC(A.x)) + row('y(αP)', fmtC(A.y));
+}
+
+function render() { draw0(); draw3(1); draw3(2); draw3(3); readout(); }
+function choose(i, selected = modelIndex) {
+  const square = i === 0;
+  modelIndex = selected;
+  const m = squareModels[selected];
+  S = setup(square ? {...CURVES[0], a: -m.d} : CURVES[i]);
+  for (const id of ['square', 'notation', 'jump']) $(id).hidden = !square;
+  if (square) showModel(m);
+  meshes = [null, buildMesh(1), buildMesh(2), buildMesh(3)];
+  [...$('nav').children].forEach((b, k) => {
+    b.classList.toggle('on', k === i);
+    b.setAttribute('aria-pressed', String(k === i));
+  });
+  dirty = true;
+}
+
+CURVES.forEach((c, i) => { const b = document.createElement('button'); b.textContent = i === 0 ? `Base ${eqText(c)} · E17 · E82` : eqText(c); b.onclick = () => choose(i); $('nav').appendChild(b); });
+$('apply').onclick = () => { clearSample(); const [u, v] = alphaOf(S.curve, P.u, P.v); P = { u: u - Math.floor(u), v: v - Math.floor(v) }; dirty = true; };
+$('spin').onclick = () => { spinning = !spinning; $('spin').classList.toggle('on', spinning); };
+$('reset').onclick = () => { clearSample(); yaw = 0.6; pitch = 1.05; P = { u: 0.21, v: 0.37 }; dirty = true; };
+
+let drag = null;
+cvs.forEach((cv, k) => {
+  cv.addEventListener('pointerdown', (e) => { drag = { k, x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); if (k === 0) moveP(e); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag || drag.k !== k) return;
+    if (k === 0) moveP(e);
+    else { yaw += (e.clientX - drag.x) * 0.01; pitch = Math.max(0, Math.min(Math.PI, pitch + (e.clientY - drag.y) * 0.01)); drag.x = e.clientX; drag.y = e.clientY; dirty = true; }
+  });
+  const up = () => { drag = null; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+});
+function moveP(e) {
+  clearSample();
+  const r = cvs[0].getBoundingClientRect(), t = S.tau;
+  const x = (e.clientX - r.left - L0.ox) / L0.sc, y = -(e.clientY - r.top - L0.oy) / L0.sc;
+  const v = y / t[1], u = x - v * t[0];
+  P = { u: u - Math.floor(u), v: v - Math.floor(v) }; dirty = true;
+}
+window.addEventListener('resize', () => { dirty = true; });
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { dirty = true; });
+function frame() { if (spinning) { yaw += 0.006; dirty = true; } if (dirty) { dirty = false; render(); } requestAnimationFrame(frame); }
+const linkedModel = squareModels.findIndex(m => m.key === location.hash.slice(1).toLowerCase());
+choose(0, Math.max(0, linkedModel)); frame();
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7322da93e15c476',t:'MTc5ODgxMzM2OQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7322da93e15c476',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

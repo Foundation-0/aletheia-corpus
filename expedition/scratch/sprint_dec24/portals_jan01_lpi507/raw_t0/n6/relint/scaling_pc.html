@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scaling predictive coding</title>
+<meta name="description" content="An interactive tutorial on scaling predictive coding: PC-EP with equilibrated precisions and heavy ball, TanPC and ΔPC, and training against a backprop twin, on a small network relaxing its energy live in the browser.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#040303;--ink:#EDEBE5;--mute:#A09F9B;--line:rgba(160,159,155,.3);--glass:rgba(17,17,16,.88);--green:#52BD52;--red:#ED6159}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;overflow:hidden}
+h1,h2{font-weight:700;line-height:1.15;margin:0;letter-spacing:-.01em}
+h1{font-size:23px;color:var(--red)}h2{font-size:22px;color:var(--green)}p{margin:8px 0 0}
+button{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:20px;min-height:40px;padding:6px 13px;cursor:pointer}
+nav button{background:rgba(17,17,16,.88)}button:hover{border-color:var(--mute)}button[aria-pressed=true],button[aria-selected=true]{background:#132613;color:#8FDB8F;border-color:var(--green);font-weight:600}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}button:disabled{opacity:.35;cursor:default}
+b.t{color:var(--green)}b.r{color:var(--red)}b.v{color:#FFF}
+.glass{background:var(--glass);border:1px solid rgba(82,189,82,.5);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.45);backdrop-filter:blur(12px)}
+#stage{position:fixed;inset:0}#stage canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 85% 75% at 45% 45%,transparent 55%,rgba(0,0,0,.6))}
+header{position:fixed;left:24px;right:24px;top:18px;display:flex;gap:20px;align-items:center;pointer-events:none;z-index:3}
+header>*{pointer-events:auto}nav{display:flex;gap:6px}
+#guide{position:fixed;left:24px;bottom:24px;width:430px;padding:20px 22px 16px;z-index:3}
+#guide .go{display:flex;gap:8px;align-items:center;margin-top:16px}#dots{display:flex;gap:6px;margin-right:auto}
+#dots button{width:22px;min-height:22px;padding:0;border:0;display:grid;place-items:center}#dots i{width:8px;height:8px;border-radius:50%;background:#4A4945}#dots [aria-current=step] i{background:var(--ink)}
+#next{background:var(--green);color:#041004;border-color:var(--green);font-weight:600}
+#panel{position:fixed;right:24px;top:84px;width:350px;max-height:calc(100% - 108px);overflow:auto;padding:16px 18px;z-index:3}
+#panel .row{display:flex;gap:6px;align-items:center;margin-top:12px}.row>span{color:var(--mute);width:62px;flex:none}.row>div{display:flex;gap:6px;flex:1}.row>div button{flex:1;padding:6px 4px}
+#runs{display:grid;gap:6px;margin-top:12px}#runs button{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;text-align:left;width:100%}
+#runs i{width:12px;height:12px;border-radius:50%}#runs button[aria-pressed=true]{background:rgba(237,235,229,.1);color:var(--ink);border-color:rgba(237,235,229,.75)}#runs em{font:500 13px "JetBrains Mono",monospace;font-style:normal;color:var(--mute)}
+#ctitle{font-weight:600;margin-top:14px}
+#scap{margin:14px 0 6px;font-size:13px;color:var(--mute)}#strip{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:5px 6px}#strip canvas{width:100%;aspect-ratio:3/5;image-rendering:pixelated;border:1px solid rgba(237,235,229,.3);border-radius:3px}#strip canvas:nth-child(n+11){border-color:rgba(82,189,82,.6)}#chart{width:100%;height:190px;display:block}
+#say{color:var(--mute);min-height:44px;font-size:14px;margin:4px 0 0}
+input[type=range]{width:100%;accent-color:var(--ink);height:32px}
+#cell{position:fixed;z-index:4;width:310px;padding:14px 16px;left:24px;top:84px}#cell .x{position:absolute;right:8px;top:8px;border:0;min-height:36px}
+#cell dl{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:10px 0 0;font-size:14px}#cell dt{color:var(--mute)}#cell dd{margin:0;font:500 14px "JetBrains Mono",monospace;text-align:right}#cell s{color:var(--red);text-decoration-thickness:2px}
+.lab{position:fixed;left:0;top:0;z-index:2;pointer-events:none;font-size:13px;color:var(--mute);white-space:nowrap;text-shadow:0 1px 6px #000}.lab.pic{display:grid;justify-items:center;gap:5px}.lab canvas{width:24px;height:40px;image-rendering:pixelated;border:1px solid rgba(237,235,229,.4);border-radius:3px}.lab b{color:var(--ink);font-weight:500}
+#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;z-index:9;background:var(--bg);padding:20px}
+@media(max-width:1180px) and (min-width:901px){#guide{width:370px}#panel{width:310px}}
+@media(max-width:560px){.lab.pic{gap:2px}.lab.pic b{font-size:10.5px}.lab.pic canvas{width:20px;height:33px}.lab:not(.pic){font-size:11px}}
+@media(max-width:900px){
+body{overflow:auto;height:auto}#stage{position:sticky;top:0;height:44vh;z-index:1;background:var(--bg);border-bottom:1px solid var(--line)}
+header{position:static;padding:12px 16px;flex-wrap:wrap;gap:10px}nav{width:100%}nav button{flex:1;padding:6px}h1{font-size:22px}
+#guide,#panel{position:static;width:auto;max-height:none;margin:12px 16px;backdrop-filter:none}#panel{margin-bottom:28px}
+#cell{left:16px;right:16px;width:auto;top:auto;bottom:12px;background:#111110}#load{position:fixed}}
+</style>
+</head>
+<body>
+<div id="load"><h1>Scaling predictive coding</h1><p id="lmsg">Loading the network</p></div>
+<header><h1>Scaling predictive coding</h1><nav id="chap" role="tablist" aria-label="Chapters"></nav></header>
+<div id="stage"></div>
+<section id="guide" class="glass" aria-live="polite"><h2 id="gt"></h2><div id="gb"></div>
+<div class="go"><div id="dots"></div><button id="back">Back</button><button id="next">Next</button></div></section>
+<section id="panel" class="glass" aria-label="Controls">
+<div class="row" style="margin-top:0"><div><button id="play">Play</button><button id="one">Step</button><button id="again">Restart</button></div></div>
+<div class="row"><span>Vertices</span><div id="depth"></div></div>
+<div class="row"><span>Speed</span><div id="speed"></div></div>
+<div class="row" id="brow"><span>Nudge β</span><div><input id="beta" type="range" min="-3" max="0" step="0.1" aria-label="Nudge strength β"></div><output id="bval" for="beta"></output></div>
+<div id="runs"></div>
+<p id="scap" hidden></p><div id="strip" hidden aria-label="For each input digit, the label and what the network draws"></div>
+<div id="ctitle"></div><canvas id="chart" role="img" aria-label="Progress of each method"></canvas>
+<p id="say"></p>
+</section>
+<aside id="cell" class="glass" hidden><button class="x" id="cx" aria-label="Close value node">Close</button><h2 id="ch" style="font-size:20px"></h2><dl id="cd"></dl><p id="cn" style="font-size:14px;color:var(--mute)"></p></aside>
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+<script>addEventListener('error',e=>{const m=document.getElementById('lmsg');if(m)m.textContent='The demo could not start: '+(e.message||'a file did not load')});</script>
+<script src="engine.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+You are `gpt-6.3-astra` (`ultra` effort) running a targeted frontier cryptanalysis & spectral-complexity strike on **LPI-505 Ring N2 (`2026-3697.pdf` 14r AES-256 Frobenius MITM Audit & Steelman + Alman $O(N\sqrt{\log N})$ Rational WHT mod-$p$ NTT + Strong Kreiss $\beta_{\mathrm{strong}}(K)$)** in strict Phase-1/Mathematical Discovery mode (ZERO Lean boilerplate PR drafts, ZERO Grok calls).
+
+INPUT FILES TO READ FIRST:
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_jan01_lpi505/DISCOVERY_MAP_N2_KREISS_EXACTDFT_PI.md`
+- `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_jan01_lpi505/raw_t0/n2/` (including `probe_n2_lab.py`, cached `2026-3697.pdf` text, Alman exact-DFT notes, and Zer0codestuff Kreiss notes)
+- Raw PDF if needed: `[REDACTED_SECRET:unix_home_path]/Documents/aletheia/share/12-31/2026-3697.pdf`.
+
+YOUR FRONTIER MISSION (DO NOT SUMMARIZE — INDEPENDENTLY VERIFY/FALSIFY EVERY BIT AND PUSH FOR NEW THEOREMS):
+1. **Primary Strike A — Full-Round 14-Round AES-256 (`2026-3697.pdf`) Refutation + Exact Steelman Boundary:**
+   - Independently audit Neon N2's two claimed fatal flaws in Theorem 3 (14r AES-256):
+     (i) 16-bit non-Blue CP ladder bug (`P[0,1]` depending on $u_R$, unenforced in Stage 4, slicing `34 -> 31B` fixing 3 coords not 1 -> $T \approx 2^{267.5} \gg 2^{256}$);
+     (ii) Stage-4 footprint is `48B` (all `16/16` bytes of `RK10` affect `(Xb10[0], Xb12[0,4,8,12])`), NOT `33B`, and Alg. 3 never uses $H_{17}$ Frobenius.
+     Write an **independent zero-shared-code exact Python FIPS-197 AES-256 & AES-192 propagation/dependency verifier** to confirm or refute BOTH bugs AND check 11r AES-192 (`T_root` + App. D `Wc0[1]` vs `Wc0[3]` typo)!
+   - **Steelman Attack:** Neon proved $W_{55} = W_{23} \oplus \mathrm{SubWord}(W_{51})$ and discovered 9 pure-Blue R13 CC equalities `C[r+4c]=C[r]` (`F_C3`: manifold `34 -> 31B`, `T_fwd` `2^{237} -> 2^{213}` blk at $D=2^{104}$ CC). **Determine rigorously:** Does a sub-$2^{251}$ R8–R13 Blue solver exist under `F_C3`, OR can you prove an exact degrees-of-freedom / nonlinear-S-box / key-schedule rank obstruction showing NO sub-$2^{256}$ MITM salvage exists on 14r AES-256 via this framework?
+2. **Primary Strike B — Alman Rational $O(N\sqrt{\log N})$ WHT mod-$p$ NTT Denominator-Prime Audit (`U-4`) + Strong Kreiss $\beta_{\mathrm{strong}}(K)$:**
+   - **Exact-DFT / mod-$p$ NTT Breakthrough Test:** Alman PR #454 + OpenAI closed unrestricted $\mathbb{C}$ DFT at $\Theta(N\sqrt{\log N})$, where Morgenstern forces scalar magnitudes $M \ge 2^{\Omega(\sqrt{\log N})}$ over $\mathbb{C}$. Dissect Alman's exact band-projected 3-pass involution $F P e^U Z e^D P e^{-U} P = V P$ and compute the **exact prime denominators** appearing in the rational WHT factors! Can a single-byte or prime-power RNS modulus $p$ (colliding with our `math0#655` Chebyshev RNS `lcm(1..256)=362.83b`) avoid all bad denominator primes and achieve genuine **$O(N\sqrt{\log N})$ exact mod-$p$ NTT** with bounded-bit arithmetic (breaking Morgenstern in $\mathbb{F}_p$!), OR does the denominator-prime growth force $\log p = \Omega(\sqrt{\log N})$? Prove the exact theorem & verify in Python for small $N$!
+   - **Strong Kreiss $\beta_{\mathrm{strong}}(K)$:** Analyze Neon Lab 1B's discovery that the optimal Hilbert-Kreiss shift $S e_j = \sqrt{1+b/j}\,e_{j+1}$ breaks Strong Kreiss at constant $K$. Can you derive an exact upper/lower bound on $\beta_{\mathrm{strong}}(K)$ (or prove a sharp separation $\beta_{\mathrm{strong}}(K) < \beta(K)$) and diagnose the $q_{\mathrm{crit}} = 2D^2$ endpoint log-removal?
+
+Write a sharp, verifiable report to `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portals_jan01_lpi505/ASTRA_ULTRA_AES256_KREISS_NTT.md` separating `VERIFIED_EXACT`, `FATAL_BUG_CONFIRMED`, `NEW_THEOREM_CANDIDATE`, and `STRUCTURAL_OBSTRUCTION`. End with a concise `<=12L` executive receipt.

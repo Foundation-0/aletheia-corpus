@@ -1,0 +1,763 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shtuka visualization: the curve e^2x = x^2 + y^2, its point at infinity, and the primes on y^2 = x^3 - x</title>
+<meta name="description" content="Interactive pictures for the Absolute Shtuka note: the curve through the fixed points of the logarithm, the two legs 0 and infinity on the sphere, the covering of the circle, the period square of the lemniscatic curve, the primes as points with their p-adic and archimedean terms, and prime knots.">
+<link rel="stylesheet" href="/house-style.css">
+<link rel="stylesheet" href="prime-knots.css">
+<style>
+  main[hidden] { display: none; }
+  #knot-view { overflow: auto; min-height: 0; }
+  #knot-note { max-width: 1000px; width: calc(100% - var(--space-4)); margin: var(--space-4) auto; }
+  #knot-note h2 { font-size: var(--size-h2); }
+  #knot-note a:not(.pk-lab) { color: var(--mark); }
+  /* A dark page. The house tokens are named for paper, so their dark-ground partners get
+     page names here once. Purple and green are too dark to read on black: marks use the tints. */
+  :root {
+    color-scheme: dark;
+    --ground: var(--bg-dark); --rule-c: var(--line-dark); --text: var(--ink-inverse); --text-2: var(--line); --mark: var(--gold);
+    --accent-tint: #9c8ae0; --second-tint: #8fc9ae;
+    color: var(--text); background-color: var(--ground);
+  }
+  html, body { height: 100%; background: var(--ground); }
+  body { color: var(--text); line-height: var(--leading-body); display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; }
+  :focus-visible { outline-color: var(--mark); }
+  /* header and tabs are one unboxed band of chrome with a single rule under it */
+  header { display: flex; align-items: baseline; gap: var(--space-1) var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--pad) var(--space-2); }
+  header h1 { font-size: var(--size-h2); line-height: var(--leading-heading); margin: 0; }
+  header a { color: var(--text-2); font-size: var(--size-small); }
+  header a:hover { color: var(--mark); }
+  nav { display: flex; gap: var(--space-1); flex-wrap: wrap; padding: 0 var(--pad) var(--space-3); border-bottom: 1px solid var(--rule-c); }
+  button, input, select, textarea { font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading-body); background: transparent; color: var(--text); border: 1px solid var(--rule-c); border-radius: var(--radius); padding: var(--space-1) var(--space-2); }
+  button { cursor: pointer; min-height: var(--control-height); }
+  button:hover { border-color: var(--mark); }
+  button.on { border-color: var(--mark); color: var(--mark); }
+  main { display: grid; grid-template-columns: 1fr 520px; min-height: 0; }
+  .stage { position: relative; min-width: 0; min-height: 0; }
+  /* the hint has its own strip under the picture, so no label can be drawn through it */
+  canvas { position: absolute; inset: 0 0 auto; width: 100%; height: calc(100% - var(--hint-h, var(--space-4))); display: block; touch-action: none; cursor: grab; }
+  .hint { position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-1); color: var(--text-2); font-size: var(--size-small); pointer-events: none; }
+  aside { overflow-y: auto; min-height: 0; border-left: 1px solid var(--rule-c); padding: var(--pad) var(--pad); }
+  aside h2 { font-size: var(--size-h3); line-height: var(--leading-heading); margin: 0 0 var(--space-2); }
+  aside h3 { font-size: var(--size-base); line-height: var(--leading-heading); color: var(--text-2); margin: var(--space-4) 0 var(--space-1); }
+  aside p { margin: 0 0 var(--space-2); color: var(--text-2); }
+  aside p b, aside li b { color: var(--text); }
+  aside ul { margin: 0 0 var(--space-2); padding-left: var(--space-3); color: var(--text-2); }
+  aside li { margin-bottom: var(--space-1); }
+  .row { display: flex; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-1) 0 var(--space-2); flex-wrap: wrap; }
+  .row label { color: var(--text-2); font-size: var(--size-small); }
+  /* a wrapping set of buttons shares each line out, so none is left alone at its natural width */
+  .row.fill { gap: var(--space-1); }
+  .row.fill button { flex: 1 1 auto; }
+  .actions { margin: var(--space-1) 0 var(--space-2); gap: var(--space-1); }
+  input[type=range] { flex: 1; min-width: 160px; height: var(--control-height); padding: 0; border: 0; accent-color: var(--mark); }
+  /* unboxed: a frame would need the 40px inset, which leaves no room for the long lines. The keys are lighter in weight, not smaller. */
+  .readout { font-variant-numeric: tabular-nums; font-size: var(--size-small); font-weight: 600; color: var(--text); white-space: pre-wrap; line-height: var(--leading-body); margin: 0 0 var(--space-2); }
+  .readout .k { color: var(--text-2); font-weight: 400; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--size-small); font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: var(--space-1) 0 var(--space-1) var(--space-1); border-bottom: 1px solid var(--rule-c); }
+  th { color: var(--text-2); font-weight: 600; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { color: var(--mark); }
+  tbody tr.sel td { color: var(--mark); font-weight: 600; }
+  dialog#ps { width: min(640px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; padding: 0; background: var(--ground); color: var(--text); border: 1px solid var(--rule-c); border-radius: var(--radius); }
+  dialog#ps::backdrop { background: rgba(15, 14, 22, 0.8); }
+  .ps-body { padding: var(--pad) var(--pad); }
+  .ps-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-1); margin: 0 0 var(--space-2); }
+  .ps-head .row { margin: 0; gap: var(--space-1); }
+  dialog#ps canvas { position: static; display: block; width: 100%; height: auto; aspect-ratio: 1; cursor: default; touch-action: auto; }
+  dialog#ps .ps-pair canvas { aspect-ratio: 4 / 3; }
+  .ps-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); margin: var(--space-2) 0 0; }
+  .ps-pair figure { margin: 0; min-width: 0; }
+  .ps-pair figcaption { font-size: var(--size-small); color: var(--text-2); text-align: center; margin: var(--space-1) 0 0; }
+  dialog#ps table { margin: var(--space-2) 0; font-size: var(--size-base); }
+  dialog#ps td { text-align: left; padding: var(--space-1) 0; }
+  dialog#ps td:last-child { text-align: right; white-space: nowrap; padding-left: var(--space-2); }
+  dialog#ps tbody tr { cursor: default; }
+  dialog#ps tbody tr:hover td { color: inherit; }
+  dialog#ps p { margin: 0; color: var(--text-2); }
+  .view-text { display: none; }
+  .view-text.on { display: block; }
+  i.m { font-family: var(--font-text); font-style: italic; }
+  /* the browser default for sup and sub is 'smaller', which lands under the type floor */
+  sup, sub { font-size: var(--size-small); line-height: 1; }
+  @media (max-width: 1100px) {
+    body { overflow: auto; display: block; }
+    main { display: block; }
+    .stage { height: 62vh; }
+    /* on a phone the tabs and links are one swipeable row each, so the picture starts above the fold */
+    header h1 { flex-basis: 100%; }
+    nav { flex-wrap: nowrap; overflow-x: auto; }
+    nav button { white-space: nowrap; flex: none; }
+    aside { border-left: 0; border-top: 1px solid var(--rule-c); }
+  }
+  /* 40px gutters would crush a phone's column */
+  @media (max-width: 600px) {
+    header, nav, aside, .ps-body { padding-left: var(--space-2); padding-right: var(--space-2); }
+    .ps-pair { grid-template-columns: 1fr; }
+    /* the longest hint takes two lines here */
+    .stage { --hint-h: var(--space-5); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Shtuka visualization</h1>
+  <a href="/portfolio/absolute-shtuka-candidate/">the note</a>
+  <a href="/portfolio/absolute-shtuka-candidate/#gauss">Map zeros to the Gauss quartic</a>
+  <a href="/adelic-lab/?x=255&amp;sigma=0.65&amp;T=16&amp;t=4#explorer">Adelic Lab</a>
+  <a href="/pdf/absolute_shtuka.pdf">PDF</a>
+  <a href="/portfolio/lambert-w-fixed-points/">companion: Lambert −W(−1)</a>
+  <a href="/">nicholasbulka.com</a>
+</header>
+<nav id="tabs">
+  <button data-v="plane">1 · The curve</button>
+  <button data-v="sphere">2 · The point at infinity</button>
+  <button data-v="cover">3 · The covering</button>
+  <button data-v="square">4 · The period square</button>
+  <button data-v="primes">5 · The primes</button>
+  <button data-v="knots">6 · Primes as knots</button>
+</nav>
+
+<main>
+  <div class="stage"><canvas id="cv"></canvas><div class="hint" id="hint"></div></div>
+  <aside>
+    <div class="view-text" data-v="plane">
+      <h2>The curve <i class="m">e</i><sup>2<i class="m">x</i></sup> = <i class="m">x</i><sup>2</sup> + <i class="m">y</i><sup>2</sup></h2>
+      <p>Put <i class="m">g</i>(<i class="m">z</i>) = <i class="m">e<sup>z</sup></i>/<i class="m">z</i>. The coloured line is <i class="m">C</i>, the points with |<i class="m">g</i>| = 1; its colour is the phase <i class="m">θ</i> of <i class="m">g</i>. The grey lines are <i class="m">y</i> = <i class="m">x</i> tan <i class="m">y</i>, where <i class="m">g</i> is real.</p>
+      <ul>
+        <li><b>Fixed points of the logarithm</b> (purple): where the two meet with <i class="m">g</i> = 1. They are one fibre of the covering <i class="m">C</i> → circle.</li>
+        <li><b>Solutions of <i class="m">e<sup>z</sup></i> = −<i class="m">z</i></b> (green): the crossings with <i class="m">g</i> = −1.</li>
+        <li><b>0</b> is the pole leg. <b>1</b> is the one branch point of <i class="m">g</i>, with value <i class="m">e</i>.</li>
+        <li><b>The prime</b>: the two real points <i class="m">a<sub>p</sub></i> and <i class="m">p·a<sub>p</sub></i> have the same value of <i class="m">g</i>. The involution σ exchanges them, and ln <i class="m">p</i> is the distance between them.</li>
+      </ul>
+      <h3>Length on the period square</h3>
+      <p>The curve <i class="m">y</i><sup>2</sup> = <i class="m">x</i><sup>3</sup> − <i class="m">x</i> is a torus, and it unrolls to a flat square of side 2ϖ, where ϖ = 2.62206 is the lemniscate constant. The function <i class="m">g</i> sends each point of <i class="m">C</i> to a point of that square. As a point moves along <i class="m">C</i>, its image moves in a straight line at 45°, and the length it covers there is the length on the period square.</p>
+      <p><b>From one marked point to the next it is always √2·ϖ = Γ(¼)<sup>2</sup>/(2√π) = 3.708149</b>, half the diagonal of the square. Tap two points of <i class="m">C</i> to measure; the small square on the picture shows the path.</p>
+      <div class="actions"><button id="areaBtn">Measure</button><button id="areaClear">Clear</button></div>
+      <div class="readout" id="rl"></div>
+      <h3>Area</h3>
+      <p>The shaded region lies between the arc and its chord.</p>
+      <div class="actions"><button id="loopBtn">The loop through 1</button></div>
+      <div class="readout" id="ra"></div>
+    </div>
+    <div class="view-text" data-v="sphere">
+      <h2>The two legs on the sphere</h2>
+      <p>The plane is wrapped onto the sphere. The south pole is <b>0</b>, where <i class="m">g</i> has its simple pole. The north pole is <b>∞</b>.</p>
+      <ul>
+        <li><i class="m">C</i> with ∞ added is a closed curve through the north pole, and the fixed points of the logarithm converge to it.</li>
+        <li><i class="m">g</i> = <i class="m">e<sup>z</sup></i>/<i class="m">z</i> has the class of 1/<i class="m">z</i>: simple pole at 0, simple zero at ∞. Around ∞ it winds +1.</li>
+        <li>Near ∞ the phase never settles: the marker goes around the circle once for every fixed point it passes.</li>
+        <li>These are the two points removed from the projective line over <b>F</b><sub><i class="m">p</i></sub> to leave the <i class="m">p</i> − 1 units: (<i class="m">p</i> + 1) − 2.</li>
+      </ul>
+    </div>
+    <div class="view-text" data-v="cover">
+      <h2>The Lang torsor: <i class="m">C</i> over the circle</h2>
+      <p>The map <i class="m">g</i> unrolls the unit circle: <i class="m">C</i> is its universal cover, drawn as a helix with height <i class="m">θ</i>/2π.</p>
+      <ul>
+        <li>The purple column over <i class="m">u</i> = 1 is the fibre of fixed points of the logarithm, a torsor under ℤ. Over a finite field this fibre would have <i class="m">q</i> − 1 points.</li>
+        <li>The green column over <i class="m">u</i> = −1 holds the solutions of <i class="m">e<sup>z</sup></i> = −<i class="m">z</i>.</li>
+        <li>Both ends of the helix go to the point ∞.</li>
+        <li>Proposal 6: the height of the bisection is this phase. It rises by one at each fixed point.</li>
+      </ul>
+      <h3>Coordinates</h3>
+      <div class="row fill" id="coords">
+        <button data-c="u">u = g · circle</button>
+        <button data-c="s">s, s² = 1/g · double cover</button>
+        <button data-c="cone">cone · radius 1 + ln|z|</button>
+        <button data-c="logh">height = Re z</button>
+      </div>
+      <p id="coordNote"></p>
+      <div class="actions"><button id="fold">Fold the conjugate half up</button></div>
+      <p>Conjugation sends the phase θ to −2π − θ, so the half of the curve below the real axis is the mirror image of the half above. Folded, it is drawn at its partner’s height and flipped over the vertical axis, which puts it opposite its partner: two strands, with <i class="m">z<sub>k</sub></i> and its conjugate facing each other.</p>
+    </div>
+    <div class="view-text" data-v="square">
+      <h2>On <i class="m">y</i><sup>2</sup> = <i class="m">x</i><sup>3</sup> − <i class="m">x</i></h2>
+      <p>The square is the period square of the lemniscatic curve, of side 2ϖ, in the coordinate ζ = ∫ <i class="m">du</i>/<i class="m">v</i>. The function <i class="m">g</i> is the <i class="m">x</i>-coordinate of the bisection.</p>
+      <ul>
+        <li>The circle |<i class="m">u</i>| = 1 is the diamond: straight segments in the direction <i class="m">e</i><sup><i class="m">i</i>π/4</sup>, each of length √2·ϖ.</li>
+        <li>It turns at the 2-torsion points <i class="m">u</i> = 1 (fixed points of the logarithm) and <i class="m">u</i> = −1.</li>
+        <li>The midpoints are <i class="m">u</i> = ±<i class="m">i</i>, of order 4, with double (0, 0).</li>
+        <li>The corners are the origin <i class="m">O</i> (<i class="m">u</i> = ∞, the pole leg). The centre is (0, 0) (<i class="m">u</i> = 0, the leg at infinity). Translation by the centre, <i class="m">u</i> ↦ −1/<i class="m">u</i>, exchanges them.</li>
+        <li>The primes are the points <i class="m">P<sub>p</sub></i> on the bottom edge, at ζ(<i class="m">P<sub>p</sub></i>).</li>
+      </ul>
+    </div>
+    <div class="view-text" data-v="primes">
+      <h2>The primes as points</h2>
+      <p>Each prime is one real point <i class="m">P<sub>p</sub></i> of <i class="m">y</i><sup>2</sup> = <i class="m">x</i><sup>3</sup> − <i class="m">x</i>, with <i class="m">x</i> = <i class="m">c<sub>p</sub></i> = <i class="m">g</i>(<i class="m">a<sub>p</sub></i>). The three axes are the columns of the table.</p>
+      <ul>
+        <li><b><i class="m">p</i>-adic term</b> <i class="m">a<sub>p</sub></i> = ln <i class="m">p</i>/(<i class="m">p</i> − 1). The <i class="m">p</i>-adic exponential converges on radius <i class="m">e</i><sup>−<i class="m">a<sub>p</sub></i></sup>.</li>
+        <li><b>Elliptic logarithm</b> ζ(<i class="m">P<sub>p</sub></i>), the Koenigs coordinate of doubling.</li>
+        <li><b>Archimedean term</b> λ<sub>∞</sub>(<i class="m">P<sub>p</sub></i>), the Néron local height, by Tate’s series.</li>
+        <li>The grey line is the same three numbers for every real <i class="m">n</i> &gt; 1. The primes sit on it.</li>
+      </ul>
+    </div>
+
+    <h3>Phase</h3>
+    <div class="row"><label for="th">θ / 2π</label><input type="range" id="th" min="-3" max="8" step="0.002" value="0.31"><button id="play">Play</button></div>
+    <div class="readout" id="ro"></div>
+
+    <h3>Prime</h3>
+    <div class="readout" id="rp"></div>
+    <div class="row fill"><label>Period square at</label><button data-ps="2">p = 2</button><button data-ps="3">p = 3</button><button data-ps="19">p = 19</button></div>
+    <table>
+      <thead><tr><th><i class="m">p</i></th><th><i class="m">a<sub>p</sub></i></th><th><i class="m">c<sub>p</sub></i></th><th>ζ(<i class="m">P<sub>p</sub></i>)</th><th>λ<sub>∞</sub>(<i class="m">P<sub>p</sub></i>)</th></tr></thead>
+      <tbody id="tb"></tbody>
+    </table>
+  </aside>
+</main>
+<section id="knot-view" hidden>
+  <div id="knot-note">
+    <h2>Primes as knots</h2>
+    <p>Give each prime a circle in a three-manifold. For these pairs, a nonsquare gives odd linking parity
+      and a square gives even parity. Switch from 255 to 195. The new ring for 13 links with 5 alone
+      because 4² leaves remainder 3 modulo 13.</p>
+    <div class="prime-knots pk-dark"></div>
+    <p>The rings illustrate <a href="/portfolio/absolute-shtuka-candidate/#prime-knots">quadratic reciprocity</a>.
+      Pairwise parity alone leaves many possible links. In <a href="/adelic-lab/?x=255&amp;sigma=0.65&amp;T=16&amp;t=4#explorer">Adelic Lab</a>
+      the same three primes in 255 give one closed orbit on the three-torus.</p>
+  </div>
+</section>
+<dialog id="ps" aria-label="Period square">
+  <div class="ps-body">
+    <div class="ps-head">
+      <div class="row"><button data-pst="2">p = 2</button><button data-pst="3">p = 3</button><button data-pst="19">p = 19</button></div>
+      <button id="psClose">Close</button>
+    </div>
+    <canvas id="psCv" role="img" aria-label="Period square with the point of the chosen prime"></canvas>
+    <div class="ps-pair">
+      <figure><canvas id="psTorus" role="img" aria-label="The period square glued into a torus, with the curve and the prime on it"></canvas><figcaption>The square glued: the torus</figcaption></figure>
+      <figure><canvas id="psLemn" role="img" aria-label="The lemniscate, with the arc that measures the position of the prime"></canvas><figcaption>The lemniscate <i class="m">r</i><sup>2</sup> = cos 2<i class="m">θ</i></figcaption></figure>
+    </div>
+    <table><tbody id="psTb"></tbody></table>
+    <p>The square is the curve <i class="m">y</i><sup>2</sup> = <i class="m">x</i><sup>3</sup> − <i class="m">x</i> laid flat, with side 2ϖ = 5.244115. Glue its opposite sides and it is the torus. The lemniscate <i class="m">r</i><sup>2</sup> = cos 2<i class="m">θ</i> is the ruler: its whole length is the side 2ϖ, and the prime sits on the bottom edge at twice the arc from the centre of the lemniscate out to radius 1/√<i class="m">u</i>. The white line is <i class="m">C</i>, running from <i class="m">u</i> = 1 to <i class="m">u</i> = −1 and on, each side of length √2·ϖ.</p>
+  </div>
+</dialog>
+
+<script type="module">
+import { mountKnots } from './prime-knots.js';
+// ---------- mathematics (the same definitions as check_curve.py and gen_appendix.py) ----------
+const TAU = 2 * Math.PI, OMEGA = 0.5671432904097838, VARPI = 2.6220575542921198, E = Math.E;
+// C is a graph over y: e^{2x} - x^2 - y^2 is increasing in x, so the root is unique and bisection cannot fail.
+function curveX(y) {
+  let lo = -3, hi = Math.log(Math.abs(y) + 3) + 1;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (Math.exp(2 * m) - m * m - y * y > 0) hi = m; else lo = m; }
+  return (lo + hi) / 2;
+}
+// The continuous phase y - arg z along C; atan2 jumps at the negative axis, which C crosses at -Omega.
+function thetaOfY(y) { const x = curveX(y); return y >= 0 ? y - Math.atan2(y, x) : y - (Math.atan2(y, x) + TAU); }
+function yOfTheta(t) {
+  let lo = -Math.abs(t) - 12, hi = Math.abs(t) + 12;
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (thetaOfY(m) > t) hi = m; else lo = m; }
+  return (lo + hi) / 2;
+}
+function pointAt(t) { const y = yOfTheta(t); return [curveX(y), y]; }
+function g(x, y) { const m = Math.exp(x) / (x * x + y * y); return [m * (Math.cos(y) * x + Math.sin(y) * y), m * (Math.sin(y) * x - Math.cos(y) * y)]; }
+const lattes = u => (u * u + 1) ** 2 / (4 * (u ** 3 - u));
+function simpson(f, a, b, n) { let s = f(a) + f(b); const h = (b - a) / n; for (let i = 1; i < n; i++) s += f(a + i * h) * (i % 2 ? 4 : 2); return s * h / 3; }
+// zeta(u) = int_u^inf du/sqrt(u^3-u) = 2 arcsl(1/sqrt u): the lemniscatic arcsine.
+const ellLog = u => 2 * simpson(t => 1 / Math.sqrt(1 - t ** 4), 0, 1 / Math.sqrt(u), 400);
+function tate(u) {
+  let s = Math.log(Math.abs(u)) / 2, x = u;
+  for (let n = 0; n < 40 && isFinite(x); n++) { s += Math.log((1 + 1 / (x * x)) ** 2) / (8 * 4 ** n); x = lattes(x); }
+  return s;
+}
+// arc length along |u| = 1 in the zeta coordinate; phi = w^2 removes the endpoint singularity.
+function arcS(phi) {
+  if (phi > Math.PI / 2) return Math.SQRT2 * VARPI - arcS(Math.PI - phi);
+  if (phi <= 0) return 0;
+  return simpson(w => (w === 0 ? Math.SQRT2 : 2 * w / Math.sqrt(2 * Math.sin(w * w))), 0, Math.sqrt(phi), 200);
+}
+const PRIMES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 101].map(p => {
+  const a = Math.log(p) / (p - 1), c = Math.exp(a) / a;
+  return { p, a, pa: p * a, c, zeta: ellLog(c), lam: tate(c) };
+});
+const FIXED = [], TWINS = [];
+for (let k = -40; k <= 60; k++) { FIXED.push({ k, t: TAU * k, z: pointAt(TAU * k) }); TWINS.push({ k, t: TAU * k + Math.PI, z: pointAt(TAU * k + Math.PI) }); }
+// ---------- areas ----------
+// C is a graph x(y), so every area is an integral in y. dx/dy = y / (e^{2x} - x), and e^{2x} > x always.
+function areaData(tA, tB) {
+  let A = pointAt(tA), B = pointAt(tB); if (A[1] > B[1]) { const T = A; A = B; B = T; const u = tA; tA = tB; tB = u; }
+  const n = 1200, under = simpson(curveX, A[1], B[1], n), chord = (A[0] + B[0]) / 2 * (B[1] - A[1]);
+  const sector = 0.5 * simpson(y => { const x = curveX(y); return x - y * y / (Math.exp(2 * x) - x); }, A[1], B[1], n);
+  const planeLen = simpson(y => { const x = curveX(y); return Math.hypot(1, y / (Math.exp(2 * x) - x)); }, A[1], B[1], n);
+  return { A, B, tA, tB, planeLen, seg: under - chord, sector, chordLen: Math.hypot(B[0] - A[0], B[1] - A[1]) };
+}
+// length along C in the coordinate of the period square: sqrt2 * varpi for every half turn of the phase
+function ellLen(t) { const n = Math.floor(t / Math.PI); return n * Math.SQRT2 * VARPI + arcS(t - n * Math.PI); }
+// Clausen's function Cl2(x) = -int_0^x ln(2 sin(t/2)) dt for 0 < x < 2 pi, with the logarithm of t taken out by hand
+function clausen2(x) { return -(x * Math.log(x) - x) - simpson(t => (t === 0 ? 0 : Math.log(2 * Math.sin(t / 2) / t)), 0, x, 400); }
+// The loop through 1, z1 and conj z1: the grey line y = x tan y from conj z1 to z1 on the right, C on the left.
+const LOOP = (() => {
+  const z = pointAt(0), x1 = z[0], y1 = z[1];
+  const right = y1 * (2 * Math.log(2 * y1) - 3 * x1) + clausen2(2 * y1);
+  const rightNum = simpson(t => (t === 0 ? 1 : (t / Math.sin(t)) ** 2), 0, y1, 400);
+  const left = 2 * Math.abs(areaData(-Math.PI, 0).sector);
+  return { x1, y1, right, rightNum, left, total: right + left };
+})();
+window.SHT = { areaData, ellLen, clausen2, LOOP, get S() { return S; }, curveX, thetaOfY, yOfTheta, pointAt, g, ellLog, tate, arcS, PRIMES, FIXED, TWINS, lattes };
+
+// ---------- state ----------
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const S = { area: { on: true, loop: false, pts: [0, Math.PI] }, coord: 'u', fold: true, view: 'plane', theta: 0.31 * TAU, prime: 0, playing: false,
+  plane: { cx: 1.3, cy: 3.4, s: 62 }, rot: { sphere: [0.55, 0.5], cover: [0.6, 0.22], primes: [-0.75, 0.42] }, zoom: { sphere: 1, cover: 1, primes: 1 } };
+const hue = t => `hsl(${(((t / TAU) % 1) + 1) % 1 * 360}, 78%, 62%)`;
+// the canvases take their colours and face from the same tokens as the page
+const tok = (n, d) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() || d;
+const VIOLET = tok('--accent-tint', '#9c8ae0'), GREEN = tok('--second-tint', '#8fc9ae'), INK = tok('--ink-inverse', '#f9f7f1'), MUTED = tok('--line', '#dbd7cd'), LINE = tok('--line-dark', '#32313d'), DIM = tok('--ink-muted', '#67635a'), GOLD = tok('--gold', '#d6bb79'), GROUND = tok('--bg-dark', '#0f0e16');
+const FACE = tok('--font-text', 'sans-serif');
+const rgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
+// 2px corners on a drawn panel, as on a CSS one
+const box = (c, x, y, w, h) => { c.beginPath(); c.roundRect ? c.roundRect(x, y, w, h, 2) : c.rect(x, y, w, h); };
+let W = 0, H = 0;
+function resize() { const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1; W = r.width; H = r.height; cv.width = Math.round(W * d); cv.height = Math.round(H * d); ctx.setTransform(d, 0, 0, d, 0, 0); draw(); }
+function label(t, x, y, col, align) { ctx.font = `14px ${FACE}`; ctx.textAlign = align || 'left'; ctx.fillStyle = GROUND; ctx.globalAlpha = 0.75; const w = ctx.measureText(t).width;
+  // a label that would run off the picture is slid back inside it
+  { const l = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x; x += Math.max(0, 8 - l) - Math.max(0, l + w - (W - 8)); }
+  ctx.fillRect(align === 'right' ? x - w - 3 : align === 'center' ? x - w / 2 - 3 : x - 3, y - 13, w + 6, 18); ctx.globalAlpha = 1; ctx.fillStyle = col || INK; ctx.fillText(t, x, y); }
+function dot(x, y, r, col, ring) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = col; ctx.fill(); if (ring) { ctx.strokeStyle = ring; ctx.lineWidth = 1.5; ctx.stroke(); } }
+
+// ---------- view 1: the plane ----------
+let phaseImg = null, phaseKey = '';
+function drawPlane() {
+  const P = S.plane, sx = x => W / 2 + (x - P.cx) * P.s, sy = y => H / 2 - (y - P.cy) * P.s;
+  const x0 = P.cx - W / 2 / P.s, x1 = P.cx + W / 2 / P.s, y0 = P.cy - H / 2 / P.s, y1 = P.cy + H / 2 / P.s;
+  // faint phase of g behind everything, at a third of the resolution
+  const q = 3, iw = Math.ceil(W / q), ih = Math.ceil(H / q), key = [P.cx, P.cy, P.s, iw, ih].join();
+  if (key !== phaseKey) {
+    const off = document.createElement('canvas'); off.width = iw; off.height = ih; const o = off.getContext('2d'), im = o.createImageData(iw, ih);
+    for (let j = 0; j < ih; j++) for (let i = 0; i < iw; i++) {
+      const x = x0 + (i + 0.5) * q / P.s, y = y1 - (j + 0.5) * q / P.s, w = g(x, y), h = ((Math.atan2(w[1], w[0]) / TAU) + 1) % 1;
+      const lm = Math.log(Math.hypot(w[0], w[1])), band = 0.5 + 0.5 * Math.cos(TAU * lm), v = 0.075 + 0.02 * band;
+      const k = n => { const t = (h * 6 + n) % 6; return v * (1 - 0.55 * Math.max(0, Math.min(t, 4 - t, 1))); };
+      const idx = 4 * (j * iw + i); im.data[idx] = 255 * k(5) * 1.4; im.data[idx + 1] = 255 * k(3) * 1.2; im.data[idx + 2] = 255 * k(1) * 1.7; im.data[idx + 3] = 255;
+    }
+    o.putImageData(im, 0, 0); phaseImg = off; phaseKey = key;
+  }
+  ctx.imageSmoothingEnabled = true; ctx.drawImage(phaseImg, 0, 0, W, H);
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, sy(0)); ctx.lineTo(W, sy(0)); ctx.moveTo(sx(0), 0); ctx.lineTo(sx(0), H); ctx.stroke();
+  // g real: x = y cot y, one branch per interval of y between multiples of pi
+  ctx.strokeStyle = rgba(MUTED, 0.45); ctx.lineWidth = 1;
+  for (let n = Math.floor(y0 / Math.PI) - 1; n <= Math.ceil(y1 / Math.PI); n++) {
+    ctx.beginPath(); let pen = false;
+    for (let i = 1; i < 200; i++) { const y = (n + i / 200) * Math.PI, x = Math.abs(y) < 1e-9 ? 1 : y / Math.tan(y); if (x < x0 - 1 || x > x1 + 1) { pen = false; continue; } pen ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)); pen = true; }
+    ctx.stroke();
+  }
+  // C, coloured by the phase
+  ctx.lineWidth = 3; const dy = 2 / P.s; let px = null, py = null;
+  for (let y = y0 - dy; y <= y1 + dy; y += dy) { const x = curveX(y); if (px !== null) { ctx.strokeStyle = hue(thetaOfY(y)); ctx.beginPath(); ctx.moveTo(sx(px), sy(py)); ctx.lineTo(sx(x), sy(y)); ctx.stroke(); } px = x; py = y; }
+  if (S.area.loop) {
+    ctx.beginPath(); const yl = LOOP.y1;
+    for (let i = 0; i <= 120; i++) { const y = -yl + 2 * yl * i / 120, x = Math.abs(y) < 1e-9 ? 1 : y / Math.tan(y); i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)); }
+    for (let i = 0; i <= 120; i++) { const y = yl - 2 * yl * i / 120; ctx.lineTo(sx(curveX(y)), sy(y)); }
+    ctx.closePath(); ctx.fillStyle = rgba(GOLD, 0.28); ctx.fill();
+  }
+  if (S.area.pts.length === 2) {
+    const d = areaData(S.area.pts[0], S.area.pts[1]);
+    ctx.beginPath(); ctx.moveTo(sx(d.A[0]), sy(d.A[1]));
+    for (let i = 1; i <= 300; i++) { const y = d.A[1] + (d.B[1] - d.A[1]) * i / 300; ctx.lineTo(sx(curveX(y)), sy(y)); }
+    ctx.closePath(); ctx.fillStyle = rgba(INK, 0.2); ctx.fill(); ctx.strokeStyle = rgba(INK, 0.95); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(sx(d.A[0]), sy(d.A[1])); ctx.lineTo(sx(d.B[0]), sy(d.B[1])); ctx.stroke();
+    ctx.strokeStyle = rgba(INK, 0.9); ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(sx(d.A[0]), sy(d.A[1]));
+    for (let i = 1; i <= 300; i++) { const y = d.A[1] + (d.B[1] - d.A[1]) * i / 300; ctx.lineTo(sx(curveX(y)), sy(y)); }
+    ctx.stroke(); ctx.lineCap = 'butt';
+  }
+  for (const t of S.area.pts) { const q = pointAt(t); ctx.beginPath(); ctx.arc(sx(q[0]), sy(q[1]), 11, 0, TAU); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); }
+  for (const f of TWINS) if (f.z[1] > y0 && f.z[1] < y1) dot(sx(f.z[0]), sy(f.z[1]), 5, GREEN, GROUND);
+  for (const f of FIXED) if (f.z[1] > y0 && f.z[1] < y1) { dot(sx(f.z[0]), sy(f.z[1]), 6, VIOLET, GROUND); if (P.s > 14) label(f.k >= 0 ? `z${f.k + 1}` : `conj z${-f.k}`, sx(f.z[0]) + 10, sy(f.z[1]) + 5, VIOLET); }
+  dot(sx(0), sy(0), 5, INK, VIOLET); label('0 · pole leg', sx(0) - 10, sy(0) + 22, INK, 'right');
+  dot(sx(1), sy(0), 5, GOLD, GROUND); label('1 · branch point, g = e', sx(1) - 4, sy(0) + 44, GOLD);
+  dot(sx(-OMEGA), sy(0), 4, MUTED); label('−Ω', sx(-OMEGA) - 8, sy(0) - 10, MUTED, 'right');
+  const pr = PRIMES[S.prime], ax = sx(pr.a), bx = sx(pr.pa), y = sy(0);
+  ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ax, y); ctx.quadraticCurveTo((ax + bx) / 2, y - Math.min(90, (bx - ax) * 0.6), bx, y); ctx.stroke();
+  dot(ax, y, 5, GOLD, GROUND); dot(bx, y, 5, GOLD, GROUND);
+  label(`a = ln ${pr.p}/${pr.p - 1}`, ax, y - 14 - Math.min(90, (bx - ax) * 0.3), GOLD, 'center'); label(`${pr.p}·a`, bx, y - 12, GOLD, 'center');
+  const m = pointAt(S.theta); dot(sx(m[0]), sy(m[1]), 8, INK, hue(S.theta)); { // the inset is drawn over the corner: a phase label that would end up under it drops below its point instead
+    const t = `θ = ${(S.theta / TAU).toFixed(3)} turns`, lx = sx(m[0]) + 14, ly = sy(m[1]) - 10, b = S.area.pts.length === 2 ? insetBox() : null;
+    const under = b && lx + ctx.measureText(t).width + 3 > b.x && ly - 13 < b.y + b.h + 4 && ly + 5 > b.y;
+    label(t, lx, under ? Math.max(sy(m[1]) + 26, b.y + b.h + 22) : ly, INK); }
+  if (S.area.pts.length === 2) drawInset();
+}
+// The period square in a corner of the plane view, with the part of the path covered by the chosen arc.
+function insetBox() {
+  ctx.font = `14px ${FACE}`;
+  // on a small square the title is wider than the panel, so it takes two lines there
+  const side = Math.max(120, Math.min(230, Math.min(W, H) * 0.3)), two = ctx.measureText('period square, side 2ϖ').width > side, pad = 16, top = two ? 52 : 34;
+  return { side, two, pad, top, x: W - side - pad - 20, y: pad, w: side + 24, h: side + top + 38 };
+}
+function drawInset() {
+  const { side, two, pad, top } = insetBox(), ox = W - side - pad - 8, oy = pad + top + side, k = side / (2 * VARPI), X = x => ox + x * k, Y = y => oy - y * k, v = VARPI;
+  box(ctx, ox - 12, pad, side + 24, side + top + 38); ctx.fillStyle = rgba(GROUND, 0.88); ctx.fill();
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.stroke();
+  ctx.font = `14px ${FACE}`; ctx.textAlign = 'left'; ctx.fillStyle = INK; if (two) { ctx.fillText('period square,', ox, pad + 22); ctx.fillText('side 2ϖ', ox, pad + 40); } else ctx.fillText('period square, side 2ϖ', ox, pad + 22);
+  ctx.strokeStyle = DIM; ctx.lineWidth = 1.5; ctx.strokeRect(X(0), Y(2 * v), side, side);
+  ctx.strokeStyle = rgba(INK, 0.35); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(v), Y(0)); ctx.lineTo(X(2 * v), Y(v)); ctx.lineTo(X(v), Y(2 * v)); ctx.stroke();
+  const d = areaData(S.area.pts[0], S.area.pts[1]), span = Math.min(d.tB - d.tA, TAU), n = 160;
+  ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const a = torusPos(d.tA + span * i / n + 1e-9), b = torusPos(d.tA + span * (i + 1) / n - 1e-9);
+    if (Math.abs(a[1] - b[1]) > v) continue;   // the top and bottom edges are the same line of the torus
+    ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  dot(X(v), Y(0), 5, VIOLET, GROUND); dot(X(v), Y(2 * v), 5, VIOLET, GROUND); dot(X(2 * v), Y(v), 5, GREEN, GROUND);
+  const len = Math.abs(ellLen(d.tB) - ellLen(d.tA)); ctx.fillStyle = INK; ctx.textAlign = 'center';
+  ctx.fillText(`${fx(len / (Math.SQRT2 * VARPI), 4)} · √2ϖ`, ox + side / 2, oy + 24);
+}
+
+// ---------- shared 3D ----------
+function projector(name, scale) {
+  const [yaw, pitch] = S.rot[name], cy = Math.cos(yaw), sn = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), k = scale * S.zoom[name];
+  return p => { const x = p[0] * cy - p[1] * sn, y = p[0] * sn + p[1] * cy, z = p[2]; const d = y * cp + z * sp, v = -y * sp + z * cp; const f = 4 / (4 + d); return [W / 2 + x * k * f, H / 2 - v * k * f, d]; };
+}
+function line3(pr, pts, col, w, dim) {
+  ctx.lineWidth = w;
+  for (let i = 1; i < pts.length; i++) { const a = pr(pts[i - 1]), b = pr(pts[i]); ctx.globalAlpha = dim ? (a[2] + b[2] > 0 ? 0.28 : 1) : 1; ctx.strokeStyle = typeof col === 'function' ? col(i) : col; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- view 2: the sphere ----------
+const st = (x, y) => { const r = x * x + y * y; return [2 * x / (r + 1), 2 * y / (r + 1), (r - 1) / (r + 1)]; };
+function drawSphere() {
+  const pr = projector('sphere', Math.min(W, H) * 0.36);
+  for (let a = 0; a < 12; a++) { const pts = []; for (let i = 0; i <= 64; i++) { const t = Math.PI * i / 64; pts.push([Math.sin(t) * Math.cos(a * Math.PI / 6), Math.sin(t) * Math.sin(a * Math.PI / 6), -Math.cos(t)]); } line3(pr, pts, LINE, 1, true); }
+  for (let b = 1; b < 6; b++) { const pts = [], t = Math.PI * b / 6; for (let i = 0; i <= 64; i++) pts.push([Math.sin(t) * Math.cos(TAU * i / 64), Math.sin(t) * Math.sin(TAU * i / 64), -Math.cos(t)]); line3(pr, pts, b === 3 ? DIM : LINE, 1, true); }
+  const ax = []; for (let i = 0; i <= 200; i++) { const x = Math.tan((i / 200) * (Math.PI / 2) * 0.9995); ax.push(st(x, 0)); } line3(pr, ax, rgba(GOLD, 0.7), 1.5, true);
+  // C in equal steps of height on the sphere, so the approach to infinity is resolved
+  const pts = [], th = [];
+  for (let i = -900; i <= 900; i++) { const y = Math.sinh(i / 900 * 9.2); pts.push(st(curveX(y), y)); th.push(thetaOfY(y)); }
+  line3(pr, pts, i => hue(th[i]), 3, true);
+  const mark = (p, r, col, txt, ring) => { const q = pr(p); ctx.globalAlpha = q[2] > 0.15 ? 0.3 : 1; dot(q[0], q[1], r, col, ring); if (txt) label(txt, q[0] + 10, q[1] - 8, col === GROUND ? INK : col); ctx.globalAlpha = 1; };
+  for (const f of TWINS) mark(st(f.z[0], f.z[1]), 3, GREEN);
+  for (const f of FIXED) mark(st(f.z[0], f.z[1]), f.k === 0 ? 6 : 4, VIOLET, f.k === 0 ? 'z1' : f.k === 1 ? 'z2' : '');
+  const p = PRIMES[S.prime]; mark(st(p.a, 0), 5, GOLD, 'a'); mark(st(p.pa, 0), 5, GOLD, `${p.p}·a`); mark(st(1, 0), 4, GOLD, '1');
+  mark([0, 0, -1], 7, INK, '0 · pole leg', VIOLET); mark([0, 0, 1], 8, INK, '∞ · zero leg, fixed points converge here', VIOLET);
+  const m = pointAt(S.theta); mark(st(m[0], m[1]), 8, INK, '', hue(S.theta));
+}
+
+// ---------- view 3: the covering ----------
+// Re z along C is needed at every sample of every frame in two of the coordinates, so it is tabulated once.
+const HEL = { n: 2400, t0: -3.4 * TAU, t1: 8.6 * TAU, x: null };
+function helX(t) {
+  if (!HEL.x) { HEL.x = new Float64Array(HEL.n + 1); for (let i = 0; i <= HEL.n; i++) HEL.x[i] = pointAt(HEL.t0 + (HEL.t1 - HEL.t0) * i / HEL.n)[0]; }
+  const f = (t - HEL.t0) / (HEL.t1 - HEL.t0) * HEL.n, i = Math.max(0, Math.min(HEL.n - 1, Math.floor(f)));
+  return HEL.x[i] + (HEL.x[i + 1] - HEL.x[i]) * (f - i);
+}
+const COORD_NOTE = {
+  u: 'The circle coordinate u = g(z) = exp(iθ). One turn of the helix is one turn of the phase, and the fixed points stand in one column over u = 1.',
+  s: 'The lemniscatic coordinate s with s² = 1/g, so s = exp(−iθ/2). The helix turns at half speed and the other way: the fixed points alternate between s = 1 and s = −1, and the solutions of exp z = −z between s = i and s = −i. The four columns are the fourth roots of unity. Folded, the conjugate strand already lies opposite its partner here, so it is not flipped.',
+  cone: 'The same phase, with radius 1 + ln|z| = 1 + Re z. The curve is a helix on a slowly widening cone. Seen from above it is a spiral whose arms are logarithmically spaced.',
+  logh: 'The circle coordinate, with height Re z = ln|z| in place of the phase. The turns pile up: each new fixed point is a full turn further round but only ln of the way further up.',
+};
+// theta -> point of the picture. Folding uses the partner phase -2pi - theta for the conjugate half.
+function helixPoint(t) {
+  const folded = S.fold && t < -Math.PI, tt = folded ? -TAU - t : t, x = helX(tt);
+  const ang = S.coord === 's' ? -t / 2 : t, r = S.coord === 'cone' ? 1 + x : 1;
+  const mid = S.fold ? 3.8 : 2.5, h = S.coord === 'logh' ? (x - 1.75) * 0.4 : (tt / TAU - mid) * (S.fold ? 0.2 : 0.19);
+  const k = S.coord === 'cone' ? 0.3 : 1;
+  // in the s coordinate the conjugate strand already lies opposite its partner, and a flip would lay it back on top
+  return [(folded && S.coord !== 's' ? -1 : 1) * r * Math.cos(ang) * k, r * Math.sin(ang) * k, h];
+}
+function drawCover() {
+  const pr = projector('cover', Math.min(W, H) * 0.34), lo = S.fold ? -Math.PI : HEL.t0, hi = HEL.t1 - 0.2 * TAU;
+  const strand = (a, b, w) => { const pts = [], th = [], n = Math.ceil(Math.abs(b - a) / TAU * 140); for (let i = 0; i <= n; i++) { const t = a + (b - a) * i / n; pts.push(helixPoint(t)); th.push(t); } line3(pr, pts, i => hue(th[i]), w); };
+  if (S.coord !== 'cone') { const z = helixPoint(lo)[2] - 0.06, base = []; for (let i = 0; i <= 96; i++) base.push([Math.cos(TAU * i / 96), Math.sin(TAU * i / 96), z]); line3(pr, base, DIM, 2); }
+  if (S.fold) { ctx.globalAlpha = 0.75; strand(-Math.PI, -TAU - hi, 2.5); ctx.globalAlpha = 1; strand(-Math.PI, hi, 3); } else strand(lo, hi, 3);
+  const kmax = Math.floor(hi / TAU) , kmin = S.fold ? -kmax - 1 : -3;
+  const col = (list, color, pred) => { const pts = list.filter(pred).map(f => helixPoint(f.t)); if (S.coord !== 's') line3(pr, pts, color, 1.5); };
+  col(FIXED, rgba(VIOLET, 0.5), f => f.k >= 0 && f.k <= kmax); col(FIXED, rgba(VIOLET, 0.5), f => f.k < 0 && f.k >= kmin);
+  col(TWINS, rgba(GREEN, 0.5), f => f.k >= 0 && f.k < kmax); col(TWINS, rgba(GREEN, 0.5), f => f.k < -1 && f.k >= kmin);
+  for (const f of TWINS) if (f.k >= kmin && f.k < kmax) { const q = pr(helixPoint(f.t)); dot(q[0], q[1], 4, GREEN); }
+  for (const f of FIXED) if (f.k >= kmin && f.k <= kmax) { const q = pr(helixPoint(f.t)); dot(q[0], q[1], 6, VIOLET, GROUND); if (f.k >= 0) label(`z${f.k + 1}`, q[0] + 12, q[1] + 5, VIOLET); else if (f.k >= -4) label(`conj z${-f.k}`, q[0] - 12, q[1] + 5, VIOLET, 'right'); }
+  const o = pr(helixPoint(-Math.PI)); dot(o[0], o[1], 5, MUTED); label('−Ω · θ = −π', o[0] + 10, o[1] + 18, MUTED);
+  const top = pr([0, 0, helixPoint(hi)[2] + 0.12]); label(S.fold ? 'both strands → ∞' : 'both ends → ∞', top[0], top[1], INK, 'center');
+  const q = pr(helixPoint(S.theta)); dot(q[0], q[1], 8, INK, hue(S.theta));
+}
+
+// ---------- view 4: the period square ----------
+function torusPos(theta) {
+  const phi = ((theta % TAU) + TAU) % TAU, r = Math.SQRT1_2;
+  if (phi <= Math.PI) { const s = arcS(phi) * r; return [VARPI + s, s]; }
+  const s = arcS(TAU - phi) * r; return [VARPI + s, 2 * VARPI - s];
+}
+function drawSquare() {
+  // on a narrow picture the labels beside the square have no room there: they move inside it, or under it, at the same size
+  ctx.font = `14px ${FACE}`; const fits = (t, x) => x + ctx.measureText(t).width <= W - 8;
+  const side = Math.min(W, H) * 0.72, k = side / (2 * VARPI), ox = W / 2 - side / 2, oy = H / 2 + side / 2, X = x => ox + x * k, Y = y => oy - y * k, v = VARPI;
+  ctx.strokeStyle = DIM; ctx.lineWidth = 1.5; ctx.strokeRect(X(0), Y(2 * v), side, side);
+  ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(v), Y(0)); ctx.lineTo(X(v), Y(2 * v)); ctx.moveTo(X(0), Y(v)); ctx.lineTo(X(2 * v), Y(v)); ctx.stroke();
+  const D = [[v, 0], [2 * v, v], [v, 2 * v], [0, v], [v, 0]];
+  ctx.strokeStyle = rgba(INK, 0.3); ctx.lineWidth = 2; ctx.beginPath(); D.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1]))); ctx.stroke();
+  ctx.lineWidth = 4; for (let i = 0; i < 240; i++) { const a = torusPos(TAU * i / 240 + 1e-9), b = torusPos(TAU * (i + 1) / 240 - 1e-9); ctx.strokeStyle = hue(TAU * (i + 0.5) / 240); ctx.beginPath(); ctx.moveTo(X(a[0]), Y(a[1])); ctx.lineTo(X(b[0]), Y(b[1])); ctx.stroke(); }
+  ctx.strokeStyle = rgba(GOLD, 0.8); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(v), Y(0)); ctx.stroke();
+  for (const [x, y] of [[0, 0], [2 * v, 0], [0, 2 * v], [2 * v, 2 * v]]) dot(X(x), Y(y), 7, INK, VIOLET);
+  label('O · u = ∞ · pole leg (z = 0)', X(0) + 4, Y(0) + 26, INK);
+  dot(X(v), Y(v), 8, INK, VIOLET); { const t = '(0, 0) · u = 0 · the leg at ∞'; X(v) + 12 + ctx.measureText(t).width <= X(2 * v) - 16 ? label(t, X(v) + 12, Y(v) + 5, INK) : label(t, X(v), Y(v) + 32, INK, 'center'); }
+  for (const [x, y] of [[v, 0], [v, 2 * v]]) dot(X(x), Y(y), 7, VIOLET, GROUND); label('(1, 0) · fixed points of ln', X(v) + 4, Y(2 * v) - 12, VIOLET);
+  for (const [x, y] of [[0, v], [2 * v, v]]) dot(X(x), Y(y), 6, GREEN, GROUND); { const t = '(−1, 0) · exp z = −z'; fits(t, X(2 * v) + 10) ? label(t, X(2 * v) + 10, Y(v) + 5, GREEN) : label(t, X(2 * v) - 16, Y(v) + 5, GREEN, 'right'); }
+  for (const [x, y, t] of [[1.5 * v, 0.5 * v, 'u = i · order 4'], [1.5 * v, 1.5 * v, 'u = −i · order 4'], [0.5 * v, 0.5 * v, ''], [0.5 * v, 1.5 * v, '']]) { dot(X(x), Y(y), 4, MUTED); if (t) label(t, X(x) + 10, Y(y) + 5, MUTED); }
+  { const t = 'slope 1: the direction exp(iπ/4), length √2·ϖ', w = ctx.measureText(t).width, x = X(1.78 * v);
+    if (fits(t, x + 12)) label(t, x + 12, Y(0.78 * v) + 5, MUTED); else if (x - 12 - w > X(0.3 * v)) label(t, x - 12, Y(0.78 * v) + 5, MUTED, 'right'); else label(t, X(v), Y(0) + 74, MUTED, 'center'); }
+  PRIMES.forEach((p, i) => { if (i !== S.prime) dot(X(p.zeta), Y(0), 3, GOLD); });
+  const p = PRIMES[S.prime]; dot(X(p.zeta), Y(0), 7, GOLD, GROUND); label(`P${p.p} · ζ = ${p.zeta.toFixed(4)}`, X(p.zeta), Y(0) - 14, GOLD, 'center');
+  const m = torusPos(S.theta); dot(X(m[0]), Y(m[1]), 9, INK, hue(S.theta));
+  label(`side 2ϖ = ${(2 * v).toFixed(5)}`, X(v), Y(0) + 50, MUTED, 'center');
+}
+
+// ---------- view 5: the primes ----------
+function drawPrimes() {
+  const pr = projector('primes', Math.min(W, H) * 0.27);
+  // axes: x = a (0..0.72), y = zeta (0..1.8), z = lambda (0..1.7), each scaled to [-1, 1]
+  const M = (a, z, l) => [a / 0.72 * 2 - 1, z / 1.8 * 2 - 1, l / 1.7 * 1.6 - 0.8];
+  const box = [[0, 0], [0.72, 0], [0.72, 1.8], [0, 1.8], [0, 0]]; line3(pr, box.map(b => M(b[0], b[1], 0)), DIM, 1);
+  for (let i = 1; i < 6; i++) { line3(pr, [M(0.12 * i, 0, 0), M(0.12 * i, 1.8, 0)], LINE, 1); line3(pr, [M(0, 0.3 * i, 0), M(0.72, 0.3 * i, 0)], LINE, 1); }
+  line3(pr, [M(0, 0, 0), M(0, 0, 1.7)], DIM, 1);
+  let q = pr(M(0.36, -0.22, 0)); label('p-adic term a', q[0], q[1], INK, 'center'); q = pr(M(-0.09, 0.9, 0)); label('elliptic logarithm ζ', q[0], q[1], INK, 'center'); q = pr(M(0, 0, 1.78)); label('archimedean term λ∞', q[0], q[1], INK, 'center');
+  const fam = []; for (let i = 0; i <= 300; i++) { const n = 1.02 * Math.pow(400 / 1.02, i / 300), a = Math.log(n) / (n - 1), c = Math.exp(a) / a; fam.push(M(a, ellLog(c), tate(c))); } line3(pr, fam, rgba(MUTED, 0.6), 1.5);
+  const order = PRIMES.map((p, i) => ({ p, i, q: pr(M(p.a, p.zeta, p.lam)) })).sort((u, w) => w.q[2] - u.q[2]);
+  for (const o of order) { const f = pr(M(o.p.a, o.p.zeta, 0)), sel = o.i === S.prime; ctx.strokeStyle = sel ? GOLD : rgba(VIOLET, 0.5); ctx.lineWidth = sel ? 2 : 1; ctx.beginPath(); ctx.moveTo(f[0], f[1]); ctx.lineTo(o.q[0], o.q[1]); ctx.stroke(); dot(f[0], f[1], 2, MUTED); dot(o.q[0], o.q[1], sel ? 8 : 5, sel ? GOLD : VIOLET, GROUND); if (sel || o.p.p < 12 || o.p.p > 100) label(String(o.p.p), o.q[0] + 11, o.q[1] + 5, sel ? GOLD : INK); o.p._q = o.q; }
+}
+
+// ---------- drawing, readouts, input ----------
+const VIEWS = { plane: drawPlane, sphere: drawSphere, cover: drawCover, square: drawSquare, primes: drawPrimes };
+const ZOOM = window.matchMedia('(pointer: coarse)').matches ? 'pinch to zoom' : 'scroll to zoom';
+const HINTS = { plane: 'drag to pan · ' + ZOOM, sphere: 'drag to rotate · ' + ZOOM, cover: 'drag to rotate · ' + ZOOM, square: 'move the phase slider to travel the diamond', primes: 'drag to rotate · ' + ZOOM + ' · tap a point or a table row' };
+const fx = (x, n) => x.toFixed(n);
+function draw() {
+  if (!W) return;
+  // H is rarely a whole number of pixels: filling to it exactly leaves the last row of the previous picture showing through
+  ctx.fillStyle = GROUND; ctx.fillRect(0, 0, W + 1, H + 1); VIEWS[S.view](); areaReadout();
+  const m = pointAt(S.theta), t = S.theta / TAU, tp = torusPos(S.theta), w = g(m[0], m[1]);
+  document.getElementById('ro').innerHTML =
+    `<span class="k">θ</span>  ${fx(t, 4)} turns = ${fx(S.theta, 4)}\n<span class="k">z on C</span>  ${fx(m[0], 5)} ${m[1] < 0 ? '−' : '+'} ${fx(Math.abs(m[1]), 5)} i\n<span class="k">g(z) = u</span>  ${fx(w[0], 5)} ${w[1] < 0 ? '−' : '+'} ${fx(Math.abs(w[1]), 5)} i   <span class="k">|g|</span> ${fx(Math.hypot(w[0], w[1]), 6)}\n<span class="k">on the square</span>  ζ = ${fx(tp[0], 4)} + ${fx(tp[1], 4)} i\n<span class="k">height</span>  ${Math.floor(t + 1e-9)}  <span class="k">passages through (1, 0)</span>`;
+  const p = PRIMES[S.prime];
+  document.getElementById('rp').innerHTML =
+    `<span class="k">p</span>  ${p.p}     <span class="k">group order p − 1</span>  ${p.p - 1}\n<span class="k">p-adic term a</span>  ${fx(p.a, 9)}\n<span class="k">p·a = σ(a)</span>  ${fx(p.pa, 9)}\n<span class="k">(p − 1)·a = ln p</span>  ${fx((p.p - 1) * p.a, 9)}\n<span class="k">c = g(a) = g(p·a)</span>  ${fx(p.c, 9)}\n<span class="k">elliptic logarithm ζ</span>  ${fx(p.zeta, 9)}\n<span class="k">archimedean term λ∞</span>  ${fx(p.lam, 10)}\n<span class="k">p-adic radius e^(−a)</span>  ${fx(Math.exp(-p.a), 9)}`;
+}
+const cx = (x, y, d) => `${fx(x, d)} ${y < 0 ? '−' : '+'} ${fx(Math.abs(y), d)} i`;
+function markName(t) {
+  const h = t / Math.PI, n = Math.round(h); if (Math.abs(h - n) > 1e-7) return null;
+  if (n === -1) return '−Ω'; if (n % 2 === 0) { const k = n / 2; return k >= 0 ? `z${k + 1}` : `conj z${-k}`; }
+  return 'green point';
+}
+function areaReadout() {
+  const el = document.getElementById('ra'), P = S.area.pts, L = [], M = [];
+  const k = t => `<span class="k">${t}</span>`;
+  if (S.area.loop) L.push(`${k('the loop through 1, z1, conj z1')}  ${fx(LOOP.total, 6)}`, `${k('  right of 0: y(2 ln 2y − 3x) + Cl₂(2y) at z1')}  ${fx(LOOP.right, 6)}`, `${k('  the same by quadrature')}  ${fx(LOOP.rightNum, 6)}`, `${k('  left of 0, bounded by C')}  ${fx(LOOP.left, 6)}`);
+  if (P.length < 2) M.push(S.area.on ? (P.length ? 'One point chosen. Tap a second point of C.' : 'Tap a point of C.') : 'Press Measure, then tap two points of C.');
+  else {
+    const d = areaData(P[0], P[1]), dt = d.tB - d.tA, el2 = Math.abs(ellLen(d.tB) - ellLen(d.tA));
+    const nA = markName(d.tA), nB = markName(d.tB);
+    M.push(`${k('from')}  ${nA ? nA + ' = ' : ''}${cx(d.A[0], d.A[1], 5)}`, `${k('to')}  ${nB ? nB + ' = ' : ''}${cx(d.B[0], d.B[1], 5)}`,
+      `${k('length on the period square')}  <b>${fx(el2 / (Math.SQRT2 * VARPI), 4)} · √2ϖ</b> = ${fx(el2, 6)}`,
+      `${k('√2ϖ = Γ(¼)² / (2√π)')}  ${fx(Math.SQRT2 * VARPI, 6)}`,
+      `${k('phase')}  ${fx(dt / Math.PI, 4)} half turns     ${k('length in the plane')}  ${fx(d.planeLen, 6)}`);
+    L.push(`${k('area between arc and chord')}  ${fx(Math.abs(d.seg), 6)}${Math.abs(d.seg) > 5e-7 ? (d.seg > 0 ? '  (C right of the chord)' : '  (C left of the chord)') : ''}`,
+      `${k('net area swept from 0, anticlockwise +')}  ${fx(d.sector, 6)}`,
+      `${k('chord')}  ${fx(d.chordLen, 6)}`);
+    if (Math.abs(d.tA + d.tB + TAU) < 1e-7 && d.B[0] >= 1) L.push(`${k('less the loop through 1')}  ${fx(Math.abs(d.seg) - LOOP.total, 6)}`);
+    const fa = d.tA / TAU, fb = d.tB / TAU;
+    if (Math.abs(fa - Math.round(fa)) < 1e-7 && Math.abs(fb - Math.round(fb)) < 1e-7 && Math.round(fa) !== Math.round(fb)) {
+      // both are fixed points of the logarithm: p = B / A satisfies (ln p + 2 pi i m) / (p - 1) = A
+      const m2 = d.A[0] ** 2 + d.A[1] ** 2, pr = (d.B[0] * d.A[0] + d.B[1] * d.A[1]) / m2, pi = (d.B[1] * d.A[0] - d.B[0] * d.A[1]) / m2;
+      const lr = Math.log(Math.hypot(pr, pi)), li = Math.atan2(pi, pr), m = Math.round(((d.B[1] - d.A[1]) - li) / TAU);
+      const nr = lr, ni = li + TAU * m, dr = pr - 1, den = dr * dr + pi * pi, wr = (nr * dr + ni * pi) / den, wi = (ni * dr - nr * pi) / den;
+      L.push(`${k('p = to / from')}  ${cx(pr, pi, 5)}`, `${k(`(ln p + 2πi·${m}) / (p − 1)`)}  ${cx(wr, wi, 5)}`);
+    }
+  }
+  el.innerHTML = L.filter(x => x !== '').join('\n') || 'Choose two points above.';
+  document.getElementById('rl').innerHTML = M.join('\n');
+}
+function pickAreaPoint(px, py) {
+  const P = S.plane, sx = x => W / 2 + (x - P.cx) * P.s, sy = y => H / 2 - (y - P.cy) * P.s;
+  let best = null, bd = 18 * 18;
+  for (const f of FIXED.concat(TWINS)) { const d = (sx(f.z[0]) - px) ** 2 + (sy(f.z[1]) - py) ** 2; if (d < bd) { bd = d; best = f.t; } }
+  if (best === null) {
+    // nearest point of C to the tap, searched over a window of heights around it
+    const yc = P.cy + (H / 2 - py) / P.s; let by = null, b2 = 28 * 28;
+    for (let i = -60; i <= 60; i++) { const y = yc + i * 0.5 / P.s, d = (sx(curveX(y)) - px) ** 2 + (sy(y) - py) ** 2; if (d < b2) { b2 = d; by = y; } }
+    if (by === null) return; best = thetaOfY(by);
+  }
+  if (S.area.pts.length === 2) S.area.pts = [];
+  if (S.area.pts.length === 1 && Math.abs(S.area.pts[0] - best) < 1e-9) return;
+  S.area.pts.push(best);
+}
+let closeKnots;
+function setView(v) {
+  const knots = v === 'knots';
+  document.querySelectorAll('#tabs button').forEach(b => {
+    b.classList.toggle('on', b.dataset.v === v);
+    b.setAttribute('aria-pressed', String(b.dataset.v === v));
+    if (b.dataset.v === v && b.parentElement.scrollWidth > b.parentElement.clientWidth)
+      b.parentElement.scrollLeft = b.offsetLeft - 16;
+  });
+  document.querySelector('main').hidden = knots;
+  document.getElementById('knot-view').hidden = !knots;
+  if (knots) {
+    if (S.playing) playBtn.click();
+    closeKnots ??= mountKnots(document.querySelector('.prime-knots'));
+    return;
+  }
+  closeKnots?.();
+  closeKnots = null;
+  S.view = v;
+  document.querySelectorAll('.view-text').forEach(d => d.classList.toggle('on', d.dataset.v === v));
+  document.getElementById('hint').textContent = HINTS[v];
+  resize();
+}
+function setPrime(i) { S.prime = i; document.querySelectorAll('#tb tr').forEach((r, j) => r.classList.toggle('sel', j === i)); draw(); }
+document.getElementById('tb').innerHTML = PRIMES.map(p => `<tr><td>${p.p}</td><td>${fx(p.a, 6)}</td><td>${fx(p.c, 5)}</td><td>${fx(p.zeta, 6)}</td><td>${fx(p.lam, 7)}</td></tr>`).join('');
+document.querySelectorAll('#tb tr').forEach((r, i) => r.addEventListener('click', () => setPrime(i)));
+document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
+const slider = document.getElementById('th'); slider.addEventListener('input', () => { S.theta = slider.value * TAU; draw(); });
+const playBtn = document.getElementById('play'); let last = 0;
+function tick(ts) { if (!S.playing) return; const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts; let t = S.theta / TAU + dt * 0.35; if (t > 8) t = -3; S.theta = t * TAU; slider.value = t; draw(); requestAnimationFrame(tick); }
+playBtn.addEventListener('click', () => { S.playing = !S.playing; playBtn.textContent = S.playing ? 'Pause' : 'Play'; playBtn.classList.toggle('on', S.playing); last = 0; if (S.playing) requestAnimationFrame(tick); });
+function setCoord(c) { S.coord = c; document.querySelectorAll('#coords button').forEach(b => b.classList.toggle('on', b.dataset.c === c)); document.getElementById('coordNote').textContent = COORD_NOTE[c]; draw(); }
+document.querySelectorAll('#coords button').forEach(b => b.addEventListener('click', () => setCoord(b.dataset.c)));
+const areaBtn = document.getElementById('areaBtn'), loopBtn = document.getElementById('loopBtn');
+areaBtn.addEventListener('click', () => { S.area.on = !S.area.on; areaBtn.classList.toggle('on', S.area.on); areaBtn.textContent = S.area.on ? 'Measuring · tap two points' : 'Measure'; draw(); });
+loopBtn.addEventListener('click', () => { S.area.loop = !S.area.loop; loopBtn.classList.toggle('on', S.area.loop); draw(); });
+document.getElementById('areaClear').addEventListener('click', () => { S.area.pts = []; draw(); });
+const foldBtn = document.getElementById('fold');
+function setFold(f) { S.fold = f; foldBtn.classList.toggle('on', f); foldBtn.textContent = f ? 'Folded: two strands · tap to unfold' : 'Fold the conjugate half up'; draw(); }
+foldBtn.addEventListener('click', () => setFold(!S.fold));
+function zoomBy(f) { if (S.view === 'plane') S.plane.s = Math.max(4, Math.min(600, S.plane.s * f)); else if (S.zoom[S.view]) S.zoom[S.view] = Math.max(0.4, Math.min(6, S.zoom[S.view] * f)); }
+function dragBy(dx, dy) {
+  if (S.view === 'plane') { S.plane.cx -= dx / S.plane.s; S.plane.cy += dy / S.plane.s; } else if (S.rot[S.view]) { S.rot[S.view][0] += dx * 0.008; S.rot[S.view][1] = Math.max(-1.5, Math.min(1.5, S.rot[S.view][1] + dy * 0.008)); }
+}
+// One finger drags; two fingers pinch. Every pointer is tracked so that lifting one finger of a pinch does not read as a jump.
+const ptrs = new Map(); let moved = false, pinch = 0;
+const spread = () => { const [a, b] = [...ptrs.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+cv.addEventListener('pointerdown', e => { ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId); if (ptrs.size === 1) moved = false; if (ptrs.size === 2) { pinch = spread(); moved = true; } });
+cv.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 1) { if (Math.abs(dx) + Math.abs(dy) > 2) moved = true; dragBy(dx, dy); }
+  else if (ptrs.size === 2) { const d = spread(); if (pinch > 0 && d > 0) zoomBy(d / pinch); pinch = d; dragBy(dx / 2, dy / 2); }
+  draw();
+});
+function release(e) {
+  if (ptrs.size === 1 && !moved && S.view === 'plane' && S.area.on && e.type === 'pointerup') { const r = cv.getBoundingClientRect(); pickAreaPoint(e.clientX - r.left, e.clientY - r.top); draw(); }
+  if (ptrs.size === 1 && !moved && S.view === 'primes' && e.type === 'pointerup') { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = -1, bd = 900; PRIMES.forEach((p, i) => { if (!p._q) return; const d = (p._q[0] - x) ** 2 + (p._q[1] - y) ** 2; if (d < bd) { bd = d; best = i; } }); if (best >= 0) setPrime(best); }
+  ptrs.delete(e.pointerId); pinch = 0;
+}
+cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
+cv.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * 0.0015)); draw(); }, { passive: false });
+window.addEventListener('resize', resize);
+// ---------- the period square of one prime, in a dialog ----------
+// muted is for words, dim for the frame and the unnamed points
+const PS_THEME = { bg: GROUND, ink: INK, muted: MUTED, dim: DIM, line: LINE, fixed: VIOLET, twin: GREEN, prime: GOLD };
+function drawPeriodSquare(ctx, w, p, th) {
+  const TAUP = 2 * Math.PI, V = 2.6220575542921198;
+  const a = Math.log(p) / (p - 1), c = Math.exp(a) / a;
+  // zeta(u) = int_u^inf du / sqrt(u^3 - u) = 2 arcsl(1 / sqrt u), by Simpson's rule
+  const q = 1 / Math.sqrt(c), n = 400, h = q / n;
+  let s = 1 + 1 / Math.sqrt(1 - q ** 4);
+  for (let i = 1; i < n; i++) s += (i % 2 ? 4 : 2) / Math.sqrt(1 - (i * h) ** 4);
+  const zeta = 2 * s * h / 3;
+  if (!ctx) return { a, c, zeta, varpi: V };
+  // room outside the square for the labels: they stay 14px however small the square is
+  const L = 20, R = 66, T = 18, B = 44, side = Math.min(w - L - R, w - T - B), ox = L + (w - L - R - side) / 2, oy = T + side;
+  const k = side / (2 * V), X = (x) => ox + x * k, Y = (y) => oy - y * k;
+  const dot = (x, y, r, col) => { ctx.beginPath(); ctx.arc(X(x), Y(y), r, 0, TAUP); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = th.bg; ctx.lineWidth = 1.5; ctx.stroke(); };
+  const text = (t, x, y, col, align) => { ctx.font = `500 14px ${FACE}`; ctx.textAlign = align; ctx.fillStyle = col; ctx.fillText(t, x, y); };
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, w, w);
+  ctx.strokeStyle = th.line; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(X(V), Y(0)); ctx.lineTo(X(V), Y(2 * V)); ctx.moveTo(X(0), Y(V)); ctx.lineTo(X(2 * V), Y(V)); ctx.stroke();
+  ctx.strokeStyle = th.dim; ctx.lineWidth = 1.5; ctx.strokeRect(X(0), Y(2 * V), side, side);
+  ctx.strokeStyle = th.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(X(V), Y(2 * V)); ctx.lineTo(X(0), Y(V)); ctx.lineTo(X(V), Y(0)); ctx.stroke();
+  ctx.strokeStyle = th.ink; ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(X(V), Y(0)); ctx.lineTo(X(2 * V), Y(V)); ctx.lineTo(X(V), Y(2 * V)); ctx.stroke();
+  ctx.strokeStyle = th.prime; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(zeta), Y(0)); ctx.stroke();
+  for (const [x, y] of [[0, 0], [2 * V, 0], [0, 2 * V], [2 * V, 2 * V]]) dot(x, y, 5, th.dim);
+  dot(V, V, 5, th.dim);
+  for (const [x, y] of [[1.5 * V, 0.5 * V], [1.5 * V, 1.5 * V]]) dot(x, y, 3.5, th.ink);
+  dot(V, 0, 6, th.fixed); dot(V, 2 * V, 6, th.fixed); dot(2 * V, V, 6, th.twin); dot(0, V, 6, th.twin);
+  dot(zeta, 0, 7, th.prime);
+  text('P' + p, X(zeta), Y(0) - 14, th.prime, 'center');
+  text('O', X(0), Y(0) + 22, th.muted, 'center');
+  text('u = 1', X(V), Y(0) + 22, th.fixed, 'center');
+  text('u = −1', X(2 * V) + 10, Y(V) + 5, th.twin, 'left');
+  text('u = 0', X(V) - 10, Y(V) - 10, th.muted, 'right');
+  text('u = i', X(1.5 * V) - 10, Y(0.5 * V) - 6, th.ink, 'right');
+  text('side 2ϖ', X(V), Y(0) + 40, th.muted, 'center');
+  return { a, c, zeta, varpi: V };
+}
+
+/* The same square with opposite sides glued: a torus. The bottom edge is the circle nearest the eye. */
+function drawTorus(ctx, w, h, p, th) {
+  const V = 2.6220575542921198, zeta = drawPeriodSquare(null, 0, p, th).zeta, TAUP = 2 * Math.PI;
+  const R = 1, r = 0.44, e = 0.5, sc = Math.min(w / (2 * (R + r) + 0.5), h / (2 * (R + r) * Math.sin(e) + 2 * r * Math.cos(e) + 0.6));
+  // a point (x, y) of the square: x runs around the tube, y runs the long way. y = 0 is the circle at the right end,
+  // which faces the eye, and the tube is turned so that the half x > varpi, where C runs, is on top
+  const P = (x, y) => {
+    const al = TAUP * x / (2 * V), be = TAUP * y / (2 * V), d = R + r * Math.cos(al);
+    const X = d * Math.cos(be), Y = d * Math.sin(be), Z = -r * Math.sin(al);
+    const ny = Math.cos(al) * Math.sin(be), nz = -Math.sin(al);
+    return [w / 2 + X * sc, h / 2 - (Z * Math.cos(e) + Y * Math.sin(e)) * sc, -ny * Math.cos(e) + nz * Math.sin(e)];
+  };
+  const stroke = (pts, col, lw, plain) => {
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round';
+    for (let i = 0; i + 1 < pts.length; i++) { const a = P(pts[i][0], pts[i][1]), b = P(pts[i + 1][0], pts[i + 1][1]); ctx.globalAlpha = plain || (a[2] + b[2]) / 2 > 0 ? 1 : 0.22; ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  };
+  const seq = (f, n) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+  const dot = (x, y, rad, col) => { const q = P(x, y); ctx.globalAlpha = y === 0 || q[2] > 0 ? 1 : 0.35; ctx.beginPath(); ctx.arc(q[0], q[1], rad, 0, TAUP); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = th.bg; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1; return q; };
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 16; i++) stroke(seq(t => [2 * V * t, 2 * V * i / 16], 48), th.line, 1);
+  for (let i = 0; i < 8; i++) stroke(seq(t => [2 * V * i / 8, 2 * V * t], 96), th.line, 1);
+  stroke(seq(t => [2 * V * t, 0], 60), th.dim, 2, true);            // the bottom edge of the square
+  stroke(seq(t => [0, 2 * V * t], 120), th.dim, 2);           // the left edge of the square
+  stroke(seq(t => (t < 0.5 ? [V + 2 * V * t, 2 * V * t] : [3 * V - 2 * V * t, 2 * V * t]), 160), th.ink, 3);
+  stroke(seq(t => [zeta * t, 0], 24), th.prime, 4, true);
+  dot(0, 0, 5, th.dim); dot(V, V, 5, th.dim); dot(V, 0, 6, th.fixed); dot(2 * V, V, 6, th.twin);
+  const q = dot(zeta, 0, 7, th.prime);
+  ctx.font = `500 14px ${FACE}`; ctx.textAlign = 'right'; ctx.fillStyle = th.prime; ctx.fillText('P' + p, Math.min(w - 4, q[0] + 34), q[1] + 26);
+}
+/* The lemniscate r^2 = cos 2 theta. Its whole length is the side of the square, and the arc from the centre
+   out to radius 1 / sqrt u is half the position of the prime on the edge. */
+function drawLemniscate(ctx, w, h, p, th) {
+  const d = drawPeriodSquare(null, 0, p, th), q = 1 / Math.sqrt(d.c), sc = Math.min((w - 32) / 2, (h - 56) / 0.72), ox = w / 2, oy = h / 2 - 10;
+  const pt = (r, sx, sy) => { const t = 0.5 * Math.acos(Math.min(1, r * r)); return [ox + sx * r * Math.cos(t) * sc, oy - sy * r * Math.sin(t) * sc]; };
+  ctx.fillStyle = th.bg; ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = th.ink; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.beginPath(); for (let i = 0; i <= 80; i++) { const z = pt(Math.sin(Math.PI / 2 * i / 80), sx, sy); i ? ctx.lineTo(z[0], z[1]) : ctx.moveTo(z[0], z[1]); } ctx.stroke(); }
+  ctx.strokeStyle = th.prime; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.beginPath();
+  for (let i = 0; i <= 60; i++) { const z = pt(q * i / 60, 1, 1); i ? ctx.lineTo(z[0], z[1]) : ctx.moveTo(z[0], z[1]); }
+  ctx.stroke(); ctx.lineCap = 'butt';
+  const end = pt(q, 1, 1); ctx.beginPath(); ctx.arc(end[0], end[1], 6, 0, 2 * Math.PI); ctx.fillStyle = th.prime; ctx.fill();
+  ctx.beginPath(); ctx.arc(ox, oy, 4, 0, 2 * Math.PI); ctx.fillStyle = th.dim; ctx.fill();
+  ctx.font = `500 14px ${FACE}`; ctx.textAlign = 'center';
+  ctx.fillStyle = th.prime; ctx.fillText('arc ' + (d.zeta / 2).toFixed(4), ox, h - 28);
+  ctx.fillStyle = th.muted; ctx.fillText('whole curve 2ϖ = 5.2441', ox, h - 8);
+}
+const psDlg = document.getElementById('ps'), psCv = document.getElementById('psCv'); let psP = 2;
+function psPaint() {
+  if (!psDlg.open) return;
+  // drawn at the size it is shown, so the labels are 14px on a phone and on a desk
+  const w = psCv.clientWidth, d = window.devicePixelRatio || 1; psCv.width = Math.round(w * d); psCv.height = Math.round(w * d);
+  const c2 = psCv.getContext('2d'); c2.setTransform(d, 0, 0, d, 0, 0);
+  const r = drawPeriodSquare(c2, w, psP, PS_THEME);
+  for (const [id, fn] of [['psTorus', drawTorus], ['psLemn', drawLemniscate]]) { const c = document.getElementById(id), cw = c.clientWidth, ch = c.clientHeight; c.width = Math.round(cw * d); c.height = Math.round(ch * d); const x = c.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); fn(x, cw, ch, psP, PS_THEME); }
+  document.getElementById('psTb').innerHTML = [[`a = ln ${psP} / ${psP - 1}`, r.a], [`${psP}·a`, psP * r.a], [`u = g(a) = g(${psP}·a)`, r.c], ['arc of the lemniscate out to radius 1/√u', r.zeta / 2], [`position of P${psP} on the edge, twice that`, r.zeta], ['as a part of the side 2ϖ', r.zeta / (2 * r.varpi)]].map(x => `<tr><td>${x[0]}</td><td>${x[1].toFixed(6)}</td></tr>`).join('');
+  document.querySelectorAll('[data-pst]').forEach(b => b.classList.toggle('on', +b.dataset.pst === psP));
+}
+function psOpen(p) { psP = p; if (!psDlg.open) psDlg.showModal(); psPaint(); }
+document.querySelectorAll('[data-ps]').forEach(b => b.addEventListener('click', () => psOpen(+b.dataset.ps)));
+document.querySelectorAll('[data-pst]').forEach(b => b.addEventListener('click', () => psOpen(+b.dataset.pst)));
+document.getElementById('psClose').addEventListener('click', () => psDlg.close());
+psDlg.addEventListener('click', e => { if (e.target === psDlg) psDlg.close(); });
+window.addEventListener('resize', psPaint);
+areaBtn.classList.add('on'); areaBtn.textContent = 'Measuring · tap two points';
+const params = new URLSearchParams(location.search);
+const initialView = params.get('view');
+const initialPrime = Number(params.get('prime'));
+setPrime(Math.max(0, PRIMES.findIndex(row => row.p === initialPrime)));
+setCoord('u'); setFold(true);
+setView(initialView === 'knots' || Object.hasOwn(VIEWS, initialView) ? initialView : 'plane');
+if (initialView === 'square' && [2, 3, 19].includes(initialPrime)) psOpen(initialPrime);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7322d96ceda1462',t:'MTc5ODgxMzM2Ng=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7322d96ceda1462',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

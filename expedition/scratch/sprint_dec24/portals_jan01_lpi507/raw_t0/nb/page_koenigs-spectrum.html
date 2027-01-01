@@ -1,0 +1,1522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koenigs spectrum: observables as Fourier series in the linearizing coordinate</title>
+<link rel="stylesheet" href="/house-style.css">
+<style>
+  /* House style (~/house-style/RULES.md) on the black ground. The faces, sizes, radius and
+     spacing come from /house-style.css; this block only swaps its colour tokens for their
+     dark-ground values. Old gold is the one accent, since the purple cannot be read on black. */
+  :root {
+    --accent: #d6bb79;
+    --on-accent: #0f0e16;
+    --bg: #0f0e16;
+    --line: #32313d;
+    --ink: #f9f7f1;
+    --muted: #dbd7cd;
+    --green-tint: #8fc9ae;  /* the dark green lifted until it reads on black: plot ink only, never text */
+    --mono: var(--font-code);
+    --control: 40px;
+  }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: var(--font-text); font-size: var(--size-base); line-height: var(--leading-body);
+    display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden;
+  }
+  /* placed by name: with two rows the open theory panel took the 1fr and was squeezed to a line */
+  body > header { grid-row: 1; } body > .theory { grid-row: 2; } body > main { grid-row: 3; }
+  /* an index at body size stops reading as one, and under 14px it breaks the floor: 14px, out of the line box */
+  sub, sup { font-size: var(--size-small); line-height: 0; }
+  i { font-family: inherit; font-style: italic; }
+  header {
+    display: flex; align-items: baseline; gap: var(--space-1) var(--space-3); flex-wrap: wrap;
+    padding: var(--pad); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: var(--size-h2); line-height: var(--leading-heading); margin: 0; }
+  header a.home { color: var(--muted); text-decoration: none; } header a.home:hover { color: var(--accent); }
+  header .thm { color: var(--muted); flex-basis: 100%; order: 1; }
+  header button { margin-left: auto; }
+  main { display: grid; grid-template-columns: 296px 1fr 440px; min-height: 0; }
+  aside { overflow-y: auto; min-height: 0; border-right: 1px solid var(--line); }
+  aside.right { border-right: 0; border-left: 1px solid var(--line); padding: var(--pad); }
+  .fnlist { padding: var(--space-1); display: flex; flex-direction: column; gap: var(--space-1); }
+  .fn {
+    text-align: left; background: none; border: 1px solid var(--line);
+    color: var(--ink); padding: var(--space-1) var(--space-2); border-radius: var(--radius); cursor: pointer;
+    font-family: var(--font-text); font-size: var(--size-base); line-height: var(--leading-body);
+  }
+  .fn:hover, .fn.active { border-color: var(--accent); }
+  .fn .name { font-weight: 600; }
+  .fn.active .name { color: var(--accent); }
+  .fn .formula { color: var(--muted); font-family: var(--mono); font-size: var(--size-small); letter-spacing: normal; }
+  .fn .lam { color: var(--muted); font-size: var(--size-small); }
+  .fn .lam b { color: var(--accent); font-weight: 600; }
+  section.stage { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; min-width: 0; }
+  .toolbar { display: flex; gap: var(--space-1) var(--space-2); align-items: center; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); color: var(--muted); flex-wrap: wrap; }
+  .toolbar .title { color: var(--ink); font-weight: 600; }
+  .toolbar .mono { font-family: var(--mono); font-size: var(--size-small); letter-spacing: normal; }
+  .canvaswrap { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; padding: var(--space-2); }
+  canvas.plane { background: var(--bg); outline: 1px solid var(--line); cursor: crosshair; touch-action: none; image-rendering: auto; }
+  #zcanvas { max-width: 100%; max-height: 100%; }
+  .progress { position: absolute; left: var(--space-2); right: var(--space-2); bottom: var(--space-2); height: 3px; background: transparent; }
+  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width 80ms linear; }
+  .hover { padding: var(--space-1) var(--space-2); border-top: 1px solid var(--line); color: var(--muted); font-family: var(--mono); font-size: var(--size-small); letter-spacing: normal; min-height: var(--control); white-space: pre; overflow: hidden; }
+  h3 { font-size: var(--size-h3); line-height: var(--leading-heading); color: var(--ink); margin: var(--space-4) 0 var(--space-2); }
+  /* a parenthesis after a heading is a caption, not part of the headline */
+  h3 .small { font-family: var(--font-text); font-weight: 400; line-height: var(--leading-body); }
+  #wcanvas { width: 100%; height: auto; display: block; cursor: zoom-in; }
+  #acanvas { width: 100%; height: auto; display: block; }
+  .row { display: flex; align-items: center; gap: var(--space-1); margin: var(--space-1) 0; flex-wrap: wrap; }
+  .row label { color: var(--muted); min-width: 80px; }
+  /* controls inherit neither face nor size: name both */
+  select, button, input {
+    font-family: var(--font-text); font-size: var(--size-small); line-height: var(--leading-body); color: var(--ink);
+  }
+  select, button, input[type=number], input[type=text] {
+    background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: var(--space-1) var(--space-2); min-height: var(--control);
+  }
+  button { cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .seg button { border: 0; padding: var(--space-1); min-height: 38px; background: none; color: var(--muted); }
+  .seg button.on { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  /* inline, not flex: a flex row would make each italic variable its own item and pull the formula apart */
+  .chk { display: inline-block; color: var(--ink); cursor: pointer; margin-right: var(--space-1); }
+  .chk input { margin: 0 var(--space-1) 0 0; vertical-align: -2px; width: 16px; height: 16px; }
+  .chk input, input[type=range] { accent-color: var(--accent); }
+  /* a readout is a column of figures on a rule, not a box: a 40px inset would leave it 25 characters wide */
+  .readout { font-family: var(--mono); font-size: var(--size-small); letter-spacing: normal; color: var(--ink); border-left: 1px solid var(--line); padding: 0 0 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .readout .k { color: var(--muted); }
+  .readout .ok { color: var(--accent); } .readout .warn { color: var(--ink); } .readout .bad { color: var(--ink); font-weight: 700; text-decoration: underline; }
+  .notes, .theory { color: var(--muted); }
+  .notes p, .theory p { margin: 0 0 var(--space-2); }
+  .theory { display: none; padding: var(--pad); border-bottom: 1px solid var(--line); column-count: 2; column-gap: var(--pad); max-height: 38vh; overflow-y: auto; }
+  .theory.open { display: block; }
+  .theory p { break-inside: avoid; }
+  .theory b, .notes b { color: var(--ink); }
+  .lampick { display: none; align-items: flex-start; gap: var(--space-2); }
+  .lampick.on { display: flex; }
+  #lamcanvas { border: 1px solid var(--line); border-radius: var(--radius); cursor: crosshair; touch-action: none; flex: none; }
+  .small { font-size: var(--size-small); color: var(--muted); }
+  kbd { font-family: var(--mono); font-size: var(--size-small); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 var(--space-1); }
+  .legend { display: flex; gap: var(--space-1) var(--space-2); flex-wrap: wrap; font-size: var(--size-small); color: var(--muted); margin-top: var(--space-1); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: var(--radius); margin-right: var(--space-1); vertical-align: -1px; }
+  .legend .esc::before { background: var(--bg); border: 1px solid var(--line); } .legend .nc::before { background: var(--line); } .legend .crit::before { background: var(--accent); } .legend .fp::before { background: var(--ink); }
+  aside.right > :first-child > h3:first-child, .lampick > h3, .sheet > :first-child > h3:first-child { margin-top: 0; }
+  .lampick { flex-direction: column; margin-top: var(--space-4); }
+  .pickrow { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-2); align-items: start; }
+  .pickrow #lamcanvas { grid-row: span 2; }
+  #wcanvas { touch-action: auto; }  /* wheel only, no pointer handlers: let a swipe on it scroll the page */
+  #egfIn { flex: 1; min-width: 0; font-family: var(--mono); letter-spacing: normal; }
+  .row .mono { font-family: var(--mono); font-size: var(--size-small); letter-spacing: normal; }
+  .grp > canvas:not(.plane) { margin-top: var(--space-2); }
+  .grp > .readout { margin-top: var(--space-2); }
+  .bar, .sheet { display: none; }
+
+  /* Below three columns' worth of width: two square tiles stacked (z-plane, then
+     w-plane), the read-only panels flowing underneath, and the controls in
+     fly-over sheets from a bottom bar. The house rules (16px floor, 2px corners,
+     no shadows) are enforced here; e2e/koenigs-mobile.spec.ts checks them. */
+  @media (max-width: 980px) {
+    /* --tile-fit is measured (see fitTile): the room between where the tile starts and the bar.
+       Two insets: text keeps 16px from the edge, the plots only 8px, because the tile is the
+       page and e2e pins it to within 30px of the full width. */
+    :root { --bar: 64px; --gut: 8px; --inset: 16px; --tile: min(calc(100vw - 2 * var(--gut)), calc(100svh - 150px), var(--tile-fit, 100vw)); }
+    html, body { height: auto; }
+    /* With a sheet open the tile shrinks to what is left above it (35% of the
+       screen), which only bites on tablets, where the tile is otherwise huge. */
+    body.sheeted { --tile: min(calc(100vw - 2 * var(--gut)), calc(65svh - var(--bar) - 2 * var(--gut))); }
+    body { display: block; overflow: visible; padding-bottom: var(--bar); }
+    header { padding: var(--inset); gap: var(--space-1) var(--space-2); align-items: center; }
+    header h1 { font-size: var(--size-h3); }
+    header .thm { display: none; }  /* the first theory paragraph says the same, one tap away */
+    .theory { column-count: 1; padding: var(--space-3) var(--inset); max-height: 60svh; }
+    main { display: block; }
+    aside.left { display: none; }
+    section.stage { display: block; }
+    .toolbar { padding: var(--space-1) var(--inset); gap: var(--space-1); }
+    #viewInfo, #timing { display: none; }
+    .toolbar .title { flex-basis: 100%; }
+    .toolbar > span[style] { display: none; }
+    .toolbar button { flex: 1; }
+    .wtile h3 .small { display: none; }  /* three lines between the tiles; the theory panel names the circles */
+    .canvaswrap { padding: var(--gut); }
+    .progress { left: var(--gut); right: var(--gut); bottom: var(--gut); }
+    /* Width-only sizing: the canvas attributes are square, so height follows. */
+    #zcanvas, #wcanvas { width: var(--tile); height: auto; max-width: none; max-height: none; margin: 0 auto; }
+    .hover { white-space: normal; min-height: 0; padding: var(--space-1) var(--inset); overflow-wrap: anywhere; }
+    aside.right { display: flex; flex-direction: column; border: 0; padding: 0 0 var(--space-3); }
+    aside.right > * { padding-inline: var(--inset); }
+    aside.right > .wtile { order: -1; padding: var(--space-2) var(--gut) 0; }
+    .wtile h3 { margin: 0 var(--gut) var(--space-1); }
+    .grp > canvas:not(#wcanvas), .grp > .readout { max-width: 640px; }
+
+    body, .small, .readout, .hover, kbd, .legend, .toolbar .mono, .row .mono, .fn .formula, .fn .lam,
+    select, button, input, #egfIn { font-size: var(--size-base); }
+    .seg { flex-wrap: wrap; }
+    .lampick.on { margin-top: 0; }
+    .pickrow { grid-template-columns: 1fr; }
+
+    .bar {
+      display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1); padding: var(--space-1);
+      position: fixed; left: 0; right: 0; bottom: 0; height: var(--bar); z-index: 3;
+      background: var(--bg); border-top: 1px solid var(--line);
+    }
+    .bar button { font-weight: 600; }
+    .bar button[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+    .sheet:not([hidden]) {
+      display: block; position: fixed; left: 0; right: 0; bottom: var(--bar); z-index: 2;
+      max-height: var(--sheet-h, 50svh); overflow-y: auto; overscroll-behavior: contain;
+      padding: var(--space-3) var(--inset); background: var(--bg); border-top: 1px solid var(--accent);
+    }
+    .sheet .fnlist { padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-1); }
+    .sheet .grp + .grp, .sheet .grp + .lampick, .sheet .lampick + .grp { margin-top: var(--space-3); }
+  }
+  @media (max-width: 600px) { header button { flex-basis: 100%; margin-left: 0; } }
+  /* between a phone and three columns there is room for the full 40px inset on the text */
+  @media (min-width: 601px) and (max-width: 980px) { :root { --inset: 40px; } }
+</style>
+<script src="/omicron.js" defer></script>
+</head>
+<body>
+
+<header>
+  <h1>Koenigs spectrum</h1>
+  <a class="home" href="/" title="back to the blog">nicholasbulka.com</a>
+  <a class="home" href="/koenigs-spectrum-double-cc-change/" title="two maps, one shared linear coordinate, and the bridge between them">double coordinate change</a>
+  <span class="thm">In the Koenigs coordinate any observable is a Taylor series Σ <i>c<sub>k</sub>w<sup>k</sup></i>; the <i>c<sub>k</sub></i> come from one FFT, and the dynamics multiplies them by <i>λ</i><sup>kt</sup>.</span>
+  <button id="theoryBtn">Theorem &amp; numerics</button>
+</header>
+<div class="theory" id="theory">
+  <p><b>The spectrum.</b> Let <i>f</i> have an attracting fixed point <i>p</i> with multiplier <i>λ</i> = <i>f</i>′(<i>p</i>), 0 &lt; |<i>λ</i>| &lt; 1, and Koenigs coordinate <i>φ</i> with <i>φ</i>∘<i>f</i> = <i>λφ</i>. For the composition operator <i>Ug</i> = <i>g</i>∘<i>f</i> one has <i>U</i>(<i>φ<sup>k</sup></i>) = (<i>λφ</i>)<sup>k</sup> = <i>λ<sup>k</sup>φ<sup>k</sup></i>: the powers of <i>φ</i> are eigenfunctions with eigenvalues <i>λ<sup>k</sup></i>. This is the Koopman spectrum of the fixed point (Mezić 2005; Mauroy, Mezić, Moehlis 2013). If <i>g</i> is holomorphic on the Koenigs disk, then <i>G</i> = <i>g</i>∘<i>ψ</i> with <i>ψ</i> = <i>φ</i><sup>−1</sup> has a Taylor series Σ <i>c<sub>k</sub>w<sup>k</sup></i>, and <i>g</i>(<i>f</i><sup> n</sup>(<i>z</i>)) = Σ <i>c<sub>k</sub></i> <i>λ</i><sup>nk</sup> <i>φ</i>(<i>z</i>)<sup>k</sup>: the time series of any observable along any orbit is a sum of geometric sequences with ratios <i>λ</i>, <i>λ</i><sup>2</sup>, <i>λ</i><sup>3</sup>, …, and the same formula with real <i>t</i> in place of <i>n</i> flows the observable by a fractional number of steps.</p>
+  <p><b>The FFT.</b> By Cauchy’s formula <i>c<sub>k</sub></i> is an integral of <i>G</i>(<i>w</i>)<i>w</i><sup>−k−1</sup> around a circle |<i>w</i>| = <i>r</i>. Sampled at <i>N</i> equispaced angles that integral is a discrete Fourier transform: <i>c<sub>k</sub></i> ≈ (1/<i>Nr<sup>k</sup></i>) Σ<sub>j</sub> <i>G</i>(<i>re</i><sup>iθ<sub>j</sub></sup>) <i>e</i><sup>−2πijk/N</sup>, with aliasing error (<i>r</i>/<i>r</i>*)<sup>N</sup>. The samples <i>G</i>(<i>re</i><sup>iθ<sub>j</sub></sup>) = <i>g</i>(<i>ψ</i>(<i>re</i><sup>iθ<sub>j</sub></sup>)) need <i>ψ</i> on the circle, which is found by Newton’s method on <i>φ</i>, continued outward along each ray from <i>p</i>; those <i>N</i> points are the green dots on the left.</p>
+  <p><b>The Koenigs radius.</b> <i>ψ</i> extends exactly to the disk |<i>w</i>| &lt; <i>r</i>* whose edge is reached by the image of a singular value: for a map with critical points, <i>r</i>* = min |<i>φ</i>(critical value)| / |<i>λ</i>|; for a map with an asymptotic value instead (the exponential family, <i>e</i><sup>−z</sup>) it is found here by continuing <i>ψ</i> outward until Newton fails. The gold curve is the pull-back of that circle to the <i>z</i>-plane. Inside it the spectral reconstruction converges; the error of the <i>K</i>-mode truncation is about (|<i>φ</i>(<i>z</i>)|/<i>r</i>*)<sup>K</sup>, which is what the <b>error</b> mode paints, with a contour every two decades. Outside it the series diverges, so the picture shows exactly how much of the Fatou component the spectrum can speak for: the gold curve passes through the critical points and the Julia set lies beyond.</p>
+  <p><b>What the modes do.</b> <b>observable</b> paints <i>g</i>(<i>f</i><sup> t</sup>(<i>z</i>)) by domain colouring (hue = argument, bands = modulus doubling), computed by iterating when <i>t</i> is a non-negative integer. <b>reconstruction</b> paints Σ<sub>k&lt;K</sub> <i>c<sub>k</sub></i>(<i>λ<sup>t</sup>φ</i>(<i>z</i>))<sup>k</sup>, which is the same function inside the Koenigs disk, flowed by any real <i>t</i>, from <i>K</i> numbers. <b>error</b> paints their difference. <b>phase</b> is the plain Koenigs picture of the companion page for orientation. The right-hand <i>w</i>-plane shows <i>G<sub>K</sub></i>(<i>λ<sup>t</sup>w</i>) itself, the Koenigs disk (gold) and the FFT circle (green); the bar chart is |<i>c<sub>k</sub></i>| on a log scale with the modes in use in gold; clicking a point draws its orbit and compares the direct values <i>g</i>(<i>f</i><sup> n</sup><i>z</i><sub>0</sub>) with the prediction from the spectrum, step by step.</p>
+  <p><b>Chirp-z, and an honest caveat.</b> Along an orbit the nodes <i>λ</i><sup>n</sup><i>φ</i>(<i>z</i><sub>0</sub>) form a geometric spiral, so the prediction for all <i>n</i> at once is a chirp-z transform of the coefficients, which Bluestein’s identity turns into a convolution computable by FFTs in <i>O</i>((<i>N</i>+<i>K</i>) log(<i>N</i>+<i>K</i>)). That is exact in exact arithmetic. In floating point the chirp factors <i>λ</i><sup>n²/2</sup> span hundreds of orders of magnitude for |<i>λ</i>| ≈ 0.5 and the method fails; it is usable only when |<i>λ</i>| is very close to 1. This page therefore evaluates the sum directly, which with <i>K</i> ≤ 64 costs nothing.</p>
+  <p><b>Observables as data.</b> The exponential generating function Σ <i>a<sub>n</sub>z<sup>n</sup></i>/<i>n</i>! turns any sequence into an entire observable (the default is the Fibonacci numbers); the Dirichlet polynomial Σ<sub>n≤M</sub> <i>n</i><sup>−z</sup> is a truncated Dirichlet series. Their spectra |<i>c<sub>k</sub></i>| say how the fixed point “sees” the data: the slower the decay, the more modes the dynamics needs to carry the observable, and the smaller the region of the plane where a given <i>K</i> suffices.</p>
+</div>
+
+<main>
+  <aside class="left"><div class="fnlist" id="fnlist"></div></aside>
+
+  <section class="stage">
+    <div class="toolbar">
+      <span class="title" id="fnTitle"></span>
+      <span class="mono" id="viewInfo"></span>
+      <span class="mono" id="timing"></span>
+      <span style="margin-left:auto"></span>
+      <button id="resetBtn">Reset view</button>
+      <button id="pngBtn">Download PNG</button>
+    </div>
+    <div class="canvaswrap">
+      <canvas id="zcanvas" class="plane" width="640" height="640"></canvas>
+      <div class="progress"><div id="progress"></div></div>
+    </div>
+    <div class="hover" id="hover">move over the plane</div>
+  </section>
+
+  <!-- Grouped so the mobile layout can lift the .ctl groups into the controls
+       sheet and put .wtile directly under the z-plane, without a second copy
+       of any control. -->
+  <aside class="right">
+    <div class="grp ctl">
+    <h3>Observable</h3>
+    <div class="row"><label>g(z)</label>
+      <select id="obsSel"><option value="id">identity  z</option><option value="exp" selected>exponential  e^z</option><option value="sq">square  z²</option><option value="sin">sine  sin z</option><option value="egf">EGF  Σ aₙ zⁿ/n!</option><option value="dir">Dirichlet  Σ n^(−z)</option></select></div>
+    <div class="row" id="egfRow"><label>aₙ</label><input id="egfIn" type="text" title="coefficients a_0, a_1, ... of the exponential generating function"></div>
+    <div class="row" id="dirRow"><label>M</label><input id="dirIn" type="number" min="1" max="200" style="width:70px" title="number of terms n^(-z), n = 1..M"></div>
+    </div>
+
+    <div class="grp wtile">
+    <h3>Spectrum <span class="small">(the <i>w</i>-plane: <i>G<sub>K</sub></i>(<i>λ<sup>t</sup>w</i>), gold: Koenigs disk, green: FFT circle)</span></h3>
+    <canvas id="wcanvas" class="plane" width="320" height="320"></canvas>
+    </div>
+    <div class="grp">
+    <canvas id="speccanvas" width="480" height="200" style="width:100%;height:auto;display:block"></canvas>
+    <div class="readout" id="specReadout"></div>
+    </div>
+    <div class="grp ctl">
+    <div class="row" style="margin-top:16px"><label>modes K</label><input id="kIn" type="range" min="1" max="64" step="1" style="flex:1"><span class="mono" id="kVal" style="min-width:24px"></span></div>
+    <div class="row"><label>flow t</label><input id="tIn" type="range" min="-3" max="8" step="0.05" style="flex:1"><span class="mono" id="tVal" style="min-width:36px"></span></div>
+    <div class="row"><label>FFT circle</label>
+      <select id="rIn"><option value="0.5">0.5 r*</option><option value="0.6">0.6 r*</option><option value="0.7" selected>0.7 r*</option><option value="0.8">0.8 r*</option><option value="0.9">0.9 r*</option></select>
+      <label style="min-width:0">N</label><select id="nSel"><option>128</option><option selected>256</option><option>512</option></select></div>
+    </div>
+
+    <div class="lampick ctl" id="lampick">
+      <h3>Multiplier <i>λ</i></h3>
+      <div class="pickrow">
+        <canvas id="lamcanvas" width="150" height="150"></canvas>
+        <div class="small">Drag inside the unit disk. The family is re-linearized live and the spectrum recomputed.</div>
+        <div class="readout" id="lamReadout"></div>
+      </div>
+    </div>
+
+    <div class="grp">
+    <h3>Fixed point &amp; multiplier</h3>
+    <div class="readout" id="fpReadout"></div>
+    </div>
+
+    <div class="grp ctl">
+    <h3>Drawing</h3>
+    <div class="row"><label>Colour</label>
+      <span class="seg" id="modeSeg"><button data-v="g">observable</button><button data-v="recon">reconstruction</button><button data-v="error">error</button><button data-v="phase">phase</button></span></div>
+    <div class="row"><label>Curves</label>
+      <label class="chk"><input type="checkbox" id="diskChk" checked> Koenigs disk |<i>φ</i>| = <i>r</i>*</label>
+      <label class="chk"><input type="checkbox" id="circChk" checked> FFT circle</label>
+      <label class="chk"><input type="checkbox" id="bandsChk"> |<i>φ</i>| = |<i>λ</i>|<sup>k</sup></label></div>
+    <div class="row"><label>Markers</label>
+      <label class="chk"><input type="checkbox" id="markChk" checked> <i>p</i>, critical points, samples</label></div>
+    <div class="row"><label>Resolution</label>
+      <select id="resSel"><option>400</option><option>640</option><option selected>800</option><option>1000</option><option>1400</option></select>
+      <label style="min-width:0">Max iter</label>
+      <select id="iterSel"><option>300</option><option selected>800</option><option>2000</option><option>5000</option></select></div>
+    </div>
+
+    <div class="grp">
+    <h3>Orbit check <span class="small">(direct <i>g</i>(<i>f</i><sup> n</sup><i>z</i><sub>0</sub>) against the spectral prediction)</span></h3>
+    <canvas id="seriescanvas" width="480" height="260" style="width:100%;height:auto;display:block"></canvas>
+    <div class="readout" id="orbitReadout">click a point in the z-plane</div>
+
+    <h3>About this map</h3>
+    <div class="notes" id="notes"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- Mobile only. Non-modal on purpose: the sheet covers the lower half, so the
+     z-plane stays in view while a control is being moved. -->
+<div class="sheet" id="sheet-maps" role="region" aria-label="maps" hidden></div>
+<div class="sheet" id="sheet-ctl" role="region" aria-label="controls" hidden></div>
+<nav class="bar" aria-label="panels">
+  <button type="button" data-sheet="sheet-maps" aria-expanded="false" aria-controls="sheet-maps">maps</button>
+  <button type="button" data-sheet="sheet-ctl" aria-expanded="false" aria-controls="sheet-ctl">controls</button>
+</nav>
+
+<!-- The math core. Plain script text: evaluated on the main thread and also handed to workers, so it must be self-contained. -->
+<script id="core" type="text/plain">
+// ---------- complex helpers, out-parameter style (o = [re, im]) ----------
+function cexp(r, i, o) { const e = Math.exp(r); o[0] = e * Math.cos(i); o[1] = e * Math.sin(i); }
+function csin(r, i, o) { o[0] = Math.sin(r) * Math.cosh(i); o[1] = Math.cos(r) * Math.sinh(i); }
+function ccos(r, i, o) { o[0] = Math.cos(r) * Math.cosh(i); o[1] = -Math.sin(r) * Math.sinh(i); }
+function ccosh(r, i, o) { o[0] = Math.cosh(r) * Math.cos(i); o[1] = Math.sinh(r) * Math.sin(i); }
+function csinh(r, i, o) { o[0] = Math.sinh(r) * Math.cos(i); o[1] = Math.cosh(r) * Math.sin(i); }
+function clog(r, i, o) {            // principal branch, cut along the negative real axis
+  const m2 = r * r + i * i;
+  o[0] = m2 > 0 ? 0.5 * Math.log(m2) : -700; o[1] = Math.atan2(i, r);
+}
+function csqrt(r, i, o) {           // principal branch, cut along the negative real axis; stable form (no cancellation)
+  const m = Math.hypot(r, i);
+  if (m === 0) { o[0] = 0; o[1] = 0; return; }
+  if (r >= 0) { const sr = Math.sqrt((m + r) / 2); o[0] = sr; o[1] = i / (2 * sr); }
+  else { const t = Math.sqrt((m - r) / 2); o[0] = Math.abs(i) / (2 * t); o[1] = (i < 0 || (i === 0 && 1 / i < 0)) ? -t : t; }
+}
+function cdiv(ar, ai, br, bi, o) { const d = br * br + bi * bi; o[0] = (ar * br + ai * bi) / d; o[1] = (ai * br - ar * bi) / d; }
+function crecip(r, i, o) {          // 1/z with the pole sent far away and infinity sent to 0
+  const m2 = r * r + i * i;
+  if (m2 < 1e-300) { o[0] = 1e150; o[1] = 0; return; }
+  if (m2 > 1e300) { o[0] = 0; o[1] = 0; return; }
+  o[0] = r / m2; o[1] = -i / m2;
+}
+const PI = Math.PI;
+
+// ---------- the catalogue ----------
+// Each entry builds a spec {f, df, guess, view, critical, others} from the family parameter
+// lam = [re, im] (ignored by the non-parametric maps). f and df write into o.
+const CATALOG = [
+  {
+    id: 'cos', name: 'cos z', formula: 'f(z) = cos z', family: false,
+    notes: '<p><i>p</i> = 0.739085… is the Dottie number, the unique real fixed point of cos. <i>λ</i> = −sin <i>p</i> ≈ −0.6736 is real and negative, so in Koenigs coordinates <i>f</i> is the flip <i>w</i> ↦ <i>λw</i> through 0: each fundamental band is sent to the next one on the opposite side of <i>p</i>.</p><p>The critical points of cos are the multiples of π (marked). The accent curve through 0 and through π is the level where the closed curves first cross.</p>',
+    build() {
+      return {
+        f(r, i, o) { ccos(r, i, o); },
+        df(r, i, o) { csin(r, i, o); o[0] = -o[0]; o[1] = -o[1]; },
+        guess: [0.74, 0], view: { cx: 0.74, cy: 0, half: 2.6 },
+        critical: [[0, 0], [PI, 0], [-PI, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'expneg', name: 'e^(−z)', formula: 'f(z) = e^(−z)', family: false,
+    notes: '<p><i>p</i> = Ω = 0.567143… is the omega constant, Lambert W(1), the solution of <i>e</i><sup>−Ω</sup> = Ω; <i>λ</i> = −<i>e</i><sup>−<i>p</i></sup> = −Ω.</p><p><i>e</i><sup>−<i>z</i></sup> has no critical points at all, so neither does <i>φ</i>: every level set is a smooth 1-manifold with no pinching anywhere. Far from <i>p</i> the level sets are not closed curves but arcs running out to the Julia set. The only singular value is the asymptotic value 0, approached as Re <i>z</i> → +∞.</p>',
+    build() {
+      return {
+        f(r, i, o) { cexp(-r, -i, o); },
+        df(r, i, o) { cexp(-r, -i, o); o[0] = -o[0]; o[1] = -o[1]; },
+        guess: [0.57, 0], view: { cx: 0.6, cy: 0, half: 3.2 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'expfam', name: 'a·e^z', formula: 'f(z) = a·e^z,  a = λe^(−λ)', family: true, defaultLam: [0.5, 0.3],
+    notes: '<p>The exponential family. If <i>p</i> is a fixed point of <i>a·e</i><sup><i>z</i></sup> then the multiplier is <i>a·e</i><sup><i>p</i></sup> = <i>p</i>: the fixed point <b>is</b> the multiplier. So the picker sets <i>p</i> = <i>λ</i> and <i>a</i> = <i>λe</i><sup>−<i>λ</i></sup> follows; the white dot moves with it.</p><p>No critical points, one asymptotic value (0), so <i>φ</i> has no critical points and nothing pinches; a complex <i>λ</i> gives pure spirals. Try <i>λ</i> near the unit circle to watch the bands widen as linearization slows down.</p>',
+    build(lam) {
+      const a = [0, 0]; cexp(-lam[0], -lam[1], a);
+      const ar = a[0] * lam[0] - a[1] * lam[1], ai = a[0] * lam[1] + a[1] * lam[0];   // a = λ e^{−λ}
+      const t = [0, 0];
+      return {
+        f(r, i, o) { cexp(r, i, t); o[0] = ar * t[0] - ai * t[1]; o[1] = ar * t[1] + ai * t[0]; },
+        df(r, i, o) { cexp(r, i, t); o[0] = ar * t[0] - ai * t[1]; o[1] = ar * t[1] + ai * t[0]; },
+        guess: [lam[0], lam[1]], view: { cx: lam[0], cy: lam[1], half: 3.2 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'sinc', name: 'sinc z', formula: 'f(z) = sin z / z', family: false,
+    notes: '<p>sinc is entire with sinc(0) = 1. Its real attracting fixed point is <i>p</i> ≈ 0.8767 with <i>λ</i> = (<i>p</i> cos <i>p</i> − sin <i>p</i>)/<i>p</i><sup>2</sup> ≈ −0.27, a fast contraction, so the fundamental bands are thin and many fit in view.</p><p>Critical points: 0 and the roots of tan <i>z</i> = <i>z</i>, ±4.4934, ±7.7253, … (marked).</p>',
+    build() {
+      const s = [0, 0], c = [0, 0];
+      return {
+        f(r, i, o) {
+          if (r * r + i * i < 1e-8) { o[0] = 1 - (r * r - i * i) / 6; o[1] = -(2 * r * i) / 6; return; }
+          csin(r, i, s); cdiv(s[0], s[1], r, i, o);
+        },
+        df(r, i, o) {
+          if (r * r + i * i < 1e-8) { o[0] = -r / 3; o[1] = -i / 3; return; }
+          csin(r, i, s); ccos(r, i, c);
+          const nr = r * c[0] - i * c[1] - s[0], ni = r * c[1] + i * c[0] - s[1];   // z cos z − sin z
+          const z2r = r * r - i * i, z2i = 2 * r * i;
+          cdiv(nr, ni, z2r, z2i, o);
+        },
+        guess: [0.88, 0], view: { cx: 1.0, cy: 0, half: 5.2 },
+        critical: [[0, 0], [4.493409458, 0], [-4.493409458, 0], [7.725251837, 0], [-7.725251837, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'gauss', name: 'e^(−z²)', formula: 'f(z) = e^(−z²)', family: false,
+    notes: '<p>The Gaussian: <i>p</i> ≈ 0.6529 solves <i>e</i><sup>−<i>p</i>²</sup> = <i>p</i>, and <i>λ</i> = −2<i>p</i><sup>2</sup> ≈ −0.853, the slowest contraction on this page. Slow contraction means wide fundamental bands and a large <i>n</i> in the limit; the picture is just as exact, it only costs more iterations.</p><p>One critical point, 0, whose accent curve is the first figure-eight.</p>',
+    build() {
+      return {
+        f(r, i, o) { cexp(-(r * r - i * i), -2 * r * i, o); },
+        df(r, i, o) { cexp(-(r * r - i * i), -2 * r * i, o); const er = o[0], ei = o[1]; o[0] = -2 * (r * er - i * ei); o[1] = -2 * (r * ei + i * er); },
+        guess: [0.65, 0], view: { cx: 0.6, cy: 0, half: 2.3 },
+        critical: [[0, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'logistic', name: 'logistic, r = 2.8', formula: 'f(z) = r·z(1 − z)', family: false,
+    notes: '<p>The logistic map with <i>r</i> = 2.8: <i>p</i> = 1 − 1/<i>r</i>, <i>λ</i> = 2 − <i>r</i> = −0.8. The period-doubling cascade begins at <i>r</i> = 3, exactly where <i>λ</i> reaches −1 and Koenigs’ theorem stops applying.</p><p>Critical point ½. Points outside the basin escape to ∞ quadratically; the boundary is a Julia set.</p>',
+    build() {
+      const R = 2.8;
+      return {
+        f(r, i, o) { o[0] = R * (r - (r * r - i * i)); o[1] = R * (i - 2 * r * i); },
+        df(r, i, o) { o[0] = R * (1 - 2 * r); o[1] = R * (-2 * i); },
+        guess: [0.64, 0], view: { cx: 0.5, cy: 0, half: 1.3 },
+        critical: [[0.5, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'ricker', name: 'Ricker, r = 1.5', formula: 'f(z) = z·e^(r(1 − z))', family: false,
+    notes: '<p>Ricker’s stock-recruitment map with <i>r</i> = 1.5: the carrying capacity <i>p</i> = 1 is fixed and <i>λ</i> = 1 − <i>r</i> = −0.5. Critical point 1/<i>r</i>.</p><p>Unlike the logistic map the left side of the plane is also interesting: Re <i>z</i> → −∞ blows up through the exponential, and the preimages of that region thread through the basin.</p>',
+    build() {
+      const R = 1.5, e = [0, 0];
+      return {
+        f(r, i, o) { cexp(R * (1 - r), -R * i, e); o[0] = r * e[0] - i * e[1]; o[1] = r * e[1] + i * e[0]; },
+        df(r, i, o) { cexp(R * (1 - r), -R * i, e); const ur = 1 - R * r, ui = -R * i; o[0] = e[0] * ur - e[1] * ui; o[1] = e[0] * ui + e[1] * ur; },
+        guess: [1, 0], view: { cx: 1, cy: 0, half: 2.1 },
+        critical: [[1 / R, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'agnesi', name: '1/(1 + z²)', formula: 'f(z) = 1/(1 + z²)', family: false,
+    notes: '<p>A rational map of degree 2. <i>p</i> ≈ 0.6823 is the real root of <i>p</i><sup>3</sup> + <i>p</i> = 1 and <i>λ</i> = −2<i>p</i><sup>3</sup> ≈ −0.635.</p><p>The poles ±<i>i</i> go to ∞, ∞ goes to 0, and 0 is in the basin, so the poles are in the basin too: <i>φ</i> is finite there even though <i>f</i> is not. Critical point 0.</p>',
+    build() {
+      return {
+        f(r, i, o) { crecip(1 + r * r - i * i, 2 * r * i, o); },
+        df(r, i, o) {
+          const dr = 1 + r * r - i * i, di = 2 * r * i;         // −2z / (1+z²)²
+          const qr = dr * dr - di * di, qi = 2 * dr * di;
+          cdiv(-2 * r, -2 * i, qr, qi, o);
+        },
+        guess: [0.68, 0], view: { cx: 0.5, cy: 0, half: 2.4 },
+        critical: [[0, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'quad', name: 'λz + z²', formula: 'f(z) = λz + z²', family: true, defaultLam: [0.7, 0.4],
+    notes: '<p>The quadratic family in Koenigs normal form, conjugate to <i>z</i><sup>2</sup> + <i>c</i> with <i>c</i> = <i>λ</i>/2 − <i>λ</i><sup>2</sup>/4. The fixed point is 0 for every <i>λ</i>; the picker keeps |<i>λ</i>| &lt; 1 so it stays attracting. Critical point −<i>λ</i>/2.</p><p>This is the map the first version of this page drew with 15 iterations and no correction; compare the spirals now that the limit is taken to 10<sup>−10</sup>.</p>',
+    build(lam) {
+      const lr = lam[0], li = lam[1];
+      return {
+        f(r, i, o) { o[0] = lr * r - li * i + r * r - i * i; o[1] = lr * i + li * r + 2 * r * i; },
+        df(r, i, o) { o[0] = lr + 2 * r; o[1] = li + 2 * i; },
+        guess: [0, 0], view: { cx: 0, cy: 0, half: 1.35 },
+        critical: [[-lr / 2, -li / 2]], others: [],
+      };
+    },
+  },
+  {
+    id: 'cubic', name: 'λz + z³', formula: 'f(z) = λz + z³', family: true, defaultLam: [0, 0.6],
+    notes: '<p>An odd map, so <i>φ</i> is odd and every picture is symmetric under <i>z</i> ↦ −<i>z</i>. With <i>λ</i> purely imaginary, <i>f</i> turns Koenigs coordinates by a quarter turn each step while shrinking them.</p><p>Two critical points ±√(−<i>λ</i>/3), and the accent curve through them is a double figure-eight.</p>',
+    build(lam) {
+      const lr = lam[0], li = lam[1], c = [0, 0]; csqrt(-lr / 3, -li / 3, c);
+      return {
+        f(r, i, o) { o[0] = lr * r - li * i + r * r * r - 3 * r * i * i; o[1] = lr * i + li * r + 3 * r * r * i - i * i * i; },
+        df(r, i, o) { o[0] = lr + 3 * (r * r - i * i); o[1] = li + 3 * (2 * r * i); },
+        guess: [0, 0], view: { cx: 0, cy: 0, half: 1.4 },
+        critical: [[c[0], c[1]], [-c[0], -c[1]]], others: [],
+      };
+    },
+  },
+  {
+    id: 'blaschke', name: 'Blaschke product', formula: 'f(z) = z(z + λ)/(1 + λ̄z)', family: true, defaultLam: [0.5, 0],
+    notes: '<p>A degree-2 Blaschke product, with the picker setting <i>λ</i> anywhere in the disk. For every such <i>λ</i> it maps the unit disk onto itself and the unit circle onto itself, so the basin of 0 is exactly the open disk and the Julia set is exactly the unit circle. Nothing here is fractal: the gray outside is the basin of ∞, the mirror image.</p><p><i>f</i>′(0) = <i>λ</i>. The one critical point inside the disk is (−1 + √(1 − |<i>λ</i>|<sup>2</sup>))/<i>λ̄</i>; the accent curve through it is the single pinch, and everything inside that curve is a true Jordan curve, exactly as the theorem says.</p>',
+    build(lam) {
+      const lr = lam[0], li = lam[1], m2 = lr * lr + li * li;
+      const c = [0, 0]; cdiv(-1 + Math.sqrt(Math.max(0, 1 - m2)), 0, lr, -li, c);   // (−1 + √(1−|λ|²)) / conj(λ)
+      return {
+        f(r, i, o) {
+          const nr = r * r - i * i + lr * r - li * i, ni = 2 * r * i + lr * i + li * r;   // z² + λz
+          cdiv(nr, ni, 1 + lr * r + li * i, lr * i - li * r, o);                         // over 1 + conj(λ)z
+        },
+        df(r, i, o) {
+          const z2r = r * r - i * i, z2i = 2 * r * i;
+          const nr = lr * z2r + li * z2i + 2 * r + lr, ni = lr * z2i - li * z2r + 2 * i + li;   // conj(λ)z² + 2z + λ
+          const dr = 1 + lr * r + li * i, di = lr * i - li * r;
+          cdiv(nr, ni, dr * dr - di * di, 2 * dr * di, o);
+        },
+        guess: [0, 0], view: { cx: 0, cy: 0, half: 1.25 },
+        critical: [[c[0], c[1]]], others: [],
+      };
+    },
+  },
+  {
+    id: 'newton', name: 'Newton, double root', formula: 'N(z) = z − (z−1)²(z+1) / g′(z)', family: false,
+    notes: '<p>Newton’s method for <i>g</i>(<i>z</i>) = (<i>z</i> − 1)<sup>2</sup>(<i>z</i> + 1), i.e. <i>N</i>(<i>z</i>) = <i>z</i> − (<i>z</i><sup>2</sup> − 1)/(3<i>z</i> + 1). At the simple root −1 Newton is superattracting (<i>λ</i> = 0, Böttcher, not Koenigs; drawn gray). At the double root 1 the multiplier is 1 − 1/2 = ½, so this fixed point is Koenigs: that is precisely why Newton converges only linearly on a multiple root.</p><p>Critical points of <i>N</i>: 1/3 and −1. The pole −1/3 goes to ∞, which is repelling for Newton maps, so its preimages come back in.</p>',
+    build() {
+      return {
+        f(r, i, o) {
+          const nr = r * r - i * i - 1, ni = 2 * r * i, dr = 3 * r + 1, di = 3 * i;
+          const d2 = dr * dr + di * di;
+          if (d2 < 1e-300) { o[0] = 1e150; o[1] = 0; return; }
+          o[0] = r - (nr * dr + ni * di) / d2; o[1] = i - (ni * dr - nr * di) / d2;
+        },
+        df(r, i, o) {
+          const nr = 3 * (r * r - i * i) + 2 * r + 3, ni = 3 * (2 * r * i) + 2 * i;    // 1 − (3z²+2z+3)/(3z+1)²
+          const dr = 3 * r + 1, di = 3 * i;
+          cdiv(nr, ni, dr * dr - di * di, 2 * dr * di, o);
+          o[0] = 1 - o[0]; o[1] = -o[1];
+        },
+        guess: [1, 0], view: { cx: 0.5, cy: 0, half: 2.2 },
+        critical: [[1 / 3, 0], [-1, 0]], others: [[-1, 0]],
+      };
+    },
+  },
+  {
+    id: 'radical', name: '√(1 + z)', formula: 'f(z) = √(1 + z)  (principal branch)', family: false,
+    notes: '<p>The nested radical √(1 + √(1 + √(1 + …))) converges to the golden ratio <i>p</i> = 1.618…, and <i>λ</i> = 1/(2<i>p</i>) ≈ 0.309 is real and positive, so the rays arg <i>φ</i> = const are themselves invariant: no spiralling at all.</p><p>No critical points. The principal branch is discontinuous across the cut (−∞, −1], and so is the picture; on each side <i>φ</i> is holomorphic.</p>',
+    build() {
+      const s = [0, 0];
+      return {
+        f(r, i, o) { csqrt(1 + r, i, o); },
+        df(r, i, o) { csqrt(1 + r, i, s); cdiv(1, 0, 2 * s[0], 2 * s[1], o); },
+        guess: [1.6, 0], view: { cx: 0.8, cy: 0, half: 4.2 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'mobius', name: '1 + 1/z', formula: 'f(z) = 1 + 1/z', family: false,
+    notes: '<p>The continued fraction 1 + 1/(1 + 1/(1 + …)) for the golden ratio. This is a Möbius map, so its Koenigs function is Möbius too: <i>φ</i>(<i>z</i>) = √5·(<i>z</i> − <i>p</i>)/(<i>z</i> − <i>q</i>) with <i>q</i> = −1/<i>p</i> the repelling fixed point, and <i>λ</i> = −1/<i>p</i><sup>2</sup> ≈ −0.382.</p><p>So every level curve is a genuine circle (the coaxal family with limit points <i>p</i> and <i>q</i>) and every ray is a circular arc from <i>p</i> to <i>q</i>. A control case: the renderer draws exactly what the formula predicts, and the basin is the whole plane minus <i>q</i> and its preimages.</p>',
+    build() {
+      const t = [0, 0];
+      return {
+        f(r, i, o) { crecip(r, i, o); o[0] += 1; },
+        df(r, i, o) { crecip(r, i, t); o[0] = -(t[0] * t[0] - t[1] * t[1]); o[1] = -(2 * t[0] * t[1]); },
+        guess: [1.6, 0], view: { cx: 0.5, cy: 0, half: 3.0 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'log', name: 'log z', formula: 'f(z) = log z  (principal branch)', family: false,
+    notes: '<p>Iterating the logarithm converges, from almost every start, to the complex fixed point <i>p</i> = −W(−1) ≈ 0.3181 + 1.3372<i>i</i>, and <i>λ</i> = 1/<i>p</i> ≈ 0.168 − 0.708<i>i</i> has |<i>λ</i>| ≈ 0.728 and argument −76.6°: a strong spiral. Because log <i>z̄</i> = conj(log <i>z</i>), the conjugate point <i>p̄</i> is a second attracting fixed point and the whole lower half-plane is its basin, drawn gray here: the picture below the axis is the mirror image of the one above.</p><p>No critical points; the branch cut (−∞, 0] shows as a seam, and 0 itself is sent far to the left and then back into the basin.</p>',
+    build() {
+      return {
+        f(r, i, o) { clog(r, i, o); },
+        df(r, i, o) { crecip(r, i, o); },
+        guess: [0.3181, 1.3372], view: { cx: 0.3, cy: 1.35, half: 2.6 },
+        critical: [], others: [[0.318131505, -1.337235701]],
+      };
+    },
+  },
+  {
+    id: 'sqrt', name: '√z', formula: 'f(z) = √z  (principal branch)', family: false,
+    notes: '<p>Repeated square roots converge to 1 with <i>λ</i> = ½. A second control case: the Koenigs function is known in closed form, <i>φ</i>(<i>z</i>) = log <i>z</i>, since log √<i>z</i> = ½ log <i>z</i> and log′(1) = 1. So every level curve here is a curve |log <i>z</i>| = <i>r</i>, and the renderer can be checked against it.</p><p>No critical points; the branch cut (−∞, 0] is a seam. The origin is also fixed, but √ pushes everything near it away toward 1.</p>',
+    build() {
+      const s = [0, 0];
+      return {
+        f(r, i, o) { csqrt(r, i, o); },
+        df(r, i, o) { csqrt(r, i, s); cdiv(1, 0, 2 * s[0], 2 * s[1], o); },
+        guess: [1, 0], view: { cx: 0.9, cy: 0, half: 2.6 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'tower', name: '(√2)^z', formula: 'f(z) = (√2)^z = e^(z·ln√2)', family: false,
+    notes: '<p>Euler’s power tower: √2^(√2^(√2^…)) converges to 2, because 2 is a fixed point of <i>z</i> ↦ (√2)<sup><i>z</i></sup> with <i>λ</i> = 2 ln √2 = ln 2 ≈ 0.693. The other real fixed point, 4, is repelling, which is why the tower never reaches it.</p><p>This is the exponential family in disguise: no critical points, asymptotic value 0, nothing pinches. <i>λ</i> is real and positive, so the rays are invariant and nothing spirals.</p>',
+    build() {
+      const B = Math.LN2 / 2;
+      return {
+        f(r, i, o) { cexp(B * r, B * i, o); },
+        df(r, i, o) { cexp(B * r, B * i, o); o[0] *= B; o[1] *= B; },
+        guess: [2, 0], view: { cx: 2.2, cy: 0, half: 4 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'sigmoid', name: 'logistic sigmoid', formula: 'σ(z) = 1/(1 + e^(−z))', family: false,
+    notes: '<p>The sigmoid has one real fixed point <i>p</i> ≈ 0.6590, and since <i>σ</i>′ = <i>σ</i>(1 − <i>σ</i>) its multiplier is <i>λ</i> = <i>p</i>(1 − <i>p</i>) ≈ 0.2247: a fast, real, positive contraction, so the bands are thin and the rays are invariant.</p><p><i>σ</i>′ never vanishes, so <i>φ</i> has no critical points and no level curve pinches. The poles at ±<i>iπ</i>, ±3<i>iπ</i>, … are sent to ∞ and out of the basin: those are the gray channels.</p>',
+    build() {
+      const e = [0, 0], s = [0, 0];
+      return {
+        f(r, i, o) { cexp(-r, -i, e); crecip(1 + e[0], e[1], o); },
+        df(r, i, o) { cexp(-r, -i, e); crecip(1 + e[0], e[1], s); o[0] = s[0] * (1 - s[0]) + s[1] * s[1]; o[1] = s[1] * (1 - s[0]) - s[0] * s[1]; },
+        guess: [0.66, 0], view: { cx: 0.66, cy: 0, half: 4.2 },
+        critical: [], others: [],
+      };
+    },
+  },
+  {
+    id: 'sech', name: 'sech z', formula: 'f(z) = 1/cosh z', family: false,
+    notes: '<p>The hyperbolic secant has a real attracting fixed point <i>p</i> ≈ 0.7650 with <i>λ</i> = −<i>p</i> tanh <i>p</i> ≈ −0.4925. Like cos it is even, so the picture is symmetric under <i>z</i> ↦ −<i>z</i>, and like cos the multiplier is negative, so consecutive bands alternate sides.</p><p>Critical points at 0 and at <i>ikπ</i>; poles at <i>i</i>(π/2 + <i>k</i>π), where the gray channels start.</p>',
+    build() {
+      const c = [0, 0], s = [0, 0];
+      return {
+        f(r, i, o) { ccosh(r, i, c); crecip(c[0], c[1], o); },
+        df(r, i, o) { ccosh(r, i, c); csinh(r, i, s); cdiv(-s[0], -s[1], c[0] * c[0] - c[1] * c[1], 2 * c[0] * c[1], o); },
+        guess: [0.765, 0], view: { cx: 0.76, cy: 0, half: 3.2 },
+        critical: [[0, 0], [0, Math.PI], [0, -Math.PI]], others: [],
+      };
+    },
+  },
+  {
+    id: 'sincos', name: 'sin z + cos z', formula: 'f(z) = sin z + cos z', family: false,
+    notes: '<p>sin <i>z</i> + cos <i>z</i> = √2 sin(<i>z</i> + π/4) has a real attracting fixed point <i>p</i> ≈ 1.2587 with <i>λ</i> = cos <i>p</i> − sin <i>p</i> ≈ −0.645. Being a shifted, stretched sine it is not odd about <i>p</i>, so unlike <i>λ</i>·sin <i>z</i> the picture has no symmetry at all.</p><p>Critical points where sin <i>z</i> = cos <i>z</i>, i.e. π/4 + <i>k</i>π.</p>',
+    build() {
+      const s = [0, 0], c = [0, 0];
+      return {
+        f(r, i, o) { csin(r, i, s); ccos(r, i, c); o[0] = s[0] + c[0]; o[1] = s[1] + c[1]; },
+        df(r, i, o) { csin(r, i, s); ccos(r, i, c); o[0] = c[0] - s[0]; o[1] = c[1] - s[1]; },
+        guess: [1.26, 0], view: { cx: 1.1, cy: 0, half: 3.4 },
+        critical: [[Math.PI / 4, 0], [Math.PI / 4 - Math.PI, 0], [Math.PI / 4 + Math.PI, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'kepler', name: 'Kepler’s equation', formula: 'f(E) = M + e·sin E,  e = 0.95, M = 0.1', family: false,
+    notes: '<p>Kepler’s equation <i>M</i> = <i>E</i> − <i>e</i> sin <i>E</i> gives the eccentric anomaly <i>E</i> from the mean anomaly <i>M</i>, and for four centuries it has been solved by iterating <i>E</i> ← <i>M</i> + <i>e</i> sin <i>E</i>. The iteration converges because |<i>e</i> cos <i>E</i>| ≤ <i>e</i> &lt; 1 on the real line. Here <i>e</i> = 0.95, a comet-like orbit, and <i>M</i> = 0.1: <i>E</i>* ≈ 0.741 and <i>λ</i> = <i>e</i> cos <i>E</i>* ≈ 0.70, real and positive, so the rays are invariant.</p><p>Critical points at ±π/2 + <i>k</i>π.</p>',
+    build() {
+      const E = 0.95, M = 0.1, t = [0, 0];
+      return {
+        f(r, i, o) { csin(r, i, t); o[0] = M + E * t[0]; o[1] = E * t[1]; },
+        df(r, i, o) { ccos(r, i, t); o[0] = E * t[0]; o[1] = E * t[1]; },
+        guess: [0.74, 0], view: { cx: 0.6, cy: 0, half: 3.4 },
+        critical: [[Math.PI / 2, 0], [-Math.PI / 2, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'sinfam', name: 'λ·sin z', formula: 'f(z) = λ·sin z', family: true, defaultLam: [0.6, 0.5],
+    notes: '<p>The sine family, the trigonometric sibling of <i>a·e</i><sup><i>z</i></sup>: 0 is fixed with multiplier exactly <i>λ</i>, which the picker sets. The map is odd, so <i>φ</i> is odd and the picture has 180° symmetry.</p><p>Critical points at π/2 + <i>k</i>π (the two nearest are marked); they are where the first figure-eights sit. With <i>λ</i> real the invariant curves are rays; drag it off the axis to watch them wind into spirals.</p>',
+    build(lam) {
+      const lr = lam[0], li = lam[1], t = [0, 0];
+      return {
+        f(r, i, o) { csin(r, i, t); o[0] = lr * t[0] - li * t[1]; o[1] = lr * t[1] + li * t[0]; },
+        df(r, i, o) { ccos(r, i, t); o[0] = lr * t[0] - li * t[1]; o[1] = lr * t[1] + li * t[0]; },
+        guess: [0, 0], view: { cx: 0, cy: 0, half: 3.4 },
+        critical: [[Math.PI / 2, 0], [-Math.PI / 2, 0]], others: [],
+      };
+    },
+  },
+  {
+    id: 'quartic', name: 'λz + z⁴', formula: 'f(z) = λz + z⁴', family: true, defaultLam: [0.6, 0.25],
+    notes: '<p>The quartic in Koenigs normal form. It commutes with rotation by 120°, since <i>f</i>(<i>ωz</i>) = <i>ω f</i>(<i>z</i>) when <i>ω</i><sup>3</sup> = 1, so <i>φ</i> does too and every picture is a three-petalled flower.</p><p>Three critical points, the cube roots of −<i>λ</i>/4, and the accent curve through them is a triple figure-eight.</p>',
+    build(lam) {
+      const lr = lam[0], li = lam[1];
+      const m = Math.cbrt(Math.hypot(lr, li) / 4), a0 = Math.atan2(-li, -lr) / 3;
+      const crit = [0, 1, 2].map((k) => [m * Math.cos(a0 + 2 * Math.PI * k / 3), m * Math.sin(a0 + 2 * Math.PI * k / 3)]);
+      return {
+        f(r, i, o) { const ar = r * r - i * i, ai = 2 * r * i; o[0] = lr * r - li * i + ar * ar - ai * ai; o[1] = lr * i + li * r + 2 * ar * ai; },
+        df(r, i, o) { const ar = r * r - i * i, ai = 2 * r * i; o[0] = lr + 4 * (ar * r - ai * i); o[1] = li + 4 * (ar * i + ai * r); },
+        guess: [0, 0], view: { cx: 0, cy: 0, half: 1.3 },
+        critical: crit, others: [],
+      };
+    },
+  },
+  {
+    id: 'relaxed', name: 'damped Newton, z³ − 1', formula: 'N(z) = z − ½·(z³ − 1)/(3z²)', family: false,
+    notes: '<p>Newton’s method for <i>z</i><sup>3</sup> − 1 with step ½ instead of 1, as a damped or line-searched solver would take: <i>N</i>(<i>z</i>) = (5/6)<i>z</i> + 1/(6<i>z</i><sup>2</sup>). Damping turns the three superattracting roots into ordinary attracting ones with <i>λ</i> = 1 − ½ = ½, so Koenigs applies at each. The desk is at the root 1; the basins of the other two roots are gray.</p><p>Critical points at the cube roots of 2/5. The basin boundaries are the three-coloured Newton fractal; the level curves inside them are the point.</p>',
+    build() {
+      const q = [0, 0], r0 = Math.cbrt(0.4), c = Math.cos(2 * Math.PI / 3), s = Math.sin(2 * Math.PI / 3);
+      return {
+        f(r, i, o) { crecip(r * r - i * i, 2 * r * i, q); o[0] = (5 / 6) * r + q[0] / 6; o[1] = (5 / 6) * i + q[1] / 6; },
+        df(r, i, o) { const ar = r * r - i * i, ai = 2 * r * i; crecip(ar * r - ai * i, ar * i + ai * r, q); o[0] = 5 / 6 - q[0] / 3; o[1] = -q[1] / 3; },
+        guess: [1, 0], view: { cx: 0.25, cy: 0, half: 1.9 },
+        critical: [[r0, 0], [r0 * c, r0 * s], [r0 * c, -r0 * s]],
+        others: [[-0.5, Math.sqrt(3) / 2], [-0.5, -Math.sqrt(3) / 2]],
+      };
+    },
+  },
+];
+
+// ---------- fixed point, multiplier, and the second Taylor coefficient of φ ----------
+function prepare(spec) {
+  const o = [0, 0], d = [0, 0];
+  let pr = spec.guess[0], pi = spec.guess[1];
+  for (let k = 0; k < 200; k++) {                       // Newton on f(z) − z
+    spec.f(pr, pi, o); spec.df(pr, pi, d);
+    const gr = o[0] - pr, gi = o[1] - pi, dr = d[0] - 1, di = d[1];
+    const den = dr * dr + di * di; if (den === 0) break;
+    const sr = (gr * dr + gi * di) / den, si = (gi * dr - gr * di) / den;
+    pr -= sr; pi -= si;
+    if (sr * sr + si * si < 1e-32) break;
+  }
+  spec.f(pr, pi, o);
+  const resid = Math.hypot(o[0] - pr, o[1] - pi);
+  spec.df(pr, pi, d);
+  const lr = d[0], li = d[1], absL = Math.hypot(lr, li);
+  const h = 1e-5, d1 = [0, 0], d2 = [0, 0];               // f''(p) by central difference of the exact f'
+  spec.df(pr + h, pi, d1); spec.df(pr - h, pi, d2);
+  const f2r = (d1[0] - d2[0]) / (2 * h), f2i = (d1[1] - d2[1]) / (2 * h);
+  const qr = lr - (lr * lr - li * li), qi = li - 2 * lr * li;   // λ(1 − λ) = λ − λ²
+  const a = [0, 0]; cdiv(f2r, f2i, 2 * qr, 2 * qi, a);         // a = f''(p) / (2 λ (1 − λ))
+  return {
+    pr, pi, lr, li, absL, logAbsL: Math.log(absL), argL: Math.atan2(li, lr),
+    ar: a[0], ai: a[1], f2r, f2i, resid,
+    ok: resid < 1e-8 && absL < 1 && absL > 0,
+  };
+}
+
+// ---------- the Koenigs function at one point ----------
+// out = [status, log|φ|, arg φ, n].  status 0: in the basin.  1: left the basin (escaped or another
+// attractor).  2: undecided after maxIter.  Stored in log-polar form so nothing overflows.
+function koenigsPoint(zr, zi, spec, P, tol, maxIter, out) {
+  const o = [0, 0]; const tol2 = tol * tol, esc2 = 1e16;
+  const others = spec.others; const pr = P.pr, pi = P.pi;
+  let n = 0, dr = zr - pr, di = zi - pi, d2 = dr * dr + di * di;
+  for (;;) {
+    if (d2 < tol2) break;                                       // converged
+    // Escaped, or overflowed: an entire map can jump from |z| ~ 10³ straight to Infinity or NaN in one
+    // step, and NaN fails every comparison, so test with "not small" rather than "large".
+    if (!(d2 < esc2)) { out[0] = 1; out[3] = n; return; }
+    for (let k = 0; k < others.length; k++) {
+      const qr = zr - others[k][0], qi = zi - others[k][1];
+      if (qr * qr + qi * qi < 1e-8) { out[0] = 1; out[3] = n; return; }
+    }
+    if (n >= maxIter) { out[0] = 2; out[3] = n; return; }
+    spec.f(zr, zi, o); zr = o[0]; zi = o[1]; n++;
+    dr = zr - pr; di = zi - pi; d2 = dr * dr + di * di;
+  }
+  const z2r = dr * dr - di * di, z2i = 2 * dr * di;          // ζ + a ζ²
+  const cr = dr + P.ar * z2r - P.ai * z2i, ci = di + P.ar * z2i + P.ai * z2r;
+  const m2 = cr * cr + ci * ci;
+  out[0] = 0;
+  out[1] = (m2 > 0 ? 0.5 * Math.log(m2) : -745) - n * P.logAbsL;
+  let a = Math.atan2(ci, cr) - n * P.argL;
+  a -= 2 * PI * Math.round(a / (2 * PI));
+  out[2] = a; out[3] = n;
+}
+
+// ---------- a block of rows ----------
+function renderRows(spec, P, m) {
+  const W = m.W, H = m.H, y0 = m.y0, y1 = m.y1, rows = y1 - y0;
+  const logmod = new Float32Array(W * rows), arg = new Float32Array(W * rows);
+  const status = new Uint8Array(W * rows), iters = new Uint16Array(W * rows);
+  const s = 2 * m.half / W, out = [0, 0, 0, 0];
+  for (let y = y0; y < y1; y++) {
+    const zi = m.cy - (y + 0.5 - H / 2) * s;
+    const row = (y - y0) * W;
+    for (let x = 0; x < W; x++) {
+      const zr = m.cx + (x + 0.5 - W / 2) * s;
+      koenigsPoint(zr, zi, spec, P, m.tol, m.maxIter, out);
+      status[row + x] = out[0]; logmod[row + x] = out[1]; arg[row + x] = out[2]; iters[row + x] = Math.min(65535, out[3]);
+    }
+  }
+  return { logmod, arg, status, iters };
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+  const coreSrc = document.getElementById('core').textContent;
+  const core = new Function(coreSrc + '\nreturn { CATALOG, prepare, koenigsPoint, renderRows };')();
+  const { CATALOG, prepare, koenigsPoint, renderRows } = core;
+  const TWO_PI = 2 * Math.PI;
+
+  // ------------------------------------------------------------------ state
+  const state = {
+    entryId: 'expfam',
+    lam: {},
+    view: { cx: 0, cy: 0, half: 1 },
+    res: 800, maxIter: 800, tol: 1e-5,
+    obs: 'exp', mode: 'recon', K: 24, t: 0, rfrac: 0.7, N: 256,
+    diskLine: true, circleLine: true, bands: false, markers: true,
+    egfText: '0, 1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89', dirM: 20,
+    orbit: null, wHalf: 1,
+  };
+  for (const e of CATALOG) if (e.family) state.lam[e.id] = e.defaultLam.slice();
+  let entry = null, spec = null, P = null, critInfo = [];
+  let fields = null;
+  let spectrum = null;        // { rRef, r, N, c: Float64Array(2*KMAX) interleaved, psi: [[zr, zi]...], ms }
+  const KMAX = 64;
+
+  // ------------------------------------------------------------------ complex helpers for observables (main thread)
+  function cexpM(r, i, o) { const e = Math.exp(r); o[0] = e * Math.cos(i); o[1] = e * Math.sin(i); }
+  function csinM(r, i, o) { o[0] = Math.sin(r) * Math.cosh(i); o[1] = Math.cos(r) * Math.sinh(i); }
+  function parseCoeffs(text) { return text.split(/[,\s]+/).filter((s) => s.length).map(Number).filter((x) => isFinite(x)); }
+  let egfB = [];            // a_n / n!
+  const OBS = {
+    id: { name: 'identity', formula: 'g(z) = z', fn(r, i, o) { o[0] = r; o[1] = i; } },
+    exp: { name: 'exponential', formula: 'g(z) = e^z', fn(r, i, o) { cexpM(r, i, o); } },
+    sq: { name: 'square', formula: 'g(z) = z²', fn(r, i, o) { o[0] = r * r - i * i; o[1] = 2 * r * i; } },
+    sin: { name: 'sine', formula: 'g(z) = sin z', fn(r, i, o) { csinM(r, i, o); } },
+    dir: { name: 'Dirichlet polynomial', formula: 'g(z) = Σ n^(−z), n ≤ M', fn(r, i, o) {
+      let sr = 0, si = 0; const t = [0, 0];
+      for (let n = 1; n <= state.dirM; n++) { const ln = Math.log(n); cexpM(-r * ln, -i * ln, t); sr += t[0]; si += t[1]; }
+      o[0] = sr; o[1] = si; } },
+    egf: { name: 'exponential generating function', formula: 'g(z) = Σ aₙ zⁿ/n!', fn(r, i, o) {
+      let sr = 0, si = 0;                                   // Horner on b_n = a_n / n!
+      for (let n = egfB.length - 1; n >= 0; n--) { const nr = sr * r - si * i + egfB[n], ni = sr * i + si * r; sr = nr; si = ni; }
+      o[0] = sr; o[1] = si; } },
+  };
+  function rebuildEgf() { const a = parseCoeffs(state.egfText); let fact = 1; egfB = a.map((v, n) => { if (n > 0) fact *= n; return v / fact; }); }
+  rebuildEgf();
+  const gfn = () => OBS[state.obs].fn;
+
+  // ------------------------------------------------------------------ DOM
+  const $ = (id) => document.getElementById(id);
+  const zc = $('zcanvas'), zctx = zc.getContext('2d');
+  const wc = $('wcanvas'), wctx = wc.getContext('2d');
+  const sc = $('speccanvas'), sctx = sc.getContext('2d');
+  const tc = $('seriescanvas'), tctx = tc.getContext('2d');
+  const lamc = $('lamcanvas'), lamctx = lamc.getContext('2d');
+  const off = document.createElement('canvas'), offctx = off.getContext('2d');
+
+  // ------------------------------------------------------------------ render pool (workers, or the main thread)
+  const pool = { workers: [], idle: [], queue: [], useWorkers: false, jobs: new Map(), jobCounter: 0 };
+  const workerSrc = coreSrc + `
+    const cache = {};
+    onmessage = (e) => {
+      const m = e.data;
+      if (m.type === 'ping') { postMessage({ type: 'pong' }); return; }
+      const key = m.entryId + ':' + m.lam.join(',');
+      let c = cache[key];
+      if (!c) { const entry = CATALOG.find((x) => x.id === m.entryId); const spec = entry.build(m.lam); c = cache[key] = { spec, P: prepare(spec) }; }
+      const r = renderRows(c.spec, c.P, m);
+      postMessage({ type: 'rows', jobId: m.jobId, y0: m.y0, y1: m.y1, logmod: r.logmod, arg: r.arg, status: r.status, iters: r.iters },
+        [r.logmod.buffer, r.arg.buffer, r.status.buffer, r.iters.buffer]);
+    };`;
+  (function startWorkers() {
+    let url;
+    try { url = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })); } catch (e) { return; }
+    const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+    let ponged = 0, failed = false;
+    const candidates = [];
+    for (let i = 0; i < n; i++) {
+      let w;
+      try { w = new Worker(url); } catch (e) { failed = true; break; }
+      w.onerror = () => { failed = true; };
+      w.onmessage = (e) => {
+        if (e.data.type === 'pong') { if (++ponged === n && !failed) { pool.workers = candidates; pool.idle = candidates.slice(); pool.useWorkers = true; dispatch(); } return; }
+        pool.idle.push(w); handleRows(e.data); dispatch();
+      };
+      w.postMessage({ type: 'ping' });
+      candidates.push(w);
+    }
+    // If the workers never answer (e.g. blob workers blocked on file://), the main-thread path simply keeps going.
+  })();
+
+  function dispatch() {
+    if (pool.useWorkers) {
+      while (pool.idle.length && pool.queue.length) { const w = pool.idle.pop(); w.postMessage(pool.queue.shift()); }
+    } else if (!pool.pumping && pool.queue.length) {
+      pool.pumping = true; setTimeout(pump, 0);
+    }
+  }
+  const mainCache = {};
+  function pump() {
+    const t0 = performance.now();
+    while (pool.queue.length && performance.now() - t0 < 14) {
+      const m = pool.queue.shift();
+      const key = m.entryId + ':' + m.lam.join(',');
+      let c = mainCache[key];
+      if (!c) { const en = CATALOG.find((x) => x.id === m.entryId); const sp = en.build(m.lam); c = mainCache[key] = { spec: sp, P: prepare(sp) }; }
+      const r = renderRows(c.spec, c.P, m);
+      handleRows({ jobId: m.jobId, y0: m.y0, y1: m.y1, logmod: r.logmod, arg: r.arg, status: r.status, iters: r.iters });
+    }
+    if (pool.queue.length) setTimeout(pump, 0); else pool.pumping = false;
+  }
+  function handleRows(d) {
+    const job = pool.jobs.get(d.jobId); if (!job) return;
+    const W = job.W;
+    job.logmod.set(d.logmod, d.y0 * W); job.arg.set(d.arg, d.y0 * W); job.status.set(d.status, d.y0 * W); job.iters.set(d.iters, d.y0 * W);
+    job.done += d.y1 - d.y0;
+    if (!job.preview) $('progress').style.width = (100 * job.done / job.H) + '%';
+    if (job.done >= job.H) { pool.jobs.delete(d.jobId); job.ms = performance.now() - job.t0; job.onDone(job); }
+  }
+  function submitJob(W, H, preview, onDone) {
+    const jobId = ++pool.jobCounter;
+    const job = { jobId, W, H, preview, done: 0, t0: performance.now(), onDone,
+      logmod: new Float32Array(W * H), arg: new Float32Array(W * H), status: new Uint8Array(W * H), iters: new Uint16Array(W * H),
+      view: { ...state.view }, entryId: state.entryId, lam: (state.lam[state.entryId] || [0, 0]).slice() };
+    pool.jobs.set(jobId, job);
+    const rowsPer = preview ? 8 : 12;
+    for (let y0 = 0; y0 < H; y0 += rowsPer) {
+      pool.queue.push({ jobId, entryId: job.entryId, lam: job.lam, W, H, y0, y1: Math.min(H, y0 + rowsPer),
+        cx: job.view.cx, cy: job.view.cy, half: job.view.half, tol: state.tol, maxIter: state.maxIter });
+    }
+    return job;
+  }
+  let latestRequest = 0;
+  function requestRender() {
+    const id = ++latestRequest;
+    // Drop everything still queued (stale) and any unfinished job bookkeeping.
+    pool.queue.length = 0; pool.jobs.clear();
+    $('progress').style.width = '0%';
+    const R = state.res, pre = Math.max(80, Math.round(R / 4));
+    submitJob(pre, pre, true, (job) => { if (id !== latestRequest) return; fields = job; paintAll(job, true); });
+    submitJob(R, R, false, (job) => { if (id !== latestRequest) return; fields = job; paintAll(job, false); $('timing').textContent = job.ms.toFixed(0) + ' ms · ' + (pool.useWorkers ? pool.workers.length + ' workers' : 'main thread'); $('progress').style.width = '0%'; });
+    dispatch();
+  }
+  let renderTimer = null;
+  function scheduleRender(delay) { clearTimeout(renderTimer); renderTimer = setTimeout(requestRender, delay == null ? 40 : delay); }
+
+
+
+  function hslToRgb(h, s, l, out) {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    const f = (t) => { t = ((t % 1) + 1) % 1; if (t < 1 / 6) return p + (q - p) * 6 * t; if (t < 1 / 2) return q; if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6; return p; };
+    out[0] = f(h + 1 / 3); out[1] = f(h); out[2] = f(h - 1 / 3);
+  }
+  const wrapPi = (a) => a - TWO_PI * Math.round(a / TWO_PI);
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  // coverage of a 1-px line: fd = distance to the nearest line in field units, g = |grad field| per pixel
+  function lineCov(fd, g) {
+    if (!(g > 0)) return 0;
+    const px = fd / g, period = 1 / g;
+    const alpha = smooth(2.5, 7, period);
+    return (1 - smooth(0.55, 1.35, px)) * alpha;
+  }
+
+
+  // ------------------------------------------------------------------ the Koenigs coordinate and its inverse on the main thread
+  const tmp4 = [0, 0, 0, 0];
+  function phiAt(zr, zi, o) {
+    koenigsPoint(zr, zi, spec, P, state.tol, state.maxIter, tmp4);
+    if (tmp4[0] !== 0) return tmp4[0];
+    const m = Math.exp(Math.min(700, tmp4[1])); o[0] = m * Math.cos(tmp4[2]); o[1] = m * Math.sin(tmp4[2]); return 0;
+  }
+  // Newton for psi(w): solve phi(z) = w from the starting point z (updated in place). Derivative by central difference.
+  function newtonPsi(wr, wi, z) {
+    const h = 1e-4, v = [0, 0], vp = [0, 0], vm = [0, 0];
+    for (let it = 0; it < 40; it++) {
+      if (phiAt(z[0], z[1], v) || phiAt(z[0] + h, z[1], vp) || phiAt(z[0] - h, z[1], vm)) return false;
+      const dr = (vp[0] - vm[0]) / (2 * h), di = (vp[1] - vm[1]) / (2 * h);
+      const gr = v[0] - wr, gi = v[1] - wi, den = dr * dr + di * di;
+      if (!(den > 1e-300)) return false;
+      const sr = (gr * dr + gi * di) / den, si = (gi * dr - gr * di) / den;
+      z[0] -= sr; z[1] -= si;
+      if (!isFinite(z[0]) || !isFinite(z[1])) return false;
+      if (sr * sr + si * si < 1e-22) return true;
+    }
+    return true;
+  }
+  // continuation of psi along the ray to w = R e^{i theta}, in nStep steps from w = 0 (z = p)
+  function psiAlongRay(theta, R, nStep, z) {
+    z[0] = P.pr; z[1] = P.pi;
+    const cr = Math.cos(theta), si = Math.sin(theta);
+    for (let s = 1; s <= nStep; s++) { const rr = R * s / nStep; if (!newtonPsi(rr * cr, rr * si, z)) return false; }
+    return true;
+  }
+  // Koenigs radius: how far psi extends. Critical values give an exact bound |phi(v)|/|lambda|; otherwise, or in addition,
+  // continue along rays until Newton fails.
+  // asymptotic values of the maps that have them: the exponential-type maps reach the edge of the Koenigs disk through
+  // an omitted value instead of a critical value (Fact D of the notes); branch points for the root and log maps
+  const ASYMPTOTIC = { expneg: [[0, 0]], expfam: [[0, 0]], tower: [[0, 0]], sigmoid: [[0, 0], [1, 0]], sech: [[0, 0]], radical: [[0, 0]] };   // radical: 0 = f(-1) is the critical point of the inverse u^2 - 1
+  let singInfo = [];                       // in-basin singular values with their Koenigs coordinates: [{zr, zi, lm, ag, kind}]
+  function collectSingular() {
+    const out = [0, 0, 0, 0];
+    singInfo = critInfo.filter((c) => c.inBasin && c.lm < 300).map((c) => ({ zr: c.zr, zi: c.zi, lm: c.lm, ag: c.ag, kind: 'critical value' }));
+    for (const [sr, si] of (ASYMPTOTIC[entry.id] || [])) {
+      koenigsPoint(sr, si, spec, P, state.tol, 20000, out);
+      if (out[0] === 0 && out[1] < 300) singInfo.push({ zr: sr, zi: si, lm: out[1], ag: out[2], kind: 'asymptotic value' });
+    }
+  }
+  function koenigsRadius() {
+    collectSingular();
+    let rSing = Infinity;
+    for (const c of singInfo) rSing = Math.min(rSing, Math.exp(c.lm) / P.absL);
+    if (isFinite(rSing)) return { r: rSing, how: 'from the ' + singInfo.map((c) => c.kind).filter((v, i, a) => a.indexOf(v) === i).join(' and ') + (singInfo.length > 1 ? 's' : '') };
+    // no singular value available: continue psi outward along rays until Newton fails or jumps to another sheet
+    let rRay = Infinity;
+    const z = [0, 0];
+    for (let k = 0; k < 24; k++) {
+      const th = TWO_PI * k / 24; z[0] = P.pr; z[1] = P.pi;
+      let rr = 0.02, last = 0, prevStep = Infinity, zr0 = P.pr, zi0 = P.pi;
+      for (let s = 0; s < 150; s++) {
+        if (!newtonPsi(rr * Math.cos(th), rr * Math.sin(th), z)) break;
+        const step = Math.hypot(z[0] - zr0, z[1] - zi0);
+        if (s > 3 && step > 4 * prevStep + 1e-3 * (1 + Math.hypot(zr0 - P.pr, zi0 - P.pi))) break;     // sheet jump
+        prevStep = step; zr0 = z[0]; zi0 = z[1];
+        last = rr; rr *= 1.06;
+        if (rr > 1e4) break;
+      }
+      rRay = Math.min(rRay, last);
+    }
+    return { r: rRay, how: 'by continuation along 24 rays (no singular value in the basin)' };
+  }
+  // FFT (iterative radix-2), in place on re/im Float64Arrays of power-of-two length
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -TWO_PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const ur = re[i + k], ui = im[i + k], vr = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci, vi = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+          re[i + k] = ur + vr; im[i + k] = ui + vi; re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi;
+          const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+        }
+      }
+    }
+  }
+  // the spectrum: Taylor coefficients of g o psi at 0, by the Cauchy integral on |w| = r sampled at N points
+  function computeSpectrum() {
+    const t0 = performance.now();
+    if (!P.ok) { spectrum = null; return; }
+    const kr = koenigsRadius(), rRef = kr.r, r = state.rfrac * rRef, N = state.N;
+    const re = new Float64Array(N), im = new Float64Array(N), psi = [], z = [0, 0], g = [0, 0];
+    const fn = gfn();
+    let fails = 0;
+    for (let j = 0; j < N; j++) {
+      const th = TWO_PI * j / N;
+      if (!psiAlongRay(th, r, 12, z)) { fails++; }
+      psi.push([z[0], z[1]]);
+      fn(z[0], z[1], g); re[j] = g[0]; im[j] = g[1];
+    }
+    fft(re, im);
+    const c = new Float64Array(2 * KMAX);
+    let rk = 1;
+    for (let k = 0; k < KMAX; k++) { c[2 * k] = re[k] / (N * rk); c[2 * k + 1] = im[k] / (N * rk); rk *= r; }
+    spectrum = { rRef, rHow: kr.how, r, N, c, psi, fails, ms: performance.now() - t0 };
+    state.wHalf = 1.25 * rRef;
+  }
+  // G_K(w) = sum_{k<K} c_k w^k by Horner
+  function evalG(wr, wi, K, o) {
+    const c = spectrum.c; let sr = 0, si = 0;
+    for (let k = K - 1; k >= 0; k--) { const nr = sr * wr - si * wi + c[2 * k], ni = sr * wi + si * wr + c[2 * k + 1]; sr = nr; si = ni; }
+    o[0] = sr; o[1] = si;
+  }
+  function lamPow(t, o) { cexpM(t * P.logAbsL, t * P.argL, o); }     // lambda^t, principal branch
+
+  // ------------------------------------------------------------------ shading
+  function domainColour(vr, vi, rgb) {
+    const m2 = vr * vr + vi * vi;
+    if (!(m2 > 0) || !isFinite(m2)) { rgb[0] = 15 / 255; rgb[1] = 14 / 255; rgb[2] = 22 / 255; return; }
+    const lm = 0.5 * Math.log(m2) / Math.LN2, frac = lm - Math.floor(lm);
+    hslToRgb(Math.atan2(vi, vr) / TWO_PI, 0.62, 0.40 + 0.22 * frac, rgb);
+  }
+  function errColour(e, rgb) {                       // e = log10(relative error), -12 .. 0
+    const x = Math.min(1, Math.max(0, (e + 12) / 12));
+    const stops = [[0.05, 0.07, 0.25], [0.10, 0.45, 0.75], [0.35, 0.80, 0.55], [0.98, 0.85, 0.20], [0.85, 0.15, 0.10]];
+    const s = x * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(s)), f = s - i;
+    for (let k = 0; k < 3; k++) rgb[k] = stops[i][k] + (stops[i + 1][k] - stops[i][k]) * f;
+  }
+  function shade(F, opts) {
+    const W = F.W, H = F.H, L = F.logmod, A = F.arg, S = F.status;
+    const img = new ImageData(W, H), d = img.data;
+    const mode = state.mode, K = Math.min(state.K, KMAX), t = state.t;
+    const lt = [0, 0]; lamPow(t, lt);
+    const tInt = Math.abs(t - Math.round(t)) < 1e-9 && t >= 0 ? Math.round(t) : 0;
+    const rgb = [0, 0, 0], g = [0, 0], v = [0, 0], o = [0, 0];
+    const fn = gfn();
+    const logRef = spectrum ? Math.log(spectrum.rRef) : Infinity, logR = spectrum ? Math.log(spectrum.r) : Infinity;
+    const s = 2 * opts.view.half / W;
+    const errField = mode === 'error' ? new Float32Array(W * H) : null;
+    for (let y = 0; y < H; y++) {
+      const zi = opts.view.cy - (y + 0.5 - H / 2) * s;
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x, o4 = idx * 4, st = S[idx];
+        if (st !== 0 || !isFinite(L[idx]) || !isFinite(A[idx])) {
+          if (st === 1 || st === 0) { d[o4] = 15; d[o4 + 1] = 14; d[o4 + 2] = 22; } else { d[o4] = 50; d[o4 + 1] = 49; d[o4 + 2] = 61; }
+          d[o4 + 3] = 255; if (errField) errField[idx] = NaN; continue;
+        }
+        const lm = L[idx], ag = A[idx], m = Math.exp(Math.min(700, lm));
+        const wr0 = m * Math.cos(ag), wi0 = m * Math.sin(ag);
+        const wr = wr0 * lt[0] - wi0 * lt[1], wi = wr0 * lt[1] + wi0 * lt[0];        // lambda^t phi(z)
+        if (mode === 'phase') {
+          const k = Math.floor(lm / P.logAbsL), parity = ((k % 2) + 2) % 2;
+          hslToRgb(ag / TWO_PI, 0.6, parity ? 0.47 : 0.6, rgb);
+        } else if (mode === 'g') {
+          const zr = opts.view.cx + (x + 0.5 - W / 2) * s;
+          let r_ = zr, i_ = zi; for (let q = 0; q < tInt; q++) { spec.f(r_, i_, o); r_ = o[0]; i_ = o[1]; }
+          fn(r_, i_, g); domainColour(g[0], g[1], rgb);
+        } else if (mode === 'recon') {
+          if (!spectrum) { rgb[0] = 50 / 255; rgb[1] = 49 / 255; rgb[2] = 61 / 255; } else { evalG(wr, wi, K, v); domainColour(v[0], v[1], rgb); }
+        } else {                                                                     // error
+          if (!spectrum) { rgb[0] = 50 / 255; rgb[1] = 49 / 255; rgb[2] = 61 / 255; } else {
+            const zr = opts.view.cx + (x + 0.5 - W / 2) * s;
+            let r_ = zr, i_ = zi; for (let q = 0; q < tInt; q++) { spec.f(r_, i_, o); r_ = o[0]; i_ = o[1]; }
+            fn(r_, i_, g);
+            const wtr = wr0 * Math.pow(P.absL, tInt), ang = ag + tInt * P.argL;   // exact lambda^n for the comparison
+            evalG(m * Math.pow(P.absL, tInt) * Math.cos(ang), m * Math.pow(P.absL, tInt) * Math.sin(ang), K, v);
+            const err = Math.hypot(v[0] - g[0], v[1] - g[1]) / Math.max(1e-300, Math.hypot(g[0], g[1]), spectrum.scale || 1);
+            const e = Math.log10(Math.max(err, 1e-300)); errField[idx] = e; errColour(e, rgb);
+          }
+        }
+        let r = rgb[0] * 255, gg = rgb[1] * 255, b = rgb[2] * 255;
+        // lines: the Koenigs disk |phi| = rRef (gold), the FFT circle |phi| = r (green), the bands |phi| = |lambda|^k
+        const xm = x > 0 ? idx - 1 : idx, xp = x < W - 1 ? idx + 1 : idx, ym = y > 0 ? idx - W : idx, yp = y < H - 1 ? idx + W : idx;
+        if (S[xm] === 0 && S[xp] === 0 && S[ym] === 0 && S[yp] === 0) {
+          const sx = xp === xm ? 1 : (xp - xm), sy = yp === ym ? 1 : (yp - ym) / W;
+          const dxL = (L[xp] - L[xm]) / sx, dyL = (L[yp] - L[ym]) / sy, gL = Math.hypot(dxL, dyL);
+          let cov = 0, cr = 15, cg = 14, cb = 22;
+          if (state.bands) { const tt = lm / P.logAbsL, k = Math.floor(tt), fd = Math.min(tt - k, 1 - (tt - k)); cov = Math.max(cov, lineCov(fd, gL / Math.abs(P.logAbsL))); }
+          if (state.diskLine && spectrum && gL > 0) { const px = Math.abs(lm - logRef) / gL; const a = 1 - smooth(0.9, 2.0, px); if (a > cov) { cov = a; cr = 214; cg = 187; cb = 121; } }
+          if (state.circleLine && spectrum && gL > 0) { const px = Math.abs(lm - logR) / gL; const a = 1 - smooth(0.7, 1.6, px); if (a > cov) { cov = a; cr = 143; cg = 201; cb = 174; } }
+          if (cov > 0) { r += (cr - r) * cov; gg += (cg - gg) * cov; b += (cb - b) * cov; }
+        }
+        d[o4] = r; d[o4 + 1] = gg; d[o4 + 2] = b; d[o4 + 3] = 255;
+      }
+    }
+    if (errField) {                                     // contour lines every two decades of error
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const idx = y * W + x, e = errField[idx]; if (!isFinite(e)) continue;
+        const q = Math.max(-4, Math.floor(e / 2)), q1 = Math.max(-4, Math.floor(errField[idx + 1] / 2)), q2 = Math.max(-4, Math.floor(errField[idx + W] / 2));   // contours at 1e-6, 1e-4, 1e-2, 1; nothing near the accuracy floor
+        if (q1 !== q || q2 !== q) { const o4 = idx * 4; d[o4] *= 0.35; d[o4 + 1] *= 0.35; d[o4 + 2] *= 0.35; }
+      }
+    }
+    return img;
+  }
+  function zToPx(zr, zi, W, view) { const s = 2 * view.half / W; return [(zr - view.cx) / s + W / 2, (view.cy - zi) / s + W / 2]; }
+  function paintAll(job, preview) {
+    const W = job.W, view = job.view;
+    const img = shade({ W, H: W, logmod: job.logmod, arg: job.arg, status: job.status }, { view });
+    zc.width = state.res; zc.height = state.res;
+    if (preview) { off.width = W; off.height = W; offctx.putImageData(img, 0, 0); zctx.imageSmoothingEnabled = true; zctx.drawImage(off, 0, 0, zc.width, zc.height); }
+    else zctx.putImageData(img, 0, 0);
+    drawZOverlays(view);
+    $('viewInfo').textContent = `centre ${fmt(view.cx)} ${view.cy >= 0 ? '+' : '−'} ${fmt(Math.abs(view.cy))}i · half-width ${fmt(view.half)} · K = ${state.K} · t = ${state.t.toFixed(2)}`;
+    paintW(); paintSpec(); paintSeries();
+  }
+  function fmt(x, n) { n = n == null ? 4 : n; if (!isFinite(x)) return String(x); const a = Math.abs(x); return (a !== 0 && (a < 1e-3 || a >= 1e5)) ? x.toExponential(2) : x.toFixed(n).replace(/\.?0+$/, (m) => m.includes('.') ? '' : m); }
+  function cfmt(r, i, n) { n = n == null ? 6 : n; const sr = fmt(r, n), si = fmt(Math.abs(i), n); if (Math.abs(i) < 5e-7) return sr; return `${sr} ${i < 0 ? '−' : '+'} ${si}i`; }
+  function drawZOverlays(view) {
+    const W = zc.width, ctx = zctx;
+    ctx.save();
+    if (state.markers) {
+      for (const c of critInfo) { const [x, y] = zToPx(c.zr, c.zi, W, view); diamond(ctx, x, y, 5, '#d6bb79', '#0f0e16'); }
+      for (const c of singInfo) if (c.kind !== 'critical value') { const [x, y] = zToPx(c.zr, c.zi, W, view); ctx.beginPath(); ctx.rect(x - 4, y - 4, 8, 8); ctx.fillStyle = '#d6bb79'; ctx.fill(); ctx.strokeStyle = '#0f0e16'; ctx.stroke(); }
+      const [px, py] = zToPx(P.pr, P.pi, W, view);
+      ctx.beginPath(); ctx.arc(px, py, 4.5, 0, TWO_PI); ctx.fillStyle = '#f9f7f1'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#0f0e16'; ctx.stroke();
+      if (spectrum && state.circleLine) {                       // the FFT sample points
+        ctx.fillStyle = '#8fc9ae';
+        for (let j = 0; j < spectrum.psi.length; j += Math.max(1, Math.round(spectrum.psi.length / 32))) { const [x, y] = zToPx(spectrum.psi[j][0], spectrum.psi[j][1], W, view); ctx.beginPath(); ctx.arc(x, y, 2.2, 0, TWO_PI); ctx.fill(); }
+      }
+    }
+    if (state.orbit && state.orbit.points.length) {
+      const pts = state.orbit.points.map(([zr, zi]) => zToPx(zr, zi, W, view));
+      ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(249,247,241,0.75)';
+      ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+      pts.forEach(([x, y], i) => { ctx.beginPath(); ctx.arc(x, y, i === 0 ? 4 : 2.6, 0, TWO_PI); ctx.fillStyle = i === 0 ? '#f9f7f1' : 'rgba(249,247,241,0.85)'; ctx.fill(); if (i === 0) { ctx.strokeStyle = '#0f0e16'; ctx.lineWidth = 1; ctx.stroke(); } });
+    }
+    ctx.restore();
+  }
+  // Canvas text is set in canvas pixels but read in CSS pixels. labelPx gives the size that lands on
+  // the 14px floor however far the canvas has been scaled down; never under 14 in its own pixels.
+  function labelPx(cv) { const w = cv.getBoundingClientRect().width; return 14 * (w > 0 ? Math.max(1, cv.width / w) : 1); }
+  const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  // a label over a painted plane gets a ground-coloured plate, or it is paper on pastel and cannot be read
+  function plate(ctx, text, x, y, fs, align) {
+    ctx.font = fs + 'px ' + MONO; ctx.textAlign = 'left';
+    const w = ctx.measureText(text).width, x0 = align === 'right' ? x - w : x;
+    ctx.fillStyle = 'rgba(15,14,22,0.85)'; ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x0 - 6, y - fs, w + 12, fs * 1.45, 2); else ctx.rect(x0 - 6, y - fs, w + 12, fs * 1.45);
+    ctx.fill(); ctx.fillStyle = '#f9f7f1'; ctx.fillText(text, x0, y);
+  }
+  function diamond(ctx, x, y, s, fill, stroke) {
+    ctx.beginPath(); ctx.moveTo(x, y - s); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s, y); ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = stroke; ctx.stroke();
+  }
+
+  // ------------------------------------------------------------------ w-plane: G_K(lambda^t w) painted, with the circle, the disk, the orbit
+  function paintW() {
+    const W = wc.width, half = state.wHalf || 1, s = 2 * half / W;
+    const img = new ImageData(W, W), d = img.data, rgb = [0, 0, 0], v = [0, 0], lt = [0, 0];
+    lamPow(state.t, lt);
+    const K = Math.min(state.K, KMAX);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const wr0 = (x + 0.5 - W / 2) * s, wi0 = -(y + 0.5 - W / 2) * s, i4 = (y * W + x) * 4;
+      if (!spectrum) { d[i4] = 50; d[i4 + 1] = 49; d[i4 + 2] = 61; d[i4 + 3] = 255; continue; }
+      const wr = wr0 * lt[0] - wi0 * lt[1], wi = wr0 * lt[1] + wi0 * lt[0];
+      evalG(wr, wi, K, v); domainColour(v[0], v[1], rgb);
+      const inside = Math.hypot(wr0, wi0) < spectrum.rRef;
+      d[i4] = rgb[0] * 255 * (inside ? 1 : 0.55); d[i4 + 1] = rgb[1] * 255 * (inside ? 1 : 0.55); d[i4 + 2] = rgb[2] * 255 * (inside ? 1 : 0.55); d[i4 + 3] = 255;
+    }
+    wctx.putImageData(img, 0, 0);
+    const ctx = wctx, view = { cx: 0, cy: 0, half }; ctx.save();
+    if (spectrum) {
+      const [cx, cy] = zToPx(0, 0, W, view);
+      ctx.beginPath(); ctx.arc(cx, cy, spectrum.rRef / s, 0, TWO_PI); ctx.strokeStyle = '#d6bb79'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, spectrum.r / s, 0, TWO_PI); ctx.strokeStyle = '#8fc9ae'; ctx.lineWidth = 1.4; ctx.stroke();
+      for (const c of singInfo) { const m = Math.exp(c.lm); const [x, y] = zToPx(m * Math.cos(c.ag), m * Math.sin(c.ag), W, view); diamond(ctx, x, y, 5, '#d6bb79', '#0f0e16'); }
+      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, TWO_PI); ctx.fillStyle = '#f9f7f1'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#0f0e16'; ctx.stroke();
+    }
+    if (state.orbit) {
+      state.orbit.phis.forEach(([wr, wi], i) => { const [x, y] = zToPx(wr, wi, W, view); ctx.beginPath(); ctx.arc(x, y, i === 0 ? 3.5 : 2.4, 0, TWO_PI); ctx.fillStyle = '#f9f7f1'; ctx.fill(); });
+    }
+    { const fs = labelPx(wc); plate(ctx, spectrum ? `|w| ≤ ${fmt(half, 3)}  K = ${state.K}  t = ${state.t.toFixed(2)}` : 'no Koenigs coordinate', 12, fs + 8, fs); }
+    ctx.restore();
+  }
+  // ------------------------------------------------------------------ spectrum panel: |c_k| on a log scale
+  function paintSpec() {
+    const W = sc.width, H = sc.height, ctx = sctx;
+    ctx.fillStyle = '#0f0e16'; ctx.fillRect(0, 0, W, H);
+    if (!spectrum) return;
+    const fs = labelPx(sc), font = fs + 'px ' + MONO;
+    const c = spectrum.c, mags = [];
+    for (let k = 0; k < KMAX; k++) mags.push(Math.log10(Math.max(1e-300, Math.hypot(c[2 * k], c[2 * k + 1]))));
+    const top = Math.max(...mags.slice(0, 8)) + 0.5, bot = Math.max(-16, Math.min(...mags)) - 0.5;
+    const x0 = 3.6 * fs, y0 = 1.9 * fs, pw = W - x0 - 8, ph = H - y0 - 1.6 * fs, bw = pw / KMAX;
+    ctx.strokeStyle = '#32313d'; ctx.lineWidth = 1;
+    for (let e = Math.ceil(bot); e <= top; e += 4) { const y = y0 + ph * (top - e) / (top - bot); ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(W - 8, y); ctx.stroke(); ctx.fillStyle = '#dbd7cd'; ctx.font = font; ctx.fillText('1e' + e, 2, y + 0.3 * fs); }
+    for (let k = 0; k < KMAX; k++) {
+      const y = y0 + ph * (top - mags[k]) / (top - bot);
+      ctx.fillStyle = k < state.K ? '#d6bb79' : '#67635a';
+      const yb = Math.max(y0, y);   // a bar taller than the plot stops at its top, clear of the title
+      ctx.fillRect(x0 + k * bw + 0.5, yb, Math.max(1, bw - 1), y0 + ph - yb);
+    }
+    ctx.fillStyle = '#dbd7cd'; ctx.font = font;
+    ctx.fillText('k = 0', x0, H - 6); ctx.fillText('16', x0 + 16 * bw, H - 6); ctx.fillText('32', x0 + 32 * bw, H - 6); ctx.fillText('48', x0 + 48 * bw, H - 6);
+    ctx.fillStyle = '#f9f7f1'; ctx.textAlign = 'right'; ctx.fillText(`|c_k|, gold: the ${state.K} modes in use`, W - 8, fs); ctx.textAlign = 'left';
+  }
+  // ------------------------------------------------------------------ series panel: g(f^n z0) direct vs K-mode prediction
+  function paintSeries() {
+    const W = tc.width, H = tc.height, ctx = tctx;
+    const fs = labelPx(tc);
+    ctx.fillStyle = '#0f0e16'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#dbd7cd'; ctx.font = fs + 'px ' + MONO;
+    if (!state.orbit || !spectrum) { ctx.fillText('click a basin point: direct vs predicted', 2, fs); return; }
+    const ob = state.orbit, n = ob.direct.length, K = Math.min(state.K, KMAX), v = [0, 0];
+    const pred = [], errs = [];
+    let wr = ob.phis[0][0], wi = ob.phis[0][1];
+    for (let k = 0; k < n; k++) {
+      evalG(wr, wi, K, v); pred.push([v[0], v[1]]);
+      errs.push(Math.hypot(v[0] - ob.direct[k][0], v[1] - ob.direct[k][1]) / Math.max(1e-300, ob.scale));
+      const nr = P.lr * wr - P.li * wi, ni = P.lr * wi + P.li * wr; wr = nr; wi = ni;
+    }
+    ob.pred = pred; ob.errs = errs;
+    // top half: Re of direct (dots) and predicted (line); bottom half: log10 error
+    const x0 = 3.6 * fs, pw = W - x0 - 8, hh = H / 2, cap = 1.5 * fs;   // cap: the band each half keeps for its caption
+    const reD = ob.direct.map((p) => p[0]), reP = pred.map((p) => p[0]);
+    const lo = Math.min(...reD, ...reP.filter(isFinite)), hi = Math.max(...reD, ...reP.filter(isFinite)); const span = (hi - lo) || 1;
+    const X = (k) => x0 + pw * k / Math.max(1, n - 1), Y1 = (val) => 6 + (hh - cap - 12) * (hi - val) / span;
+    ctx.strokeStyle = '#d6bb79'; ctx.lineWidth = 1.2; ctx.beginPath(); reP.forEach((val, k) => k ? ctx.lineTo(X(k), Y1(val)) : ctx.moveTo(X(k), Y1(val))); ctx.stroke();
+    ctx.fillStyle = '#f9f7f1'; reD.forEach((val, k) => { ctx.beginPath(); ctx.arc(X(k), Y1(val), 2.2, 0, TWO_PI); ctx.fill(); });
+    ctx.fillStyle = '#dbd7cd'; ctx.fillText('Re g(fⁿz₀): dots direct, line predicted', 8, hh - 6);
+    const Y2 = (e) => hh + 0.5 * fs + (hh - cap - 0.5 * fs - 10) * Math.min(1, Math.max(0, (-e) / 12));
+    ctx.strokeStyle = '#32313d'; for (const e of [0, -4, -8, -12]) { ctx.beginPath(); ctx.moveTo(x0, Y2(e)); ctx.lineTo(W - 8, Y2(e)); ctx.stroke(); ctx.fillStyle = '#dbd7cd'; if (e % 8 === 0) ctx.fillText('1e' + e, 2, Y2(e) + 0.3 * fs); }
+    ctx.strokeStyle = '#8fc9ae'; ctx.lineWidth = 1.4; ctx.beginPath();
+    errs.forEach((e, k) => { const y = Y2(Math.log10(Math.max(e, 1e-16))); k ? ctx.lineTo(X(k), y) : ctx.moveTo(X(k), y); }); ctx.stroke();
+    ctx.fillStyle = '#dbd7cd'; ctx.fillText('relative error of prediction, by step', 8, H - 6);
+    const worst = Math.max(...errs);
+    $('orbitReadout').innerHTML = ob.direct.slice(0, 5).map((dv, k) => `<span class="k">n=${k}</span> g: ${cfmt(dv[0], dv[1], 4)}   pred: ${cfmt(pred[k][0], pred[k][1], 4)}   err ${errs[k].toExponential(1)}`).join('\n')
+      + `\n<span class="k">${n} steps · max relative error</span> <span class="${worst < 1e-6 ? 'ok' : worst < 1e-2 ? 'warn' : 'bad'}">${worst.toExponential(2)}</span>   |φ(z₀)|/r* = ${(Math.hypot(ob.phis[0][0], ob.phis[0][1]) / spectrum.rRef).toFixed(3)}`;
+  }
+
+  // ------------------------------------------------------------------ entries, readouts, list
+  function refreshSpectrum() {
+    computeSpectrum();
+    const sp = spectrum;
+    $('specReadout').innerHTML = !sp ? 'no attracting fixed point: no Koenigs coordinate' :
+      [`<span class="k">Koenigs radius r*</span> ${fmt(sp.rRef, 4)}  (${sp.rHow})`,
+       `<span class="k">FFT circle</span> |w| = ${fmt(sp.r, 4)} = ${state.rfrac} r*,  N = ${sp.N} samples${sp.fails ? `, <span class="bad">${sp.fails} failed</span>` : ''}`,
+       `<span class="k">c₀, c₁</span> ${cfmt(sp.c[0], sp.c[1], 5)};  ${cfmt(sp.c[2], sp.c[3], 5)}`,
+       `<span class="k">c₂, c₃</span> ${cfmt(sp.c[4], sp.c[5], 5)};  ${cfmt(sp.c[6], sp.c[7], 5)}`,
+       `<span class="k">aliasing (r/r*)^N</span> ${Math.pow(state.rfrac, sp.N).toExponential(1)}   <span class="k">time</span> ${sp.ms.toFixed(0)} ms`].join('\n');
+    if (state.orbit) { const o = state.orbit; o.scale = Math.max(...o.direct.map((p) => Math.hypot(p[0], p[1]))); }
+  }
+  function setEntry(id, keepView) {
+    entry = CATALOG.find((e) => e.id === id); state.entryId = id;
+    spec = entry.build(state.lam[id] || [0, 0]);
+    P = prepare(spec);
+    if (!keepView) { state.view = { ...spec.view }; }
+    state.orbit = null;
+    const out = [0, 0, 0, 0];
+    critInfo = spec.critical.map(([zr, zi]) => { koenigsPoint(zr, zi, spec, P, state.tol, 20000, out); return { zr, zi, inBasin: out[0] === 0, lm: out[1], ag: out[2] }; });
+    document.querySelectorAll('.fn').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+    $('fnTitle').textContent = entry.name + '  ·  ' + OBS[state.obs].formula;
+    $('notes').innerHTML = entry.notes;
+    $('lampick').classList.toggle('on', !!entry.family);
+    $('orbitReadout').textContent = 'click a point in the z-plane';
+    updateFpReadout(); drawLamPicker(); refreshSpectrum();
+    requestRender();
+  }
+  function updateFpReadout() {
+    const degs = (P.argL * 180 / Math.PI).toFixed(2);
+    const lines = [
+      `<span class="k">p      </span> ${cfmt(P.pr, P.pi)}`,
+      `<span class="k">|f(p)−p|</span> <span class="${P.resid < 1e-8 ? 'ok' : 'bad'}">${P.resid.toExponential(1)}</span>`,
+      `<span class="k">λ = f′(p)</span> ${cfmt(P.lr, P.li)}`,
+      `<span class="k">|λ|, arg λ</span> ${P.absL.toFixed(5)}, ${degs}°  <span class="${P.absL < 1 && P.absL > 0 ? 'ok' : 'bad'}">${P.absL < 1 && P.absL > 0 ? 'attracting, Koenigs applies' : 'NOT in (0,1)'}</span>`,
+      `<span class="k">f″(p)  </span> ${cfmt(P.f2r, P.f2i)}`,
+      `<span class="k">a = f″/(2λ(1−λ))</span> ${cfmt(P.ar, P.ai)}`,
+      `<span class="k">critical pts</span> ${critInfo.length ? critInfo.map((c) => cfmt(c.zr, c.zi, 3) + (c.inBasin ? ' |φ|=' + fmt(Math.exp(Math.min(700, c.lm)), 3) : ' (not in basin)')).join('; ') : 'none'}`,
+    ];
+    $('fpReadout').innerHTML = lines.join('\n');
+  }
+
+
+  let specTimer = null;
+  // ------------------------------------------------------------------ λ picker
+  function drawLamPicker() {
+    const W = lamc.width, c = W / 2, R = W / 2 - 8, ctx = lamctx;
+    ctx.clearRect(0, 0, W, W);
+    ctx.strokeStyle = '#32313d'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(8, c); ctx.lineTo(W - 8, c); ctx.moveTo(c, 8); ctx.lineTo(c, W - 8); ctx.stroke();
+    ctx.beginPath(); ctx.arc(c, c, R, 0, TWO_PI); ctx.strokeStyle = '#dbd7cd'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(c, c, R * 0.5, 0, TWO_PI); ctx.strokeStyle = '#32313d'; ctx.stroke();
+    if (entry && entry.family) {
+      const [lr, li] = state.lam[entry.id];
+      ctx.beginPath(); ctx.arc(c + lr * R, c - li * R, 5, 0, TWO_PI); ctx.fillStyle = '#d6bb79'; ctx.fill(); ctx.strokeStyle = '#f9f7f1'; ctx.stroke();
+      $('lamReadout').innerHTML = `<span class="k">λ</span> ${cfmt(lr, li, 4)}\n<span class="k">|λ|</span> ${Math.hypot(lr, li).toFixed(4)}  <span class="k">arg</span> ${(Math.atan2(li, lr) * 180 / Math.PI).toFixed(1)}°`;
+    }
+  }
+  (function lamEvents() {
+    let dragging = false;
+    const set = (ev) => {
+      const rect = lamc.getBoundingClientRect(), W = lamc.width, R = W / 2 - 8;
+      let lr = ((ev.clientX - rect.left) * W / rect.width - W / 2) / R, li = -((ev.clientY - rect.top) * W / rect.height - W / 2) / R;
+      let m = Math.hypot(lr, li); if (m > 0.96) { lr *= 0.96 / m; li *= 0.96 / m; m = 0.96; } if (m < 0.03) { lr = 0.03; li = 0; }
+      state.lam[entry.id] = [lr, li];
+      spec = entry.build(state.lam[entry.id]); P = prepare(spec);
+      if (entry.id === 'expfam') { state.view.cx = lr; state.view.cy = li; }
+      const out = [0, 0, 0, 0];
+      critInfo = spec.critical.map(([zr, zi]) => { koenigsPoint(zr, zi, spec, P, state.tol, 20000, out); return { zr, zi, inBasin: out[0] === 0, lm: out[1], ag: out[2] }; });
+      state.orbit = null; updateFpReadout(); drawLamPicker(); updateCardLam(entry.id); clearTimeout(specTimer); specTimer = setTimeout(() => { refreshSpectrum(); repaint(); }, 150); scheduleRender(30);
+    };
+    lamc.addEventListener('pointerdown', (ev) => { dragging = true; lamc.setPointerCapture(ev.pointerId); set(ev); });
+    lamc.addEventListener('pointermove', (ev) => { if (dragging) set(ev); });
+    lamc.addEventListener('pointerup', () => { dragging = false; });
+    lamc.addEventListener('pointercancel', () => { dragging = false; });
+  })();
+
+
+
+  function buildList() {
+    const list = $('fnlist');
+    for (const e of CATALOG) {
+      const b = document.createElement('button'); b.className = 'fn'; b.dataset.id = e.id;
+      b.innerHTML = `<div class="name">${e.name}</div><div class="formula">${e.formula}</div><div class="lam" id="lam-${e.id}"></div>`;
+      b.addEventListener('click', () => setEntry(e.id));
+      list.appendChild(b);
+      updateCardLam(e.id);
+    }
+  }
+  function updateCardLam(id) {
+    const e = CATALOG.find((x) => x.id === id), sp = e.build(state.lam[id] || [0, 0]), q = prepare(sp);
+    $('lam-' + id).innerHTML = `<i>p</i> = ${cfmt(q.pr, q.pi, 3)} · |<i>λ</i>| = <b>${q.absL.toFixed(3)}</b>${Math.abs(q.li) > 1e-9 || q.lr < 0 ? ', arg ' + (q.argL * 180 / Math.PI).toFixed(0) + '°' : ''}`;
+  }
+
+
+
+  function pxToZ(ev) {
+    const rect = zc.getBoundingClientRect(), W = zc.width;
+    const x = (ev.clientX - rect.left) * W / rect.width, y = (ev.clientY - rect.top) * W / rect.height;
+    const s = 2 * state.view.half / W;
+    return [state.view.cx + (x - W / 2) * s, state.view.cy - (y - W / 2) * s];
+  }
+  zc.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    const [zr, zi] = pxToZ(ev);
+    const f = Math.exp(ev.deltaY * 0.0016);
+    const v = state.view; const nh = Math.min(1e3, Math.max(1e-7, v.half * f)); const ff = nh / v.half;
+    v.cx = zr - (zr - v.cx) * ff; v.cy = zi - (zi - v.cy) * ff; v.half = nh;
+    scheduleRender(40);
+  }, { passive: false });
+  (function dragEvents() {
+    let down = null, moved = false;
+    // Touch has no wheel, so two fingers zoom: the z under the first midpoint
+    // stays under the fingers' current midpoint.
+    const touches = new Map(); let pinch = null;
+    const mid = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
+    zc.addEventListener('pointerdown', (ev) => {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      zc.setPointerCapture(ev.pointerId);
+      if (touches.size === 2) {
+        const m = mid();
+        pinch = { d: Math.max(1, m.d), half: state.view.half, z: pxToZ({ clientX: m.x, clientY: m.y }) };
+        down = null; moved = true;  // a lifted pinch must not read as a tap
+        return;
+      }
+      down = { x: ev.clientX, y: ev.clientY, cx: state.view.cx, cy: state.view.cy }; moved = false;
+    });
+    zc.addEventListener('pointermove', (ev) => {
+      if (touches.has(ev.pointerId)) touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pinch && touches.size === 2) {
+        const m = mid(), rect = zc.getBoundingClientRect(), v = state.view;
+        v.half = Math.min(1e3, Math.max(1e-7, pinch.half * pinch.d / Math.max(1, m.d)));
+        const s = 2 * v.half / rect.width;
+        v.cx = pinch.z[0] - (m.x - rect.left - rect.width / 2) * s;
+        v.cy = pinch.z[1] + (m.y - rect.top - rect.height / 2) * s;
+        scheduleRender(40);
+        return;
+      }
+      if (down) {
+        const rect = zc.getBoundingClientRect(), s = 2 * state.view.half / rect.width;
+        const dx = ev.clientX - down.x, dy = ev.clientY - down.y;
+        if (Math.hypot(dx, dy) > 3) moved = true;
+        if (moved) { state.view.cx = down.cx - dx * s; state.view.cy = down.cy + dy * s; scheduleRender(40); }
+      }
+      hover(ev);
+    });
+    const lift = (ev) => { touches.delete(ev.pointerId); if (touches.size < 2) pinch = null; };
+    zc.addEventListener('pointerup', (ev) => { lift(ev); if (down && !moved) orbitAt(pxToZ(ev)); down = null; });
+    zc.addEventListener('pointercancel', (ev) => { lift(ev); down = null; });
+    zc.addEventListener('dblclick', () => { state.view = { ...spec.view }; if (entry.id === 'expfam') { state.view.cx = P.pr; state.view.cy = P.pi; } requestRender(); });
+    // A finger has no hover, so on touch the idle line says what the gestures are instead.
+    const idle = matchMedia('(pointer: coarse)').matches ? 'drag to pan · pinch to zoom · tap for an orbit' : 'move over the plane';
+    $('hover').textContent = idle;
+    zc.addEventListener('pointerleave', () => { $('hover').textContent = idle; });
+  })();
+
+
+  wc.addEventListener('wheel', (ev) => { ev.preventDefault(); const f = Math.exp(ev.deltaY * 0.0016); state.wHalf = Math.min(1e6, Math.max(1e-6, (state.wHalf || 1) * f)); paintW(); }, { passive: false });
+
+  function hover(ev) {
+    const [zr, zi] = pxToZ(ev), out = [0, 0, 0, 0], g = [0, 0], v = [0, 0];
+    koenigsPoint(zr, zi, spec, P, state.tol, state.maxIter, out);
+    let s = `z = ${cfmt(zr, zi, 5)}    `;
+    if (out[0] === 0 && spectrum) {
+      const m = Math.exp(Math.min(700, out[1])), wr = m * Math.cos(out[2]), wi = m * Math.sin(out[2]);
+      gfn()(zr, zi, g); evalG(wr, wi, Math.min(state.K, KMAX), v);
+      const err = Math.hypot(v[0] - g[0], v[1] - g[1]) / Math.max(1e-300, Math.hypot(g[0], g[1]));
+      s += `φ(z) = ${cfmt(wr, wi, 4)}  |φ|/r* = ${(m / spectrum.rRef).toFixed(3)}    g(z) = ${cfmt(g[0], g[1], 5)}    G_K(φ(z)) = ${cfmt(v[0], v[1], 5)}    rel. error ${err.toExponential(1)}`;
+    } else s += out[0] === 1 ? `not in the basin of p (left after ${out[3]} steps)` : out[0] === 2 ? `undecided after ${out[3]} iterations (near the Julia set)` : 'no spectrum';
+    $('hover').textContent = s;
+  }
+  function orbitAt([zr, zi]) {
+    if (!spectrum) return;
+    const out = [0, 0, 0, 0], o = [0, 0], g = [0, 0];
+    const points = [], phis = [], direct = [];
+    let r = zr, i = zi;
+    for (let k = 0; k < 41; k++) {
+      koenigsPoint(r, i, spec, P, state.tol, state.maxIter, out);
+      if (out[0] !== 0) { if (k === 0) { state.orbit = null; $('orbitReadout').textContent = 'that point is not in the basin of p'; paintAll(fields, false); return; } break; }
+      points.push([r, i]);
+      const m = Math.exp(Math.min(700, out[1])); phis.push([m * Math.cos(out[2]), m * Math.sin(out[2])]);
+      gfn()(r, i, g); direct.push([g[0], g[1]]);
+      spec.f(r, i, o); r = o[0]; i = o[1];
+    }
+    state.orbit = { points, phis, direct, scale: Math.max(...direct.map((p) => Math.hypot(p[0], p[1]))) };
+    if (fields) paintAll(fields, false);
+  }
+
+  // ------------------------------------------------------------------ controls
+  function segInit(id, key, onChange) {
+    const seg = $(id);
+    const sync = () => seg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === state[key]));
+    seg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => { state[key] = b.dataset.v; sync(); onChange(); }));
+    sync();
+  }
+  const repaint = () => { if (fields) paintAll(fields, false); };
+  const respec = () => { refreshSpectrum(); $('fnTitle').textContent = entry.name + '  ·  ' + OBS[state.obs].formula; repaint(); };
+  segInit('modeSeg', 'mode', repaint);
+  $('obsSel').addEventListener('change', (e) => { state.obs = e.target.value; $('egfRow').style.display = state.obs === 'egf' ? '' : 'none'; $('dirRow').style.display = state.obs === 'dir' ? '' : 'none'; if (state.orbit) orbitAt(state.orbit.points[0]); respec(); });
+  $('egfIn').addEventListener('change', (e) => { state.egfText = e.target.value; rebuildEgf(); if (state.orbit) orbitAt(state.orbit.points[0]); respec(); });
+  $('dirIn').addEventListener('change', (e) => { state.dirM = Math.max(1, Math.min(200, Math.round(+e.target.value) || 20)); if (state.orbit) orbitAt(state.orbit.points[0]); respec(); });
+  $('kIn').addEventListener('input', (e) => { state.K = +e.target.value; $('kVal').textContent = state.K; repaint(); });
+  $('tIn').addEventListener('input', (e) => { state.t = +e.target.value; $('tVal').textContent = state.t.toFixed(2); repaint(); });
+  $('rIn').addEventListener('change', (e) => { state.rfrac = +e.target.value; respec(); });
+  $('nSel').addEventListener('change', (e) => { state.N = +e.target.value; respec(); });
+  $('diskChk').addEventListener('change', (e) => { state.diskLine = e.target.checked; repaint(); });
+  $('circChk').addEventListener('change', (e) => { state.circleLine = e.target.checked; repaint(); });
+  $('bandsChk').addEventListener('change', (e) => { state.bands = e.target.checked; repaint(); });
+  $('markChk').addEventListener('change', (e) => { state.markers = e.target.checked; repaint(); });
+  $('resSel').addEventListener('change', (e) => { state.res = +e.target.value; requestRender(); });
+  $('iterSel').addEventListener('change', (e) => { state.maxIter = +e.target.value; requestRender(); });
+  $('resetBtn').addEventListener('click', () => { state.view = { ...spec.view }; if (entry.id === 'expfam') { state.view.cx = P.pr; state.view.cy = P.pi; } requestRender(); });
+  $('pngBtn').addEventListener('click', () => { const a = document.createElement('a'); a.download = `koenigs-spectrum-${entry.id}-${state.obs}.png`; a.href = zc.toDataURL('image/png'); a.click(); });
+  $('theoryBtn').addEventListener('click', () => $('theory').classList.toggle('open'));
+
+  // ------------------------------------------------------------------ mobile sheets
+  // The controls are moved, not cloned, so every listener above keeps working;
+  // a comment node marks each one's desktop home for the trip back.
+  (function sheets() {
+    const narrow = matchMedia('(max-width: 980px)');
+    const parts = [
+      ...[...document.querySelectorAll('aside.right > .ctl')].map((el) => [el, $('sheet-ctl')]),
+      [$('fnlist'), $('sheet-maps')],
+    ].map(([el, sheet]) => ({ el, sheet, home: el.parentNode.insertBefore(document.createComment(''), el) }));
+    const buttons = [...document.querySelectorAll('.bar button')];
+    const show = (id) => {
+      buttons.forEach((b) => {
+        const on = b.dataset.sheet === id;
+        b.setAttribute('aria-expanded', on); $(b.dataset.sheet).hidden = !on;
+      });
+      document.body.classList.toggle('sheeted', !!id);
+      if (!id) return;
+      // The point of a fly-over is watching the plane while turning a knob, so
+      // bring the z tile to the top and give the sheet only what is left below it.
+      const gut = 12, bar = document.querySelector('.bar').offsetHeight, tile = zc.getBoundingClientRect();
+      document.documentElement.style.setProperty('--sheet-h', Math.max(0.35 * innerHeight, innerHeight - bar - tile.height - 2 * gut) + 'px');
+      window.scrollTo({ top: tile.top + scrollY - gut, behavior: 'smooth' });
+    };
+    buttons.forEach((b) => b.addEventListener('click', () => show(b.getAttribute('aria-expanded') === 'true' ? null : b.dataset.sheet)));
+    window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') show(null); });
+    const place = () => {
+      for (const p of parts) narrow.matches ? p.sheet.append(p.el) : p.home.after(p.el);
+      if (!narrow.matches) show(null);
+    };
+    narrow.addEventListener('change', place);
+    place();
+    // A fixed allowance for the header guesses its height, and the header wraps differently on
+    // every phone. Measure instead, so the z tile always ends above the bar on the first screen.
+    const fitTile = () => {
+      if (!narrow.matches || document.body.classList.contains('sheeted')) return;
+      const root = document.documentElement.style;
+      root.removeProperty('--tile-fit');
+      const top = zc.getBoundingClientRect().top + scrollY, bar = document.querySelector('.bar').offsetHeight;
+      root.setProperty('--tile-fit', Math.max(160, innerHeight - bar - top - 12) + 'px');
+    };
+    addEventListener('resize', fitTile);
+    document.fonts.ready.then(fitTile);
+    fitTile();
+  })();
+  window.addEventListener('keydown', (ev) => {
+    if (ev.target && /INPUT|SELECT|TEXTAREA/.test(ev.target.tagName)) return;
+    const i = CATALOG.findIndex((e) => e.id === state.entryId);
+    if (ev.key === 'ArrowRight') setEntry(CATALOG[(i + 1) % CATALOG.length].id);
+    if (ev.key === 'ArrowLeft') setEntry(CATALOG[(i - 1 + CATALOG.length) % CATALOG.length].id);
+  });
+
+  // ------------------------------------------------------------------ go
+  $('egfIn').value = state.egfText; $('dirIn').value = state.dirM; $('kIn').value = state.K; $('kVal').textContent = state.K; $('tIn').value = state.t; $('tVal').textContent = state.t.toFixed(2);
+  $('egfRow').style.display = state.obs === 'egf' ? '' : 'none'; $('dirRow').style.display = state.obs === 'dir' ? '' : 'none';
+  buildList();
+  setEntry(state.entryId);
+
+})();
+</script>
+<script>(function(){function c(){var b=a.contentDocument||(a.contentWindow&&a.contentWindow.document);if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'a7322d8cea08c0e4',t:'MTc5ODgxMzM2NQ=='};var l=window.parent.location,o;try{o=new URL(l.origin).origin}catch(e){try{o=new URL(new URL(l.href).origin).origin}catch(e){o=''}}var u='/cdn-cgi/challenge-platform/scripts/jsd/main.js?ray=a7322d8cea08c0e4',a=document.createElement('script');a.src=o?new URL(u,o).href:u;document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>

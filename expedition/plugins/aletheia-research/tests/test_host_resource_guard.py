@@ -145,20 +145,99 @@ class AdmissionTests(unittest.TestCase):
         rows = [
             (1, "/tool chain/bin/lake\0build\0"),
             (2, "leanchecker\0--fresh\0"),
-            (3, "codex\0--prompt\0lake build and leanchecker\0"),
-            (4, "python3\0/tmp/lake\0/tmp/leanchecker\0"),
-            (5, "/tmp/lake/logger\0--log=/tmp/leanchecker\0"),
-            (6, "lake-wrapper build"),
-            (7, "/opt/bin/lake build"),
+            (3, "/tool chain/bin/lean\0-DwarningAsError=true\0Foo.lean\0"),
+            (4, "codex\0--prompt\0lake build and lean and leanchecker\0"),
+            (5, "python3\0/tmp/lake\0/tmp/lean\0/tmp/leanchecker\0"),
+            (6, "/tmp/lake/logger\0--log=/tmp/leanchecker\0"),
+            (7, "lake-wrapper build"),
+            (8, "lean-wrapper Foo.lean"),
+            (9, "/opt/bin/lake build"),
         ]
         with patch.object(hrg, "_default_proc_reader", return_value=rows):
-            matches = hrg._find_competing_processes("lean", ignore_pids={7})
-        self.assertEqual([(row["pid"], row["patterns"]) for row in matches], [(1, ["lake"]), (2, ["leanchecker"])])
+            matches = hrg._find_competing_processes("lean", ignore_pids={9})
+        self.assertEqual(
+            [(row["pid"], row["patterns"]) for row in matches],
+            [(1, ["lake"]), (2, ["leanchecker"]), (3, ["lean"])],
+        )
         with self.assertRaises(hrg.HostResourceGuardError) as caught:
             self.evaluate("lean", proc_reader=lambda: rows)
         self.assertEqual(caught.exception.code, "COMPETING_LEAN_PROCESS")
+        with self.assertRaises(hrg.HostResourceGuardError) as cross:
+            self.evaluate("heavy", proc_reader=lambda: [rows[2]])
+        self.assertEqual(cross.exception.code, "HEAVY_LEAN_CONFLICT")
         for pool in ("heavy", "lean"):
-            self.assertTrue(self.evaluate(pool, proc_reader=lambda: rows[2:6])[0]["passed"])
+            self.assertTrue(self.evaluate(pool, proc_reader=lambda: rows[3:8])[0]["passed"])
+
+    def test_lean_pool_defaults_rss_cap_and_memory_guardrail(self):
+        spec = hrg.POOL_SPECS["lean"]
+        self.assertIn("lean", hrg._LEAN_EXECUTABLES)
+        self.assertEqual(spec["default_timeout_seconds"], hrg.DEFAULT_LEAN_TIMEOUT_SECONDS)
+        self.assertEqual(spec["default_max_rss_gib"], hrg.DEFAULT_LEAN_MAX_RSS_GIB)
+        self.assertEqual(spec["default_min_mem_abort_gib"], hrg.DEFAULT_LEAN_MIN_MEM_ABORT_GIB)
+        self.assertEqual(
+            hrg._apply_lean_memory_guardrail(["lean", "Foo.lean"], pool_name="lean", max_rss_gib=8.0),
+            ["lean", "-M", "4096", "Foo.lean"],
+        )
+        self.assertEqual(
+            hrg._apply_lean_memory_guardrail(["lean", "-M", "2048", "Foo.lean"], pool_name="lean", max_rss_gib=8.0),
+            ["lean", "-M", "2048", "Foo.lean"],
+        )
+        self.assertEqual(
+            hrg._apply_lean_memory_guardrail(["lean", "--version"], pool_name="lean", max_rss_gib=8.0),
+            ["lean", "--version"],
+        )
+        self.assertEqual(
+            hrg._apply_lean_memory_guardrail(["lean", "Foo.lean"], pool_name="lean", max_rss_gib=0.0),
+            ["lean", "Foo.lean"],
+        )
+        self.assertEqual(
+            hrg._apply_lean_memory_guardrail(["python3", "x.py"], pool_name="lean", max_rss_gib=8.0),
+            ["python3", "x.py"],
+        )
+
+    def test_exec_rss_and_low_mem_abort_and_lock_release(self):
+        # 1. Live CLI --pool lean --max-rss-gib breach fails closed with EXEC_RSS_EXCEEDED and releases lock.
+        rss_proc = subprocess.run(
+            [
+                sys.executable, "-I", "-B", hrg.__file__, "--pool", "lean",
+                "--lock-dir", str(self.locks), "--meminfo-file", str(self.meminfo),
+                "--psi-file", str(self.psi), "--skip-proc-scan",
+                "--max-rss-gib", "0.0001", "--timeout-seconds", "5",
+                "--exec", "--", sys.executable, "-I", "-B", "-c", "import time; time.sleep(5)",
+            ],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(rss_proc.returncode, 2, rss_proc.stderr)
+        self.assertIn("EXEC_RSS_EXCEEDED", rss_proc.stderr)
+        self.assertTrue(self.evaluate("lean")[0]["passed"])
+
+        # 2. Explicit --max-rss-gib 0 --timeout-seconds 0 preserves backward-compatible unbounded override.
+        unbounded = subprocess.run(
+            [
+                sys.executable, "-I", "-B", hrg.__file__, "--pool", "lean",
+                "--lock-dir", str(self.locks), "--meminfo-file", str(self.meminfo),
+                "--psi-file", str(self.psi), "--skip-proc-scan",
+                "--max-rss-gib", "0", "--timeout-seconds", "0",
+                "--exec", "--", sys.executable, "-I", "-B", "-c", "import sys; sys.exit(0)",
+            ],
+            capture_output=True, text=True, timeout=15, check=False,
+        )
+        self.assertEqual(unbounded.returncode, 0, unbounded.stderr)
+
+        # 3. Low host MemAvailable abort fails closed with EXEC_LOW_HOST_MEM.
+        low_mem = self.root / "meminfo_low_abort"
+        low_mem.write_text("MemTotal: 33554432 kB\nMemAvailable: 524288 kB\n", encoding="utf-8")
+        with self.assertRaises(hrg.HostResourceGuardError) as caught:
+            hrg._run_guarded_subprocess(
+                [sys.executable, "-I", "-B", "-c", "import time; time.sleep(5)"],
+                env=dict(hrg.os.environ),
+                timeout_seconds=5.0,
+                max_rss_gib=0.0,
+                min_mem_abort_gib=2.0,
+                meminfo_path=low_mem,
+                poll_interval=0.05,
+            )
+        self.assertEqual(caught.exception.code, "EXEC_LOW_HOST_MEM")
 
 
 class GpuResetTests(unittest.TestCase):

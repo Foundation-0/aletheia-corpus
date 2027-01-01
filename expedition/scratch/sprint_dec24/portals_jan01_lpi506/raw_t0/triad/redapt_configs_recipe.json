@@ -1,0 +1,194 @@
+{
+  "description": "ReDAPT paper training specification. The reference train.py takes command-line arguments and does not load this file.",
+  "architecture": {
+    "residuals": "LoopRes",
+    "passes_per_token": 3,
+    "shared_core_weights": true,
+    "layout_order": ["prelude", "core_block_1", "core_block_2", "coda"]
+  },
+  "hardware": "NVIDIA GB300",
+  "students": [
+    {
+      "model_id": "Qwen/Qwen3-1.7B",
+      "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e",
+      "family": "Qwen3",
+      "type": "dense",
+      "layout": [7, 7, 7, 7],
+      "sft_gpus": 8,
+      "opd_gpus": 8
+    },
+    {
+      "model_id": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "family": "Qwen3",
+      "type": "dense",
+      "layout": [9, 9, 9, 9],
+      "sft_gpus": 16,
+      "opd_gpus": 8
+    },
+    {
+      "model_id": "Qwen/Qwen3-8B",
+      "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "family": "Qwen3",
+      "type": "dense",
+      "layout": [9, 9, 9, 9],
+      "sft_gpus": 16,
+      "opd_gpus": 8
+    },
+    {
+      "model_id": "Qwen/Qwen3-30B-A3B",
+      "revision": "ad44e777bcd18fa416d9da3bd8f70d33ebb85d39",
+      "family": "Qwen3",
+      "type": "MoE",
+      "layout": [12, 12, 12, 12],
+      "sft_gpus": 16,
+      "opd_gpus": 16,
+      "opd_router_aux_loss_coefficient": 0.001
+    },
+    {
+      "model_id": "allenai/Olmo-3-7B-Think",
+      "revision": "d97e442d7cc678210054dbcc9b440894d62c89a4",
+      "family": "OLMo 3",
+      "type": "dense",
+      "layout": [8, 8, 8, 8],
+      "sft_gpus": 16,
+      "opd_gpus": 8,
+      "opd_token_alignment": "Match each candidate by its byte string. Mask positions with any candidate lacking a single-token match."
+    },
+    {
+      "model_id": "mistralai/Ministral-3-8B-Reasoning-2512",
+      "revision": "f92c85ca4ef2ea45cb3f5ac7445ff8243a997460",
+      "family": "Ministral 3",
+      "type": "dense",
+      "layout": [8, 9, 9, 8],
+      "sft_gpus": 16,
+      "opd_gpus": 8
+    }
+  ],
+  "datasets": {
+    "Logics-STEM": {
+      "dataset_id": "Logics-MLLM/Logics-STEM-SFT-Dataset-Open-1.6M",
+      "revision": "0c7470d86e4f5fd91dd1fd89d885b00cce30fc03"
+    },
+    "TESSY-Code": {
+      "dataset_id": "CoopReason/TESSY-Code-80K",
+      "revision": "2427555330d19d0c9eefb489be77c92f400206b6"
+    },
+    "EnvFactory": {
+      "dataset_id": "LARK-Lab/EnvFactory-RL",
+      "revision": "963ec0607c016b7fafbd81570987daaf8d571153",
+      "environment": "https://github.com/LARK-AI-Lab/EnvFactory",
+      "environment_revision": "298e4744d329b2f88dc16347cc7734348d40464f"
+    },
+    "Skywork-OR1": {
+      "dataset_id": "Skywork/Skywork-OR1-RL-Data",
+      "revision": "1cdedc52e0e2db85fdf252f9be682e63a5a38c33",
+      "split": "math"
+    },
+    "KlearReasoner-CodeSub": {
+      "dataset_id": "Kwai-Klear/KlearReasoner-CodeSub-15K",
+      "revision": "f6c935197e097ab144d5517a62cc498e0209e060"
+    }
+  },
+  "sft": {
+    "epochs": 2,
+    "shuffle_seeds": [42, 43],
+    "packed_sequence_length": 16384,
+    "packed_sequences_per_epoch": {
+      "Logics-STEM": 67200,
+      "TESSY-Code": 24000,
+      "EnvFactory": 4800
+    },
+    "tool_demonstration_model": "Qwen/Qwen3-30B-A3B-Thinking-2507",
+    "loss": "assistant_token_cross_entropy",
+    "updates": 12000,
+    "global_batch_size": 16,
+    "optimizer": {
+      "name": "AdamW",
+      "betas": [0.9, 0.95],
+      "eps": 1e-8,
+      "max_grad_norm": 1.0,
+      "weight_decay": 0.01,
+      "peak_lr": 3e-5,
+      "min_lr": 3e-6,
+      "schedule": "cosine",
+      "warmup_fraction": 0.03
+    }
+  },
+  "opd": {
+    "global_batch_size": 64,
+    "updates_per_cache": 200,
+    "prompts_per_cache": 3200,
+    "trajectories_per_prompt": 4,
+    "sampling": {
+      "temperature": 1.0,
+      "top_p": 1.0,
+      "max_generated_tokens_per_trajectory": 2048,
+      "tool_episode_context_length": 18432
+    },
+    "objective": {
+      "name": "tilted_target_dopd",
+      "student_top_k": 16,
+      "include_other": true,
+      "other_reward": 0.0,
+      "alpha": 2.0,
+      "supervision": "generated_assistant_tokens",
+      "mask_first_eligible_tokens": 48,
+      "apply_prefix_mask_only_if_longer": true,
+      "mask_after_closing_tool_call_tag": true
+    },
+    "optimizer": {
+      "name": "AdamW",
+      "betas": [0.9, 0.999],
+      "eps": 1e-8,
+      "max_grad_norm": 1.0,
+      "original_matrix_weight_decay": 0.01,
+      "residual_vector_weight_decay": 0.0,
+      "lr": 1e-6,
+      "schedule": "constant"
+    },
+    "schedule": [
+      {
+        "task": "math",
+        "dataset": "Skywork-OR1",
+        "updates": 400,
+        "reuse_prompts_across_caches": true,
+        "anchor_pairs": {"Qwen3": "Klear-8B", "OLMo 3": "Qwen3-30B-A3B", "Ministral 3": "Ministral-3-14B"}
+      },
+      {
+        "task": "code",
+        "dataset": "KlearReasoner-CodeSub",
+        "updates": 200,
+        "anchor_pairs": {"Qwen3": "Klear-8B", "OLMo 3": "Qwen3-30B-A3B", "Ministral 3": "Ministral-3-14B"}
+      },
+      {
+        "task": "multi_turn_tool_use",
+        "dataset": "EnvFactory",
+        "updates": 200,
+        "unique_tasks": 3092,
+        "additional_draws": 108,
+        "anchor_pairs": {"Qwen3": "Qwen3-30B-A3B"}
+      }
+    ],
+    "anchor_pairs": {
+      "Klear-8B": {
+        "reference": "Qwen/Qwen3-8B-Base",
+        "reference_revision": "49e3418fbbbca6ecbdf9608b4d22e5a407081db4",
+        "teacher": "Kwai-Klear/Klear-Reasoner-8B",
+        "teacher_revision": "ce412688b6181fc2fe2e51a3e86c60f08c08b7dc"
+      },
+      "Qwen3-30B-A3B": {
+        "reference": "Qwen/Qwen3-30B-A3B-Base",
+        "reference_revision": "1b75feb79f60b8dc6c5bc769a898c206a1c6a4f9",
+        "teacher": "Qwen/Qwen3-30B-A3B-Thinking-2507",
+        "teacher_revision": "144afc2f379b542fdd4e85a1fcd5e1f79112d95d"
+      },
+      "Ministral-3-14B": {
+        "reference": "mistralai/Ministral-3-14B-Base-2512",
+        "reference_revision": "5b0ceedbb42dff466ae60b258ba296f32da51384",
+        "teacher": "mistralai/Ministral-3-14B-Reasoning-2512",
+        "teacher_revision": "5d85865c0abc856c74b7e34088d66660f3d6db40"
+      }
+    }
+  }
+}

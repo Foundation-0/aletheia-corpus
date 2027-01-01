@@ -73,7 +73,9 @@ REPOS = (
     ("aletheia-corpus", ("expedition/publish/aletheia-corpus", "aletheia-corpus"), "Foundation-0", "aletheia-corpus"),
     ("transverse-interp", ("transverse-interp",), "Moissanite-Labs", "transverse-interp"),
     ("weft", ("weft", "expedition/repos/weft"), "Moissanite-Labs", "weft"),
+    ("weft-loom", ("weft-loom", "expedition/repos/weft-loom", "expedition/publish/weft-loom"), "Moissanite-Labs", "weft-loom"),
     ("kernels", ("kernels", "expedition/repos/kernels"), "Moissanite-Labs", "kernels"),
+    ("bayt-al-hikma", ("bayt-al-hikma", "expedition/repos/bayt-al-hikma", "expedition/publish/bayt-al-hikma"), "Foundation-0", "bayt-al-hikma"),
     ("quant", ("quant", "expedition/publish/quant", "siliquant"), "Moissanite-Labs", "quant"),
     ("siliconcordat", ("siliconcordat", "expedition/publish/siliconcordat", "expedition/symbiosis/repos/ml-siliconcordat"),
      "Moissanite-Labs", "siliconcordat"),
@@ -109,7 +111,7 @@ PRUNE_DIRS = frozenset(
 DELTA_EXCLUDED_DIRS = frozenset(("raw", "checkout"))
 # Listed ahead of logs/data when the manifest has to be cut to MAX_MANIFEST_FILES.
 PRIORITY_EXTS = (".md", ".tex", ".lean", ".py")
-NOISE_DIRS = frozenset(("generated", "obj", "__pycache__", ".lake", ".build", "node_modules", "vibe_swarm_boards"))
+NOISE_DIRS = frozenset(("generated", "obj", "__pycache__", ".lake", ".build", "node_modules", "vibe_swarm_boards", "state", "raw_t0"))
 NOISE_EXTS = frozenset((".log", ".o", ".a", ".so", ".bin", ".elf", ".pt", ".pth", ".safetensors", ".gguf"))
 WEBIDX_INPUTS = (
     "cartography/frontier_portals.md",

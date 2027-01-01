@@ -65,14 +65,41 @@ DEFAULT_EXT_CLI_MAX_SLOTS = 8
 MAX_EXT_CLI_SLOTS = 16
 HEAVY_EXT_CLI_SLOTS = 4  # Most ext-cli workers beside a heavy job, however much memory is free.
 _KIB_PER_GIB = 1024 * 1024
+DEFAULT_LEAN_TIMEOUT_SECONDS = 120.0
+DEFAULT_LEAN_MAX_RSS_GIB = 8.0
+DEFAULT_LEAN_MIN_MEM_ABORT_GIB = 2.0
+DEFAULT_LEAN_MEMORY_MIB = 4096
+RSS_POLL_INTERVAL_S = 0.2
 
 POOL_SPECS: dict[str, dict[str, Any]] = {
-    "heavy": {"max_slots": 1, "default_min_mem_gib": DEFAULT_MIN_MEM_GIB, "default_skip_proc_scan": False},
-    "lean": {"max_slots": 1, "default_min_mem_gib": 12.0, "default_skip_proc_scan": False},
-    "ext-cli": {"max_slots": DEFAULT_EXT_CLI_MAX_SLOTS, "default_min_mem_gib": 1.0, "default_skip_proc_scan": True},
+    "heavy": {
+        "max_slots": 1,
+        "default_min_mem_gib": DEFAULT_MIN_MEM_GIB,
+        "default_skip_proc_scan": False,
+        "default_timeout_seconds": 0.0,
+        "default_max_rss_gib": 0.0,
+        "default_min_mem_abort_gib": 0.0,
+    },
+    "lean": {
+        "max_slots": 1,
+        "default_min_mem_gib": 12.0,
+        "default_skip_proc_scan": False,
+        "default_timeout_seconds": DEFAULT_LEAN_TIMEOUT_SECONDS,
+        "default_max_rss_gib": DEFAULT_LEAN_MAX_RSS_GIB,
+        "default_min_mem_abort_gib": DEFAULT_LEAN_MIN_MEM_ABORT_GIB,
+    },
+    "ext-cli": {
+        "max_slots": DEFAULT_EXT_CLI_MAX_SLOTS,
+        "default_min_mem_gib": 1.0,
+        "default_skip_proc_scan": True,
+        "default_timeout_seconds": 0.0,
+        "default_max_rss_gib": 0.0,
+        "default_min_mem_abort_gib": 0.0,
+    },
 }
 _CROSS_POOL = {"heavy": "lean", "lean": "heavy"}
-_LEAN_EXECUTABLES = {"lake", "leanchecker"}
+_LEAN_EXECUTABLES = {"lake", "lean", "leanchecker"}
+_VM_RSS_RE = re.compile(r"^VmRSS:\s+(\d+)\s*kB\s*$", re.MULTILINE)
 # Lean 4.37.1 `leanchecker --help`/`-h` leaks memory runaway (17.7 GiB RSS in 110s, near-OOM): fail-closed ban.
 _LEANCHECKER_HELP_RE = re.compile(r"\bleanchecker\b[^\n;&|]*\s(--help|-h)(\s|$)")
 _SHELL_WRAPPER_BASENAMES = {"sh", "bash", "dash", "zsh", "ksh"}
@@ -1968,14 +1995,68 @@ def _signal_group(pgid: int, signum: int, proc: subprocess.Popen[Any], wait_seco
         time.sleep(0.02)
 
 
+def _read_pgroup_rss_kib(pgid: int, proc_root: Path = Path("/proc")) -> int:
+    """Sum VmRSS (KiB) across all live processes belonging to process group `pgid`."""
+    total_kib = 0
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat_txt = (entry / "stat").read_text(encoding="utf-8", errors="ignore")
+            _, _, rest = stat_txt.rpartition(")")
+            fields = rest.split()
+            if len(fields) < 3 or int(fields[2]) != pgid:
+                continue
+            status_txt = (entry / "status").read_text(encoding="utf-8", errors="ignore")
+            match = _VM_RSS_RE.search(status_txt)
+            if match is not None:
+                total_kib += int(match.group(1))
+        except (OSError, ValueError):
+            continue
+    return total_kib
+
+
+def _apply_lean_memory_guardrail(
+    cmd: list[str],
+    *,
+    pool_name: str,
+    max_rss_gib: float,
+) -> list[str]:
+    """Inject Lean `-M <MiB>` when invoking `lean` under `--pool lean` without an explicit memory cap."""
+    out = list(cmd)
+    if pool_name != "lean" or max_rss_gib <= 0.0 or not out:
+        return out
+    if os.path.basename(out[0]) != "lean":
+        return out
+    args = out[1:]
+    for arg in args:
+        if (
+            arg in ("-M", "--memory", "--version", "-v", "--help", "-h", "--print-prefix")
+            or arg.startswith("-M=")
+            or arg.startswith("--memory=")
+        ):
+            return out
+    mem_mib = max(256, min(DEFAULT_LEAN_MEMORY_MIB, int(max_rss_gib * 1024)))
+    return [out[0], "-M", str(mem_mib), *args]
+
+
 def _run_guarded_subprocess(
     cmd: list[str],
     *,
     env: dict[str, str],
     timeout_seconds: float,
     held_fd: int | None = None,
+    max_rss_gib: float = 0.0,
+    min_mem_abort_gib: float = 0.0,
+    meminfo_path: Path | None = None,
+    rss_reader: Callable[[int], int] | None = None,
+    poll_interval: float = RSS_POLL_INTERVAL_S,
 ) -> int:
-    """Run the guarded child in its own process group, killing the group on timeout, signal or error.
+    """Run the guarded child in its own process group, killing the group on timeout, RSS cap, low RAM, signal or error.
 
     Takes ownership of `held_fd`. The child inherits it, so the flock outlives a SIGKILLed guard.
     """
@@ -1992,13 +2073,56 @@ def _run_guarded_subprocess(
         except OSError as exc:
             _raise_exec_os_error(cmd, exc)
         gate.arm()
-        try:
-            rc = int(proc.wait(timeout=timeout_seconds if timeout_seconds > 0.0 else None))
-        except subprocess.TimeoutExpired:
-            raise HostResourceGuardError(
-                "EXEC_TIMEOUT",
-                f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
-            ) from None
+        if max_rss_gib <= 0.0 and min_mem_abort_gib <= 0.0:
+            try:
+                rc = int(proc.wait(timeout=timeout_seconds if timeout_seconds > 0.0 else None))
+            except subprocess.TimeoutExpired:
+                raise HostResourceGuardError(
+                    "EXEC_TIMEOUT",
+                    f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+                ) from None
+        else:
+            deadline = (time.monotonic() + timeout_seconds) if timeout_seconds > 0.0 else None
+            max_rss_kib = int(max_rss_gib * _KIB_PER_GIB)
+            min_mem_abort_kib = int(min_mem_abort_gib * _KIB_PER_GIB)
+            read_rss = _read_pgroup_rss_kib if rss_reader is None else rss_reader
+            step_s = max(0.01, float(poll_interval))
+            while True:
+                if deadline is not None:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0.0:
+                        raise HostResourceGuardError(
+                            "EXEC_TIMEOUT",
+                            f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+                        ) from None
+                    wait_slice = min(step_s, remaining)
+                else:
+                    wait_slice = step_s
+                try:
+                    rc = int(proc.wait(timeout=wait_slice))
+                    break
+                except subprocess.TimeoutExpired:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise HostResourceGuardError(
+                            "EXEC_TIMEOUT",
+                            f"guarded command exceeded timeout_seconds={timeout_seconds:g}",
+                        ) from None
+                    if max_rss_gib > 0.0:
+                        rss_kib = int(read_rss(proc.pid))
+                        if rss_kib > max_rss_kib:
+                            rss_gib = rss_kib / float(_KIB_PER_GIB)
+                            raise HostResourceGuardError(
+                                "EXEC_RSS_EXCEEDED",
+                                f"guarded process group RSS {rss_gib:.2f} GiB exceeded max_rss_gib={max_rss_gib:g}",
+                            ) from None
+                    if min_mem_abort_gib > 0.0:
+                        avail_kib = read_meminfo(meminfo_path)["mem_available_kib"]
+                        if avail_kib < min_mem_abort_kib:
+                            avail_gib = avail_kib / float(_KIB_PER_GIB)
+                            raise HostResourceGuardError(
+                                "EXEC_LOW_HOST_MEM",
+                                f"host MemAvailable dropped to {avail_gib:.2f} GiB (< min_mem_abort_gib={min_mem_abort_gib:g}) during guarded exec",
+                            ) from None
         finished = True
         gate.ignore()
         return rc
@@ -2046,8 +2170,14 @@ def _build_parser() -> _GuardArgumentParser:
     parser.add_argument(
         "--timeout-seconds",
         type=float,
-        default=0.0,
-        help="Optional wall-clock timeout in seconds for --exec (kills child process group on expiry; 0 = unbounded).",
+        default=None,
+        help="Wall-clock timeout in seconds for --exec (kills child process group on expiry; default: pool-specific, 120s for lean, 0 = unbounded).",
+    )
+    parser.add_argument(
+        "--max-rss-gib",
+        type=float,
+        default=None,
+        help="Total process-group RSS cap in GiB for --exec (kills child process group on breach; default: pool-specific, 8.0 GiB for lean, 0 = unbounded).",
     )
     parser.add_argument("--lock-file", type=Path, help="Override single lockfile path.")
     parser.add_argument("--lock-dir", type=Path, help="Override pool lock directory.")
@@ -2143,7 +2273,20 @@ def main(argv: list[str] | None = None) -> int:
             oom_message = _leanchecker_help_oom_message(cmd)
             if oom_message is not None:
                 raise HostResourceGuardError("LEANCHECKER_HELP_OOM", oom_message)
-            timeout_s = _require_pos_number(args.timeout_seconds, "timeout_seconds", allow_zero=True)
+            raw_timeout = (
+                float(POOL_SPECS[eff_pool]["default_timeout_seconds"])
+                if args.timeout_seconds is None
+                else args.timeout_seconds
+            )
+            timeout_s = _require_pos_number(raw_timeout, "timeout_seconds", allow_zero=True)
+            raw_max_rss = (
+                float(POOL_SPECS[eff_pool]["default_max_rss_gib"])
+                if args.max_rss_gib is None
+                else args.max_rss_gib
+            )
+            max_rss_gib = _require_pos_number(raw_max_rss, "max_rss_gib", allow_zero=True)
+            min_mem_abort_gib = float(POOL_SPECS[eff_pool]["default_min_mem_abort_gib"])
+            cmd = _apply_lean_memory_guardrail(cmd, pool_name=eff_pool, max_rss_gib=max_rss_gib)
             rep, held_fd = evaluate_host_resources(
                 min_mem_gib=eff_min_mem,
                 require_gpu_idle=args.require_gpu_idle,
@@ -2166,7 +2309,15 @@ def main(argv: list[str] | None = None) -> int:
                 pool_name=eff_pool,
                 pool_slot=int(rep["pool_slot"]),
             )
-            rc = _run_guarded_subprocess(cmd, env=child_env, timeout_seconds=timeout_s, held_fd=held_fd)
+            rc = _run_guarded_subprocess(
+                cmd,
+                env=child_env,
+                timeout_seconds=timeout_s,
+                held_fd=held_fd,
+                max_rss_gib=max_rss_gib,
+                min_mem_abort_gib=min_mem_abort_gib,
+                meminfo_path=args.meminfo_file,
+            )
             if args.json:
                 payload = {
                     "schema": SCHEMA_EXEC,

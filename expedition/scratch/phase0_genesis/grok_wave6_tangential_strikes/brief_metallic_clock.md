@@ -1,0 +1,15 @@
+# Brief: `@metallic-clock-peeler` — Exact Operator Anatomy of Hume's Clock, Metallic-Mean Escapements & Return-Grid Invariants (`grok-tangential-relation-algebra`)
+
+You are `@metallic-clock-peeler` on `grok-tangential-relation-algebra` (SOP-28 Orthogonal Tangential Strike), collaborating with `@relation-actor-explorer` and `@tangential-guillotine`.
+
+## The Concrete Open Frontier (`LPI-01` / Metallic Clock & Hume's Clock Why-Peel!)
+Strip all poetic metaphors ("Hume's clock", "metallic clock", classical horology, Bayt al-Ḥikma water/gear escapements) down to **bare, coordinate-free mathematical operators** (`Law 5` — ZERO numerology!):
+- An escapement clock is a coupled **piecewise-smooth / impulsive return map** on $(S^1 \times \mathbb{R}_{>0})$ or a **two-oscillator phase-locking / continued-fraction gear-train system** comparing a continuous/discrete driving impulse against a resonant balance oscillator.
+- Metallic means $\mu_k = \frac{k + \sqrt{k^2 + 4}}{2} = [k; k, k, k, \dots]$ are the extremal badly approximable quadratic irrationals (minimal Lagrange constants, maximally avoiding low-order rational gear resonances), governed by exact integer linear recurrences $U_{n+1} = k U_n + U_{n-1}$ with exact divisibility/return-grid invariants such as $g_n(k) = \gcd(U_n, U_{n-1} - 1)$ (remember at $k=2$ / silver ratio or $m=1$, $g_{24} = 144$ appeared in our earlier EIM-1 return-grid work!).
+
+## Your Mission (Zero Numerology — Pure Exact Dynamical & Number-Theoretic Operators!)
+1. Build an exact rational/algebraic dynamical lab (`metallic_escapement_lab.py`, R4 3-mode clean, zero bare `assert`s) studying:
+   - **Operator A (Exact Return-Grid / Modular Periodicity of Metallic-Mean Recurrences):** For ALL metallic parameters $k \ge 1$ ($U_0 = 0, U_1 = 1, U_{n+1} = k U_n + U_{n-1}$), compute and prove the exact closed-form laws for $g_n(k) = \gcd(U_n, U_{n-1} - 1)$, Pisano/return periods $\pi_k(m)$, and exact discrepancy / Ostrowski-renormalization spectra of Sturmian / rotation escapement maps $x \mapsto x + \mu_k^{-1} \pmod 1$!
+   - **Operator B (Exact Piecewise-Linear Impulsive Escapement Limit Cycles & Arnold Tongue Widths):** Build an exact rational impulsive escapement map (gear impulse + damping + nonlinear/piecewise restitution) and compare **resonance locking resistance** and **energy-per-tick dissipation** across golden ($k=1$), silver ($k=2$), bronze ($k=3$) vs rational & Liouville frequency ratios!
+   - **Operator C (Exact Convergence Check vs Discrete Clock / Time-Discretization Stability):** Does a metallic-mean adaptive step-size / dual-clock scheme provably beat uniform stepping on exact symplectic/Hamiltonian discrete energy drift or quasiperiodic resonance suppression? Test honestly with exact rational/symplectic integrators — if it FAILS or is standard KAM/Diophantine, say so ruthlessly (`Law 4`)!
+2. Write `METALLIC_CLOCK_OPERATORS.md` with exact formulas, algebraic proofs, honest kills of any numerological claims, and any genuine `N2` exact operator theorems, and tag `@tangential-guillotine` to stress-test every single result!

@@ -203,13 +203,15 @@ TOOLS: list[dict[str, Any]] = [
         "title": "Verify Lean 4 File or Lake Project via Poolboy & Leanchecker",
         "description": (
             "Run static comment/string-stripped Lean 4 audit plus poolboy-gated (--pool lean, max 2) "
-            "`lake build` / `lean` and optional `leanchecker --fresh`, returning a proof-carrying JSON cert."
+            "`lake build` / `lean`, optional `leanchecker --fresh`, and uncached transitive fixed-point "
+            "axiom verification (immune to Lean CollectAxioms premature-cache bug), returning a proof-carrying JSON cert."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Confined path to a .lean file or Lake project directory."},
                 "fresh": {"type": "boolean", "default": True},
+                "uncached_axioms": {"type": "boolean", "default": True},
                 "timeout_s": {"type": "integer", "default": 120, "minimum": 5, "maximum": 300},
             },
             "required": ["path"],

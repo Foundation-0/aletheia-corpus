@@ -1,0 +1,668 @@
+import BetaMinPath.ClosedLegendreCrossCorrelationRecurrence_core
+import BetaMinPath.EndpointLegendreKernelSection_core
+import Mathlib.Analysis.Convolution
+
+/-!
+# Physical-kernel factorization through shifted Legendre correlations
+
+This file develops the exact overlap-coordinate formula for centered
+Legendre kernel entries.  It keeps the scale, normalization, and the
+positive and negative difference halves visible.
+-/
+
+namespace BetaMinPath
+
+noncomputable section
+
+open MeasureTheory Set
+open scoped ComplexConjugate Interval
+
+open CenteredExponentialGreenL2Operator
+open CenteredLegendreIntegralBesselBridge
+open ComplexKernelHilbertSchmidtResidual
+open BetaOnePrimeClippedDeficitIntegrable
+open BetaOnePrimeClippedDeficitKernelBridge
+open EndpointLegendreKernelSection
+open FourierInverseKernelPairing
+
+namespace LegendrePhysicalKernelFactorization
+
+/-- The volume-preserving shear `(u,y) ↦ (u+y,y)` used to pass from
+physical coordinates `(x,y)` to the difference coordinate `u=x-y`. -/
+def addFirstShear : ℝ × ℝ ≃ᵐ ℝ × ℝ where
+  toFun z := (z.1 + z.2, z.2)
+  invFun z := (z.1 - z.2, z.2)
+  left_inv z := by ext <;> simp
+  right_inv z := by ext <;> simp
+  measurable_toFun := by fun_prop
+  measurable_invFun := by fun_prop
+
+theorem addFirstShear_measurePreserving :
+    MeasurePreserving addFirstShear
+      (volume.prod volume) (volume.prod volume) := by
+  exact measurePreserving_add_prod volume volume
+
+/-- A continuous difference kernel paired against two continuous functions
+on the centered physical window. -/
+def centeredDifferencePairing
+    (gamma : ℝ → ℂ) (A : ℝ) (f g : ℝ → ℂ) : ℂ :=
+  ∫ z : ℝ × ℝ,
+    f z.1 * gamma (z.1 - z.2) * g z.2
+      ∂((centeredIntervalMeasure A).prod (centeredIntervalMeasure A))
+
+/-- The integrand after the volume-preserving shear.  Keeping this as a
+named function makes the support and Fubini arguments auditable. -/
+def shearedCenteredIntegrand
+    (gamma : ℝ → ℂ) (A : ℝ) (f g : ℝ → ℂ)
+    (z : ℝ × ℝ) : ℂ :=
+  (Icc (-A) A ×ˢ Icc (-A) A).indicator
+    (fun w : ℝ × ℝ =>
+      f w.1 * gamma (w.1 - w.2) * g w.2)
+    (z.1 + z.2, z.2)
+
+/-- Continuous data give an integrable centered-square integrand. -/
+theorem centeredSquareIntegrand_integrable
+    {gamma f g : ℝ → ℂ}
+    (hGamma : Continuous gamma) (hf : Continuous f) (hg : Continuous g)
+    (A : ℝ) :
+    Integrable
+      ((Icc (-A) A ×ˢ Icc (-A) A).indicator
+        (fun z : ℝ × ℝ =>
+          f z.1 * gamma (z.1 - z.2) * g z.2))
+      (volume.prod volume) := by
+  exact (ContinuousOn.integrableOn_compact
+      (isCompact_Icc.prod isCompact_Icc)
+      (((hf.comp continuous_fst).mul
+        (hGamma.comp (continuous_fst.sub continuous_snd))).mul
+          (hg.comp continuous_snd)).continuousOn).integrable_indicator
+    (MeasurableSet.prod measurableSet_Icc measurableSet_Icc)
+
+/-- The sheared centered-square integrand is integrable. -/
+theorem shearedCenteredIntegrand_integrable
+    {gamma f g : ℝ → ℂ}
+    (hGamma : Continuous gamma) (hf : Continuous f) (hg : Continuous g)
+    (A : ℝ) :
+    Integrable (shearedCenteredIntegrand gamma A f g)
+      (volume.prod volume) := by
+  let H : ℝ × ℝ → ℂ :=
+    (Icc (-A) A ×ˢ Icc (-A) A).indicator
+      (fun z : ℝ × ℝ =>
+        f z.1 * gamma (z.1 - z.2) * g z.2)
+  have hH : Integrable H (volume.prod volume) :=
+    centeredSquareIntegrand_integrable hGamma hf hg A
+  have hComp :=
+    addFirstShear_measurePreserving.integrable_comp_of_integrable hH
+  change Integrable
+    (fun z : ℝ × ℝ =>
+      H (z.1 + z.2, z.2)) (volume.prod volume) at hComp
+  exact hComp
+
+/-- In difference coordinates, no physical overlap remains outside
+`[-2A,2A]`. -/
+theorem shearedCenteredIntegrand_inner_eq_zero_of_notMem
+    {gamma f g : ℝ → ℂ} {A u : ℝ} (hA : 0 ≤ A)
+    (hu : u ∉ Icc (-2 * A) (2 * A)) :
+    (∫ y : ℝ, shearedCenteredIntegrand gamma A f g (u, y)) = 0 := by
+  apply integral_eq_zero_of_ae
+  filter_upwards [] with y
+  unfold shearedCenteredIntegrand
+  by_cases hxy :
+      (u + y, y) ∈ Icc (-A) A ×ˢ Icc (-A) A
+  · exfalso
+    apply hu
+    rcases hxy with ⟨huy, hy⟩
+    rcases huy with ⟨huyL, huyR⟩
+    rcases hy with ⟨hyL, hyR⟩
+    constructor <;> linarith
+  · rw [Set.indicator_of_notMem hxy]
+    rfl
+
+/-- The restricted physical pairing is the full-line integral of the
+sheared centered-square integrand. -/
+theorem centeredDifferencePairing_eq_shearedIntegral
+    {gamma f g : ℝ → ℂ}
+    (hGamma : Continuous gamma) (hf : Continuous f) (hg : Continuous g)
+    (A : ℝ) :
+    centeredDifferencePairing gamma A f g =
+      ∫ z : ℝ × ℝ, shearedCenteredIntegrand gamma A f g z := by
+  let H : ℝ × ℝ → ℂ :=
+    (Icc (-A) A ×ˢ Icc (-A) A).indicator
+      (fun z : ℝ × ℝ =>
+        f z.1 * gamma (z.1 - z.2) * g z.2)
+  have hShear :=
+    addFirstShear_measurePreserving.integral_comp'
+      (f := addFirstShear) H
+  have hRestricted :
+      centeredDifferencePairing gamma A f g =
+        ∫ z : ℝ × ℝ, H z := by
+    unfold centeredDifferencePairing
+    unfold CenteredExponentialGreenL2Operator.centeredIntervalMeasure
+    rw [Measure.prod_restrict]
+    change
+      (∫ z : ℝ × ℝ,
+        f z.1 * gamma (z.1 - z.2) * g z.2
+          ∂(volume.prod volume).restrict
+            (Icc (-A) A ×ˢ Icc (-A) A)) =
+        ∫ z : ℝ × ℝ, H z
+    rw [← integral_indicator
+      (MeasurableSet.prod measurableSet_Icc measurableSet_Icc)]
+    rfl
+  rw [hRestricted]
+  symm
+  simpa [H, shearedCenteredIntegrand, addFirstShear,
+    Function.comp_def] using hShear
+
+/-- The positive-difference overlap is the interval
+`x ∈ [-A+u,A]`. -/
+theorem shearedCenteredIntegrand_inner_of_nonneg
+    {gamma f g : ℝ → ℂ} {A u : ℝ}
+    (hu0 : 0 ≤ u) (huA : u ≤ 2 * A) :
+    (∫ y : ℝ, shearedCenteredIntegrand gamma A f g (u, y)) =
+      gamma u *
+        ∫ x : ℝ in (-A + u)..A, f x * g (x - u) := by
+  have hIndicator :
+      (fun y : ℝ => shearedCenteredIntegrand gamma A f g (u, y)) =
+        (Icc (-A) (A - u)).indicator
+          (fun y : ℝ => f (u + y) * gamma u * g y) := by
+    funext y
+    unfold shearedCenteredIntegrand
+    by_cases hy : y ∈ Icc (-A) (A - u)
+    · have hySquare :
+          (u + y, y) ∈ Icc (-A) A ×ˢ Icc (-A) A := by
+        rcases hy with ⟨hyL, hyR⟩
+        constructor
+        · constructor <;> linarith
+        · constructor <;> linarith
+      rw [Set.indicator_of_mem hy, Set.indicator_of_mem hySquare]
+      simp only [Prod.fst, Prod.snd]
+      have hsub : u + y - y = u := by ring
+      rw [hsub]
+    · have hySquare :
+          (u + y, y) ∉ Icc (-A) A ×ˢ Icc (-A) A := by
+        intro h
+        apply hy
+        rcases h with ⟨huy, hy'⟩
+        exact ⟨hy'.1, by linarith [huy.2]⟩
+      rw [Set.indicator_of_notMem hy, Set.indicator_of_notMem hySquare]
+  rw [hIndicator, integral_indicator measurableSet_Icc,
+    integral_Icc_eq_integral_Ioc,
+    ← intervalIntegral.integral_of_le (by linarith : -A ≤ A - u)]
+  have hTranslate :=
+    intervalIntegral.integral_comp_add_right
+      (fun x : ℝ => f x * g (x - u)) u
+      (a := -A) (b := A - u)
+  calc
+    (∫ y : ℝ in (-A)..(A - u),
+        f (u + y) * gamma u * g y) =
+        gamma u *
+          ∫ y : ℝ in (-A)..(A - u),
+            f (y + u) * g ((y + u) - u) := by
+      rw [← intervalIntegral.integral_const_mul]
+      apply intervalIntegral.integral_congr
+      intro y hy
+      ring
+    _ = gamma u *
+          ∫ x : ℝ in (-A + u)..A,
+            f x * g (x - u) := by
+      rw [hTranslate]
+      congr 3 <;> ring
+
+/-- The negative-difference overlap, written with the positive magnitude
+`u`, reverses the two polynomial slots. -/
+theorem shearedCenteredIntegrand_inner_of_nonpos
+    {gamma f g : ℝ → ℂ} {A u : ℝ}
+    (hu0 : 0 ≤ u) (huA : u ≤ 2 * A) :
+    (∫ y : ℝ, shearedCenteredIntegrand gamma A f g (-u, y)) =
+      gamma (-u) *
+        ∫ x : ℝ in (-A + u)..A, g x * f (x - u) := by
+  have hIndicator :
+      (fun y : ℝ => shearedCenteredIntegrand gamma A f g (-u, y)) =
+        (Icc (-A + u) A).indicator
+          (fun y : ℝ => f (y - u) * gamma (-u) * g y) := by
+    funext y
+    unfold shearedCenteredIntegrand
+    by_cases hy : y ∈ Icc (-A + u) A
+    · have hySquare :
+          (-u + y, y) ∈ Icc (-A) A ×ˢ Icc (-A) A := by
+        rcases hy with ⟨hyL, hyR⟩
+        constructor
+        · constructor <;> linarith
+        · constructor <;> linarith
+      rw [Set.indicator_of_mem hy, Set.indicator_of_mem hySquare]
+      congr 1 <;> ring
+    · have hySquare :
+          (-u + y, y) ∉ Icc (-A) A ×ˢ Icc (-A) A := by
+        intro h
+        apply hy
+        rcases h with ⟨huy, hy'⟩
+        exact ⟨by linarith [huy.1], hy'.2⟩
+      rw [Set.indicator_of_notMem hy, Set.indicator_of_notMem hySquare]
+  rw [hIndicator, integral_indicator measurableSet_Icc,
+    integral_Icc_eq_integral_Ioc,
+    ← intervalIntegral.integral_of_le (by linarith : -A + u ≤ A)]
+  rw [← intervalIntegral.integral_const_mul]
+  apply intervalIntegral.integral_congr
+  intro y hy
+  ring
+
+/-- Exact physical overlap factorization.  No symmetry is imposed on the
+complex kernel: its positive and negative difference halves are distinct. -/
+theorem centeredDifferencePairing_eq_two_half_overlap
+    {gamma f g : ℝ → ℂ}
+    (hGamma : Continuous gamma) (hf : Continuous f) (hg : Continuous g)
+    {A : ℝ} (hA : 0 ≤ A) :
+    centeredDifferencePairing gamma A f g =
+      (∫ u : ℝ in 0..2 * A,
+        gamma u *
+          ∫ x : ℝ in (-A + u)..A, f x * g (x - u)) +
+      ∫ u : ℝ in 0..2 * A,
+        gamma (-u) *
+          ∫ x : ℝ in (-A + u)..A, g x * f (x - u) := by
+  let inner : ℝ → ℂ := fun u =>
+    ∫ y : ℝ, shearedCenteredIntegrand gamma A f g (u, y)
+  have hSheared :
+      Integrable (shearedCenteredIntegrand gamma A f g)
+        (volume.prod volume) :=
+    shearedCenteredIntegrand_integrable hGamma hf hg A
+  have hInner : Integrable inner :=
+    hSheared.integral_prod_left
+  have hSupport :
+      (∫ u : ℝ in Icc (-2 * A) (2 * A), inner u) =
+        ∫ u : ℝ, inner u := by
+    apply setIntegral_eq_integral_of_ae_compl_eq_zero
+    filter_upwards [] with u hu
+    exact shearedCenteredIntegrand_inner_eq_zero_of_notMem hA hu
+  have hFull :
+      centeredDifferencePairing gamma A f g =
+        ∫ u : ℝ, inner u := by
+    rw [centeredDifferencePairing_eq_shearedIntegral hGamma hf hg]
+    exact integral_prod _ hSheared
+  have hInterval :
+      (∫ u : ℝ, inner u) =
+        ∫ u : ℝ in (-2 * A)..(2 * A), inner u := by
+    rw [← hSupport, integral_Icc_eq_integral_Ioc,
+      intervalIntegral.integral_of_le (by linarith : -2 * A ≤ 2 * A)]
+  rw [hFull, hInterval]
+  rw [← intervalIntegral.integral_add_adjacent_intervals
+    hInner.intervalIntegrable hInner.intervalIntegrable]
+  have hNegative :
+      (∫ u : ℝ in (-2 * A)..0, inner u) =
+        ∫ u : ℝ in 0..2 * A,
+          gamma (-u) *
+            ∫ x : ℝ in (-A + u)..A, g x * f (x - u) := by
+    calc
+      (∫ u : ℝ in (-2 * A)..0, inner u) =
+          ∫ u : ℝ in 0..2 * A, inner (-u) := by
+        symm
+        simpa using
+          (intervalIntegral.integral_comp_neg
+            (f := inner) (a := 0) (b := 2 * A))
+      _ = _ := by
+        apply intervalIntegral.integral_congr
+        intro u hu
+        rw [uIcc_of_le (by positivity : 0 ≤ 2 * A)] at hu
+        exact shearedCenteredIntegrand_inner_of_nonpos hu.1 hu.2
+  have hPositive :
+      (∫ u : ℝ in 0..2 * A, inner u) =
+        ∫ u : ℝ in 0..2 * A,
+          gamma u *
+            ∫ x : ℝ in (-A + u)..A, f x * g (x - u) := by
+    apply intervalIntegral.integral_congr
+    intro u hu
+    rw [uIcc_of_le (by positivity : 0 ≤ 2 * A)] at hu
+    exact shearedCenteredIntegrand_inner_of_nonneg hu.1 hu.2
+  rw [hNegative, hPositive]
+  ring
+
+/-- Scaling a positive overlap interval to the universal `[-1,1]` table. -/
+theorem intervalIntegral_scaled_closedLegendreCross_eq
+    {A : ℝ} (hA : 0 < A) (m n : ℕ) (u : ℝ) :
+    (∫ x : ℝ in (-A + u)..A,
+      closedLegendreEval m (x / A) *
+        closedLegendreEval n ((x - u) / A)) =
+      A * closedLegendreCrossCorrelation m n (u / A) := by
+  let f : ℝ → ℝ := fun x =>
+    closedLegendreEval m x *
+      closedLegendreEval n (x - u / A)
+  have hintegrand :
+      (fun x : ℝ =>
+        closedLegendreEval m (x / A) *
+          closedLegendreEval n ((x - u) / A)) =
+        fun x : ℝ =>
+          closedLegendreEval m (x / A) *
+            closedLegendreEval n (x / A - u / A) := by
+    funext x
+    congr 2
+    field_simp [hA.ne']
+  have hcomp := intervalIntegral.integral_comp_div
+    (a := -A + u) (b := A) (c := A) f hA.ne'
+  change
+    (∫ x : ℝ in (-A + u)..A,
+      closedLegendreEval m (x / A) *
+        closedLegendreEval n (x / A - u / A)) =
+      A • ∫ x : ℝ in (-A + u) / A..A / A,
+        closedLegendreEval m x *
+          closedLegendreEval n (x - u / A) at hcomp
+  have hlower : (-A + u) / A = -1 + u / A := by
+    field_simp [hA.ne']
+  have hupper : A / A = 1 := div_self hA.ne'
+  rw [hlower, hupper] at hcomp
+  rw [hintegrand, closedLegendreCrossCorrelation]
+  simpa [smul_eq_mul] using hcomp
+
+/-- Complex-cast version of the scaled overlap identity. -/
+theorem intervalIntegral_scaled_centeredLegendreRaw_eq
+    {A : ℝ} (hA : 0 < A) (m n : ℕ) (u : ℝ) :
+    (∫ x : ℝ in (-A + u)..A,
+      centeredLegendreRaw A m x *
+        centeredLegendreRaw A n (x - u)) =
+      ((A * closedLegendreCrossCorrelation m n (u / A) : ℝ) : ℂ) := by
+  have hReal :=
+    intervalIntegral_scaled_closedLegendreCross_eq hA m n u
+  have hCast := congrArg Complex.ofReal hReal
+  rw [← intervalIntegral.integral_ofReal] at hCast
+  simpa [centeredLegendreRaw, Complex.ofReal_mul] using hCast
+
+/-- Exact two-half Legendre factorization before mode normalization.  The
+factor `A` is the Jacobian of `x=Aξ`; the overlap variable remains physical
+and therefore ranges over `[0,2A]`. -/
+theorem centeredLegendreRaw_pairing_eq_crossCorrelation
+    {gamma : ℝ → ℂ} (hGamma : Continuous gamma)
+    {A : ℝ} (hA : 0 < A) (m n : ℕ) :
+    centeredDifferencePairing gamma A
+        (centeredLegendreRaw A m) (centeredLegendreRaw A n) =
+      (A : ℂ) *
+        ((∫ u : ℝ in 0..2 * A,
+          gamma u *
+            (closedLegendreCrossCorrelation m n (u / A) : ℂ)) +
+        ∫ u : ℝ in 0..2 * A,
+          gamma (-u) *
+            (closedLegendreCrossCorrelation n m (u / A) : ℂ)) := by
+  rw [centeredDifferencePairing_eq_two_half_overlap hGamma
+    (centeredLegendreRaw_continuous A m)
+    (centeredLegendreRaw_continuous A n) hA.le]
+  simp_rw [intervalIntegral_scaled_centeredLegendreRaw_eq hA]
+  push_cast
+  have hPos :
+      (∫ u : ℝ in 0..2 * A,
+          gamma u *
+            ((A : ℂ) *
+              (closedLegendreCrossCorrelation m n (u / A) : ℂ))) =
+        (A : ℂ) *
+          ∫ u : ℝ in 0..2 * A,
+            gamma u *
+              (closedLegendreCrossCorrelation m n (u / A) : ℂ) := by
+    rw [← intervalIntegral.integral_const_mul]
+    apply intervalIntegral.integral_congr
+    intro u hu
+    ring
+  have hNeg :
+      (∫ u : ℝ in 0..2 * A,
+          gamma (-u) *
+            ((A : ℂ) *
+              (closedLegendreCrossCorrelation n m (u / A) : ℂ))) =
+        (A : ℂ) *
+          ∫ u : ℝ in 0..2 * A,
+            gamma (-u) *
+              (closedLegendreCrossCorrelation n m (u / A) : ℂ) := by
+    rw [← intervalIntegral.integral_const_mul]
+    apply intervalIntegral.integral_congr
+    intro u hu
+    ring
+  rw [hPos, hNeg]
+  ring
+
+/-- The scalar used to normalize the degree-`n` centered Legendre mode. -/
+def centeredLegendreNormalization (A : ℝ) (n : ℕ) : ℝ :=
+  Real.sqrt (((2 * n + 1 : ℕ) : ℝ) / (2 * A))
+
+theorem centeredLegendreNormalizedRaw_eq
+    (A : ℝ) (n : ℕ) :
+    centeredLegendreNormalizedRaw A n =
+      fun x => (centeredLegendreNormalization A n : ℂ) *
+        centeredLegendreRaw A n x := by
+  rfl
+
+theorem centeredLegendreNormalizedRaw_continuous
+    (A : ℝ) (n : ℕ) :
+    Continuous (centeredLegendreNormalizedRaw A n) := by
+  rw [centeredLegendreNormalizedRaw_eq]
+  exact continuous_const.mul (centeredLegendreRaw_continuous A n)
+
+/-- The pointwise normalized entry has exactly the two-half correlation
+factorization, with every normalization scalar exposed. -/
+theorem centeredLegendreNormalized_pairing_eq_crossCorrelation
+    {gamma : ℝ → ℂ} (hGamma : Continuous gamma)
+    {A : ℝ} (hA : 0 < A) (m n : ℕ) :
+    centeredDifferencePairing gamma A
+        (centeredLegendreNormalizedRaw A m)
+        (centeredLegendreNormalizedRaw A n) =
+      ((centeredLegendreNormalization A m *
+          centeredLegendreNormalization A n * A : ℝ) : ℂ) *
+        ((∫ u : ℝ in 0..2 * A,
+          gamma u *
+            (closedLegendreCrossCorrelation m n (u / A) : ℂ)) +
+        ∫ u : ℝ in 0..2 * A,
+          gamma (-u) *
+            (closedLegendreCrossCorrelation n m (u / A) : ℂ)) := by
+  rw [centeredLegendreNormalizedRaw_eq,
+    centeredLegendreNormalizedRaw_eq]
+  have hFactor :
+      centeredDifferencePairing gamma A
+          (fun x =>
+            (centeredLegendreNormalization A m : ℂ) *
+              centeredLegendreRaw A m x)
+          (fun x =>
+            (centeredLegendreNormalization A n : ℂ) *
+              centeredLegendreRaw A n x) =
+        ((centeredLegendreNormalization A m *
+            centeredLegendreNormalization A n : ℝ) : ℂ) *
+          centeredDifferencePairing gamma A
+            (centeredLegendreRaw A m) (centeredLegendreRaw A n) := by
+    unfold centeredDifferencePairing
+    rw [← integral_const_mul]
+    apply integral_congr_ae
+    filter_upwards [] with z
+    push_cast
+    ring
+  rw [hFactor]
+  rw [centeredLegendreRaw_pairing_eq_crossCorrelation hGamma hA]
+  push_cast
+  ring
+
+/-- The native `L2` mode has the advertised normalized polynomial as an
+almost-everywhere representative. -/
+theorem centeredLegendreMode_coe_ae
+    {N : ℕ} (A : ℝ) (n : Fin N) :
+    (fun x : ℝ => centeredLegendreMode N A n x) =ᵐ[
+        centeredIntervalMeasure A]
+      centeredLegendreNormalizedRaw A n.1 := by
+  let c : ℂ := (centeredLegendreNormalization A n.1 : ℂ)
+  filter_upwards [
+    Lp.coeFn_smul c (centeredLegendreRawL2 A n.1),
+    centeredLegendreRawL2_coe_ae A n.1] with x hsmul hraw
+  rw [show centeredLegendreMode N A n =
+      c • centeredLegendreRawL2 A n.1 by rfl]
+  rw [hsmul]
+  change c * centeredLegendreRawL2 A n.1 x =
+    centeredLegendreNormalizedRaw A n.1 x
+  rw [hraw]
+  rfl
+
+/-- Native `L2` raw-kernel entries agree with the pointwise normalized
+physical pairing.  Complex conjugation causes no extra phase because the
+closed Legendre modes are real-valued. -/
+theorem rawKernelPairing_centeredLegendreMode_eq_pairing
+    {gamma : ℝ → ℂ} {N : ℕ} (A : ℝ) (m n : Fin N) :
+    rawKernelPairing (mu := centeredIntervalMeasure A)
+        (fun z : ℝ × ℝ => gamma (z.1 - z.2))
+        (centeredLegendreMode N A m)
+        (centeredLegendreMode N A n) =
+      centeredDifferencePairing gamma A
+        (centeredLegendreNormalizedRaw A m.1)
+        (centeredLegendreNormalizedRaw A n.1) := by
+  unfold rawKernelPairing centeredDifferencePairing
+  apply integral_congr_ae
+  filter_upwards [
+    (Measure.quasiMeasurePreserving_fst
+      (μ := centeredIntervalMeasure A)
+      (ν := centeredIntervalMeasure A)).ae_eq_comp
+        (centeredLegendreMode_coe_ae A m),
+    (Measure.quasiMeasurePreserving_snd
+      (μ := centeredIntervalMeasure A)
+      (ν := centeredIntervalMeasure A)).ae_eq_comp
+        (centeredLegendreMode_coe_ae A n)] with z hm hn
+  change centeredLegendreMode N A m z.1 =
+    centeredLegendreNormalizedRaw A m.1 z.1 at hm
+  change centeredLegendreMode N A n z.2 =
+    centeredLegendreNormalizedRaw A n.1 z.2 at hn
+  rw [hm, hn]
+  simp only [centeredLegendreNormalizedRaw,
+    map_mul, map_ofNat, map_natCast, starRingEnd_apply]
+  simp
+
+/-- Exact physical-kernel factorization of an actual centered Legendre
+matrix entry. -/
+theorem rawKernelPairing_centeredLegendreMode_eq_crossCorrelation
+    {gamma : ℝ → ℂ} (hGamma : Continuous gamma)
+    {N : ℕ} {A : ℝ} (hA : 0 < A) (m n : Fin N) :
+    rawKernelPairing (mu := centeredIntervalMeasure A)
+        (fun z : ℝ × ℝ => gamma (z.1 - z.2))
+        (centeredLegendreMode N A m)
+        (centeredLegendreMode N A n) =
+      ((centeredLegendreNormalization A m.1 *
+          centeredLegendreNormalization A n.1 * A : ℝ) : ℂ) *
+        ((∫ u : ℝ in 0..2 * A,
+          gamma u *
+            (closedLegendreCrossCorrelation m.1 n.1 (u / A) : ℂ)) +
+        ∫ u : ℝ in 0..2 * A,
+          gamma (-u) *
+            (closedLegendreCrossCorrelation n.1 m.1 (u / A) : ℂ)) := by
+  rw [rawKernelPairing_centeredLegendreMode_eq_pairing]
+  exact centeredLegendreNormalized_pairing_eq_crossCorrelation
+    hGamma hA m.1 n.1
+
+/-- The endpoint clipped-deficit kernel is continuous as the inverse Fourier
+transform of its certified `L1` cycle-frequency symbol. -/
+theorem continuous_endpointDeficitGamma :
+    Continuous (betaOnePrimeClippedDeficitKernel (5 / 2)) := by
+  apply continuous_inverseFourierKernel
+  simpa [betaOnePrimeClippedDeficitCycleSymbol,
+    endpointClippedDeficitCycleSymbol] using
+    integrable_endpointClippedDeficitCycleSymbol
+
+/-- The existing endpoint matrix is exactly the scaled cross-correlation
+table integrated against the two physical kernel halves. -/
+theorem endpointLegendreKernelMatrix_eq_crossCorrelation
+    {N : ℕ} {A : ℝ} (hA : 0 < A) (m n : Fin N) :
+    endpointLegendreKernelMatrix N A m n =
+      ((centeredLegendreNormalization A m.1 *
+          centeredLegendreNormalization A n.1 * A : ℝ) : ℂ) *
+        ((∫ u : ℝ in 0..2 * A,
+          betaOnePrimeClippedDeficitKernel (5 / 2) u *
+            (closedLegendreCrossCorrelation m.1 n.1 (u / A) : ℂ)) +
+        ∫ u : ℝ in 0..2 * A,
+          betaOnePrimeClippedDeficitKernel (5 / 2) (-u) *
+            (closedLegendreCrossCorrelation n.1 m.1 (u / A) : ℂ)) := by
+  unfold endpointLegendreKernelMatrix endpointDeficitDifferenceKernel
+  exact rawKernelPairing_centeredLegendreMode_eq_crossCorrelation
+    continuous_endpointDeficitGamma hA m n
+
+/-- Real mass of the centered physical interval. -/
+theorem centeredIntervalMeasure_real_univ
+    {A : ℝ} (hA : 0 ≤ A) :
+    (centeredIntervalMeasure A).real Set.univ = 2 * A := by
+  unfold CenteredExponentialGreenL2Operator.centeredIntervalMeasure
+  rw [measureReal_restrict_apply_univ, measureReal_def, Real.volume_Icc]
+  rw [ENNReal.toReal_ofReal (by linarith : 0 ≤ A - -A)]
+  ring
+
+/-- Real mass of the centered physical square. -/
+theorem centeredIntervalProductMeasure_real_univ
+    {A : ℝ} (hA : 0 ≤ A) :
+    ((centeredIntervalMeasure A).prod
+      (centeredIntervalMeasure A)).real Set.univ = (2 * A) ^ 2 := by
+  rw [measureReal_def, ← Set.univ_prod_univ, Measure.prod_prod,
+    ENNReal.toReal_mul]
+  change
+    (centeredIntervalMeasure A).real Set.univ *
+      (centeredIntervalMeasure A).real Set.univ = (2 * A) ^ 2
+  rw [centeredIntervalMeasure_real_univ hA]
+  ring
+
+/-- Uniform physical-kernel error transport for unit-energy test vectors.
+The sharp window factor is `2A`, not `4A`: it is the square root of the
+physical square's area. -/
+theorem rawKernelPairing_difference_error_le
+    {gamma gammaApprox : ℝ → ℂ}
+    (hGamma : Continuous gamma) (hGammaApprox : Continuous gammaApprox)
+    {A eps : ℝ} (hA : 0 ≤ A) (hEps : 0 ≤ eps)
+    (hErr : ∀ᵐ z : ℝ × ℝ
+        ∂((centeredIntervalMeasure A).prod (centeredIntervalMeasure A)),
+        ‖gamma (z.1 - z.2) - gammaApprox (z.1 - z.2)‖ ≤ eps)
+    (f g : ℝ → ℂ)
+    (hf : MemLp f 2 (centeredIntervalMeasure A))
+    (hg : MemLp g 2 (centeredIntervalMeasure A))
+    (hfEnergy :
+      (∫ x, ‖f x‖ ^ 2 ∂centeredIntervalMeasure A) = 1)
+    (hgEnergy :
+      (∫ x, ‖g x‖ ^ 2 ∂centeredIntervalMeasure A) = 1) :
+    ‖rawKernelPairing (mu := centeredIntervalMeasure A)
+        (fun z : ℝ × ℝ =>
+          gamma (z.1 - z.2) - gammaApprox (z.1 - z.2)) f g‖ ≤
+      2 * A * eps := by
+  let kernelDiff : ℝ × ℝ → ℂ := fun z =>
+    gamma (z.1 - z.2) - gammaApprox (z.1 - z.2)
+  have hDiffMeas : AEStronglyMeasurable kernelDiff
+      ((centeredIntervalMeasure A).prod (centeredIntervalMeasure A)) :=
+    (((hGamma.sub hGammaApprox).comp
+      (continuous_fst.sub continuous_snd)).aestronglyMeasurable)
+  have hDiff : MemLp kernelDiff 2
+      ((centeredIntervalMeasure A).prod (centeredIntervalMeasure A)) :=
+    MemLp.of_bound hDiffMeas eps hErr
+  have hDiffSq : Integrable (fun z => ‖kernelDiff z‖ ^ 2)
+      ((centeredIntervalMeasure A).prod (centeredIntervalMeasure A)) :=
+    (memLp_two_iff_integrable_sq_norm hDiff.1).mp hDiff
+  have hConst : Integrable (fun _z : ℝ × ℝ => eps ^ 2)
+      ((centeredIntervalMeasure A).prod (centeredIntervalMeasure A)) :=
+    integrable_const _
+  have hSquare :
+      (∫ z, ‖kernelDiff z‖ ^ 2
+          ∂((centeredIntervalMeasure A).prod
+            (centeredIntervalMeasure A))) ≤
+        (2 * A * eps) ^ 2 := by
+    calc
+      (∫ z, ‖kernelDiff z‖ ^ 2
+          ∂((centeredIntervalMeasure A).prod
+            (centeredIntervalMeasure A))) ≤
+          ∫ _z : ℝ × ℝ, eps ^ 2
+            ∂((centeredIntervalMeasure A).prod
+              (centeredIntervalMeasure A)) := by
+        apply integral_mono_ae hDiffSq hConst
+        filter_upwards [hErr] with z hz
+        exact pow_le_pow_left₀ (norm_nonneg _) hz 2
+      _ = (2 * A * eps) ^ 2 := by
+        rw [integral_const]
+        rw [centeredIntervalProductMeasure_real_univ hA]
+        simp [smul_eq_mul]
+        ring
+  have hPair := rawKernelPairing_norm_le
+    (mu := centeredIntervalMeasure A) kernelDiff f g hDiff hf hg
+  rw [hfEnergy, hgEnergy, Real.sqrt_one, mul_one, mul_one] at hPair
+  have hSqrt :
+      Real.sqrt
+          (∫ z, ‖kernelDiff z‖ ^ 2
+            ∂((centeredIntervalMeasure A).prod
+              (centeredIntervalMeasure A))) ≤
+        2 * A * eps := by
+    rw [Real.sqrt_le_iff]
+    exact ⟨mul_nonneg (mul_nonneg (by positivity) hA) hEps, hSquare⟩
+  change ‖rawKernelPairing (mu := centeredIntervalMeasure A)
+    kernelDiff f g‖ ≤ 2 * A * eps
+  exact hPair.trans hSqrt
+
+end LegendrePhysicalKernelFactorization
+
+end
+
+end BetaMinPath

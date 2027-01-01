@@ -1,0 +1,4448 @@
+Multi-Depth Frobenius Meet-in-the-Middle
+Cryptanalysis: Single-Key Recovery on
+11-Round AES-192 and Full-Round AES-256
+Bohua Wei1 , Yongzhuang Weia,1 , Fengrong Zhang2 and Hao Cheng1
+1
+
+Guilin University of Electronic Technology, Guilin, China
+2
+Xidian University, Xi’an, China
+
+Abstract. In the single-key setting without weak-key or related-key
+assumptions, the fastest known attacks on full-round AES-192 (12
+rounds) and AES-256 (14 rounds) have remained the biclique attacks of
+Bogdanov, Khovratovich, and Rechberger (ASIACRYPT 2011) at time
+2189.74 and 2254.40 . Recent meet-in-the-middle (MITM) works—from
+triangulated search (Zhao et al., CRYPTO 2025) to leaf-level Frobenius
+coset linearization (Qin and Dong, 2026, preprint)—reached 10-round
+AES-192 (2184.63 ) and 13-round AES-256 (2250.21 ), alongside full-round
+free-key compression-function pseudo-preimages. Yet single-layer leaf
+linearization cannot penetrate an outer nonlinear S-box to decouple upstream active bytes, exceeding degree-of-freedom capacity at 11-round
+AES-192 and 14-round AES-256, while free-key trails do not apply to
+standard fixed-padding Preneel–Govaerts–Vandewalle (PGV) MMO and
+MP hashing on AES-192/256. We introduce a multi-depth Frobenius
+MITM framework on directed S-box trees. Guided by a universal F2 Jacobian rank capacity criterion, conditioning an outer S-box on the 15
+cosets of H17 ⊂ F∗28 turns it into an exact F2 -linear map distributing
+across upstream S-boxes, while inner-to-outer cascaded lookups prune
+false hits at zero inner S-box cost. Pairing this with backward leaf-tree
+pruning on 11-round AES-192, and partial-evaluation forward caching
+with two-stage splice-and-cut root tables on 14-round AES-256, gives
+the first structural single-key attacks without weak-key assumptions on
+11-round AES-192 (2189.08 at 63.2% success; 2189.66 at 86.5%) and fullround AES-256 (2251.5 –2252.5 at 63.2%; 2252.5 –2253.5 < 2254.40 at 86.5%),
+plus 256-byte-memory 9-round fixed-padding PGV preimage attacks
+on AES-256-MP/MMO (2125.11 /2125.26 ), 9-round AES-192-MMO/MP
+(2126.01 ) via F2 prefix-sum cancellation, and improved reduced-round
+bounds.
+Keywords: AES · Meet-in-the-middle · Frobenius linearization · Fullround key recovery · PGV hashing
+
+a
+
+Emails: weibh@guet.edu.cn (Bohua Wei), walker wyz@guet.edu.cn (Yongzhuang Wei),
+zhangfengrong@xidian.edu.cn (Fengrong Zhang), chenghao@guet.edu.cn (Hao Cheng)
+Corresponding author
+
+1
+
+Introduction
+
+Standardized by NIST in 2001 [15], the Advanced Encryption Standard (AES)
+follows the wide-trail design strategy of Daemen and Rijmen [8], combining bytewise field inversion with maximum distance separable (MDS) column mixing to
+enforce rapid diffusion within a few rounds. For more than two decades, AES-128
+(10 rounds), AES-192 (12 rounds), and AES-256 (14 rounds) have served both
+as the primary deployed block-cipher standard and as the central benchmark for
+structural cryptanalysis. Two questions frame this work:
+1. Single-key recovery without weak-key assumptions: Without weak-key restrictions or related-key queries, can an attack exploiting internal multi-round
+cipher structure break full-round AES-256 (14 rounds) strictly faster than
+exhaustive search—and strictly faster than the biclique search of Bogdanov
+et al. [5]—while advancing structural single-key cryptanalysis of AES-192
+beyond 10 rounds to 11 rounds?
+2. Standard fixed-padding PGV preimage security of AES-192 and AES-256:
+In classical Preneel–Govaerts–Vandewalle (PGV) hashing [16,4], preimage
+analysis of AES-128 hashing modes has been actively advanced up to 8
+rounds [18,1,2,3,6,7,9] (and recently 9 rounds [17]), whereas standard fixedpadding AES-192 and AES-256 in the Matyas–Meyer–Oseas (MMO) and
+Miyaguchi–Preneel (MP) modes have remained unaddressed because both
+the key-port degrees of freedom and the period-6/8 key-schedule structure
+change simultaneously. Up to how many rounds can an adversary invert
+the iterated hash from a fixed initial value (IV) under this fixed-padding
+specification?
+Of these two questions, Question 1 is our primary objective—breaking full-round
+(14-round) AES-256 and 11-round AES-192 in the single-key model, to which
+we give an affirmative answer—whereas Question 2 tests the applicability of
+the same multi-depth Jacobian framework in the intermediate regime of partial
+key-port freedom.
+Single-Key Cryptanalysis of AES. In 2011, Bogdanov, Khovratovich, and Rechberger [5] (ASIACRYPT 2011) introduced biclique cryptanalysis, accelerating
+exhaustive key search to 2189.74 on full-round AES-192 and 2254.40 on full-round
+AES-256. Because biclique search functions as a generic exhaustive-search accelerator, whether multi-round structural cryptanalysis can reach full-round AES
+in the single-key setting has remained open ever since. Along the structural
+line, meet-in-the-middle (MITM) attacks initiated by Demirci and Selçuk [10]
+(FSE 2008) and Dunkelman, Keller, and Shamir [12] (ASIACRYPT 2010)
+were reshaped by Derbez, Fouque, and Jean [11] (EUROCRYPT 2013) using
+rebound-style Guess-and-Determine (G&D) subspaces to reach 8-round AES192 and 9-round AES-256, with subsequent refinements advancing to 9-round
+AES-192 (2187.50 [13], FSE 2014) and 10-round AES-256 (2253.20 [14]). Over
+the past five years, automated MILP and CP-SAT models based on superposition states—decomposing internal states and round keys over XOR into
+2
+
+independently evaluated “Blue” and “Red” additive shares—and bidirectional
+triangulation [2,3,22,7] uncovered deeper degree-of-freedom cancellations. Most
+recently, Qin and Dong [17] combined cross-round nonlinear pairing with exact
+Frobenius coset linearization of boundary leaf S-boxes, reaching 10-round AES192 (2184.63 ) and 13-round AES-256 (2250.21 ) while leaving 11-round AES-192
+and full-round AES-256 open.
+Examining why existing structural attacks stop at 10-round AES-192 and
+13-round AES-256 reveals a common algebraic barrier alongside two algorithmic
+bottlenecks. At both 11-round AES-192 and full-round AES-256 (14 rounds),
+restricting Frobenius linearization to the single layer of leaf S-boxes directly adjacent to the matching point leaves upstream active S-boxes separated from the
+match by an outer nonlinear S-box; because those upstream Blue bytes cannot
+be decoupled from the Red side, the exact F2 -Jacobian rank of the Blue-to-Red
+coupling exceeds the capacity ceiling by one byte (37.00 > 36.00 bytes in 11round AES-192; 46.00 > 45.00 bytes in 14-round AES-256). Moreover, whereas
+AES-192’s period-6 key schedule diffuses fast enough that 11 rounds already
+saturate the 17-byte codebook-existence budget (2128 plaintext–ciphertext pairs
+×28 Red parameter values), AES-256’s slower period-8 key schedule leaves 4
+bytes of existence slack even at 14 rounds—yet extending linearization into a
+second S-box layer at 14-round AES-256 enlarges the active tree to 7–8 nodes
+(157 –158 coset combinations) while coupling Blue constraints across four rounds
+over 33 bytes (264 bits), rendering naive per-table probing and a single offline
+root table infeasible.
+AES Hashing Across the Key-Port Freedom Spectrum and the Fixed-Padding
+Gap. While Qin and Dong [17] simultaneously advanced free-key DM/MMO
+compression-function attacks to full rounds and single-key recovery to 10/12round AES-192 and 13/14-round AES-256, their results leave open two complementary gaps: 11-round AES-192 and full-round AES-256 single-key recovery and standard fixed-padding MMO/MP preimage analysis. Viewed through
+the key-port degree-of-freedom spectrum, these settings span three regimes of a
+single framework: (i) 100% key freedom in free-key compression functions and
+free-start collisions [17,20]; (ii) 50%–67% partial key freedom in standard fixedpadding AES-256/192 MMO and MP hashing (128 controllable chaining bits
+alongside 128 or 64 fixed padding bits); and (iii) 0% key freedom in single-key
+recovery. Along the 128-bit key line (Nk = 4, where the 128-bit chaining value
+fills the key port), MITM preimage attacks progressed from 7 rounds [18,21,1] to
+8 rounds via MILP, superposition, and simplified algebraic models [2,3,6,22,7,9],
+and recently to 9 rounds [17]. For longer keys k ∈ {192, 256} (Nk ∈ {6, 8}),
+however, one must distinguish two separate concepts: a free-key compression4Nk
+function pseudo-preimage, which seeks (P, K) ∈ F16
+28 ×F28 with the entire key K
+freely chosen (matching Davies–Meyer, CFDM (Hi−1 , Mi ) = EMi (Hi−1 ) ⊕ Hi−1 ),
+versus a standard fixed-padding hash preimage on the iterated MMO and MP
+
+3
+
+Table 1. Comparison of single-key recovery attacks on AES-192 and AES-256 without
+weak-key assumptions. Memory M and offline root/forward tables are measured in
+128-bit AES blocks (1 blk = 16 bytes).
+Target
+
+Rounds
+
+Data D
+
+Online Time T
+
+Memory M (blk)
+
+Root / Fwd Table
+
+8 / 12
+9 / 12
+AES-192 10 / 12
+10 / 12
+11 / 12‡
+12 / 12
+
+2113 CP
+2121 CP
+288 CC
+288 CC
+288 CC
+280 CC
+
+2172.00
+2187.50
+2184.63
+2183.33
+2189.08
+2189.74
+
+2129.0
+2185.0
+2176.91
+2176.91
+2174.32
+28.0
+
+—
+—
+
+Source
+
+2166.0
+2166.0
+2174.32
+—
+
+Derbez et al. [11] (EUROCRYPT’13)
+Li, Jia, and Wang [13] (FSE’14)
+Qin and Dong [17]
+This work, Sect. 6.3 (2.50× faster)
+This work, Sect. 3 (first structural 11r)
+Bogdanov et al. [5] (biclique)
+
+9 / 14
+10 / 14
+12 / 14
+AES-256 13 / 14
+13 / 14
+13 / 14
+14 / 14
+14 / 14§
+
+2120 CP
+2105 CP
+2112 CP
+2127 KP
+2127 KP
+2127 KP
+240 CC
+2112 CP
+
+2203.00
+2253.20
+2247.00
+2250.21
+2249.90
+2254.01
+2254.40
+2251.5 –2252.5
+
+2203.0
+2185.0
+2213.6
+2212.40
+2212.40
+2204.08
+28.0
+2237.0
+
+—
+—
+2181.0
+2206.0
+206.0
+2
+2133.0
+—
+2237.0
+
+Derbez et al. [11] (EUROCRYPT’13)
+Lu and Zhou [14]
+Qin and Dong [17]
+Qin and Dong [17] (2-LIN)
+This work, Sect. 6.3 (same-pair filter)
+This work, Sect. 6.2 (3-LIN, 273 × smaller Troot )
+Bogdanov et al. [5] (biclique)
+This work, Sect. 4 (first structural 14r; 3.7–7.5× at 63.2%)
+
+‡
+
+Success probability 1 − e−m over m structures (m = 1: 63.2%, T = 2189.08 ; m = 2: 86.5%, D = 289
+CC, T = 2189.66 ; m = 8: 99.97%, T = 2191.23 ).
+§
+Success probability 1 − e−m across m slices at fixed D = 2112 CP and M = 2237.0 blk (m = 1:
+63.2%, T = 2251.5 –2252.5 , 3.7–7.5×; m = 2: 86.5%, T = 2252.5 –2253.5 , 1.9–3.7×; m = 4: 98.2%,
+T = 2253.5 –2254.5 , on par with biclique).
+
+modes [16,4],
+CFMMO (Hi−1 , Mi ) = EHi−1 ∥PAD (Mi ) ⊕ Mi ,
+CFMP (Hi−1 , Mi ) = EHi−1 ∥PAD (Mi ) ⊕ Mi ⊕ Hi−1 ,
+
+(1)
+
+which inverts the hash from a fixed IV under K = Hi−1 ∥ PAD with trailing key
+words locked to a fixed public constant (W4..5 = PAD64 or W4..7 = PAD128 ). As
+Qin and Dong explicitly note [17, Sect. 1], “Because Nk > 4 for AES-192 and
+AES-256, their MMO results apply strictly to the compression function”—freekey compression-function pseudo-preimages and standard fixed-padding hash
+preimages are two distinct problems differing in both input dimension and keyschedule boundary constraints, rather than stronger or weaker versions of one
+problem. Likewise, the recent classical free-start collision attacks of Tang, Shen,
+and Dong [20] on full-round AES-256-DM and AES-256-MMO (260 time, 224
+memory) require full 256-bit key freedom on the one-block compression function
+to vary both chaining inputs. By contrast, Section 5 addresses standard fixedpadding hash preimages from a fixed IV.
+1.1
+
+Our Contributions
+
+Guided by a universal F2 -Jacobian capacity criterion, we develop multi-depth
+Frobenius linearization on directed S-box trees and pair it with partial-evaluation
+and splice-and-cut mechanisms to address both questions across all three keyfreedom regimes. Tables 1 and 2 summarize our results alongside prior work.
+Our main contributions are as follows:
+1. Multi-depth Frobenius splitting on S-box trees and cascaded zeroS-box filtering (Section 2). We first characterize via F2 -Jacobian rank
+when a 1-byte matching additive MITM trail can beat exhaustive search
+4
+
+Table 2. Comparison of MITM pseudo-preimage and 2-block fixed-IV preimage attacks
+on AES PGV hashing modes, partitioned explicitly by key model and problem setting.
+Fixed-padding rows hold for arbitrary public constants PAD128 ∈ {0, 1}128 or PAD64 ∈
+{0, 1}64 .
+Hash Mode
+
+Rounds
+
+Key Model / Setting Pseudo Time
+
+Fixed-IV Time
+
+Memory
+
+Source
+
+I. Standard fixed-padding iterated PGV (Nk ∈ {6, 8}, K = Hi−1 ∥ PAD, partial key freedom)
+AES-256-MP
+9 / 14
+fixed-padding
+2120.23
+2125.11
+28 (256 B)
+AES-256-MMO
+9 / 14
+fixed-padding
+2120.53
+2125.26
+28 (256 B)
+AES-192-MMO
+9 / 12
+fixed-padding
+2122.01
+2126.01
+236.2 blk
+122.01
+126.01
+AES-192-MP
+9 / 12
+fixed-padding
+2
+2
+236.2 blk
+
+This work, Sect. 5.2
+This work, Sect. 5.3
+This work, Sect. 5.3
+This work, Sect. 5.3
+
+II. AES-128 iterated PGV (Nk = 4, K = Hi−1 , 128-bit key equals chaining value)
+8 / 10
+128-bit key PGV
+2120.00
+2125.00
+128-bit key PGV
+2120.44
+2125.22
+AES-128 DM/MMO/MP 9 / 10
+9 / 10
+128-bit key PGV
+2120.55
+2125.28
+9 / 10
+128-bit key PGV
+2124.40
+2126.70
+
+Prior 8r line [3,6,22,7,9]
+Qin and Dong [17]
+This work, Sect. 6.1 (216 × less RAM)
+This work, Sect. 6.1 (232 × less RAM)
+
+248 –256
+2104
+288 (1-LIN)
+272 (3-LIN)
+
+III. AES-192/256 free-key compression function (Nk ∈ {6, 8}, K ∈ {0, 1}192/256 completely free)
+AES-192 DM / MMO∗
+12 / 12
+free-key
+2120.40
+2125.20 (DM)
+2104
+AES-256 DM / MMO∗
+14 / 14
+free-key
+2120.79†
+2125.28 (DM)
+2119.9 blk
+119.24 †
+124.57
+116.0
+AES-256 DM
+14 / 14
+free-key
+2
+2
+2
+blk
+
+Qin and Dong [17]
+Qin and Dong [17]
+This work, Sect. 6.3 (2.93× faster, 15× less RAM)
+
+∗
+
+For Nk > 4, free-key MMO results apply strictly to the compression function [17] (cf. 260 -time
+free-start collisions [20]); fixed-IV conversion holds for DM only.
+†
+Expected time to first hit across outer slices (single-slice 63.2% target time drops from 2120.57 to
+2119.14 ).
+
+(Theorem 1), proving that higher Red dimension or linear weak-key constraints do not create net capacity. To move past single-layer leaf linearization, we use the pointwise identity between field inversion x 7→ x254 and a
+F2 -linear monomial x 7→ g −17k x16 on each of the 15 cosets of H17 ⊂ F∗28 : conditioning an outer S-box on its input coset makes it an exact F2 -linear map
+(Theorem 2) distributing across XOR onto upstream Depth-2 and Depth-3
+S-boxes (+4.093 bits, or 17.07×, net capacity per node). To prevent falsehit blow-up across 15K tables—even though outer S-box inputs depend on
+upstream Blue bytes unknown to Red when building tables—our inner-toouter cascaded zero-S-box filter (Algorithm 1, Proposition 1) stores 1 byte
+per bucket and checks coset consistency from the deepest nodes outward
+via 256-byte tables with zero inner S-box evaluations, pruning 15K raw hits
+back to 1 expected survivor.
+2. First structural 11-round single-key attack on AES-192 (Section 3).
+At 11 rounds, an unpruned backward trail activates all 16 Round-2 S-boxes,
+forming a 6-node tree that exceeds the per-state probing budget. Around
+a 2.5-round initial structure in Rounds 7–9, we introduce backward leaftree pruning: two Round-3 Zero-Blue constraints cancel three MixColumns
+columns identically against RK3 , turning 12 of the 16 Round-2 S-boxes
+pure Blue and isolating a 3-node Depth-2 S-box tree that reduces the exact F2 -Jacobian rank from 37.00 to 36.00 bytes. Combined with five Redindependent pure-Blue ciphertext equalities (D = 288 chosen ciphertexts per
+structure) and 240 outer zero-memory key slices (compressing online coset
+tables to 2151.72 blocks), this yields an expected 1.000 valid pair for every 192bit key without weak-key assumptions, achieving success probability 1−e−m
+across m structures in memory M = 2174.32 blocks (63.2% in T = 2189.08 , or
+86.5% in T = 2189.66 < 2189.74 [5], and 99.97% in T = 2191.23 < 2192 ).
+
+5
+
+3. First structural single-key attack on full-round AES-256 (14
+rounds) via partial evaluation and splice-and-cut root tables
+(Section 4). AES-256’s period-8 key schedule spreads nonlinearity slowly
+enough to admit a 14-round pure additive trail using only 13 ≤ 17 existence
+bytes, with zero active key-schedule S-boxes across RK8 . . . RK12 , pure-Blue
+Rounds 9 and 11, and a 12-byte cross-layer cancellation in Round 13. Exact
+F2 -Jacobian evaluation shows that Depth-2 splitting across eight boundary
+S-boxes in Rounds 2–3 lowers total rank from 46.00 to 44.00 ≤ 45.00 bytes.
+We then remove the two remaining algorithmic bottlenecks: rank compression restricts the forward Red map to 29 independent Blue bytes (≤ 2240
+inputs with the 1-byte Red parameter), so precomputing it once (2235.9 time,
+M = 2237.0 blocks) replaces 157 –158 table probes with 8 small L1 lookups
+per pair; meanwhile, cutting the 4-round, 33-byte Blue constraint system
+at Round 10/11 into 2136 - and 2152 -entry sub-tables joined on a 40-bit key
+emits all 2248 valid Blue states per slice in O(1) amortized probes. Without
+weak-key assumptions, this breaks full-round AES-256 with D = 2112 chosen
+plaintexts and M = 2237.0 blocks at success probability 1 − e−m across m
+slices: 63.2% in T = 2251.5 –2252.5 (3.7–7.5× faster than 2254.40 [5]), 86.5%
+in T = 2252.5 –2253.5 (1.9–3.7× faster), and 98.2% at m = 4 on par with
+biclique (Theorem 3).
+4. 256-byte-memory 9-round fixed-padding PGV preimage attacks
+and reduced-round improvements (Sections 5–6). Using the nilpotency Σ 4 = I of the four-word F2 prefix-sum operator Σ to keep all padding
+key words constant while eliminating active key-schedule S-boxes across
+nine rounds, we construct 256-byte-RAM (M = 28 ) 9-round fixed-IV preimage attacks on standard fixed-padding AES-256-MP (2125.11 ) and AES-256MMO (2125.26 ), and a 236.2 -block attack on 9-round fixed-padding AES-192MMO/MP (2126.01 ). Combining Red-first 1-byte tabling, constraint release,
+and same-pair filtering cuts 9-round AES-128 preimage memory by 232 ×
+(M = 272 ), shrinks the 13-round AES-256 root table by 273 × (peak memory 2204.08 < 2206 blocks), and speeds up 10-round AES-192 (2183.33 ) and
+14-round free-key AES-256 DM (2119.24 ).
+Organization. Section 2 introduces notation, H17 -coset Frobenius linearization
+(Lemma 1), universal F2 -Jacobian capacity (Theorem 1), multi-depth tree splitting (Theorem 2), and cascaded zero-S-box filtering (Algorithm 1, Proposition 1).
+Section 3 presents our 11-round single-key attack on AES-192, and Section 4
+presents our full-round single-key attack on AES-256 (14 rounds). Section 5
+constructs the 9-round fixed-padding PGV preimage attacks, Section 6 gives
+memory and time improvements on reduced-round and free-key variants, and
+Section 7 concludes. Appendix A analyzes the multi-structure solution-fiber distribution over the full 2192 key space and details the 22-constant Troot parameterization for 11-round AES-192; Appendix B and Appendix C provide the
+complete step-by-step execution procedures, control-flow diagrams, pseudocode,
+and operational derivation tables for 11-round AES-192 and full-round AES-
+
+6
+
+256, respectively; and Appendix D gives the explicit O(1) PGV Blue solvers,
+trail diagram, and matching equations.
+
+2
+
+Preliminaries and the Multi-Depth Frobenius MITM
+Framework
+
+This section establishes the algebraic foundation used throughout the paper.
+We first fix our byte-level AES notation, additive Blue–Red state-key decomposition, and complexity accounting conventions (Section 2.1), and recall exact
+Frobenius linearization on the 15 cosets of H17 ⊂ F∗28 (Section 2.2). We then
+prove a general F2 -Jacobian capacity theorem governing all 1-byte matching additive MITM attacks (Section 2.3), and develop multi-depth Frobenius splitting
+on directed S-box trees together with inner-to-outer cascaded zero-S-box coset
+filtering (Section 2.4).
+2.1
+
+AES Notation, Additive Blue–Red Decomposition, and
+Complexity Conventions
+
+R-round AES-4Nk (Nk ∈ {4, 6, 8} for AES-128, AES-192, and AES-256, with
+10, 12, and 14 full rounds, respectively) maps a 16-byte plaintext P to a 16-byte
+ciphertext C using R+1 round keys RK0 , . . . , RKR , where RKr consists of the four
+32-bit key words W4r , W4r+1 , W4r+2 , W4r+3 . Each 128-bit state is arranged as a
+4 × 4 byte array in column-major order: byte index i ∈ {0, . . . , 15} lies in column
+c = ⌊i/4⌋ and row ρ = i mod 4, and we write A(c) = (A[4c], . . . , A[4c + 3])⊤ for
+column c of state A. Inside round r ∈ {0, . . . , R − 1}, we write:
+– Xr for the state after AddRoundKey (X0 = P ⊕ RK0 , and Xr = Vr−1 ⊕ RKr
+for r ≥ 1);
+– Yr = SB(Xr ) after bytewise S-box S : F28 → F28 ;
+– Zr = SR(Yr ) after ShiftRows, satisfying Zr [i] = Yr [πSR (i)] with πSR =
+(0, 5, 10, 15, 4, 9, 14, 3, 8, 13, 2, 7, 12, 1, 6, 11);
+– Vr = MC(Zr ) after MixColumns (omitted in round R − 1, which outputs
+C = ZR−1 ⊕ RKR ).
+The key schedule expands the master key words W0 , . . . , WNk −1 ∈ F428 recursively for j ≥ Nk via Wj = Wj−Nk ⊕ SubWord(RotWord(Wj−1 )) ⊕ Rconj/Nk
+when j ≡ 0 (mod Nk ), Wj = Wj−Nk ⊕ SubWord(Wj−1 ) when Nk = 8 and j ≡ 4
+(mod 8), and Wj = Wj−Nk ⊕ Wj−1 otherwise.
+Under the standard S-box and RAM equivalence cost model [11,1,17], we
+let NS denote the total number of S-box evaluations in one R-round encryption
+(state plus key schedule; e.g., NS = 11 × 16 + 7 × 4 = 204 for 11-round AES192, and NS = 9 × 16 + 8 × 4 = 176 for 9-round AES-256), equate one S-box
+evaluation or one random table access to 1/NS encryptions, and express memory
+complexities in 128-bit AES blocks (1 block = 16 bytes) unless explicitly stated
+in bytes.
+
+7
+
+Additive Blue–Red Splitting and Zero-Blue Constraints. Every internal byte A
+b ⊕ A,
+e where the
+along an MITM trail is decomposed additively over F28 as A = A
+b
+b
+Blue component A = A(B) depends only on the Blue coordinates B (evaluated
+at the neutral specialization uR = 0 under the S-box conventions below) and the
+e = A(B, uR )⊕ b
+Red component A
+A(B) captures all dependence on a dR -byte Red
+neutral parameter uR ∈ Fd28R (typically dR = 1, written uR ∈ F28 ). Linear layers
+[ = L(A)
+] = L(A)).
+b and L(A)
+e
+(SR, MC, AK) preserve this split identically (L(A)
+At an active S-box y = S(x) with x
+e ̸= 0, two propagation rules arise:
+1. Zero-Blue constraint (F0 ): If we constrain the Blue input to x
+b = 0 (or yb = 0
+in the backward direction x = S −1 (y)), then y = S(e
+x) becomes pure Red : we
+set yb := 0 and ye := S(e
+x) (symmetrically x
+b := 0 and x
+e := S −1 (e
+y ) backward).
+−1
+br [i] = 0) with Yr+1 [j] = uR across
+In particular, pairing Xr [i] = S (uR ) (X
+adjacent rounds exploits the exact identity S(0 ⊕ S −1 (uR )) = uR without
+linearization loss [17].
+2. Active Blue-to-Red pass-through (UB ): If x
+b is left unconstrained, we set yb :=
+0 and ye := S(b
+x⊕x
+e), which requires the Red evaluator to know the 1-byte
+Blue value x
+b ∈ UB .
+2.2
+
+Exact Frobenius Linearization over Multiplicative Cosets of H17
+
+Recall that the AES S-box decomposes as S(z) = A(z ⟨−1⟩ )⊕0x63, where z ⟨−1⟩ =
+z 254 over F28 ∼
+= F2 [ξ]/(ξ 8 + ξ 4 + ξ 3 + ξ + 1) and A : F28 → F28 is an invertible
+F2 -linear bijection; symmetrically, S −1 (w) = (A−1 (w ⊕ 0x63))254 . Since |F∗28 | =
+255 = 15 × 17 with gcd(15, 17) = 1, fix a primitive generator g = 0x03 of F∗28
+and let H17 = ⟨g 15 ⟩ be the unique 17-element multiplicative subgroup. Partition
+F28 into 15 pairwise disjoint subsets C0 , . . . , C14 by setting
+C0 = {0} ∪ H17
+k
+
+Ck = g H17
+so that
+
+(|C0 | = 18),
+
+(|Ck | = 17, k ∈ {1, . . . , 14}),
+
+(2)
+
+P14
+
+k=0 |Ck | = 18 + 14 × 17 = 256.
+
+Lemma 1 (Exact Pointwise Frobenius Identity [17]). Because 24 = 16 ≡
+−1 (mod 17), every h ∈ H17 satisfies h−1 = h16 . Consequently, for every
+k ∈ {0, . . . , 14} and every z ∈ Ck , the field inversion z 254 coincides identically with the F2 -linear Frobenius monomial z 7→ g −17k z 16 (including z = 0 for
+(k)
+(k)
+k = 0). Defining the F2 -linear maps LS (z) := A(g −17k z 16 ) and LSI (z) :=
+g −17k (A−1 (z))16 , and pulling back the inverse-S-box cosets to CkSI := {w ∈ F28 :
+A−1 (w ⊕ 0x63) ∈ Ck }, we have for all zb, ze, b
+w, w
+e ∈ F28 :
+(k)
+
+(k)
+
+zb ⊕ ze ∈ Ck =⇒ S(b
+z ⊕ ze) = LS (b
+z ) ⊕ LS (e
+z ) ⊕ 0x63,
+w
+b⊕w
+e ∈ CkSI
+
+=⇒ S
+
+−1
+
+(k)
+(k)
+(w
+b⊕ e
+w) = LSI ( b
+w) ⊕ LSI (w
+e ⊕ 0x63).
+
+8
+
+(3)
+(4)
+
+2.3
+
+Universal F2 -Jacobian MITM Capacity Theory
+
+Before extending Lemma 1 beyond leaf S-boxes, we formalize the exact algebraic condition determining whether an additive MITM trail can beat exhaustive search. For AES-4Nk , the combined state-and-key space has 4Nk + 16 bytes,
+or 32 effective bytes in fixed-padding PGV hashing where 4Nk − 16 key bytes
+are locked to PAD. Suppose kstart cells in the initial structure are assigned Red
+functions of uR ∈ Fd28R , imposing Cinit = kstart − dR starting constraints and
+leaving a Blue coordinate chart B of byte dimension dim(B) = Dtot − kstart
+(with Dtot = 4Nk + 16 for key recovery or free-key hashing, and Dtot = 32
+for fixed-padding PGV hashing). Let F = F0 ∪ Fdom collect all Zero-Blue constraints F0 and plaintext/ciphertext subspace constraints Fdom , let UB be the
+set of Blue bytes entering Red’s evaluation of the 1-byte matching quantity σ
+e,
+and let Llin ⊆ UB be the subset of Blue bytes decoupled from Red via coset
+linearization (write L-LIN when |Llin | = L).
+Theorem 1 (Universal F2 -Jacobian Capacity Ceiling). Let rankB (Φ) :=
+1
+8 rankF2 (DΦ|B ) denote the byte-normalized F2 -Jacobian rank of a byte-tuple map
+Φ at a generic regular point B ∈ B. For an additive MITM attack with 1-byte
+matching to achieve both Blue and Red time complexities strictly below the target
+exhaustive-search benchmark (2128 for 128-bit hashing; 28(4Nk −w) for single-key
+recovery over a 2−8w key class, where w = 0 is the full key space), it is necessary
+that
+
+rankB F ∪ (UB \ Llin ) ≤ dim(B) − 1,
+
+(5)
+⇐⇒ Kexact := Cinit + rankB F ∪ (UB \ Llin ) ≤ Dtot − dR − 1.
+For dR = 1, the capacity ceiling Kmax = Dtot − 2 equals 30 for AES-128 and
+fixed-padding AES-192/256 PGV hashing, 38 for single-key AES-192, and 46
+for single-key AES-256. Moreover, two invariance principles hold:
+1. Multidimensional Red invariance (dR ≥ 2): Promoting ∆d = dR − 1
+additional coordinates of B into free Red parameters adds ∆d bytes of
+(P ∗ /C ∗ , u∗R ) existential freedom per target key K ∗ , but simultaneously
+shrinks dim(B) (and tightens Dtot − dR − 1) by ∆d bytes because Red must
+enumerate uR ∈ Fd28R , while removing ∆d coordinates from B lowers the
+left-hand rank by at most ∆d; hence no net capacity slack is gained.
+2. Linear weak-key invariance (w ≥ 1): Imposing w additional key-schedule
+Zero-Blue equations beyond the single equation absorbed by u∗R restricts coverage to a 2−8w key class while lowering that class’s exhaustive benchmark
+to 28(4Nk −w) ; hence it improves net capacity if and only if those w equations
+trigger at least w + 1 downstream active-S-box cancellations.
+Proof. Fix any regular slice S ⊂ B defined by setting F = c (of byte rank
+rF = rankB (F )) together with s ≥ 0 independent outer-slice coordinates, so
+that S has byte dimension dS = dim(B) − rF − s. On S, the Red side must
+evaluate σ
+e(τRed , uR ) across all uR ∈ Fd28R and all projected values of τRed = (UB \
+9
+
+Llin )|S . Applying the dimension inequality for linear projections, dim(π(S)) ≥
+dim S −dim ker π, to the F2 -Jacobian linear map π = D(UB \Llin )|B restricted to
+ker(DF |B ) (where dim ker π = dim(B) − rankB (F ∪ (UB \ Llin ))), the projection
+τRed on S has byte dimension
+
+dτ ≥ rankB F ∪ (UB \ Llin ) − rF − s.
+We examine the two attack settings in turn:
+– Hash-mode preimage search: Generating 2128 candidate pairs (B, uR ) across
+a 1-byte match requires dS + dR = 16 (with dS = 16 − dR so TBlue ∝ 28dS <
+2128 ). Keeping Red’s inner table construction across 15|Llin | cosets strictly
+below 2128 requires dτ + dR ≤ 15, i.e., dτ ≤ dS − 1 whenever 15|Llin | ≥ NS
+(and even for small |Llin |, dτ ≤ dS already implies rankB (F ∪ (UB \ Llin )) ≤
+rF + s + dS ≤ dim(B) − dR when rF + s + dS ≤ dim(B) − dR , while at
+full dimension rF + s + dS = dim(B) beating 2128 with per-state S-box and
+table-write overhead forces dτ + dR ≤ 15 = dS + dR − 1).
+– Single-key recovery over a 2−8w key class: For any target key K ∗ in the
+class, the (16 + dR )-byte tuple (P ∗ , u∗R ) must satisfy kstart initial equations
+plus rF − w non-key equations of F . Retaining O(1) expected valid solutions
+per pass requires kstart + (rF − w) + s ≤ 16 + dR (fixing s outer key-slice
+coordinates does not restrict data existence, so including +s only strengthens
+the resulting slice bound), hence rF + s ≤ 16 + dR − kstart + w = Dtot −
+4Nk + dR − kstart + w, which gives dS = dim(B) − rF − s ≥ (4Nk − w) −
+dR . Taking dS = (4Nk − w) − dR ensures TBlue = O(28((4Nk −w)−dR ) ) <
+28(4Nk −w) , while keeping Red’s total work across all 28s outer slices strictly
+below 28(4Nk −w) requires s + dτ + dR ≤ (4Nk − w) − 1 (once the per-state
+coset-table write/probe cost satisfies 2 · 15|Llin | > NS , or dτ ≤ dS − 1). Since
+rF +s+dS = dim(B), dτ ≤ dS −1 gives rankB (F ∪(UB \Llin )) ≤ rF +s+dτ ≤
+dim(B) − 1.
+Adding Cinit = kstart − dR = Dtot − dR − dim(B) to both sides yields (5).
+On any concrete trail, at a generic regular point B ∈ B, evaluating Φ(B ⊕
+εEi ) = Φ(B) ⊕ ε DΦ|B (Ei ) over the dual-number ring F28 [ε]/(ε2 ) (ε2 = 0) along
+the 8 dim(B) unit-bit perturbations Ei extracts the binary Jacobian matrix DΦ|B
+exactly, from which rankB (Φ) follows by F2 Gaussian elimination.
+2.4
+
+Multi-Depth Frobenius Splitting on S-Box Trees and Cascaded
+Zero-S-Box Filtering
+
+In 1-depth leaf-Frobenius MITM [17], Llin is restricted to active S-boxes whose
+outputs enter the matching byte σ linearly. Any upstream active S-box S2 (b
+u2 ⊕
+u
+e2 ) feeding the input of a Depth-1 leaf S1 (z1 ) could not be split because S1 acts
+nonlinearly on its input sum, forcing u
+b2 ∈ UB \ Llin . Our key observation is that
+conditioning on the coset index k1 of z1 replaces S1 by an exact F2 -linear map
+(k )
+M1 1 , removing the nonlinear barrier separating S2 from the matching point.
+10
+
+(a) Two-Depth Frobenius Splitting on Tree T = {Z2 [0], Z3 [0], RK4 [4]} (Theorem 2)
+Depth-2 Key Node (k3 ∈ {0..14})
+c 4 [4] ⊕ S −1 (uR )
+RK4 [4] = RK
+
+Depth-2 State Node (k2 ∈ {0..14})
+b3 [0] ⊕ uR
+Z3 [0] = Z
+(k )
+
+(k ) c
+S(RK4 [4]) = LS 3 (RK
+4 [4]) ⊕
+
+(k )
+
+b3 [0]) ⊕ L 2 (uR ⊕ 63)
+S −1 (Z3 [0]) = LSI 2 (Z
+SI
+
+(k )
+
+LS 3 (S −1 (uR )) ⊕ 63
+
+×0e
+
+×09
+
+Depth-1 Leaf S-Box (k1 ∈ {0..14}):
+
+b2 [0] ⊕ 0e · S −1 (Z3 [0]) ⊕ 09 · S(RK4 [4]) ⊕ uR
+Z2 [0] = Z
+(k )
+
+Conditioning on k1 : F2 -linear operator LSI 1 distributes
+(k ) b
+(k3 ) c
+across ⊕ onto inner L 2 (Z
+(RK4 [4])
+3 [0]) and L
+SI
+
+S
+
+×0e
+(k ,k2 ,k3 )
+):
+
+Zero-Loss Split Match at Y1 [0] (153 = 3,375 coset tables HR 1
+σ
+bk1 ,k2 ,k3 (B)
+=
+σ
+ek1 ,k2 ,k3 (τfwd , uR ) — Blue bytes
+c 4 [4]) fully decoupled from Red τRed
+b2 [0], Z
+b3 [0], RK
+(Z
+
+(k ,k2 ,k3 )
+
+3,375 probes of HR 1
+
+⇒ 3,375 raw hits uR
+
+(b) Inner-to-Outer Cascaded Zero-S-Box Coset Filter (Algorithm 1: 30 SB = 0.147 enc)
+Check 1: Z3 [0] (0 SB)
+?
+
+b3 [0] ⊕ uR ] = k2
+cidSI [Z
+3,375 → 225 hits
+
+Check 2: RK4 [4] (0 SB)
+
+Check 3: Z2 [0] (2 SB ×15)
+
+?
+
+c 4 [4] ⊕ S −1 (uR )] = k3
+cidS [RK
+225 → 15 hits
+
+?
+
+cidSI [Z2 [0]] = k1
+15 → 1.000 survivor
+
+Fig. 1. Two-depth Frobenius splitting and cascaded zero-S-box coset consistency filtering on 11-round single-key AES-192. Conditioning on k1 ∈ {0..14} converts the outer
+(k )
+inverse S-box S −1 (Z2 [0]) into an exact F2 -linear operator LSI1 that distributes onto
+both upstream Depth-2 nodes (Z3 [0], RK4 [4]), stripping all three Blue bytes from τRed
+and filtering 3,375 raw hits to 1.000 expected survivor in 30 S-box lookups (0.147 encryptions).
+
+Theorem 2 (Multi-Depth Frobenius Zero-Loss Splitting). Consider a
+directed tree T of Ktree active S-boxes (each Sv ∈ {S, S −1 }) whose root enters the
+1-byte matching equation σfwd = σbwd linearly. Specifically, suppose the Depth-1
+leaf node v1 has input
+z1 = zb1 ⊕ ge1 (uR ) ⊕
+
+m
+M
+
+
+γj · Sj u
+bj ⊕ gej (uR ) ,
+
+γj ∈ F∗28 ,
+
+(6)
+
+j=2
+
+where zb1 , u
+b2 , . . . , u
+bm are Blue bytes and ge1 , . . . , gem depend only on (uR , τRed )
+with zb1 , u
+b2 , . . . , u
+bm ∈
+/ τRed (extending inductively to arbitrary depth d ≥ 2). For
+(k )
+(k )
+(k )
+each coset tuple k = (k1 , k2 , . . . , km ) ∈ {0, . . . , 14}m , let Mv v ∈ {LS v , LSIv }
+and δv ∈ {0x00, 0x63} denote the linear Frobenius map and affine constant of
+Sv from (3)–(4). Whenever z1 lies in coset k1 of S1 and each u
+bj ⊕ gej (uR ) lies
+in coset kj of Sj , the nonlinear output α1 · S1 (z1 ) (α1 ∈ F∗28 ) splits with zero
+11
+
+approximation error into a pure-Blue term and a (b
+z1 , u
+b2..m )-free Red term:
+m
+
+
+M
+(k )
+(k )
+Ψbk (b
+z1 , u
+b2..m ) = α1 · M1 1 zb1 ⊕
+γj · Mj j (b
+uj ) ,
+
+(7)
+
+j=2
+
+
+(k )
+Ψek (uR , τRed ) = α1 · δ1 ⊕ α1 · M1 1 ge1 (uR ) ⊕ δ1′
+⊕
+
+m
+M
+
+(k )
+
+γj · Mj j (e
+gj (uR ) ⊕ δj′ ) ⊕ δj
+
+
+
+,
+
+(8)
+
+j=2
+
+where (δv , δv′ ) = (0x63, 0x00) if Sv = S and (0x00, 0x63) if Sv = S −1 . Consequently:
+1. Every node in T is removed from UB \ Llin (|Llin | = Ktree ), amplifying the
+effective capacity by 8 − log2 15 = +4.093 bits (17.07× net gain) per tree
+node.
+2. Across all 15Ktree coset tuples k, every pair (B, uR ) falls into exactly one
+valid tuple k∗ (B, uR ) (100% deterministic coverage), provided Ktree respects
+the direct Blue coset-probing budget 2 · 15Ktree /NS < 28 , i.e., Ktree ≤ ⌊(7 +
+log2 NS )/ log2 15⌋ (Ktree ≤ 3 for both AES-192 and AES-256 under direct
+per-state table probing).
+SI
+Proof. Because C0 , . . . , C14 (and likewise C0SI , . . . , C14
+) partition F28 into 15 pairwise disjoint sets, every internal S-box input uj = u
+bj ⊕e
+gj (uR ) belongs to a unique
+(k∗ )
+
+(k∗ )
+
+coset kj∗ , on which Lemma 1 yields Sj (uj ) = Mj j (b
+uj )⊕Mj j (e
+gj (uR )⊕δj′ )⊕δj .
+e∗ . In turn, z1
+Substituting these m − 1 identities into (6) decomposes z1 = Zb1∗ ⊕ Z
+1
+(k1∗ ) b∗
+∗
+belongs to a unique coset k1 of S1 , on which S1 (z1 ) = M1 (Z1 ⊕ Ze1∗ ⊕ δ1′ ) ⊕ δ1 .
+(k∗ )
+(k∗ )
+(k∗ )
+(k∗ )
+Because M1 1 : F28 → F28 is F2 -linear, M1 1 (a ⊕ b) = M1 1 (a) ⊕ M1 1 (b) disb∗ and Ze∗ , establishing α1 S1 (z1 ) = Ψbk∗ ⊕ Ψek∗ .
+tributes over every summand of Z
+1
+1
+Induction on the height of T extends (7)–(8) to arbitrary depth.
+Cascaded Zero-S-Box Coset Filtering (Figure 1 and Algorithm 1). A potential
+pitfall when probing 15Ktree = 3,375 coset tables per Blue state B is falsepositive inflation: since each 1-byte match bucket returns an expected 28 /28 = 1
+candidate uR , testing all 3,375 raw hits via full encryptions would cost 3,375
+encryptions per Blue state and erase the capacity gain. Moreover, unlike 1-depth
+leaf filtering—where the Red side knows ze1 (uR ) and could store it alongside uR —
+in a multi-depth tree the outer S-box input z1 depends on the upstream Blue
+bytes u
+b2 , . . . , u
+bm , which are unknown to Red during table construction.
+Algorithm 1 eliminates this bottleneck by storing only the single byte uR in
+(k ,...,kK )
+HR 1
+and verifying coset self-consistency from the deepest nodes outward.
+Proposition 1 (Constant Survivor Invariance and Zero-S-Box Inner
+Filtering). Under uniform 1-byte bucket distribution (expected load 1 per
+
+12
+
+Algorithm 1: Cascaded Zero-S-Box Coset Consistency Filter for 2Depth Frobenius Trees
+c 4 [4], τfwd (B) in
+b2 [0], Z
+b3 [0], RK
+Input: Streaming Blue state B (holding Z
+registers), 256-byte L1 tables cidSI [0..255], cidS [0..255], and 3,375 Red
+(k ,k ,k )
+coset tables HR 1 2 3 [τfwd , σ
+e] storing 1-byte uR .
+Output: Filtered candidate pairs (B, uR ) with expected count 1.000 per Blue
+state B.
+(k ) b
+1 Precompute linear inner projections a2 [k2 ] ← 0e · LSI2 (Z
+3 [0]) and
+(k ) c
+a3 [k3 ] ← 09 · LS 3 (RK
+4 [4]) for k2 , k3 ∈ {0..14}
+2 for k2 ∈ {0..14} and k3 ∈ {0..14} do
+b2 [0] ⊕ a2 [k2 ] ⊕ a3 [k3 ]
+3
+w23 ← Z
+4
+for k1 ∈ {0..14} do
+(k )
+5
+σ
+b ← Yb1 [0] ⊕ 0e · LSI1 (w23 )
+(k ,k ,k )
+6
+foreach uR ∈ HR 1 2 3 [τfwd (B), σ
+b] do
+b
+7
+if cidSI [Z3 [0] ⊕ uR ] ̸= k2 then continue
+// 0 SB: 3375 → 225
+c 4 [4] ⊕ S −1 (uR )] ̸= k3 then continue // 0 SB: 225 → 15
+8
+if cidS [RK
+c 4 [4] ⊕ S −1 (uR )) ⊕ uR
+b2 [0] ⊕ 0e · S −1 (Z
+b3 [0] ⊕ uR ) ⊕ 09 · S(RK
+9
+z2 ← Z
+10
+if cidSI [z2 ] ̸= k1 then continue
+// 30 SB: 15 → 1.0
+11
+yield (B, uR ) to secondary same-pair Y1 [5] filter
+
+bucket) and bijective inner Red maps gej (uR ), Algorithm 1 reduces 15Ktree raw
+table hits per Blue state B to an exact expected survivor count of
+
+
+K
+K
+14
+tree
+tree
+X
+Y
+Y
+X
+|Ckj |
+|Ckj |
+
+ = 1,
+=
+(9)
+256
+256
+K
+j=1
+j=1
+k∈{0,...,14}
+
+kj =0
+
+tree
+
+independently of Ktree . For Ktree = 3 in Figure 1, Check 1 and Check 2 require only XORs and two 256-byte L1 coset-ID array lookups with zero S-box
+evaluations (pruning expected candidates from 3,375 to 225 and then to 15),
+while Check 3 evaluates 2 S-boxes on only the 15 remaining candidates (30 Sbox lookups = 0.147 11-round encryptions in total).
+Proof. For each tuple k = (k1 , . . . , kKtree ), a random bucket probe returns on
+average 1 uniformly distributed value uR ∈ F28 . Conditioning sequentially from
+the deepest nodes to the root, for fixed Blue bytes (b
+z1 , u
+b2..m ) and bijection gej ,
+the inner input u
+bj ⊕ gej (uR ) is uniform on F28 and lands in its prescribed coset of
+size |Ckj | with probability |Ckj |/256; given (k2 , . . . , km ), the outer input z1 shifts
+by +uR and passes Check 3 with conditional probability |Ck1 |/256. Summing
+P14
+over k ∈ {0, . . . , 14}Ktree and using k=0 |Ck | = 256 yields (9).
+
+13
+
+3
+
+11-Round Single-Key Recovery Attack on AES-192
+
+We now apply the multi-depth Frobenius MITM framework of Section 2 to
+construct the first structural single-key recovery attack on 11-round AES-192
+(R = 11, Nk = 6, NS = 11 × 16 + 7 × 4 = 204 S-boxes) without weak-key
+assumptions: every 192-bit key admits an expected 1.000 valid trail pair per 288 ciphertext structure, yielding success probability 1 − e−m across m structures
+(Appendix A.1). We first explain why 1-depth leaf linearization hits an exact
+1-byte Jacobian barrier at 11 rounds (Section 3.1), then construct our pruned
+11-round trail with a 3-node Depth-2 S-box tree and a 288 pure-Blue chosenciphertext structure (Section 3.2), and finally establish the exact F2 -Jacobian
+ranks, 240 outer zero-memory key slicing, and multi-structure complexity audit
+(Section 3.3). Figure 2 illustrates the complete 11-round trail, and Appendix B
+details the end-to-end operational procedure.
+3.1
+
+Why 1-Depth Frobenius Fails at 11 Rounds: The 1-Byte
+Capacity Barrier
+
+To understand why 1-depth Frobenius attacks stop at 10 rounds, we perform
+an exhaustive bidirectional trail analysis over the finite candidate space of 11round AES-192: fixing any 2- or 2.5-round bijective initial structure at r0 ∈
+{1, . . . , 8} and any non-empty starting Red support, we propagate additive Blue–
+Red patterns forward and backward across the state and period-6 key schedule
+over chosen-plaintext, chosen-ciphertext, and known-plaintext endpoints, all keyschedule Zero-Blue subsets of weak-key order w ≤ 2, and arbitrary single-column
+1-depth leaf sets. Every minimal-capacity trail is equivalent up to bijective reparameterization (linked by the chart invariant Cinit + |F0 | = 11) to the 2.5-round
+(2,3)
+initial structure I = (X7 , X8 , Y9 ) (40 bytes, uniquely determining the 6-word
+key window W34..39 ) parameterized by dR = 1 Red byte uR ∈ F28 :
+b8 [0] = 0),
+X8 [0] = S −1 (uR ) (X
+Y9 [12] = uR (Yb9 [12] = 0).
+
+Y9 [8] = uR (Yb9 [8] = 0),
+
+(10)
+
+Here kstart = 3 and Cinit = 2, leaving a 37-byte Blue coordinate space B37 pab8 [1..15], Yb9 \{8, 12}). By Theorem 1,
+rameterized by (X7 [8, 13, 2, 7, 12, 1, 6, 11], X
+beating 2192 requires rankB37 (F ∪ (UB \ Llin )) ≤ 37 − 1 = 36.00 B (288 bits).
+Under 1-depth Frobenius linearization (Llin = {Z2 [0]}, 15 cosets), evaluating
+the exact 296-bit F2 -Jacobian matrix over B37 gives rankB37 (F ∪(UB \{Z2 [0]})) =
+296 bits = 37.00 B—exceeding the capacity ceiling by one byte and forcing Red
+to evaluate 15 · 2192 entries. Crucially, testing w ∈ {1, 2} additional key-schedule
+c 4 [4] = 0) confirms Theorem 1(2): imposing RK
+c 4 [4] = 0
+constraints (such as RK
+c
+c
+removes RK4 [4] from UB while simultaneously inserting RK4 [4] = 0 into F0 ,
+leaving the union F ∪ (UB \ {Z2 [0]}) and its 37.00 B Jacobian rank unchanged.
+Breaking 11-round AES-192 therefore requires stripping both upstream internal
+c 4 [4] without shrinking the valid key space—precisely what
+nodes Zb3 [0] and RK
+2-depth Frobenius splitting achieves.
+14
+
+Xr
+
+Yr
+
+Zr
+
+RKr+1
+
+Vr
+
+S
+SB
+
+R0
+
+SR
+
+P ← TCC
+
+RK0 (4 slice B)
+S
+
+⊕
+
+MC
+
+S
+S
+S
+
+M
+
+Oracle diagonal P [0, 5, 10, 15]
+→ Y1or [0] (Eq. (14))
+
+Primary Match Y1 [0] (153 = 3,375 cosets)
+Same-pair secondary filter Y1 [5] = Z1 [1] (F)
+
+MC
+
+⊕
+
+MC
+
+⊕
+
+MC
+
+⊕
+
+MC
+
+⊕
+
+b4 [0] = Z
+b4 [4] = 0
+Backward F0 : Z
+e4 [0] = X
+e4 [4] = S −1 (uR ))
+(X
+
+MC
+
+⊕
+
+b5 [0] = Z
+b5 [8] = 0
+Backward F0 : Z
+e5 [0] = X
+e5 [8] = S −1 (uR ))
+(X
+
+SR
+
+MC
+
+⊕
+
+b6 [8] = Z
+b6 [12] = 0
+Backward F0 : Z
+f 7 =⇒ X
+e6 = RK
+e7 = 0)
+(V
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R8
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R9
+
+SB
+
+SR
+
+MC
+
+⊕
+
+SB
+
+SR
+
+⊕
+
+=
+
+F
+
+R1
+
+SB
+
+SR
+
+R2
+
+SB
+
+SR
+
+R3
+
+SB
+
+SR
+
+R4
+
+SB
+
+SR
+
+R5
+
+SB
+
+SR
+
+R6
+
+SB
+
+R7
+
+k1
+
+k2
+
+τ
+τ
+
+12/16 S-boxes pure Blue; unique
+Depth-1 Leaf Z2 [0] (coset k1 ∈ {0..14})
+k3
+
+0 0
+
+Depth-2 Nodes: Z3 [0] (k2 ), RK4 [4] (k3 )
+b3 [8] = Z
+b3 [12] = 0
+Leaf-pruning F0 : Z
+
+0 0
+
+0
+
+0
+
+0 0
+
+100% Pure-Blue Round 7; chart B37
+(2,3)
+includes 8 Blue bytes X7
+↔ W34,35
+
+R
+
+Initial Structure X8 : X8 [0] = S −1 (uR )
+b8 [0] = 0, 15 Blue bytes X
+b8 [1..15])
+(X
+0
+
+RR
+
+Init Y9 : Y9 [8] = Y9 [12] = uR (14 Blue B)
+c 10 [4] = 0 (no weak keys via u∗ )
+KS F0 : RK
+R
+
+τ τ
+
+R10
+
+====
+==
+
+τ τ
+RK11
+
+12 pure-Blue Z10 bytes; 5 pure-Blue eqs
+C[2, 5, 6, 9, 13] = C[1] =⇒ D = 288 CC
+
+C (288 CC)
+
+e = 0)
+Pure Blue (A
+
+37-B Blue Chart B37
+
+Init Red (X8 [0], Y9 [8, 12])
+
+e ̸= 0)
+Red-Active (A
+
+b = 0)
+Zero-Blue F0 (A
+
+Depth-1 Leaf (k1 )
+
+Depth-2 Tree Nodes (k2 , k3 )
+
+Match Y1 [0] / Filter Y1 [5]
+
+Fig. 2. Complete 11-round single-key AES-192 multi-depth Frobenius MITM trail
+(D = 288 CC, T = 2189.08 for m = 1 or T = 2189.66 for m = 2, M =
+2174.32 blocks, no weak-key assumptions). Markers S denote the 5 outer zeromemory key-slice bytes (RK0 [0, 5, 10, 15], RK1 [0]), τ denote internal Red parameters
+(RK2 [13, 14], X10 [0, 4, 11, 15]), and = denote the 5 pure-Blue ciphertext equalities FC .
+
+3.2
+
+Trail Specification, Leaf-Tree Pruning, and Zero Weak-Key
+Restriction
+
+Key-Schedule Red Propagation and Exact Zero-S-Box Linear Identity. Let v0 =
+(0)
+[2uR , uR , uR , 3uR ]⊤ and e0 = [S −1 (uR ), 0, 0, 0]⊤ . From (10), Ye8 [0] = uR (Ve8 =
+e (2) = X
+e (3) = e0 , while X (2,3) is pure Blue, yielding the 6-word Red
+v0 ) and X
+9
+9
+7
+key window
+
+
+f34..39 = 0, 0, v0 , 0, e0 , e0 .
+W
+(11)
+
+15
+
+Expanding forward to W47 (RK11 ) and backward to W0 (RK0 ) in the period-6
+AES-192 key schedule (Wj = Wj−6 ⊕ Wj−1 for j ̸≡ 0 (mod 6)):
+f40 = W
+f34 ⊕ W
+f39 = e0 and W
+f41 = W
+f35 ⊕ W
+f40 = e0 .
+– Forward (W40..47 ): W
+c
+c
+Because 40, 41 ̸≡ 0 (mod 6), the Blue component W41 [0] = RK10 [4] satisfies
+the exact zero-S-box linear identity
+c 10 [4] = W
+c41 [0] = W
+c34 [0] ⊕ W
+c35 [0] ⊕ W
+c39 [0]
+RK
+
+(12)
+
+c 8 [8] ⊕ RK
+c 8 [12] ⊕ RK
+c 9 [12].
+= RK
+Let u3 := [0, 0, 0, uR ]⊤ . Imposing the single key-schedule Zero-Blue conc 10 [4] = 0 ∈ F0 gives SubWord(RotWord(W41 ))∼ = u3 , whence the
+straint RK
+Red round keys in Rounds 10 and 11 are
+
+
+f 10 = e0 , e0 , v0 ⊕ u3 , v0 ⊕ u3 ,
+RK
+
+
+f 11 = wA , wB , wA , wB ,
+RK
+(13)
+wA = [S −1 (uR ) ⊕ 2uR , uR , uR , 2uR ]⊤ ,
+wB = [2uR , uR , uR , 2uR ]⊤ .
+c 10 [4] = 0 imposes zero restriction on the secret key K ∗ : for
+Crucially, RK
+∗
+c 10 [4] = RK∗ [4] ⊕
+every K ∈ {0, 1}192 , setting u∗R := S(RK∗10 [4]) satisfies RK
+10
+−1 ∗
+S (uR ) = 0 identically (proved in Appendix A.1).
+f35 = W
+f29 = W
+f23 = 0, no active key-schedule
+– Backward (W33..0 ): Because W
+f17 = e0
+S-boxes occur anywhere between Round 9 and Round 4. Only W
+−1
+c
+f
+(RK4 [4], 1 active S-box s17 = S(RK4 [4] ⊕ S (uR ))) and W11 = v0 =
+[2uR , uR , uR , 3uR ]⊤ (RK2 [12..15], whose SubWord(RotWord(W11 )) activates
+four S-boxes, of which the two entering the primary match path read
+c 2 [13] ⊕ uR and RK
+c 2 [14] ⊕ uR ) are active, whereas W
+f5 = 0 is inactive. In
+RK
+f 0 [0, 5, 10, 15]
+particular, for Round 0 Column 0 (P [0, 5, 10, 15] → Y1 [0]), RK
+f
+c
+and RK1 [0] are completely independent of RK4 [4]:
+f 0 [0] = S(RK
+c 2 [13] ⊕ uR ) ⊕ 2uR ,
+RK
+f 0 [10] = uR ,
+RK
+
+f 0 [15] = 0,
+RK
+
+f 0 [5] = S(RK
+c 2 [14] ⊕ uR ),
+RK
+
+(14)
+
+f 1 [0] = 2uR .
+RK
+
+Backward Leaf-Tree Pruning (Zb3 [8] = Zb3 [12] = 0, Reducing 3 Leaves to 1 Leaf ).
+f 8 = [e0 , 0, 0, 0] cancels
+e8 = [e0 , 0, 0, 0] and RK
+Propagating backward from X
+e
+e
+Round 7 completely (V7 = 0, so X7 = 0 is pure Blue). Six standard backward
+b4 [0, 4] = 0 propagate
+Zero-Blue equations Zb6 [8, 12] = 0, Zb5 [0, 8] = 0, and Z
+e
+e
+e
+cleanly to Round 3, where Z3 [0] = Z3 [8] = Z3 [12] = uR and all other 13 bytes
+of Ze3 vanish.
+Leaving Zb3 [0, 8, 12] unconstrained (as in 10-round MITM) would activate all
+16 S-boxes of Round 2, creating 3 leaves in Column 0 of X2 plus 3 upstream
+nodes (6 tree nodes, exceeding the probing budget Ktree ≤ 3). Instead, we include
+b3 [8] = 0 and Z
+b3 [12] = 0 in F0 :
+Z
+16
+
+(2)
+
+(3)
+
+f
+f
+e3 [8] = X
+e3 [12] = S −1 (uR ) cancels RK
+– Then X
+3 = RK3 = e0 identically to
+(1)
+(2)
+(3)
+zero (Ve2 = Ve2 = Ve2 = 0).
+– Consequently, 12 of the 16 Round-2 S-boxes become pure Blue (Ye2 [i] = 0
+for all i ∈
+/ {0, 5, 10, 15}). Only Column 0 of Z2 (Z2 [0..3] = Y2 [0, 5, 10, 15]) is
+active, meaning each column of X2 contains at most one active byte.
+f 2 [1..3] = 0,
+– In Column 0 of X2 , X2 [1..3] = Y2 [1..3] are pure Blue and RK
+−1
+leaving X2 [0] = S (Z2 [0]) as the unique Depth-1 leaf, with exact full value
+
+b2 [0] ⊕ 0e · S −1 Z
+b3 [0] ⊕ uR
+Z2 [0] = Z
+(15)
+
+c 4 [4] ⊕ S −1 (uR ) ⊕ uR .
+⊕ 09 · S RK
+Equation (15) forms a 2-depth S-box tree T = {Z2 [0], Z3 [0], RK4 [4]} of size
+Ktree = 3 (153 = 3,375 cosets).
+Data Reduction to D = 288 Chosen Ciphertexts via Pure-Blue Ciphertext Difc 10 [4] = 0,
+ferences. Propagating forward from Ye9 [8] = Ye9 [12] = uR with RK
+f
+e
+V9 = [0, 0, v0 , v0 ] cancels RK10 in 12 byte positions, leaving only four active
+S-boxes in Round 10:
+e10 [0] = X
+e10 [4] = S −1 (uR ),
+X
+
+e10 [11] = X
+e10 [15] = uR .
+X
+
+(16)
+
+After SR, Y10 [0, 4, 11, 15] moves to Z10 [0, 4, 15, 3]—leaving the other 12 bytes of
+Z10 pure Blue. By (13), the eight indices Jeq = {1, 2, 5, 6, 9, 10, 13, 14} simultaf 11 [j] = uR . Therefore, without imposing
+neously avoid {0, 3, 4, 15} and satisfy RK
+b10 [0, 4, 11, 15] = 0, every j ∈ Jeq obeys
+X
+C[j] ⊕ C[1] = ( b
+C[j] ⊕ uR ) ⊕ ( b
+C[1] ⊕ uR ) = b
+C[j] ⊕ b
+C[1],
+
+(17)
+
+which is completely independent of uR . Restricting chosen-ciphertext queries to
+the 88-bit affine subspace
+FC :
+
+C[2] = C[5] = C[6] = C[9] = C[13] = C[1]
+
+(18)
+
+provides 5 pure-Blue subspace constraints while cutting data complexity to
+D = 2128−40 = 288 chosen ciphertexts (queried once into table TCC [C] storing 8 plaintext bytes P [0, 5, 10, 15, 4, 9, 14, 3]). Together with the 9 Zero-Blue
+b6 [8, 12] = 0, Zb5 [0, 8] = 0, Zb4 [0, 4] = 0, Z
+b3 [8, 12] = 0,
+equations F0 = {Z
+c 10 [4] = 0}, we obtain 14 Blue constraints F14 = F0 ∪ FC .
+RK
+3.3
+
+Exact F2 -Jacobian Rank, Outer Key Slicing, and Complexity
+Analysis
+
+2-Depth Frobenius Matching Equations and Exact Rank 36.00 B. At the pri(0)
+(0)
+mary match byte Y1 [0], backward evaluation from Round 2 gives V1 = Vb1 ⊕
+−1
+−1
+⊤
+−1
+−1
+[S (Z2 [0]) ⊕ S (uR ), 0, 0, 0] , so Y1 [0] = Yb1 [0] ⊕ 0e · S (Z2 [0]) ⊕ 0e · S (uR ).
+17
+
+Applying Theorem 2 to (15) over (k1 , k2 , k3 ) ∈ {0, . . . , 14}3 yields the zero-loss
+split match σ
+bk1 ,k2 ,k3 (B) = σ
+ek1 ,k2 ,k3 (τfwd , uR ):
+
+(k )
+(k ) b
+σ
+bk1 ,k2 ,k3 (B) = Yb1 [0] ⊕ 0e · LSI1 Zb2 [0] ⊕ 0e · LSI2 (Z
+3 [0])
+
+(k ) c
+⊕ 09 · LS 3 (RK
+(19)
+4 [4]) ,
+σ
+ek1 ,k2 ,k3 (τfwd , uR ) = Y1or (τfwd , uR ) ⊕ 0e · S −1 (uR )
+
+(k )
+(k )
+⊕ 0e · LSI1 0e · LSI2 (uR ⊕ 63)
+
+
+(k )
+⊕ 09 · LS 3 (S −1 (uR )) ⊕ 63 ⊕ uR ⊕ 63 ,
+
+(20)
+
+(0)
+
+where Y1or (τfwd , uR ) = S(MC0 (S(P [0, 5, 10, 15] ⊕ RK0 [0, 5, 10, 15])) ⊕ RK1 [0]) is
+evaluated from the oracle lookup P [0, 5, 10, 15] ← TCC [Crec ] at reconstructed
+f 11 (4 S-boxes from X
+b ⊕ SR(Ye10 ) ⊕ RK
+b10 [0, 4, 11, 15]) together
+ciphertext Crec = C
+with (14). Thus Red depends exclusively on the 22-byte coordinate vector
+τfwd =
+
+b 1, 3, 4, 7, 8, 10, 11, 12, 14, 15], X
+b10 [0, 4, 11, 15],
+C[0,
+
+c 0 [0, 5, 10, 15], RK
+c 1 [0], RK
+c 2 [13, 14] .
+RK
+
+(21)
+
+Exact 296-bit F2 -Jacobian evaluation over B37 establishes three algebraic facts:
+1. rankB37 (F14 ) = 112 bits = 14.00 B (full row rank), defining a nondegenerate 23-byte (2184 ) Blue slice B37 |F14 =0 with expected solution count
+1 for every 192-bit key (1 − e−1 ≈ 63.2% single-pass success probability);
+2. rankB37 (F14 ∪ τfwd ) = 288 bits = 36.00 B ≤ 36.00 B: modulo F14 , τfwd has
+exact dimension 36 − 14 = 22 bytes (2176 values ×28 values of uR = 2184
+Red states, meeting the 11-round capacity bound with equality);
+c 0 [0, 5, 10, 15], RK
+c 1 [0], RK
+c 2 [13, 14]}) = 168 bits = 21.00 B,
+3. rankB37 (F14 ∪ {RK
+meaning all 7 forward key bytes in τfwd are linearly independent modulo F14 .
+Outer Zero-Memory Key Slicing and Exact Complexity Breakdown. Placing kf =
+c 0 [0, 5, 10, 15], RK
+c 1 [0])—in
+5 of those 7 forward key bytes—specifically ffree = (RK
+40
+184
+an outer zero-memory loop (2 slices) partitions the 2
+search into 240 disjoint
+144
+144
+sub-slices of 2
+Blue states and 2
+Red states without repeating work across
+(k ,k ,k )
+slices. Within each outer slice, each of the 3,375 coset tables HR 1 2 3 stores
+144
+2
+1-byte entries (uR ), compressing the simultaneous memory of all 3,375 coset
+tables by 240 × down to
+Mcoset = 3,375 × 2144 ×
+
+1
+blocks = 2151.72 blocks.
+16
+
+(22)
+
+On the Blue side (detailed in Appendix A), after using (12) and solving the
+6 top ciphertext relations linearly for Yb9 , the remaining 5 backward equations
+b3 [8, 12]) = 0 are resolved in O(1) amortized time via a pre(Zb5 [0], Zb4 [0, 4], Z
+5
+computed root table Troot indexed by 22 byte constants (Mroot = 16
+· 2176 =
+18
+
+Table 3. Exact single-structure (m = 1, 63.2% success) online complexity breakdown
+of the 11-round single-key AES-192 attack (NS = 204 S-boxes, no weak-key assumptions).
+Stage (across 240 outer slices ×2144 states = 2184 )
+
+Operations per State
+
+11-Round Encryptions
+
+Total Time
+
+1. Red forward core (Crec , TCC read, Y1or [0])
+(k ,k ,k )
+2. Red 3,375-coset table writes (HR 1 2 3 )
+3. Blue G&D enumeration + Troot lookup
+4. Blue 3,375-coset table probes
+5. Cascaded zero-S-box filter (Alg. 1: 3375 → 225 → 15 → 1)
+6. Same-pair Y1 [5] filter (1.0 → 2−8 ) + full key check
+
+11 SB + 1 RAM = 12
+3,375 RAM writes
+85 SB + 1 RAM = 86
+3,375 RAM reads
+0 + 0 + (15 × 2 SB) = 30
+13 SB + 2−8 enc
+
+12/204 = 0.0588
+3375/204 = 16.5441
+86/204 = 0.4216
+3375/204 = 16.5441
+30/204 = 0.1471
+13/204 + 2−8 = 0.0676
+
+2179.91
+2188.05
+2182.75
+2188.05
+2181.23
+2180.11
+
+Total Online Time / Data / Peak Memory
+
+Sum = 33.7833 enc/state
+
+D = 288 CC, M = 2174.32 blk
+
+2189.08 < 2189.74
+
+28
+2174.32 blocks, one-time offline cost Toff = 204
+·2176 = 2173.14 ≪ 2189.08 ). Table 3
+itemizes the exact per-state S-box and memory-access counts; see Appendix B
+(Figures 5–6, Algorithm 2, and Tables 8–10) for the complete step-by-step execution schedule and byte-level equation tables.
+
+Multi-Structure Success Probability, Algebraic Verification, and the 12-Round
+Boundary. Because the 11-round equation stack Cinit (2)+|F0 |(9)+|FC |(5)+1 =
+17 bytes uses the entire 2128 ×28 codebook-existence budget, the number of valid
+trail solutions per key in a single D = 288 chosen-ciphertext structure follows
+Poisson(1) (63.2% success in T = 2189.08 ). Querying m independent 288 structures (D = m · 288 CC) and inserting their Red entries into the same coset tables
+raises the success probability over the full 2192 key space to 1−e−m : Blue’s G&D
+enumeration and 3,375-coset probing (17.11 enc/state, rows 3–5 of Table 3) run
+once independently of m, while only the data-proportional Red and secondaryfilter steps (16.67 enc/state, rows 1–2 and 6) scale linearly with m, yielding
+T (m) = (17.11 + 16.67m) · 2184 (m = 2: 86.5% success in T = 2189.66 < 2189.74 ;
+m = 4: 98.2% in T = 2190.39 ; m = 8: 99.97% in T = 2191.23 < 2192 ; see
+Appendix A.1). For any valid Blue state B ∈ B37 satisfying F14 = 0, expanding (15) via Theorem 2 on the unique active coset triple (k1∗ , k2∗ , k3∗ ) makes (19)
+and (20) match identically across all 256 values of uR ∈ F28 , and fixed-slice
+tests on standard NIST FIPS-197 11-round AES-192 confirm Algorithm 1’s
+3,375 → 225 → 15 → 1 pruning cascade. Finally, appending a twelfth round
+places MC10 after Y10 [0, 4, 11, 15] to diffuse active Red differences across all 16
+final-round S-boxes, destroying FC and pushing pure additive trails past the
+17-byte existence ceiling.
+
+4
+
+Full-Round Single-Key Recovery on AES-256 (14
+Rounds)
+
+While AES-192’s period-6 key schedule saturates the 17-byte codebook-existence
+budget at 11 rounds, full-round AES-256 (R = 14, Rounds r = 0, . . . , 13 with
+round keys RK0 , . . . , RK14 spanning W0 , . . . , W59 and NS = 14 × 16 + 13 ×
+4 = 276 S-boxes) exhibits a markedly more favorable algebraic structure: its
+period-8 key schedule delays SubWord diffusion sufficiently that a pure additive
+MITM trail passes the universal F2 -Jacobian capacity ceiling across all 14 rounds
+19
+
+Full-Round Single-Key AES-256 (14 Rounds):
+Two-Depth Capacity Passage, Forward Caching & Splice-and-Cut Pipeline
+Rounds 5–7: 46-B Blue Chart B46
+b6 \ {0, 8}, Y
+b7 ) ↔ (W24..31 , X5 )
+I = (X5 , Y
+Y6 [0, 8]=uR (Cinit =1); 12 Zero-Blue eqs F0
+c 12 [12]=0 (no weak keys)
+RK
+⇒ 31-B slice (2248 )
+
+Fwd
+
+Rounds 8–12: Splice-and-Cut Join
+Zero KS S-boxes in
+W32..51 ; pure-Blue R9 , R11
+136
+Tfront [κ] (2
+) ▷◁κ Tback [κ] (2152 ) (40-b κ)
+Splits 33-B root → streams 2248 Blue states
+R13 → C → P
+
+Bwd R4 ..R1
+
+Round 13 Cancel & Forward Cache Tfwd
+e13 =[u0 ]4 ;
+12-B cancel X
+P [0]=P [1]=0 (2112 CP)
+rankB46 (F0 ∪ τfwd ) = 41.00 B (29 indep. B)
+Caches ≤ 2240 pairs
+(τcanon , uR ) (M =2237.0 blk)
+
+Rounds 0–4: 2-Depth Backward Tree
+4 leaves Z2 [0, 7, 10, 13] ← 4 nodes Z3 [0..3]
+F2 -Jacobian rank 46.00 → 44.00 ≤ 45.00 B
+Evaluates Y1bwd [5, 1] in 8 L1 ops / (B, uR )
+
+Y1bwd [5, 1](B, uR )
+
+Tfwd [τcanon , uR ]
+
+Online Partial-Evaluation Match at Y1 [5] & Zero-Extra-RAM Secondary Filter at Y1 [1]
+Sweep 2248 streamed B × 28 values of uR per slice (2,145 ops/B vs. 2-B Tfwd [τcanon (B), uR ])
+=⇒ m=1 (63.2%) : T=2251.5 –2252.5 (m=2, 86.5% : 2252.5 –2253.5 ), D=2112 CP, M=2237.0 blk
+
+Fig. 3. Architectural overview of the full-round (14-round) single-key attack on AES256. Two-depth Frobenius splitting across Rounds 2–3 lowers the total F2 -Jacobian
+rank below capacity (46.00 → 44.00 ≤ 45.00 B), while rank-compressed forward
+caching (≤ 2240 canonical inputs, M = 2237.0 blocks) and a two-stage 40-bit splice-andcut join across pure-Blue Rounds 9 and 11 eliminate both the 157 –158 coset-probing
+overhead and the 33-byte offline root-table bottleneck.
+
+once Frobenius splitting reaches depth two (Figure 3). Section 4.1 specifies our
+verified 14-round trail, its key-schedule cancellations, and its codebook-existence
+slack; Section 4.2 establishes its exact dual-number F2 -Jacobian ranks (46.00 →
+44.00 ≤ 45.00 B); Section 4.3 resolves the two remaining algorithmic bottlenecks
+via partial-evaluation multi-coset matching and a two-stage splice-and-cut root
+solver; and Section 4.4 audits the resulting complexity.
+4.1
+
+Optimal 14-Round Trail and Round-13 Cross-Layer
+Cancellation
+
+Exhaustive bidirectional trail analysis across all candidate initial structures and
+matching columns of 14-round AES-256 identifies an optimal trail built around
+the 48-byte 3-round bijective initial structure
+
+I = X5 , Y6 , Y7 ∈ F48
+Dtot = 4Nk + 16 = 48 bytes,
+(23)
+28 ,
+which maps bijectively onto the 32-byte 8-word key window (RK6 , RK7 ) =
+W24..31 together with the 16-byte state X5 . Assigning kstart = 2 Red cells
+Y6 [0] = Y6 [8] = uR (Yb6 [0] = Yb6 [8] = 0, dR = 1, Cinit = kstart − dR = 1) while
+
+20
+
+e5 = Ye7 = 0) defines a 46-byte Blue coordinate
+keeping X5 and Y7 pure Blue (X
+chart B46 = (X5 , Yb6 \ {0, 8}, Yb7 ) ∈ F46
+28 .
+Along B46 , we impose 12 Zero-Blue equations F0 —comprising one keyschedule equation and 11 internal state equations:
+
+c 12 [12] = 0, Zb4 [0, 4, 8, 12] = 04 , X
+b8 [0, 4] = 02 ,
+F0 = RK
+(24)
+b10 [0] = 0, X
+b12 [0, 4, 8, 12] = 04 .
+X
+Four structural properties make (23)–(24) simultaneously free of weak-key restrictions and sparse through Round 13:
+1. Zero-S-box forward key propagation without weak-key assumptions: From
+f6 =
+e5 = 0, Ye6 [0] = Ye6 [8] = uR , and Ye7 = 0, the Red key window is RK
+X
+f
+[e0 , 0, e0 , 0] and RK7 = [v0 , 0, v0 , 0]. Expanding forward in the period-8 AESf 8 = [e0 , e0 , 0, 0], RK
+f 9 = [v0 , v0 , 0, 0], RK
+f 10 =
+256 key schedule yields RK
+f
+f
+[e0 , 0, 0, 0], RK11 = [v0 , 0, 0, 0], and RK12 = [e0 , e0 , e0 , e0 ] with zero active
+key-schedule S-boxes across all 20 words W32..51 . Only at j = 52 ≡ 4 (mod 8)
+(3)
+f
+f51 = RK
+does W
+12 = e0 enter SubWord(W51 ) (without RotWord); setting
+c 12 [12] = RK∗ [12] ⊕ S −1 (u∗ ) = 0 identically
+u∗R := S(RK∗12 [12]) satisfies RK
+12
+R
+for every 256-bit secret key K ∗ ∈ {0, 1}256 .
+b8 [0, 4] = (0, 0) yields
+2. Double pure-Blue rounds (Rounds 9 and 11): Because X
+f
+e
+e9 = 0). Likewise,
+V8 = [v0 , v0 , 0, 0] = RK9 , Round 9 is 100% pure Blue (X
+f 10 = [e0 , 0, 0, 0] with X
+f 11 ,
+e10 = RK
+b10 [0] = 0 yields Ve10 = [v0 , 0, 0, 0] = RK
+X
+e
+making Round 11 100% pure Blue (X11 = 0) as well.
+c 12 [12] = 0 gives
+3. Round-13 12-byte cross-layer cancellation: At j = 52, RK
+∼
+⊤
+f52 = W
+f44 ⊕ u0 = v0 ⊕ u0 =
+SubWord(W51 ) = u0 = [uR , 0, 0, 0] , so W
+⊤
+f45..47 = 0 repli[3uR , uR , uR , 3uR ] (using 2uR ⊕ uR = 3uR in F28 ), and W
+f
+b12 [0, 4, 8, 12] =
+cates this column across all four words of RK13 . Meanwhile, X
+4
+e12 = [e0 , e0 , e0 , e0 ] to Ve12 = [v0 , v0 , v0 , v0 ] = [2uR , uR , uR , 3uR ]×4 .
+0 sends X
+f 13 cancels rows 1, 2, 3 across every column identically:
+Adding RK
+f 13 = [2uR , uR , uR , 3uR ]×4 ⊕ [3uR , uR , uR , 3uR ]×4
+e13 = Ve12 ⊕ RK
+X
+= [u0 , u0 , u0 , u0 ],
+
+(25)
+
+confining Round-13 nonlinearity to just 4 S-boxes X13 [0, 4, 8, 12].
+4. Codebook-existence slack and the 48 → 46 → 34 → 31-byte dimension ladder:
+The core path consumes only Cinit (1) + |F0 |(12) = 13 ≤ 17 existence bytes:
+starting from the 48-byte chart I, fixing kstart = 2 Red coordinates leaves
+dim(B46 ) = 46, and the 12 Zero-Blue equations F0 define a 34-byte (2272 )
+global Blue manifold B46 |F0 =0 . Because any 256-bit key K ∗ fixes 32 key bytes
+and u∗R = S(RK∗12 [12]), each key admits 34 + 1 − 32 = 3 bytes (224 valid
+pairs) in the full 2128 codebook. Spending 2 bytes on plaintext conditioning
+P [0] = P [1] = 0 cuts data collection to D = 2112 chosen plaintexts (or 3
+bytes for D = 2104 chosen ciphertexts) while retaining 28 = 256 expected
+21
+
+valid pairs per key inside the 2112 pool; fixing 1 additional internal Blue
+coordinate slices B46 |F0 =0 into an active 31-byte (2248 -state) search slice
+retaining 28 · 2−8 = 1.000 expected valid solution (B ∗ , u∗R ) per slice for every
+256-bit key (Poisson(1) =⇒ 1 − e−1 ≈ 63.2% single-slice success; processing
+m slices at zero extra oracle data or peak memory achieves 1−e−m success in
+raw cost Traw (m) ≈ 2235.9 +m·2251.0 , i.e., conservative 2252.5 –2253.5 at m = 2
+for 86.5% and 2253.5 –2254.5 at m = 4 for 98.2%; the D = 2104 CC variant
+uses all 3 slack bytes on data conditioning and likewise yields Poisson(1), or
+63.2% per 2104 -CC structure).
+4.2
+
+Exact F2 -Jacobian Capacity Passage at Depth Two
+
+Matching forward from plaintext diagonal P [4, 9, 14, 3] and backward across
+Round 2 at primary match byte Y1 [5] couples two sparse boundary subgraphs.
+b13 [0, 4, 8, 12]
+On the forward side, Round-13 cancellation (25) leaves only X
+f55 activates W
+c55 in RK14 , and backward key propagaactive in Round 13, W
+f 0 [4, 9, 14, 3] and RK
+f 1 [5] depend
+tion in the period-8 schedule shows that RK
+f
+c
+nonlinearly on only two key-schedule bytes W23 [0, 2] (RK0 [4] = S −1 (uR ),
+f 0 [9] = S(W
+f 0 [14] = 0, RK
+f 0 [3] = S(W
+f 1 [5] = uR ),
+c23 [2]⊕uR ), RK
+c23 [0]⊕2uR ), RK
+RK
+b
+b
+c55 ,
+confining the forward parameter vector to τfwd = (C, X13 [0, 4, 8, 12], W
+c
+c
+c
+b
+W23 [0, 2], RK0 [4, 9, 14, 3], RK1 [5]). On the backward side, Z4 [0, 4, 8, 12] = 04
+cancels Columns 1, 2, 3 of Ve3 , rendering 12 of the 16 Round-3 S-boxes pure Blue
+and leaving four Depth-1 inverse-S-box leaves Z2 [0, 7, 10, 13] (= Y2 [0, 3, 2, 1],
+Column 0 of X2 ) fed one-to-one by four Depth-2 Round-3 nodes Z3 [0, 1, 2, 3]
+(= Y3 [0, 5, 10, 15]). By Theorem 1, beating 2256 inside B46 (dim(B46 ) = 46,
+dR = 1) requires total rank ≤ 45.00 B (360 bits). Exact dual-number F2 Jacobian evaluation over B46 establishes:
+– Full-rank Zero-Blue constraints: rankB46 (F0 ) = 96 bits = 12.00 B, confirming non-degeneracy of the 34-byte (2272 ) global solution space and its active
+31-byte (2248 -state) Blue search slice;
+– Forward Red rank compression: rankB46 (F0 ∪ τfwd ) = 328 bits = 41.00 B ≪
+45.00 B, meaning that modulo F0 , the entire forward parameter vector τfwd
+spans only 41 − 12 = 29 independent bytes; together with uR ∈ F28 (+1
+byte), the forward Red map takes at most 28(29+1) = 2240 distinct inputs
+across all 2248 Blue states;
+– 1-depth failure vs. 2-depth passage: Linearizing only the 4 Depth-1 leaves
+Z2 [0, 7, 10, 13] (Ktree = 4) leaves rankB46 = 368 bits = 46.00 B > 45.00 B
+(one byte over capacity). Extending 2-depth Frobenius splitting (Theorem 2) through three upstream nodes Z3 [0..2] (Ktree = 7) lowers the rank to
+45.00 B ≤ 45.00 B, and including all four nodes Z3 [0..3] (Ktree = 8) lowers
+it further to 352 bits = 44.00 B ≤ 45.00 B, passing the 14-round capacity
+ceiling with one full byte to spare.
+Under Theorem 1’s minimal-representation convention, each active Blue coordinate read by the Red map is counted once without redundantly appending
+22
+
+b3 [0..3], uR )
+downstream S-box outputs already determined by (τfwd , uR ) or (Z
+(appending those deterministically recomputable outputs records raw map Jacobians of 344 bits for F0 ∪ τfwd and 368 bits at Ktree = 8 without adding any
+independent Blue parameters).
+4.3
+
+Resolving the Two Algorithmic Bottlenecks
+
+With information-theoretic capacity satisfied at 14 rounds, two purely algorithmic bottlenecks remain: naive per-state probing across 157 –158 coset tables, and
+enumerating Blue states across a 33-byte (264-bit) cross-4-round Zero-Blue subsystem. We eliminate both exactly.
+1. Partial-Evaluation Multi-Coset Matching (Eliminating 157 –158 Table Probing). Materializing 157 ≈ 227.35 separate coset hash tables and probing each of
+the 2248 Blue states across all tables would cost (2·157 /276)·2248 ≈ 2268.24 > 2256 .
+However, rankB46 (F0 ∪ τfwd ) = 41.00 B implies that the forward oracle-andwhitening map Y1or [5](τfwd , uR ) depends on only 30 independent bytes (2240 distinct inputs, 216 × smaller than the 2256 (B, uR ) search pairs). We exploit this
+rank gap via a two-phase partial-evaluation hybrid:
+– One-time forward precomputation (2235.9 equivalents): Evaluate Y1or [5] (and
+same-column auxiliary byte Y1or [1]) across all ≤ 2240 canonical forward inputs
+once at 16 S-boxes/lookups per entry (4 Round-13 top-row S-boxes +4 RK14
+−1
+S-boxes on W55 to reconstruct C, 1 oracle lookup P ← TCP
+[C], plus 2
+W23 S-boxes, 4 Round-0 S-boxes, and 1 Round-1 S-box), costing 2240 ×
+16/276 = 2235.89 encryptions and storing 2 B per entry (Mfwd = 2241 B =
+2237.0 blocks).
+– Amortized online backward evaluation (2250.96 equivalents): Stream the 2248
+valid Blue states B; for each B, sweep uR ∈ F28 (28 values) by evaluating
+(c)
+the MDS-folded 2-layer backward tree (s3 ← αc S −1 (Zb3 [c] ⊕ Ze3 [c](uR )) and
+(c)
+(c)
+(c)
+s2 ← βc S −1 (Zb2part [πc ] ⊕ s3 ⊕ δe2 (uR )) for c ∈ {0..3}, i.e., 4 inner +4 leaf
+= 8 L1 table lookups per (B, uR ) pair, or 28 × 8 = 211 lookups per Blue
+state B) against the precomputed forward table, costing
+Tmatch = 2248 ×
+
+211 + 97
+≈ 2250.96 14-round encryptions
+276
+
+(26)
+
+(where 97 ≈ 26.6 counts per-state Blue G&D operations; alternatively, F28
+multipoint polynomial interpolation across the Frobenius monomials z 16
+achieves o(157 ) pure multi-coset matching directly).
+2. Two-Stage Splice-and-Cut Root Join (Decomposing the 33-Byte Root System).
+On the Blue side, 7 of the 12 Zero-Blue equations in (24) require zero lookup
+c 12 [12] = W
+c51 [0] = 0 is F2 -linear over W
+c24..31 (since W32..51 has zero
+tables: RK
+4
+b
+b
+active S-boxes), while Z4 [0, 4, 8, 12] = 0 and X8 [0, 4] = 02 are F2 -linear in the
+c24..31 is fixed. The remaining five forward
+chart coordinates X5 and Yb7 once W
+23
+
+Table 4. Single-slice (m = 1, 63.2% success) complexity breakdown of the full-round
+single-key AES-256 attack (R = 14, NS = 276 S-boxes, no weak-key assumptions,
+1 memory access = 1 S-box; processing m slices achieves 1 − e−m success in Traw (m) ≈
+2235.9 + m · 2251.0 ).
+Attack Stage
+
+Parameter / Table Footprint
+
+1. Front root sub-table offline build
+2. Back root sub-table offline build
+3. Two-stage 40-bit splice-and-cut join
+4. Forward Red map precomputation
+5. Online (B, uR ) 2-layer evaluation
+6. Secondary filtering & key verification
+
+2136 entries (Rounds 9–10 pre-cut)
+2152 entries (Rounds 11–12 post-cut)
+Emits 2248 Blue states (≤ 8 probes/state)
+≤ 2240 inputs ×2 B = 2237.0 blk (2241 B)
+2248 states ×(28 × 8 L1 + 97 SB)
+Surviving candidates after multi-byte check
+
+Total Time / Data / Peak Memory
+
+D = 2112 CP, M = 2237.0 blk (2241 B)
+
+Operations
+
+14-Round Equivalents
+
+2136 × 512/276
+2152 × 480/276
+≤ 2251 RAM ops
+2240 × 16/276
+2248 × 2145/276
+≤ 2112 checks
+
+2136.9
+2152.8
+2242.9
+2235.9
+2250.96
+2112.0
+
+Sum ≈ 2251.0 (+ RAM I/O)
+
+2251.5 –2252.5 < 2254.40
+
+b10 [0], X
+b12 [0, 4, 8, 12]) = (0, 0, 0, 0, 0) span four rounds
+Zero-Blue equations (X
+c 10 [0]
+b9 (16 B), RK
+across pure-Blue Rounds 9 and 11, depending jointly on X
+c
+(1 B), and RK11 (16 B)—a 33-byte (264-bit) input footprint that cannot be
+tabulated monolithically. We cut this 4-round chain at the Round-10/11 interface
+into two compact offline sub-tables joined on the 5-byte (40-bit) intermediate key
+b10 [0..3], X
+b part [0]) ∈ F58 :
+κ = (X
+12
+2
+(0)
+
+c 10 [0], and RK
+c ,
+b9 , RK
+– a front sub-table (2136 entries, 17–18-byte prefix over X
+11
+136.9
+b
+built in 2
+equivalents) enforcing X10 [0] = 0 and indexing partial sums
+b12 [0];
+toward X
+(1..3)
+c
+– a back sub-table (2152 entries, 16–19-byte prefix over RK
+and post-cut
+11
+b12 [4, 8, 12] = (0, 0, 0) and
+coordinates, built in 2152.8 equivalents) enforcing X
+matching κ.
+Joining the two sub-tables across κ emits the exact 2248 legal Blue states at
+an amortized 2–3 (conservatively ≤ 8) bucket probes per emitted state (2248 ×
+8 ops → 2242.9 equivalents at 2136 + 2152 ≪ 2237 blocks of auxiliary storage).
+4.4
+
+Complexity Audit and Model Qualifications
+
+Theorem 3 (Full-Round Single-Key Recovery on AES-256). Under the
+standard RAM cost model (1 memory access = 1 S-box, NS = 276) and without
+weak-key assumptions, the 2-depth Frobenius partial-evaluation and splice-andcut attack on 14-round AES-256 uses D = 2112 chosen plaintexts and M = 2237.0
+128-bit AES blocks (2241 bytes) of memory, achieving success probability 1 − e−m
+across m ≥ 1 internal slices in raw cost Traw (m) ≈ 2235.9 +m·2251.0 (conservative
+RAM envelope T (m) ≈ 2235.9 + m · (2251.5 –2252.5 )): in particular, m = 1 recovers
+K ∗ with probability 63.2% in T = 2251.5 –2252.5 (3.7–7.5× faster than biclique
+search at 2254.40 [5]), m = 2 achieves 86.5% in T = 2252.5 –2253.5 (1.9–3.7×
+faster), and m = 4 achieves 98.2% in T = 2253.5 –2254.5 (on par with biclique;
+alternatively, D = 2104 chosen ciphertexts achieves 63.2% per structure at the
+same time and memory).
+
+24
+
+Scope Qualifications and Algebraic Verification. Two transparent qualifications
+merit emphasis when comparing Theorem 3 against biclique search [5]. First, our
+data complexity (D = 2112 CP, or 2104 CC using an extra byte of existence slack)
+and memory footprint (M = 2237.0 blocks) are substantially larger than BKR’s
+low-data, low-memory exhaustive-search acceleration (D = 240 CC, M = 28
+blocks), and whereas biclique search deterministically sweeps all 2256 keys, our
+attack recovers any given key probabilistically across slices (3.7–7.5× faster at
+63.2% for m = 1, 1.9–3.7× faster at 86.5% for m = 2, on par with biclique at
+98.2% for m = 4, and no longer faster than biclique if m ≥ 8 slices are processed
+for ≥ 99.97% coverage); our advance lies specifically in breaking the 14-round
+single-key time barrier without weak-key assumptions via cipher-specific multiround algebraic structure. Second, partitioning the 2240 -entry forward cache
+across outer key slices trades memory smoothly against bounded recomputation overhead. All 14-round trail properties—zero active key-schedule S-boxes
+across W32..51 , Round-13 12-byte cancellation (25), and every dual-number F2 Jacobian rank over F28 [ε]/(ε2 ) (rank(F0 ) = 12.00 B, rank(F0 ∪ τfwd ) = 41.00 B,
+and 46.00 → 45.00 → 44.00 B across Ktree ∈ {4, 7, 8})—hold identically across
+all 256 values of uR ∈ F28 ; see Appendix C (Figure 7, Algorithm 3, and Tables 11–13) for the complete step-by-step full-round execution schedule.
+
+5
+
+Memoryless and Low-Memory 9-Round Fixed-Padding
+PGV Preimage Attacks
+
+Beyond single-key recovery on 11-round AES-192 and full-round AES-256, the
+multi-depth Jacobian capacity framework also applies to the intermediate regime
+of partial key-port freedom: standard fixed-padding hash preimage attacks from a
+fixed IV on PGV modes instantiated with AES-256 and AES-192. Unlike free-key
+compression-function pseudo-preimages [17] or free-start compression-function
+collisions [20] (which vary all 192/256 key bits freely), we enforce K = Hi−1 ∥
+PAD for arbitrary fixed public padding PAD and prescribed IV. Section 5.1 shows
+how prefix-sum nilpotency (Σ 4 = I) suppresses key-schedule nonlinearity across
+nine rounds while keeping 2-block fixed-IV conversion within 28 bytes of memory;
+Section 5.2 presents the practically memoryless (M = 28 ) 9-round fixed-padding
+AES-256-MP attack (Figure 4); and Section 5.3 summarizes the companion 9round attacks on fixed-padding AES-256-MMO and AES-192-MMO/MP (explicit
+O(1) Blue solvers and matching equations appear in Appendix D).
+5.1
+
+Fixed-Padding Constraint, Prefix-Sum Nilpotency, and 2-Block
+Conversion
+
+In Merkle–Damgård hashing via (1) over AES-4Nk (Nk ∈ {6, 8}), Hi−1 forms
+W0..3 , the public constant PAD = (PAD0 , . . . , PADNk −5 ) locks W4..Nk −1 , and
+P = Mi , forcing
+W0..3 = Hi−1 ,
+c4+c ≡ PADc and W
+f4+c ≡ 0 (0 ≤ c ≤ Nk − 5),
+W
+25
+
+(27)
+
+and reducing total degrees of freedom to Dtot = 32 bytes (Kmax = 30 by Theorem 1). Let Σ(a0 , a1 , a2 , a3 ) = (a0 , a0 ⊕ a1 , a0 ⊕ a1 ⊕ a2 , a0 ⊕ a1 ⊕ a2 ⊕ a3 ) be
+the four-word prefix-sum operator over F2 , which satisfies Σ 2 (a0 , a1 , a2 , a3 ) =
+f0..3 of even
+(a0 , a1 , a0 ⊕ a2 , a1 ⊕ a3 ) and Σ 4 = I. In AES-256 (Nk = 8), taking W
+f
+weight (a0 ⊕ a1 ⊕ a2 ⊕ a3 = 0) alongside W4..7 = 0 feeds zero Red difference
+f8..11 = Σ(W
+f0..3 ) with W
+f11 = 0) and
+into SubWord(RotWord(W7 )) at j = 8 (W
+f12..15 = 0), eliminating active key-schedule Sinto SubWord(W11 ) at j = 12 (W
+boxes across up to nine rounds for arbitrary PAD. Given a pseudo-preimage algorithm in time Tpseudo = 2128−α and memory Mpseudo , unbalanced 2-block conversion [19,18] generates 2α/2 chaining targets via outer-slice constants and hashes
+2128−α/2 first-block messages from IV, yielding a fixed-IV preimage (M1 , M2 ) in
+Tpre = 2 · 2(128+log2 Tpseudo )/2 = 2128−α/2+1 ,
+
+Mpre = max Mpseudo , 2α/2 ,
+
+(28)
+
+which keeps Mpre = 28 (256 B) whenever α ≈ 7.5–7.8 and Mpseudo = 28 .
+5.2
+
+Practically Memoryless 9-Round Fixed-Padding AES-256-MP
+(M = 28 )
+
+f0..3 = [e0 , e0 , e0 , e0 ] (W
+cc [0] = 0, Cinit = 3) and W4..7 ≡ PAD128
+Setting W
+f 1 = RK
+f 3 = RK
+f 5 = RK
+f 7 = 0, RK
+f 2 = [e0 , 0, e0 , 0],
+f4..7 = 0) yields RK
+(W
+f
+f
+f
+RK4 = [e0 , e0 , 0, 0], RK6 = [e0 , 0, 0, 0], and RK8 = [e0 , e0 , e0 , e0 ]—zero acc35 [0] = 0 ∈ F0 gives
+tive key-schedule S-boxes across RK0 . . . RK8 —while W
+f 9 = [u0 , u0 , u0 , u0 ] (Figure 4). Taking pure-Blue Y0 (Ye0 = X
+e0 = 0, absorbed
+RK
+b
+b2 [8] = 0 ∈ F0
+by M = X0 ⊕ RK0 ) makes Round 1 pure Blue, and X2 [0] = X
+fwd
+b
+b
+leaves only S(X3 [0]⊕2uR ) and S(X3 [10]⊕uR ) active in V3 [0]. Backward across
+b8 [0, 4, 8, 12] = 04 ∈ F0
+MP feed-forward (Z8 = X0 ⊕ RK9 ⊕ Htarget ), imposing Z
+f 8 , canceling Rounds 7 and 6 completely
+e8 = [e0 , e0 , e0 , e0 ] = RK
+(|F0 | = 7) gives X
+e
+b
+(V7 = 0) and leaving Z4 [0] = Z4 [0] ⊕ 0e · S −1 (Zb5 [0] ⊕ 0e · S −1 (uR )) at V3bwd [0].
+b3 [0, 10], Zb4 [0], Zb5 [0])
+Matching at V3 [0] requires only |UB | = 4 Blue bytes (X
+even at 0-LIN (Kexact = 3 + 7 + 4 = 14 ≤ 30), and 3-LIN on leaves (X3 [0],
+X3 [10], Z4 [0]) isolates Zb5 [0] as the unique non-leaf Blue byte on the Red side
+b2 [0, 8] = 02 across
+(Kexact = 11 ≤ 30). Combining a 256-byte solver for X
+112
+2
+outer slices with a 256-byte inner Red table (M = 28 , NS = 176) gives
+· 2120 = 2120.23 (α = 7.77) and fixed-IV preimage comTpseudo = 24+4+2+176
+176
+125.11
+plexity (Tpre = 2
+, Mpre = 28 ).
+5.3
+
+9-Round Fixed-Padding AES-256-MMO and AES-192-MMO/MP
+
+Exhaustive search over W0..3 starting patterns likewise yields two companion
+9-round fixed-padding attacks (trail diagram Figure 8 and O(1) Blue solvers in
+Appendix D):
+26
+
+RRRR
+
+W0..3 = Hi−1 : chaining value ([e0 , e0 , e0 , e0 ], Cinit = 3)
+Key K256 :
+PPPP
+PPPP
+PPPP
+PPPP
+
+Xr
+
+f4..7 = 0)
+W4..7 ≡ PAD128 : standard fixed padding (128 fixed bits, W
+
+Yr
+
+Zr
+
+RKr+1
+
+Vr
+
+R0
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R1
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R2
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R3
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R4
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R5
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R6
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R7
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R8
+
+SB
+
+SR
+
+⊕
+
+=
+
+0
+
+0
+
+M
+
+Init Y0 pure Blue; RK1 = PAD128 , M = X0 ⊕ RK0
+
+f 2 = [e0 , 0, e0 , 0])
+100% Pure-Blue Round 1 (RK
+
+f 3 = 0)
+b2 [0] = X
+b2 [8] = 0 (RK
+Forward F0 : X
+
+Match V3 [0]: 2 forward leaves X3 [0, 10] (Z3 [1, 3] pure Blue)
+
+(0)
+
+Backward leaf Z4 [0] ( f
+RK5 = 0; V4
+
+reads only X5 [0])
+
+u
+
+0000
+
+RK9
+
+e = 0)
+Pure Blue (A
+b = 0)
+Zero-Blue F0 (A
+
+Initial Blue Y0
+
+b5 [0] (Y5 [1..3] pure Blue)
+Unique non-leaf UB byte Z
+
+f 7 = 0)
+e6 = RK
+100% Pure-Blue Round 6 (V
+0
+
+c 8 [12] = 0)
+c35 [0] = RK
+100% Pure-Blue Round 7 (W
+
+b8 [0, 4, 8, 12] = 04
+MP feed-forward Z8 ⊕ RK9 = X0 ⊕ H: Z
+X0 ⊕ H
+
+Seed Red (W0..3 [0, 4, 8, 12])
+
+3-LIN Leaves (X3 [0, 10], Z4 [0])
+
+e ̸= 0)
+Red-Active (A
+
+Match V3 [0]
+
+Fig. 4. Practically memoryless (M = 28 ) 9-round fixed-padding AES-256-MP preimage attack (W4..7 ≡ PAD128 fixed; 0-LIN capacity 14 ≤ 30, 3-LIN capacity 11 ≤ 30;
+Tpseudo = 2120.23 , 2-block fixed-IV preimage Tpre = 2125.11 , Mpre = 28 ). Zero active
+f 8 = 0 cancels Rounds 7 and 6
+e8 ⊕ RK
+key-schedule S-boxes occur in RK0 . . . RK8 , and X
+completely.
+
+– 9-Round Fixed-Padding AES-256-MMO (M = 28 , Figure 8): Withf0..3 = [e0 , 0, e0 , 0] (Cinit = 1,
+out RK0 feed-forward cancellation, setting W
+W4..7 ≡ PAD128 ) and pure-Blue Y2 requires only two Zero-Blue equations
+c 4 [0].
+c27 [0] = 0, X
+b4 [0] = 0}, solved table-free via Vb3 [0] := RK
+F0 = {W
+Matching at V6 [0] gives Kexact = 1 + 2 + 22 + 1 = 26 ≤ 30 at 0-LIN
+(23 ≤ 30 at 3-LIN); across 2112 outer slices with a 256-byte inner table (M = 28 ), this yields Tpseudo = 52+24+2+176
+· 2120 = 2120.53 and
+176
+125.26
+8
+(Tpre = 2
+, Mpre = 2 ).
+– 9-Round Fixed-Padding AES-192-MMO and MP (M = 236.2 blocks):
+For Nk = 6 (W4..5 ≡ PAD64 , NS = 168), a unified trail for both MMO
+f0..3 = [e0 , e0 , e0 , e0 ] (Cinit = 3), pure-Blue Y4 , and F0 =
+and MP sets W
+c29 [0] = 0, X
+b6 [0, 4, 8, 12] = 04 } (solved table-free from Vb5 [0, 4, 8, 12] :=
+{W
+c
+RK6 [0, 4, 8, 12]). Matching at V0 [4] with 2-LIN (225 cosets on X0 [14, 3]) lowers
+
+27
+
+Table 5. Exact F2 -Jacobian rank inside B29 and Red-first time–memory trade-off curve
+on 9-round AES-128 DM/MMO/MP (exact across all 256 values of uR ∈ F28 ).
+Configuration
+Qin and Dong [17] (Blue-first)
+Our Red-first 0-LIN
+Our Red-first 1-LIN
+Our Red-first 2-LIN
+Our Red-first 3-LIN
+
+Leaves L (Cosets)
+
+Rank in B29
+
+Capacity Kexact
+
+Msingle
+
+Mall
+
+Tpseudo
+
+0 (1)
+0 (1)
+1 (15)
+2 (225)
+3 (3375)
+
+28.00 B (224 b)
+28.00 B (224 b)
+27.00 B (216 b)
+26.00 B (208 b)
+25.00 B (200 b)
+
+30.00
+30.00
+29.00
+28.00
+27.00
+
+2104
+296
+288
+280
+272
+
+2104.0
+296.0
+291.9
+287.8
+283.7
+
+2120.44
+2118.85
+2120.55
+2121.25
+2124.40
+
+the exact Jacobian rank in B28 to 27.00 B (Kexact = 30.00 ≤ 30; 26.00 B at
+3-LIN). Slicing 19 Blue coordinates across an outer 288 loop leaves 232 states
+·
+per slice (Msingle = 240 B = 236.2 blocks), yielding Tpseudo = 32+28+450+168
+168
+2120 = 2122.01 and (Tpre = 2126.01 , Mpre = 236.2 blocks).
+
+6
+
+Breaking Memory and Time Floors on AES-128,
+AES-192, and AES-256
+
+Beyond single-key recovery and fixed-padding PGV hashing, exact Jacobian rank
+analysis and Red-first coset tabling lower the memory and time floors of prior
+attacks across 9-round AES-128 (Section 6.1), 13-round single-key AES-256 (Section 6.2), and 10-round AES-192 / 14-round free-key AES-256 DM (Section 6.3).
+6.1
+
+Reducing 9-Round AES-128 Preimage Memory by up to 232 ×
+
+On 9-round AES-128 (DM/MMO and MP), the best prior attack [17, Sect. 5]
+ran in Tpseudo = 2120.44 without leaf-Frobenius splitting (0-LIN) using Bluefirst storage of 13-byte seeds (M = 2104 ). Combining Red-first 1-byte uR
+tabling with 1-LIN, 2-LIN, and 3-LIN splitting on the MC0 Column 1 leaves
+(Z1 [11, 14], X0 [14], Z1 [4, 1]) over B29 lowers the exact F2 -Jacobian rank by 8.00
+bits per linearized leaf (Table 5), cutting single-coset memory to 288 , 280 , and
+272 (232 × reduction; 283.7 across all 3,375 cosets in parallel).
+6.2
+
+Breaking the 2206 -Block Memory Floor on 13-Round Single-Key
+AES-256
+
+In the 13-round single-key AES-256 KP attack (D = 2127 KP, no weak-key
+assumptions) of [17, Sect. 9], peak memory (2212.40 blocks) is lower-bounded
+by a fixed 2206.0 -block offline root table Troot indexed by 26 byte constants
+b10 [0], Z
+b2 [10], Zb2 [7]) = (0, 0, 0). Releasing Zb2 [7] = 0 from F0 and upgradfor (X
+c 8 [14] becomes a
+ing (Z2 [0, 13, 7]) to 3-LIN (3,375 cosets) breaks this floor: (i) RK
+40
+known outer-loop parameter, expanding ffree from 5 (2 ) to 6 bytes (248 slices);
+(ii) 4 of the 26 root constants vanish and 5 fold additively into remaining offb10 [0], Z
+b2 [10]) = (0, 0) table from 26 to 17 byte
+sets, shrinking the bivariate (X
+constants (Mroot = 2133.0 blocks, Toff = 2132.17 , a 273 × compression); and (iii)
+3-LIN zero-S-box filtering with B-batch coset partitioning lowers peak memory
+to M = 2204.08 blocks at T = 2254.01 < 2254.40 (Table 6).
+28
+
+Table 6. Breaking the 2206.0 -block memory floor on 13-round single-key AES-256 without weak-key assumptions (D = 2127 KP, codebook fraction pKP = 1/2; following [17,
+Sect. 9], times T report r = 2 passes with 1 − e−2pKP = 63.2% success, while r = 4
+passes give 1 − e−2 = 86.5%; biclique is 2254.40 [5]).
+13-Round AES-256 KP Variant
+Qin and Dong [17] (2-LIN)
+Our 2-LIN + Y1 [5] filter
+Our 2-LIN batched (B = 45)
+Our 3-LIN unbatched
+Our 3-LIN batched (B = 15)
+Our 3-LIN batched (B = 25)
+
+6.3
+
+Root Table (blk)
+
+Batches B
+
+Peak Memory (blk)
+
+Online Time T
+
+Speedup vs. Biclique
+
+2206.0
+2206.0
+2206.0
+2133.0
+2133.0
+2133.0
+
+1
+1
+45
+1
+15
+25
+
+2212.40
+2212.40
+206.91
+2
+(root-limited)
+2208.72
+2204.81
+2204.08
+
+2250.21
+2249.90
+2253.56
+2253.34
+2253.77
+2254.01
+
+18.3×
+22.6×
+1.79×
+2.08×
+1.55×
+1.31×
+
+Faster 10-Round AES-192 and 14-Round AES-256 Hashing
+
+In [17], 65%–75% of online runtime is spent running a full R-round encryption
+(188–276 S-boxes) on every 1-byte match survivor. We remove this bottleneck
+at zero extra data or peak memory:
+– 10-round single-key AES-192 (2.50× speedup to 2183.33 ): Storing
+P [4, 9, 14, 3] with P [0, 5, 10, 15] in TCC [C] (288 ≪ 2176.9 blocks) tests
+Z1 [1] = Y1 [5] on the same pair (P, C) in 13 S-boxes +1 lookup (0.0784 vs. 1
+encryption), lowering time from 2184.63 to 2183.33 (D = 288 CC); the same
+check on 13-round AES-256 KP lowers time from 2250.21 to 2249.90 .
+– 14-round free-key AES-256 DM (2.93× speedup, 15× less RAM):
+Reversing Blue-first tabling (2119.91 blocks) into Red-first 1-byte uR tabling
+?
+
+(2116.00 blocks) enables an 18-S-box check on byte 9 (C[9] ⊕ P [9] = H[9]),
+lowering expected first-hit time from 2120.79 to 2119.24 (Tpre = 2124.57 ).
+
+7
+
+Conclusion
+
+We have shown that Frobenius coset linearization in additive meet-in-the-middle
+cryptanalysis extends naturally from boundary leaf S-boxes to directed S-box
+trees, and that combining this multi-depth framework with backward leaf-tree
+pruning, partial-evaluation forward caching, and two-stage splice-and-cut root
+tables breaks the 11-round single-key barrier on AES-192 and the full-round (14round) single-key barrier on AES-256. Conditioning an outer active S-box on
+the 15 cosets of H17 ⊂ F∗28 turns it into an exact F2 -linear operator distributing
+across upstream S-boxes (+4.09 bits of net capacity per node), while inner-toouter coset lookups prune 15Ktree raw hits to 1 expected survivor at zero inner
+S-box cost. Without weak-key assumptions, this yields the first structural singlekey recovery attacks on 11-round AES-192 (T = 2189.08 at 63.2% success with
+D = 288 CC, or T = 2189.66 < 2189.74 at 86.5% with D = 289 CC, and M =
+2174.32 blocks) and on full-round AES-256 (T = 2251.5 –2252.5 at 63.2% success, or
+T = 2252.5 –2253.5 < 2254.40 at 86.5%, with D = 2112 CP and M = 2237.0 blocks),
+together with 28 -byte 9-round fixed-padding PGV preimage attacks on AES-256MP/MMO, 236.2 -block attacks on 9-round fixed-padding AES-192-MMO/MP,
+and improved reduced-round bounds. Relying only on F2 -linearity of power maps
+29
+
+on cosets of F∗2n , the method applies directly to AES-like SPNs with inversion
+or Gold S-boxes.
+An important open problem is whether structural single-key cryptanalysis
+can overcome the codebook-existence saturation of faster-diffusing key schedules
+to surpass biclique search on full-round (12-round) AES-192 and full-round (10round) AES-128, while substantially reducing the data and memory requirements
+of full-round structural attacks on AES-256.
+
+References
+1. Bao, Z., Ding, L., Guo, J., Wang, H., Zhang, W.: Improved meet-in-the-middle
+preimage attacks against AES hashing modes. IACR Transactions on Symmetric
+Cryptology 2019(4), 318–347 (2019). https://doi.org/10.13154/tosc.v2019.
+i4.318-347
+2. Bao, Z., Dong, X., Guo, J., Li, Z., Shi, D., Sun, S., Wang, X.: Automatic search of
+meet-in-the-middle preimage attacks on AES-like hashing. In: Advances in Cryptology – EUROCRYPT 2021. LNCS, vol. 12696, pp. 771–804. Springer (2021).
+https://doi.org/10.1007/978-3-030-77870-5_27
+3. Bao, Z., Guo, J., Shi, D., Tu, Y.: Superposition meet-in-the-middle attacks: Updates on fundamental security of AES-like hashing. In: Advances in Cryptology – CRYPTO 2022. LNCS, vol. 13507, pp. 64–93. Springer (2022). https:
+//doi.org/10.1007/978-3-031-15802-5_3
+4. Black, J., Rogaway, P., Shrimpton, T.: Black-box analysis of the block-cipher-based
+hash-function constructions from PGV. In: Advances in Cryptology – CRYPTO
+2002. LNCS, vol. 2442, pp. 320–335. Springer (2002). https://doi.org/10.1007/
+3-540-45708-9_21
+5. Bogdanov, A., Khovratovich, D., Rechberger, C.: Biclique cryptanalysis of the full
+AES. In: Advances in Cryptology – ASIACRYPT 2011. LNCS, vol. 7073, pp. 344–
+371. Springer (2011). https://doi.org/10.1007/978-3-642-25385-0_19
+6. Chen, S., Guo, J., List, E., Shi, D., Zhang, T.: Diving deep into the preimage
+security of AES-like hashing. In: Advances in Cryptology – EUROCRYPT 2024,
+Part I. LNCS, vol. 14651, pp. 398–426. Springer (2024). https://doi.org/10.
+1007/978-3-031-58716-0_14
+7. Chen, S., Guo, J., List, E., Shi, D., Zhang, T.: Scrutinizing the security of AESbased hashing and one-way functions. In: Advances in Cryptology – ASIACRYPT
+2025, Part I. LNCS, vol. 16245, pp. 157–188. Springer (2025). https://doi.org/
+10.1007/978-981-95-5018-0_6
+8. Daemen, J., Rijmen, V.: The Design of Rijndael: AES — The Advanced Encryption
+Standard. Information Security and Cryptography, Springer (2002). https://doi.
+org/10.1007/978-3-662-04722-4
+9. Degré, M., Derbez, P., Schrottenloher, A.: Simplified meet-in-the-middle preimage
+attacks on AES-based hashing. IACR Communications in Cryptology 2(4) (2025)
+10. Demirci, H., Selçuk, A.A.: A meet-in-the-middle attack on 8-round AES. In: Fast
+Software Encryption – FSE 2008. LNCS, vol. 5086, pp. 116–126. Springer (2008).
+https://doi.org/10.1007/978-3-540-71039-4_7
+11. Derbez, P., Fouque, P.A., Jean, J.: Improved key recovery attacks on reducedround AES in the single-key setting. In: Advances in Cryptology – EUROCRYPT
+2013. LNCS, vol. 7881, pp. 371–387. Springer (2013). https://doi.org/10.1007/
+978-3-642-38348-9_23
+
+30
+
+12. Dunkelman, O., Keller, N., Shamir, A.: Improved single-key attacks on 8round AES-192 and AES-256. In: Advances in Cryptology – ASIACRYPT 2010.
+LNCS, vol. 6477, pp. 158–176. Springer (2010). https://doi.org/10.1007/
+978-3-642-17373-8_10
+13. Li, L., Jia, K., Wang, X.: Improved single-key attacks on 9-round AES-192/256.
+In: Fast Software Encryption – FSE 2014. LNCS, vol. 8540, pp. 127–146. Springer
+(2014). https://doi.org/10.1007/978-3-662-46706-0_7
+14. Lu, J., Zhou, W.: Improved meet-in-the-middle attack on 10 rounds of the AES256 block cipher. Designs, Codes and Cryptography 92(4), 957–973 (2024). https:
+//doi.org/10.1007/s10623-023-01324-1
+15. National Institute of Standards and Technology: FIPS PUB 197: Advanced encryption standard (AES). Federal Information Processing Standards Publication
+197 (updated May 2023) (2001)
+16. Preneel, B., Govaerts, R., Vandewalle, J.: Hash functions based on block ciphers: A
+synthetic approach. In: Advances in Cryptology – CRYPTO ’93. LNCS, vol. 773,
+pp. 368–378. Springer (1994). https://doi.org/10.1007/3-540-48329-2_31
+17. Qin, L., Dong, X.: Meet-in-the-middle preimage and key-recovery attacks on AES.
+Cryptology ePrint Archive / Preprint Manuscript (2026)
+18. Sasaki, Y.: Meet-in-the-middle preimage attacks on AES hashing modes and an application to Whirlpool. In: Fast Software Encryption – FSE 2011. LNCS, vol. 6733,
+pp. 378–396. Springer (2011). https://doi.org/10.1007/978-3-642-21702-9_22
+19. Sasaki, Y., Aoki, K.: Finding preimages in full MD5 faster than exhaustive search.
+In: Advances in Cryptology – EUROCRYPT 2009. LNCS, vol. 5479, pp. 134–152.
+Springer (2009). https://doi.org/10.1007/978-3-642-01001-9_8
+20. Tang, L., Shen, Y., Dong, X.: Classical free-start collision attacks on full-round
+AES-256-DM and AES-256-MMO. IACR Transactions on Symmetric Cryptology
+(2026)
+21. Wu, S., Su, B., Wu, W., Lei, D.: Meet-in-the-middle preimage attacks against
+reduced-round AES hashing modes. In: Information Security and Cryptology –
+Inscrypt 2012. LNCS, vol. 7763, pp. 165–181. Springer (2013)
+22. Zhao, B., Hou, Q., Qin, L., Dong, X.: Triangulating meet-in-the-middle attack. In:
+Advances in Cryptology – CRYPTO 2025. LNCS, vol. 16004, pp. 260–292. Springer
+(2025)
+
+31
+
+A
+
+Solution-Fiber Distribution and Root-Table
+Parameterization for 11-Round Single-Key AES-192
+
+This appendix establishes the full-key solution-fiber distribution and multistructure trade-off for our 11-round single-key AES-192 attack (Appendix A.1)
+and proves why the offline backward root table Troot depends on at most
+22 byte constants and why the same-pair Y1 [5] filter requires at most 13 Sboxes (Appendix A.2). The end-to-end operational walkthrough appears in
+Appendix B.
+A.1
+
+Full-Key Solution-Fiber Distribution and Multi-Structure
+Trade-Off
+
+We prove that every secret key K ∗ ∈ F24
+28 admits an expected 1.000 valid
+trail solution (C ∗ , u∗R ) per chosen-ciphertext structure (with no weak-key restriction), and derive the exact multi-structure success-probability curve. Fix
+any 192-bit key K ∗ , determining all true round keys RK∗0 , . . . , RK∗11 , and define
+u∗R := S(RK∗10 [4]) ∈ F28 , i.e.,
+RK∗10 [4] = S −1 (u∗R )
+f 10 [4](u∗ ) = 0.
+c 10 [4] := RK∗ [4] ⊕ RK
+=⇒ RK
+10
+R
+
+(29)
+
+c 10 [4] = 0 holds identically for all 2192 keys. Since
+Because S is bijective on F28 , RK
+∗
+∗
+∗
+uR depends only on K (duR = 0 for fixed K ∗ ), all Red offsets and all 12 Blue
+c 0..11 are fixed constants. Within a chosen-ciphertext structure Dc
+round keys RK
+fixing the 5 pure-Blue ciphertext differences C[j] ⊕ C[1] = cj (j ∈ {2, 5, 6, 9, 13};
+cj = 0 in (18)), the system on C ∈ {0, 1}128 comprises 16 byte equations in 16
+byte unknowns:
+– 3 initial-structure equations (10): X8 [0] = S −1 (u∗R ) and Y9 [8] = Y9 [12] = u∗R ;
+– 8 backward Zero-Blue equations: Zb6 [8, 12] = Zb5 [0, 8] = Zb4 [0, 4] = Zb3 [8, 12] =
+(0, 0);
+– 5 pure-Blue ciphertext equations (18): C[j]⊕C[1] = cj for j ∈ {2, 5, 6, 9, 13}.
+Evaluating the 128 × 128 F2 -Jacobian of these 16 byte equations over dual
+$
+numbers F28 [ε]/(ε2 ) across random keys K ∗ ←
+− {0, 1}192 confirms generic
+full rank 128/128 (achieving full rank 128/128 across all 20 randomly sampled keys). Under this non-degenerate Jacobian, the 3 + 8 = 11 internal
+byte constraints (88 bits) act on the 288 ciphertexts of Dc to yield a solution count N ∼ Binomial(288 , 2−88 ) ≈ Poisson(1) (E[N ] = 1.000 and
+Pr[N ≥ 1] = 1 − e−1 ≈ 63.2% for every key K ∗ ).
+Repeating the online pass across m ≥ 1 independent affine structures
+Dc(1) , . . . , Dc(m) (D(m) = m · 288 CC) reuses the single offline root table Troot
+(Toff = 2173.14 , M = 2174.32 blocks) as well as the structure-invariant Blue G&D
+
+32
+
+and probing steps (17.11 equivalents per state in M23 ), raising the success
+probability over any key K ∗ ∈ {0, 1}192 to 1 − e−m in total time
+
+T (m) = Toff + 0.4216 + 16.5441 + 0.1471 + 16.6706 m · 2184
+
+≈ 17.1127 + 16.6706 m · 2184
+(2189.08 at m = 1 for 63.2%, 2189.66 < 2189.74 at m = 2 for 86.5%, 2190.39 at
+m = 4 for 98.2%, and 2191.23 < 2192 at m = 8 for 99.97%). Note also that
+Red coset-table construction cannot be amortized further below the Blue sweep:
+because rankB37 (F14 ∪ τfwd ) = 36.00 B, τfwd spans 36 − 14 = 22 independent
+bytes on the 23-byte manifold M23 , so each τfwd -fiber has width 23 − 22 = 1
+byte (28 Blue states per Red parameter tuple, matching the 28 values of uR ).
+A.2
+
+22-Constant Parameterization of Troot and Same-Pair Y1 [5]
+Filter
+
+(2,3) b
+b
+In the 37-byte Blue chart B37 = (X7 , X
+8 \ {0}, Y9 \ {8, 12}) subject to the 14
+full-rank equations F14 = F0 ∪ FC , the active Blue manifold M23 = B37 |F14 =0
+has dimension 37 − 14 = 23 bytes (2184 states), partitioned by the 5-byte outer
+c 0 [0, 5, 10, 15], RK
+c 1 [0]) into 240 slices M18 of
+zero-memory key slice ffree = (RK
+18 bytes (2144 states each; Table 7). After using (12), inverting the 6 pure-Blue
+Round-10 S-boxes under FC via a precomputed 6 × 6 F28 matrix, and resolving
+Zb6 [8, 12] = (0, 0) and Zb5 [8] = 0 analytically via 3 intermediate coordinates, the
+remaining 5-byte nonlinear residual system is
+
+b4 [0], Zb4 [4], Zb3 [8], Z
+b3 [12] (xunk ; c22 ) = 05 .
+Zb5 [0], Z
+(30)
+
+To see why (30) depends on at most 22 byte constants c22 ∈ F22
+28 and requires
+c 4 , RK
+c 5 , and Round 6 enter
+28 inverse S-boxes per offline entry, observe how RK
+the backward chain:
+c 4 and RK
+c 5 : Because Zb3 [8] = MC−1 (X
+b (2) ) ⊕ κ4,8
+– 12 key projections from RK
+0
+4
+−1 b (3)
+−1 c (2)
+b
+and Z3 [12] = MC (X ) ⊕ κ4,12 with κ4,8 := MC (RK ) and κ4,12 :=
+0
+
+0
+
+4
+
+4
+
+(3)
+
+c
+MC−1
+0 (RK4 ), Round-4 key dependence reduces to 2 scalar bytes. Computing
+b4 [8..15] = S −1 (Yb4 [8..15]) (8 Round-4 inverse S-boxes) reads only Zb4 [j] at
+X
+j ∈ {2, 3, 5, 6, 8, 9, 12, 15}; together with Zb4 [0] = Zb4 [4] = 0, only the 10 bytes
+c 5 )[j] at j ∈ {0, 2, 3, 4, 5, 6, 8, 9, 12, 15} enter from RK
+c5
+b 5 [j] := MC−1 (RK
+K
+(2 + 10 = 12 key constants).
+– 10 state offsets and 28 inverse S-boxes: Since Zb5 [0] = Zb5 [8] = 0 forces
+b5 [0] = X
+b5 [8] = 0, Round 5 uses 14 inverse S-boxes X
+b5 [i] = S −1 (Yb5 [i])
+X
+(i ∈
+/ {0, 8}), while the Round-6 boundary contributes 10 byte offsets across 6
+active Round-6 inverse S-boxes (12+10 = 22 constants c22 and 6+14+8 = 28
+inverse S-boxes).
+Tabulating xunk ∈ Troot [c22 ] offline by sweeping the 17+5 = 22 input coordinates
+of this backward map costs 28 × 2176 /204 = 2173.14 encryptions and occupies
+33
+
+5
+2176 × 5 B = 16
+· 2176 = 2174.32 blocks (smaller than the 2176.91 -block memory of
+10-round AES-192 in [17]), yielding O(1) amortized online Blue-state generation
+(85 S-boxes +1 RAM read per state).
+
+Table 7. Coordinate accounting and per-component costs in the 11-round single-key
+AES-192 attack.
+Component
+
+Dimension / Count
+
+Algebraic Realization
+
+Cost / Memory
+
+Initial chart B37
+Constraints F14 = F0 ∪ FC
+Active manifold M23
+Outer slice ffree
+Inner Red τfwd \ ffree
+(k)
+Frobenius coset tables HR
+Offline root table Troot
+
+37 B (Cinit = 2)
+9 + 5 = 14 B (rank 14.00 B)
+37 − 14 = 23 B (2184 )
+5 B (240 slices)
+22 − 5 = 17 B (+1 B uR )
+153 = 3,375 cosets
+22 B index ×5 B root
+
+(2,3) b
+b9 \ {8, 12})
+, X8 \ {0}, Y
+(X7
+Eq. (12) (0 SB) + 6 top + 3 mid + 5 root
+40
+2 outer slices ×2144 inner states
+c 0 [0, 5, 10, 15], c
+(RK
+RK1 [0])
+c 2 [13, 14]
+b +4X
+b10 [0, 4, 11, 15] + 2 RK
+11 C
+Stores 1-byte uR per (τfwd \ ffree , σ
+ek )
+12 key + 10 state offsets (6 + 14 + 8 = 28 SB)
+
+—
+D = m · 288 CC (1 − e−m )
+85 SB + 1 RAM / state
+0 table memory
+11 SB + 1 RAM
+2151.72 blk
+2174.32 blk (Toff = 2173.14 )
+
+Same-Pair Y1 [5] Secondary Filter (13 S-Boxes). For the expected 1.000 candidate (B, uR ) surviving Algorithm 1 per Blue state B, we test Z1 [1] = Y1 [5] on
+the same plaintext–ciphertext pair (P, Crec ) already fetched from TCC [Crec ]:
+– Forward (7 S-boxes, 0 extra RAM reads): Since P [4, 9, 14, 3] was stored
+alongside P [0, 5, 10, 15] in the same cache line of TCC [Crec ], computing
+RK0 [4, 9, 14, 3] and RK1 [5] reuses the two active W11 S-boxes already evaluated in (14) and requires at most 2 remaining W11 S-boxes, 4 Round-0
+S-boxes, and 1 Round-1 S-box to obtain Y1or [5].
+– Backward (1 inverse S-box): Since Z2 [1..3] = Y2 [5, 10, 15] lie in Columns 1–3
+(0)
+of X2 , while Z1 [1] = MC−1
+1 (V1 ) depends exclusively on Column 0 of V1
+−1
+f 2 [0] = 2uR ), evaluating
+(X2 [0] = S (Z2 [0]), pure-Blue X2 [1..3], and RK
+−1
+−1
+b
+Z1 [1] = Z1 [1] ⊕ 09 · (S (Z2 [0]) ⊕ S (uR )) from Z2 [0] (already computed
+in Check 3 of Algorithm 1) requires 1 inverse S-box lookup (at most 13 Sboxes total including auxiliary key bytes, i.e., 13/204 = 0.0637 encryptions),
+suppressing false survivors to 2−8 prior to full 11-round key confirmation.
+
+B
+
+Step-by-Step Attack Procedure for 11-Round
+Single-Key AES-192
+
+Section 3 established the pruned 11-round trail, the exact capacity passage
+(37.00 → 36.00 B), and the complexity bound in Table 3. To make the attack completely transparent from an operational standpoint, this appendix walks
+through its end-to-end execution step by step—writing out the byte-dimension
+ladder, the exact Blue and Red equation schedules (Tables 8 and 9), the stepwise Blue G&D schematic (Figure 5), the end-to-end control flow (Figure 6), the
+per-slice online pseudocode (Algorithm 2), and the candidate survivor cascade
+(Table 10).
+
+34
+
+The 40 → 37 → 23 → 18-Byte Dimension Ladder. Tracing the degree-offreedom reductions clarifies how data conditioning, outer key slicing, and zero
+weak-key restriction fit together:
+1. 40 → 37 bytes (Initial Red assignment, Cinit = 2): The 2.5-round initial
+(2,3)
+structure I = (X7 , X8 , Y9 ) ↔ (W34..39 , X8 ) spans 24 + 16 = 40 bytes.
+b8 [0] = Yb9 [8] = Yb9 [12] =
+Setting X8 [0] = S −1 (uR ) and Y9 [8] = Y9 [12] = uR (X
+0) removes 3 Blue coordinates and defines the 37-byte Blue coordinate
+(2,3) b
+b
+chart B37 = (X7 , X
+8 \ {0}, Y9 \ {8, 12}).
+2. 37 → 23 bytes (Imposing the 14 full-rank constraints F14 = F0 ∪ FC ): The
+9 Zero-Blue equations F0 (including the zero-S-box linear identity (12) on
+c 10 [4]) and the 5 pure-Blue ciphertext equalities FC in (18) (D = 288
+RK
+chosen ciphertexts) cut B37 by 14 bytes to the 23-byte (2184 -state) active
+Blue manifold M23 = B37 |F14 =0 .
+3. 23 → 18 bytes (Zero-memory outer key slicing): Fixing the 5-byte outer
+c 0 [0, 5, 10, 15], RK
+c 1 [0]) ∈ F58 partitions M23 into 240 diskey slice ffree = (RK
+2
+144
+joint 18-byte (2 -state) inner slices M18 , processed sequentially while
+(k)
+reusing the same 2151.72 -block buffer for the 3,375 coset tables HR .
+
+(2,3)
+
+c34..39 (24 B) Ciphertext C
+b
+b9
+b8
+State X7
+Key W
+State Y
+State X
+Step 1 (per slice ffree ): fix the 18-byte inner basis of M18 (9 + 1 + 8 = 18 B ⇒ 2144 states)
+0
+
+0
+
+0
+
+Fix 9 top key bytes (with
+ffree and Eq. (12)), b
+C[1], and
+b9 \ {8, 12}.
+8 bytes of Y
+
+Step 2: table-free ciphertext inversion (FC , 6 inv-SB +6×6 linear solve) & mid-round elimination
+0
+
+0
+
+0
+
+b
+C[2, 5, 6, 9, 13] := b
+C[1]; 6
+inv-SB & 6×6 solve deduce
+b9 \ {8, 12};
+remaining 6 B of Y
+b6 [8, 12], Z
+b5 [8].
+analytic Z
+
+Step 3: single lookup xunk ← Troot [c22 ] (1 RAM read) & backward chain completion
+0
+
+0
+
+0
+
+xunk ← Troot [c22 ] completes
+b8 \ {0},
+X
+X7 [8, 13, 2, 7, 12, 1, 6, 11], and
+c 0..11 (85 SB +1 RAM).
+all RK
+
+Chosen 18-B inner basis (Step 1)
+Deduced Blue coordinates (Steps 2–3)
+Outer slice ffree (5 B)
+c 10 [4] = 0, X
+b8 [0] = 0, Y
+b9 [8, 12] = 02 )
+Undetermined / non-chart coordinates
+Zero-Blue constraints (RK
+
+Fig. 5. Step-wise Blue guess-and-determine (G&D) enumeration on B37 for the 11round single-key AES-192 attack (Table 8). Green cells denote the 18-byte inner basis
+fixed at Step 1; slate-blue cells denote coordinates deduced analytically at Step 2 and
+via one lookup into Troot [c22 ] at Step 3, emitting all 2144 valid Blue states per outer
+slice in O(1) amortized time.
+
+35
+
+Online Phase (240 Outer Key Slices ffree ∈ F528 )
+
+Offline & Data Preparation (Once)
+Stage 0 (Offline): 22Constant Root Table Troot
+Sweep 17 + 5 = 22 byte inputs
+of backward residual (30) (28 invSB/entry); bucket xunk ∈ F528 by c22
+Toff = 2173.14 enc,
+
+Stage 2: Red Forward Core
+& 3,375-Coset Tabling
+Sweep 2136 × 28 pairs (τ ′ , uR ): eval
+Crec , TCC , Y1or [0] (11 SB +1 RAM); write
+(k)
+uR into HR [τ ′ , σ
+ek ] (2179.91 + 2188.05 enc)
+
+Mroot = 2174.32 blocks
+
+Stage 3: Streaming Blue
+G&D Enumeration (Fig. 5)
+Per slice: FC 6×6 linear solve +1 lookup
+Troot [c22 ] + backward G&D; emit 2144 states
+B ∈ M18 (85 SB +1 RAM/state ⇒ 2182.75 enc)
+
+Stage 1 (Data): ChosenCiphertext Subspace FC
+Query decryption oracle on
+C[2, 5, 6, 9, 13] = C[1]; store diagonals P [0, 5, 10, 15, 4, 9, 14, 3] in TCC [C]
+D = 288 CC (287 blocks ≪ Mroot )
+
+Stage 4: 3,375-Coset Table Probing
+Compute σ
+bk (B) (19) and probe
+(k)
+HR [τ ′ (B), σ
+bk (B)] across k ∈ {0..14}3 (3,375
+188.05
+
+Global Complexity Summary (Table 10):
+
+reads/B ⇒ 3,375 raw hits/B, 2
+
+• Single structure (m = 1, success 63.2%):
+T = 2189.08 < 2189.74 , D = 288 CC
+• Two structures (m = 2, success 86.5%):
+T = 2189.66 < 2189.74 , D = 289 CC
+• m structures (success 1 − e−m ):
+T (m) = (17.11 + 16.67 m) · 2184
+• Peak memory: M = 2174.32 blocks
+
+enc)
+
+Stage 5: Cascaded Zero-SBox Filter (Algorithm 1)
+?
+
+c 4 [4] ⊕
+b3 [0] ⊕ uR ] = k2 (0 SB) → cidS [RK
+cidSI [Z
+?
+
+?
+
+S −1 (uR )] = k3 (0 SB) → cidSI [Z2 [0]] = k1 (30
+SB/B: 3,375 → 225 → 15 → 1.0, 2181.23 enc)
+
+Stage 6: Same-Pair Y1 [5] Filter & Full Key Confirmation
+?
+
+Check Z1 [1] = Y1or [5] on same (P, Crec )
+(13 SB, 1.0 → 2−8 ) + full 11-round test
+on 2 extra pairs ⇒ K ∗ (2180.11 enc)
+
+Fig. 6. End-to-end execution flow chart of the 11-round single-key AES-192 attack
+(Stages 0–6 of Appendix B and Algorithm 2). Within each outer key slice ffree , Stage 2
+(k)
+populates the 3,375 Red coset tables HR once (2151.72 blocks, reused across slices),
+after which Stages 3–6 stream and filter all 2144 Blue states of M18 .
+Table 8. Explicit Blue guess-and-determine schedule per outer slice ffree in the 11round AES-192 attack (Steps 1–3 of Figure 5 on B37 ).
+G&D Step
+
+Chosen Inner Coordinates
+
+Deduced Coordinates & Equations
+
+Ops / State
+
+1. Inner basis (18
+B, 2144 states)
+
+9 free top key bytes (with ffree
+b
+[5 B] and Eq. (12) [1 B]), C[1]
+(1 B), and 8 free bytes of
+b9 \ {8, 12}
+Y
+—
+
+Fixes the 18-byte inner basis of M18 (9 + 1 + 8 = 18
+c 10 , RK
+c 11
+B) and top round-key projections in RK
+
+0 SB (linear)
+
+FC : b
+C[j] := b
+C[1] (j ∈ {2, 5, 6, 9, 13}); invert 6
+c 11 [j] and
+b10 [πSR (j)] = C[j]
+b ⊕ RK
+Round-10 S-boxes Y
+solve 6 × 6 F28 system for remaining 6 bytes of
+b9 \ {8, 12}; enforce Z
+b6 [8, 12] = 02 , Z
+b5 [8] = 0
+Y
+analytically
+Lookup xunk ← Troot [c22 ] solving (30) (1 RAM
+b8 \ {0}, X (2,3) , all 12 Blue round
+read); complete X
+7
+c 0..11 , and tree bytes
+keys RK
+c 4 [4])
+b1 [0], Z
+b2 [0], Z
+b3 [0], RK
+(Y
+
+6 inv-SB (+ linear)
+
+2. Top ciphertext
+& mid-round solve
+
+3. Root lookup &
+backward chain
+
+—
+
+Per-State Blue G&D Total (2144 states/slice ×240 slices = 2184 states)
+
+79 SB +1 RAM
+
+85 SB + 1 RAM
+
+Complete Seven-Stage Execution Walkthrough (Summarized in Algorithm 2 and
+Table 10).
+1. Stage 0 — Offline 22-Constant Root Table (Toff = 2173.14 enc,
+Mroot = 2174.32 blocks): Build the L1 Frobenius coset-ID and linear mono36
+
+Table 9. Explicit Red forward evaluation and 3,375-coset tabling in the 11-round AES192 attack (Stage 2 of Table 10, corresponding to rows 1–2 of Table 3).
+Sub-step
+
+Operation
+
+Explicit Byte-Level Equations
+
+Ops / (τ ′ , uR )
+
+Crec build
+
+Active Round-10 S-boxes
+
+4 SB
+
+Oracle read
+Y1or [0] eval
+
+Ciphertext assembly
+Decryption table lookup
+Active W11 S-boxes
+
+Coset tabling
+
+Round-0 diagonal S-boxes
+(0)
+MC0 & Round-1 S-box
+153 -coset split tags
+
+e10 [j] = S(X
+b10 [j] ⊕ X
+e10 [j](uR )) for j ∈ {0, 4, 11, 15}
+Y
+(Eq. (21))
+f 11 (uR ) (Eq. (13))
+b ⊕ SR(Y
+e10 ) ⊕ RK
+Crec = C
+(P [0, 5, 10, 15], P [4, 9, 14, 3]) ← TCC [Crec ]
+f
+c 2 [13] ⊕ uR ) ⊕ 2uR ,
+RK0 [0] = S(RK
+f 0 [5] = S(RK
+c 2 [14] ⊕ uR ), f
+f 0 [15] = 0,
+RK
+RK0 [10] = uR , RK
+f 1 [0] = 2uR (Eq. (14))
+RK
+c 0 [j] ⊕ RK
+f 0 [j]) for j ∈ {0, 5, 10, 15}
+Y0 [j] = S(P [j] ⊕ RK
+
+(0)
+c 1 [0] ⊕ 2uR
+Y1or [0] = S MC0 (Y0 [0, 5, 10, 15]) ⊕ RK
+Evaluate σ
+ek (τ ′ , uR ) via (20) for k ∈ {0..14}3 ; write uR
+(k)
+into HR [τ ′ , σ
+ek ]
+
+Amortized Cost per State (2176 tuples τ ′ × 28 values of uR = 2184 pairs)
+
+0 (linear)
+1 RAM
+2 SB
+
+4 SB
+1 SB
+3,375 writes
+
+11 SB + 1 RAM + 3,375 writes
+
+(k)
+
+mial tables (cidS,SI , LS,SI , 8 KiB), and sweep the 17 + 5 = 22 byte inputs of
+the backward map for (30) once (28 inverse S-boxes per entry) to populate
+xunk ∈ Troot [c22 ].
+2. Stage 1 — Chosen-Ciphertext Oracle Collection (D = 288 CC):
+88
+Query the decryption oracle P = Enc−1
+ciphertexts satisfyK ∗ (C) on all 2
+ing FC in (18), storing the two 4-byte plaintext diagonals (P [0, 5, 10, 15],
+P [4, 9, 14, 3]) in TCC [C] (287 blocks ≪ Mroot ).
+3. Stage 2 — Per-Slice Red Forward Core and 3,375-Coset Tabling
+(2179.91 + 2188.05 enc): For the active outer slice ffree ∈ F528 , sweep each
+136
+17-byte inner Red parameter tuple τ ′ = τfwd \ ffree ∈ F17
+tuples per
+28 (2
+8
+slice, each shared across a 1-byte fiber of 2 Blue states) and each uR ∈ F28 :
+evaluate Y1or [0](τ ′ , uR ) in 11 SB+1 RAM read (Table 9), compute σ
+ek (τ ′ , uR )
+3
+via (20) for all k = (k1 , k2 , k3 ) ∈ {0..14} , and write the 1-byte value uR into
+(k)
+HR [τ ′ , σ
+ek ] (2144 × 3,375 writes per slice, occupying 2151.72 blocks).
+4. Stage 3 — Streaming Blue G&D Slice Enumeration (2182.75 enc):
+Enumerate all 2144 valid Blue states B ∈ M18 of the slice via Steps 1–3
+of Figure 5 and Table 8 (85 SB + 1 RAM lookup into Troot [c22 ] per state),
+c 4 [4]).
+extracting (τ ′ (B), Yb1 [0], Zb2 [0], Zb3 [0], RK
+5. Stage 4 — 3,375-Coset Table Probing (2188.05 enc): For each streamed
+Blue state B, evaluate the 1-byte Blue tag σ
+bk (B) via (19) and probe
+(k) ′
+HR [τ (B), σ
+bk (B)] across all 3,375 coset triples k, collecting an expected
+3,375 × 1.000 = 3,375 raw candidate values uR .
+6. Stage 5 — Inner-to-Outer Cascaded Zero-S-Box Pruning (2181.23
+enc): Execute Algorithm 1 on the 3,375 raw hits (B, uR ): (i) Check 1 tests
+?
+c 4 [4] ⊕
+cidSI [Zb3 [0] ⊕ uR ] = k2 (0 SB, 3,375 → 225); (ii) Check 2 tests cidS [RK
+?
+
+S −1 (uR )] = k3 (0 SB, 225 → 15); (iii) Check 3 evaluates Z2 [0] via (15) on
+?
+
+the 15 survivors (15 × 2 = 30 SB) and tests cidSI [Z2 [0]] = k1 , leaving 1.000
+expected survivor per Blue state B.
+7. Stage 6 — Same-Pair Y1 [5] Secondary Filter and Full 11-Round
+?
+
+Key Confirmation (2180.11 enc): Test Z1 [1] = Y1or [5] on the same pair
+(P, Crec ) (13 SB, filtering 1.000 → 2−8 per state, i.e., 2184 → 2176 key candidates globally), and verify surviving 192-bit keys via full 11-round AES-192
+37
+
+encryption against (P, Crec ) and two additional pairs in TCC , uniquely recovering K ∗ (across m structures, repeating Stages 1–2 and 6 achieves success
+probability 1 − e−m in T (m) = (17.11 + 16.67 m) · 2184 ).
+
+Algorithm 2: Per-Slice Online Execution of the 11-Round Single-Key
+AES-192 Attack (Stages 2–6)
+Input: Offline root table Troot , oracle table TCC , outer key slice
+c 1 [0]) ∈ F58 , cleared coset tables H (k) for
+ffree = ( c
+RK0 [0, 5, 10, 15], RK
+R
+2
+3
+k ∈ {0..14} .
+Output: Recovered 192-bit master key K ∗ .
+′
+17
+136
+1 foreach inner Red index τ = τfwd \ ffree ∈ F28 (2
+tuples in slice; Stage 2)
+do
+2
+foreach uR ∈ F28 do
+b ⊕ SR(Ye10 ) ⊕ f
+3
+Reconstruct Crec ← C
+RK11 (4 SB); fetch
+P [0, 5, 10, 15, 4, 9, 14, 3] ← TCC [Crec ]
+4
+Evaluate Y1or [0](τ ′ , uR ) via (14) (7 SB)
+5
+foreach k = (k1 , k2 , k3 ) ∈ {0..14}3 do
+(k)
+6
+Compute σ
+ek (τ ′ , uR ) via (20) and write uR into HR [τ ′ , σ
+ek ]
+foreach Blue state B ∈ M18 generated via Table 8 (85 SB +1 read of Troot ;
+Stages 3–6) do
+8
+foreach k = (k1 , k2 , k3 ) ∈ {0..14}3 do
+(k)
+bk (B)]
+9
+Compute σ
+bk (B) via (19) and probe HR [τ ′ (B), σ
+10
+foreach returned candidate uR do
+c 4 [4] ⊕ S −1 (uR )] ̸= k3 then
+b3 [0] ⊕ uR ] ̸= k2 or cidS [RK
+11
+if cidSI [Z
+continue
+// 0 SB: 3375 → 15
+−1 b
+c
+b
+12
+Z2 [0] ← Z2 [0] ⊕ 0e · S (Z3 [0] ⊕ uR ) ⊕ 09 · S(RK4 [4] ⊕ S −1 (uR )) ⊕ uR
+13
+if cidSI [Z2 [0]] ̸= k1 then continue
+// 2 SB: 15 → 1.0
+14
+if Z1 [1](B, uR ) ̸= Y1or [5](τ ′ (B), uR ) on same (P, Crec ) then
+continue
+// 13 SB: 1.0 → 2−8
+15
+Reconstruct 192-bit key K from B
+16
+if EncK matches (P, Crec ) and 2 extra pairs in TCC then return K
+7
+
+C
+
+Step-by-Step Attack Procedure for Full-Round
+Single-Key AES-256
+
+Section 4 established the structural trail, capacity passage, and complexity
+bound of our full-round single-key attack on 14-round AES-256. Parallel to
+Appendix B, this appendix presents its operational execution step by step—
+including the end-to-end control-flow diagram (Figure 7), the 48 → 46 → 34 →
+31-byte dimension ladder, the explicit Blue and Red byte-level equation tables
+38
+
+Table 10. Step-by-step execution schedule, survivor cascade, and complexity accounting for the 11-round single-key AES-192 attack (NS = 204 S-boxes; single structure
+m = 1, 63.2% success; m structures give 1 − e−m in T (m) = (17.11 + 16.67 m) · 2184 ).
+Stage
+
+Domain / Table Size
+
+Algebraic Operation & Accessed Tables
+
+Ops / Unit
+
+11-Round Equivalents & Survivors
+
+Stage 0 (Offline)
+
+2176 inputs
+
+Sweep backward map (30) → Troot [c22 ] (5
+B/entry)
+Query FC subspace
+C 7→ P [0, 5, 10, 15, 4, 9, 14, 3] into TCC [C]
+Table 9: Crec , TCC , Y1or [0] + write uR into
+(k)
+3,375 HR
+Table 8: FC 6×6 solve + Troot [c22 ] read +
+bwd G&D
+Compute σ
+bk (B) (19) and probe
+(k)
+HR [τ ′ (B), σ
+bk (B)]
+Alg. 1:
+cidSI (Z3 [0]) → cidS (RK4 [4]) → cidSI (Z2 [0])
+Same-pair Y1 [5] filter (2184 → 2176 ) + full
+11-round check
+
+28 inv-SB
+
+2173.14 ; M = 2174.32 blk
+
+1 oracle dec
+
+D = 288 CC (287 blk)
+
+12 + 3,375 ops
+
+2179.91 + 2188.05 (2151.72 blk)
+
+88
+
+Stage 1 (Data)
+
+D=2
+
+Stage 2 (Red)
+
+240 × 2144 pairs
+40
+
+CC
+
+144
+
+×2
+
+Stage 3 (Blue)
+
+2
+
+Stage 4 (Probe)
+
+2184 × 3,375 probes
+
+Stage 5 (Filter)
+
+3,375 raw hits/B
+
+Stage 6 (Confirm)
+
+states B
+
+1.0 survivor/B (2
+
+184
+
+)
+
+Single-Structure Online Total (m = 1) / Multi-Structure Trade-Off (m ≥ 1)
+
+85 SB +1 RAM
+
+2182.75 (2184 streamed B)
+
+3,375 reads/B
+
+2188.05 (3,375 raw hits/B)
+
+0 + 0 + 30 SB
+
+2181.23 (3375 → 225 → 15 → 1/B)
+
+−8
+
+13 SB +2
+
+enc
+
+D = m · 288 CC
+
+2180.11 ; unique K ∗
+T = 2189.08 (m=2: 2189.66 )
+
+(Tables 11 and 12), the six-stage walkthrough, the pseudocode (Algorithm 3),
+and the complexity accounting table (Table 13).
+
+Offline, Data & One-Time Cache (Stages
+1–3)
+
+Per-Slice Streaming Online Phase (Stages 4–6,
+2248 Blue States)
+
+Stage 1 (Offline): Spliceand-Cut Root Tables
+Cut at Round 10/11 on 40-bit key κ ∈ F528 :
+b10 [0] = 0) &
+build Tfront [κ] (2136 , X
+b12 [4, 8, 12] = 03 )
+Tback [κ] (2152 , X
+
+Stage 4: Streaming 40-Bit κ-Join (Table 11)
+b7 ) linJoin Tfront [κ] ▷◁ Tback [κ]; complete (X5 , Y
+b4 [0, 4, 8, 12] = 04 , X
+b8 [0, 4] = 02 ; stream
+early via Z
+248
+242.9
+2
+states B (≤ 8 probes/B ⇒ 2
+enc)
+
+Toff = 2136.9 + 2152.8 enc (≪ 2237 blocks)
+Stage 5: Online 2-Layer Backward Sweep vs. Tfwd
+Per B: τcanon (B) & offsets (97 ops); sweep
+uR ∈ F28 via 8 L1 lookups (32) (2,048 L1/B) vs.
+Byte 1 of Tfwd (2256 → 2248 hits, 2250.96 enc)
+
+Stage 2 (Data): Conditioned Chosen-Plaintext Pool
+Fix P [0] = P [1] = 0; query encryption oracle on 2112 plaintexts; in−1
+dex P by ciphertext C in TCP
+[C]
+
+Stage 6a: Zero-Extra-RAM
+Secondary Filter Cascade
+
+D = 2112 CP (2112 blocks)
+
+(0..3)
+) vs. Byte 2
+Check Y1bwd [1] (4 leaf L1 from s3
+of fetched Tfwd (2248 → 2240 , 2241.9 enc); cascade Y1 [9, 13] & Round-0 diags (2240 →≤ 2112 )
+
+Stage 3 (Precomp): Forward Cache Tfwd
+Sweep ≤ 2240 pairs (τcanon , uR ) ∈ F29
+× F28
+28
+via 16-op map (31); store 2-B (Y1or [5], Y1or [1])
+235.9
+237.0
+241
+2
+enc, M = 2
+blocks (2
+B)
+
+Stage 6b: Full 14-Round Key Confirmation
+Verify surviving 256-bit candidates via full AES256 encryption on (P, C) and 2 extra pairs in TCP
+⇒ unique K ∗ (≤ 2112.0 enc, false alarm 2−128 )
+
+Global Complexity Summary (Table 13):
+• m=1 (63.2%): T = 2251.5 –2252.5 < 2254.40
+• m=2 (86.5%): T = 2252.5 –2253.5 < 2254.40
+• Data D = 2112 CP, Memory M = 2237.0 blk
+
+Fig. 7. End-to-end execution flow chart of the full-round (14-round) single-key AES256 attack (Stages 1–6 of Appendix C, Algorithm 3, and Table 13).
+
+Architectural Intuition and the 48 → 46 → 34 → 31-Byte Dimension Ladder.
+Full 14-round AES-256 executes Rounds r = 0, . . . , 13 (X0 = P ⊕ RK0 , C =
+SR(SB(X13 )) ⊕ RK14 ) with expanded key words W0 , . . . , W59 and NS = 14 ×
+16 + 13 × 4 = 276 S-boxes. AES-256’s period-8 key schedule applies SubWord
+39
+
+only twice every 8 words, admitting a pure 14-round additive Blue–Red trail
+around I = (X5 , Y6 , Y7 ) ↔ (W24..31 , X5 ) in (23):
+1. 48 → 46 bytes (Initial Red assignment, Cinit = 1): Setting Y6 [0] = Y6 [8] = uR
+(Yb6 [0] = Yb6 [8] = 0) while keeping X5 and Y7 pure Blue removes 2 Blue
+coordinates from (W24..31 , X5 ) (48 bytes) and defines the 46-byte Blue
+coordinate chart B46 = (X5 , Yb6 \ {0, 8}, Yb7 ).
+2. 46 → 34 bytes (Imposing the 12 Zero-Blue equations F0 ): The 12 full-rank
+Zero-Blue equations F0 in (24) cut B46 to a 34-byte (2272 ) global Blue
+manifold B46 |F0 =0 . Because any 256-bit key K ∗ fixes all 32 key bytes and
+c 12 [12] = 0 identically), 34+1−32 = 3 bytes
+u∗R := S(RK∗12 [12]) (satisfying RK
+24
+(2 valid pairs) remain in the full 2128 codebook.
+3. 34 → 31 bytes (Data conditioning and slice selection): Conditioning
+P [0] = P [1] = 0 spends 2 slack bytes to reduce oracle queries to D = 2112
+chosen plaintexts (28 valid pairs per key inside the pool), and fixing
+1 internal Blue coordinate defines the active 31-byte (2248 -state) Blue
+search slice (1.000 expected valid solution per slice for every 256-bit key;
+Poisson(1) yields 63.2% success per processed slice, and scanning m slices
+reuses Stages 1–3 for 1 − e−m success in Traw (m) ≈ 2235.9 + m · 2251.0 ).
+Explicit Byte-Level Formulas for the Offline and Online Subroutines. Tables 11
+and 12 summarize the three byte-level subroutines underlying Stages 1–6:
+1. Table-free linear elimination of 7 of the 12 equations in F0 (Table 11): Bec 12 [12] = W
+c51 [0] =
+cause W32..51 contains zero active key-schedule S-boxes, RK
+c24..31 (e.g., W
+c27 [0]) linearly in O(1). Once W
+c24..31 (hence
+0 fixes one byte of W
+−1
+c
+c
+c
+c8
+b
+b
+RK5 , RK8 ) is known, Z4 = MC (X5 ⊕ RK5 ) and X8 = MC(SR(Yb7 )) ⊕ RK
+b
+b
+are F2 -linear in X5 and Y7 , eliminating 4 bytes of X5 and 2 bytes of Y7 dib10 [0], X
+b12 [0, 4, 8, 12]) =
+rectly. Only the remaining 5 nonlinear equations (X
+5
+0 across Rounds 9–12 require the 40-bit splice-and-cut join.
+2. 16-operation forward Red map (τcanon , uR ) 7→ (Y1or [5], Y1or [1]) (Table 12,
+top): Round-13 cancellation (25) leaves only 4 top-row S-boxes Ye13 [4c] =
+b13 [4c] ⊕ uR ) active, while W
+f55 = [3uR , uR , uR , 3uR ]⊤ activates 4 S-boxes
+S(X
+−1
+in RK14 to reconstruct C (8 S-boxes). After P ← TCP
+[C] (1 RAM read),
+backward key propagation gives
+f 0 [4] = S −1 (uR ),
+RK
+
+f 0 [9] = S(W
+c23 [2] ⊕ uR ),
+RK
+
+f 0 [3] = S(W
+c23 [0] ⊕ 2uR ),
+RK
+
+f 0 [14] = 0,
+RK
+
+(31)
+
+f 1 [5] = uR ,
+RK
+
+using 2 W23 S-boxes, 4 Round-0 S-boxes on j ∈ {4, 9, 14, 3}, and 1 Round-1
+S-box to obtain Y1or [5] (8 + 1 + 2 + 4 + 1 = 16 operations; auxiliary byte
+(1)
+Y1or [1] on the same MC0 column reuses the first 15 steps).
+3. MDS-folded 8-lookup backward tree (B, uR ) 7→ Y1bwd [5] (Table 12, bottom):
+e4 = [e0 , e0 , e0 , e0 ] cancels W
+f17..19 = [e0 , e0 , e0 ]
+Under Zb4 [0, 4, 8, 12] = 04 , X
+on Columns 1–3 of Ve3 , leaving 12 of 16 Round-3 S-boxes pure Blue.
+40
+
+b3 [5c] := 0)
+Each active Depth-2 node Z3 [c] = Y3 [5c] (c ∈ {0..3}, X
+b2 [0..3] := 0)
+feeds a unique Depth-1 leaf Z2 [πc ] at π = (0, 7, 10, 13) (X
+−1
+with MC−1
+scalar
+α
+=
+(0e,
+0d,
+0e,
+0d),
+and
+Row
+1
+of
+MC
+combines
+2
+1
+them into Z1 [1] = Y1 [5] with β = (09, 0d, 0b, 0e). With per-state offsets
+(0)
+c 3 ) and Zbbase [1] := MC−1 (RK
+c ), 256-entry uR b3 ⊕ RK
+Zbpart := MC−1 (X
+1
+
+1
+(c)
+
+2
+
+(c)
+
+2
+
+(0)
+
+f
+f
+offsets δe2 (uR ) := MC−1
+e2,1 (uR ) := MC−1
+1 (RK2 ), and L1
+πc mod 4 (RK3 ) and κ
+(c)
+
+(c)
+
+tables Tin [z] := αc · S −1 (z), Tleaf [z] := βc · S −1 (z), each pair (B, uR ) costs
+8 L1 lookups:
+
+(c)
+(c) b
+e
+s3 ← Tin Z
+3 [c] ⊕ Z3 [c](uR ) ,
+
+(c)
+(c)  bpart
+(c)
+(c)
+s2 ← Tleaf Z
+[πc ] ⊕ s3 ⊕ δe2 (uR ) ,
+2
+3
+M
+(c)
+Y1bwd [5] = Zb1base [1] ⊕ e
+s2
+κ2,1 (uR ) ⊕
+
+(32)
+(c = 0, 1, 2, 3).
+
+c=0
+
+Table 11. Explicit Blue splice-and-cut join and table-free linear completion in Stage 4
+of the full-round AES-256 attack (on B46 under F0 in (24)).
+Blue Step
+
+Fixed / Joined Coordinates
+
+Deduced Coordinates & Equations
+
+Ops / State
+
+1. Key-schedule
+F0
+
+c27 [0]) linearly via
+Eliminates 1 key byte (e.g., W
+c 5..12
+zero-S-box words W32..51 ; determines RK
+
+0 SB (linear)
+
+2. 40-bit root join
+
+c24..31 with
+W
+c 12 [12] = W
+c51 [0] = 0 (31-B
+RK
+key subspace)
+b10 [0..3], X
+b part [0]) ∈ F58
+κ = (X
+12
+2
+
+≤ 8 probes
+
+3. Linear chart
+completion
+
+Remaining slice coordinates of
+b7 )
+(X5 , Y
+
+Bucket join Tfront [κ] ▷◁ Tback [κ] enforcing all 5
+b10 [0], X
+b12 [0, 4, 8, 12]) = 05
+nonlinear equations (X
+across Rounds 9–12
+b4 [0, 4, 8, 12] = 04 eliminates 4 bytes of X5 ;
+Z
+b8 [0, 4] = 02 eliminates 2 bytes of Y
+b7 ; streams valid
+X
+B on the 31-B slice
+
+Per-State Streaming Join Cost (2248 emitted Blue states, 0 state-storage memory)
+
+0 SB (linear)
+
+≤ 8 probes
+
+Table 12. Explicit forward precomputation (Stage 3) and online 2-layer backward
+evaluation (Stage 5) in the full-round AES-256 attack.
+Phase / Part
+
+Operation
+
+Explicit Byte-Level Equations
+
+Ops / Unit
+
+Stage 3 (C)
+
+Round-13 & RK14 S-boxes
+
+e13 [4c] = S(X
+b13 [4c] ⊕ uR ) (4 SB);
+Y
+c55 [(r+1) mod 4] ⊕ W
+f55 [(r+1) mod 4]) (4
+s55 [r] = S(W
+f 14
+b ⊕ SR(Y
+e13 ) ⊕ RK
+SB) ⇒ C = C
+
+8 SB
+
+Stage 3 (Oracle)
+Stage 3 (Fwd)
+
+Plaintext table lookup
+W23 , Rd-0, & Rd-1 S-boxes
+
+−1
+P ← TCP
+[C]
+f 0 [4, 9, 14, 3], RK
+f 1 [5] via (31) (2 SB); Y0 [4, 9, 14, 3] (4
+RK
+(1)
+or
+SB); Y1 [5] = S(X1 [5]) (1 SB, reusing MC0 for Y1or [1])
+
+1 RAM
+7 (+1) SB
+
+Stage 5 (Base)
+
+Per-state Blue offsets
+
+97 ops / B
+
+Stage 5 (Tree)
+
+2-layer L1 sweep over uR
+
+Compute τcanon (B) and
+b3 [0..3], Z
+bpart [0, 7, 10, 13], Z
+bbase [1]) once per B
+(Z
+1
+2
+(0..3)
+(0..3)
+Evaluate s3
+, s2
+⇒ Y1bwd [5](B, uR ) via (32) vs.
+Byte 1 of Tfwd [τcanon (B), uR ]
+
+Unit Totals: Stage 3 = 16 ops / (τcanon , uR ) (2235.9 ); Stage 5 = 97 + 28 · 8 = 2,145 ops / B (2250.96 )
+
+41
+
+8 L1 / (B, uR )
+
+Algorithm 3: End-to-End Execution of the Full-Round (14-Round)
+Single-Key AES-256 Attack (Stages 1–6; Single Slice m = 1, 63.2%
+Success; Repeat Stages 4–6 Across m Slices for 1 − e−m )
+Input: Encryption oracle EncK ∗ (·) under unknown 256-bit secret key K ∗ .
+Output: Recovered 256-bit master key K ∗ (or ⊥ if the active slice contains
+no valid pair).
+136
+1 Build splice-and-cut root sub-tables Tfront [κ] (2
+) and Tback [κ] (2152 ) over
+κ ∈ F528
+// Stage 1
+112
+2 Query D = 2
+chosen plaintexts with P [0] = P [1] = 0; store P indexed by C
+−1
+in TCP
+[C]
+// Stage 2
+29
+240
+3 foreach (τcanon , uR ) ∈ F28 × F28 (≤ 2
+canonical forward inputs; Stage 3) do
+4
+Evaluate (Y1or [5], Y1or [1]) via the 16-op forward map (31) and store in
+Tfwd [τcanon , uR ]
+foreach κ ∈ F528 do
+6
+foreach joined pair in Tfront [κ] ▷◁ Tback [κ] on the active 31-byte slice
+(Stage 4) do
+7
+Complete (X5 , Yb7 ) linearly via Table 11 to emit Blue state B
+8
+Compute τcanon (B) and backward offsets
+b3 [0..3], Z
+bpart [0, 7, 10, 13], Z
+b1base [1]) (97 ops)
+(Z
+2
+9
+foreach uR ∈ F28 (Stages 5–6) do
+10
+Evaluate Y1bwd [5](B, uR ) (8 L1 (32)); read
+(y5or , y1or ) ← Tfwd [τcanon (B), uR ]
+11
+if Y1bwd [5] ̸= y5or then continue
+// Byte-1: 2256 → 2248
+bwd
+or
+12
+if Y1 [1] ̸= y1 then continue
+// 4 L1, 0 RAM: 2248 → 2240
+13
+if Y1 [9, 13] or remaining Round-0 diagonals mismatch on same
+(P, C) then continue
+// 2240 → ≤ 2112
+14
+Reconstruct 256-bit key K from B
+15
+if EncK matches (P, C) and 2 extra pairs in TCP then return K
+5
+
+Complete Six-Stage Execution Walkthrough (Summarized in Algorithm 3 and
+Table 13).
+1. Stage 1 — Offline Splice-and-Cut Root Sub-Tables (2136.9 + 2152.8
+b10 [0], X
+b12 [0, 4, 8, 12]) = 05 at
+enc): Cut the 33-byte 4-round system (X
+b10 [0..3], X
+b part [0]) ∈ F58 : build
+Round 10/11 on the 40-bit key κ = (X
+12
+2
+(0)
+136
+c
+c
+b
+b
+Tfront [κ] (2
+entries over (X9 , RK10 [0], RK11 ) enforcing X10 [0] = 0, 2136.9
+(1..3)
+
+c
+enc) and Tback [κ] (2152 entries over RK
+and post-cut bytes enforcing
+11
+3
+152.8
+b12 [4, 8, 12] = 0 , 2
+X
+enc; memory 2136 + 2152 ≪ 2237 blocks).
+2. Stage 2 — Conditioned Chosen-Plaintext Oracle Collection (D =
+2112 CP): Fix P [0] = P [1] = 0, query C = EncK ∗ (P ) on all 2112 chosen
+−1
+plaintexts, and store P indexed by C in TCP
+[C] (2112 blocks).
+3. Stage 3 — Rank-Compressed Forward Table Precomputation
+(2235.9 enc, M = 2237.0 blocks): Parameterize the 41 − 12 = 29 in-
+
+42
+
+Table 13. Step-by-step execution schedule, candidate survivor cascade, and complexity
+accounting for the full-round (14-round) single-key AES-256 attack (NS = 276 S-boxes,
+no weak-key assumptions; single slice m = 1, 63.2% success; m slices reuse Stages 1–3
+for 1 − e−m success in Traw (m) ≈ 2235.9 + m · 2251.0 ).
+Stage
+
+Domain / Table Size
+
+Algebraic Operation & Accessed Tables
+
+Ops / Unit
+
+14-Round Equivalents & Survivors
+
+Stage 1a (Offline)
+
+2136 prefixes
+
+b10 [0] = 0,
+Build front root table Tfront [κ] (X
+Rds 9–10)
+Build back root table Tback [κ]
+3
+b12 [4, 8, 12] = 0 , Rds 11–12)
+(X
+Query P [0] = P [1] = 0 pool P 7→ C into
+−1
+TCP
+[C]
+16-op forward map (31) → 2-B
+Tfwd [τcanon , uR ]
+Stream 40-bit κ-join Tfront [κ] ▷◁ Tback [κ] +
+b4 , X
+b8
+linear Z
+Base G&D (97 ops/B) + 8-lookup tree (32)
+vs. Byte 1 of Tfwd
+0-RAM check Y1bwd [1] (4 leaf L1) vs. Byte 2
+of Tfwd + Rd-1 cols
+Full 14-round AES-256 encryption check on
+(P, C) + 2 extra pairs
+
+512 ops
+
+2136.9 (≪ 2237 blk)
+
+480 ops
+
+2152.8 (≪ 2237 blk)
+
+Stage 1b (Offline)
+
+2152 suffixes
+
+Stage 2 (Data)
+
+D = 2112 CP
+
+Stage 3 (Precomp)
+
+≤ 2240 (τcanon , uR )
+
+Stage 4 (Online)
+
+2248 Blue states B
+
+Stage 5 (Online)
+
+2248 × 28 pairs
+
+Stage 6a (Filter)
+
+2248 Byte-1 hits
+
+Stage 6b (Confirm)
+
+≤ 2112 candidates
+
+Single-Slice Total (m = 1, 63.2%) / Multi-Slice (m = 2, 86.5%)
+
+1 oracle enc
+
+D = 2112 CP (2112 blk)
+
+16 SB/RAM
+
+2235.9 ; M = 2237.0 blk
+
+≤ 8 probes/B
+
+2242.9 (2248 streamed B)
+
+2,145 ops/B
+
+2250.96 (2256 → 2248 B1 hits)
+
+4 L1 / hit
+
+2241.9 (2248 → 2240 → ≤ 2112 )
+
+≤ 1 enc/cand
+
+≤ 2112.0 ; unique K ∗
+
+D = 2112 CP, M = 2237.0 blk
+
+T = 2251.5 –2252.5 (m=2: 2252.5 –2253.5 )
+
+240
+dependent forward Blue bytes by τcanon ∈ F29
+pairs
+28 and sweep all ≤ 2
+or
+or
+(τcanon , uR ) once, storing the 2-byte output (Y1 [5], Y1 [1]) in Tfwd [τcanon , uR ]
+(2240 × 16/276 = 2235.89 enc; 2241 B = 2237.0 blocks).
+4. Stage 4 — Streaming 40-Bit Bucket Join for Blue States (2242.9 enc
+per slice): Sweep κ ∈ F528 , join Tfront [κ] ▷◁ Tback [κ], and complete (X5 , Yb7 )
+linearly (Table 11) to stream all 2248 valid Blue states B on the active 31-byte
+slice (≤ 8 probes/state =⇒ 2242.89 enc).
+5. Stage 5 — Online 2-Layer Backward Sweep Against Tfwd (2250.96 enc
+per slice): For each streamed B (2248 states), compute τcanon (B) and Blue
+offsets once (97 ops), then sweep uR ∈ F28 using 8 L1 lookups (32) (2,048
+lookups/B) against Byte 1 of Tfwd [τcanon (B), uR ] (2248 ×2,145/276 = 2250.96
+enc, folded with RAM latency into 2251.5 –2252.5 per slice), passing 2248
+Byte-1 hits to Stage 6.
+6. Stage 6 — Zero-Extra-RAM Secondary Filter and Full 14-Round
+Confirmation (≤ 2112.0 enc): Check Y1bwd [1](B, uR ) (4 leaf L1 lookups
+(0..3)
+from already-computed s3
+) against Byte 2 of the already-fetched record
+Tfwd [τcanon (B), uR ] (0 extra RAM reads, 2248 → 2240 , 2241.89 enc), cascade
+Y1 [9, 13] and remaining Round-0 diagonals on the same (P, C) pair (2240 →≤
+2112 ), and confirm surviving 256-bit keys on (P, C) plus two extra pairs in
+TCP (false-alarm rate 2−128 ; repeating Stages 4–6 across m slices achieves
+success probability 1 − e−m in Traw (m) ≈ 2235.9 + m · 2251.0 ).
+
+D
+
+Explicit O(1) Blue Solvers, Trail Diagram, and
+Matching Formulas for 9-Round Fixed-Padding PGV
+Attacks
+
+This appendix records the explicit O(1) Blue-state enumeration schedules, the 9round AES-256-MMO trail diagram (Figure 8), and the split matching equations
+for the 9-round fixed-padding PGV attacks presented in Section 5.
+
+43
+
+R
+
+R
+
+W0..3 = Hi−1 : chaining value ([e0 , 0, e0 , 0], Cinit = 1)
+Key K256 :
+PPPP
+PPPP
+PPPP
+PPPP
+
+Xr
+
+f4..7 = 0)
+W4..7 ≡ PAD128 : standard fixed padding (128 fixed bits, W
+
+Yr
+
+Zr
+
+RKr+1
+
+Vr
+
+R0
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R1
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R2
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R3
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R4
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R5
+
+SB
+
+SR
+
+MC
+
+⊕
+
+R6
+
+SB
+
+SR
+
+MC
+
+⊕
+
+Match V6 [0] (Z6 [0..3] vs. S −1 (Z7 [0]) ⊕ RK7 [0])
+
+R7
+
+SB
+
+SR
+
+MC
+
+⊕
+
+Backward leaf Z7 [0] reads only X8 [0..3] = S −1 (Z8 [0, 13, 10, 7])
+
+R8
+
+SB
+
+SR
+
+⊕
+
+0
+
+M
+
+b = 0)
+Zero-Blue F0 (A
+
+f 2 =⇒ X
+b1 [0..7] ∈ UB (V
+e1 = RK
+e2 = 0)
+8 active bytes Z
+
+c 4 [0])
+b3 [0] := RK
+Init Y2 100% Pure Blue (O(1) from V
+
+f 4 = [e0 , 0, 0, 0])
+100% Pure-Blue Round 3 (RK
+
+f 5 = 0)
+b4 [0] = 0 (RK
+Unique state F0 : X
+0
+
+c 6 [12] = 0
+b5 [0..3] ∈ UB ; KS F0 : W
+c27 [0] = RK
+4 forward bytes X
+
+=
+
+RK9
+
+e = 0)
+Pure Blue (A
+
+b0 [0, 2, 9, 15] (RK1 = PAD128 )
+Backward reads only 4 bytes Z
+
+Initial Blue Y2
+
+b8 [0, 7, 10, 13] ∈ UB )
+MMO feed-forward Z8 ⊕ RK9 = M ⊕ H (4 bytes Z
+M ⊕H
+
+Seed Red (W0..3 [0, 8])
+
+3-LIN Match Leaves (X6 [0, 5, 10, 15], Z7 [0])
+
+e ̸= 0)
+Red-Active (A
+Match V6 [0]
+
+Fig. 8. Practically memoryless (M = 28 ) 9-round fixed-padding AES-256-MMO preimage attack (W4..7 ≡ PAD128 fixed; 0-LIN capacity 26 ≤ 30, 3-LIN capacity 23 ≤ 30;
+Tpseudo = 2120.53 , 2-block fixed-IV preimage Tpre = 2125.26 , Mpre = 28 ). Only 2 Zeroc27 [0] = 0, X
+b4 [0] = 0) are required, enabling table-free O(1) Blue-state
+Blue equations (W
+enumeration.
+
+1. 9-Round Fixed-Padding AES-256-MP (M = 28 , Figure 4). Given an arbitrary
+fixed padding constant PAD128 = (W4 , W5 , W6 , W7 ) and target digest H ∈ F16
+28
+along the trail of Section 5.2 (Figure 4):
+c0..3 (with W
+cc [0] = 0 for c ∈ {0..3}), scanning
+1. Choose the 12 Blue bytes of W
+c 8 [12] = 0 (288 valid Blue
+c0 [1] ∈ F28 once in the outer loop so W
+c35 [0] = RK
+W
+c 0..9 ).
+key schedules RK
+c 9 [4c] ⊕ H[4c]) for c ∈ {0..3}, which
+b0 [4c] := S(RK
+2. Set the 4 diagonal bytes Z
+4
+b8 [0, 4, 8, 12] = 0 identically.
+enforces Z
+b0 [6, 7])
+3. Fix Columns 2 and 3 of Zb0 (Zb0 [8..15]\{8, 12}, 6 bytes) and (Zb0 [2, 3], Z
+8
+b
+(4 bytes). Build a 256-entry (2 ) lookup table over Z0 [1] ∈ F28 keyed by
+c 2 [0], Yb1 [2]⊕2Yb1 [8]⊕3Yb1 [13]⊕ RK
+c 2 [8]), and probe
+(2Yb1 [0]⊕ Yb1 [10]⊕ Yb1 [15]⊕ RK
+8
+b
+b
+b
+8
+it over Z0 [5] ∈ F2 via (3Y1 [5], Y1 [7]) to obtain all 2 solutions satisfying
+b2 [0], X
+b2 [8]) = (0, 0) in O(1) amortized time and 28 bytes of memory.
+(X
+
+44
+
+4. At MC3 Column 0 (V3fwd [0] = V3bwd [0]), the exact 0-LIN matching equation
+is
+
+
+c 4 [0] = 2S X
+b3 [0] ⊕ 2uR ⊕ S X
+b3 [10] ⊕ uR ⊕ S −1 (uR )
+Vb3fp [0] ⊕ RK
+
+ (33)
+b4 [0] ⊕ 0e · S −1 Z
+b5 [0] ⊕ 0e · S −1 (uR ) ,
+⊕ S −1 Z
+b3 [5]) ⊕ S(X
+b3 [15]). Under 3-LIN (k1 , k2 , k3 ∈ {0..14}) on
+where Vb3fp [0] = 3S(X
+b3 [0], X
+b3 [10], Zb4 [0] move completely to
+leaves X3 [0], X3 [10], Z4 [0], the bytes X
+σ
+b, leaving Zb5 [0] as the sole Blue byte on the Red side (Kexact = 11 ≤ 30).
+2. 9-Round Fixed-Padding AES-256-MMO (M = 28 , Figure 8) and AES-192MMO/MP (M = 236.2 blocks).
+f0..3 = [e0 , 0, e0 , 0], W4..7 = PAD128 ), once
+– In 9-round AES-256-MMO (W
+c
+b
+c
+c
+W0..3 satisfies W27 [0] = 0, choosing Vb3 ∈ F15
+28 with V3 [0] := RK4 [0] and inc 3 )) satisfies
+verting 1.5 rounds Yb2 = SR−1 (MC−1 (S −1 (SR−1 (MC−1 (Vb3 )))⊕ RK
+b
+X4 [0] = 0 directly in 16 S-boxes with zero tables.
+f0..3 = [e0 , e0 , e0 , e0 ], W4..5 = PAD64 ),
+– In 9-round AES-192-MMO and MP (W
+c
+c
+b
+once W0..3 satisfies W29 [0] = 0, choosing Vb5 ∈ F12
+28 with V5 [0, 4, 8, 12] :=
+c 6 [0, 4, 8, 12] and inverting 1.5 rounds to Yb4 satisfies all four state ZeroRK
+b6 [0, 4, 8, 12] = 04 in 16 S-boxes with zero tables. At MC0
+Blue equations X
+fwd
+Column 1 (V0 [4] = X1 [4] ⊕ PAD64,1 [0]), linearizing (X0 [14], X0 [3], Z1 [4])
+over (k1 , k2 , k3 ) ∈ {0..14}3 gives the exact zero-loss match:
+(k ) b
+(k2 ) b
+(k3 ) b
+σ
+bk1 ,k2 ,k3 = PAD64,1 [0] ⊕ LS 1 (X
+0 [14]) ⊕ LS (X0 [3]) ⊕ LSI (Z1 [4]), (34)
+b0 [4] ⊕ X
+e0 [4]) ⊕ 3S(X
+b0 [9] ⊕ X
+e0 [9])
+σ
+ek ,k ,k = 2S(X
+1
+
+2
+
+3
+
+(k )
+
+(k )
+
+(k )
+
+e0 [14]) ⊕ L 2 (X
+e0 [3]) ⊕ L 3 (Ze1 [4] ⊕ 63).
+⊕ LS 1 (X
+S
+SI
+
+45
+
+(35)
+
+

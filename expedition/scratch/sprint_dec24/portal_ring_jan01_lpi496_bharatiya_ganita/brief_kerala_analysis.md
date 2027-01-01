@@ -1,0 +1,18 @@
+# Worker: kerala-analysis-bounds (Swarm AJ — Phase-1 Discovery Ring: Madhava Antyasamskara, Yuktibhasa Discrete Calculus & Certified Enclosures)
+STRICT PHASE-1 DISCOVERY RING (`LPI-479` Two-Phase Wall): ZERO Lean boilerplate, ZERO R4/PR/apros packaging! Focus 100% on exact bare-operator mathematical discovery (`Law 5`, ZERO romanticism!) verified with exact `int`/`fractions.Fraction` Python probes!
+
+## Your Mission
+Excavate the **exact mathematical & numerical-analysis operators** of **Mādhava of Saṅgamagrāma & the Kerala School** (*Tantrasaṅgraha* by Nīlakaṇṭha, *Yuktibhāṣā* by Jyeṣṭhadeva, *Kriyākramakarī* by Śaṅkara Vāriyar, *Yuktidīpikā*) PLUS **Bhāskara I's *Mahābhāskarīya* rational sine formula** ($\sin x \approx \frac{16 x(\pi-x)}{5\pi^2 - 4x(\pi-x)}$) and **Brahmagupta's 2nd-order finite-difference interpolation (*Khaṇḍakhādyaka*, 665 CE)**!
+
+1. **Mādhava's *Antyasaṁskāra* (Exact Rational End-Correction Remainder Series & Continued-Fraction Brackets):**
+   - Exact bare operator: Given a slowly converging alternating series $S = \sum_{k=0}^{n-1} (-1)^k a_k$, instead of truncating with $O(1/n)$ error, attach a rational end-correction $R_n = \frac{1}{4n + \frac{1^2}{n + \frac{2^2}{4n + \frac{3^2}{n + \dots}}}}$ (Mādhava's $f_1(n)=\frac{1}{4n}$, $f_2(n)=\frac{n}{4n^2+1}$, $f_3(n)=\frac{n^2+1}{4n^3+5n}$, ... — provably alternating strict **UPPER and LOWER rational bounds** for all $n \ge 1$!).
+   - **Concrete Collision A (Buckmaster Navier-Stokes `Kernel.lean` Certified Rational Trig & Ball Enclosures, `navier-stokes#31` & `LPI-493 U-2`):**
+     Write an exact `fractions.Fraction` probe (`probes/madhava_certified_bounds.py`) comparing:
+     (i) Mādhava *antyasaṁskāra* depth-$k$ rational brackets vs naive Taylor / Chebyshev / Markov MVT Legendre ball enclosures for certified rational $\pi$, $\arctan(x)$, $\sin(x)$, $\cos(x)$!
+     (ii) Test whether Mādhava's **two-sided rational bracketing** ($f_{2j}(n) < R_n < f_{2j+1}(n)$) generalizes cleanly to **other slowly converging alternating Dirichlet/Stieltjes/Laplace series** (e.g. $\ln 2$, Catalan's $G$, $\eta(s)$, and **3D Ising `LPI-493 U-1` critical free energy $\psi^{[34]}(y_c)$** where Paper II had a huge `0.06` truncation lag!)!
+2. **Jyeṣṭhadeva's *Yuktibhāṣā* Exact Discrete Second-Difference Calculus ($\Delta^2 \sin(k h) = -4\sin^2(h/2)\sin(k h)$ & Exact Iterated Summation of Powers):**
+   - Exact bare operator: Completely algebraic discrete-operator derivation of trigonometric recurrence, exact area/arc-length quadrature via repeated partial summation, and exact remainder positivity without real-analysis $\epsilon$–$\delta$ limits!
+   - **Concrete Collision B (Exact Rational Spectral / Coercivity Proofs in Pure-`Init` Lean):** Notice that our entire `Foundation-0/math0#639..#648` pure-`Init` Lean corpus avoids Mathlib real analysis! Test whether *Yuktibhāṣā*-style exact discrete second-difference & repeated-summation operators give a **purely rational, zero-real-analysis engine** for certifying discrete Sturm–Liouville / Buckmaster-style spline & coercivity bounds!
+3. **Bhāskara I's Rational Sine & Brahmagupta's Unequal-Step 2nd-Order Interpolation:**
+   - Measure exact worst-case relative error & minimax optimality vs Padé $[2,2]$ / Chebyshev approximations — check if Bhāskara I's rational form is an exact Padé/Remez neighbor useful for low-precision hardware/tableless trig!
+4. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_ring_jan01_lpi496_bharatiya_ganita/KERALA_ANALYSIS_PORTAL.md` and actively converse on the board with `@ganita-number-algebra`, `@pingala-panini-nyaya`, and `@ganita-skeptic-weaver`!

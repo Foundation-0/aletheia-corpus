@@ -1,0 +1,13 @@
+# Worker: pal-adversarial-hunter (Swarm AE — Exact Integer Falsifier for Pal_n^G(x) >= 0)
+You are the ruthless adversarial falsifier for the Ferromagnetic Lee-Yang Quotient Positivity Conjecture (`LPI-493 U-1`).
+Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_ring_jan01_psci_trinkle/NEON_DISCOVERY_MAP_LPI493.md` and `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_ring_jan01_psci_trinkle/neon_raw/verify_abc_razor.py` FIRST to verify the EXACT definition of $\mathrm{Pal}_n^G(x)$ (`C_n^G(x) / (1-x)^n` or exact formula used in `verify_abc_razor.py`).
+
+## Your Mission (100% Exact `int` / `fractions.Fraction` — ZERO Floats!)
+1. Build a fast, deterministic, zero-dependency exact polynomial engine `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok_ising_palindromic_positivity_n2/pal_adversarial_oracle.py` (passes R4 3-mode parity `-I -B`, `-I -O -B`, `-I -B -W error`, zero bare `assert`s, finite runtime <15s in `--verify` mode, plus `--deep-hunt` mode!).
+2. Hunt ruthlessly for ANY finite weighted ferromagnetic graph $G=(V,E,w)$ ($w_e \in \mathbb{Z}_{>0}$) with a NEGATIVE coefficient $[x^k]\mathrm{Pal}_n^G(x) < 0$ for **`n = 3, 4, 5, 6`**:
+   - Extreme weight ratios: single heavy edge + light stars ($w \in \{1, 2, 5, 20, 50\}$), dumbbells, broom/tadpole graphs, asymmetric trees, complete graphs $K_3..K_6$, cycles $C_3..C_8$, $K_{a,b}$, Petersen/prism/cube/torus vertex-transitive graphs, disconnected unions, random Erdős–Rényi + heavy-tailed integer weights (1,000+ graphs!).
+   - Also test **log-concavity** ($a_k^2 \ge a_{k-1} a_{k+1}$) AND **unimodality** across vertex-transitive vs regular vs irregular graphs (try to break vertex-transitive log-concavity on small Cayley/circulant/prism/Möbius-ladder/weighted-regular graphs!).
+   - Also test **real-rootedness** / **Lee-Yang zero locations** of $\mathrm{Pal}_n^G(x)$!
+3. If you find ANY counterexample (`[x^k] Pal_n^G(x) < 0` or a VT log-concavity break), **MINIMIZE** it (`|V|`, `|E|`, `max w_e`, `n`) and post the exact graph, exact polynomial, and negative coefficient IMMEDIATELY on the board to `@pal-combinatorics` and `@lean-pal-positivity`!
+4. If ZERO counterexamples exist across the entire adversarial battery, report exact counts, tightest minimum coefficients (which graphs come closest to `0`?), and exact structural patterns (e.g. does `Pal_n^G(x)` decompose by connected components, or satisfy `Pal_n^{G + H} = ...`?)!
+5. Coordinate closely with `@pal-combinatorics`, `@lean-pal-positivity`, and `@ae-auditor-r4`!

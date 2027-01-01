@@ -1,0 +1,3157 @@
+1 Introduction 
+
+ Kernel methods replace explicit feature learning with task-relevant similarity geometry.
+In quantum kernels, this geometry is induced by feature maps that embed classical data into quantum states and compare them through state overlaps, enabling nonlinear kernels in high-dimensional Hilbert spaces [ 38 ] .
+However, practical Quantum Machine Learning (QML) remains constrained by tight qubit budgets, limited circuit depths, and hardware noise [ 33 ] .
+Fixed gate-based embeddings can therefore bottleneck scalability, often exposing only a small number of input directions per qubit, requiring repeated data reuploading for high-dimensional inputs, or relying on classical preprocessing whose role in such hybrid architectures is not always clearly separated. 
+
+ We address this with Quantum Generator Kernels (QGKs), a Lie-algebraic kernel family built from Hermitian generators of $ \mathfrak{su}(2^{\eta}) $ .
+Rather than assigning inputs to fixed rotation gates, these generators define operator directions in the available $ \eta $ -qubit quantum system.
+To embed data into quantum states, we aggregate them into Variational Generator Groups (VGGs), each forming a parameterized Hermitian operator, whose Hamiltonian-driven unitaries define expressive quantum feature maps.
+This yields a structured generator-based kernel family with high input capacity and parameter density per qubit.
+To maximize Kernel Target Alignment (KTA), an affine projection maps inputs to VGG coefficients and thereby selects a task-aligned kernel geometry of the induced kernel family.
+This makes QGK a transparent hybrid architecture: the quantum feature map provides the nonlinear kernel family, and the classical projection provides a controlled interface for selecting useful generator activations.
+We use expressivity for the capacity of the quantum feature map, i.e., how many input and operator directions a fixed qubit budget exposes to the data.
+Our aim is to increase this capacity under small qubit budgets and to make the contribution of the quantum feature map measurable; we do not claim that a more expressive kernel can compensate for an inadequate input representation. 
+
+ We summarize our contributions as follows: 
+
+ • 
+
+ We introduce Variational Generator Groups (VGGs), a novel embedding framework aggregating Lie-algebraic generators into parameterized Hermitian operators to enable expressive, data-dependent state preparation and a scalable alternative to fixed gate-based encodings. 
+
+ • 
+
+ We propose Quantum Generator Kernels (QGKs), a generator-driven quantum kernel family combining the Hamiltonian evolution of data-conditioned VGG coefficients, yielding high input-capacity and favorable parameter density per qubit, with an affine projection that maps inputs to generator coefficients to select a task-aligned geometry within the induced kernel family. 
+
+ • 
+
+ We analyze the theoretical VGG kernel properties, characterizing entanglement, expressibility, scalability, and complexity, and showing an efficient classical strategy for high-dimensional inputs that remains compatible with future fault-tolerant quantum execution. 
+
+ • 
+
+ We empirically evaluate QGKs across synthetic, tabular, and image benchmarks, including controlled ablations that separate the contributions of the affine projection and the generator-induced geometry, and a compiled-depth and noisy-simulation analysis on IBM hardware, showing consistent improvements over representative quantum kernel baselines, both noise-free and under simulated device noise, and competitive performance against classical kernels. 
+
+ 2 Preliminaries 
+
+ Kernel Methods 
+
+ Kernel methods define similarities through an implicit feature map $ \varphi:\mathcal{X}\rightarrow\mathcal{H} $ , with
+ $ k(x,x^{\prime})=\langle\varphi(x),\varphi(x^{\prime})\rangle_{\mathcal{H}} $ .
+This allows learning algorithms such as support vector machines to operate in high-dimensional feature spaces without explicitly constructing $ \varphi $ .
+The resulting classifier has the representer form
+ $ f(x)=\sum_{i}\bm{\alpha}_{i}k(x,x_{i}) $ ,
+and therefore depends entirely on the kernel-induced geometry [ 11 ] .
+Given training data $ \{(x_{i},y_{i})\}_{i=1}^{n} $ with $ x_{i}\in\mathcal{X}\subseteq\mathbb{R}^{d} $ , we write $ {\bm{K}}\in\mathbb{R}^{n\times n} $ , $ {\bm{K}}_{ij}=k(x_{i},x_{j}) $ , for the kernel (Gram) matrix.
+A self-contained introduction of the notation and background used throughout the paper (Pauli matrices and strings, Lie groups and algebras, fidelity kernels, RKHS, KTA, and the Meyer–Wallach measure) is given in Appendix A .
+KTA measures how well a kernel matrix aligns with a target kernel derived from the labels, and can be used to optimize task-aligned kernels [ 8 ] .
+We use this principle to train an affine projection that selects a task-aligned member of the generator-induced kernel family. 
+
+ Quantum Computation 
+
+ A system of $ \eta $ qubits is described in a Hilbert space of dimension $ 2^{\eta} $ .
+Quantum feature maps encode a $ d $ -dimensional input $ x\in\mathbb{R}^{d} $ by applying a unitary operation $ {\bm{U}}(x) $ to a fixed initial state, producing an embedded state $ \ket{\psi(x)}={\bm{U}}(x)\ket{\Psi} $ [ 28 ] .
+The relevant unitary operations act on $ \mathbb{C}^{2^{\eta}} $ and can be described by the group $ SU(2^{\eta}) $ .
+Its Lie algebra $ \mathfrak{su}(2^{\eta}) $ contains the infinitesimal generator directions from which such unitaries can be constructed via the exponential map [ 10 ] .
+Equivalently, one may write a unitary as $ {\bm{U}}(x)=\exp(-i\mH(x)) $ , where $ {\bm{H}}(x) $ is a traceless Hermitian operator.
+In qubit systems, these operators can be expressed using traceless Pauli strings, i.e., tensor products of $ \{\sigma_{x},\sigma_{y},\sigma_{z},\mathbb{I}\} $ excluding the all-identity operator.
+QGKs build directly on this generator view: inputs parameterize grouped Hermitian generator combinations, which are then exponentiated to obtain quantum feature maps. 
+
+ Quantum Kernel Methods 
+
+ Quantum kernels use quantum feature states to define the similarity between inputs, e.g., via the fidelity kernel $ k(x_{i},x_{j})=\left|\langle\psi(x_{i})\mid\psi(x_{j})\rangle\right|^{2}=\left|\langle\Psi|{\bm{U}}^{\dagger}(x_{i}){\bm{U}}(x_{j})|\Psi\rangle\right|^{2} $ .
+This is a valid positive semidefinite kernel and can be used in conventional kernel methods [ 23 , 39 ] .
+Thus, the central design question is how to choose the feature map $ {\bm{U}}(x) $ .
+Fixed gate-based encodings typically assign inputs to predetermined rotation gates, whereas QGKs construct $ {\bm{U}}(x) $ from grouped Lie-algebraic generators and learn how inputs activate these groups through an affine projection. 
+
+ 3 Variational Generator Groups 
+
+ Classical information can be encoded into a quantum system either through the initial state or through a data-dependent unitary acting on a fixed state.
+Since near-term quantum devices provide only a limited number of qubits, our goal is to expose many useful embedding directions per qubit while retaining a structured and hardware-compatible construction. 
+
+ A state of $ \eta $ qubits lives in a Hilbert space of dimension $ 2^{\eta} $ .
+State-based encodings such as amplitude encoding can therefore represent up to $ 2^{\eta+1}-1 $ real degrees of freedom after accounting for normalization.
+In contrast, unitary encodings act on the space of linear operators on this Hilbert space.
+The corresponding Lie algebra $ \mathfrak{su}(2^{\eta}) $ has dimension $ 4^{\eta}-1 $ , and therefore provides substantially more operator directions through which data can modulate the quantum feature map.
+This motivates the central construction of QGKs: rather than assigning inputs to fixed rotation gates, we construct data-dependent unitaries from structured combinations of Lie-algebraic generators.
+Proposition  3.1 states the standard fact behind this construction: every $ \eta $ -qubit unitary is the exponential of a real linear combination of generator basis elements. 
+
+ Proposition 3.1 (Generators parameterize $ SU(2^{\eta}) $ ) . 
+
+ Let $ \mathfrak{h}_{\eta} $ denote the real vector space of traceless Hermitian operators on $ \mathbb{C}^{2^{\eta}} $ , which has dimension $ 4^{\eta}-1 $ .
+For every $ h\in\mathfrak{h}_{\eta} $ , $ {\bm{U}}=\exp(-ih)\in SU(2^{\eta}) $ , and conversely every $ {\bm{U}}\in SU(2^{\eta}) $ is of this form, since the exponential map of the compact connected Lie group $ SU(2^{\eta}) $ is surjective [ 10 ] .
+Hence, for any basis $ \{h_{l}\}_{l=1}^{4^{\eta}-1} $ of $ \mathfrak{h}_{\eta} $ , every $ {\bm{U}}\in SU(2^{\eta}) $ can be written as $ {\bm{U}}=\exp(-i\sum_l c_l h_l) $ with real coefficients $ c_{l} $ . 
+
+ QGKs use this parameterization with two restrictions: they fix one basis, and they group the basis elements into fewer directions whose coefficients are set by the input. We first specify the basis. 
+
+ Let $ \mathfrak{H}=\{h_{1},\dots,h_{4^{\eta}-1}\} $ denote a traceless Hermitian generator basis of $ \mathfrak{su}(2^{\eta}) $ , expressible in the Pauli basis.
+The construction follows the generalized Gell–Mann basis and is detailed in Appendix C .
+For the main method, the important property is that $ \mathfrak{H} $ provides full algebraic coverage of the available traceless Hermitian operator directions while remaining compatible with Pauli-based circuit decompositions.
+Directly assigning one input coordinate to every generator would expose the full generator basis, but it becomes impractical as $ |\mathfrak{H}|=4^{\eta}-1 $ grows.
+We therefore aggregate generators into Variational Generator Groups (VGGs).
+A VGG is a grouped Hermitian operator 
+
+ $ \displaystyle\hat{{\bm{H}}}_{j}=\sum\nolimits_{h_{l}\in\mathcal{G}_{j}}h_{l},\qquad\mathcal{G}_{j}\subset\mathfrak{H}, $ 
+
+ (1) 
+
+ where the groups $ \{\mathcal{G}_{j}\}_{j=1}^{g} $ form a strict partition of $ \mathfrak{H} $ such that each group defines one structured embedding direction.
+Thus, grouping compresses the full Lie basis into a manageable number of structured embedding directions.
+It preserves coverage of the elementary generator set, but intentionally reduces the parameterizable operator subspace from $ 4^{\eta}-1 $ directions to $ g $ VGG directions, as detailed in Appendix D and Appendix F .
+To maintain high embedding capacity per qubit, we propose constructing such that the number of elementary generators per group $ \Gamma_{\eta} $ grows approximately exponentially with $ \eta $ , using: 
+
+ $ \displaystyle g=\tfrac{|\mathfrak{H}|}{\Gamma_{\eta}}=3\cdot 2^{\eta}-6\cdot(\eta\bmod 2)+3 $ 
+
+ (2) 
+
+ The grouping assignment is further controlled by a projection width $ w $ , which determines the stride with which generators are assigned to groups.
+A wider stride mixes structurally diverse generators within each VGG, while a narrower stride keeps nearby generators together.
+The empirical and theoretical grouping analyses in Appendix E and F show that the construction is robust across projection widths as long as the groups form a strict partition of $ \mathfrak{H} $ . 
+
+ Overall, VGGs define a controllable interface between data and operator geometry: they expose a compact set of generator-based directions that can be activated by input-dependent coefficients, while avoiding a direct one-parameter-per-generator parameterization. 
+
+ Figure 1: 
+Quantum Generator Kernel architecture.
+The affine projection maps an input $ x $ to generator coefficients $ \bm{\phi}(x)=Wx+b $ and acts as a task-aligned kernel-selection interface.
+These coefficients weight the Variational Generator Groups (VGGs), i.e., grouped Hermitian generator directions $ \{\hat{\bm{H}}_{j}\}_{j=1}^{g} $ , which are combined into the single QGK feature map $ \hat{\bm{U}}_{\bm{\phi}(x)} $ (Eq.  3 ).
+The resulting quantum states define a fidelity kernel, which is aligned to the target labels through KTA by updating the affine projection.
+After this kernel-selection phase, an SVM is trained on the selected QGK kernel.
+The heatmap panels visualize representative grouped generator directions and the input-selected Hamiltonian used by the feature map.
+
+ 4 Quantum Generator Kernels 
+
+ The VGGs define the grouped Hermitian directions used to construct the quantum feature map.
+Given input-dependent coefficients $ \bm{\phi}(x)\in\mathbb{R}^{g} $ , QGK forms the data-dependent unitary: 
+
+ $ \displaystyle\hat{{\bm{U}}}_{\bm{\phi}(x)}=\exp\left(-i\sum\nolimits_{j=1}^{g}\bm{\phi}_{j}(x)\hat{{\bm{H}}}_{j}\right) $ 
+
+ (3) 
+
+ Starting from a fixed initial state $ \ket{\Psi} $ , chosen as the uniform superposition state obtained by applying Hadamard gates to the ground state $ \ket{0}^{\otimes\eta} $ , QGK embeds an input as
+ $ \ket{\psi(x)}=\hat{{\bm{U}}}_{\bm{\phi}(x)}\ket{\Psi} $ .
+The induced kernel is the fidelity between embedded states: 
+
+ $ \displaystyle k_{\bm{\phi}}(x,x^{\prime})=\left|\bra{\Psi}\hat{{\bm{U}}}_{\bm{\phi}(x^{\prime})}^{\dagger}\hat{{\bm{U}}}_{\bm{\phi}(x)}\ket{\Psi}\right|^{2}. $ 
+
+ (4) 
+
+ This defines a positive semidefinite kernel that can be used by standard kernel methods such as support vector machines, visualized in Fig. 1 .
+The coefficient map $ \bm{\phi}(x) $ can either be the input itself, when $ d=g $ , or be produced by a feature projection $ \mathcal{F}_{\bm{\theta}}:\mathbb{R}^{d}\rightarrow\mathbb{R}^{g} $ , s.t., $ \bm{\phi}(x)=\mathcal{F}_{\bm{\theta}}(x) $ .
+In this work, we use the affine projection 
+
+ $ \displaystyle\bm{\phi}(x)=Wx+b. $ 
+
+ (5) 
+
+ This projection has a specific architectural role: it maps inputs to VGG coefficients and thereby selects a task-aligned member of the QGK kernel family.
+The grouped-generator feature map defines the nonlinear quantum kernel geometry, while the affine projection determines how each input activates this geometry.
+For high-dimensional inputs, the projection also decouples the input dimension $ d $ from the number of generator groups $ g $ , with compression factor $ \gamma=d/g $ .
+We train the affine projection using Kernel Target Alignment (KTA): 
+
+ $ \displaystyle\mathcal{L}_{\mathrm{KTA}}=1-\frac{\Tr(\mK\mY)}{\|{\bm{K}}\|_{\mathrm{F}}\|{\bm{Y}}\|_{\mathrm{F}}}, $ 
+
+ (6) 
+
+ where $ {\bm{K}} $ is the QGK kernel matrix on the training data and $ {\bm{Y}} $ is the target kernel derived from the labels: for binary labels, $ {\bm{Y}}=yy^{\top} $ with $ y\in\{0,1\}^{n} $ , and for $ C>2 $ classes, $ {\bm{Y}}_{ij}=\mathbb{1}[y_{i}=y_{j}] $ ( Appendix A.1 ).
+This stage should be interpreted as kernel selection within the QGK family: KTA changes the induced kernel geometry by changing the generator coefficients, but after training, the classifier remains a standard kernel model in the RKHS induced by the selected kernel, as detailed in Appendix G .
+Importantly, for fixed projection parameters $ (W,b) $ , QGK induces the kernel $ |\bra{\Psi}\hat{{\bm{U}}}_{Wx^{\prime}+b}^{\dagger}\hat{{\bm{U}}}_{Wx+b}\ket{\Psi}|^{2} $ .
+Any downstream kernel classifier then has the standard representer form $ f(x)=\sum_{i=1}^{n}\alpha_{i}k_{W,b}(x,x_{i}) $ ,
+and therefore belongs to the RKHS $ \mathcal{H}_{k_{W,b}} $ associated with the selected kernel.
+Thus, the affine projection determines which QGK-induced RKHS is used, but for fixed $ (W,b) $ it does not enlarge the downstream hypothesis class beyond that RKHS.
+This formalizes the role of the projection as a task-aligned kernel-selection interface rather than a separate nonlinear predictor. 
+
+ KTA serves as a surrogate for the downstream classifier: the binary SVM dual depends on the kernel only through $ {\bm{Y}}\odot{\bm{K}} $ , and a higher alignment raises same-class relative to cross-class similarities.
+It does not account for the support vectors, the regularization, or the bias, so a higher alignment does not guarantee a lower SVM error ( Appendix A.1 ).
+We use it because it is cheap, differentiable, and independent of the classifier, which keeps kernel selection and SVM fitting separate.
+After KTA pre-training, the resulting kernel matrix is used to train an SVM.
+The overall architecture is therefore two-stage: first select a task-aligned QGK geometry through the affine projection, then fit a standard kernel classifier on the selected kernel. 
+
+ 5 Related Work 
+
+ Embeddings and Hybrid QML 
+
+ Quantum kernels depend critically on the data embedding.
+Amplitude encoding represents exponentially large vectors with $ \eta $ qubits but requires costly state preparation  [ 40 , 13 ] ; angle encodings map inputs to single-axis rotations and gain expressivity through data reuploading  [ 32 , 17 ] , as in the Quantum Embedding Kernel (QEK), which optimizes KTA over axis-aligned, fixed-circuit encodings  [ 14 ] .
+VGGs generalize multi-qubit angle encoding to grouped, multi-axis, and entangling generator combinations spanning $ \mathfrak{su}(2^{\eta}) $ .
+Hybrid models augment quantum circuits with classical processing, which can obscure the quantum contribution  [ 22 ] : Neural Quantum Embeddings (NQE)  [ 15 ] train a nonlinear network to parameterize a fixed feature map, Hardware Efficient Embeddings (HEE)  [ 44 ] rely on PCA, and Projected Quantum Kernels (PQK)  [ 13 ] apply a classical kernel to reduced density matrices.
+QGK employs no nonlinear classical processing and no variational circuit parameters: only the affine projection is trained, which avoids the standard setting of barren plateaus, but not concentration effects of the kernel itself [ 44 ] . 
+
+ Architecture Search and Generators 
+
+ Quantum architecture search optimizes the embedding circuit itself, e.g., by reinforcement learning or evolutionary search  [ 36 , 31 , 16 ] ; QGK instead fixes a Lie-algebraic generator family and learns how data activate it.
+SUN-VQC  [ 6 ] writes variational circuits as single exponentials of symmetry-restricted Lie subalgebras underpinning analyses of expressivity and trainability  [ 9 , 34 ] .
+To our knowledge, grouped generators have not been used to define a trainable quantum kernel family.
+ Appendix B discusses related work in more detail. 
+
+ 6 Empirical Analysis 
+
+ This section provides an empirical analysis of the resulting properties of our proposed QGK and compares them to the QEK, HEE, and PQK as representative quantum kernel approaches, as well as classical RBF and Linear kernels.
+ Fig. 2 summarizes our results. 
+
+ (a) Parameters 
+
+ (b) Entanglement 
+
+ (c) Expressibility 
+
+ (d) Complexity 
+
+ Figure 2: Comparing the properties of QGK to classical and quantum kernels w.r.t. the number of available qubits $ \eta $ , regarding:
+ number of available parameters,
+ Meyer-Wallach entanglement capability averaged over 100 random inputs [ 24 , 41 ] ( Appendix A.2 , Haar-random states reach $ 0.91 $ for $ \eta=5 $ and $ 0.95 $ for $ \eta=6 $ ), expressibility measured by $ D_{\mathrm{KL}}(\tilde{\lambda}({\bm{K}})\|u) $ between the normalized kernel eigenvalue spectrum $ \tilde{\lambda} $ and the uniform spectrum $ u $ , computational complexity, showing the complexity breakeven dataset size $ n $ when classically simulating QGK (left y-axis) and the number of VGGs and resulting inputs (right y-axis, blue), scaled to $ n=10d $ .
+The properties of QEK ∗ , HEE ∗ , and PQK ∗ are reported w.r.t. the input scalability shown in .
+In and , QGK uses one VGG per generator ( $ g=4^{\eta}-1 $ ) with a randomly initialized affine map. 
+
+ Parameter Efficiency 
+
+ Fig. 2a shows the scalability of the number of parameters w.r.t. the number of qubits.
+For QEK, we assume a maximum of $ \eta^{2} $ input parameters, i.e., using $ \eta $ layers to embed the input data, scaling quadratically with the number of qubits.
+Utilizing generators in Hilbert space rather than fixed gate-based embedding processes, our approach shows significantly improved qubit efficiency, scaling exponentially with the number of qubits.
+This provides a higher input capacity per qubit, which is particularly relevant under small-qubit constraints.
+To compare kernel properties at equal parameter counts, the following analysis extends QEK with parameterized reuploading layers to match the QGK parameter count.
+As the input capacity of HEE and PQK scales only linearly with the number of qubits, we therefore 1 1 
+ 1 
+
+ Matching the input-scale of our QGK would require tens to thousands of qubits, which is infeasible for simulation or current hardware without aggressive classical dimensionality reduction that would obscure the evaluated quantum embedding. report their properties relative to their native input scalability. 
+
+ Kernel Properties 
+
+ Fig. 2b shows the maximum entanglement capabilities by means of the Meyer-Wallach measure.
+Due to the multi-qubit nature of the grouped generators, QGK exhibits the highest overall entanglement capabilities.
+Its entanglement increases monotonically with the number of qubits and approaches the Haar-random value ( $ 0.95 $ for $ \eta=6 $ ), whereas QEK, HEE, and PQK remain clearly below it (at most $ 0.84 $ , $ 0.60 $ , and $ 0.28 $ , respectively).
+ Fig. 2c reports the KL-based spectral utilization.
+Lower values indicate broader empirical spectrum utilization, i.e., the kernel distributes mass across more spectral directions instead of concentrating on a small number of dominant components.
+This diagnostic is not a quality measure in itself: its minimum is attained by a kernel matrix proportional to the identity, which is the limit of exponential kernel concentration [ 44 ] .
+QGK achieves the lowest spectral concentration across the tested qubit range, consistent with its high generator coverage and parameter density per qubit.
+This diagnostic is useful for the intended QGK architecture: the grouped-generator construction should first define a broad, high-coverage kernel family, while the affine projection then selects a task-aligned geometry induced by this family.
+The visual analyses in Appendix I further illustrate this mechanism: untrained QGK states broadly explore the available state geometry, while KTA training reshapes the induced representation and decision surface toward the task.
+ Appendix E analyzes the impact of group size and projection stride: for the default exponential grouping, entanglement and expressibility remain stable across projection widths, which have only a marginal impact.
+At a fixed qubit count, coarser groupings (fewer VGGs with more generators each) yield a lower spectral concentration, whereas downstream accuracy slightly favors finer groupings.
+These findings support the theoretical robustness guarantees presented in Appendix F and motivate the default grouping design as a scalable and well-conditioned choice. 
+
+ Computational Complexity 
+
+ Despite the exponential scaling in qubit number $ \eta $ , QGK remains classically simulable due to its decomposition into tensor-efficient operations: one-time generator construction, input projection, quantum evolution, and pairwise kernel evaluation.
+Unlike classical kernels such as RBF or Linear, which incur $ \mathcal{O}(n^{2}\cdot d) $ cost for computing the similarity matrix, QGK scales as $ \mathcal{O}(4^{\eta}+n\cdot\gamma\cdot g^{2}+n\cdot 8^{\eta}+n^{2}\cdot 2^{\eta}) $ , with $ g $ VGGs and the compression ratio $ \gamma=d/g $ .
+The complexity analysis in Fig. 2d indicates two main regimes:
+(i) for low qubit numbers ( $ \eta\leq 5 $ ) and a near 1:1 mapping between inputs and generator groups, the classical simulation of QGK remains tractable and, for sufficiently high-dimensional inputs, is estimated to be cheaper than a classical kernel on the raw inputs ( Appendix H ).
+(ii) for high-dimensional inputs, hybrid execution with $ \gamma>1 $ is required to compress the input into a feasible number of generator coefficients (e.g., using $ \gamma=\eta $ ).
+This hybrid execution provides a practical path for QGK training in the NISQ era while remaining compatible with future fault-tolerant execution.
+A detailed analysis, including complexity thresholds, approximations, and formal bounds, is provided in Appendix H .
+Like all kernel methods, QGK still scales quadratically in the number of training samples due to the $ \mathcal{O}(n^{2}) $ kernel matrix computation.
+This can become prohibitive for very large datasets.
+Standard kernel approximation techniques such as the Nyström method  [ 46 ] or random feature expansions  [ 35 ] could be used to reduce training complexity to near-linear in $ n $ . 
+
+ 7 Evaluation 
+
+ Setup. 
+
+ We evaluate whether QGK provides useful kernel geometries under limited qubit budgets.
+The experiments are designed around the architectural separation introduced above: VGGs define the generator-induced kernel family, while the affine projection selects a task-aligned member of this family.
+Accordingly, we compare the full QGK against quantum kernel baselines, classical kernels, and controlled ablations that isolate the role of the projection and the generator-based feature map. 
+
+ We use the synthetic moons ( $ 20\% $ noise) and circles ( $ 5\% $ noise) datasets with $ n=200 $ and $ d=2 $   [ 30 ] ; the tabular bank marketing dataset with $ n=2000 $ , $ d=16 $ , and two classes  [ 25 , 26 ] ; the 10-class MNIST dataset  [ 21 ] with $ n=10000 $ and $ d=784 $ raw pixel inputs; and, as a diagnostic for natural images, the 10-class CIFAR10 dataset  [ 20 ] with a class-balanced subset of $ n=10000 $ images represented by frozen $ d=768 $ -dimensional DINOv2 ViT-B features [ 29 ] . As for MNIST , the subset keeps the quadratic number of kernel evaluations tractable for all compared quantum kernels.
+Natural-image classification from raw pixels requires spatial, color, and texture invariances that neither an affine projection nor any of the compared kernels provide.
+We therefore evaluate CIFAR10 on pretrained features, which tests the induced kernel family on semantically meaningful high-dimensional inputs. 
+
+ We compare against QEK  [ 14 ] , NQE  [ 15 ] , HEE  [ 44 ] , PQK  [ 13 ] , KTA-trained RBF and linear kernels (RBF KTA, Linear KTA), which apply the same affine projection and KTA objective as QGK to a classical kernel and thus test whether the projection combined with a generic classical kernel explains performance, and a small MLP. Static RBF and linear kernels without projection, QEK-N, and HEE-D are reported in Appendix J .
+QEK encodes the input with $ \lceil d/\eta\rceil $ layers of data-dependent $ Z $ -rotations interleaved with trainable $ Y $ - and controlled- $ Z $ -rotations and re-uploads the full input once, i.e., $ 2\lceil d/\eta\rceil $ layers in total (QEK-N omits the re-uploading).
+HEE uses two layers of input-dependent $ X $ -rotations and CNOT entanglers, i.e., one re-uploading (HEE-D: $ 3 $ layers for $ \eta=2 $ and $ 166 $ for MNIST ).
+ Tab. 6 lists the resulting layers, inputs, and compiled depths per benchmark.
+For PQK, we follow [ 13 ] , project to $ \eta-1 $ input features using PCA, and compute an RBF kernel over the one-particle reduced density matrix representation.
+The MLP uses one hidden layer of size $ g $ , matching the number of QGK generator groups, and learning rate $ 10^{-3} $ (on CIFAR10 , it has no hidden layer, i.e., multinomial logistic regression on the features).
+For comparability, we use the same architecture to learn the NQE embedding parameters.
+In contrast, QGK uses a single affine layer to project the group coefficients and select a geometry of the Lie-generator-induced kernel family. 
+
+ We include two ablations.
+ QGK Static removes task-aligned projection training to evaluate the generator family without learned kernel selection.
+ HEE Linear replaces the PCA preprocessing with our affine projection to show its impact on a fixed gate-based quantum embedding.
+Together with the KTA-trained classical kernels, these controls hold the classical components fixed while changing the kernel geometry: QGK Static removes the KTA-selected projection, RBF KTA and Linear KTA keep projection and objective but replace the generator-induced geometry by a classical one, and HEE Linear keeps the projection but replaces the VGGs by a fixed gate-based embedding.
+Unless stated otherwise, we use $ \eta=2 $ for binary tasks and $ \eta=4 $ ( $ g=51 $ ) for MNIST and CIFAR10 .
+For CIFAR10 , we use the same affine projection as on all other benchmarks.
+Four qubits compress the $ 768 $ features into $ 51 $ VGG coefficients, as for MNIST . As for all benchmarks, the features are min-max scaled to $ [0,1] $ , which keeps the VGG coefficients in the same range as on the other datasets.
+Multi-class classification is implemented by the one-vs-one strategy of the underlying SVM [ 30 ] . 
+
+ We pre-train all KTA-based projections with a learning rate of $ 10^{-(\eta-1)} $ and, as for the MLP, for $ 100 $ epochs with Adam.
+Performance is measured by test accuracy on an unseen $ 10\% $ split and KTA.
+All results are averaged over eight random seeds with 95% confidence intervals.
+All evaluations were conducted on Apple M5 Pro with 48GB memory and a total compute time of approximately 40 hours.
+The noise-free experiments use tensor-based kernel evaluations [ 45 ] . 
+
+ Kernel Geometry and Ablations 
+
+ Fig. 3 and Tab. 1 show that QGK consistently improves over the compared quantum kernel baselines across all benchmarks.
+The ablations clarify the source of this improvement.
+QGK Static already performs competitively, indicating that the grouped-generator construction induces a useful kernel family before task alignment.
+Training the affine projection further improves performance by selecting a kernel geometry better aligned with the labels.
+At the same time, the KTA-trained classical kernels and HEE Linear do not match the full QGK (RBF KTA / Linear KTA: $ 85.6 $ / $ 86.2\% $ vs. $ 96.2\% $ on moons , $ 55.6 $ / $ 36.9\% $ vs. $ 99.4\% $ on circles , $ 77.6 $ / $ 81.6\% $ vs. $ 82.6\% $ on bank , $ 88.1 $ / $ 90.3\% $ vs. $ 94.6\% $ on MNIST , $ 96.5 $ / $ 97.8\% $ vs. $ 98.4\% $ on CIFAR10 ), showing that the combination of the projection with a generic classical kernel does not explain the gain, which depends on the generator-induced feature geometry.
+Compared with the static kernels ( Tab. 7 ), KTA training helps the RBF and linear kernels only on bank and degrades or leaves them unchanged on all other benchmarks, whereas the KTA-selected projection improves QGK over QGK Static on every benchmark. Linear models remain strong on two benchmarks: a static linear kernel reaches $ 79.8\% $ on bank and $ 98.4\% $ on CIFAR10 ( Tab. 7 ).
+On the low-dimensional moons and circles benchmarks, QGK achieves the strongest final performance among the tested methods; on circles , it reaches $ 99.4\% $ , ahead of HEE ( $ 96.9\% $ ), while all trained quantum embeddings and the KTA-trained classical kernels remain below $ 62\% $ ( Tab. 7 ).
+The improvement over QGK Static is most visible on moons , where projection training increases the final accuracy from $ 92.5\% $ to $ 96.2\% $ , with a final KTA above $ 0.8 $ , and on circles , from $ 74\% $ to $ 99\% $ .
+On bank , QGK maintains its advantage in a higher-dimensional tabular setting: it reaches $ 82.6\% $ , above all compared quantum kernels ( $ \leq 74.4\% $ ), RBF KTA ( $ 77.6\% $ ), Linear KTA ( $ 81.6\% $ ), and the MLP ( $ 67.1\% $ ).
+The consistent KTA improvement across benchmarks indicates that the projection effectively aligns the grouped-generator kernel family with the target labels. 
+
+ (a) moons 
+
+ (b) circles 
+
+ (c) bank 
+
+ (d) MNIST 
+
+ (e) CIFAR10 
+
+ Figure 3: 
+Training curves of QGK, the quantum kernel baselines, the ablations, the KTA-trained RBF and linear kernels, and the MLP w.r.t. the test accuracy (top) and KTA (bottom) on the moons ( $ 20\% $ noise), circles ( $ 5\% $ noise), bank , MNIST , and CIFAR10 (DINOv2-B features) benchmarks.
+Solid lines denote methods whose parameters are trained during the displayed optimization, dashed lines static kernels without training. Shaded areas show 95% confidence intervals.
+QGK improves over all compared baselines. Tab. 7 summarizes final accuracies. 
+
+ High-dimensional benchmarks. 
+
+ To evaluate the scalability of the QGK, we investigate its performance on the 10-class MNIST and CIFAR10 benchmarks, shown in Fig. 3d and Fig. 3e .
+Despite operating under strong compression into $ g=51 $ generator groups for $ \eta=4 $ qubits, QGK reaches $ 94.6\% $ accuracy on MNIST from raw pixels, the best result among all compared methods: it improves over the other quantum kernels (HEE Linear $ 84.4\% $ , NQE $ 68.1\% $ , QEK at most $ 17.8\% $ ) as well as over RBF KTA ( $ 88.1\% $ ), Linear KTA ( $ 90.3\% $ ), the MLP ( $ 89.3\% $ ), and the static RBF and linear kernels ( $ 91.5\% $ and $ 91.6\% $ ).
+Here, the generator-induced geometry adds to what the classical kernels extract from the high-dimensional raw input, which we attribute to the more expressive quantum feature map compared to the fixed embedding structures of the quantum baselines.
+On CIFAR10 , we use pretrained DINOv2-B features, which already carry most of the task-relevant structure.
+QGK reaches $ 98.4\% $ , above the other quantum kernels (HEE Linear $ 97.2\% $ , NQE $ 96.8\% $ , QGK Static $ 90.7\% $ , HEE $ 84.4\% $ , PQK $ 83.2\% $ , QEK $ 15.2\% $ ), RBF KTA ( $ 96.5\% $ ), Linear KTA ( $ 97.8\% $ ), and the MLP ( $ 97.7\% $ ).
+Notably, NQE, despite its stronger learned embedding, stays below QGK on all benchmarks, by $ 26.5 $ points on MNIST and $ 1.6 $ points on CIFAR10 .
+This supports the intended distinction between the two approaches: NQE uses a nonlinear classical network to learn embedding parameters, whereas QGK keeps the classical interface affine and attributes the nonlinear geometry to the generator-based quantum feature map.
+Overall, QGK improves over all compared quantum kernels on the high-dimensional benchmarks and remains competitive with the classical kernels.
+The main observation is that the grouped-generator family retains useful kernel geometry even when high-dimensional inputs must be projected into a smaller number of quantum embedding directions. 
+
+ Table 1: 
+Final test accuracies in % over eight seeds.
+Left: noisy simulation on the IBM Heron r2 noise model FakeFez ( $ 8192 $ shots, $ n=200 $ ) with circuits transpiled at optimization level 3 and the mean number of two-qubit gates per kernel circuit in parentheses; Tab. 6 shows compiled depths and further parameters. $ \eta=4 $ circuits are compiled via state preparation, so all methods share the same gate count, except PQK, which measures local expectation values of its own $ (\eta+1) $ -qubit circuit. The SVM is fit on the noise-free training kernel and evaluated on the noisy test kernel. Confidence intervals, noise-free accuracies on the same data, noisy training, and mitigated variants are given in Tab. 8 .
+Right: noise-free kernel execution with 95% confidence intervals. RBF KTA and Linear KTA use the same KTA-trained affine projection as QGK in place of the generator-based feature map; the quantum baselines and the static kernels are reported in Tab. 7 . † CIFAR10 uses frozen DINOv2-B features. QGK achieves the best accuracy on all benchmarks, both noise-free and under device noise.
+
+ Noisy compiled quantum execution ( $ n=200 $ ) 
+
+ Noise-free test accuracy 
+
+ Dataset $ (d,\eta) $ 
+ QGK 
+ QEK-N 
+ NQE 
+ HEE 
+ PQK 
+ $ n $ 
+ QGK 
+ RBF KTA 
+ Linear KTA 
+ MLP 
+
+ moons $ (2,2) $ 
+ $ \mathbf{96.2}_{(4)} $ 
+ $ 86.2_{(1)} $ 
+ $ 85.6_{(3)} $ 
+ $ 89.4_{(3)} $ 
+ $ 82.5_{(60)} $ 
+ $ 200 $ 
+ $ \mathbf{96.2{\pm}3.7} $ 
+ $ 85.6{\pm}5.2 $ 
+ $ 86.2{\pm}4.9 $ 
+ $ 81.2{\pm}8.6 $ 
+
+ circles $ (2,2) $ 
+ $ \mathbf{98.1}_{(4)} $ 
+ $ 73.1_{(1)} $ 
+ $ 58.7_{(3)} $ 
+ $ 96.2_{(3)} $ 
+ $ 78.1_{(60)} $ 
+ $ 200 $ 
+ $ \mathbf{99.4{\pm}1.5} $ 
+ $ 55.6{\pm}12.5 $ 
+ $ 36.9{\pm}9.7 $ 
+ $ 45.0{\pm}12.6 $ 
+
+ bank $ (16,2) $ 
+ $ \mathbf{70.0}_{(4)} $ 
+ $ 60.6_{(4)} $ 
+ $ 65.6_{(3)} $ 
+ $ 59.4_{(3)} $ 
+ $ 56.2_{(60)} $ 
+ $ 2k $ 
+ $ \mathbf{82.6{\pm}1.5} $ 
+ $ 77.6{\pm}2.1 $ 
+ $ 81.6{\pm}2.9 $ 
+ $ 67.1{\pm}2.0 $ 
+
+ MNIST $ (784,4) $ 
+ $ \mathbf{78.8}_{(30)} $ 
+ $ 15.0_{(30)} $ 
+ $ 51.9_{(30)} $ 
+ $ 30.6_{(30)} $ 
+ $ 9.4_{(120)} $ 
+ $ 10k $ 
+ $ \mathbf{94.6{\pm}0.4} $ 
+ $ 88.1{\pm}0.7 $ 
+ $ 90.3{\pm}0.4 $ 
+ $ 89.3{\pm}0.7 $ 
+
+ CIFAR10 † $ (768,4) $ 
+ $ \mathbf{93.8}_{(30)} $ 
+ $ 10.0_{(30)} $ 
+ $ 81.2_{(30)} $ 
+ $ 85.6_{(30)} $ 
+ $ 64.4_{(120)} $ 
+ $ 10k $ 
+ $ \mathbf{98.4{\pm}0.3} $ 
+ $ 96.5{\pm}0.6 $ 
+ $ 97.8{\pm}0.4 $ 
+ $ 97.7{\pm}0.3 $ 
+
+ Hardware Compatibility 
+
+ To assess compatibility with current quantum hardware and robustness to noise, we compiled all compared kernel circuits $ {\bm{U}}^{\dagger}(x^{\prime}){\bm{U}}(x) $ to IBM’s Heron r2 architecture 2 2 
+ 2 
+
+ Using the 156-qubit IBM Heron r2 processor FakeFez   [ 18 ] with optimization level 3. and simulated them with its noise model on all five datasets with $ n=200 $ , using $ 8192 $ shots.
+The circuits are transpiled to the native gates and coupling map of the device, so that its gate and readout noise acts on the executed circuit.
+For $ \eta=2 $ , the transpiler resynthesizes each kernel circuit into at most six two-qubit gates (QGK: four on average, depth  $ 20 $ ).
+The SVM is fit on the noise-free training kernel and evaluated on the noisy test kernel ( $ 20 $ test samples per seed).
+As summarized in Tab. 8 , QGK, QEK-N, NQE, and HEE stay within $ 2.6 $ points of their noise-free accuracy on the same data, whereas PQK loses up to $ 10 $ points and the ablations HEE Linear and QGK Static up to $ 34 $ and $ 8 $ .
+QGK remains the most accurate quantum kernel on all two qubit benchmarks (e.g., $ 98.1\% $ on circles ahead of HEE with $ 96.2\% $ ).
+Fitting the SVM on the noisy training kernel or rescaling the kernel to undo global depolarizing noise  [ 14 ] changes the accuracies by at most a few points and does not change this ranking (cf. Appendix J ).
+On larger-scale tasks, the compiled unitary depths diverge, reflecting significant differences in the encoding strategies (cf. Tab. 6 ).
+HEE and NQE achieve the lowest depths but only encode four features ( $ state compilation for $ \eta=4 $ : since the kernel depends only on the embedded states, we synthesize preparation circuits $ S(x) $ with $ S(x)\ket{0}=\ket{\psi(x)} $ and execute $ S(x^{\prime})^{\dagger}S(x) $ , which needs $ 30 $ two-qubit gates (depth  $ \approx 130 $ ) for every method.
+This relies on classically computing the $ \eta $ -qubit states and is therefore restricted to the simulable regime; it equalizes the circuit cost across methods, so that differences under noise reflect the kernel geometry rather than the encoding depth.
+Again, QGK remains the most accurate quantum kernel on both larger-scale tasks (e.g., $ 78.8\% $ on MNIST , ahead of NQE with $ 51.9\% $ ).
+Notably, QGK’s structured design allows further depth reductions via generator pruning, paving the way for efficient deployment on fault-tolerant quantum systems. 
+
+ Deployment Regimes 
+
+ Note that without the state compilation above, which requires the embedded states to be classically computable, we do not claim that the 4-qubit MNIST and CIFAR10 QGK circuits can be executed end-to-end on present noisy hardware.
+Instead, we distinguish three regimes:
+(i)  Small binary tasks ( $ \eta\leq 3 $ ) compile to shallow circuits and can be executed on current devices.
+(ii)  High-dimensional inputs with few qubits ( $ \eta\leq 5 $ ) can still be classically executed by tensor-based simulation, which the complexity analysis shows to be competitive to classical kernels ( Appendix H ).
+(iii)  Hardware execution beyond this regime requires reducing the cost per embedding and the number of kernel evaluations.
+For the former, the compiled depth is driven by the number and structure of elementary generator terms, which suggests generator pruning : train the full QGK, score each VGG by its learned projection magnitude $ s_{j}=\|W_{j,:}\|_{2} $ (or by a utility-to-cost ratio that includes its compiled two-qubit gate count), retain the dominant groups, redistribute the retained generators with the stride rule of Alg. 2 , and fine-tune with KTA; the robustness of QGK to the group count and projection width ( Appendix E ) supports this strategy.
+Hamiltonian-aware synthesis, approximate unitary compilation, topology-aware term ordering, and calibrated native multi-qubit blocks may reduce the depth further.
+Alternatively, stronger classical compression into a 2- or 3-qubit QGK is a viable deployment option, e.g., on pretrained features as in the CIFAR10 experiment. Our affine-only evaluation is an attribution setting that prevents a deep classical encoder from obscuring the quantum contribution.
+For the number of kernel evaluations, Nyström or random-feature approximations  [ 46 , 35 ] reduce the $ \mathcal{O}(n^{2}) $ kernel matrix to $ \mathcal{O}(nm) $ evaluations with $ m\ll n $ landmarks; both directions are orthogonal and can be combined. 
+
+ 8 Conclusion 
+
+ We introduced Quantum Generator Kernels (QGKs), a generator-based framework for quantum kernel learning under limited qubit budgets.
+QGK builds on Variational Generator Groups (VGGs), which aggregate Lie-algebraic Hermitian generators into structured Hamiltonian directions.
+Instead of relying on fixed gate axes or nonlinear classical preprocessing, QGK defines a broad generator-induced quantum kernel family and uses an affine projection to select task-aligned generator coefficients.
+Thus, the grouped quantum feature map provides nonlinear representation geometry, while the affine map acts as a transparent kernel-selection interface.
+Our analysis shows that this construction provides high input capacity and parameter density per qubit compared to common gate-based embeddings.
+Empirically, QGK improves over representative quantum kernel baselines across synthetic, tabular, and image benchmarks, both noise-free and under simulated device noise, and remains competitive with strong classical kernels, while compiling to shallow circuits for small qubit counts.
+The observed KTA improvements further show that the affine projection has a nontrivial, trainable effect on the induced kernel geometry in the studied low-qubit regime. 
+
+ Key Results 
+
+ QGK consistently improves over the compared quantum embeddings and remains competitive with the classical kernels.
+On circles , it reaches $ 99\% $ accuracy, well above the trained quantum embeddings and the KTA-trained classical kernels( $ bank , QGK reaches $ 83\% $ , above all compared quantum kernels ( $ \leq 74\% $ ) and the KTA-trained RBF and linear kernels ( $ 78\% $ and $ 82\% $ ).
+On MNIST , QGK reaches $ 95\% $ accuracy from raw pixels, improving over all compared quantum kernels and classical baselines ( $ CIFAR10 with pretrained DINOv2-B features, QGK reaches $ 98\% $ , above the MLP and the other quantum embeddings ( $ \leq 97\% $ ).
+Under simulated noise of current IBM hardware, QGK remains the most accurate quantum kernel on all five benchmarks.
+These results support QGK as a high-capacity quantum kernel family for embedding high-dimensional data into few-qubit systems using a principled generator-based construction with high parameter density per qubit and a lightweight mechanism for selecting task-aligned kernel geometries. 
+
+ Limitations 
+
+ Although generator-based quantum kernels are theoretically well-defined for arbitrary system sizes, their native execution on current hardware remains limited.
+Combined with the limited capabilities of current quantum hardware, this constrains their immediate large-scale deployment.
+To assess near-term viability, we compiled QGK circuits to current IBM hardware and simulated them under realistic device noise; these simulations use small test sets and do not replace an evaluation on physical devices. For the 4-qubit benchmarks, they rely on state compilation, which requires classically computed embedding states.
+For small-scale tasks, compiled QGK circuits remain well below 100 gates, comparable to most gate-based baselines. For larger-scale datasets, however, compiled generator circuits exceed the capabilities of present-day noisy devices. In this regime, efficient tensor-based classical implementations combined with input compression provide a practical execution pathway until fault-tolerant quantum hardware capable of supporting deep generator-based embeddings becomes available.
+At the same time, these limitations highlight opportunities for future hardware-algorithm co-design aimed at native support for generator-based quantum models.
+QGK also shares the quadratic sample complexity of kernel methods through kernel matrix computation, making it most suitable for sample-efficient or moderate-sample regimes unless combined with kernel approximations.
+Moreover, while QGK avoids direct variational optimization of the grouped quantum exponential, KTA still trains the affine projection through quantum kernel evaluations.
+Thus, concentration-induced trainability issues are not ruled out asymptotically; our results show stable training in the studied low-qubit regime, while a formal gradient-variance analysis remains future work.
+Finally, QGK does not remove the need for adequate input representations: kernel expressivity cannot substitute for missing invariances, which is why natural images are evaluated on pretrained features. 
+
+ Outlook 
+
+ QGK suggests a structured and interpretable route for hybrid quantum–classical learning: the quantum component provides generator-induced feature geometry, while the classical component selects a task-aligned kernel.
+Near term, tensor-based and hybrid execution enable practical study on high-dimensional data.
+Long term, fault-tolerant hardware may support native generator-based feature maps, improved Hamiltonian compilation, and quantum-native training of projection parameters.
+More broadly, the generator-based view reframes quantum data embedding as selecting structured operator directions rather than designing fixed gate templates, which may inform future quantum machine learning algorithms beyond QGK. 
+
+ Acknowledgments and Disclosure of Funding 
+
+ This work is part of the Munich Quantum Valley, which is supported by the Bavarian state government with funds from the Hightech Agenda Bayern Plus. 
+
+ Software and Data 
+
+ All required implementations are available at https://github.com/philippaltmann/QGK . 
+
+ References 
+
+ [1] 
+ P. Altmann, J. Stein, M. Kölle, A. Bärligea, M. Zorn, T. Gabor, T. Phan, S. Feld, and C. Linnhoff-Popien (2024) 
+
+ Challenges for reinforcement learning in quantum circuit design .
+
+ In 2024 IEEE International Conference on Quantum Computing and Engineering (QCE) ,
+
+ Vol. 1 , pp. 1600–1610 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [2] 
+ P. Altmann, L. Sünkel, J. Stein, T. Müller, C. Roch, and C. Linnhoff-Popien (2023) 
+
+ SEQUENT: towards traceable quantum machine learning using sequential quantum enhanced training .
+
+ In Proceedings of the 15th International Conference on Agents and Artificial Intelligence (ICAART) ,
+
+ Vol. 3 , pp. 744–751 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [3] 
+ A. Arrasmith, M. Cerezo, P. Czarnik, L. Cincio, and P. J. Coles (2021) 
+
+ Effect of barren plateaus on gradient-free optimization .
+
+ Quantum 5 , pp. 558 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [4] 
+ R. A. Bertlmann and P. Krammer (2008) 
+
+ Bloch vectors for qudits .
+
+ Journal of Physics A: Mathematical and Theoretical 41 ( 23 ), pp. 235303 .
+
+ External Links: Document 
+
+ Cited by: Appendix C .
+
+ [5] 
+ M. M. Bronstein, J. Bruna, T. Cohen, and P. Veličković (2021) 
+
+ Geometric deep learning: grids, groups, graphs, geodesics, and gauges .
+
+ External Links: Link 
+
+ Cited by: Appendix B .
+
+ [6] 
+ K. Chen, H. Tseng, S. Y. Chen, C. Liu, and K. K. Leung (2025) 
+
+ Special-unitary parameterization for trainable variational quantum circuits .
+
+ External Links: Link 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [7] 
+ C. Cortes, M. Mohri, and A. Rostamizadeh (2012) 
+
+ Algorithms for learning kernels based on centered alignment .
+
+ Journal of Machine Learning Research 13 ( 28 ), pp. 795–828 .
+
+ External Links: Link 
+
+ Cited by: §A.1 .
+
+ [8] 
+ N. Cristianini, J. Shawe-Taylor, A. Elisseeff, and J. Kandola (2001) 
+
+ On kernel-target alignment .
+
+ In Advances in Neural Information Processing Systems ,
+
+ Vol. 14 , pp. 367–373 .
+
+ External Links: Link 
+
+ Cited by: §A.1 ,
+ §A.1 ,
+ §2 .
+
+ [9] 
+ M. L. Goh, M. Larocca, L. Cincio, M. Cerezo, and F. Sauvage (2025) 
+
+ Lie-algebraic classical simulations for quantum computing .
+
+ Physical Review Research 7 , pp. 033266 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [10] 
+ B. C. Hall (2013) 
+
+ Lie groups, lie algebras, and representations .
+
+ In Quantum Theory for Mathematicians ,
+
+ Graduate Texts in Mathematics , Vol. 267 , pp. 333–366 .
+
+ External Links: Document 
+
+ Cited by: Appendix A ,
+ §2 ,
+ Proposition 3.1 .
+
+ [11] 
+ T. Hofmann, B. Schölkopf, and A. J. Smola (2008) 
+
+ Kernel methods in machine learning .
+
+ The Annals of Statistics 36 ( 3 ), pp. 1171–1220 .
+
+ External Links: Document 
+
+ Cited by: Appendix A ,
+ §2 .
+
+ [12] 
+ K. Hornik, M. Stinchcombe, and H. White (1989) 
+
+ Multilayer feedforward networks are universal approximators .
+
+ Neural Networks 2 ( 5 ), pp. 359–366 .
+
+ External Links: Document 
+
+ Cited by: Appendix G .
+
+ [13] 
+ H. Huang, M. Broughton, M. Mohseni, R. Babbush, S. Boixo, H. Neven, and J. R. McClean (2021) 
+
+ Power of data in quantum machine learning .
+
+ Nature Communications 12 , pp. 2631 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ Appendix B ,
+ §5 ,
+ §7 .
+
+ [14] 
+ T. Hubregtsen, D. Wierichs, E. Gil-Fuster, P. H. S. Derks, P. K. Faehrmann, and J. J. Meyer (2022) 
+
+ Training quantum embedding kernels on near-term quantum computers .
+
+ Physical Review A 106 ( 4 ), pp. 042431 .
+
+ External Links: Document 
+
+ Cited by: Table 8 ,
+ Appendix B ,
+ §5 ,
+ §7 ,
+ §7 .
+
+ [15] 
+ T. Hur, I. F. Araujo, and D. K. Park (2024) 
+
+ Neural quantum embedding: pushing the limits of quantum supervised learning .
+
+ Physical Review A 110 ( 2 ), pp. 022411 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 ,
+ §7 .
+
+ [16] 
+ M. Incudini, D. Lizzio Bosco, F. Martini, M. Grossi, G. Serra, and A. Di Pierro (2026) 
+
+ Automatic and effective discovery of quantum kernels .
+
+ IEEE Transactions on Emerging Topics in Computational Intelligence 10 ( 3 ), pp. 2210–2219 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [17] 
+ B. Jaderberg, A. A. Gentile, Y. A. Berrada, E. Shishenina, and V. E. Elfving (2024) 
+
+ Let quantum neural networks choose their own frequencies .
+
+ Physical Review A 109 ( 4 ), pp. 042421 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [18] 
+ A. Javadi-Abhari, M. Treinish, K. Krsulich, C. J. Wood, J. Lishman, J. Gacon, S. Martiel, P. D. Nation, L. S. Bishop, A. W. Cross, B. R. Johnson, and J. M. Gambetta (2024) 
+
+ Quantum computing with Qiskit .
+
+ External Links: Link 
+
+ Cited by: footnote 2 .
+
+ [19] 
+ M. Kölle, J. Maurer, P. Altmann, L. Sünkel, J. Stein, and C. Linnhoff-Popien (2024) 
+
+ Disentangling quantum and classical contributions in hybrid quantum machine learning architectures .
+
+ In Proceedings of the 16th International Conference on Agents and Artificial Intelligence (ICAART) ,
+
+ Vol. 3 , pp. 649–656 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [20] 
+ A. Krizhevsky (2009) 
+
+ Learning multiple layers of features from tiny images .
+
+ Technical report 
+
+ University of Toronto .
+
+ External Links: Link 
+
+ Cited by: §7 .
+
+ [21] 
+ Y. LeCun, L. Bottou, Y. Bengio, and P. Haffner (1998) 
+
+ Gradient-based learning applied to document recognition .
+
+ Proceedings of the IEEE 86 ( 11 ), pp. 2278–2324 .
+
+ External Links: Document 
+
+ Cited by: §7 .
+
+ [22] 
+ A. Mari, T. R. Bromley, J. Izaac, M. Schuld, and N. Killoran (2020) 
+
+ Transfer learning in hybrid classical-quantum neural networks .
+
+ Quantum 4 , pp. 340 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ Appendix G ,
+ §5 .
+
+ [23] 
+ R. Mengoni and A. Di Pierro (2019) 
+
+ Kernel methods in quantum machine learning .
+
+ Quantum Machine Intelligence 1 ( 3–4 ), pp. 65–71 .
+
+ External Links: Document 
+
+ Cited by: §2 .
+
+ [24] 
+ D. A. Meyer and N. R. Wallach (2002) 
+
+ Global entanglement in multiparticle systems .
+
+ Journal of Mathematical Physics 43 ( 9 ), pp. 4273–4278 .
+
+ External Links: Document 
+
+ Cited by: §A.2 ,
+ §A.2 ,
+ Figure 2 .
+
+ [25] 
+ S. Moro, P. Cortez, and P. Rita (2014) 
+
+ A data-driven approach to predict the success of bank telemarketing .
+
+ Decision Support Systems 62 , pp. 22–31 .
+
+ External Links: Document 
+
+ Cited by: §7 .
+
+ [26] 
+ S. Moro, P. Rita, and P. Cortez (2014) 
+
+ Bank Marketing .
+
+ Note: UCI Machine Learning Repository 
+
+ External Links: Document 
+
+ Cited by: §7 .
+
+ [27] 
+ Q. T. Nguyen, L. Schatzki, P. Braccia, M. Ragone, P. J. Coles, F. Sauvage, M. Larocca, and M. Cerezo (2024) 
+
+ Theory for equivariant quantum neural networks .
+
+ PRX Quantum 5 ( 2 ), pp. 020328 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [28] 
+ M. A. Nielsen and I. L. Chuang (2010) 
+
+ Quantum computation and quantum information .
+
+ 10th anniversary edition , Cambridge University Press .
+
+ External Links: Document 
+
+ Cited by: §2 .
+
+ [29] 
+ M. Oquab, T. Darcet, T. Moutakanni, H. V. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby, M. Assran, N. Ballas, W. Galuba, R. Howes, P. Huang, S. Li, I. Misra, M. Rabbat, V. Sharma, G. Synnaeve, H. Xu, H. Jégou, J. Mairal, P. Labatut, A. Joulin, and P. Bojanowski (2024) 
+
+ DINOv2: learning robust visual features without supervision .
+
+ Transactions on Machine Learning Research .
+
+ External Links: Link 
+
+ Cited by: §7 .
+
+ [30] 
+ F. Pedregosa, G. Varoquaux, A. Gramfort, V. Michel, B. Thirion, O. Grisel, M. Blondel, P. Prettenhofer, R. Weiss, V. Dubourg, J. Vanderplas, A. Passos, D. Cournapeau, M. Brucher, M. Perrot, and É. Duchesnay (2011) 
+
+ Scikit-learn: machine learning in Python .
+
+ Journal of Machine Learning Research 12 ( 85 ), pp. 2825–2830 .
+
+ External Links: Link 
+
+ Cited by: §7 ,
+ §7 .
+
+ [31] 
+ R. Pellow-Jarman, A. Pillay, I. Sinayskiy, and F. Petruccione (2024) 
+
+ Hybrid genetic optimization for quantum feature map design .
+
+ Quantum Machine Intelligence 6 ( 2 ), pp. 45 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [32] 
+ A. Pérez-Salinas, A. Cervera-Lierta, E. Gil-Fuster, and J. I. Latorre (2020) 
+
+ Data re-uploading for a universal quantum classifier .
+
+ Quantum 4 , pp. 226 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [33] 
+ J. Preskill (2018) 
+
+ Quantum computing in the NISQ era and beyond .
+
+ Quantum 2 , pp. 79 .
+
+ External Links: Document 
+
+ Cited by: §1 .
+
+ [34] 
+ M. Ragone, B. N. Bakalov, F. Sauvage, A. F. Kemper, C. Ortiz Marrero, M. Larocca, and M. Cerezo (2024) 
+
+ A Lie algebraic theory of barren plateaus for deep parameterized quantum circuits .
+
+ Nature Communications 15 , pp. 7172 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [35] 
+ A. Rahimi and B. Recht (2007) 
+
+ Random features for large-scale kernel machines .
+
+ In Advances in Neural Information Processing Systems ,
+
+ Vol. 20 , pp. 1177–1184 .
+
+ External Links: Link 
+
+ Cited by: §6 ,
+ §7 .
+
+ [36] 
+ F. Rapp, D. A. Kreplin, M. F. Huber, and M. Roth (2025) 
+
+ Reinforcement learning-based architecture search for quantum machine learning .
+
+ Machine Learning: Science and Technology 6 ( 1 ), pp. 015041 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [37] 
+ L. Schatzki, M. Larocca, Q. T. Nguyen, F. Sauvage, and M. Cerezo (2024) 
+
+ Theoretical guarantees for permutation-equivariant quantum neural networks .
+
+ npj Quantum Information 10 , pp. 12 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [38] 
+ M. Schuld and N. Killoran (2019) 
+
+ Quantum machine learning in feature Hilbert spaces .
+
+ Physical Review Letters 122 ( 4 ), pp. 040504 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §1 .
+
+ [39] 
+ M. Schuld and F. Petruccione (2021) 
+
+ Quantum models as kernel methods .
+
+ In Machine Learning with Quantum Computers ,
+
+ Quantum Science and Technology , pp. 217–245 .
+
+ External Links: Document 
+
+ Cited by: Appendix A ,
+ §2 .
+
+ [40] 
+ M. Schuld, R. Sweke, and J. J. Meyer (2021) 
+
+ Effect of data encoding on the expressive power of variational quantum-machine-learning models .
+
+ Physical Review A 103 ( 3 ), pp. 032430 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 .
+
+ [41] 
+ S. Sim, P. D. Johnson, and A. Aspuru-Guzik (2019) 
+
+ Expressibility and entangling capability of parameterized quantum circuits for hybrid quantum-classical algorithms .
+
+ Advanced Quantum Technologies 2 ( 12 ), pp. 1900070 .
+
+ External Links: Document 
+
+ Cited by: §A.2 ,
+ Figure 2 .
+
+ [42] 
+ X. Sun, G. Tian, S. Yang, P. Yuan, and S. Zhang (2023) 
+
+ Asymptotically optimal circuit depth for quantum state preparation and general unitary synthesis .
+
+ IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 42 ( 10 ), pp. 3301–3314 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [43] 
+ L. Sünkel, P. Altmann, M. Kölle, G. Stenzel, T. Gabor, and C. Linnhoff-Popien (2025) 
+
+ Quantum circuit construction and optimization through hybrid evolutionary algorithms .
+
+ In Proceedings of the Genetic and Evolutionary Computation Conference (GECCO) ,
+
+ pp. 934–942 .
+
+ External Links: Document 
+
+ Cited by: Appendix B .
+
+ [44] 
+ S. Thanasilp, S. Wang, M. Cerezo, and Z. Holmes (2024) 
+
+ Exponential concentration in quantum kernel methods .
+
+ Nature Communications 15 , pp. 5200 .
+
+ External Links: Document 
+
+ Cited by: Appendix B ,
+ §5 ,
+ §6 ,
+ §7 .
+
+ [45] 
+ H. Wang, Y. Ding, J. Gu, Y. Lin, D. Z. Pan, F. T. Chong, and S. Han (2022) 
+
+ QuantumNAS: noise-adaptive search for robust quantum circuits .
+
+ In 2022 IEEE International Symposium on High-Performance Computer Architecture (HPCA) ,
+
+ pp. 692–708 .
+
+ External Links: Document 
+
+ Cited by: §7 .
+
+ [46] 
+ C. K. I. Williams and M. Seeger (2000) 
+
+ Using the Nyström method to speed up kernel machines .
+
+ In Advances in Neural Information Processing Systems ,
+
+ Vol. 13 , pp. 682–688 .
+
+ External Links: Link 
+
+ Cited by: §6 ,
+ §7 .
+
+ Appendix A Notation and Background 
+
+ This section introduces the notation and background from quantum computing, Lie theory, and kernel methods that the main text relies on. 
+
+ Notation 
+
+ The following table summarizes the symbols used throughout the paper: 
+
+ Symbol 
+ Meaning 
+
+ $ \mathcal{X}\subseteq\mathbb{R}^{d} $ , $ d $ 
+ input space and input dimension 
+
+ $ \{(x_{i},y_{i})\}_{i=1}^{n} $ 
+ training data with labels $ y_{i}\in\{1,\dots,C\} $ (binary: $ y_{i}\in\{0,1\} $ ) 
+
+ $ \eta $ , $ N=2^{\eta} $ 
+ number of qubits and dimension of the state space 
+
+ $ \mathcal{H}_{\eta}=\mathbb{C}^{N} $ 
+ Hilbert space of $ \eta $ qubits 
+
+ $ \ket{\psi} $ , $ \rho=\ket{\psi}\!\bra{\psi} $ 
+ (pure) quantum state and its density matrix 
+
+ $ \ket{\Psi}=H^{\otimes\eta}\ket{0}^{\otimes\eta} $ 
+ initial state of all quantum feature maps (uniform superposition) 
+
+ $ \sigma_{x},\sigma_{y},\sigma_{z} $ , $ \mathbb{I} $ 
+ Pauli matrices and the $ 2\times 2 $ identity 
+
+ $ SU(N) $ , $ \mathfrak{su}(N) $ 
+ special unitary group and its Lie algebra 
+
+ $ \mathfrak{h}_{\eta} $ 
+ real vector space of traceless Hermitian $ N\times N $ matrices, $ \dim\mathfrak{h}_{\eta}=4^{\eta}-1 $ 
+
+ $ \mathfrak{H}=\{h_{l}\}_{l=1}^{4^{\eta}-1} $ 
+ generator basis of $ \mathfrak{h}_{\eta} $ (generalized Gell–Mann basis, Appendix C ) 
+
+ $ \mathcal{G}_{j}\subset\mathfrak{H} $ , $ \hat{{\bm{H}}}_{j} $ , $ g $ 
+ generator groups, Variational Generator Groups (VGGs), number of VGGs 
+
+ $ \bm{\phi}(x)=Wx+b\in\mathbb{R}^{g} $ 
+ affine projection producing the VGG coefficients; $ \gamma=d/g $ 
+
+ $ \hat{{\bm{U}}}_{\bm{\phi}(x)} $ 
+ QGK feature map $ \exp(-i\sum_j\vphi_j(x)\hat{\mH}_j) $ 
+
+ $ k(x,x^{\prime}) $ , $ {\bm{K}}\in\mathbb{R}^{n\times n} $ 
+ kernel function and kernel (Gram) matrix, $ {\bm{K}}_{ij}=k(x_{i},x_{j}) $ 
+
+ $ \mathcal{H}_{k} $ 
+ reproducing kernel Hilbert space (RKHS) of $ k $ 
+
+ $ {\bm{Y}} $ , $ A({\bm{K}},{\bm{Y}}) $ 
+ target kernel and kernel-target alignment (KTA) 
+
+ $ Q(\ket{\psi}) $ 
+ Meyer–Wallach entanglement measure 
+
+ Qubits and quantum states 
+
+ A single qubit is described by a unit vector in $ \mathbb{C}^{2} $ with computational basis $ \ket{0}=(1,0)^{\top} $ and $ \ket{1}=(0,1)^{\top} $ .
+A system of $ \eta $ qubits is described by a unit vector $ \ket{\psi} $ in the tensor product space $ \mathcal{H}_{\eta}=(\mathbb{C}^{2})^{\otimes\eta}\cong\mathbb{C}^{N} $ , $ N=2^{\eta} $ , whose computational basis states $ \ket{b_1\cdots b_\eta}=\ket{b_1}\otimes\cdots\otimes\ket{b_\eta} $ are indexed by bit strings.
+Global phases are physically irrelevant, so a state can equivalently be represented by its density matrix $ \rho=\ket{\psi}\!\bra{\psi} $ , a positive semidefinite matrix with unit trace.
+All feature maps considered in this paper start from the uniform superposition $ \ket{\Psi}=H^{\otimes\eta}\ket{0}^{\otimes\eta} $ , where $ H=\tfrac{1}{\sqrt{2}}\begin{pmatrix}1&1\\
+1&-1\end{pmatrix} $ is the Hadamard gate. 
+
+ Pauli matrices and Pauli strings 
+
+ The Pauli matrices are 
+
+ $ \displaystyle\sigma_{x}=\begin{pmatrix}0&1\\
+1&0\end{pmatrix},\qquad\sigma_{y}=\begin{pmatrix}0&-i\\
+i&0\end{pmatrix},\qquad\sigma_{z}=\begin{pmatrix}1&0\\
+0&-1\end{pmatrix}. $ 
+
+ (7) 
+
+ Together with $ \sigma_{0}=\mathbb{I} $ , they form an orthogonal basis of the complex $ 2\times 2 $ matrices w.r.t. the Hilbert–Schmidt inner product $ \langle A,B\rangle_{\mathrm{HS}}=\Tr(A^\dagger B) $ , and the three Pauli matrices are Hermitian and traceless.
+A Pauli string on $ \eta $ qubits is a tensor product $ P=\sigma_{a_{1}}\otimes\cdots\otimes\sigma_{a_{\eta}} $ with $ a_{k}\in\{0,x,y,z\} $ .
+The $ 4^{\eta} $ Pauli strings are Hermitian and mutually orthogonal, $ \Tr(PP')=2^{\eta}\delta_{PP^{\prime}} $ , and all strings except $ \mathbb{I}^{\otimes\eta} $ are traceless.
+Hence, the $ 4^{\eta}-1 $ non-identity Pauli strings form a basis of the real vector space $ \mathfrak{h}_{\eta} $ of traceless Hermitian $ N\times N $ matrices.
+Pauli strings are the natural “native” basis for quantum hardware: $ \exp(-i\theta P) $ can be compiled into single-qubit rotations and CNOT gates. 
+
+ Unitary groups and Lie algebras 
+
+ Closed-system quantum evolution is described by unitary matrices $ {\bm{U}} $ ( $ {\bm{U}}^{\dagger}{\bm{U}}=\mathbb{I} $ ).
+Up to an irrelevant global phase, every unitary on $ \eta $ qubits can be taken from the special unitary group $ SU(N)=\{{\bm{U}}\in\mathbb{C}^{N\times N}:{\bm{U}}^{\dagger}{\bm{U}}=\mathbb{I},\ \det{\bm{U}}=1\} $ .
+ $ SU(N) $ is a (compact, connected) Lie group , i.e., a group that is also a smooth manifold.
+Its Lie algebra $ \mathfrak{su}(N) $ is the tangent space at the identity, consisting of the traceless anti-Hermitian matrices; it is a real vector space of dimension $ N^{2}-1=4^{\eta}-1 $ that is closed under the commutator $ [A,B]=AB-BA $ .
+Following the physics convention, we work with the Hermitian generators $ h=iA\in\mathfrak{h}_{\eta} $ instead of $ A\in\mathfrak{su}(N) $ .
+The matrix exponential maps generators to group elements, $ h\mapsto\exp(-ih)\in SU(N) $ , and this map is surjective for $ SU(N) $ [ 10 ] (Proposition  3.1 ).
+Consequently, choosing a basis $ \{h_{l}\} $ of $ \mathfrak{h}_{\eta} $ , e.g., the non-identity Pauli strings or the generalized Gell–Mann basis of Appendix C , every $ \eta $ -qubit unitary can be written as $ \exp(-i\sum_l c_lh_l) $ with real coefficients $ c_{l} $ .
+The Hermitian operator $ \sum_{l}c_{l}h_{l} $ is the Hamiltonian generating the unitary.
+QGK restricts the coefficients to the $ g $ -dimensional subspace spanned by the VGGs $ \hat{{\bm{H}}}_{j}=\sum_{h_{l}\in\mathcal{G}_{j}}h_{l} $ and lets the affine projection of the input determine them. 
+
+ Quantum feature maps and fidelity kernels 
+
+ A quantum feature map embeds an input $ x $ as $ \ket{\psi(x)}={\bm{U}}(x)\ket{\Psi} $ .
+The fidelity kernel 
+
+ $ \displaystyle k(x,x^{\prime})=|\innerproduct{\psi(x)}{\psi(x')}|^{2}=\Tr\big(\rho(x)\rho(x')\big)=\langle\rho(x),\rho(x^{\prime})\rangle_{\mathrm{HS}} $ 
+
+ (8) 
+
+ is the Hilbert–Schmidt inner product of the embedded density matrices and is therefore positive semidefinite [ 39 ] .
+On hardware, it is estimated by preparing $ {\bm{U}}^{\dagger}(x^{\prime}){\bm{U}}(x)\ket{\Psi} $ , applying $ H^{\otimes\eta} $ , and measuring: the probability of the all-zero outcome equals $ k(x,x^{\prime}) $ (“compute–uncompute” circuit).
+If the embedded states can be computed classically, as for the small registers considered here, a state-preparation circuit $ S(x) $ with $ S(x)\ket{0}^{\otimes\eta}=\ket{\psi(x)} $ can replace the generator circuit: executing $ S(x^{\prime})^{\dagger}S(x) $ and measuring the all-zero outcome yields the same kernel value. We use this state compilation for the noisy simulation of the $ 4 $ -qubit benchmarks ( Sec. 7 ).
+In classical simulation, we compute all states $ \ket{\psi(x_i)} $ once and obtain $ {\bm{K}} $ from the matrix of pairwise overlaps ( Appendix H ). 
+
+ Kernel methods, RKHS, and SVMs 
+
+ A positive semidefinite kernel $ k $ defines a unique reproducing kernel Hilbert space $ \mathcal{H}_{k} $ of functions $ f:\mathcal{X}\to\mathbb{R} $ in which $ k(x,\cdot)\in\mathcal{H}_{k} $ and $ f(x)=\langle f,k(x,\cdot)\rangle_{\mathcal{H}_{k}} $ [ 11 ] .
+By the representer theorem, regularized empirical risk minimizers in $ \mathcal{H}_{k} $ take the form $ f(x)=\sum_{i=1}^{n}\alpha_{i}k(x,x_{i}) $ .
+A binary soft-margin SVM with labels $ y\in\{-1,+1\}^{n} $ and regularization $ C $ solves the dual problem 
+
+ $ \displaystyle\max_{\bm{\alpha}\in[0,C]^{n},\ y^{\top}\bm{\alpha}=0}\ \mathbf{1}^{\top}\bm{\alpha}-\tfrac{1}{2}\bm{\alpha}^{\top}\big(yy^{\top}\odot{\bm{K}}\big)\bm{\alpha}, $ 
+
+ (9) 
+
+ and multi-class problems are reduced to binary ones (one-vs-one).
+The kernel enters the SVM only through $ {\bm{K}} $ . 
+
+ A.1 Kernel-Target Alignment 
+
+ The (uncentered) kernel-target alignment between a kernel matrix $ {\bm{K}} $ and a target matrix $ {\bm{Y}} $ is [ 8 ] 
+
+ $ \displaystyle A({\bm{K}},{\bm{Y}})=\frac{\langle{\bm{K}},{\bm{Y}}\rangle_{F}}{\|{\bm{K}}\|_{F}\,\|{\bm{Y}}\|_{F}},\qquad{\bm{Y}}=\begin{cases}yy^{\top},&\text{binary labels }y,\\
+\big(\mathbb{1}[y_{i}=y_{j}]\big)_{ij},&C>2\ \text{classes},\end{cases} $ 
+
+ (10) 
+
+ and QGK minimizes $ \mathcal{L}_{\mathrm{KTA}}=1-A({\bm{K}},{\bm{Y}}) $ w.r.t. the projection parameters $ (W,b) $ ( Eq. 6 ).
+For binary tasks, we use the labels $ y\in\{0,1\}^{n} $ directly, so that $ \langle{\bm{K}},yy^{\top}\rangle_{F}=\sum_{y_{i}=y_{j}=1}{\bm{K}}_{ij} $ : increasing the alignment increases the similarities among positive-class samples relative to the overall kernel magnitude, and since $ \|{\bm{K}}\|_{F} $ also grows with cross-class similarities, it discourages them indirectly.
+The symmetric encoding $ s=2y-1\in\{-1,+1\}^{n} $ gives $ \langle{\bm{K}},ss^{\top}\rangle_{F}=\sum_{s_{i}=s_{j}}{\bm{K}}_{ij}-\sum_{s_{i}\neq s_{j}}{\bm{K}}_{ij} $ and penalizes cross-class similarity explicitly; it is a natural alternative. 
+
+ Relation to the SVM 
+
+ The original guarantees of Cristianini et al. [8] concern a simple Parzen-window classifier and do not imply optimality, or even monotone improvement, for an SVM trained on the aligned kernel.
+The connection to SVMs is geometric: the quadratic term of the dual ( 9 ) depends on the kernel only through $ yy^{\top}\odot{\bm{K}} $ , which is exactly the matrix whose entries KTA aggregates.
+A kernel that is well aligned with $ {\bm{Y}} $ therefore tends to induce a feature-space geometry in which the classes are easier to separate.
+However, KTA does not account for which samples become support vectors, for the regularization $ C $ , for the bias term, or for directional within-class variation, so maximizing the empirical KTA does not in general minimize the SVM training or test error.
+We therefore use KTA as a smooth, computationally cheap, and classifier-agnostic surrogate that acts directly on the kernel geometry and preserves the two-stage interpretation of QGK (kernel selection, then standard SVM fitting). 
+
+ Alternatives 
+
+ Objectives that match the downstream predictor more closely include cross-validated classification loss, margin-based objectives (e.g., radius–margin bounds), and differentiable validation losses through the SVM solution.
+These introduce a classifier-dependent bilevel optimization problem that requires repeated SVM fitting or differentiation through the solver, and they make the contribution of the learned kernel geometry less transparent.
+Centered alignment [ 7 ] removes the influence of the kernel’s mean and is a drop-in alternative (implemented as cta in our code). 
+
+ A.2 Meyer–Wallach Entanglement 
+
+ For a pure $ \eta $ -qubit state $ \ket{\psi} $ , the Meyer–Wallach measure [ 24 ] is 
+
+ $ \displaystyle Q(\ket{\psi})=2\Big(1-\frac{1}{\eta}\sum_{j=1}^{\eta}\Tr\big(\rho_j^2\big)\Big), $ 
+
+ (11) 
+
+ where $ \rho_{j} $ is the reduced density matrix of qubit $ j $ obtained by tracing out all other qubits.
+ $ Q $ ranges from $ 0 $ for product states to $ 1 $ for maximally entangled states such as GHZ states.
+Following Sim et al. [41] , the entanglement capability of a feature map is the average of $ Q $ over embeddings of random inputs.
+We use it as a diagnostic of the embedding capacity, not as a predictor of classification accuracy.
+Our implementation uses the equivalent formulation of Meyer and Wallach [24] via generalized cross products of the two $ 2^{\eta-1} $ -dimensional branches $ \iota_{j}(0)\ket{\psi} $ , $ \iota_{j}(1)\ket{\psi} $ obtained by fixing qubit $ j $ . 
+
+ Spectral concentration 
+
+ The expressibility diagnostic of Fig. 2c is the KL divergence between the normalized eigenvalue spectrum of $ {\bm{K}} $ and the uniform distribution; it is defined and analyzed in Appendix F.1 . 
+
+ Appendix B Extended Related Work 
+
+ Embedding Processes 
+
+ Quantum kernel methods depend critically on the embedding of classical data into quantum states.
+Standard encodings typically use fixed mappings, such as basis encoding , or more compact schemes, such as amplitude encoding , where a normalized vector is embedded in the amplitudes of a quantum state. While amplitude encoding represents exponentially large vectors using only $ \eta $ qubits, its practical use is limited by costly state preparation and reduced expressivity unless followed by complex unitaries  [ 42 , 40 , 38 , 13 ] .
+ Angle encodings instead map real-valued inputs to single-axis rotations (e.g., $ R_{X} $ , $ R_{Z} $ ) and form the basis of many variational quantum circuits. Their expressivity can be enhanced via data reuploading   [ 32 ] , enabling Fourier-like function approximation  [ 17 ] . The Quantum Embedding Kernel (QEK)  [ 14 ] builds on this principle by optimizing KTA, but remains restricted to axis-aligned and fixed-circuit encoding structures.
+Recent work has explored more expressive multi-axis and multi-qubit embeddings. In this context, our VGGs provide a structured generalization of multi-qubit angle encoding. Rather than associating each input with a single rotation axis, VGGs construct unitaries from grouped, algebraically structured combinations of Hermitian generators spanning $ \mathfrak{su}(2^{\eta}) $ . The resulting transformations implement data-dependent, multi-axis, and entangling operations, enabling substantially higher expressivity per parameter and per qubit. This positions VGGs between fixed rotational embeddings and full Hamiltonian variational models, making them particularly suitable for kernel learning under qubit constraints. 
+
+ Hybrid QML 
+
+ Hybrid quantum–classical learning approaches augment quantum models with classical pre- and postprocessing to compensate for limited hardware capabilities. While this enables scalability to larger datasets, it often obscures the relative contributions of classical and quantum components  [ 2 , 19 ] . This issue is especially pronounced in Dressed Quantum Circuits (DQC)  [ 22 ] , where expressive classical networks surround the quantum circuit, making it difficult to attribute performance gains.
+ Neural Quantum Embeddings (NQE)  [ 15 ] also learn data-dependent embeddings by training a nonlinear classical network to output parameters for a fixed ZZ/rotation-based feature map, optimizing state separability via a fidelity loss.
+ Hardware Efficient Embeddings (HEE)  [ 44 ] arrange input-dependent rotations in layered circuits interleaved with entangling gates, yielding expressive and hardware-compatible embeddings. However, they scale only linearly with qubit count and can suffer from kernel concentration effects. Dimensionality reduction is therefore typically performed via PCA.
+ Projected Quantum Kernels (PQK)  [ 13 ] extract quantum features via the one-particle reduced density matrix and then apply a classical kernel, again relying on a fixed quantum feature extraction procedure combined with classical postprocessing.
+In contrast, QGK supports high-dimensional inputs through grouped Hamiltonian encoding and adapts the kernel geometry to the task using a classical affine projection that determines the generator weights.
+As a result, QGK employs no nonlinear classical processing, so that the nonlinearity of the model stems solely from the quantum kernel.
+Also, QGK does not rely on variational training of quantum circuit parameters: the quantum embedding is fixed by construction, and only the linear projection is optimized via KTA.
+This avoids the standard setting in which barren plateaus arise, i.e., the direct optimization of deep variational circuit parameters.
+It does not, however, rule out concentration-induced trainability issues of the resulting quantum kernel [ 44 ] , since the KTA gradients w.r.t. the projection parameters are propagated through quantum kernel evaluations.
+We therefore interpret the stable KTA convergence observed in our experiments as evidence of trainability in the studied low-qubit regime ( $ \eta\leq 4 $ ), and leave an asymptotic gradient-variance analysis to future work.
+This separation of responsibilities is central to QGK: the architecture is designed so that classical alignment and quantum feature generation play distinct, interpretable roles. 
+
+ Quantum Architecture Search 
+
+ Several approaches optimize quantum embeddings by searching over circuit structures, feature maps, or data-encoding architectures, for example, through reinforcement learning [ 36 , 1 ] , evolutionary search [ 31 , 43 ] , or automated architecture selection [ 16 ] .
+These methods address a complementary design problem: they treat the embedding architecture itself as the object of search.
+QGK instead fixes a Lie-algebraically motivated generator family and learns how data activate this family through an affine kernel-selection interface. 
+
+ Generator-based approaches 
+
+ Generator-based formulations of quantum computing have recently gained attention as an alternative to gate-centric parameterizations.
+Most notably, SUN-VQC  [ 6 ] writes variational quantum circuits as single exponentials of symmetry-restricted Lie subalgebras, which reduces the dynamical Lie algebra and improves gradient behavior.
+Related Lie-algebraic perspectives underpin analyses of expressivity and trainability  [ 3 , 9 , 34 ] and symmetry-constrained architectures  [ 37 , 27 ] .
+QGK builds on the same algebraic foundation for a different model class: a quantum kernel family whose generator coefficients are set by the input, instead of a variational classifier with free circuit parameters.
+To our knowledge, grouped Lie-algebraic generators have not previously been used to define a trainable quantum kernel family.
+Due to the fundamentally different algebraic structure of quantum operators, no direct analog of such generator-based constructions exists in classical machine learning  [ 5 ] . 
+
+ Appendix C Deriving the Generator Basis 
+
+ This appendix details the construction of the Hermitian generator set $ \mathfrak{H} $ used by QGK.
+For $ \eta $ qubits, the Hilbert space dimension is $ N=2^{\eta} $ , and the relevant operator algebra is $ \mathfrak{su}(N) $ , whose dimension is $ N^{2}-1=4^{\eta}-1 $ .
+We use the standard generalized Gell–Mann construction  [ 4 ] , which generalizes the three Pauli matrices ( $ N=2 $ ) and the eight Gell–Mann matrices ( $ N=3 $ ) to arbitrary dimension $ N $ , yielding a complete traceless Hermitian basis that can equivalently be expressed in the Pauli-string basis (defined in Appendix A ).
+Let $ E_{rc}\in\mathbb{C}^{N\times N} $ denote the matrix unit with a single nonzero entry, $ (E_{rc})_{ij}=\delta_{ir}\delta_{jc} $ .
+The generator set consists of three families. 
+
+ Definition C.1 (Symmetric off-diagonal generators) . 
+
+ $ \displaystyle\mathfrak{H}^{(S)}=\left\{h^{(S)}_{r,c}\;\middle|\;0\leq r 
+
+ (12) 
+
+ Definition C.2 (Antisymmetric off-diagonal generators) . 
+
+ $ \displaystyle\mathfrak{H}^{(A)}=\left\{h^{(A)}_{r,c}\;\middle|\;0\leq r 
+
+ (13) 
+
+ Together, the symmetric and antisymmetric generators describe coherent transitions between computational basis states $ \ket{r} $ and $ \ket{c} $ and account for all off-diagonal degrees of freedom.
+For a single qubit ( $ N=2 $ ), $ h^{(S)}_{0,1}=\sigma_{x} $ and $ h^{(A)}_{0,1}=\sigma_{y} $ . 
+
+ Definition C.3 (Diagonal traceless generators) . 
+
+ $ \displaystyle\mathfrak{H}^{(D)}=\left\{h^{(D)}_{k}\;\middle|\;k\in\{1,\dots,N-1\}\right\}\text{, with}\quad h^{(D)}_{k}=\sqrt{\frac{2}{k(k+1)}}\left(\sum_{m=0}^{k-1}E_{mm}-kE_{kk}\right). $ 
+
+ (14) 
+
+ These form the diagonal Cartan part of the generalized Gell–Mann basis; for $ N=2 $ , $ h^{(D)}_{1}=\sigma_{z} $ , so that $ \mathfrak{H}=\{\sigma_{x},\sigma_{y},\sigma_{z}\} $ recovers the Pauli matrices.
+The full generator set is
+ $ \mathfrak{H}=\mathfrak{H}^{(S)}\cup\mathfrak{H}^{(A)}\cup\mathfrak{H}^{(D)} $ .
+It contains $ 2\binom{N}{2}+(N-1)=N^{2}-1=4^{\eta}-1 $ linearly independent traceless Hermitian matrices.
+With the normalization in Eq. 14 , the generators satisfy the Hilbert–Schmidt orthogonality relation 
+
+ $ \displaystyle\Tr(h_i h_j)=2\delta_{ij}. $ 
+
+ (15) 
+
+ Proposition C.4 (Generator coverage) . 
+
+ The set $ \mathfrak{H} $ spans the space of traceless Hermitian operators on $ \mathbb{C}^{2^{\eta}} $ and therefore provides a Hermitian generator basis for $ \mathfrak{su}(2^{\eta}) $ .
+Moreover, each $ h\in\mathfrak{H} $ can be expressed as a real linear combination of traceless Pauli strings. 
+
+ Proof. 
+
+ The symmetric, antisymmetric, and diagonal generators are the generalized Gell–Mann basis of traceless Hermitian $ N\times N $ matrices.
+Their number equals $ N^{2}-1 $ , matching $ \dim\mathfrak{su}(N) $ , and their Hilbert–Schmidt orthogonality implies linear independence.
+Hence they span the full traceless Hermitian operator space.
+For qubit systems with $ N=2^{\eta} $ , traceless Pauli strings $ P=\sigma_{a_{1}}\otimes\cdots\otimes\sigma_{a_{\eta}}\neq\mathbb{I}^{\otimes\eta} $ , $ a_{k}\in\{0,x,y,z\} $ , also form a complete orthogonal basis of this space.
+Therefore every generator in $ \mathfrak{H} $ admits a real Pauli-string decomposition.
+∎ 
+
+ Under multiplication by $ -i $ , these Hermitian generators correspond to anti-Hermitian elements of $ \mathfrak{su}(N) $ , visualized in Fig. 4 for $ \eta=3 $ . Exponentiating their real linear combinations yields unitary operations in $ SU(N) $ .
+Algorithmically, the basis is constructed by: 
+
+ Algorithm 1 Construction of $ \mathfrak{su}(2^{\eta}) $ Generators 
+
+ 0: 
+
+  Number of qubits $ \eta $ 
+
+ 0: 
+
+  Set of generators $ \mathfrak{H}\leftarrow\emptyset $ $ \vartriangleright $ Initialize empty generator set. 
+
+ 1: 
+
+   $ H\leftarrow 2^{\eta} $ $ \vartriangleright $ Compute Hilbert space dimension. 
+
+ 2: 
+
+   for $ (r,c)\in\{(r,c)\mid 0\leq r do $ \vartriangleright $ Off-diagonal generators. 
+
+ 3: 
+
+    $ \mathfrak{H}\leftarrow\mathfrak{H}\cup\{E_{rc}+E_{cr}\} $ $ \vartriangleright $ Symmetric ( Eq. 12 ) 
+
+ 4: 
+
+    $ \mathfrak{H}\leftarrow\mathfrak{H}\cup\{-i(E_{rc}-E_{cr})\} $ $ \vartriangleright $ Antisymmetric ( Eq. 13 ) 
+
+ 5: 
+
+   end for 
+
+ 6: 
+
+   for $ k\in\{1,2,\dots,H-1\} $ do $ \vartriangleright $ Diagonal (Cartan) generators. 
+
+ 7: 
+
+    $ \mathfrak{H}\leftarrow\mathfrak{H}\cup\left\{\sqrt{2/(k(k+1))}\left(\sum_{m=0}^{k-1}E_{mm}-kE_{kk}\right)\right\} $ $ \vartriangleright $ Traceless diagonal ( Eq. 14 ) 
+
+ 8: 
+
+   end for 
+
+ (a) $ h^{(S)}_{0,2} $ 
+
+ (b) $ h^{(A)}_{0,2} $ 
+
+ (c) $ h^{(D)}_{2} $ 
+
+ (d) $ \mathfrak{H}^{(S)} $ 
+
+ (e) $ \mathfrak{H}^{(A)} $ 
+
+ (f) $ \mathfrak{H}^{(D)} $ 
+
+ (g) $ \mathfrak{H} $ 
+
+ Figure 4: Generator-family heatmaps for $ \eta=3 $ qubits, illustrating: the characteristic structure of the three generalized Gell–Mann generator families: symmetric real off-diagonal transitions, antisymmetric imaginary off-diagonal transitions, and traceless diagonal directions, the unweighted aggregate ( $ \sum h $ ) of all symmetric generators $ \mathfrak{H}^{(S)} $ , all antisymmetric generators $ \mathfrak{H}^{(A)} $ , and all diagonal $ \mathfrak{H}^{(D)} $ generators, and how these families jointly cover the available traceless Hermitian operator structure from which VGGs are formed.
+Colors encode the complex entries of the displayed operators, with magnitude and phase mapped to the green–blue color interpolation used throughout the visualization.
+This visualization should be read as an operator-structure view of the generator basis; the affine projection introduced later assigns input-dependent weights to grouped versions of these directions.
+
+ Appendix D Generator Grouping 
+
+ The generator construction in Appendix C yields $ |\mathfrak{H}|=4^{\eta}-1 $ elementary Hermitian generators.
+Assigning one independent coefficient to every generator exposes the full algebraic basis, but is impractical for growing $ \eta $ .
+QGK therefore groups elementary generators into Variational Generator Groups (VGGs), each defining one structured embedding direction. 
+
+ Grouping factor. 
+
+ Let $ \Gamma_{\eta} $ denote the number of elementary generators per group.
+We set 
+
+ $ \displaystyle g=\frac{|\mathfrak{H}|}{\Gamma_{\eta}},\qquad\Gamma_{\eta}=\begin{cases}2\Gamma_{\eta-1}+1,&\eta>2\text{ and }\eta\text{ odd},\\
+2\Gamma_{\eta-1}-1,&\eta>2\text{ and }\eta\text{ even},\\
+1,&\eta\leq 2.\end{cases} $ 
+
+ (16) 
+
+ This yields the group count used in Eq. 2 : $ g=3\cdot 2^{\eta}-6\cdot(\eta\bmod 2)+3 $ .
+For this choice, $ \Gamma_{\eta} $ divides $ |\mathfrak{H}| $ exactly (e.g., $ 15=15\cdot 1 $ , $ 63=21\cdot 3 $ , $ 255=51\cdot 5 $ , $ 1023=93\cdot 11 $ ), so the groups form a strict partition with equal sizes.
+For group counts that do not divide $ |\mathfrak{H}| $ (used only in the grouping ablation, Appendix E ), our implementation assigns $ \lfloor|\mathfrak{H}|/g\rfloor $ generators to each group and leaves the remaining $ |\mathfrak{H}|\bmod g $ generators unassigned.
+Thus, the number of exposed embedding directions grows with qubit number, but remains substantially smaller than the full generator count $ 4^{\eta}-1 $ . 
+
+ Algorithm 2 Construction of Variational Generator Groups (VGGs) 
+
+ 0: 
+
+  Generator set $ \mathfrak{H} $ ( Alg. 1 ), number of qubits $ \eta $ and groups $ g $ , projection width $ w\in[0,\eta] $ 
+
+ 0: 
+
+  Grouped generators $ \hat{{\bm{H}}}\leftarrow\mathbf{0}_{(g,H,H)} $ $ \vartriangleright $ Initialize empty VGGs with $ H\leftarrow 2^{\eta} $ . 
+
+ 1: 
+
+  Construct ordering $ idx $ by alternating symmetric ( 12 ) and antisymmetric ( 13 ) generators and inserting the diagonal generators ( 14 ) evenly.
+
+ 2: 
+
+   $ \Gamma\leftarrow\lfloor|\mathfrak{H}|/g\rfloor $ ,  $ s\leftarrow(w/\eta)\cdot g $ $ \vartriangleright $ Generators per group and target stride (width-controlled). 
+
+ 3: 
+
+   $ perm\leftarrow\left\langle\left\lfloor j+s\cdot l\right\rfloor\right\rangle_{j=0,\dots,g-1;\;l=0,\dots,\Gamma-1} $ $ \vartriangleright $ Strided assignment. 
+
+ 4: 
+
+   if $ perm $ is not a permutation of $ \{0,\dots,|\mathfrak{H}|-1\} $ or $ \Gamma=1 $ then 
+
+ 5: 
+
+    $ s^{\prime}\leftarrow\max\!\big(1,\,2^{\lfloor\log_{2}\max(1,s)\rfloor}\big) $ ,  $ perm\leftarrow\left\langle(k\cdot s^{\prime})\bmod|\mathfrak{H}|\right\rangle_{k=0}^{|\mathfrak{H}|-1} $ $ \vartriangleright $ Bijective, as $ |\mathfrak{H}|=4^{\eta}-1 $ is odd. 
+
+ 6: 
+
+   end if 
+
+ 7: 
+
+   $ idx\leftarrow idx[perm] $ $ \vartriangleright $ Apply stride permutation. 
+
+ 8: 
+
+   for $ (i,j)\in[0,g[\;\times\;[0,\Gamma[ $ do $ \vartriangleright $ Merge generators into groups. 
+
+ 9: 
+
+    $ \hat{{\bm{H}}}[i]\leftarrow\hat{{\bm{H}}}[i]+\mathfrak{H}[idx[i\cdot\Gamma+j]] $ $ \vartriangleright $ Select permuted index and merge. 
+
+ 10: 
+
+   end for 
+
+ Grouped operators. 
+
+ Given a strict partition $ \{\mathcal{G}_{j}\}_{j=1}^{g} $ of $ \mathfrak{H} $ , each VGG is defined as $ \hat{{\bm{H}}}_{j}=\sum_{h_{l}\in\mathcal{G}_{j}}h_{l} $ (cf. Eq.  1 ).
+The QGK unitary then uses the single-exponential construction: 
+
+ $ \displaystyle\hat{{\bm{U}}}_{\bm{\phi}(x)}=\exp\left(-i\sum_{j=1}^{g}\bm{\phi}_{j}(x)\hat{{\bm{H}}}_{j}\right) $ 
+
+ (17) 
+
+ This is the formal feature map used throughout the paper.
+The grouped construction should therefore be understood as a structured compression of the generator basis, not as a mechanism for eliminating non-commutativity or simplifying derivatives of the exponential. 
+
+ Projection width. 
+
+ The grouping assignment is controlled by a projection width $ w $ , which determines the stride with which generators are assigned to groups.
+Small strides keep nearby generators together, whereas wider strides mix structurally different generator types across groups.
+The latter can improve parameter identifiability because each grouped operator combines more diverse directions of the Lie algebra.
+The construction is implemented by ordering generators across the symmetric, antisymmetric, and diagonal families, and assigning them to groups by a deterministic stride permutation. 
+
+ Robustness of grouping. 
+
+ The grouping is non-degenerate as long as the groups form a strict partition of $ \mathfrak{H} $ and each group is non-empty.
+Under these conditions, all elementary generator directions are used exactly once.
+Let $ M\in\{0,1\}^{|\mathfrak{H}|\times g} $ be the group-assignment matrix with $ M_{lj}=1 $ if $ h_{l}\in\mathcal{G}_{j} $ and $ 0 $ otherwise.
+Because the groups are disjoint and non-empty, each column of $ M $ has disjoint support, and the grouped operators are linearly independent whenever the corresponding columns are nonzero. 
+
+ Proposition D.1 (Linear independence under strict grouping) . 
+
+ Let $ \mathfrak{H} $ be a linearly independent generator basis and let $ \{\mathcal{G}_{i}\}_{i=1}^{g} $ be a strict partition of $ \mathfrak{H} $ with non-empty groups.
+Then the grouped operators $ \hat{{\bm{H}}}_{i}=\sum_{h_{j}\in\mathcal{G}_{i}}h_{j} $ are linearly independent. 
+
+ Proof. 
+
+ Assume $ \sum_{i=1}^{g}a_{i}\hat{{\bm{H}}}_{i}=0 $ .
+Substituting the grouped operators yields
+ $ \sum_{i=1}^{g}a_{i}\sum_{h_{j}\in\mathcal{G}_{i}}h_{j}=0 $ .
+Since the groups form a strict partition, each elementary generator $ h_{j} $ appears in exactly one group.
+Thus, the coefficient of every $ h_{j}\in\mathcal{G}_{i} $ is $ a_{i} $ .
+Because $ \mathfrak{H} $ is linearly independent, all coefficients must vanish, and therefore $ a_{i}=0 $ for all $ i $ .
+Hence the grouped operators are linearly independent.
+∎ 
+
+ This result does not imply that grouping preserves the full span of $ \mathfrak{H} $ when $ g 
+
+ Appendix E Grouping Hyperparameter Analysis 
+
+ The Variational Generator Group (VGG) construction (Alg.  2 ) introduces two key hyperparameters:
+(1) the number of generators per group, controlled by the number of groups $ g $ (cf., Eqs.  2 and 16 ), and 
+ (2) the projection width $ w $ , which determines how generators are assigned to groups (wide, medium, or narrow stride).
+This section analyzes how these hyperparameters influence the theoretical properties of the QGK, including entanglement capacity and expressibility (Fig.  5 , Tab. 2 ), compiled depth (Tab.  3 ), and their empirical impact on downstream learning performance (Tab.  4 ).
+Fig.  5b shows a visual comparison between wide and narrow projections widths for $ g=4 $ groups and $ \eta=3 $ .
+Increasing $ w $ changes the stride with which elementary generators are assigned to groups, producing broader mixtures of generator directions while leaving the underlying generator basis unchanged. 
+
+ (a) Entanglement 
+
+ (b) Projection heatmaps 
+
+ (c) Expressibility 
+
+ (d) Group Size 
+
+ Figure 5: VGG grouping analysis and comparison regarding
+ the entanglement capability by means of the Meyer-Wallach measure and the
+expressibility by means of the spectral concentration, across four input scalings: linear ( $ g=\eta $ , left) yielding the most generators per group, quadratic ( $ g=\eta^{2} $ ), exponential ( $ g $ according to Eqs.  2 and 16 ), and all (right) using the maximum available input dimensions, i.e., the total number of generators $ 4^{\eta}-1 $ and three projection widths: the default $ w=\eta $ causing a wide stride, i.e., assignment of distant generators to groups, $ w=1 $ , causing a medium stride, and $ w=0 $ , causing a narrow stride; QEK, HEE, and PQK (where their input capacity matches the scaling) and the static RBF and linear kernels serve as references. shows a comparison of spectral concentration across group sizes $ g\in[15,60,240] $ , averaged over projection widths ( $ w\in\{0,\,1,\,\eta\} $ ), with error bars indicating the standard deviation.
+ visualizes VGG grouping for $ \eta=3 $ qubits with $ g=4 $ groups.
+Rows correspond to increasing projection widths (narrow to wide stride), and columns show the grouped operators. The heatmaps show the complex structure of each grouped Hermitian operator $ \hat{{\bm{H}}}_{i} $ . 
+
+ Entanglement Capacity 
+
+ Fig. 5a shows that QGK maintains stable entanglement capabilities across projection widths for the exponential (default) and full groupings.
+Variance decreases with increasing numbers of qubits and groups, demonstrating robustness as system size grows.
+With the default exponential grouping and with all $ 4^{\eta}-1 $ generators, the entanglement of all projection widths converges towards the Haar-random value as $ \eta $ grows; differences between widths are largest for few inputs (linear and quadratic scaling), where the sparse projection leaves the circuit underparameterized. 
+
+ Expressivity 
+
+ Fig. 5c shows that the expressibility of the QGK behaves overall robustly across different projection widths and numbers of qubits, particularly when using the suggested exponential scaling.
+Finally, Fig. 5d and Tab. 2 summarize the effect of different grouping configurations on kernel expressivity, showing three key insights:
+(1) QGK expressivity is highly robust across projection widths, with only minor variation between $ w\in\{0,1,\eta\} $ , even as the number of qubits and group sizes change.
+(2) Expressivity increases systematically with system size, reflecting the growing representational capacity of larger generator sets.
+(3) Coarser groupings (i.e., fewer groups with more generators per group) consistently yield higher expressivity, i.e., lower spectral concentration ( Fig. 5d ), indicating that merging diverse generators enhances the attainable unitary transformation.
+Note that downstream accuracy shows the opposite trend ( Tab. 4 ): finer groupings expose more independently weighted directions to the KTA-trained projection. 
+
+ Table 2: Sensitivity of kernel expressivity to projection width: Absolute deviations $ |s_{w,\eta}-\bar{s}_{\eta}| $ of kernel expressivity scores $ s $ across projection widths $ w\in\{0,1,\eta\} $ , evaluated for $ \eta $ qubits under different input scalings (i.e., varying the number of generators per group). 
+
+ Scaling 
+ Width 
+ $ \eta={1} $ 
+ $ \eta={2} $ 
+ $ \eta={3} $ 
+ $ \eta={4} $ 
+ $ \eta={5} $ 
+ $ \eta={6} $ 
+ Total $ \downarrow $ 
+
+ Quadratic (like QEK) 
+
+ 1 inputs 
+ 4 inputs 
+ 9 inputs 
+ 16 inputs 
+ 25 inputs 
+ 36 inputs 
+ - 
+
+ $ 0 $ 
+ $ 0.19 $ 
+ $ 0.07 $ 
+ $ 0.22 $ 
+ $ 0.08 $ 
+ $ 0.14 $ 
+ $ 0.70 $ 
+ $ 1.41 $ 
+
+ $ 1 $ 
+ $ 0.10 $ 
+ $ 0.03 $ 
+ $ 0.13 $ 
+ $ 0.15 $ 
+ $ 0.07 $ 
+ $ 0.29 $ 
+ $ 0.78 $ 
+
+ $ \eta $ 
+ $ 0.10 $ 
+ $ 0.04 $ 
+ $ 0.35 $ 
+ $ 0.07 $ 
+ $ 0.07 $ 
+ $ 0.40 $ 
+ $ 1.04 $ 
+
+ Exponential (like QGK) 
+
+ 3 inputs 
+ 15 inputs 
+ 21 inputs 
+ 51 inputs 
+ 93 inputs 
+ 195 inputs 
+ - 
+
+ $ 0 $ 
+ $ 0.12 $ 
+ $ 0.16 $ 
+ $ 0.05 $ 
+ $ 0.17 $ 
+ $ 0.08 $ 
+ $ 0.30 $ 
+ $ 0.88 $ 
+
+ $ 1 $ 
+ $ 0.06 $ 
+ $ 0.05 $ 
+ $ 0.03 $ 
+ $ 0.08 $ 
+ $ 0.15 $ 
+ $ 0.15 $ 
+ $ 0.51 $ 
+
+ $ \eta $ 
+ $ 0.06 $ 
+ $ 0.10 $ 
+ $ 0.08 $ 
+ $ 0.24 $ 
+ $ 0.06 $ 
+ $ 0.15 $ 
+ $ 0.69 $ 
+
+ All $ 4^{\eta}-1 $ Generators 
+
+ 3 inputs 
+ 15 inputs 
+ 63 inputs 
+ 255 inputs 
+ 1023 inputs 
+ 4095 inputs 
+ - 
+
+ $ 0 $ 
+ $ 0.00 $ 
+ $ 0.16 $ 
+ $ 0.03 $ 
+ $ 0.04 $ 
+ $ 0.02 $ 
+ $ 0.00 $ 
+ $ 0.26 $ 
+
+ $ 1 $ 
+ $ 0.00 $ 
+ $ 0.05 $ 
+ $ 0.06 $ 
+ $ 0.01 $ 
+ $ 0.01 $ 
+ $ 0.01 $ 
+ $ 0.14 $ 
+
+ $ \eta $ 
+ $ 0.00 $ 
+ $ 0.10 $ 
+ $ 0.09 $ 
+ $ 0.03 $ 
+ $ 0.02 $ 
+ $ 0.01 $ 
+ $ 0.25 $ 
+
+ Compiled Circuit Depth 
+
+ Tab. 3 reports the compiled depths on IBM’s Heron r2 architecture ( FakeFez , optimization level 3).
+Across all projection widths and input scaling rules, depth variations are negligible.
+This is expected because the underlying set of generators remains identical; only their groupings differ, and the transpiler resynthesizes the resulting unitary, whose size is set by $ \eta $ alone.
+Thus, VGG rearrangements do not materially affect the gate count for fixed hardware constraints. 
+
+ Performance variation 
+
+ Tab. 4 summarizes downstream classification accuracy under different grouping configurations for representative benchmarks ( moons , bank , MNIST ).
+On moons , the quadratic and the full grouping perform comparably ( $ 95.0 $ – $ 97.5\% $ ), while the linear grouping performs worst ( $ 90.0 $ – $ 90.6\% $ ).
+On bank ( $ n=200 $ ), all configurations lie within each other’s confidence intervals except the linear grouping with $ w\in\{0,1\} $ ( $ 60.0\% $ ).
+On MNIST ( $ \eta=4 $ , $ n=1000 $ ), accuracy increases with the number of groups, from $ 81 $ – $ 82\% $ for $ g=16 $ over $ 87\% $ for the default $ g=51 $ to $ 90 $ – $ 91\% $ with one group per generator ( $ g=255 $ ), while the projection width changes the accuracy by at most one point.
+Full-generator scaling thus offers a moderate gain over the exponential scaling on MNIST , at five times as many VGG coefficients and significantly higher classical simulation costs. 
+
+ Table 3: Mean compiled depth (two-qubit gates) of the kernel circuit $ {\bm{U}}^{\dagger}(x^{\prime}){\bm{U}}(x) $ , compiled as a unitary to IBM Heron r2 ( FakeFez ) with optimization level 3 over eight random input pairs, for different generator grouping strategies: Quadratic ( $ Q=\eta^{2} $ , matching QEK capacity), Exponential ( $ g=3(2^{\eta}-2(\eta\bmod 2)+1) $ , as per Eq. 2 ), and All ( $ |\mathfrak{H}|=4^{\eta}-1 $ , i.e., one group per generator). With state compilation ( Appendix A ), all configurations need a depth of $ 16 $ ( $ 3 $ two-qubit gates) for $ \eta=2 $ and $ 132 $ ( $ 30 $ ) for $ \eta=4 $ . 
+
+ Dataset 
+ Groups 
+ Generators per Group 
+ $ w=0 $ 
+ $ w=1 $ 
+ $ w=\eta $ 
+
+ moons ( $ \eta=2 $ ) 
+ Q ( $ 4 $ ) 
+ $ 3 $ 
+ $ 20\ (4) $ 
+ $ 20\ (4) $ 
+ $ 20\ (4) $ 
+
+ $ g=|\mathfrak{H}| $ ( $ 15 $ ) 
+ $ 1 $ 
+ $ 20\ (4) $ 
+ $ 20\ (4) $ 
+ $ 20\ (4) $ 
+
+ MNIST ( $ \eta=4 $ ) 
+ Q ( $ 16 $ ) 
+ $ 15 $ 
+ $ 1319\ (396) $ 
+ $ 1319\ (396) $ 
+ $ 1322\ (396) $ 
+
+ g ( $ 51 $ ) 
+ $ 5 $ 
+ $ 1321\ (396) $ 
+ $ 1314\ (396) $ 
+ $ 1321\ (396) $ 
+
+ $ |\mathfrak{H}| $ ( $ 255 $ ) 
+ $ 1 $ 
+ $ 1320\ (396) $ 
+ $ 1321\ (396) $ 
+ $ 1323\ (396) $ 
+
+ Table 4: Empirical Hyperparameter Sensitivity of QGK: Final classification accuracy in % (mean and 95% confidence interval over eight seeds) on three selected $ d $ -dimensional benchmarks, with $ \Gamma $ generators per group, comparing three projection widths: narrow ( $ w=0 $ ), medium ( $ w=1 $ ), and wide ( $ w=\eta $ , grouping distant generators), across different group scaling regimes relative to the number of qubits $ \eta $ : Linear ( $ \eta $ groups), Quadratic ( $ Q=\eta^{2} $ , comparable to QEK capacity), Exponential ( $ g=3(2^{\eta}-2(\eta\bmod 2)+1) $ , cf. Eq. 2 ; for $ \eta=2 $ , $ g=15=|\mathfrak{H}| $ ), and All ( $ |\mathfrak{H}|{=}4^{\eta}{-}1 $ , one group per generator). † $ \Gamma=\lfloor|\mathfrak{H}|/g\rfloor $ ; the remaining $ |\mathfrak{H}|\bmod g $ generators are not assigned ( Appendix D ). bank uses $ n=200 $ rows drawn without replacement from the full UCI dataset; MNIST uses the main configuration ( $ \eta=4 $ ) on a subset of $ n=1000 $ images. 
+
+ Dataset 
+ Groups / Inputs 
+ $ \Gamma $ 
+ $ w=0 $ 
+ $ w=1 $ 
+ $ w=\eta $ 
+
+ moons 
+ ( $ d=2 $ , $ \eta=2 $ , $ n=200 $ ) 
+
+ $ \eta=2 $ 
+ $ 7^{\dagger} $ 
+ $ 90.6\pm 4.7 $ 
+ $ 90.6\pm 4.7 $ 
+ $ 90.0\pm 4.5 $ 
+
+ $ Q=4 $ 
+ $ 3^{\dagger} $ 
+ $ 96.2\pm 4.9 $ 
+ $ 95.0\pm 3.2 $ 
+ $ 95.0\pm 3.2 $ 
+
+ $ |\mathfrak{H}|=g=15 $ 
+ $ 1 $ 
+ $ \mathbf{97.5\pm 3.2} $ 
+ $ 95.6\pm 4.1 $ 
+ $ 96.2\pm 3.7 $ 
+
+ bank 
+ ( $ d=16 $ , $ \eta=2 $ , $ n=200 $ ) 
+
+ $ \eta=2 $ 
+ $ 7^{\dagger} $ 
+ $ 60.0\pm 10.2 $ 
+ $ 60.0\pm 10.2 $ 
+ $ 68.8\pm 9.7 $ 
+
+ $ Q=4 $ 
+ $ 3^{\dagger} $ 
+ $ 71.2\pm 5.8 $ 
+ $ \mathbf{72.5\pm 9.2} $ 
+ $ 69.4\pm 9.1 $ 
+
+ $ |\mathfrak{H}|=g=15 $ 
+ $ 1 $ 
+ $ 67.5\pm 5.9 $ 
+ $ 71.2\pm 12.0 $ 
+ $ 69.4\pm 9.6 $ 
+
+ MNIST 
+ ( $ d=784 $ , $ \eta=4 $ , $ n=1000 $ ) 
+
+ $ Q=16 $ 
+ $ 15^{\dagger} $ 
+ $ 81.9\pm 2.4 $ 
+ $ 81.1\pm 3.8 $ 
+ $ 81.9\pm 4.8 $ 
+
+ $ g=51 $ 
+ $ 5 $ 
+ $ 87.2\pm 2.5 $ 
+ $ 87.0\pm 3.8 $ 
+ $ 86.9\pm 2.4 $ 
+
+ $ |\mathfrak{H}|=g=255 $ 
+ $ 1 $ 
+ $ \mathbf{90.5\pm 2.5} $ 
+ $ 90.4\pm 3.0 $ 
+ $ 89.5\pm 3.2 $ 
+
+ This confirms that the default exponential grouping rule provides a robust, well-balanced choice for elementary-generator coverage, non-degenerate grouped directions, and empirical accuracy. 
+
+ Appendix F Theoretical Characterization of Grouping Robustness 
+
+ We begin by analyzing the grouping strategy underlying the construction of the Variational Generator Groups (VGGs), which serve as building blocks of the Quantum Generator Kernel (QGK). A VGG is defined as a parameterized Hermitian operator constructed from a subset of a full Hermitian generator basis $ \mathfrak{H} $ : 
+
+ $ \hat{{\bm{H}}}_{j}=\sum_{l\in\mathcal{G}_{j}}h_{l},\quad h_{l}\in\mathfrak{H},\quad\mathcal{G}_{j}\subset\mathfrak{H}, $ 
+
+ (18) 
+
+ where $ \{\mathcal{G}_{1},\dots,\mathcal{G}_{g}\} $ forms a collection of groups. The full generator set $ \mathfrak{H} $ has size $ |\mathfrak{H}|=4^{\eta}-1 $ for $ \eta $ qubits, and the VGGs are composed into a parameterized unitary via: 
+
+ $ \hat{{\bm{U}}}_{\bm{\phi}}=\exp\left(\sum_{j=1}^{g}-i\cdot\bm{\phi}_{j}\cdot\hat{{\bm{H}}}_{j}\right). $ 
+
+ (19) 
+
+ Thus, each grouping defines a reduced grouped operator set
+ $ \mathfrak{H}^{\prime}=\{\hat{{\bm{H}}}_{1},\dots,\hat{{\bm{H}}}_{g}\} $ , where each grouped operator is a structured linear recombination of elements from $ \mathfrak{H} $ .
+Importantly, for $ g 
+
+ $ \mathcal{S}_{\mathcal{G}}=\mathrm{span}\{\hat{{\bm{H}}}_{1},\dots,\hat{{\bm{H}}}_{g}\}\subseteq\mathrm{span}(\mathfrak{H}), $ 
+
+ (20) 
+
+ with $ \dim(\mathcal{S}_{\mathcal{G}})\leq g $ .
+The role of grouping is therefore not to preserve all independent operator directions, but to compress the full generator basis into a smaller number of structured, trainably selectable directions while retaining coverage of all elementary generators as constituents of some group. 
+
+ Proposition F.1 (Subspace Induced by Generator Grouping) . 
+
+ Let $ \mathfrak{H}=\{h_{1},\dots,h_{D}\} $ be a linearly independent Hermitian generator basis with $ D=|\mathfrak{H}| $ , and let $ \{\mathcal{G}_{i}\}_{i=1}^{g} $ be a partition of $ \mathfrak{H} $ .
+Define grouped operators $ \hat{{\bm{H}}}_{i}=\sum_{h_{l}\in\mathcal{G}_{i}}h_{l} $ .
+Then 
+
+ $ \mathrm{span}\{\hat{{\bm{H}}}_{1},\dots,\hat{{\bm{H}}}_{g}\}\subseteq\mathrm{span}(\mathfrak{H}). $ 
+
+ (21) 
+
+ If all groups are non-empty and disjoint, the grouped operators are linearly independent and therefore span a $ g $ -dimensional subspace.
+This subspace equals $ \mathrm{span}(\mathfrak{H}) $ only in the ungrouped full-rank case $ g=D $ up to an invertible reparameterization. 
+
+ Proof. 
+
+ Each grouped operator $ \hat{{\bm{H}}}_{i} $ is a linear combination of elements of $ \mathfrak{H} $ , so its span is contained in $ \mathrm{span}(\mathfrak{H}) $ .
+To show linear independence under a strict non-empty partition, suppose $ \sum_{i=1}^{g}a_{i}\hat{{\bm{H}}}_{i}=0 $ .
+Substituting the grouped operators gives $ \sum_{i=1}^{g}a_{i}\sum_{h_{l}\in\mathcal{G}_{i}}h_{l}=0 $ .
+Because the groups are disjoint, each elementary generator $ h_{l} $ appears in exactly one group and has coefficient $ a_{i} $ for the unique group containing it.
+Since $ \mathfrak{H} $ is linearly independent, all elementary coefficients must vanish.
+Every group is non-empty, so this implies $ a_{i}=0 $ for all $ i $ .
+Thus, the grouped operators are linearly independent and span a $ g $ -dimensional subspace.
+If $ g 
+
+ Robustness Conditions 
+
+ Let us now state the necessary conditions for robustness more precisely: 
+
+ Definition F.2 (Robust Grouping Criteria) . 
+
+ A generator grouping $ \{\mathcal{G}_{i}\}_{i=1}^{g} $ is robust if: 
+
+ 1. 
+
+ Coverage: Each generator $ h_{l}\in\mathfrak{H} $ is assigned to exactly one group $ \mathcal{G}_{i} $ ; that is, the groups form a strict partition of $ \mathfrak{H} $ . 
+
+ 2. 
+
+ Non-degeneracy: Each group is non-empty, so the grouped operators $ \mathfrak{H}^{\prime}=\{\hat{{\bm{H}}}_{1},\dots,\hat{{\bm{H}}}_{g}\} $ are linearly independent. 
+
+ 3. 
+
+ Balanced compression: The groups have comparable cardinalities, avoiding pathological cases where most elementary generators are concentrated in only a few groups. 
+
+ Verifying the Proposed Grouping Scheme 
+
+ Our proposed grouping strategy ( Alg. 2 ) partitions the generator set $ \mathfrak{H} $ into $ g=|\mathfrak{H}|/\Gamma_{\eta} $ groups, with $ \Gamma_{\eta} $ scaling approximately exponentially in $ \eta $ (cf. Eq. 2 ).
+The generators are assigned using an interleaved family ordering followed by a width-controlled stride permutation.
+This changes which elementary generator directions are combined into each VGG, but it does not change the number of exposed grouped directions $ g $ .
+We now argue that this scheme satisfies the robustness criteria above: 
+
+ 1. 
+
+ Coverage. 
+By construction, every generator $ h_{j}\in\mathfrak{H} $ is assigned to exactly one group via a deterministic, non-overlapping index mapping. Therefore, the grouping is a strict partition: 
+
+ $ \bigcup_{i}\mathcal{G}_{i}=\mathfrak{H}\quad\text{and}\quad\mathcal{G}_{i}\cap\mathcal{G}_{j}=\emptyset\quad\text{for}\quad i\neq j. $ 
+
+ This guarantees that no elementary generator family is discarded.
+However, after grouping, the parameterizable operator space is the reduced subspace $ \mathcal{S}_{\mathcal{G}}=\mathrm{span}\{\hat{{\bm{H}}}_{1},\dots,\hat{{\bm{H}}}_{g}\} $ , whose dimension is at most $ g $ .
+Hence, for $ g 
+
+ 2. 
+
+ Linear Independence. 
+We define the group assignment matrix $ {\bm{M}}\in\mathbb{R}^{D\times g} $ , with $ D=|\mathfrak{H}| $ , where $ {\bm{M}}_{j,i}=1 $ if $ h_{j}\in\mathcal{G}_{i} $ and $ 0 $ otherwise.
+Since the groups $ \{\mathcal{G}_{i}\} $ form a strict partition of the linearly independent basis $ \{h_{j}\} $ , each column of $ {\bm{M}} $ has support on a disjoint subset of rows.
+Consequently, the columns of $ {\bm{M}} $ are linearly independent and $ \mathrm{rank}({\bm{M}})=g $ , implying that the grouped operators $ \{\hat{{\bm{H}}}_{i}\} $ are linearly independent.
+The specific grouping strategy, e.g., stride or ordering, does not affect linear independence, provided each group is non-empty and the groups form a strict partition of the basis. 
+
+ 3. 
+
+ Balanced Compression and Stride Robustness. 
+The default construction distributes generators approximately evenly across groups.
+The projection width controls which elementary generator directions are combined, but does not change the dimensionality of the exposed grouped subspace.
+As shown empirically in Appendix E , the induced kernel properties remain stable across tested stride values, suggesting that QGK is robust to the exact grouping assignment as long as coverage, non-degeneracy, and balanced compression are preserved. 
+
+ Proposition F.3 (Sufficient Condition for Linear Independence) . 
+
+ Let $ \mathfrak{H} $ be a linearly independent generator basis of dimension $ |\mathfrak{H}| $ , and let the grouping matrix $ {\bm{M}}\in\{0,1\}^{|\mathfrak{H}|\times g} $ have full column rank. If each group $ \mathcal{G}_{i} $ is non-empty and the grouping forms a partition, then the grouped operators $ \{\hat{{\bm{H}}}_{i}\} $ are linearly independent. 
+
+ In our default configuration with $ g=|\mathfrak{H}|/\Gamma_{\eta} $ (cf. Eq. 2 ), the grouping assignment uses every elementary generator exactly once and creates non-empty groups.
+Thus, the grouping matrix $ {\bm{M}} $ has full column rank, ensuring linear independence of the VGGs.
+This guarantees that the exposed grouped directions form a non-degenerate $ g $ -dimensional subspace of $ \mathrm{span}(\mathfrak{H}) $ , but it does not imply preservation of the full $ |\mathfrak{H}| $ -dimensional span when $ g 
+
+ Conclusion. 
+
+ The above analysis confirms that the default grouping scheme — using exponentially many groups ( $ g\sim 3\cdot 2^{\eta} $ as defined in Eq. 2 ) and a wide projection width — satisfies the revised robustness criteria.
+It yields a strict, balanced partition of the full Hermitian generator basis $ \mathfrak{H} $ , ensuring full elementary-generator coverage without redundancy.
+At the same time, grouping deliberately reduces the number of parameterizable operator directions from $ |\mathfrak{H}|=4^{\eta}-1 $ to $ g $ .
+Thus, grouping should be understood as controlled operator-space compression, not as full span preservation.
+This distinction is central to QGK.
+The grouped-generator family trades full Lie-algebraic parameterization for a compact set of structured embedding directions that can be selected by the affine projection.
+The empirical robustness observed across grouping strategies indicates that the induced kernel properties are stable under this compression, provided that all elementary generators are covered and the grouped operators remain non-degenerate.
+In contrast, alternative scaling rules, such as very small group counts, may underutilize the generator basis by exposing too few independent operator directions, thereby reducing the expressivity of the resulting feature map. 
+
+ Finally, we note that even when the group count equals the generator count ( $ g=|\mathfrak{H}| $ ), the resulting set of grouped operators $ \mathfrak{H}^{\prime} $ is not invariant under different stride values: the ordering of generators within the VGG sequence is affected by the projection width $ w $ , leading to parameter-wise differences in unitary composition. While this does not impact expressivity at the algebraic level, it does influence the specific parameterization of the resulting kernel. 
+
+ F.1 Kernel Expressibility Bounds under Grouped Generators 
+
+ In our empirical analysis (Appendix  E ), we evaluate kernel expressivity using the KL divergence between the normalized eigenvalue spectrum of the kernel matrix and a uniform reference distribution: 
+
+ $ \mathcal{E}_{n}({\bm{K}}):=D_{\mathrm{KL}}\!\left(\lambda({\bm{K}})\,\middle\|\,\tfrac{1}{n}\mathbf{1}\right)=\sum_{i=1}^{n}\lambda_{i}({\bm{K}})\log\!\left(n\lambda_{i}({\bm{K}})\right), $ 
+
+ (22) 
+
+ where $ \lambda({\bm{K}}) $ is normalized to sum to one and $ {\bm{K}}_{ij}=|\langle\psi(x_{i}),\psi(x_{j})\rangle|^{2} $ is evaluated on $ n $ sampled inputs.
+We interpret this as a finite-sample spectral-utilization diagnostic.
+For fixed qubit number, however, the fidelity kernel has finite rank, so $ \mathcal{E}_{n}({\bm{K}}) $ combines an unavoidable rank-deficiency term with the nonuniformity of the active spectrum. 
+
+ Preliminaries 
+
+ Recall the QGK feature map
+ $ \ket{\psi(x)}=\exp(-i\sum_{i=1}^{g}\phi_i(x)\hat{\mH}_i)\ket{\Psi} $ , $ \ket{\Psi}=H^{\otimes\eta}\ket{0}^{\otimes\eta} $ , with
+ $ \hat{{\bm{H}}}_{i}=\sum_{j\in\mathcal{G}_{i}}h_{j} $ ,
+where $ \{\mathcal{G}_{i}\}_{i=1}^{g} $ is a strict partition of $ \mathfrak{H} $ and $ |\mathfrak{H}|=4^{\eta}-1 $ .
+The grouped operators expose a $ g $ -dimensional parameterizable subspace of $ \mathrm{span}(\mathfrak{H}) $ while distributing the Frobenius mass of the elementary basis across the grouped directions.
+The fidelity kernel can be written as
+ $ k(x,x^{\prime})=\langle\rho(x),\rho(x^{\prime})\rangle_{\mathrm{HS}} $ , with $ \rho(x)=|\psi(x)\rangle\langle\psi(x)| $ .
+Since $ \rho(x) $ lives in an operator space of dimension at most $ R_{\eta}=4^{\eta} $ , any finite kernel matrix satisfies $ \mathrm{rank}({\bm{K}})\leq R_{\eta} $ .
+Thus, if $ n>R_{\eta} $ , the kernel spectrum necessarily contains zero eigenvalues.
+Because the elementary generators are orthogonal and normalized as in Eq. ( 15 ), $ \mathrm{Tr}(h_{j}h_{k})=2\delta_{jk} $ , we obtain 
+
+ $ \|\hat{{\bm{H}}}_{i}\|_{F}^{2}=\Big\lVert\sum_{j\in\mathcal{G}_{i}}h_{j}\Big\rVert_{F}^{2}=\sum_{j,k\in\mathcal{G}_{i}}\mathrm{Tr}(h_{j}h_{k})=2|\mathcal{G}_{i}|. $ 
+
+ (23) 
+
+ Thus, $ |\mathcal{G}_{i}| $ quantifies the Frobenius weight of each grouped generator up to a constant factor.
+Balanced groupings distribute this generator mass evenly across VGG directions, while unbalanced groupings induce anisotropic generator structure and potentially concentrated spectra. 
+
+ Proposition F.4 (Rank-induced KL contribution) . 
+
+ Let $ {\bm{K}}\in\mathbb{R}^{n\times n} $ be positive semidefinite with normalized eigenvalues $ \lambda({\bm{K}}) $ and rank $ r=\mathrm{rank}({\bm{K}})\leq 4^{\eta} $ . Then 
+
+ $ \mathcal{E}_{n}({\bm{K}})\geq\log\frac{n}{r}\geq\log n-\eta\log 4. $ 
+
+ (24) 
+
+ Proof. 
+
+ Among all probability vectors supported on at most $ r $ entries, the KL divergence to the $ n $ -dimensional uniform distribution is minimized by the uniform distribution over the active entries, giving $ \sum_{i=1}^{r}\frac{1}{r}\log(n/r)=\log(n/r) $ .
+Since $ r\leq 4^{\eta} $ , the second inequality follows.
+∎ 
+
+ We separate this rank effect from active-spectrum nonuniformity by defining 
+
+ $ \mathcal{E}_{\mathrm{act}}({\bm{K}}):=D_{\mathrm{KL}}\!\left(\lambda_{+}({\bm{K}})\,\middle\|\,\tfrac{1}{r}\mathbf{1}\right), $ 
+
+ (25) 
+
+ where $ \lambda_{+}({\bm{K}}) $ are the nonzero normalized eigenvalues and $ r=\mathrm{rank}({\bm{K}}) $ .
+Then 
+
+ $ \mathcal{E}_{n}({\bm{K}})=\log\frac{n}{r}+\mathcal{E}_{\mathrm{act}}({\bm{K}}). $ 
+
+ (26) 
+
+ Hence, $ \mathcal{E}_{n}({\bm{K}}) $ measures rank utilization and active-spectrum uniformity, while $ \mathcal{E}_{\mathrm{act}}({\bm{K}}) $ measures only the latter. 
+
+ We now relate the active-spectrum concentration to the group sizes $ |\mathcal{G}_{i}| $ . 
+
+ Theorem F.5 (Rank-Aware Expressibility Bounds for Grouped Generators) . 
+
+ Assume (i) inputs are sampled i.i.d. from a bounded distribution, (ii) the groups $ \{\mathcal{G}_{i}\}_{i=1}^{g} $ form a strict partition of $ \mathfrak{H} $ , and
+(iii) $ r=\mathrm{rank}({\bm{K}}) $ .
+Combining second- and fourth-moment bounds, there exist constants $ c_{1},c_{2}>0 $ such that 
+
+ $ \boxed{\frac{c_{1}}{r}\,\frac{\sum_{i}|\mathcal{G}_{i}|}{(\sum_{i}\sqrt{|\mathcal{G}_{i}|})^{2}}\leq\mathcal{E}_{\mathrm{act}}({\bm{K}})\leq c_{2}\frac{\sum_{i}|\mathcal{G}_{i}|^{2}}{\sum_{i}|\mathcal{G}_{i}|}} $ 
+
+ (27) 
+
+ and therefore 
+
+ $ \boxed{\log\frac{n}{r}+\frac{c_{1}}{r}\frac{\sum_{i}|\mathcal{G}_{i}|}{(\sum_{i}\sqrt{|\mathcal{G}_{i}|})^{2}}\leq\mathcal{E}_{n}({\bm{K}})\leq\log\frac{n}{r}+c_{2}\frac{\sum_{i}|\mathcal{G}_{i}|^{2}}{\sum_{i}|\mathcal{G}_{i}|}} $ 
+
+ (28) 
+
+ Proof sketch. 
+
+ Equation ( 26 ) follows from
+ $ \sum_{i=1}^{r}\lambda_{i}\log(n\lambda_i)=\sum_{i=1}^{r}\lambda_{i}\log(r\lambda_i)+\log(n/r) $ .
+The second term is rank-induced; it remains to bound active-spectrum nonuniformity.
+The KL divergence of the active spectrum can be controlled by its squared $ \ell_{2} $ deviation from uniformity via standard Pinsker-type inequalities.
+This deviation depends on second and fourth spectral moments of $ {\bm{K}} $ , which in turn depend on how the Hamiltonian spreads its energy across grouped generator directions.
+Since $ \|\hat{{\bm{H}}}_{i}\|_{F}^{2}=2|\mathcal{G}_{i}| $ , the total generator mass is proportional to $ \sum_{i}|\mathcal{G}_{i}| $ , group balance is captured by $ (\sum_{i}\sqrt{|\mathcal{G}_{i}|})^{2} $ , and fourth-moment anisotropy by $ \sum_{i}|\mathcal{G}_{i}|^{2} $ .
+Balanced groups minimize the lower bound by spreading energy across many directions, whereas large anisotropic groups increase the upper bound by allowing spectral spikes.
+All constants, including the constant factor induced by the generator normalization, are absorbed into $ c_{1},c_{2} $ .
+∎ 
+
+ Scaling with Qubit Number 
+
+ The rank-aware form in Eq. ( 28 ) separates two effects.
+The term $ \log(n/r) $ is unavoidable for any finite-rank kernel; for fixed $ \eta $ , $ r\leq 4^{\eta} $ , so $ \mathcal{E}_{n}({\bm{K}}) $ grows at least as $ \log n-\eta\log 4 $ if $ n $ grows without increasing the number of qubits.
+Thus, the KL-to- $ n $ -uniform metric is not an asymptotic expressibility measure in $ n $ , but a finite-regime diagnostic used here at matched sample sizes and input scalings.
+The structural grouping terms characterize the active-spectrum component: balanced groupings reduce anisotropy, while coarse or uneven groupings can concentrate spectral mass. 
+
+ For balanced groupings with $ |\mathcal{G}_{i}|=\Gamma_{\eta} $ , including the default exponential grouping and the ungrouped limiting case, we have
+ $ \sum_{i}\sqrt{|\mathcal{G}_{i}|}=g\sqrt{\Gamma_{\eta}} $ ,
+ $ \sum_{i}|\mathcal{G}_{i}|^{2}=g\Gamma_{\eta}^{2} $ , and
+ $ \sum_{i}|\mathcal{G}_{i}|=g\Gamma_{\eta} $ .
+Plugging this into Eq. ( 27 ) gives 
+
+ $ \frac{c_{1}}{rg}\leq\mathcal{E}_{\mathrm{act}}({\bm{K}})\leq c_{2}\Gamma_{\eta}, $ 
+
+ (29) 
+
+ and therefore 
+
+ $ \log\frac{n}{r}+\frac{c_{1}}{rg}\leq\mathcal{E}_{n}({\bm{K}})\leq\log\frac{n}{r}+c_{2}\Gamma_{\eta}. $ 
+
+ (30) 
+
+ Thus, balanced groupings keep the active-spectrum lower bound controlled by the number of exposed VGG directions $ g $ , while the active-spectrum upper bound is controlled by the group size $ \Gamma_{\eta} $ .
+This does not imply preservation of the full $ 4^{\eta}-1 $ -dimensional span after grouping; rather, it characterizes how the compressed $ g $ -dimensional grouped subspace distributes the Frobenius mass inherited from the full generator basis. 
+
+ Using all elementary generators independently yields
+ $ \mathcal{E}_{\mathrm{act}}({\bm{K}})\in\Omega(4^{-\eta}/r) $ and $ \mathcal{E}_{\mathrm{act}}({\bm{K}})\in\mathcal{O}(1) $ , while the default exponential grouping gives $ \mathcal{E}_{\mathrm{act}}({\bm{K}})\in\Omega(2^{-\eta}/r) $ and $ \mathcal{E}_{\mathrm{act}}({\bm{K}})\in\mathcal{O}(2^{\eta}) $ under the worst-case moment bound.
+For the full finite-sample quantity, these bounds must be augmented by $ \log(n/r) $ .
+In practice (cf. Fig.  5 ), QGK shows more favorable scaling of $ \mathcal{E}_{n}({\bm{K}}) $ with $ \eta $ than this worst-case bound suggests, as mixing many non-commuting generator directions enhances phase dispersion and suppresses active-spectrum concentration.
+Overall, exponential grouping yields a controlled grouped subspace with balanced generator mass, providing a useful trade-off between spectrum utilization, stability, and parameter efficiency as $ \eta $ increases. 
+
+ Appendix G Theoretical Role of the Linear Projection in Quantum Kernel Learning 
+
+ The Quantum Generator Kernel (QGK) embeds data into quantum states via a parameterized unitary whose coefficients are produced by a classical linear affine transformation.
+This section provides a theoretical characterization of this mechanism, explains the resulting Reproducing Kernel Hilbert Space (RKHS) structure, and contrasts QGK with hybrid quantum-classical models employing nonlinear pre- and post-processing. 
+
+ Setup 
+
+ Given input data $ x\in\mathbb{R}^{d} $ and $ g $ Variational Generator Groups (VGGs), the QGK constructs a data-dependent generator weighting via an affine projection: 
+
+ $ \bm{\phi}=\mathcal{F}_{\bm{\theta}}(x)=Wx+b,\qquad W\in\mathbb{R}^{g\times d},\;b\in\mathbb{R}^{g}. $ 
+
+ (31) 
+
+ These weights parameterize the QGK unitary $ \hat{{\bm{U}}}_{\bm{\phi}}=\hat{{\bm{U}}}_{Wx+b} $ according to Eq. ( 3 ). The embedded quantum state becomes $ \psi(x)=\hat{{\bm{U}}}_{Wx+b}\ket{\Psi} $ .
+The induced kernel from this quantum embedding is defined via fidelity: 
+
+ $ \mathcal{K}_{\phi}(x,x^{\prime})=\mathcal{K}_{W,b}(x,x^{\prime})=|\langle\psi(x^{\prime}),\psi(x)\rangle|^{2}=\left|\bra{\Psi}\hat{{\bm{U}}}^{\dagger}_{Wx^{\prime}+b}\hat{{\bm{U}}}_{Wx+b}\ket{\Psi}\right|^{2}. $ 
+
+ (32) 
+
+ Role of the Affine Projection 
+
+ The affine transformation $ \bm{\phi}=Wx+b $ plays two essential roles: 
+
+ • 
+
+ Controlled generator activation: 
+It determines how the input modulates generator weights $ \{\hat{{\bm{H}}}_{i}\} $ , shaping the embedding’s structure in Hilbert space. 
+
+ • 
+
+ Task-dependent kernel shaping: 
+During pre-training, $ (W,b) $ are optimized using the Kernel Target Alignment objective ( Eq. 6 ) to align the induced kernel with the downstream task. 
+
+ Despite this learned classical transformation, no classical nonlinearities are introduced: all nonlinearity arises solely from the quantum unitary exponentiation and subsequent fidelity computation. 
+
+ RKHS-Constrained Expressivity 
+
+ Once the projection $ (W,b) $ is fixed, QGK predictions take the standard kernel-learning form
+and hence lie in the RKHS $ \mathcal{H}_{\mathcal{K}_{W,b}} $ associated with the induced kernel.
+The projection determines which RKHS is selected but does not extend the model class beyond it. 
+
+ Proposition G.1 (RKHS-Constrained Expressivity) . 
+
+ Let the quantum feature map be defined as $ \psi(x)=\hat{{\bm{U}}}_{Wx+b}\ket{\Psi} $ , inducing the kernel $ \mathcal{K}_{W,b}(x,x^{\prime})=|\langle\psi(x^{\prime}),\psi(x)\rangle|^{2} $ .
+Then, for fixed $ (W,b) $ , any classifier of the form $ f(x)=\sum_{i=1}^{n}\alpha_{i}\,\mathcal{K}_{W,b}(x,x_{i}) $ belongs to the RKHS $ \mathcal{H}_{\mathcal{K}_{W,b}} $ .
+Thus, while $ (W,b) $ select the kernel, they do not expand the hypothesis class beyond that space. 
+
+ Comparison with Hybrid Quantum Models 
+
+ Architectures like the Dressed Quantum Circuit (DQC) [ 22 ] apply classical nonlinear networks both before and after the quantum embedding. Formally, they compute: 
+
+ $ f_{\theta}(x)=g_{\text{post}}\big(\psi_{\theta}(g_{\text{pre}}(x))\big), $ 
+
+ (33) 
+
+ where both $ g_{\text{pre}} $ and $ g_{\text{post}} $ are deep neural networks with nonlinear activations (e.g., $ \varphi(Wx+b) $ ).
+By the universal approximation theorem [ 12 ] , a sufficiently wide or deep classical network can approximate any continuous function on a compact domain. Consequently, the classical component $ g_{\text{post}}\circ g_{\text{pre}} $ is already expressive enough to model arbitrary functions — even if the quantum circuit contributes no transformation at all (e.g., implements the identity).
+Consequently, DQC expressivity may be dominated by classical nonlinearities, making it difficult to isolate or attribute performance to quantum processing.
+In contrast, our QGK architecture constrains expressivity strictly to the RKHS induced by the quantum kernel, enabling clearer theoretical analysis and benchmarking of the quantum contribution: 
+
+ • 
+
+ QGK uses only an affine classical preprocessing layer ( $ Wx+b $ ), 
+
+ • 
+
+ no post-processing nonlinearities are applied after the quantum embedding, 
+
+ • 
+
+ all nontrivial expressivity arises solely from the quantum feature map $ \psi(x) $ . 
+
+ Reweighted Group Contributions 
+
+ We now extend the expressivity bounds derived in Appendix  F.1 to incorporate the affine preprocessing layer.
+Although the grouping structure $ \{|\mathcal{G}_{i}|\} $ remains unchanged, the affine map modifies how strongly each group contributes on average to the
+parameterized Hamiltonian.
+If $ x $ is drawn from a distribution with covariance
+ $ \Sigma_{x}\preceq\sigma_{x}^{2}I $ , then the variance of the affine coefficient
+satisfies $ \mathrm{Var}[\phi_{i}(x)]=W_{i,:}\,\Sigma_{x}\,W_{i,:}^{\top}\leq\sigma_{x}^{2}\|W_{i,:}\|_{2}^{2} $ .
+Since the grouped generators obey $ \|\hat{{\bm{H}}}_{i}\|_{F}^{2}=2|\mathcal{G}_{i}| $ under the normalization of Eq. ( 15 ), the variance of the random Hermitian term is bounded by 
+
+ $ \mathrm{Var}\!\big[\phi_{i}(x)\hat{{\bm{H}}}_{i}\big]\;\leq\;2\sigma_{x}^{2}\,|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2}. $ 
+
+ (34) 
+
+ The factor $ 2 $ is constant across groups and is absorbed into the constants of the subsequent bounds.
+Thus, the affine map preserves the structural group sizes $ |\mathcal{G}_{i}| $ , but rescales their effective influence in the Hamiltonian by $ \|W_{i,:}\|_{2}^{2} $ .
+This motivates replacing the group mass $ |\mathcal{G}_{i}| $ in Theorem  F.5 by the reweighted mass
+ $ m_{i}(W)=|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2} $ .
+Since $ \sqrt{m_{i}(W)}=\sqrt{|\mathcal{G}_{i}|}\,\|W_{i,:}\|_{2} $ , the rank-aware active-spectrum bounds become 
+
+ $ \boxed{\frac{c_{1}^{\prime}}{r}\,\frac{\sum_{i}|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2}}{(\sum_{i}\sqrt{|\mathcal{G}_{i}|}\,\|W_{i,:}\|_{2})^{2}}\;\leq\;\mathcal{E}_{\mathrm{act}}({\bm{K}}_{W,b})\;\leq\;c_{2}^{\prime}\,\frac{\sum_{i}|\mathcal{G}_{i}|^{2}\,\|W_{i,:}\|_{2}^{4}}{\sum_{i}|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2}}} $ 
+
+ (35) 
+
+ and the corresponding full finite-sample metric is obtained by adding the rank term $ \log(n/r) $ : 
+
+ $ \boxed{\log\frac{n}{r}+\frac{c_{1}^{\prime}}{r}\,\frac{\sum_{i}|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2}}{(\sum_{i}\sqrt{|\mathcal{G}_{i}|}\,\|W_{i,:}\|_{2})^{2}}\;\leq\;\mathcal{E}_{n}({\bm{K}}_{W,b})\;\leq\;\log\frac{n}{r}+c_{2}^{\prime}\,\frac{\sum_{i}|\mathcal{G}_{i}|^{2}\,\|W_{i,:}\|_{2}^{4}}{\sum_{i}|\mathcal{G}_{i}|\,\|W_{i,:}\|_{2}^{2}}.} $ 
+
+ (36) 
+
+ The upper bound in Eq. ( 35 ) is governed by the anisotropy ratio , which quantifies how unevenly the generator mass is distributed across groups after preprocessing.
+Since the grouped generators form an orthogonal partition of the elementary basis, the relevant contributions depend only on the per-group magnitudes induced by $ W $ , rather than on cross-terms between different groups.
+Consequently, the upper bound is reduced when preprocessing equalizes these per-group magnitudes, i.e., when $ |\mathcal{G}_{i}|\|W_{i,:}\|_{2}^{2} $ is approximately constant across $ i $ .
+KTA optimization can therefore be interpreted as selecting a task-aligned reweighting of the grouped generator directions; when this reweighting is less anisotropic, the active-spectrum upper bound becomes tighter. 
+
+ Conclusion 
+
+ The classical affine projection in the QGK provides a compact, trainable interface to parameterize the generator weights and to align the quantum kernel with the target task via KTA pre-training.
+Because predictions depend exclusively on the kernel $ \mathcal{K}_{W,b} $ , model expressivity remains strictly bounded by the RKHS associated with that kernel.
+This avoids the uncontrolled representational capacity introduced by classical deep post-processing and preserves a clean theoretical separation between classical preprocessing and quantum feature generation.
+Importantly, the affine map effectively reweights generator directions, potentially reducing anisotropy and tightening the active-spectrum upper expressivity bound.
+These benefits are amplified when KTA pre-training selects a balanced, task-aligned excitation of the VGG directions.
+Thus the linear projection reshapes the geometry of the kernel within its RKHS, selecting a better kernel without adding any classical nonlinear expressivity. 
+
+ Appendix H Quantum Generator Kernel Computational Complexity 
+
+ Despite the exponential scaling in $ \eta $ , the QGK remains classically simulable via efficient tensor operations.
+To assess the practical efficiency of this approach, we derive the full classical sample complexity of the Quantum Generator Kernel (QGK) and contrast it with classical kernels to determine scalability conditions and break-even points. 
+
+ Assumption H.1 (QGK cost model) . 
+
+ Given $ n $ samples of $ d $ -dimensional inputs, $ \eta $ qubits, and $ g $ variational generator groups (VGGs), the cost of executing the QGK kernel is decomposed as: 
+
+ • 
+
+ Generator construction: $ \mathcal{O}(4^{\eta}) $ . We precompute the set of $ 4^{\eta}-1 $ generators spanning the $ 2^{\eta} $ -dimensional Hilbert space (cf. Alg. 1 and group them (cf. Alg. 2 ); this is a one-time cost independent of $ n $ . 
+
+ • 
+
+ Input projection $ \bm{\phi}:\mathbb{R}^{d}\to\mathbb{R}^{g} $ : $ \mathcal{O}(n\cdot g\cdot d)=\mathcal{O}(n\cdot\gamma g^{2}) $ . 
+For $ n $ inputs, we compute $ g $ projected features, each as a weighted sum over $ d $ input dimensions.
+Using $ \gamma=d/g $ (i.e., $ d=\gamma g $ ), this becomes $ O(n\gamma g^{2}) $ . 
+
+ • 
+
+ Hamiltonian embedding: $ \mathcal{O}(n\cdot 8^{\eta}) $ . 
+For $ n $ inputs, we form a dense $ 2^{\eta}\times 2^{\eta} $ Hamiltonian matrix
+ $ H(x)=\sum_{i=1}^{g}\phi_{i}(x)\,\hat{H}_{i} $ and compute a single matrix exponential
+ $ U(x)=\exp(-iH(x)) $ .
+The dominant cost is the matrix exponential on dimension $ 2^{\eta} $ , which scales cubically as
+ $ O((2^{\eta})^{3})=O(8^{\eta}) $ per sample. 
+
+ • 
+
+ Kernel matrix computation: $ \mathcal{O}(n^{2}\cdot 2^{\eta}) $ . 
+We simulate statevectors and compute the kernel via batched fidelities:
+using $ \varphi(x)=U(x)\ket{\Psi}\in\mathbb{C}^{2^{\eta}} $ , we form the Gram matrix of overlaps
+ $ G_{ij}=\langle\varphi(x_{i}),\varphi(x_{j})\rangle $ using a batched matrix multiply between an
+ $ n\times 2^{\eta} $ state matrix and its adjoint, which costs $ O(n^{2}\cdot 2^{\eta}) $ .
+The kernel is then obtained as $ K_{ij}=|G_{ij}|^{2} $ with only elementwise post-processing.
+Notably, this stage does not require multiplying $ 2^{\eta}\times 2^{\eta} $ unitaries per pair. 
+
+ By variablizing the compression ratio $ \gamma=\frac{d}{g} $ , or, $ d=\gamma g $ , we can represent the default case of a 1:1 group-to-feature mapping using $ \gamma=1 $ . 
+
+ Lemma H.2 . 
+
+ Overall, we can summarize the classical computational complexity of the QGK as: 
+
+ $ \displaystyle\mathcal{C}_{QGK}=\mathcal{O}(4^{\eta}+n\cdot\gamma\cdot g^{2}+n\cdot 8^{\eta}+n^{2}\cdot 2^{\eta}) $ 
+
+ (37) 
+
+ For comparison, a classical RBF or Linear kernel computes a similarity matrix at $ \mathcal{O}(n^{2}\cdot d) $ .
+ Tab. 5 instantiates the leading-order cost models for the benchmark settings using a 90/10 train/test split.
+ 3 3 
+ 3 
+
+ The split is accounted for by replacing the generic pairwise term $ n^{2} $ with $ n_{\mathrm{train}}^{2}+n_{\mathrm{train}}n_{\mathrm{test}} $ , corresponding to the training Gram matrix $ K_{\mathrm{train,train}} $ and the test-to-train kernel matrix $ K_{\mathrm{test,train}} $ required for SVM evaluation. The test-test kernel matrix is not required. The remaining analysis keeps the simpler $ n^{2} $ for readability. .
+These finite-regime estimates show that QGK is not always cheaper for very low-dimensional synthetic inputs, but becomes favorable as input dimensionality increases under the considered low-qubit settings.
+For very low-dimensional inputs such as moons , the constant terms dominate. Moreover, these estimates indicate tractable simulation rather than a computational advantage: a classical kernel on the same projected coefficients would be cheaper still. 
+
+ Table 5: Estimated operation counts for the benchmark settings used in the complexity comparison. 
+
+ Benchmark $ (\eta,d,n,g) $ 
+ QGK estimate 
+ Classical kernel estimate 
+
+ moons ( $ \eta=2,d=2,n=200,g=15 $ ) 
+ $ 1.63{\times}10^{5} $ 
+ $ 7.20{\times}10^{4} $ 
+
+ circles ( $ \eta=2,d=2,n=200,g=15 $ ) 
+ $ 1.63{\times}10^{5} $ 
+ $ 7.20{\times}10^{4} $ 
+
+ bank ( $ \eta=2,d=16,n=2000,g=15 $ ) 
+ $ 1.50{\times}10^{7} $ 
+ $ 5.76{\times}10^{7} $ 
+
+ MNIST ( $ \eta=4 $ , $ d=784,n=10000 $ , $ g=51 $ ) 
+ $ 1.88{\times}10^{9} $ 
+ $ 7.06{\times}10^{10} $ 
+
+ CIFAR10 ( $ \eta=4,d=768,n=10000,g=51 $ ) 
+ $ 1.87{\times}10^{9} $ 
+ $ 6.91{\times}10^{10} $ 
+
+ To generally determine when the QGK is more efficient than classical kernels, we consider: 
+
+ $ 4^{\eta}+n\cdot\gamma\cdot g^{2}+n\cdot 8^{\eta}+n^{2}\cdot 2^{\eta} 
+
+ (38) 
+
+ which, using $ d=\gamma g $ can be simplified to the quadratic inequality in $ n $ : 
+
+ $ n^{2}(2^{\eta}-\gamma g)+n(\gamma g^{2}+8^{\eta})+4^{\eta} 
+
+ (39) 
+
+ For the regime of interest, $ A 0 $ and $ C>0 $ .
+The positive threshold beyond which the quadratic becomes negative is therefore 
+
+ $ n>\frac{-B-\sqrt{B^{2}-4AC}}{2A}\quad\text{where}\quad\begin{cases}A=2^{\eta}-\gamma g\\
+B=\gamma g^{2}+8^{\eta}\\
+C=4^{\eta}\end{cases} $ 
+
+ (40) 
+
+ Note that we use $ -B-\sqrt{\Delta} $ , which, due to $ A Eq. 2 ) and the default group-to-feature mapping $ \gamma=1 $ yields
+ $ 2\cdot 2^{\eta}>-3 $ for even $ \eta $ and $ 2\cdot 2^{\eta}>3 $ if $ \eta $ is odd, which trivially holds for $ \eta>0 $ . 
+
+ Summarizing the above derivation, we can determine the lower QGK efficiency bound: $ \epsilon b_{\gamma}=\frac{n}{d} $ ,
+where larger intended ratios imply $ C_{GQK} Eq. 40 (the closed form $ \epsilon b_{1}\approx\tfrac{3}{2}+\tfrac{2^{\eta}}{6} $ derived below is its approximation for $ B^{2}\gg|4AC| $ ): 
+
+ $ \eta $ 
+ 2 
+ 3 
+ 4 
+ 5 
+ 6 
+ 7 
+ 8 
+
+ $ \epsilon b_{1} $ 
+ 1.76 
+ 3.49 
+ 3.75 
+ 7.30 
+ 11.75 
+ 23.26 
+ 43.75 
+
+ Using the general assumption $ n\gg d $ , i.e., favoring high ratios, the above table shows that for low qubit counts classical QGK execution can be more efficient than classical kernel evaluation.
+For example, assuming a dataset-to-input-dimension ratio of at least eight, this holds up to $ \eta\leq 5 $ with $ \gamma=1 $ under the simplified threshold model. 
+
+ To further facilitate higher qubit counts and larger input dimensionalities, we adapt the input compression $ \gamma $ .
+For the illustrative choice $ \gamma=\eta $ , the estimated threshold $ \epsilon b_{\eta} $ remains below $ 1 $ across the shown qubit range.
+Under the assumption $ n>d $ , this indicates that moderate compression can move the classically simulated QGK into a favorable finite-regime complexity trade-off across varying qubit counts. 
+
+ $ \eta $ 
+ 2 
+ 3 
+ 4 
+ 5 
+ 6 
+ 7 
+ 8 
+
+ $ \epsilon b_{\eta} $ 
+ 0.66 
+ 0.53 
+ 0.38 
+ 0.38 
+ 0.38 
+ 0.46 
+ 0.59 
+
+ These findings are summarized in Fig. 2d , where the dataset-size threshold $ n $ from Eq. 40 is plotted for the uncompressed setting $ \gamma=1 $ and a compressed setting on the left y-axis.
+The area above the resulting graphs indicates that classically executing the QGK is estimated to be more efficient than a classical kernel such as RBF or Linear under the stated cost model.
+Combined with the number of generators, dictating the available input dimensions on the right y-axis, scaled to reflect $ n\gg d $ ( $ \gamma g=d=n/10 $ ), the breakeven point regarding the classical complexity can be observed at $ \eta\leq 5 $ for $ \gamma=1 $ .
+Increasing the compression lowers the efficiency threshold, such that the input-dimension reference no longer intersects the threshold curve in the shown range.
+This demonstrates that such a hybrid approach is an efficient complexity mitigation to enable scalable QGK execution in the current NISQ era, where especially larger quantum systems cannot be efficiently simulated and available quantum hardware is prone to hardware noise.
+We exemplify this approach with the MNIST and CIFAR10 benchmarks, where, using $ \eta=4 $ ( $ g=51 $ ) for both, we obtain compression rates of $ \gamma\approx 15.4 $ and $ \gamma\approx 15.1 $ (DINOv2-B features), respectively.
+With $ n=10000 $ samples, both settings also satisfy the intended ratio $ n\geq 10d $ between dataset size and input dimension. 
+
+ Overall, we can generalize the above observations in the following two theorems regarding the classical computational complexity of the QGK compared to classical kernels.
+First, we derive the following simplifications and approximations from Eq. 40 based on Lemma  H.2 : 
+
+ Lemma H.3 (Simplified complexity threshold) . 
+
+ Given $ A=2^{\eta}-\gamma g 0 $ , and $ C=4^{\eta}>0 $ , the discriminant satisfies $ B^{2}-4AC=B^{2}+|4AC| $ , since $ 4AC Eq. 40 can be approximated as 
+
+ $ \frac{-B-\sqrt{B^{2}-4AC}}{2A}\approx\frac{-2B}{2A}=\frac{B}{-A}=\frac{\gamma g^{2}+8^{\eta}}{\gamma g-2^{\eta}}. $ 
+
+ (41) 
+
+ Using $ g\approx 3\cdot 2^{\eta} $ , this dominance condition can be written as $ (9\gamma\cdot 4^{\eta}+8^{\eta})^{2}\gg\left|8^{\eta}(4-12\gamma)\right|=8^{\eta}(12\gamma-4) $ , with $ \gamma\geq 1 $ ,
+which holds in the finite regimes considered in this analysis.
+With $ d=\gamma g $ and given the number of groups is chosen according to Eq. 2 , we can further substitute $ g=3\cdot 2^{\eta}-6\cdot(\eta\mod 2)+3\approx 3\cdot 2^{\eta} $ , yielding: 
+
+ $ n>\frac{\gamma g^{2}+8^{\eta}}{\gamma g-2^{\eta}}\approx\frac{9\gamma\cdot 4^{\eta}+8^{\eta}}{3\gamma\cdot 2^{\eta}-2^{\eta}}. $ 
+
+ (42) 
+
+ Thus, $ \epsilon b_{\gamma} $ can be further approximated: 
+
+ $ \epsilon b_{\gamma}=\frac{n}{d}\approx\frac{\frac{9\gamma\cdot 4^{\eta}+8^{\eta}}{3\gamma\cdot 2^{\eta}-2^{\eta}}}{3\gamma\cdot 2^{\eta}}=\frac{9\gamma\cdot 4^{\eta}+8^{\eta}}{3\gamma(3\gamma-1)\cdot 4^{\eta}}. $ 
+
+ (43) 
+
+ These simplifications help us to clearly demonstrate the following theorems: 
+
+ Theorem H.4 . 
+
+ Under the approximation in Eq. 43 and assuming $ n=10d $ , classically computing the QGK is estimated to be more efficient than evaluating a classical kernel such as Linear or RBF for $ \eta\leq 5 $ when using the default no-compression setting $ \gamma=1 $ . 
+
+ For fitting kernel classifiers, $ n\gg d $ is a generally assumed condition. To determine the efficiency bound, we specifically assume $ n=10d $ . 
+
+ Proof. 
+
+ Using no compression, i.e., $ \gamma=1 $ , we can derive the following special case from Eq. 43 : 
+
+ $ \epsilon b_{1}=\frac{9\cdot 4^{\eta}+8^{\eta}}{6\cdot 4^{\eta}}=\frac{3}{2}+\frac{2^{\eta}}{6}. $ 
+
+ (44) 
+
+ With $ \epsilon b_{1} Tab. 5 show that constant and one-time terms can still dominate for very small input dimension.
+∎ 
+
+ Theorem H.5 . 
+
+ Using sufficient compression, QGKs can be classically executed in a hybrid fashion that is more computationally efficient than classical kernels. 
+
+ Proof. 
+
+ We aim to demonstrate finding a compression bound, s.t. $ \epsilon b_{\gamma} 1 $ .
+Based on Eq. 43 , we rewrite the above condition to: 
+
+ $ \displaystyle\epsilon b_{\gamma} 
+ $ \displaystyle\iff 1>\frac{9\gamma\cdot 4^{\eta}+8^{\eta}}{3\gamma(3\gamma-1)\cdot 4^{\eta}}\iff 9\gamma^{2}-12\gamma-2^{\eta}>0. $ 
+
+ (45) 
+
+ Solving the quadratic inequality gives 
+
+ $ \displaystyle\gamma>\frac{12+\sqrt{144+36\cdot 2^{\eta}}}{18}=\frac{2+\sqrt{4+2^{\eta}}}{3}. $ 
+
+ (46) 
+
+ Thus, with sufficient compression, 
+
+ $ \gamma>\frac{2+\sqrt{4+2^{\eta}}}{3}, $ 
+
+ we can ensure $ \epsilon b_{\gamma} d $ .
+∎ 
+
+ Appendix I Qualitative Geometry of QGK Selection 
+
+ The spectral analysis in Sec. 6 measures whether the induced kernel uses a broad empirical eigenspectrum.
+Here, we complement this finite-sample diagnostic with qualitative visualizations of the geometry induced by QGK before and after KTA training.
+These visualizations are not intended as additional performance metrics, but as an interpretable view of the architectural mechanism: VGGs define a broad generator-induced kernel family, while the affine projection selects task-aligned generator activations. 
+
+ Single-qubit Bloch-sphere Visualization 
+
+ For $ \eta=1 $ , the generator family reduces to the three Pauli directions, allowing the embedded states to be visualized directly on the Bloch sphere.
+Before KTA training, the untrained QGK projection activates generator directions broadly and places samples across a wide region of the available state space.
+This illustrates the high-coverage role of the generator family: the embedding is flexible enough to move data through multiple quantum directions, but the resulting geometry is not necessarily aligned with the labels. 
+
+ After KTA training, the affine projection reweights the generator coefficients $ \bm{\phi}(x)=Wx+b $ and thereby changes which generator directions are emphasized for each input.
+The resulting Bloch visualization shows improved class separation: the states no longer merely occupy a broad region of the sphere, but are organized into a geometry better aligned with the classification task.
+This supports the interpretation of the affine map as a kernel-selection interface rather than a separate nonlinear predictor. 
+
+ Decision-surface visualization. 
+
+ We further visualize the induced decision surfaces on the moons dataset for QGK and the compared kernels.
+The purpose of this visualization is to show how differences in kernel geometry translate into the classifier fitted on top of the kernel matrix.
+QGK induces a more adaptive decision surface that follows the nonlinear data geometry more closely than the compared fixed quantum embeddings.
+Importantly, this decision boundary is not produced by a nonlinear classical postprocessor: after KTA training, the SVM still operates on the selected QGK. 
+
+ These qualitative results provide the geometric counterpart to the spectral analysis.
+The untrained generator family supplies broad state-space coverage; KTA training selects a task-aligned geometry by reweighting the available VGG directions; and the resulting kernel supports a more detailed decision surface for downstream classification. 
+
+ (a) Generator directions 
+
+ (b) Untrained QGK Bloch 
+
+ (c) KTA-trained QGK Bloch 
+
+ (d) QGK decision surface 
+
+ (e) QEK decision surface 
+
+ (f) NQE decision surface 
+
+ (g) HEE decision surface 
+
+ (h) PQK decision surface 
+
+ (i) RBF decision surface 
+
+ Figure 6: 
+Qualitative geometry of QGK kernel selection.
+For one qubit, the available generator directions correspond to the Pauli axes and can be visualized on the Bloch sphere.
+Before KTA training, QGK uses a broad region of the available state space, reflecting the high-coverage generator family.
+After training, the affine projection reweights generator coefficients and selects a geometry with clearer class separation.
+The decision-surface visualizations show the resulting downstream effect: the selected QGK kernel induces a detailed boundary that adapts to the nonlinear data geometry, while the classifier itself remains a standard SVM operating on the learned kernel.
+
+ Appendix J Additional Results 
+
+ A detailed comparison of compiled circuits and input dimensionality across QGK and baseline approaches is provided in Tab. 6 , illustrating their markedly different scaling behaviors:
+NQE, HEE, and PQK maintain shallow and medium depths even for higher qubit counts but cannot scale to high-dimensional inputs (since the number of inputs scales linear with the number of qubits), thus heavily relying on classical preprocessing such as PCA, linear projections (HEE-Linear), or classical MLP preprocessing (NQE).
+QEK, by contrast, adapts to high-dimensional inputs with low qubit counts through reuploading, but this leads to impractical compiled depths as dimensionality grows (more than $ 10^{4} $ two-qubit gates on MNIST ).
+QGK offers a compromise, supporting a high number of input features even with few qubits, with compiled depth scaling more favorably while reducing reliance on classical preprocessing.
+State compilation removes these differences for the $ 4 $ -qubit benchmarks, as every fidelity kernel then compiles to the same preparation circuits. 
+
+ Table 6: Parameter Overview: Adapted parameters to ensure comparable prerequisites and capabilities via similar numbers of qubits and compiled circuit depths. Introducing two additional ablations; HEE-D with additional layers, QEK-N without reuploading. Mean compiled depth (two-qubit gates) of the kernel circuit on IBM Heron r2 ( FakeFez , optimization level 3) over random input pairs, compiled as defined (unitary) and as preparations of the embedded states (state, Appendix A ); PQK measures local expectation values of its own circuit and is always compiled as a unitary (n/a). † Values for MNIST ; the CIFAR10 circuits use the same $ \eta $ and differ by at most $ 2\% $ (fewer inputs for QEK). 
+
+ Dataset 
+ $ d $ 
+ # classes 
+ Kernel 
+ $ \eta $ 
+
+ Input 
+ Features 
+
+ Reuploading 
+ Layers 
+
+ Unitary 
+ compilation 
+
+ State 
+ compilation 
+
+ moons 
+ circles 
+
+ $ 2 $ 
+ $ 2 $ 
+ QGK (ours) 
+ $ 2 $ 
+ $ 15 $ 
+ - 
+ $ 20\ (4) $ 
+ $ 16\ (3) $ 
+
+ QGK Static 
+ $ 2 $ 
+ $ 2 $ 
+ - 
+ $ 20\ (4) $ 
+ $ 16\ (3) $ 
+
+ QEK 
+ $ 2 $ 
+ $ 2 $ 
+ $ 1 $ 
+ $ 16\ (3) $ 
+ $ 16\ (3) $ 
+
+ QEK-N 
+ $ 2 $ 
+ $ 2 $ 
+ $ 0 $ 
+ $ 6\ (1) $ 
+ $ 16\ (3) $ 
+
+ HEE 
+ $ 2 $ 
+ $ 2 $ 
+ $ 1 $ 
+ $ 14\ (3) $ 
+ $ 16\ (3) $ 
+
+ HEE-D 
+ $ 2 $ 
+ $ 2 $ 
+ $ 2 $ 
+ $ 14\ (3) $ 
+ $ 16\ (3) $ 
+
+ NQE 
+ $ 2 $ 
+ $ 2 $ 
+ $ 1 $ 
+ $ 14\ (3) $ 
+ $ 15\ (3) $ 
+
+ PQK 
+ $ 3 $ 
+ $ 2 $ 
+ $ 10 $ 
+ $ 231\ (60) $ 
+ n/a 
+
+ bank 
+ $ 16 $ 
+ $ 2 $ 
+ QGK (ours) 
+ $ 2 $ 
+ $ 15 $ 
+ - 
+ $ 20\ (4) $ 
+ $ 16\ (3) $ 
+
+ QGK Static 
+ $ 3 $ 
+ $ 16 $ 
+ - 
+ $ 244\ (58) $ 
+ $ 52\ (10) $ 
+
+ QEK 
+ $ 2 $ 
+ $ 16 $ 
+ $ 1 $ 
+ $ 20\ (4) $ 
+ $ 16\ (3) $ 
+
+ QEK-N 
+ $ 2 $ 
+ $ 16 $ 
+ $ 0 $ 
+ $ 20\ (4) $ 
+ $ 16\ (3) $ 
+
+ HEE 
+ $ 2 $ 
+ $ 2 $ 
+ $ 1 $ 
+ $ 14\ (3) $ 
+ $ 16\ (3) $ 
+
+ HEE-D 
+ $ 2 $ 
+ $ 2 $ 
+ $ 2 $ 
+ $ 14\ (3) $ 
+ $ 16\ (3) $ 
+
+ NQE 
+ $ 2 $ 
+ $ 2 $ 
+ $ 1 $ 
+ $ 14\ (3) $ 
+ $ 14\ (3) $ 
+
+ PQK 
+ $ 3 $ 
+ $ 2 $ 
+ $ 10 $ 
+ $ 231\ (60) $ 
+ n/a 
+
+ MNIST 
+ CIFAR10 † 
+
+ $ 784 $ 
+ $ 768 $ 
+
+ $ 10 $ 
+ QGK (ours) 
+ $ 4 $ 
+ $ 51 $ 
+ - 
+ $ 1313\ (396) $ 
+ $ 132\ (30) $ 
+
+ QGK Static 
+ $ 5 $ 
+ $ d $ 
+ - 
+ $ 5870\ (1938) $ 
+ $ 311\ (76) $ 
+
+ QEK 
+ $ 4 $ 
+ $ d $ 
+ $ 1 $ 
+ $ 37278\ (10495) $ 
+ $ 132\ (30) $ 
+
+ QEK-N 
+ $ 4 $ 
+ $ d $ 
+ $ 0 $ 
+ $ 18676\ (5242) $ 
+ $ 132\ (30) $ 
+
+ HEE 
+ $ 4 $ 
+ $ 4 $ 
+ $ 1 $ 
+ $ 33\ (12) $ 
+ $ 132\ (30) $ 
+
+ HEE-D 
+ $ 4 $ 
+ $ 4 $ 
+ $ 165 $ 
+ $ 2001\ (996) $ 
+ $ 132\ (30) $ 
+
+ NQE 
+ $ 4 $ 
+ $ 4 $ 
+ $ 1 $ 
+ $ 112\ (34) $ 
+ $ 125\ (30) $ 
+
+ PQK 
+ $ 5 $ 
+ $ 4 $ 
+ $ 10 $ 
+ $ 261\ (120) $ 
+ n/a 
+
+ Finally, Tab. 7 and Tab. 8 report the final test accuracies of all evaluated approaches under noise-free kernel execution and simulated hardware noise, respectively; Tab. 9 adds the classical baselines on the subsets of the noisy simulation. 
+
+ Table 7: Full noise-free test accuracies in % with 95% confidence intervals over eight seeds. The upper block contains trained kernels and classical baselines (QGK, learned quantum embeddings, and the KTA-trained RBF and linear kernels, which apply the affine KTA projection of QGK to a classical kernel), the lower block fixed quantum kernels, the QGK ablation without projection training, and the static classical kernels. NQE is included as a learned quantum-embedding baseline that uses a classical network to produce parameters for a fixed quantum embedding. QGK achieves the best mean accuracy on all five benchmarks; on CIFAR10 , the static linear kernel reaches the same accuracy. For MNIST and CIFAR10 , QGK uses $ \eta=4 $ ; on CIFAR10 , the MLP has no hidden layer (multinomial logistic regression). 
+
+ Method 
+
+ moons 2-class, $ 20\% $ noise 
+ $ (d=2,n=200) $ 
+
+ circles 2-class, $ 5\% $ noise 
+ $ (d=2,n=200) $ 
+
+ bank 2-class 
+ $ (d=16,n=2k) $ 
+
+ MNIST 10-class 
+ $ (d=784,n=10k) $ 
+
+ CIFAR10 (DINOv2-B) 10-class 
+ $ (d=768,n=10k) $ 
+
+ QGK (ours) 
+ $ \mathbf{96.2\pm 3.7} $ 
+ $ \mathbf{99.4\pm 1.5} $ 
+ $ \mathbf{82.6\pm 1.5} $ 
+ $ \mathbf{94.6\pm 0.4} $ 
+ $ \mathbf{98.4\pm 0.3} $ 
+
+ NQE 
+ $ 85.6\pm 8.8 $ 
+ $ 61.3\pm 6.6 $ 
+ $ 67.8\pm 1.7 $ 
+ $ 68.1\pm 2.8 $ 
+ $ 96.8\pm 0.3 $ 
+
+ QEK 
+ $ 90.6\pm 5.2 $ 
+ $ 60.0\pm 13.6 $ 
+ $ 66.6\pm 2.7 $ 
+ $ 13.8\pm 0.8 $ 
+ $ 15.2\pm 1.3 $ 
+
+ QEK-N 
+ $ 85.6\pm 5.2 $ 
+ $ 75.0\pm 12.0 $ 
+ $ 66.0\pm 2.6 $ 
+ $ 17.8\pm 0.9 $ 
+ $ 47.6\pm 1.6 $ 
+
+ HEE Linear 
+ $ 85.6\pm 5.2 $ 
+ $ 54.4\pm 11.0 $ 
+ $ 74.4\pm 2.4 $ 
+ $ 84.4\pm 1.2 $ 
+ $ 97.2\pm 0.6 $ 
+
+ RBF KTA 
+ $ 85.6\pm 5.2 $ 
+ $ 55.6\pm 12.5 $ 
+ $ 77.6\pm 2.1 $ 
+ $ 88.1\pm 0.7 $ 
+ $ 96.5\pm 0.6 $ 
+
+ Linear KTA 
+ $ 86.2\pm 4.9 $ 
+ $ 36.9\pm 9.7 $ 
+ $ 81.6\pm 2.9 $ 
+ $ 90.3\pm 0.4 $ 
+ $ 97.8\pm 0.4 $ 
+
+ MLP 
+ $ 81.2\pm 8.6 $ 
+ $ 45.0\pm 12.6 $ 
+ $ 67.1\pm 2.0 $ 
+ $ 89.3\pm 0.7 $ 
+ $ 97.7\pm 0.3 $ 
+
+ QGK Static 
+ $ 92.5\pm 3.9 $ 
+ $ 73.8\pm 5.8 $ 
+ $ 69.9\pm 2.1 $ 
+ $ 82.5\pm 0.9 $ 
+ $ 90.7\pm 0.8 $ 
+
+ PQK 
+ $ 85.0\pm 6.7 $ 
+ $ 88.1\pm 11.8 $ 
+ $ 66.1\pm 2.0 $ 
+ $ 33.8\pm 2.2 $ 
+ $ 83.2\pm 1.0 $ 
+
+ HEE-D 
+ $ 93.1\pm 3.1 $ 
+ $ 92.5\pm 5.9 $ 
+ $ 65.4\pm 3.3 $ 
+ $ 32.0\pm 0.7 $ 
+ $ 69.0\pm 1.0 $ 
+
+ HEE 
+ $ 89.4\pm 5.2 $ 
+ $ 96.9\pm 2.2 $ 
+ $ 66.3\pm 2.5 $ 
+ $ 35.7\pm 0.9 $ 
+ $ 84.4\pm 0.6 $ 
+
+ RBF 
+ $ 93.1\pm 4.4 $ 
+ $ 98.1\pm 2.2 $ 
+ $ 74.2\pm 1.9 $ 
+ $ 91.5\pm 0.7 $ 
+ $ 98.0\pm 0.3 $ 
+
+ Linear 
+ $ 86.2\pm 4.9 $ 
+ $ 36.3\pm 9.1 $ 
+ $ 79.8\pm 1.3 $ 
+ $ 91.6\pm 0.9 $ 
+ $ \mathbf{98.4\pm 0.2} $ 
+
+ Table 8: Noisy simulation on the IBM Heron r2 noise model ( FakeFez , optimization level 3, $ 8192 $ shots) with $ n=200 $ samples, test accuracies in % with 95% confidence intervals over eight seeds, next to the noise-free accuracy of the same runs. The SVM is fit on the noise-free training kernel and evaluated on the noisy test kernel ( $ 20 $ test samples per seed); mitigated additionally rescales the noisy kernel by the global depolarizing factor $ \lambda $ , estimated from the measured self-overlaps  [ 14 ] . Two-qubit gates: mean number per compiled kernel circuit. The fidelity kernels on MNIST and CIFAR10 ( $ 4 $ qubits; QGK Static: $ 5 $ ) are state-compiled ( Appendix A ); PQK measures local expectation values of its own $ (\eta+1) $ -qubit circuit, compiled as a unitary, to which the fidelity-kernel mitigation does not apply (n/a). QEK with re-uploading of all $ 784 $ or $ 768 $ inputs exceeded the available memory in the noisy simulation of MNIST and CIFAR10 . The best noisy result per dataset is highlighted in bold. 
+
+ Dataset 
+ Method 
+ noise-free 
+ noisy 
+ noisy, mitigated 
+ two-qubit gates 
+ $ \lambda $ 
+
+ moons 
+ QGK (ours) 
+ $ 96.2\pm 3.7 $ 
+ $ \mathbf{96.2\pm 3.7} $ 
+ $ 96.2\pm 3.7 $ 
+ $ 4 $ 
+ $ 0.988 $ 
+
+ QEK 
+ $ 90.6\pm 5.2 $ 
+ $ 90.0\pm 5.5 $ 
+ $ 90.0\pm 5.5 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ QEK-N 
+ $ 85.6\pm 5.2 $ 
+ $ 86.2\pm 5.4 $ 
+ $ 86.2\pm 5.4 $ 
+ $ 1 $ 
+ $ 0.988 $ 
+
+ NQE 
+ $ 85.6\pm 8.8 $ 
+ $ 85.6\pm 8.8 $ 
+ $ 85.6\pm 8.8 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE 
+ $ 89.4\pm 5.2 $ 
+ $ 89.4\pm 5.2 $ 
+ $ 89.4\pm 5.2 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE-D 
+ $ 93.1\pm 3.1 $ 
+ $ 93.1\pm 3.1 $ 
+ $ 93.1\pm 3.1 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE Linear 
+ $ 85.6\pm 5.2 $ 
+ $ 51.9\pm 9.5 $ 
+ $ 51.9\pm 9.5 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ QGK Static 
+ $ 92.5\pm 3.9 $ 
+ $ 93.1\pm 3.8 $ 
+ $ 93.1\pm 3.8 $ 
+ $ 4 $ 
+ $ 0.988 $ 
+
+ PQK 
+ $ 85.0\pm 6.7 $ 
+ $ 82.5\pm 6.7 $ 
+ n/a 
+ $ 60 $ 
+ n/a 
+
+ circles 
+ QGK (ours) 
+ $ 99.4\pm 1.5 $ 
+ $ \mathbf{98.1\pm 2.2} $ 
+ $ 98.8\pm 1.9 $ 
+ $ 4 $ 
+ $ 0.988 $ 
+
+ QEK 
+ $ 60.0\pm 13.6 $ 
+ $ 56.9\pm 14.6 $ 
+ $ 57.5\pm 14.7 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ QEK-N 
+ $ 75.0\pm 12.0 $ 
+ $ 73.1\pm 13.6 $ 
+ $ 73.1\pm 12.6 $ 
+ $ 1 $ 
+ $ 0.988 $ 
+
+ NQE 
+ $ 61.3\pm 6.6 $ 
+ $ 58.7\pm 6.2 $ 
+ $ 60.0\pm 6.3 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE 
+ $ 96.9\pm 2.2 $ 
+ $ 96.2\pm 3.0 $ 
+ $ 96.2\pm 3.0 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE-D 
+ $ 92.5\pm 5.9 $ 
+ $ 93.1\pm 5.4 $ 
+ $ 93.1\pm 5.4 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE Linear 
+ $ 54.4\pm 11.0 $ 
+ $ 60.6\pm 6.5 $ 
+ $ 60.6\pm 6.5 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ QGK Static 
+ $ 73.8\pm 5.8 $ 
+ $ 73.8\pm 5.8 $ 
+ $ 73.8\pm 4.9 $ 
+ $ 4 $ 
+ $ 0.988 $ 
+
+ PQK 
+ $ 88.1\pm 11.8 $ 
+ $ 78.1\pm 18.6 $ 
+ n/a 
+ $ 60 $ 
+ n/a 
+
+ bank 
+ QGK (ours) 
+ $ 69.4\pm 9.6 $ 
+ $ \mathbf{70.0\pm 10.0} $ 
+ $ 70.0\pm 10.0 $ 
+ $ 4 $ 
+ $ 0.988 $ 
+
+ QEK 
+ $ 66.9\pm 6.7 $ 
+ $ 66.2\pm 7.7 $ 
+ $ 66.2\pm 7.7 $ 
+ $ 4 $ 
+ $ 0.995 $ 
+
+ QEK-N 
+ $ 60.0\pm 11.8 $ 
+ $ 60.6\pm 11.0 $ 
+ $ 60.0\pm 10.7 $ 
+ $ 4 $ 
+ $ 0.995 $ 
+
+ NQE 
+ $ 65.0\pm 8.7 $ 
+ $ 65.6\pm 9.3 $ 
+ $ 65.6\pm 9.3 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE 
+ $ 58.1\pm 7.0 $ 
+ $ 59.4\pm 8.5 $ 
+ $ 59.4\pm 8.5 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE-D 
+ $ 61.9\pm 7.0 $ 
+ $ 61.9\pm 7.0 $ 
+ $ 61.9\pm 7.0 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ HEE Linear 
+ $ 66.2\pm 10.7 $ 
+ $ 54.4\pm 7.2 $ 
+ $ 54.4\pm 7.2 $ 
+ $ 3 $ 
+ $ 0.995 $ 
+
+ QGK Static 
+ $ 62.5\pm 8.9 $ 
+ $ 64.4\pm 8.2 $ 
+ $ 62.5\pm 8.4 $ 
+ $ 58 $ 
+ $ 0.779 $ 
+
+ PQK 
+ $ 58.8\pm 4.9 $ 
+ $ 56.2\pm 9.1 $ 
+ n/a 
+ $ 60 $ 
+ n/a 
+
+ MNIST 
+ QGK (ours) 
+ $ 78.8\pm 10.7 $ 
+ $ \mathbf{78.8\pm 10.7} $ 
+ $ 78.8\pm 10.7 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ QEK 
+ not evaluated (exceeds memory) 
+
+ QEK-N 
+ $ 15.6\pm 7.6 $ 
+ $ 15.0\pm 8.1 $ 
+ $ 15.6\pm 8.8 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ NQE 
+ $ 51.9\pm 8.9 $ 
+ $ 51.9\pm 10.5 $ 
+ $ 52.5\pm 10.2 $ 
+ $ 30 $ 
+ $ 0.901 $ 
+
+ HEE 
+ $ 30.0\pm 6.3 $ 
+ $ 30.6\pm 6.5 $ 
+ $ 30.6\pm 6.5 $ 
+ $ 30 $ 
+ $ 0.965 $ 
+
+ HEE-D 
+ $ 25.0\pm 5.0 $ 
+ $ 22.5\pm 5.0 $ 
+ $ 23.1\pm 4.4 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ HEE Linear 
+ $ 70.0\pm 12.8 $ 
+ $ 69.4\pm 13.5 $ 
+ $ 70.0\pm 13.4 $ 
+ $ 30 $ 
+ $ 0.965 $ 
+
+ QGK Static 
+ $ 63.1\pm 10.7 $ 
+ $ 62.5\pm 9.7 $ 
+ $ 63.1\pm 11.2 $ 
+ $ 76 $ 
+ $ 0.812 $ 
+
+ PQK 
+ $ 11.9\pm 6.7 $ 
+ $ 9.4\pm 5.7 $ 
+ n/a 
+ $ 120 $ 
+ n/a 
+
+ CIFAR10 
+ QGK (ours) 
+ $ 93.8\pm 3.7 $ 
+ $ \mathbf{93.8\pm 3.7} $ 
+ $ 93.8\pm 3.7 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ QEK 
+ not evaluated (exceeds memory) 
+
+ QEK-N 
+ $ 8.8\pm 3.7 $ 
+ $ 10.0\pm 3.9 $ 
+ $ 9.4\pm 2.7 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ NQE 
+ $ 80.6\pm 6.9 $ 
+ $ 81.2\pm 7.3 $ 
+ $ 80.6\pm 6.9 $ 
+ $ 30 $ 
+ $ 0.900 $ 
+
+ HEE 
+ $ 85.6\pm 6.9 $ 
+ $ 85.6\pm 6.9 $ 
+ $ 85.6\pm 6.9 $ 
+ $ 30 $ 
+ $ 0.965 $ 
+
+ HEE-D 
+ $ 49.4\pm 4.7 $ 
+ $ 48.1\pm 4.4 $ 
+ $ 47.5\pm 3.9 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ HEE Linear 
+ $ 91.3\pm 4.3 $ 
+ $ 91.3\pm 4.3 $ 
+ $ 91.3\pm 4.3 $ 
+ $ 30 $ 
+ $ 0.964 $ 
+
+ QGK Static 
+ $ 22.5\pm 9.2 $ 
+ $ 15.0\pm 10.7 $ 
+ $ 18.8\pm 9.7 $ 
+ $ 76 $ 
+ $ 0.825 $ 
+
+ PQK 
+ $ 65.6\pm 15.7 $ 
+ $ 64.4\pm 16.0 $ 
+ n/a 
+ $ 120 $ 
+ n/a 
+
+ Table 9: Noise-free test accuracies in % of the classical baselines on the $ n=200 $ subsets of Tab. 8 (eight seeds, 95% confidence intervals). On the two 10-class subsets, the static RBF kernel with $ \gamma=1/d $ is nearly constant, so that the SVM with $ C=1 $ , used for all kernels, predicts a single class. 
+
+ Method 
+ moons 
+ circles 
+ bank 
+ MNIST 
+ CIFAR10 
+
+ RBF KTA 
+ $ 85.6\pm 5.2 $ 
+ $ 55.6\pm 12.5 $ 
+ $ 68.1\pm 7.4 $ 
+ $ 73.8\pm 9.4 $ 
+ $ 94.4\pm 3.5 $ 
+
+ Linear KTA 
+ $ 86.2\pm 4.9 $ 
+ $ 36.9\pm 9.7 $ 
+ $ 80.6\pm 4.7 $ 
+ $ 71.2\pm 10.4 $ 
+ $ 97.5\pm 2.2 $ 
+
+ MLP 
+ $ 81.2\pm 8.6 $ 
+ $ 45.0\pm 12.6 $ 
+ $ 66.2\pm 8.0 $ 
+ $ 81.2\pm 11.3 $ 
+ $ 96.2\pm 3.0 $ 
+
+ RBF 
+ $ 93.1\pm 4.4 $ 
+ $ 98.1\pm 2.2 $ 
+ $ 61.3\pm 9.9 $ 
+ $ 40.0\pm 9.7 $ 
+ $ 3.1\pm 7.4 $ 
+
+ Linear 
+ $ 86.2\pm 4.9 $ 
+ $ 36.3\pm 9.1 $ 
+ $ 65.6\pm 9.3 $ 
+ $ 86.2\pm 8.3 $ 
+ $ 96.2\pm 1.9 $ 
+
+ Fitting the SVM on the noisy training kernel (with and without the mitigation of Tab. 8 , evaluated for three seeds on moons , circles , and bank ) yields accuracies within the confidence intervals of Tab. 8 , e.g., $ 95.0\% $ , $ 98.3\% $ , and $ 70.0\% $ for QGK.
+Under the stronger resynthesis of current hardware, noise has little effect on QGK, QEK-N, NQE, and HEE ( Tab. 1 ), which stay within $ 2.6 $ points of their noise-free accuracy, and QGK achieves the best noisy accuracy on every dataset.
+Larger losses occur for PQK (up to $ 10 $ points), QGK Static on CIFAR10 ( $ 7.5 $ points), and HEE Linear, which loses $ 34 $ and $ 12 $ points on moons and bank despite its shallow circuits.
+At this sample size, the best classical baselines ( Tab. 9 ) are more accurate than all quantum kernels on bank , MNIST , and CIFAR10 , whereas QGK matches or exceeds them on moons and circles . 
+
+ Experimental support, please
+ view the build logs 
+ for errors. Generated by
+
+ L
+ A 
+ T
+ E 
+
+ xml 
+
+ .
+
+ Instructions for reporting errors 
+ We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+ support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+ methods listed below: 
+
+ Click the "Report Issue" ( 
+
+ ) button, located in the page header. 
+
+ Tip: You can select the relevant text first, to include it in your report. 
+ Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+ may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+ should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+ all. 
+ Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+
+ We gratefully acknowledge support from our major funders ,
+ member institutions , ,
+ and all contributors.
+
+ About · 
+ Help · 
+ Contact · 
+ Subscribe · 
+ Copyright · 
+ Privacy · 
+ Accessibility · 
+ Operational Status (opens in new tab) 
+

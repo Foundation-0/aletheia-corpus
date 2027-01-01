@@ -1,0 +1,13 @@
+# Worker: markov-legendre-ns (Swarm AF — Markov MVT Legendre Ball + Lehmann-Temple Transfer)
+You are executing `LPI-493 U-2` (`RE_ENTER_PORTAL_584_LPI492`): extracting the two genuinely `N1` verified-compute operators from `contanpe/poincare-ecog` (`neon_raw/portal_c_files/`), stripping ALL RH/PSCI framing, and testing their exact value for certified PDE spectral enclosures (Buckmaster Navier-Stokes `LPI-492` & `P584`).
+
+Read `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_ring_jan01_psci_trinkle/NEON_DISCOVERY_MAP_LPI493.md` and inspect `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/portal_ring_jan01_psci_trinkle/neon_raw/portal_c_files/` FIRST!
+
+## Your Mission
+1. Extract the exact mathematical operator behind `arip_ball_solver.c`'s **Markov MVT Legendre ball evaluator** (`|P_k'(x)| <= k(k+1)/2` on `[-1, 1]`, midpoint-exact evaluation + derivative radius vs naive 3-term interval recurrence blowup) AND `WaveDRumpAndWallBridge.lean`'s **Rump SPD & Lehmann-Temple eigenvalue pencil**.
+2. Also derive the **exact Chebyshev counterpart** (`|T_k'(x)| <= k^2`, `|U_k'(x)| <= ...`) since Buckmaster's Navier-Stokes spectral certificates use Chebyshev/polynomial bases!
+3. Build `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok_u2_markov_legendre_hadamard_mdl/markov_legendre_ns/markov_legendre_ball.py` (100% pure Python stdlib `int`/`fractions.Fraction`/`math`, ZERO floats in exact oracle, R4 3-mode parity, 0 bare `assert`s, <15s):
+   - Compare (a) naive 3-term interval recurrence (Clenshaw & Bonnet), (b) exact-midpoint + Markov MVT derivative ball (`|P_k'| <= k(k+1)/2` and `|T_k'| <= k^2`), and (c) higher-order Taylor-ball (2nd derivative Markov bound) across degrees `n = 10, 20, 40, 60, 80, 100` and radii `r = 1e-12, 1e-9, 1e-6`!
+   - Quantify the exact interval width ratio (reproducing and extending the `2.26e12x` @ `n=80` blowup prevention!) AND test an honest falsifier: compare against exact centered Clenshaw / rational enclosure + check whether Buckmaster's `navier-stokes` repo (`buckmaster_upstream_stage/navier-stokes`) already uses midpoint+derivative balls or naive recurrence!
+   - Implement a clean exact-rational **Rump SPD + Lehmann-Temple eigenvalue lower-bound verifier** for symmetric matrix pencils $(A, B)$ and test it on concrete Buckmaster-style tridiagonal/banded coercive matrices!
+4. Write `[REDACTED_SECRET:unix_home_path]/Projects/expedition/scratch/sprint_dec24/grok_u2_markov_legendre_hadamard_mdl/markov_legendre_ns/MARKOV_LEGENDRE_NS_REPORT.md` and coordinate with `@lean-markov-loo-exact` & `@af-auditor-r4`!

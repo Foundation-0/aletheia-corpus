@@ -1,0 +1,5 @@
+# Fast Finisher: `ASTRA_GUILLOTINE_GCLM_SQG.md`
+You already wrote `verify_gclm_sqg_guillotine.py` (12,339 B) and verified the 19-place `Fraction` bracket of $a^*_{H^2}$ (and spotted a precision catch on the 35-digit decimal + backward residual).
+Time budget is ~3 minutes — DO NOT start fresh heavy scans!
+1. Finish `verify_gclm_sqg_guillotine.py` (`0` bare asserts, exact `Fraction`/`int` for all certified inequalities, clean `__main__`) and run R4 3-mode parity (`python3 -I -B`, `python3 -I -O -B`, `python3 -I -B -W error`) confirming byte-identical stdout, empty stderr, `RC=0`.
+2. Write `ASTRA_GUILLOTINE_GCLM_SQG.md` (`<=75L`) covering all 6 claims (Gamma skew-weight & $a=+1$ Digamma-Laplace uniqueness, 19-digit $a^*_{H^2}$ bracket + precision refinement, Pythagorean $r=0$ bifurcation law, CCF $a=-1$ index 0 / $a<-1$ bifurcation, 2D $\alpha$-SQG $\Pi_2$ Hopf theorem, and prior-art `N0`/`N1`/`N2`), exact verdicts (`SURVIVED_SHIP_MATH0` / `SURVIVED_REFINED` / `FALSIFIED_COUNTEREXAMPLE`), R4 receipt, and `sha256sum`.

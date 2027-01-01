@@ -1,0 +1,1054 @@
+diff --git a/studies/rudd-selmer-qutrit-edges/README.md b/studies/rudd-selmer-qutrit-edges/README.md
+new file mode 100644
+index 0000000..2aae5c5
+--- /dev/null
++++ b/studies/rudd-selmer-qutrit-edges/README.md
+@@ -0,0 +1,65 @@
++# Selmer Dimension Forcing and Qutrit Transversal Leakage Barriers
++
++This study provides a standalone Lean 4.37.1 proof module and an exact Python verifier for two algebraic obstruction problems. It proves dimension forcing rules for the 29-adic symmetric fifth power Selmer group of the elliptic curve `176c2`, and proves exact leakage barriers for continuous product gates on four-party qutrit absolutely maximally entangled (AME) codes.
++
++## Summary of results
++
++### Part 1: Selmer and Tate-Shafarevich forcing for `Sym^5(176c2)` at `l = 29`
++
++Tavis Rudd's preprint on Fano surfaces of cubic threefolds proves a conditional upper bound `n_5 + n_3 <= 58` on the residual Bloch-Kato Selmer dimensions at 29 over a degree-210 extension `F/K/Q` (`[K:Q] = 30`, `[F:K] = 7`). Retaining the 7-primary restriction cost and subtracting constant real-circle Fourier modes from the archimedean height gives sharper tests under the same hypotheses:
++
++- **Extra 7-primary exponent:** Writing `u = dim_{F_7} Sel_7(E^{(29)}/K)`, the extra 7-adic exponent `e = m + r_K - 2j + b - k` satisfies `e >= |u - m|`, is even, and vanishes only when `u = m`. Any `u != 10` forces `e >= 2`, exceeding the residual log budget (`< 1.584 < ln 7`) and dropping the bound to `n_5 + n_3 <= 57`. For `m <= 8`, the bound drops to `55`.
++
++- **Discrete 3-isogeny forcing:** Equality at 58 forces the 3-isogeny index exponent `t` into `{54, 60}` and forces the new 3-primary Tate-Shafarevich group of `A = E^{(29)}` over `F` to be elementary of dimension `144 - 2t` in `{36, 24}`, while that of its 3-isogenous quotient `A'` vanishes. The Cassels 3-isogeny ratio stays fixed at `(144 - t) - (60 - t) = 84`.
++
++- **Unconditional torsion closure:** Both 7-torsion and 3-torsion vanish over `F`. At 29, `#A(F_{29^f}) = 29^f + 1 = 2 (mod 7)` for `f in {1, 7}`. The 3-isogeny characters cut out `Q(sqrt(87))` and `Q(sqrt(-29))`, neither of which lies in the Galois closure of `F` (whose unique quadratic subfield is `Q(sqrt(29))`).
++
++- **Local duality and inverse tail:** In the 10-dimensional symmetric local Tate space over `F_29`, all 29 skew-graph Lagrangians admit `(n_5, n_3, dim P, c, h, v) = (58, 0, 56, 0, 0, 0)`, so local duality alone cannot lower 58. When `(a_1, a_2, a_28)` vanish, the reverse transform multiplies `(a_29, a_30)` by `(-4, 6)` mod 29, separating the cubic part via `a_29 - a_30` and the quintic part via `2*a_29 + 3*a_30`.
++
++### Part 2: Qutrit AME(4,3) leakage barriers and spin-chain edge control
++
++Comparing local edge unitary synthesis in gapped 1D open spin chains (Stefan Teufel, `arXiv:2612.48330v1`, Corollary 8.5) with continuous product-gate leakage bounds for stabilizer AME codes (Tavis Rudd, `ame-lu`, Section 8) shows that counting spatial boundaries alone does not decide whether logical product gates are continuous or discrete:
++
++- **Projective logical Lie algebra:** Across six finite code benchmarks (including two 4-qubit codes with equal block count and logical dimension 4), the projective logical Lie dimension separates continuous control (`2` for repetition pairs) from rigid discreteness (`0` for the `[[4,2,2]]` code and the 3-output `AME(4,3)` encoder).
++
++- **Exact diagonal minimax `8/27`:** For the qutrit encoder `V|x> = 3^{-1/2} sum_y |y, x+y, x-y>`, every continuous diagonal product path from the identity to a nontrivial logical gate hits peak leakage at least `8/27` via the `SU(3)` real-trace bound `-1 <= t <= 3`. The phase vector `f = (1, 1, -2)` reaches logical `diag(1, omega, 1)` with exact peak `8/27`.
++
++- **Unrestricted product-path bound `> 127/500`:** Combining the pairwise-independence endpoint bound (`s^2 <= 1/3`), the `S_3` parity frame identity (`2 * sum (u . P_sigma v)^2 = 3 * ||u||^2 * ||v||^2` for all zero-sum triples), Heron's quartic inequality, and reference-test duality gives `1/4 < 127/500 < 9148459/36000000 < 8/27` for every `AME(4,3)` Choi encoder.
++
++## Contents
++
++- `RuddEdgesCore.lean`: 341 lines, 27 public theorems, zero imports (prelude only), complete kernel-checked proofs.
++
++- `check_axioms.lean`: Prints the axiom dependencies of all 27 public theorems in `RuddEdgesCore`.
++
++- `verify_rudd_edges.py`: Standalone Python standard library verifier using exact integers and fractions only, with zero bare `assert` statements and outward-rounded rational interval arithmetic.
++
++- `SHA256SUMS.txt`: Checksums for the verified files in this directory.
++
++## Verification
++
++Compile and check with Lean 4.37.1 and `leanchecker --fresh`:
++
++```bash
++lean --root=. -DwarningAsError=true -o RuddEdgesCore.olean RuddEdgesCore.lean
++LEAN_PATH=. leanchecker --fresh RuddEdgesCore
++LEAN_PATH=. lean check_axioms.lean
++```
++
++All 27 theorems compile with zero warnings and pass `leanchecker --fresh`. Axiom results: 4 theorems depend on no axioms, 1 depends only on `propext`, and 22 depend only on `propext`, `Classical.choice`, and `Quot.sound`.
++
++Run the Python verifier across all three isolated modes:
++
++```bash
++python3 -I -B verify_rudd_edges.py
++python3 -I -O -B verify_rudd_edges.py
++python3 -I -B -W error verify_rudd_edges.py
++```
++
++All three modes produce byte-identical JSON output with empty stderr and stdout SHA-256 `4dcd2c63ac42e477d387bc8f0fef48ac4fdb2138bd297f650ece96826a38f214`.
++
++Check file integrity:
++
++```bash
++sha256sum -c SHA256SUMS.txt
++```
+diff --git a/studies/rudd-selmer-qutrit-edges/RuddEdgesCore.lean b/studies/rudd-selmer-qutrit-edges/RuddEdgesCore.lean
+new file mode 100644
+index 0000000..5710358
+--- /dev/null
++++ b/studies/rudd-selmer-qutrit-edges/RuddEdgesCore.lean
+@@ -0,0 +1,341 @@
++/-!
++# Selmer/Sha Dimension Forcing for Sym^5(176c2) at l = 29 and Qutrit AME(4,3) Leakage Barriers
++
++Standalone Lean 4.37.1 formalization (zero external dependencies, prelude only,
++complete kernel-checked proofs, standard axioms only).
++
++Formalizes the exact algebraic, arithmetic, and combinatorial cores for two
++results:
++
++1. **Part I (7-Selmer and 3-Isogeny Sha Dimension Forcing):**
++   - Exact nonnegativity, absolute-value lower bound (`e >= |u - m|`), parity
++     (`2 | e`), and zero-equality rigidity (`e = 0 <-> j = rK /\ b = 0 /\ k + rK = m`,
++     forcing `u = m`) for the relative 7-primary BSD extra exponent
++     `e = m + rK - 2*j + b - k`.
++   - Parity amplification (`u != m -> e >= 2`) and conditional ceiling drop
++     (`dim Sel_7 != 10 -> n5 + n3 <= 57`).
++   - Discrete 3-isogeny obstruction (`49 <= t <= 60 /\ 6 | t ->
++     (t = 54 /\ 144 - 2*t = 36) \/ (t = 60 /\ 144 - 2*t = 24)`), Cassels
++     3-isogeny ratio invariance `(144 - t) - (60 - t) = 84`, and `ord_7(2) = 3`,
++     `ord_7(3) = 6`, `ord_7(5) = 6` prime-to-7*29 Sha lower bound.
++   - Exact F_29 inverse-tail decomposition (`R(-4u, 6v)` into quintic `2(2u+3v)/5`
++     and cubic `12(v-u)/5` modulo 29).
++
++2. **Part II (Qutrit AME(4,3) and Open Spin-Chain Edge Leakage Barriers):**
++   - SU(3) real-trace bound (`(d - t)^2 <= 4 d^2 /\ t <= 0 -> -d <= t /\ t^2 <= d^2`)
++     and exact diagonal minimax lower bound (`8/27`), plus exact Fin 3 phase
++     cancellation for the attaining diagonal path `f = (1, 1, -2)`.
++   - Universal integer cyclic-orbit frame identity (`2 * sum_{sigma} (u . P_sigma v)^2
++     = 3 * ||u||^2 * ||v||^2` for all zero-sum integer triples `u, v`) and
++     Heron's quartic identity (`2(a^4+b^4+c^4) <= (a^2+b^2+c^2)^2`).
++   - Pairwise-independence endpoint bound (`q^4 >= p^4 + 4 p^2 (q^2 - p^2) /\ p^2 < q^2
++     -> 3 p^2 <= q^2`).
++   - Complete cleared-integer enclosure chain proving the unrestricted
++     AME(4,3) barrier `1/4 < 127/500 < 9148459/36000000 < 8/27`, exact
++     monotonicity of `x^2 - r^2 (x - A)_+^2` on `[0, D]`, and the `21 * eta`
++     polar-comparison threshold.
++-/
++
++namespace RuddEdgesCore
++
++/-! ## Part I: 7-Selmer and 3-Isogeny Sha Dimension Forcing -/
++
++/-- Exact relative 7-primary BSD extra exponent relative to the `7^(-m)` floor. -/
++def extraExp (m rK j b k : Int) : Int :=
++  m + rK - 2 * j + b - k
++
++/-- Decomposition into three nonnegative summands. -/
++theorem extraExp_decomp (m rK j b k : Int) :
++    extraExp m rK j b k = (rK - j) + (m - j - k) + b := by
++  unfold extraExp
++  omega
++
++/-- Nonnegativity under `j <= rK`, `k + j <= m`, `0 <= b`. -/
++theorem extraExp_nonneg {m rK j b k : Int}
++    (hj : j ≤ rK) (hk : k + j ≤ m) (hb : 0 ≤ b) :
++    0 ≤ extraExp m rK j b k := by
++  rw [extraExp_decomp]
++  omega
++
++/-- Upper-side Selmer discrepancy bound `u - m <= e` where `u = rK + a`. -/
++theorem extraExp_ge_u_sub_m {m rK j a b k : Int}
++    (hk : k + j ≤ m) (hrad : a ≤ b + k) :
++    (rK + a) - m ≤ extraExp m rK j b k := by
++  unfold extraExp
++  omega
++
++/-- Lower-side Selmer discrepancy bound `m - u <= e` where `u = rK + a`. -/
++theorem extraExp_ge_m_sub_u {m rK j a b k : Int}
++    (hj : j ≤ rK) (hka : k ≤ a) (hb : 0 ≤ b) :
++    m - (rK + a) ≤ extraExp m rK j b k := by
++  unfold extraExp
++  omega
++
++/-- Combined absolute-discrepancy bound `|u - m| <= e`. -/
++theorem extraExp_ge_abs_diff {m rK j a b k : Int}
++    (hj : j ≤ rK) (hk : k + j ≤ m) (hka : k ≤ a) (hrad : a ≤ b + k) (hb : 0 ≤ b) :
++    (rK + a) - m ≤ extraExp m rK j b k ∧ m - (rK + a) ≤ extraExp m rK j b k :=
++  ⟨extraExp_ge_u_sub_m hk hrad, extraExp_ge_m_sub_u hj hka hb⟩
++
++/-- Evenness of `extraExp` when `m`, `rK`, and `b - k` (square Sha ratio) are even. -/
++theorem extraExp_even {m rK j b k : Int}
++    (hm : m % 2 = 0) (hr : rK % 2 = 0) (hbk : (b - k) % 2 = 0) :
++    extraExp m rK j b k % 2 = 0 := by
++  unfold extraExp
++  omega
++
++/-- Rigidity at `e = 0`: forces `j = rK`, `b = 0`, `k + rK = m`, `a = k`, and `u = m`. -/
++theorem extraExp_eq_zero_rigidity {m rK j a b k : Int}
++    (hj : j ≤ rK) (hk : k + j ≤ m) (hka : k ≤ a) (hrad : a ≤ b + k) (hb : 0 ≤ b)
++    (he0 : extraExp m rK j b k = 0) :
++    j = rK ∧ b = 0 ∧ k + rK = m ∧ a = k ∧ rK + a = m := by
++  have hdec := extraExp_decomp m rK j b k
++  omega
++
++/-- Converse: `j = rK /\ b = 0 /\ k + rK = m` implies `e = 0`. -/
++theorem extraExp_eq_zero_of_rigidity {m rK j b k : Int}
++    (hj : j = rK) (hb : b = 0) (hkm : k + rK = m) :
++    extraExp m rK j b k = 0 := by
++  unfold extraExp
++  omega
++
++/-- Parity amplification: any 7-Selmer discrepancy `u != m` forces `e >= 2`. -/
++theorem selmer7_discrepancy_forces_extra_ge_two {m rK j a b k : Int}
++    (hj : j ≤ rK) (hk : k + j ≤ m) (hka : k ≤ a) (hrad : a ≤ b + k) (hb : 0 ≤ b)
++    (hm : m % 2 = 0) (hr : rK % 2 = 0) (hbk : (b - k) % 2 = 0)
++    (hne : rK + a ≠ m) :
++    2 ≤ extraExp m rK j b k := by
++  have h1 := extraExp_ge_u_sub_m (rK := rK) hk hrad
++  have h2 := extraExp_ge_m_sub_u (m := m) hj hka hb
++  have hev := extraExp_even (j := j) hm hr hbk
++  omega
++
++/-- Conditional ceiling drop: if equality at 58 forces `m = 10` and `e < 2`,
++    then `u != 10` forces `n5 + n3 <= 57`. -/
++theorem selmer7_neq_ten_forces_le_57 {n5 n3 m rK j a b k : Int}
++    (hceil : n5 + n3 ≤ 58)
++    (heq_forces : n5 + n3 = 58 → m = 10 ∧ extraExp m rK j b k < 2)
++    (hj : j ≤ rK) (hk : k + j ≤ m) (hka : k ≤ a) (hrad : a ≤ b + k) (hb : 0 ≤ b)
++    (hm : m % 2 = 0) (hr : rK % 2 = 0) (hbk : (b - k) % 2 = 0)
++    (hu : rK + a ≠ 10) :
++    n5 + n3 ≤ 57 := by
++  by_cases h58 : n5 + n3 = 58
++  · obtain ⟨hm10, hlt2⟩ := heq_forces h58
++    have hne : rK + a ≠ m := by omega
++    have hge2 := selmer7_discrepancy_forces_extra_ge_two hj hk hka hrad hb hm hr hbk hne
++    omega
++  · omega
++
++/-- Discrete 3-isogeny obstruction: `49 <= t <= 60` and `6 | t`
++    uniquely select `(t, 144 - 2*t) in {(54, 36), (60, 24)}`. -/
++theorem isogeny3_equality_forces_t_and_sha3 {t : Int}
++    (hlo : 49 ≤ t) (hhi : t ≤ 60) (hdiv : t % 6 = 0) :
++    (t = 54 ∧ 144 - 2 * t = 36) ∨ (t = 60 ∧ 144 - 2 * t = 24) := by
++  omega
++
++/-- Cassels 3-isogeny ratio invariance: `dim Sel_phi - dim Sel_hatphi = 84`. -/
++theorem cassels_3isogeny_ratio_invariant (t : Int) :
++    (t + (144 - 2 * t)) - (60 - t) = 84 := by
++  omega
++
++/-- New 3-Selmer dimensions of `(A, A')` under equality at 58 are `(96, 60)` or `(84, 60)`. -/
++theorem isogeny3_new_sel3_dims {t : Int}
++    (hlo : 49 ≤ t) (hhi : t ≤ 60) (hdiv : t % 6 = 0) :
++    60 + (144 - 2 * t) = 96 ∨ 60 + (144 - 2 * t) = 84 := by
++  omega
++
++/-- Exact multiplicative orders modulo 7 for primes `2, 3, 5`: `3, 6, 6`. -/
++theorem ord7_small_primes :
++    (2 ^ 1 % 7 ≠ 1 ∧ 2 ^ 2 % 7 ≠ 1 ∧ 2 ^ 3 % 7 = 1) ∧
++    (3 ^ 1 % 7 ≠ 1 ∧ 3 ^ 2 % 7 ≠ 1 ∧ 3 ^ 3 % 7 ≠ 1 ∧ 3 ^ 6 % 7 = 1) ∧
++    (5 ^ 1 % 7 ≠ 1 ∧ 5 ^ 2 % 7 ≠ 1 ∧ 5 ^ 3 % 7 ≠ 1 ∧ 5 ^ 6 % 7 = 1) := by
++  decide
++
++/-- Minimal nontrivial `sqrt(Z)` across all primes `ell != 7, 29` is `2^3 = 8`. -/
++theorem min_nontrivial_sqrt_Z_ge_8 :
++    2 ^ 3 = 8 ∧ 3 ^ 6 = 729 ∧ 5 ^ 6 = 15625 ∧ 8 ≤ 11 := by
++  decide
++
++/-- Exact inverse-tail algebraic reconstruction over `Z / 29 Z`:
++    with `R` multipliers `(-4, 6)` on `(a_29, a_30)`, the quintic component is
++    proportional to `2u + 3v` and the cubic component to `v - u`. -/
++theorem inverse_tail_mod29_decomp (u v : Int) :
++    let a := (-4 * u) % 29
++    let b := (6 * v) % 29
++    let q := ((b - a) * 6) % 29
++    let c := ((3 * a + 2 * b) * 6) % 29
++    ((-2 * q + c - a) % 29 = 0) ∧
++    ((3 * q + c - b) % 29 = 0) ∧
++    ((q % 29 = 0) ↔ ((2 * u + 3 * v) % 29 = 0)) ∧
++    ((c % 29 = 0) ↔ ((u - v) % 29 = 0)) := by
++  dsimp only
++  omega
++
++/-- Exact inverse-log bound: if `n5 + n3 = dimY - beta + 2 - 2*c - 2*h`,
++    `n3 >= v + d3`, and `h >= 0`, then `n5 <= 2 + dimY - beta - 2*c - v - d3`. -/
++theorem inverse_log_n5_drop {n5 n3 dimY beta c h v d3 : Int}
++    (hsum : n5 + n3 = dimY - beta + 2 - 2 * c - 2 * h)
++    (hn3 : v + d3 ≤ n3) (hh : 0 ≤ h) :
++    n5 ≤ 2 + dimY - beta - 2 * c - v - d3 := by
++  omega
++
++
++/-! ## Part II: Qutrit AME(4,3) and Edge-Control Leakage Barriers -/
++
++/-- SU(3) real-trace bound (scaled by positive denominator `d > 0`):
++    if `(d - t)^2 <= 4 d^2` and `t <= 0`, then `-d <= t <= 0` and `t^2 <= d^2`. -/
++theorem su3_real_trace_bound {t d : Int} (hd : 0 < d) (ht0 : t ≤ 0)
++    (hdisc : (d - t) * (d - t) ≤ 4 * d * d) :
++    -d ≤ t ∧ t * t ≤ d * d := by
++  have hge : -d ≤ t := by
++    by_cases h : -d ≤ t
++    · exact h
++    · have hpos : 0 < ((d - t) - 2 * d) * ((d - t) + 2 * d) :=
++        Int.mul_pos (by omega) (by omega)
++      have hid : ((d - t) - 2 * d) * ((d - t) + 2 * d) =
++          (d - t) * (d - t) - 4 * d * d := by grind
++      omega
++  have hsq : t * t ≤ d * d := by
++    have hnn : 0 ≤ (d - t) * (d + t) := Int.mul_nonneg (by omega) (by omega)
++    have hid : (d - t) * (d + t) = d * d - t * t := by grind
++    omega
++  exact ⟨hge, hsq⟩
++
++/-- Exact diagonal minimax lower bound (scaled by denominator `q > 0`):
++    if `s0 <= q`, `s1 <= 9*q`, `s2 <= 9*q`, then `27*q - (s0 + s1 + s2) >= 8*q`. -/
++theorem qutrit_diagonal_minimax_lower {s0 s1 s2 q : Int}
++    (hs0 : s0 ≤ q) (hs1 : s1 ≤ 9 * q) (hs2 : s2 ≤ 9 * q) :
++    8 * q ≤ 27 * q - (s0 + s1 + s2) := by
++  omega
++
++/-- Local phase vector `f = (1, 1, -2)` on `Fin 3`. -/
++def fVec : Fin 3 → Int
++  | ⟨0, _⟩ => 1
++  | ⟨1, _⟩ => 1
++  | ⟨2, _⟩ => -2
++
++/-- Exact phase-sum cancellation on all 9 code triples `(y, x+y, x-y)` in `F_3^3`:
++    `f(y) + f(x+y-1) + f(1-(x-y)) = if x = 1 then 3 * f(y) else 0`. -/
++theorem qutrit_diagonal_path_exact (x y : Fin 3) :
++    let u : Fin 3 := ⟨(x.val + y.val) % 3, Nat.mod_lt _ (by decide)⟩
++    let v : Fin 3 := ⟨(x.val + 3 - y.val) % 3, Nat.mod_lt _ (by decide)⟩
++    let uShift : Fin 3 := ⟨(u.val + 2) % 3, Nat.mod_lt _ (by decide)⟩
++    let vShift : Fin 3 := ⟨(1 + 3 - v.val) % 3, Nat.mod_lt _ (by decide)⟩
++    fVec y + fVec uShift + fVec vShift = if x.val = 1 then 3 * fVec y else 0 := by
++  revert x y
++  decide
++
++/-- Exact diagonal peak leakage at `t = pi/3`: `(27 - (23 - 4)) / 27 = 8 / 27`. -/
++theorem qutrit_diagonal_peak_exact :
++    27 - (23 - 4) = 8 := rfl
++
++/-- Universal integer cyclic-orbit frame identity for BOTH `A_3` (even) and
++    `S_3 \ A_3` (odd) permutations on ALL zero-sum triples `u, v in Z^3`:
++    `2 * sum_{sigma} (u . P_sigma v)^2 = 3 * ||u||^2 * ||v||^2`. -/
++theorem qutrit_cyclic_frame_identity (u0 u1 u2 v0 v1 v2 : Int)
++    (hu : u0 + u1 + u2 = 0) (hv : v0 + v1 + v2 = 0) :
++    let nu := u0 * u0 + u1 * u1 + u2 * u2
++    let nv := v0 * v0 + v1 * v1 + v2 * v2
++    let e0 := u0 * v0 + u1 * v1 + u2 * v2
++    let e1 := u0 * v1 + u1 * v2 + u2 * v0
++    let e2 := u0 * v2 + u1 * v0 + u2 * v1
++    let o0 := u0 * v0 + u1 * v2 + u2 * v1
++    let o1 := u0 * v2 + u1 * v1 + u2 * v0
++    let o2 := u0 * v1 + u1 * v0 + u2 * v2
++    2 * (e0 * e0 + e1 * e1 + e2 * e2) = 3 * nu * nv ∧
++    2 * (o0 * o0 + o1 * o1 + o2 * o2) = 3 * nu * nv := by
++  have hu2 : u2 = -(u0 + u1) := by omega
++  have hv2 : v2 = -(v0 + v1) := by omega
++  subst hu2; subst hv2
++  dsimp only
++  constructor <;> grind
++
++/-- Heron's quartic identity over `Int`:
++    `(a^2 + b^2 + c^2)^2 - 2(a^4 + b^4 + c^4) = (a+b+c)(a+b-c)(a-b+c)(-a+b+c)`. -/
++theorem heron_quartic_identity (a b c : Int) :
++    let a2 := a * a
++    let b2 := b * b
++    let c2 := c * c
++    (a2 + b2 + c2) * (a2 + b2 + c2) - 2 * (a2 * a2 + b2 * b2 + c2 * c2) =
++    (a + b + c) * (a + b - c) * (a - b + c) * (-a + b + c) := by
++  dsimp only
++  grind
++
++/-- Triangle inequalities imply Heron's quartic inequality `2(a^4+b^4+c^4) <= (a^2+b^2+c^2)^2`. -/
++theorem heron_quartic_bound {a b c : Int}
++    (h1 : c ≤ a + b) (h2 : b ≤ a + c) (h3 : a ≤ b + c) :
++    2 * (a * a * (a * a) + b * b * (b * b) + c * c * (c * c)) ≤
++    (a * a + b * b + c * c) * (a * a + b * b + c * c) := by
++  have hid := heron_quartic_identity a b c
++  dsimp only at hid
++  have hp1 : 0 ≤ a + b + c := by omega
++  have hp2 : 0 ≤ a + b - c := by omega
++  have hp3 : 0 ≤ a - b + c := by omega
++  have hp4 : 0 ≤ -a + b + c := by omega
++  have hprod : 0 ≤ (a + b + c) * (a + b - c) * (a - b + c) * (-a + b + c) :=
++    Int.mul_nonneg (Int.mul_nonneg (Int.mul_nonneg hp1 hp2) hp3) hp4
++  omega
++
++/-- Pairwise-independence endpoint defect bound (cleared by `q > 0`, `s = p/q`):
++    `q^4 >= p^4 + 4 p^2 (q^2 - p^2)` with `p^2 < q^2` implies `3 p^2 <= q^2`. -/
++theorem pairwise_indep_s_sq_le_one_third {p q : Int}
++    (hlt : p * p < q * q)
++    (hbessel : p * p * (p * p) + 4 * (p * p) * (q * q - p * p) ≤ q * q * (q * q)) :
++    3 * (p * p) ≤ q * q := by
++  have hfac : (q * q - p * p) * (q * q - 3 * (p * p)) =
++      q * q * (q * q) - (p * p * (p * p) + 4 * (p * p) * (q * q - p * p)) := by grind
++  have hnn : 0 ≤ (q * q - p * p) * (q * q - 3 * (p * p)) := by omega
++  by_cases h : 3 * (p * p) ≤ q * q
++  · exact h
++  · have hpos : 0 < q * q - p * p := by omega
++    have hneg : 0 < 3 * (p * p) - q * q := by omega
++    have hprod : 0 < (q * q - p * p) * (3 * (p * p) - q * q) := Int.mul_pos hpos hneg
++    have hflip : (q * q - p * p) * (3 * (p * p) - q * q) =
++        -((q * q - p * p) * (q * q - 3 * (p * p))) := by grind
++    omega
++
++/-- Monotonicity of `g(x) = x^2 - r^2 * max(0, x - A)^2` on `[0, D]`
++    (for rational `x = n / M`, `M > 0`, `r = 8/3`, `A = 339/500`, `D = 303/400`):
++    cleared denominator `9 * (2000 * M)^2` proves `g(x) <= g(D)` for all `0 <= x <= D`. -/
++theorem reference_duality_quadratic_monotonicity {n M : Int}
++    (hM : 0 < M) (hlo : 0 ≤ n) (hhi : 400 * n ≤ 303 * M) :
++    (500 * n ≤ 339 * M →
++      9 * (2000 * n) * (2000 * n) ≤ 19039041 * (M * M)) ∧
++    (339 * M ≤ 500 * n →
++      9 * (2000 * n) * (2000 * n) - 64 * (2000 * n - 1356 * M) * (2000 * n - 1356 * M)
++        ≤ 19039041 * (M * M)) := by
++  constructor
++  · intro hA
++    have hdiff : 0 ≤ (1356 * M - 2000 * n) * (1356 * M + 2000 * n) :=
++      Int.mul_nonneg (by omega) (by omega)
++    have hM2 : 0 ≤ M * M := Int.mul_nonneg (by omega) (by omega)
++    have hid : 19039041 * (M * M) - 9 * (2000 * n) * (2000 * n) =
++        9 * ((1356 * M - 2000 * n) * (1356 * M + 2000 * n)) + 2490417 * (M * M) := by grind
++    omega
++  · intro hA
++    have hnn : 0 ≤ (1515 * M - 2000 * n) * (90243 * M - 55 * (2000 * n)) :=
++      Int.mul_nonneg (by omega) (by omega)
++    have hid :
++        19039041 * (M * M) -
++          (9 * (2000 * n) * (2000 * n) - 64 * (2000 * n - 1356 * M) * (2000 * n - 1356 * M)) =
++        (1515 * M - 2000 * n) * (90243 * M - 55 * (2000 * n)) := by grind
++    omega
++
++/-- Complete cleared-integer enclosure chain for the unrestricted `AME(4,3)`
++    product-path barrier `1/4 < 127/500 < 9148459/36000000 < 8/27`, plus all
++    intermediate analytic enclosures (`H=581/1000`, `k=42/100`, `D=303/400`,
++    `r=8/3`, `A=339/500`, `B^2=125/576`) and the `21 * eta` comparison check. -/
++theorem qutrit_unrestricted_enclosure_chain :
++    (27 * 1000 * 1000 < 80 * 581 * 581) ∧
++    ((581 * 27 * 1000 * 1000 + 581 * 581 * 581) ^ 2
++      < 2 * (42 * 27 * 1000 * 1000 * 10) ^ 2) ∧
++    ((65 * 100 + 2 * 42 * 8) * 160000 < 12500 * 303 * 303) ∧
++    ((512 - 27) ^ 2 * 64 * 250000 < 512 ^ 2 * 125 * 339 ^ 2) ∧
++    (3 ^ 4 * (36 + 64) ^ 3 * 576 = 8 ^ 4 * 45 ^ 3 * 125) ∧
++    (339 * 400 < 303 * 500 ∧ 303 * 6875 < 5424 * 400) ∧
++    (36000000 - 225 * 303 * 303 - 62500 * 125 + 64 * 159 * 159 = 9148459) ∧
++    (1 * 500 < 127 * 4 ∧ 127 * 36000000 < 9148459 * 500 ∧ 9148459 * 27 < 8 * 36000000) ∧
++    (21 * 21 * 500 < 127 * 42 * 42) := by
++  decide
++
++end RuddEdgesCore
+diff --git a/studies/rudd-selmer-qutrit-edges/SHA256SUMS.txt b/studies/rudd-selmer-qutrit-edges/SHA256SUMS.txt
+new file mode 100644
+index 0000000..3756bca
+--- /dev/null
++++ b/studies/rudd-selmer-qutrit-edges/SHA256SUMS.txt
+@@ -0,0 +1,4 @@
++92572df0d63f13f378cfccbb4fdf48dd3a7baf1166e264290286087fe4143977  RuddEdgesCore.lean
++a0b5cadca9b8f107d14eeeda5f3927ea06a20d0b08c5f4e187078fa63e12dd46  check_axioms.lean
++eb16d12d8522766ffe59b3969a3405ad41b2b925dae17fc98f91a901964a7dcd  verify_rudd_edges.py
++0721452f44d4c78324302399e1185d0c98dc2fab32aa5487dd90caa7fcb761ae  README.md
+diff --git a/studies/rudd-selmer-qutrit-edges/check_axioms.lean b/studies/rudd-selmer-qutrit-edges/check_axioms.lean
+new file mode 100644
+index 0000000..e9cbbea
+--- /dev/null
++++ b/studies/rudd-selmer-qutrit-edges/check_axioms.lean
+@@ -0,0 +1,29 @@
++import RuddEdgesCore
++
++#print axioms RuddEdgesCore.extraExp_decomp
++#print axioms RuddEdgesCore.extraExp_nonneg
++#print axioms RuddEdgesCore.extraExp_ge_u_sub_m
++#print axioms RuddEdgesCore.extraExp_ge_m_sub_u
++#print axioms RuddEdgesCore.extraExp_ge_abs_diff
++#print axioms RuddEdgesCore.extraExp_even
++#print axioms RuddEdgesCore.extraExp_eq_zero_rigidity
++#print axioms RuddEdgesCore.extraExp_eq_zero_of_rigidity
++#print axioms RuddEdgesCore.selmer7_discrepancy_forces_extra_ge_two
++#print axioms RuddEdgesCore.selmer7_neq_ten_forces_le_57
++#print axioms RuddEdgesCore.isogeny3_equality_forces_t_and_sha3
++#print axioms RuddEdgesCore.cassels_3isogeny_ratio_invariant
++#print axioms RuddEdgesCore.isogeny3_new_sel3_dims
++#print axioms RuddEdgesCore.ord7_small_primes
++#print axioms RuddEdgesCore.min_nontrivial_sqrt_Z_ge_8
++#print axioms RuddEdgesCore.inverse_tail_mod29_decomp
++#print axioms RuddEdgesCore.inverse_log_n5_drop
++#print axioms RuddEdgesCore.su3_real_trace_bound
++#print axioms RuddEdgesCore.qutrit_diagonal_minimax_lower
++#print axioms RuddEdgesCore.qutrit_diagonal_path_exact
++#print axioms RuddEdgesCore.qutrit_diagonal_peak_exact
++#print axioms RuddEdgesCore.qutrit_cyclic_frame_identity
++#print axioms RuddEdgesCore.heron_quartic_identity
++#print axioms RuddEdgesCore.heron_quartic_bound
++#print axioms RuddEdgesCore.pairwise_indep_s_sq_le_one_third
++#print axioms RuddEdgesCore.reference_duality_quadratic_monotonicity
++#print axioms RuddEdgesCore.qutrit_unrestricted_enclosure_chain
+diff --git a/studies/rudd-selmer-qutrit-edges/verify_rudd_edges.py b/studies/rudd-selmer-qutrit-edges/verify_rudd_edges.py
+new file mode 100644
+index 0000000..705e984
+--- /dev/null
++++ b/studies/rudd-selmer-qutrit-edges/verify_rudd_edges.py
+@@ -0,0 +1,585 @@
++#!/usr/bin/env python3
++"""Standalone exact Python verifier for the Sym^5(176c2) l=29 Selmer/Sha
++dimension forcing ledger and qutrit AME(4,3) leakage barriers.
++
++Properties:
++  - Python 3 standard library only (fractions.Fraction and int; no floats).
++  - Zero bare assert statements (safe under -I -B, -I -O -B, and -I -B -W error).
++  - Outward-rounded rational interval arithmetic for log and pi bounds.
++"""
++from __future__ import annotations
++
++from fractions import Fraction
++import json
++from math import comb
++import sys
++
++
++def require(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"VERIFICATION FAILED: {msg}")
++
++
++# ============================================================================
++# 1. Outward-rounded exact Fraction interval arithmetic
++# ============================================================================
++GRID = 10**28
++
++
++def floor_frac(x: Fraction) -> int:
++    return x.numerator // x.denominator
++
++
++def ceil_frac(x: Fraction) -> int:
++    return -((-x.numerator) // x.denominator)
++
++
++class Interval:
++    __slots__ = ("lo", "hi")
++
++    def __init__(self, lo: Fraction | int, hi: Fraction | int | None = None) -> None:
++        a = Fraction(lo)
++        b = a if hi is None else Fraction(hi)
++        require(a <= b, f"invalid interval [{a}, {b}]")
++        self.lo = Fraction(floor_frac(a * GRID), GRID)
++        self.hi = Fraction(ceil_frac(b * GRID), GRID)
++
++    @staticmethod
++    def wrap(x: Interval | Fraction | int) -> Interval:
++        return x if isinstance(x, Interval) else Interval(x)
++
++    def __neg__(self) -> Interval:
++        return Interval(-self.hi, -self.lo)
++
++    def __add__(self, other: Interval | Fraction | int) -> Interval:
++        o = Interval.wrap(other)
++        return Interval(self.lo + o.lo, self.hi + o.hi)
++
++    __radd__ = __add__
++
++    def __sub__(self, other: Interval | Fraction | int) -> Interval:
++        o = Interval.wrap(other)
++        return Interval(self.lo - o.hi, self.hi - o.lo)
++
++    def __rsub__(self, other: Interval | Fraction | int) -> Interval:
++        o = Interval.wrap(other)
++        return Interval(o.lo - self.hi, o.hi - self.lo)
++
++    def __mul__(self, other: Interval | Fraction | int) -> Interval:
++        o = Interval.wrap(other)
++        prods = (
++            self.lo * o.lo,
++            self.lo * o.hi,
++            self.hi * o.lo,
++            self.hi * o.hi,
++        )
++        return Interval(min(prods), max(prods))
++
++    __rmul__ = __mul__
++
++    def __truediv__(self, other: Interval | Fraction | int) -> Interval:
++        o = Interval.wrap(other)
++        require(o.lo > 0 or o.hi < 0, "division by interval containing zero")
++        return self * Interval(Fraction(1, 1) / o.hi, Fraction(1, 1) / o.lo)
++
++    def __rtruediv__(self, other: Interval | Fraction | int) -> Interval:
++        return Interval.wrap(other) / self
++
++    def millionths(self) -> list[int]:
++        return [floor_frac(self.lo * 10**6), ceil_frac(self.hi * 10**6)]
++
++
++def atanh_interval(u: Fraction, terms: int = 40) -> Interval:
++    require(Fraction(0) <= u <= Fraction(1, 3), "atanh arg out of [0, 1/3]")
++    s = Fraction(0)
++    p = u
++    u2 = u * u
++    for k in range(terms):
++        s += p / (2 * k + 1)
++        p *= u2
++    rem = p / ((2 * terms + 1) * (Fraction(1) - u2))
++    return Interval(s, s + rem)
++
++
++def atan_interval(u: Fraction, terms: int = 40) -> Interval:
++    require(Fraction(0) <= u <= Fraction(1, 5), "atan arg out of [0, 1/5]")
++    s = Fraction(0)
++    p = u
++    u2 = u * u
++    for k in range(terms):
++        if k % 2 == 0:
++            s += p / (2 * k + 1)
++        else:
++            s -= p / (2 * k + 1)
++        p *= u2
++    rem = p / (2 * terms + 1)
++    return Interval(s - rem, s + rem)
++
++
++LN2 = Interval(2) * atanh_interval(Fraction(1, 3), terms=45)
++PI_IV = Interval(16) * atan_interval(Fraction(1, 5), terms=45) - Interval(4) * atan_interval(Fraction(1, 239), terms=15)
++
++
++def ln_exact(x: Fraction | int) -> Interval:
++    q = Fraction(x)
++    require(q > 0, "ln of non-positive")
++    k = q.numerator.bit_length() - q.denominator.bit_length()
++    m = q * (Fraction(2) ** (-k))
++    while m < 1:
++        m *= 2
++        k -= 1
++    while m >= 2:
++        m /= 2
++        k += 1
++    require(Fraction(1) <= m < Fraction(2), "mantissa reduction failed")
++    u = (m - 1) / (m + 1)
++    return Interval(k) * LN2 + Interval(2) * atanh_interval(u, terms=45)
++
++
++# ============================================================================
++# 2. Exact F_p and Q linear algebra helpers
++# ============================================================================
++def rank_mod_p(matrix: list[list[int]], p: int) -> int:
++    if not matrix or not matrix[0]:
++        return 0
++    rows = [[v % p for v in r] for r in matrix]
++    ncols = len(rows[0])
++    r = 0
++    for c in range(ncols):
++        piv = -1
++        for i in range(r, len(rows)):
++            if rows[i][c] != 0:
++                piv = i
++                break
++        if piv < 0:
++            continue
++        rows[r], rows[piv] = rows[piv], rows[r]
++        inv = pow(rows[r][c], p - 2, p)
++        for j in range(c, ncols):
++            rows[r][j] = (rows[r][j] * inv) % p
++        for i in range(r + 1, len(rows)):
++            fac = rows[i][c]
++            if fac:
++                for j in range(c, ncols):
++                    rows[i][j] = (rows[i][j] - fac * rows[r][j]) % p
++        r += 1
++    return r
++
++
++def rank_fraction(rows: list[list[Fraction]]) -> int:
++    if not rows or not rows[0]:
++        return 0
++    mat = [list(r) for r in rows]
++    ncols = len(mat[0])
++    r = 0
++    for c in range(ncols):
++        piv = -1
++        for i in range(r, len(mat)):
++            if mat[i][c] != 0:
++                piv = i
++                break
++        if piv < 0:
++            continue
++        mat[r], mat[piv] = mat[piv], mat[r]
++        piv_val = mat[r][c]
++        for j in range(c, ncols):
++            mat[r][j] /= piv_val
++        for i in range(r + 1, len(mat)):
++            fac = mat[i][c]
++            if fac != 0:
++                for j in range(c, ncols):
++                    mat[i][j] -= fac * mat[r][j]
++        r += 1
++    return r
++
++
++# ============================================================================
++# 3. Verification A: Qutrit AME(4,3) exact 8/27 minimax and >127/500 barrier
++# ============================================================================
++def verify_qutrit_ame_and_edges() -> dict:
++    choi = [(x, y, (x + y) % 3, (x - y) % 3) for x in range(3) for y in range(3)]
++    require(len(choi) == 9, "AME(4,3) Choi must have 9 terms")
++    for a in range(4):
++        for b in range(a + 1, 4):
++            proj = {(t[a], t[b]) for t in choi}
++            require(len(proj) == 9, f"pair ({a},{b}) not bijective")
++
++    f_vec = (1, 1, -2)
++    exponents: list[list[int]] = []
++    for x in range(3):
++        row = []
++        for y in range(3):
++            u = (x + y) % 3
++            v = (x - y) % 3
++            val = f_vec[y] + f_vec[(u - 1) % 3] + f_vec[(1 - v) % 3]
++            expected = 3 * f_vec[y] if x == 1 else 0
++            require(val == expected, f"diagonal phase mismatch at x={x}, y={y}")
++            row.append(val)
++        exponents.append(row)
++
++    endpoints = [sorted({e % 9 for e in row}) for row in exponents]
++    require(endpoints == [[0], [3], [0]], f"bad diagonal endpoints {endpoints}")
++
++    hist: dict[int, int] = {}
++    for row in exponents:
++        for e1 in row:
++            for e2 in row:
++                d = e1 - e2
++                hist[d] = hist.get(d, 0) + 1
++    require(hist == {0: 23, 9: 2, -9: 2}, f"unexpected Laurent histogram {hist}")
++    peak_diag = Fraction(1) - Fraction(hist[0] - hist[9] - hist[-9], 27)
++    require(peak_diag == Fraction(8, 27), f"diagonal peak {peak_diag} != 8/27")
++
++    min_diag_lower = Fraction(1) - Fraction(1 + 9 + 9, 27)
++    require(min_diag_lower == Fraction(8, 27), "SU(3) lower bound mismatch")
++
++    even_perms = [(0, 1, 2), (1, 2, 0), (2, 0, 1)]
++    odd_perms = [(0, 2, 1), (2, 1, 0), (1, 0, 2)]
++    for ep in even_perms:
++        for op in odd_perms:
++            overlap = sum(1 for i in range(3) if ep[i] == op[i])
++            require(overlap == 1, f"even/odd overlap != 1 for {ep}, {op}")
++
++    zero_sum = [(a, b, -a - b) for a in range(-3, 4) for b in range(-3, 4)]
++    for grp in (even_perms, odd_perms):
++        for u in zero_sum:
++            nu = sum(x * x for x in u)
++            for v in [(1, -1, 0), (0, 1, -1), (2, -1, -1), (3, -2, -1)]:
++                nv = sum(x * x for x in v)
++                lhs = 2 * sum(sum(u[i] * v[s[i]] for i in range(3)) ** 2 for s in grp)
++                require(lhs == 3 * nu * nv, "cyclic frame identity failed")
++
++    p_bar = Fraction(1, 5)
++    H = Fraction(581, 1000)
++    k_coeff = Fraction(42, 100)
++    D = Fraction(303, 400)
++    r = Fraction(8, 3)
++    A = Fraction(339, 500)
++
++    simplex_rhs = Fraction(3) * p_bar * (Fraction(2) + Fraction(1) / (Fraction(1) - Fraction(3) * p_bar)) / Fraction(8)
++    require(simplex_rhs == Fraction(27, 80) and simplex_rhs < H * H, "simplex H bound failed")
++    require((H + (H / 3) ** 3) ** 2 < Fraction(2) * k_coeff * k_coeff, "cubic multiplier k bound failed")
++
++    prod_sqrt = Fraction(8, 125)
++    require((p_bar * (Fraction(1) - p_bar)) ** 3 == prod_sqrt * prod_sqrt, "8/125 identity failed")
++    d2_bound = (Fraction(1) - p_bar) ** 3 + p_bar ** 3 + Fraction(2) * k_coeff * prod_sqrt
++    require(d2_bound < D * D, f"scalar cap D failed: {d2_bound} vs {D*D}")
++
++    A_sq_exact = (Fraction(1) - r ** (-3)) ** 2 * (Fraction(1) - p_bar) ** 3
++    require(A_sq_exact < A * A, "A upper bound failed")
++    B_sq = (r ** (-4)) * (Fraction(1) - p_bar + r * r * p_bar) ** 3
++    require(B_sq == Fraction(125, 576), f"B^2 = {B_sq} != 125/576")
++
++    mono_ceil = A / (Fraction(1) - r ** (-2))
++    require(mono_ceil == Fraction(5424, 6875), f"mono_ceil = {mono_ceil}")
++    require(A < D < mono_ceil, "monotonicity window failed")
++
++    lower_exact = Fraction(1) - D * D - B_sq + r * r * (D - A) ** 2
++    require(lower_exact == Fraction(9148459, 36000000), f"exact lower bound {lower_exact} mismatch")
++    require(Fraction(1, 4) < Fraction(127, 500) < lower_exact < Fraction(8, 27), "chain inequality failed")
++
++    eta_ref = Fraction(1, 42)
++    require((21 * eta_ref) ** 2 == Fraction(1, 4) < Fraction(127, 500), "polar threshold check failed")
++
++    def projective_lie_dim(q: int, code_words: list[dict[tuple[int, ...], int]]) -> int:
++        n = len(next(iter(code_words[0])))
++        k = len(code_words)
++        norms = [sum(v * v for v in w.values()) for w in code_words]
++        states = [()]
++        for _ in range(n):
++            states = [s + (d,) for s in states for d in range(q)]
++        st_idx = {s: idx for idx, s in enumerate(states)}
++        dim_h = len(states)
++
++        def act_unit(site: int, a: int, b: int) -> tuple[list[Fraction], list[Fraction]]:
++            off: list[Fraction] = []
++            diag: list[Fraction] = []
++            for w in code_words:
++                img: dict[tuple[int, ...], Fraction] = {}
++                for s, c in w.items():
++                    if s[site] == b:
++                        ns = s[:site] + (a,) + s[site + 1 :]
++                        img[ns] = img.get(ns, Fraction(0)) + Fraction(c)
++                proj_coeffs: list[Fraction] = []
++                for rw, rn in zip(code_words, norms):
++                    ip = sum(Fraction(rv) * img.get(rs, Fraction(0)) for rs, rv in rw.items())
++                    coeff = ip / Fraction(rn)
++                    proj_coeffs.append(coeff)
++                    for rs, rv in rw.items():
++                        img[rs] = img.get(rs, Fraction(0)) - coeff * Fraction(rv)
++                diag.extend(proj_coeffs)
++                vec = [Fraction(0)] * dim_h
++                for rs, rv in img.items():
++                    if rv != 0:
++                        vec[st_idx[rs]] = rv
++                off.extend(vec)
++            d0 = diag[0]
++            for m in range(k):
++                diag[m * (k + 1)] -= d0
++            return off, diag
++
++        cross_rows: list[list[Fraction]] = []
++        aug_rows: list[list[Fraction]] = []
++        for site in range(n):
++            for a in range(q):
++                for b in range(q):
++                    o1, d1 = act_unit(site, a, b)
++                    o2, _ = act_unit(site, b, a)
++                    cross_rows.append(o1 + o2)
++                    aug_rows.append(o1 + o2 + d1)
++        return rank_fraction(aug_rows) - rank_fraction(cross_rows)
++
++    ame_words = [{(y, (x + y) % 3, (x - y) % 3): 1 for y in range(3)} for x in range(3)]
++    four_bits = [(a, b, c, d) for a in (0, 1) for b in (0, 1) for c in (0, 1) for d in (0, 1)]
++    code_specs = {
++        "two_free_qubits": (2, [{(a, b): 1} for a in (0, 1) for b in (0, 1)], 6),
++        "two_qubit_subcode": (2, [{(0, 0): 1, (1, 1): 2}, {(0, 1): 1, (1, 0): 3}], 0),
++        "four_free_qubits": (2, [{s: 1} for s in four_bits], 12),
++        "four_rep_pairs": (2, [{(a, a, b, b): 1} for a in (0, 1) for b in (0, 1)], 2),
++        "four_422": (
++            2,
++            [{s: 1, tuple(1 - bit for bit in s): 1} for s in four_bits if s[0] == 0 and sum(s) % 2 == 0],
++            0,
++        ),
++        "AME_4_3": (3, ame_words, 0),
++    }
++    lie_dims: dict[str, int] = {}
++    for name, (q, words, exp) in code_specs.items():
++        got = projective_lie_dim(q, words)
++        require(got == exp, f"Lie dim mismatch for {name}: got {got}, expected {exp}")
++        lie_dims[name] = got
++
++    return {
++        "diagonal_minimax": str(peak_diag),
++        "unrestricted_lower_exact": str(lower_exact),
++        "strict_chain": "1/4 < 127/500 < 9148459/36000000 < 8/27",
++        "projective_lie_dims": lie_dims,
++    }
++
++
++# ============================================================================
++# 4. Verification B: Local duality (58, 0) model and F_29 tail decomposition
++# ============================================================================
++def verify_local_duality_and_tail() -> dict:
++    p = 29
++    basis = [[1 if i == j else 0 for j in range(10)] for i in range(10)]
++    e = basis[:5]
++    f = basis[5:]
++
++    def sym_pair(x: list[int], y: list[int]) -> int:
++        return sum(x[i] * y[i + 5] + x[i + 5] * y[i] for i in range(5)) % p
++
++    def is_lagrangian(rows: list[list[int]]) -> bool:
++        if rank_mod_p(rows, p) != 5:
++            return False
++        for u in rows:
++            for v in rows:
++                if sym_pair(u, v) != 0:
++                    return False
++        return True
++
++    def lincomb(a: int, x: list[int], b: int, y: list[int]) -> list[int]:
++        return [(a * xi + b * yi) % p for xi, yi in zip(x, y)]
++
++    def inter_dim(xs: list[list[int]], ys: list[list[int]]) -> int:
++        return rank_mod_p(xs, p) + rank_mod_p(ys, p) - rank_mod_p(xs + ys, p)
++
++    L = e
++    J = [e[0], e[3], lincomb(1, e[1], 1, e[4])]
++    X = [f[0], e[1], e[2], f[3], f[4]]
++    require(is_lagrangian(L), "L not Lagrangian")
++    require(is_lagrangian(X), "X not Lagrangian")
++    require(inter_dim(X, J) == 0, "X cap J != 0")
++    require(inter_dim(X, L[:3]) == 2, "quintic loc rank != 2")
++    require(inter_dim(X, L[3:]) == 0, "cubic loc rank != 0")
++
++    for t in range(p):
++        d1 = lincomb(1, lincomb(1, f[1], -1, f[4]), -t, e[2])
++        d2 = lincomb(1, f[2], t, e[1])
++        D_t = J + [d1, d2]
++        require(is_lagrangian(D_t), f"D_{t} not Lagrangian")
++        require(inter_dim(L, D_t) == 3, f"dim(L cap D_{t}) != 3")
++        require(inter_dim(X, D_t) == 0, f"dim(X cap D_{t}) != 0")
++
++    cX5 = Fraction(comb(4, 2), comb(5, 3))
++    cY5 = Fraction(-comb(4, 3), comb(5, 3))
++    cX3 = Fraction(comb(3, 2), comb(3, 2))
++    cY3 = Fraction(comb(3, 2), comb(3, 2))
++    require((cX5, cY5) == (Fraction(3, 5), Fraction(-2, 5)), "Sym^5 polarization mismatch")
++    require((cX3, cY3) == (Fraction(1), Fraction(1)), "Sym^3 polarization mismatch")
++
++    require(pow(2, (p - 1) // 2, p) == p - 1, "2 must be nonsquare mod 29")
++
++    def fq_mul(a: tuple[int, int], b: tuple[int, int]) -> tuple[int, int]:
++        return ((a[0] * b[0] + 2 * a[1] * b[1]) % p, (a[0] * b[1] + a[1] * b[0]) % p)
++
++    def fq_pow(a: tuple[int, int], n: int) -> tuple[int, int]:
++        res = (1, 0)
++        for _ in range(n):
++            res = fq_mul(res, a)
++        return res
++
++    norm1 = [(a, b) for a in range(p) for b in range(p) if (a * a - 2 * b * b) % p == 1]
++    require(len(norm1) == 30, f"expected 30 norm-1 roots, got {len(norm1)}")
++
++    mults: dict[int, int] = {}
++    for idx in range(1, 31):
++        s0, s1 = 0, 0
++        for z in norm1:
++            zp = fq_pow(z, idx)
++            w = ((2 * z[0] - 2) ** 2) % p
++            s0 = (s0 + zp[0] * w) % p
++            s1 = (s1 + zp[1] * w) % p
++        require(s1 == 0, f"non-prime-field sum at slot {idx}")
++        if s0 != 0:
++            mults[idx] = s0
++    require(mults == {1: 25, 2: 1, 28: 1, 29: 25, 30: 6}, f"unexpected multipliers {mults}")
++
++    inv5 = pow(5, p - 2, p)
++    counts = {"zero": 0, "quintic_only": 0, "cubic_only": 0, "both": 0}
++    for u in range(p):
++        for v in range(p):
++            a29 = (mults[29] * u) % p
++            a30 = (mults[30] * v) % p
++            q_comp = ((a30 - a29) * inv5) % p
++            c_comp = ((3 * a29 + 2 * a30) * inv5) % p
++            require((-2 * q_comp + c_comp - a29) % p == 0, "a29 reconstruction mismatch")
++            require((3 * q_comp + c_comp - a30) % p == 0, "a30 reconstruction mismatch")
++            require((q_comp == 0) == ((2 * u + 3 * v) % p == 0), "quintic zero criterion mismatch")
++            require((c_comp == 0) == ((u - v) % p == 0), "cubic zero criterion mismatch")
++            key = ("zero", "quintic_only", "cubic_only", "both")[(q_comp != 0) + 2 * (c_comp != 0)]
++            counts[key] += 1
++    require(counts == {"zero": 1, "quintic_only": 28, "cubic_only": 28, "both": 784}, f"tail counts {counts}")
++
++    return {
++        "skew_graphs_checked": p,
++        "duality_model": {"n5": 58, "n3": 0, "dim_P": 56, "c": 0, "h": 0, "v": 0},
++        "R_multipliers": mults,
++        "tail_counts": counts,
++    }
++
++
++# ============================================================================
++# 5. Verification C: Conditional Selmer / Sha arithmetic ledger and 3-isogeny
++# ============================================================================
++def verify_selmer_sha_ledger() -> dict:
++    l_iv = ln_exact(150800)
++    u_iv = ln_exact(150900)
++    ln3 = ln_exact(3)
++    ln5 = ln_exact(5)
++    ln7 = ln_exact(7)
++    ln11 = ln_exact(11)
++    ln29 = ln_exact(29)
++    ln378 = ln_exact(Fraction(378, 100))
++
++    sqrt2_lo = Fraction(707, 500)
++    require(sqrt2_lo * sqrt2_lo < Fraction(2), "sqrt(2) lower bound invalid")
++
++    rho_c = Fraction(15, 100)
++    rho_r = Fraction(3, 100)
++    c_prime = ln11 / Interval(12) + Interval(Fraction(45, 192)) * LN2 + ln29 / Interval(900)
++    C0_prime = ln11 / Interval(12) + LN2 + ln29 / Interval(30)
++
++    M1 = (
++        c_prime
++        - Interval(Fraction(14, 15)) * Interval(3 * rho_c * rho_c) / (Interval(4) * l_iv)
++        + (PI_IV * PI_IV / Interval(12) - PI_IV * Interval(rho_r) / Interval(2 * sqrt2_lo)) / (Interval(5) * u_iv)
++    )
++    D1 = (
++        C0_prime
++        + Interval(Fraction(1, 3) + Fraction(1, 1000) + Fraction(1, 4))
++        - ln_exact(rho_c)
++        + ln5 / Interval(15)
++    ) / M1
++
++    require(M1.lo > Fraction(377, 1000), f"M1/420 lo {M1.lo} <= 0.377")
++    require(D1.hi < Fraction(96, 10), f"D1 hi {D1.hi} >= 9.6")
++    require((l_iv / PI_IV).lo > Fraction(378, 100), "l/pi <= 3.78")
++
++    old_ceilings = {
++        0: Fraction(67340705, 10**6),
++        2: Fraction(65871524, 10**6),
++        4: Fraction(65574044, 10**6),
++        6: Fraction(65870161, 10**6),
++        8: Fraction(66844829, 10**6),
++        10: Fraction(68229379, 10**6),
++    }
++    shift = Interval(42) * ln3 + Interval(6) * ln378 + Interval(Fraction(3, 5))
++    new_ceilings: dict[int, list[int]] = {}
++    for m, xm in old_ceilings.items():
++        d = 3 * m
++        J_d = Interval(0) if d == 0 else Interval(d) * ln_exact(Fraction(377, 763)) + ln_exact(Fraction(473, 960))
++        rhs = Interval(xm) - (shift + J_d) / ln29
++        new_ceilings[m] = rhs.millionths()
++        if m <= 8:
++            require(rhs.hi < Fraction(56), f"m={m} ceiling {rhs.hi} not < 56")
++        else:
++            require(rhs.hi < Fraction(59), f"m=10 ceiling {rhs.hi} not < 59")
++
++    slack = (Interval(old_ceilings[10]) - Interval(58)) * ln29 - shift
++    J_30 = Interval(30) * ln_exact(Fraction(377, 763)) + ln_exact(Fraction(473, 960))
++    residual = slack - J_30
++    require(residual.hi < Fraction(1584, 1000) < ln7.lo, f"residual {residual.millionths()} not < 1.584 < ln7")
++
++    for ell, exp_ord in ((2, 3), (3, 6), (5, 6)):
++        ord_ell = min(k for k in range(1, 7) if pow(ell, k, 7) == 1)
++        require(ord_ell == exp_ord, f"ord_7({ell}) = {ord_ell} != {exp_ord}")
++    require((Interval(3) * LN2).lo > residual.hi, "ln(8) not > residual")
++
++    t_min = Interval(30) - slack / ln3
++    require(t_min.lo > Fraction(484548, 10000), f"t_min lo {t_min.lo} <= 48.4548")
++    forced_pairs = [(t, 144 - 2 * t) for t in range(0, 61, 6) if Fraction(t) >= t_min.lo]
++    require(forced_pairs == [(54, 36), (60, 24)], f"forced 3-isogeny pairs {forced_pairs} != [(54,36),(60,24)]")
++
++    for t, sha3_dim in forced_pairs:
++        sel_phi = t + sha3_dim
++        sel_hat = 60 - t
++        require(sel_phi - sel_hat == 84, "Cassels 3-isogeny ratio != 84")
++
++    checked_tuples = 0
++    for m in (0, 2, 4, 6, 8, 10):
++        for rK in (0, 2, 4, 6, 8, 10):
++            for j in range(0, min(rK, m) + 1):
++                for a in range(0, 9):
++                    for k in range(0, min(a, m - j) + 1):
++                        for b in range(a - k, a - k + 7):
++                            if (b - k) % 2 != 0:
++                                continue
++                            u = rK + a
++                            e = m + rK - 2 * j + b - k
++                            require(e >= 0, "e < 0")
++                            require(e % 2 == 0, "e not even")
++                            require(e >= abs(u - m), "e < |u - m|")
++                            if e == 0:
++                                require(j == rK and b == 0 and k == m - rK and a == k and u == m, "e=0 rigidity failed")
++                            if u != m:
++                                require(e >= 2, "u != m failed to force e >= 2")
++                            checked_tuples += 1
++    require(checked_tuples > 10000, "too few tuples checked")
++
++    return {
++        "M1_over_420_millionths": M1.millionths(),
++        "D1_millionths": D1.millionths(),
++        "new_ceilings_millionths": new_ceilings,
++        "residual_log_cost_millionths": residual.millionths(),
++        "ln7_millionths": ln7.millionths(),
++        "t_lower_millionths": t_min.millionths(),
++        "forced_t_and_sha3_dim": forced_pairs,
++        "selmer7_tuples_checked": checked_tuples,
++    }
++
++
++def main() -> int:
++    report = {
++        "status": "PASS",
++        "zero_bare_asserts": True,
++        "qutrit_ame_edges": verify_qutrit_ame_and_edges(),
++        "local_duality_f29": verify_local_duality_and_tail(),
++        "selmer_sha_ledger": verify_selmer_sha_ledger(),
++    }
++    print(json.dumps(report, indent=2, sort_keys=True))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())

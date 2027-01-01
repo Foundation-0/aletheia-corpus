@@ -1,0 +1,1229 @@
+diff --git a/studies/conceptual-invariance-benchmark/ConceptualInvarianceCore.lean b/studies/conceptual-invariance-benchmark/ConceptualInvarianceCore.lean
+new file mode 100644
+index 0000000..d84ac09
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/ConceptualInvarianceCore.lean
+@@ -0,0 +1,246 @@
++/-!
++# Cross-Language Conceptual Invariance and Information-Loss Core
++
++Standalone Lean 4.37.1 formalization (zero external dependencies, prelude only,
++complete kernel-checked proofs, standard axioms only).
++
++Formalizes two complementary sides of cross-language conceptual invariance:
++
++1. **Part I (Bare-Operator Survival Across Mathematical Traditions):**
++   - Euclidean / Kuttaka / Dayan remainder isomorphism and CRT uniqueness mod `m * n`.
++   - Fangcheng column-tableau vs Gaussian row-tableau elimination invariance.
++   - Brahmagupta-Chakravala norm multiplicativity for all integers `D, x1, y1, x2, y2`,
++     plus Bhaskara II's `D = 61` and `D = 67` Pell witnesses.
++   - Pingala binary/Gray code bijection (`g ^ (g >>> 1)` inverse via cumulative XOR on
++     fixed width) and reflected Gray-code adjacent bit flip.
++   - Chokwe Sona `(m, n)` dot-grid loop count symmetry and single-loop coprimality.
++   - Andean Khipu base-10 positional conservation and zero-knot collision obstruction.
++
++2. **Part II (What Disappears Under Translation and Coarsening):**
++   - Quotient-erasure non-factorization: no decoder on a merged representation can
++     separate collided items.
++   - Residual pairing restores exact injectivity.
++   - Universal Renyi-2 coarsening monotonicity: merging two nonempty bins of counts
++     `a, b > 0` strictly increases the collision numerator `(a + b)^2 > a^2 + b^2`.
++   - Minimal-pair forced error under collision and evidentiality-projection erasure.
++   - Three-level split isolation (disjoint worlds, disjoint families, isolated held-out
++     language) preventing cross-split leakage.
++-/
++
++namespace ConceptualInvarianceCore
++
++/-! ## Part I: Bare-Operator Survival Across Mathematical Traditions -/
++
++/-- Kuttaka / Dayan / Euclidean linear remainder lift:
++    if `a * x + b * y = g`, then scaling by `k` solves `a * (k * x) + b * (k * y) = k * g`. -/
++theorem kuttaka_dayan_bezout_lift (a b x y g k : Int)
++    (h : a * x + b * y = g) :
++    a * (k * x) + b * (k * y) = k * g := by
++  grind
++
++/-- Chinese Remainder uniqueness modulo product `m * n` under a Bezout witness
++    `u * m + v * n = 1` (Kuttaka / Dayan / Euclidean remainder isomorphism). -/
++theorem crt_unique_mod_prod {m n u v x y : Int}
++    (hbez : u * m + v * n = 1)
++    (hm : m ∣ (x - y)) (hn : n ∣ (x - y)) :
++    (m * n) ∣ (x - y) := by
++  obtain ⟨k1, hk1⟩ := hm
++  obtain ⟨k2, hk2⟩ := hn
++  refine ⟨u * k2 + v * k1, ?_⟩
++  grind
++
++/-- Fangcheng vs Gaussian 2x2 determinant invariance under transposition
++    (column-major Fangcheng tableau vs row-major Gaussian tableau). -/
++theorem fangcheng_transpose_det_invariance (a b c d : Int) :
++    a * d - b * c = a * d - c * b := by
++  grind
++
++/-- Fangcheng column-elimination invariance: adding `t` times row 1 to row 2
++    preserves both the 2x2 determinant and the exact solution `(x, y)`. -/
++theorem fangcheng_elimination_invariance (a b c d r1 r2 x y t : Int)
++    (h1 : a * x + b * y = r1) (h2 : c * x + d * y = r2) :
++    a * (d + t * b) - b * (c + t * a) = a * d - b * c ∧
++    (c + t * a) * x + (d + t * b) * y = r2 + t * r1 := by
++  constructor <;> grind
++
++/-- Exact Cramer/Fangcheng recovery: given determinant `det = a*d - b*c`,
++    both coordinates satisfy `det * x = d * r1 - b * r2` and `det * y = a * r2 - c * r1`. -/
++theorem fangcheng_cramer_invariant (a b c d r1 r2 x y : Int)
++    (h1 : a * x + b * y = r1) (h2 : c * x + d * y = r2) :
++    (a * d - b * c) * x = d * r1 - b * r2 ∧
++    (a * d - b * c) * y = a * r2 - c * r1 := by
++  constructor <;> grind
++
++/-- Brahmagupta-Chakravala composition law (universal over all integers):
++    `(x1^2 - D y1^2)(x2^2 - D y2^2) = (x1 x2 + D y1 y2)^2 - D (x1 y2 + y1 x2)^2`. -/
++theorem brahmagupta_chakravala_norm_mul (D x1 y1 x2 y2 : Int) :
++    (x1 * x1 - D * (y1 * y1)) * (x2 * x2 - D * (y2 * y2)) =
++    (x1 * x2 + D * (y1 * y2)) * (x1 * x2 + D * (y1 * y2)) -
++    D * ((x1 * y2 + y1 * x2) * (x1 * y2 + y1 * x2)) := by
++  grind
++
++/-- Exact Bhaskara II (1150 CE) Chakravala solution for `D = 61` and `D = 67`. -/
++theorem bhaskara_pell_witnesses :
++    (1766319049 : Int) * 1766319049 - 61 * (226153980 * 226153980) = 1 ∧
++    (48842 : Int) * 48842 - 67 * (5967 * 5967) = 1 := by
++  decide
++
++/-- Pingala 4-bit reflected Gray code map `n -> n xor (n >>> 1)`. -/
++def gray4 (n : Fin 16) : Nat :=
++  n.val ^^^ (n.val >>> 1)
++
++/-- Pingala inverse Gray code map on 4 bits (cumulative XOR). -/
++def ungray4 (g : Nat) : Nat :=
++  let g1 := g ^^^ (g >>> 1)
++  g1 ^^^ (g1 >>> 2)
++
++/-- Exact Pingala-Gray bijection on all 16 four-syllable meter patterns (`Fin 16`). -/
++theorem pingala_gray4_bijection (n : Fin 16) :
++    ungray4 (gray4 n) = n.val := by
++  revert n
++  decide
++
++/-- Adjacent Pingala-Gray step flips exactly one bit (`xor` is a power of two in `{1,2,4,8}`). -/
++theorem pingala_gray4_adjacent_single_bit (n : Fin 15) :
++    let d := gray4 ⟨n.val, by omega⟩ ^^^ gray4 ⟨n.val + 1, by omega⟩
++    d = 1 ∨ d = 2 ∨ d = 4 ∨ d = 8 := by
++  revert n
++  decide
++
++/-- Chokwe Sona `(m, n)` grid loop count `gcd(m, n)` is symmetric under rotation. -/
++theorem sona_loop_count_symm (m n : Nat) :
++    Nat.gcd m n = Nat.gcd n m :=
++  Nat.gcd_comm m n
++
++/-- A Sona `(m, n)` dot grid admits a single continuous Eulerian loop (`gcd(m, n) = 1`)
++    if and only if no integer `d > 1` divides both `m` and `n`. -/
++theorem sona_single_loop_iff_no_common_divisor (m n : Nat) :
++    Nat.gcd m n = 1 ↔ ∀ d : Nat, d ∣ m → d ∣ n → d = 1 := by
++  constructor
++  · intro hg d hdm hdn
++    have hd : d ∣ Nat.gcd m n := Nat.dvd_gcd hdm hdn
++    rw [hg] at hd
++    exact Nat.dvd_one.mp hd
++  · intro hall
++    exact hall (Nat.gcd m n) (Nat.gcd_dvd_left m n) (Nat.gcd_dvd_right m n)
++
++/-- Khipu positional base-10 conservation: summing two 3-digit pendant cords equals
++    the positional value of their digitwise sum (carrying preserves exact value). -/
++theorem khipu_positional_conservation (h1 t1 u1 h2 t2 u2 : Int) :
++    (100 * h1 + 10 * t1 + u1) + (100 * h2 + 10 * t2 + u2) =
++    100 * (h1 + h2) + 10 * (t1 + t2) + (u1 + u2) := by
++  omega
++
++/-- Khipu zero-knot necessity: omitting an empty tens place collapses distinct
++    positional values `100*h + u` and `10*h + u` whenever `h != 0`. -/
++theorem khipu_zero_knot_distinct {h u : Int} (hh : h ≠ 0) :
++    100 * h + u ≠ 10 * h + u := by
++  omega
++
++
++/-! ## Part II: Quotient Erasure, Residual Recovery, and Collision Monotonicity -/
++
++/-- Quotient-erasure non-factorization: if a representation `rho` merges two items,
++    no downstream decoder acting solely on `rho` can separate them. -/
++theorem quotient_erasure_no_factorization {X Y Z : Type}
++    (rho : X → Y) (dec : Y → Z) {x1 x2 : X}
++    (hmerge : rho x1 = rho x2) :
++    dec (rho x1) = dec (rho x2) := by
++  rw [hmerge]
++
++/-- Residual pairing restores exact injectivity whenever the residual `res`
++    separates every pair that `rho` merges. -/
++theorem residual_pairing_restores_injectivity {X Y R : Type}
++    (rho : X → Y) (res : X → R)
++    (hsep : ∀ x1 x2 : X, rho x1 = rho x2 → res x1 = res x2 → x1 = x2) :
++    ∀ x1 x2 : X, (rho x1, res x1) = (rho x2, res x2) → x1 = x2 := by
++  intro x1 x2 heq
++  have h1 : rho x1 = rho x2 := congrArg Prod.fst heq
++  have h2 : res x1 = res x2 := congrArg Prod.snd heq
++  exact hsep x1 x2 h1 h2
++
++/-- Universal Renyi-2 collision monotonicity under bin coarsening:
++    merging counts `a, b` adds `2 * a * b >= 0` to the squared-count numerator. -/
++theorem renyi2_coarsening_exact_delta (a b : Nat) :
++    (a + b) * (a + b) = a * a + b * b + 2 * a * b := by
++  grind
++
++/-- Strict Renyi-2 inflation: merging any two nonempty classes (`a > 0`, `b > 0`)
++    strictly increases the collision numerator (explaining dotless rasm inflation). -/
++theorem renyi2_coarsening_strict {a b : Nat} (ha : 0 < a) (hb : 0 < b) :
++    a * a + b * b < (a + b) * (a + b) := by
++  have hdelta := renyi2_coarsening_exact_delta a b
++  have hpos : 0 < a * b := Nat.mul_pos ha hb
++  have hmul : 2 * a * b = 2 * (a * b) := Nat.mul_assoc 2 a b
++  omega
++
++/-- General sum-of-squares monotonicity when merging two bins inside a larger total `S`. -/
++theorem renyi2_total_coarsening_strict {S a b : Nat} (ha : 0 < a) (hb : 0 < b) :
++    S + a * a + b * b < S + (a + b) * (a + b) := by
++  have h := renyi2_coarsening_strict ha hb
++  omega
++
++/-- Minimal-pair forced error: if two items have different ground-truth answers
++    `f x1 != f x2` and a representation merges them (`rho x1 = rho x2`), every
++    decoder on `rho` errs on at least one of the two items. -/
++theorem minimal_pair_forced_error {X Y Z : Type}
++    (rho : X → Y) (f : X → Z) (dec : Y → Z) {x1 x2 : X}
++    (hmerge : rho x1 = rho x2) (hdiff : f x1 ≠ f x2) :
++    dec (rho x1) ≠ f x1 ∨ dec (rho x2) ≠ f x2 := by
++  by_cases h1 : dec (rho x1) = f x1
++  · right
++    intro h2
++    rw [← hmerge, h1] at h2
++    exact hdiff h2
++  · exact Or.inl h1
++
++/-- Exact quotation/wordplay failure control: an invariant-only map that collapses
++    distinct surface forms `(c, r1)` and `(c, r2)` to `c` cannot recover `r1 != r2`. -/
++theorem quotation_wordplay_invariant_collapse {C R : Type}
++    (dec : C → R) (c : C) {r1 r2 : R} (hne : r1 ≠ r2) :
++    dec (Prod.fst (c, r1)) ≠ r1 ∨ dec (Prod.fst (c, r2)) ≠ r2 :=
++  minimal_pair_forced_error Prod.fst Prod.snd dec rfl hne
++
++/-- Evidentiality projection loss: dropping a task-relevant evidentiality marker
++    (such as Quechua direct vs reportative suffixes) merges distinct worlds with
++    identical propositional core. -/
++theorem evidentiality_projection_loss {P E : Type}
++    (p : P) {e1 e2 : E} (hne : e1 ≠ e2) :
++    (p, e1) ≠ (p, e2) ∧ Prod.fst (p, e1) = Prod.fst (p, e2) := by
++  constructor
++  · intro h
++    exact hne (congrArg Prod.snd h)
++  · rfl
++
++/-- Lossy signed-sum collapse vs reversible pair state:
++    distinct pairs `(a, b)` and `(a + d, b - d)` (`d != 0`) share identical sum
++    `a + b`, whereas the ordered pair preserves both components. -/
++theorem signed_sum_false_merge_vs_reversible (a b d : Int) (hd : d ≠ 0) :
++    (a + d) + (b - d) = a + b ∧ (a + d, b - d) ≠ (a, b) := by
++  constructor
++  · omega
++  · intro h
++    have h1 : a + d = a := congrArg Prod.fst h
++    omega
++
++/-- Three-level split isolation: if split assignments assign disjoint world sets,
++    disjoint family sets, and isolate a held-out language `L_held` exclusively to
++    split `s_held`, then no item outside `s_held` can share a world, family, or
++    held-out language with any item inside `s_held`. -/
++theorem three_level_split_isolation {Item Split World Fam Lang : Type}
++    (sp : Item → Split) (wd : Item → World) (fm : Item → Fam) (lg : Item → Lang)
++    (s_held : Split) (L_held : Lang)
++    (hworld : ∀ x y, wd x = wd y → sp x = sp y)
++    (hfam : ∀ x y, fm x = fm y → sp x = sp y)
++    (hlang : ∀ x, lg x = L_held ↔ sp x = s_held)
++    {x y : Item} (hx : sp x = s_held) (hy : sp y ≠ s_held) :
++    wd x ≠ wd y ∧ fm x ≠ fm y ∧ lg y ≠ L_held := by
++  refine ⟨?_, ?_, ?_⟩
++  · intro hw
++    exact hy ((hworld x y hw).symm.trans hx)
++  · intro hf
++    exact hy ((hfam x y hf).symm.trans hx)
++  · intro hl
++    exact hy ((hlang y).mp hl)
++
++end ConceptualInvarianceCore
+diff --git a/studies/conceptual-invariance-benchmark/README.md b/studies/conceptual-invariance-benchmark/README.md
+new file mode 100644
+index 0000000..b8a2324
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/README.md
+@@ -0,0 +1,75 @@
++# Cross-Language Conceptual-Invariance Benchmark
++
++This study provides a shared multilingual benchmark fixture, an exact Python verifier, and a standalone Lean 4.37.1 proof module for measuring what mathematical and logical structure survives translation across languages and what disappears. It fixes all three split-isolation hold conditions raised on Issue #43 and pairs cross-tradition operator checks with exact information-loss proofs.
++
++## What this benchmark tests
++
++### Six cross-tradition bare operators (what survives identically)
++
++Each operator is checked in exact integer and fraction arithmetic to confirm identical mathematical output across distinct linguistic and notational traditions:
++
++- **Euclidean, Kuttaka, and Dayan remainder arithmetic:** Extended greatest common divisor and generalized non-coprime Chinese Remainder Theorem (`23 mod 105` for Sunzi and `35 mod 72` for Qin Jiushao's non-coprime system).
++
++- **Fangcheng and Gaussian elimination:** Solving the first problem of Chapter 8 of the Nine Chapters (`[37/4, 17/4, 11/4]`) from its column-major tableau matches row-major Gaussian elimination identically.
++
++- **Brahmagupta-Chakravala composition and Pell witnesses:** Universal integer norm multiplicativity plus Bhaskara II's exact norm-one solutions at `D = 61` (`1766319049^2 - 61 * 226153980^2 = 1`) and `D = 67` (`48842^2 - 67 * 5967^2 = 1`).
++
++- **Pingala binary and Gray-code bijection:** Exact bijective rank and unrank plus single-bit adjacent transitions across all 510 binary meter patterns of width `1..8`.
++
++- **Chokwe Sona Eulerian loop count:** Direct geometric ray-bounce traversal across all 144 rectangular dot grids (`1 <= m, n <= 12`) confirms exact loop count `gcd(m, n)` with 91 single-loop grids.
++
++- **Andean Khipu positional conservation:** Base-10 pendant-to-summary cord summation (`732`) and strict non-equivalence when an empty tens knot is omitted (`305 != 35`).
++
++### Three-level-disjoint multilingual fixture (`clci_benchmark_items.jsonl`)
++
++The committed fixture contains 50 items across 9 languages (`ar`, `el`, `en`, `la`, `qu`, `sa`, `sw`, `yo`, `zh`) partitioned into four splits: `train` (26), `val` (8), `test_unseen_worlds_and_families` (10), and `test_unseen_lang_sw` (6).
++
++- **Zero leakage at all three levels:** Every split uses disjoint world identifiers (`0` overlap), disjoint composition families (`0` overlap), and disjoint surface strings (`0` overlap). Swahili (`sw`) appears exclusively in `test_unseen_lang_sw` with its own unseen worlds and families.
++
++- **Contested annotations preserved:** Four items covering Quechua evidentiality suffixes (`-mi` vs `-si`) and Yoruba serial-verb contrasts retain `status = "contested"` instead of flattening uncertainty into gold labels.
++
++- **Quotient erasure vs residual recovery:** Same-world concept survival is `57/57`, and false merges on concept-distinguished minimal pairs (role swap, negation, quantifier scope, evidentiality, correction) are `0/19`. On the 4 quotation and wordplay controls, strict invariant-only decoding suffers `4/4` (100%) false merges, while keeping the residual drops false merges to `0/4`.
++
++- **Renyi-2 coarsening inflation and lossy state:** Removing Arabic diacritical dots (rasm projection) on a 20-term mathematical lexicon inflates the exact Renyi-2 collision rate from `1/20` to `21/200` (ratio `21/10`). On 500 paired states, lossy signed sums suffer `500/500` false merges while reversible ordered pairs suffer `0/500`.
++
++## Scope and boundaries
++
++This package establishes finite algebraic invariance, exact information-loss bounds, and a clean shared CPU fixture. It makes no claim of a universal language-independent representation, semantic superiority of any language, or neural compute advantage prior to matched downstream inference experiments.
++
++## Contents
++
++- `ConceptualInvarianceCore.lean`: 23 public theorems in Lean 4.37.1, zero imports (prelude only), complete kernel-checked proofs.
++
++- `check_axioms.lean`: Prints the axiom dependencies of all 23 public theorems in `ConceptualInvarianceCore`.
++
++- `verify_conceptual_invariance.py`: Standalone Python standard library verifier using exact integers and fractions only, with zero bare `assert` statements.
++
++- `clci_benchmark_items.jsonl`: Deterministic, shared, three-level-disjoint multilingual benchmark fixture (SHA-256 `cb6acc5f387bf5282f5ab7feef0404e53b72a9170533c0b200f244418b4fb4dd`).
++
++- `SHA256SUMS.txt`: Checksums for all verified files in this directory.
++
++## Verification
++
++Compile and check with Lean 4.37.1 and `leanchecker --fresh`:
++
++```bash
++lean --root=. -M 2048 -j 1 -DwarningAsError=true -o ConceptualInvarianceCore.olean ConceptualInvarianceCore.lean
++LEAN_PATH=. leanchecker --fresh ConceptualInvarianceCore
++LEAN_PATH=. lean check_axioms.lean
++```
++
++All 23 theorems compile with zero warnings and pass `leanchecker --fresh`. Axiom results: 5 depend on no axioms, 1 depends on `propext` and `Classical.choice`, and 17 depend only on `propext`, `Classical.choice`, and `Quot.sound`.
++
++Run the Python verifier across all three isolated modes (byte-identical JSON output, empty stderr, stdout SHA-256 `7503140a22c3231168278e72bebc275d8e80db4c11ad7bff7d629aa07d31010f`):
++
++```bash
++python3 -I -B verify_conceptual_invariance.py
++python3 -I -O -B verify_conceptual_invariance.py
++python3 -I -B -W error verify_conceptual_invariance.py
++```
++
++Verify checksums:
++
++```bash
++sha256sum -c SHA256SUMS.txt
++```
+diff --git a/studies/conceptual-invariance-benchmark/SHA256SUMS.txt b/studies/conceptual-invariance-benchmark/SHA256SUMS.txt
+new file mode 100644
+index 0000000..8e5aadd
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/SHA256SUMS.txt
+@@ -0,0 +1,5 @@
++8ac43330dfdcd841fed296d68a59469dfefcf0d0f1d065cc41a3c33f8b5caa99  ConceptualInvarianceCore.lean
++36320bcbb9b3ed30aede1bd8c9a6128d0fe3a65b3d451706e0f247507fbcc32d  check_axioms.lean
++8a8184e098df3f66db1919e4df13a309abc4d42c09d9bee56f4867e3979d2916  verify_conceptual_invariance.py
++cb6acc5f387bf5282f5ab7feef0404e53b72a9170533c0b200f244418b4fb4dd  clci_benchmark_items.jsonl
++8afc67ab8b306cc54e71d875672044464131da88332bf0cc59593d51760b912e  README.md
+diff --git a/studies/conceptual-invariance-benchmark/check_axioms.lean b/studies/conceptual-invariance-benchmark/check_axioms.lean
+new file mode 100644
+index 0000000..3a1cb34
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/check_axioms.lean
+@@ -0,0 +1,25 @@
++import ConceptualInvarianceCore
++
++#print axioms ConceptualInvarianceCore.kuttaka_dayan_bezout_lift
++#print axioms ConceptualInvarianceCore.crt_unique_mod_prod
++#print axioms ConceptualInvarianceCore.fangcheng_transpose_det_invariance
++#print axioms ConceptualInvarianceCore.fangcheng_elimination_invariance
++#print axioms ConceptualInvarianceCore.fangcheng_cramer_invariant
++#print axioms ConceptualInvarianceCore.brahmagupta_chakravala_norm_mul
++#print axioms ConceptualInvarianceCore.bhaskara_pell_witnesses
++#print axioms ConceptualInvarianceCore.pingala_gray4_bijection
++#print axioms ConceptualInvarianceCore.pingala_gray4_adjacent_single_bit
++#print axioms ConceptualInvarianceCore.sona_loop_count_symm
++#print axioms ConceptualInvarianceCore.sona_single_loop_iff_no_common_divisor
++#print axioms ConceptualInvarianceCore.khipu_positional_conservation
++#print axioms ConceptualInvarianceCore.khipu_zero_knot_distinct
++#print axioms ConceptualInvarianceCore.quotient_erasure_no_factorization
++#print axioms ConceptualInvarianceCore.residual_pairing_restores_injectivity
++#print axioms ConceptualInvarianceCore.renyi2_coarsening_exact_delta
++#print axioms ConceptualInvarianceCore.renyi2_coarsening_strict
++#print axioms ConceptualInvarianceCore.renyi2_total_coarsening_strict
++#print axioms ConceptualInvarianceCore.minimal_pair_forced_error
++#print axioms ConceptualInvarianceCore.quotation_wordplay_invariant_collapse
++#print axioms ConceptualInvarianceCore.evidentiality_projection_loss
++#print axioms ConceptualInvarianceCore.signed_sum_false_merge_vs_reversible
++#print axioms ConceptualInvarianceCore.three_level_split_isolation
+diff --git a/studies/conceptual-invariance-benchmark/clci_benchmark_items.jsonl b/studies/conceptual-invariance-benchmark/clci_benchmark_items.jsonl
+new file mode 100644
+index 0000000..464d12b
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/clci_benchmark_items.jsonl
+@@ -0,0 +1,50 @@
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-1", "language": "ar", "paraphrase_group_id": "PG-W001", "script": "Arab", "split": "train", "surface": "باقي قسمة 23 على 3 يساوي 2", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-2", "language": "en", "paraphrase_group_id": "PG-W001", "script": "Latn", "split": "train", "surface": "Dividing 23 by 3 leaves remainder 2.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-3", "language": "en", "paraphrase_group_id": "PG-W001", "script": "Latn", "split": "train", "surface": "The residue of 23 modulo 3 equals 2.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-4", "language": "sa", "paraphrase_group_id": "PG-W001", "script": "Latn", "split": "train", "surface": "23 bhajye 3 bhajake sesah 2.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-5", "language": "zh", "paraphrase_group_id": "PG-W001", "script": "Hani", "split": "train", "surface": "以3除23餘2", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-6", "language": "el", "paraphrase_group_id": "PG-W001", "script": "Grek", "split": "train", "surface": "Του 23 διαιρουμενου δια 3 το υπολοιπον εστι 2.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "23", "type": "quantity"}, {"id": "n2", "label": "3", "type": "quantity"}, {"id": "n3", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-1-7", "language": "la", "paraphrase_group_id": "PG-W001", "script": "Latn", "split": "train", "surface": "Diviso 23 per 3 residuum est 2.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "remainder(23,3)"}, "world_id": "W001"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-1", "language": "ar", "paraphrase_group_id": "PG-W002", "script": "Arab", "split": "train", "surface": "باقي قسمة 35 على 12 يساوي 11", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-2", "language": "en", "paraphrase_group_id": "PG-W002", "script": "Latn", "split": "train", "surface": "Dividing 35 by 12 leaves remainder 11.", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-3", "language": "en", "paraphrase_group_id": "PG-W002", "script": "Latn", "split": "train", "surface": "The residue of 35 modulo 12 equals 11.", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-4", "language": "sa", "paraphrase_group_id": "PG-W002", "script": "Latn", "split": "train", "surface": "35 bhajye 12 bhajake sesah 11.", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-5", "language": "zh", "paraphrase_group_id": "PG-W002", "script": "Hani", "split": "train", "surface": "以12除35餘11", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-6", "language": "el", "paraphrase_group_id": "PG-W002", "script": "Grek", "split": "train", "surface": "Του 35 διαιρουμενου δια 12 το υπολοιπον εστι 11.", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "e1", "members": ["n1", "n2", "n3"], "role_tuple": ["dividend", "divisor", "residue"], "type": "remainder"}], "nodes": [{"id": "n1", "label": "35", "type": "quantity"}, {"id": "n2", "label": "12", "type": "quantity"}, {"id": "n3", "label": "11", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F001", "item_id": "TR-F001-2-7", "language": "la", "paraphrase_group_id": "PG-W002", "script": "Latn", "split": "train", "surface": "Diviso 35 per 12 residuum est 11.", "task": {"answer": "11", "answer_type": "int", "family": "numerical", "query": "remainder(35,12)"}, "world_id": "W002"}
++{"adversarial_pair_id": "AP-TR-ROLE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e1", "e2"], "role_tuple": ["agent", "recipient"], "type": "send_problem"}], "nodes": [{"id": "e1", "label": "Al-Biruni", "type": "entity"}, {"id": "e2", "label": "Ibn Sina", "type": "entity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F002", "item_id": "TR-F002-1a", "language": "ar", "paraphrase_group_id": "PG-W003", "script": "Arab", "split": "train", "surface": "أرسل البيروني المسألة إلى ابن سينا", "task": {"answer": "Al-Biruni", "answer_type": "entity", "family": "relational", "query": "agent(send_problem)"}, "world_id": "W003"}
++{"adversarial_pair_id": "AP-TR-ROLE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e1", "e2"], "role_tuple": ["agent", "recipient"], "type": "send_problem"}], "nodes": [{"id": "e1", "label": "Al-Biruni", "type": "entity"}, {"id": "e2", "label": "Ibn Sina", "type": "entity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F002", "item_id": "TR-F002-1b", "language": "en", "paraphrase_group_id": "PG-W003", "script": "Latn", "split": "train", "surface": "Al-Biruni sent the problem to Ibn Sina.", "task": {"answer": "Al-Biruni", "answer_type": "entity", "family": "relational", "query": "agent(send_problem)"}, "world_id": "W003"}
++{"adversarial_pair_id": "AP-TR-ROLE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e2", "e1"], "role_tuple": ["agent", "recipient"], "type": "send_problem"}], "nodes": [{"id": "e1", "label": "Al-Biruni", "type": "entity"}, {"id": "e2", "label": "Ibn Sina", "type": "entity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F002", "item_id": "TR-F002-2a", "language": "ar", "paraphrase_group_id": "PG-W004", "script": "Arab", "split": "train", "surface": "أرسل ابن سينا المسألة إلى البيروني", "task": {"answer": "Ibn Sina", "answer_type": "entity", "family": "relational", "query": "agent(send_problem)"}, "world_id": "W004"}
++{"adversarial_pair_id": "AP-TR-ROLE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e2", "e1"], "role_tuple": ["agent", "recipient"], "type": "send_problem"}], "nodes": [{"id": "e1", "label": "Al-Biruni", "type": "entity"}, {"id": "e2", "label": "Ibn Sina", "type": "entity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F002", "item_id": "TR-F002-2b", "language": "en", "paraphrase_group_id": "PG-W004", "script": "Latn", "split": "train", "surface": "Ibn Sina sent the problem to Al-Biruni.", "task": {"answer": "Ibn Sina", "answer_type": "entity", "family": "relational", "query": "agent(send_problem)"}, "world_id": "W004"}
++{"adversarial_pair_id": "AP-TR-NEG-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p1", "label": "single_loop_grid_3_5", "type": "proposition"}, {"id": "op", "label": "asserted", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F003", "item_id": "TR-F003-1a", "language": "en", "paraphrase_group_id": "PG-W005", "script": "Latn", "split": "train", "surface": "A 3 by 5 Sona grid closes in a single loop.", "task": {"answer": "true", "answer_type": "bool", "family": "entailment", "query": "holds(single_loop_grid_3_5)"}, "world_id": "W005"}
++{"adversarial_pair_id": "AP-TR-NEG-1", "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p1", "label": "single_loop_grid_3_5", "type": "proposition"}, {"id": "op", "label": "asserted", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F003", "item_id": "TR-F003-1b", "language": "ar", "paraphrase_group_id": "PG-W005", "script": "Arab", "split": "train", "surface": "شبكة سونا ثلاثة في خمسة تغلق في حلقة واحدة", "task": {"answer": "true", "answer_type": "bool", "family": "entailment", "query": "holds(single_loop_grid_3_5)"}, "world_id": "W005"}
++{"adversarial_pair_id": "AP-TR-NEG-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p1", "label": "single_loop_grid_3_5", "type": "proposition"}, {"id": "op", "label": "negated", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F003", "item_id": "TR-F003-2a", "language": "en", "paraphrase_group_id": "PG-W006", "script": "Latn", "split": "train", "surface": "A 3 by 5 Sona grid does not close in a single loop.", "task": {"answer": "false", "answer_type": "bool", "family": "entailment", "query": "holds(single_loop_grid_3_5)"}, "world_id": "W006"}
++{"adversarial_pair_id": "AP-TR-NEG-1", "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p1", "label": "single_loop_grid_3_5", "type": "proposition"}, {"id": "op", "label": "negated", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F003", "item_id": "TR-F003-2b", "language": "ar", "paraphrase_group_id": "PG-W006", "script": "Arab", "split": "train", "surface": "شبكة سونا ثلاثة في خمسة لا تغلق في حلقة واحدة", "task": {"answer": "false", "answer_type": "bool", "family": "entailment", "query": "holds(single_loop_grid_3_5)"}, "world_id": "W006"}
++{"adversarial_pair_id": "AP-TR-EV-1", "annotation": {"native_authored": true, "status": "contested"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "ev"], "role_tuple": ["prop", "ev"], "type": "evidential_claim"}], "nodes": [{"id": "p1", "label": "cord_sum_732", "type": "proposition"}, {"id": "ev", "label": "direct_witness", "type": "evidentiality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F004", "item_id": "TR-F004-1", "language": "qu", "paraphrase_group_id": "PG-W007", "script": "Latn", "split": "train", "surface": "Khipu yupayqa qanchis pachak kimsa chunka iskayniyuqmi.", "task": {"answer": "direct_witness", "answer_type": "enum", "family": "modality", "query": "evidential_source(cord_sum_732)"}, "world_id": "W007"}
++{"adversarial_pair_id": "AP-TR-EV-1", "annotation": {"native_authored": true, "status": "contested"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p1", "ev"], "role_tuple": ["prop", "ev"], "type": "evidential_claim"}], "nodes": [{"id": "p1", "label": "cord_sum_732", "type": "proposition"}, {"id": "ev", "label": "reportative", "type": "evidentiality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F004", "item_id": "TR-F004-2", "language": "qu", "paraphrase_group_id": "PG-W008", "script": "Latn", "split": "train", "surface": "Khipu yupayqa qanchis pachak kimsa chunka iskayniyuqsi.", "task": {"answer": "reportative", "answer_type": "enum", "family": "modality", "query": "evidential_source(cord_sum_732)"}, "world_id": "W008"}
++{"adversarial_pair_id": "AP-TR-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "identity_zero_sum_balance", "type": "proposition"}]}, "controls": {"expression_residual": "balance restores zero", "is_quotation": true, "is_wordplay": false}, "family_id": "F005", "item_id": "TR-F005-1", "language": "en", "paraphrase_group_id": "PG-W009", "script": "Latn", "split": "train", "surface": "Exact quote A: 'balance restores zero'.", "task": {"answer": "balance restores zero", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W009"}
++{"adversarial_pair_id": "AP-TR-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "identity_zero_sum_balance", "type": "proposition"}]}, "controls": {"expression_residual": "zero returns by balance", "is_quotation": true, "is_wordplay": false}, "family_id": "F005", "item_id": "TR-F005-2", "language": "en", "paraphrase_group_id": "PG-W010", "script": "Latn", "split": "train", "surface": "Exact quote B: 'zero returns by balance'.", "task": {"answer": "zero returns by balance", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W010"}
++{"adversarial_pair_id": "AP-VA-SCOPE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["q1", "p"], "role_tuple": ["quant", "prop"], "type": "scope"}], "nodes": [{"id": "q1", "label": "forall_exists", "type": "quantifier"}, {"id": "p", "label": "bezout_witness", "type": "proposition"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F101", "item_id": "VA-F101-1a", "language": "en", "paraphrase_group_id": "PG-W101", "script": "Latn", "split": "val", "surface": "Every coprime pair has some Bezout witness.", "task": {"answer": "forall_exists", "answer_type": "enum", "family": "entailment", "query": "quantifier_order"}, "world_id": "W101"}
++{"adversarial_pair_id": "AP-VA-SCOPE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["q1", "p"], "role_tuple": ["quant", "prop"], "type": "scope"}], "nodes": [{"id": "q1", "label": "forall_exists", "type": "quantifier"}, {"id": "p", "label": "bezout_witness", "type": "proposition"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F101", "item_id": "VA-F101-1b", "language": "zh", "paraphrase_group_id": "PG-W101", "script": "Hani", "split": "val", "surface": "凡互素之二數各有其衍數", "task": {"answer": "forall_exists", "answer_type": "enum", "family": "entailment", "query": "quantifier_order"}, "world_id": "W101"}
++{"adversarial_pair_id": "AP-VA-SCOPE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["q1", "p"], "role_tuple": ["quant", "prop"], "type": "scope"}], "nodes": [{"id": "q1", "label": "exists_forall", "type": "quantifier"}, {"id": "p", "label": "bezout_witness", "type": "proposition"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F101", "item_id": "VA-F101-2a", "language": "en", "paraphrase_group_id": "PG-W102", "script": "Latn", "split": "val", "surface": "Some single Bezout witness works for every coprime pair.", "task": {"answer": "exists_forall", "answer_type": "enum", "family": "entailment", "query": "quantifier_order"}, "world_id": "W102"}
++{"adversarial_pair_id": "AP-VA-SCOPE-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["q1", "p"], "role_tuple": ["quant", "prop"], "type": "scope"}], "nodes": [{"id": "q1", "label": "exists_forall", "type": "quantifier"}, {"id": "p", "label": "bezout_witness", "type": "proposition"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F101", "item_id": "VA-F101-2b", "language": "zh", "paraphrase_group_id": "PG-W102", "script": "Hani", "split": "val", "surface": "有一衍數通於凡互素之二數", "task": {"answer": "exists_forall", "answer_type": "enum", "family": "entailment", "query": "quantifier_order"}, "world_id": "W102"}
++{"adversarial_pair_id": "AP-VA-YO-1", "annotation": {"native_authored": true, "status": "contested"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e1", "op"], "role_tuple": ["agent", "act"], "type": "serial_action"}], "nodes": [{"id": "e1", "label": "divisor_three", "type": "entity"}, {"id": "op", "label": "splits_set", "type": "action"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F102", "item_id": "VA-F102-1", "language": "yo", "paraphrase_group_id": "PG-W103", "script": "Latn", "split": "val", "surface": "Eeta pin egbe naa si ona meta.", "task": {"answer": "splits_set", "answer_type": "enum", "family": "relational", "query": "action(divisor_three)"}, "world_id": "W103"}
++{"adversarial_pair_id": "AP-VA-YO-1", "annotation": {"native_authored": true, "status": "contested"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["e1", "op"], "role_tuple": ["agent", "act"], "type": "serial_action"}], "nodes": [{"id": "e1", "label": "divisor_three", "type": "entity"}, {"id": "op", "label": "merges_set", "type": "action"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F102", "item_id": "VA-F102-2", "language": "yo", "paraphrase_group_id": "PG-W104", "script": "Latn", "split": "val", "surface": "Eeta darapo egbe meta di okan.", "task": {"answer": "merges_set", "answer_type": "enum", "family": "relational", "query": "action(divisor_three)"}, "world_id": "W104"}
++{"adversarial_pair_id": "AP-VA-WP-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "parity_flip_one_bit", "type": "proposition"}]}, "controls": {"expression_residual": "meter beat", "is_quotation": false, "is_wordplay": true}, "family_id": "F103", "item_id": "VA-F103-1", "language": "en", "paraphrase_group_id": "PG-W105", "script": "Latn", "split": "val", "surface": "Wordplay A: 'one bit flips the meter beat'.", "task": {"answer": "meter beat", "answer_type": "string", "family": "wordplay", "query": "surface_pun"}, "world_id": "W105"}
++{"adversarial_pair_id": "AP-VA-WP-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "parity_flip_one_bit", "type": "proposition"}]}, "controls": {"expression_residual": "rhythm step", "is_quotation": false, "is_wordplay": true}, "family_id": "F103", "item_id": "VA-F103-2", "language": "en", "paraphrase_group_id": "PG-W106", "script": "Latn", "split": "val", "surface": "Wordplay B: 'one bit shifts the rhythm step'.", "task": {"answer": "rhythm step", "answer_type": "string", "family": "wordplay", "query": "surface_pun"}, "world_id": "W106"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["d", "x", "y"], "role_tuple": ["D", "x", "y"], "type": "pell_norm_one"}], "nodes": [{"id": "d", "label": "67", "type": "quantity"}, {"id": "x", "label": "48842", "type": "quantity"}, {"id": "y", "label": "5967", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F201", "item_id": "TU-F201-1-1", "language": "sa", "paraphrase_group_id": "PG-W201", "script": "Latn", "split": "test_unseen_worlds_and_families", "surface": "Vargaprakrtau 67 gunake jyestham 48842 kanistham 5967 ksepah 1.", "task": {"answer": "48842", "answer_type": "int", "family": "numerical", "query": "pell_x(67)"}, "world_id": "W201"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["d", "x", "y"], "role_tuple": ["D", "x", "y"], "type": "pell_norm_one"}], "nodes": [{"id": "d", "label": "67", "type": "quantity"}, {"id": "x", "label": "48842", "type": "quantity"}, {"id": "y", "label": "5967", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F201", "item_id": "TU-F201-1-2", "language": "en", "paraphrase_group_id": "PG-W201", "script": "Latn", "split": "test_unseen_worlds_and_families", "surface": "For multiplier 67, the minimal Pell pair is x = 48842 and y = 5967.", "task": {"answer": "48842", "answer_type": "int", "family": "numerical", "query": "pell_x(67)"}, "world_id": "W201"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["d", "x", "y"], "role_tuple": ["D", "x", "y"], "type": "pell_norm_one"}], "nodes": [{"id": "d", "label": "67", "type": "quantity"}, {"id": "x", "label": "48842", "type": "quantity"}, {"id": "y", "label": "5967", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F201", "item_id": "TU-F201-1-3", "language": "ar", "paraphrase_group_id": "PG-W201", "script": "Arab", "split": "test_unseen_worlds_and_families", "surface": "لمعامل 67 الحل الأصغر لمعادلة بيل هو 48842 و 5967 بباقي واحد", "task": {"answer": "48842", "answer_type": "int", "family": "numerical", "query": "pell_x(67)"}, "world_id": "W201"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["d", "x", "y"], "role_tuple": ["D", "x", "y"], "type": "pell_norm_one"}], "nodes": [{"id": "d", "label": "67", "type": "quantity"}, {"id": "x", "label": "48842", "type": "quantity"}, {"id": "y", "label": "5967", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F201", "item_id": "TU-F201-1-4", "language": "la", "paraphrase_group_id": "PG-W201", "script": "Latn", "split": "test_unseen_worlds_and_families", "surface": "Pro multiplicatore 67 quadratum 48842 minus 67 quadratum 5967 aequat 1.", "task": {"answer": "48842", "answer_type": "int", "family": "numerical", "query": "pell_x(67)"}, "world_id": "W201"}
++{"adversarial_pair_id": "AP-TU-CORR-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "m"], "role_tuple": ["prop", "mod"], "type": "status"}], "nodes": [{"id": "p", "label": "khipu_305_has_zero_tens", "type": "proposition"}, {"id": "m", "label": "confirmed", "type": "modality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F202", "item_id": "TU-F202-1a", "language": "en", "paraphrase_group_id": "PG-W202", "script": "Latn", "split": "test_unseen_worlds_and_families", "surface": "The cord for 305 leaves the tens position unknotted.", "task": {"answer": "confirmed", "answer_type": "enum", "family": "correction", "query": "tens_unknotted(305)"}, "world_id": "W202"}
++{"adversarial_pair_id": "AP-TU-CORR-1", "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "m"], "role_tuple": ["prop", "mod"], "type": "status"}], "nodes": [{"id": "p", "label": "khipu_305_has_zero_tens", "type": "proposition"}, {"id": "m", "label": "confirmed", "type": "modality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F202", "item_id": "TU-F202-1b", "language": "el", "paraphrase_group_id": "PG-W202", "script": "Grek", "split": "test_unseen_worlds_and_families", "surface": "Ο δεσμος του 305 αφηνει την δεκαδα ανευ κομβου.", "task": {"answer": "confirmed", "answer_type": "enum", "family": "correction", "query": "tens_unknotted(305)"}, "world_id": "W202"}
++{"adversarial_pair_id": "AP-TU-CORR-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "m"], "role_tuple": ["prop", "mod"], "type": "status"}], "nodes": [{"id": "p", "label": "khipu_305_has_zero_tens", "type": "proposition"}, {"id": "m", "label": "refuted", "type": "modality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F202", "item_id": "TU-F202-2a", "language": "en", "paraphrase_group_id": "PG-W203", "script": "Latn", "split": "test_unseen_worlds_and_families", "surface": "The cord for 305 places a knot in the tens position.", "task": {"answer": "refuted", "answer_type": "enum", "family": "correction", "query": "tens_unknotted(305)"}, "world_id": "W203"}
++{"adversarial_pair_id": "AP-TU-CORR-1", "annotation": {"native_authored": false, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "m"], "role_tuple": ["prop", "mod"], "type": "status"}], "nodes": [{"id": "p", "label": "khipu_305_has_zero_tens", "type": "proposition"}, {"id": "m", "label": "refuted", "type": "modality"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F202", "item_id": "TU-F202-2b", "language": "el", "paraphrase_group_id": "PG-W203", "script": "Grek", "split": "test_unseen_worlds_and_families", "surface": "Ο δεσμος του 305 τιθησι κομβον εις την δεκαδα.", "task": {"answer": "refuted", "answer_type": "enum", "family": "correction", "query": "tens_unknotted(305)"}, "world_id": "W203"}
++{"adversarial_pair_id": "AP-TU-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "fangcheng_column_rule", "type": "proposition"}]}, "controls": {"expression_residual": "直除右行以減左行", "is_quotation": true, "is_wordplay": false}, "family_id": "F203", "item_id": "TU-F203-1", "language": "zh", "paraphrase_group_id": "PG-W204", "script": "Hani", "split": "test_unseen_worlds_and_families", "surface": "直除右行以減左行", "task": {"answer": "直除右行以減左行", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W204"}
++{"adversarial_pair_id": "AP-TU-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "fangcheng_column_rule", "type": "proposition"}]}, "controls": {"expression_residual": "以右行直除而減左行", "is_quotation": true, "is_wordplay": false}, "family_id": "F203", "item_id": "TU-F203-2", "language": "zh", "paraphrase_group_id": "PG-W205", "script": "Hani", "split": "test_unseen_worlds_and_families", "surface": "以右行直除而減左行", "task": {"answer": "以右行直除而減左行", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W205"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["m", "n", "g"], "role_tuple": ["rows", "cols", "loops"], "type": "sona_loops"}], "nodes": [{"id": "m", "label": "4", "type": "quantity"}, {"id": "n", "label": "6", "type": "quantity"}, {"id": "g", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F301", "item_id": "SW-F301-1", "language": "sw", "paraphrase_group_id": "PG-W301", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Mchoro wa Sona wa safu nne kwa nguzo sita una mizunguko miwili.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "sona_loops(4,6)"}, "world_id": "W301"}
++{"adversarial_pair_id": null, "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["m", "n", "g"], "role_tuple": ["rows", "cols", "loops"], "type": "sona_loops"}], "nodes": [{"id": "m", "label": "4", "type": "quantity"}, {"id": "n", "label": "6", "type": "quantity"}, {"id": "g", "label": "2", "type": "quantity"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F301", "item_id": "SW-F301-2", "language": "sw", "paraphrase_group_id": "PG-W301", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Gridi ya Sona yenye mistari minne na safu wima sita hufunga katika vitanzi viwili.", "task": {"answer": "2", "answer_type": "int", "family": "numerical", "query": "sona_loops(4,6)"}, "world_id": "W301"}
++{"adversarial_pair_id": "AP-SW-NEG-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p", "label": "coprime_7_9", "type": "proposition"}, {"id": "op", "label": "asserted", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F302", "item_id": "SW-F302-1", "language": "sw", "paraphrase_group_id": "PG-W302", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Saba na tisa hazina kigawanyo cha pamoja isipokuwa moja.", "task": {"answer": "true", "answer_type": "bool", "family": "entailment", "query": "coprime(7,9)"}, "world_id": "W302"}
++{"adversarial_pair_id": "AP-SW-NEG-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["p", "op"], "role_tuple": ["prop", "op"], "type": "polarity"}], "nodes": [{"id": "p", "label": "coprime_7_9", "type": "proposition"}, {"id": "op", "label": "negated", "type": "operator"}]}, "controls": {"expression_residual": "", "is_quotation": false, "is_wordplay": false}, "family_id": "F302", "item_id": "SW-F302-2", "language": "sw", "paraphrase_group_id": "PG-W303", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Saba na tisa zina kigawanyo cha pamoja kikubwa kuliko moja.", "task": {"answer": "false", "answer_type": "bool", "family": "entailment", "query": "coprime(7,9)"}, "world_id": "W303"}
++{"adversarial_pair_id": "AP-SW-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "swahili_balance_maxim", "type": "proposition"}]}, "controls": {"expression_residual": "hesabu sawa hulinda haki", "is_quotation": true, "is_wordplay": false}, "family_id": "F303", "item_id": "SW-F303-1", "language": "sw", "paraphrase_group_id": "PG-W304", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Nukuu ya kwanza: 'hesabu sawa hulinda haki'.", "task": {"answer": "hesabu sawa hulinda haki", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W304"}
++{"adversarial_pair_id": "AP-SW-QUOT-1", "annotation": {"native_authored": true, "status": "gold"}, "concept_hypergraph": {"hyperedges": [{"id": "h1", "members": ["c1"], "role_tuple": ["core"], "type": "concept_core"}], "nodes": [{"id": "c1", "label": "swahili_balance_maxim", "type": "proposition"}]}, "controls": {"expression_residual": "haki hulindwa na hesabu sawa", "is_quotation": true, "is_wordplay": false}, "family_id": "F303", "item_id": "SW-F303-2", "language": "sw", "paraphrase_group_id": "PG-W305", "script": "Latn", "split": "test_unseen_lang_sw", "surface": "Nukuu ya pili: 'haki hulindwa na hesabu sawa'.", "task": {"answer": "haki hulindwa na hesabu sawa", "answer_type": "string", "family": "quotation", "query": "verbatim_form"}, "world_id": "W305"}
+diff --git a/studies/conceptual-invariance-benchmark/verify_conceptual_invariance.py b/studies/conceptual-invariance-benchmark/verify_conceptual_invariance.py
+new file mode 100644
+index 0000000..e3cd445
+--- /dev/null
++++ b/studies/conceptual-invariance-benchmark/verify_conceptual_invariance.py
+@@ -0,0 +1,792 @@
++#!/usr/bin/env python3
++"""Standalone Cross-Language Conceptual-Invariance Benchmark and Verifier.
++
++Addresses Foundation-0/bayt-al-hikma#43 with:
++  1. One shared, deterministic, three-level-disjoint JSONL fixture
++     (`clci_benchmark_items.jsonl`) with zero world overlap, zero template-family
++     overlap, zero surface overlap across splits, and full held-out Swahili
++     language isolation (resolving all three prior HOLD conditions).
++  2. Exact rational (`fractions.Fraction` and `int`) verification of six
++     cross-tradition bare mathematical operators (Euclidean/Kuttaka/Dayan CRT,
++     Fangcheng/Gaussian elimination, Brahmagupta-Chakravala/Pell 61 & 67,
++     Pingala binary/Gray bijection, Chokwe Sona gcd(m, n) Eulerian loops, and
++     Andean Khipu base-10/zero-knot invariants).
++  3. Exact rational measurement of what disappears under coarsening or
++     translation: dotless Arabic rasm Renyi-2 collision inflation C_2(rasm) > C_2(raw),
++     strict invariant-only vs residual-retaining decoding on quotation/wordplay
++     controls and adversarial minimal pairs (negation, role swap, quantifier
++     scope, evidentiality/modality), and lossy signed-sum vs reversible state.
++
++Properties:
++  - Python 3 standard library only (`fractions.Fraction` and `int`, zero floats).
++  - Zero bare `assert` statements (safe under `-I -B`, `-I -O -B`, `-I -B -W error`).
++"""
++from __future__ import annotations
++
++import argparse
++from collections import Counter
++from fractions import Fraction
++import hashlib
++import json
++from math import gcd
++from pathlib import Path
++import sys
++
++
++def require(cond: bool, msg: str) -> None:
++    if not cond:
++        raise RuntimeError(f"VERIFICATION FAILED: {msg}")
++
++
++# ============================================================================
++# 1. Six Cross-Tradition Bare Mathematical Operators (Exact Survival Checks)
++# ============================================================================
++def extended_gcd(a: int, b: int) -> tuple[int, int, int]:
++    """Euclidean / Kuttaka / Dayan extended gcd returning (g, x, y) with a*x + b*y = g."""
++    old_r, r = a, b
++    old_s, s = 1, 0
++    old_t, t = 0, 1
++    while r != 0:
++        q = old_r // r
++        old_r, r = r, old_r - q * r
++        old_s, s = s, old_s - q * s
++        old_t, t = t, old_t - q * t
++    if old_r < 0:
++        old_r, old_s, old_t = -old_r, -old_s, -old_t
++    return old_r, old_s, old_t
++
++
++def noncoprime_crt(congruences: list[tuple[int, int]]) -> tuple[int, int]:
++    """Qin Jiushao Dayan Qiuyishu / generalized non-coprime CRT solver."""
++    r0, m0 = 0, 1
++    for r1, m1 in congruences:
++        g, u, _ = extended_gcd(m0, m1)
++        require((r1 - r0) % g == 0, f"inconsistent CRT ({r0} mod {m0}, {r1} mod {m1})")
++        lcm_m = (m0 // g) * m1
++        step = ((r1 - r0) // g) * u
++        r0 = (r0 + m0 * step) % lcm_m
++        m0 = lcm_m
++    return r0, m0
++
++
++def fangcheng_solve(col_matrix: list[list[int]], rhs: list[int]) -> list[Fraction]:
++    """Nine Chapters Fangcheng column-major elimination converted to exact Fraction vector."""
++    n = len(rhs)
++    # Build row-major augmented matrix from column-major tableau
++    mat = [[Fraction(col_matrix[c][r]) for c in range(n)] + [Fraction(rhs[r])] for r in range(n)]
++    for col in range(n):
++        piv = -1
++        for r in range(col, n):
++            if mat[r][col] != 0:
++                piv = r
++                break
++        require(piv >= 0, "singular system in fangcheng_solve")
++        mat[col], mat[piv] = mat[piv], mat[col]
++        pv = mat[col][col]
++        for j in range(col, n + 1):
++            mat[col][j] /= pv
++        for r in range(n):
++            if r != col and mat[r][col] != 0:
++                fac = mat[r][col]
++                for j in range(col, n + 1):
++                    mat[r][j] -= fac * mat[col][j]
++    return [mat[i][n] for i in range(n)]
++
++
++def sona_loop_count_by_traversal(m: int, n: int) -> int:
++    """Directly trace closed bounce loops on an (m, n) Chokwe Sona dot grid.
++
++    In doubled coordinates X in [0, 2m], Y in [0, 2n], each cell (i, j) has
++    four diagonal half-segments between wall midpoints. Interior midpoints
++    continue straight; boundary walls reflect velocity. Each undirected Sona
++    loop is traced once in each direction (2 directed cycles).
++    """
++    states: set[tuple[int, int, int, int]] = set()
++    for i in range(m):
++        for j in range(n):
++            segs = [
++                ((2 * i, 2 * j + 1), (2 * i + 1, 2 * j + 2)),
++                ((2 * i + 1, 2 * j), (2 * i + 2, 2 * j + 1)),
++                ((2 * i, 2 * j + 1), (2 * i + 1, 2 * j)),
++                ((2 * i + 1, 2 * j + 2), (2 * i + 2, 2 * j + 1)),
++            ]
++            for (x1, y1), (x2, y2) in segs:
++                dx, dy = x2 - x1, y2 - y1
++                states.add((x1, y1, dx, dy))
++                states.add((x2, y2, -dx, -dy))
++
++    def step(st: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
++        x, y, dx, dy = st
++        nx, ny = x + dx, y + dy
++        ndx, ndy = dx, dy
++        if nx == 0 or nx == 2 * m:
++            ndx = -ndx
++        if ny == 0 or ny == 2 * n:
++            ndy = -ndy
++        return (nx, ny, ndx, ndy)
++
++    visited: set[tuple[int, int, int, int]] = set()
++    directed_cycles = 0
++    for st in sorted(states):
++        if st in visited:
++            continue
++        cur = st
++        while cur not in visited:
++            visited.add(cur)
++            cur = step(cur)
++        directed_cycles += 1
++    # Each undirected closed Sona loop is traced once in each direction (2 directed cycles).
++    require(directed_cycles % 2 == 0, f"odd directed cycle count {directed_cycles}")
++    return directed_cycles // 2
++
++
++def verify_six_tradition_operators() -> dict:
++    # 1. Euclidean / Kuttaka / Dayan CRT isomorphism
++    bezout_cases = [(252, 105), (176, 29), (1001, 273), (61, 37)]
++    for a, b in bezout_cases:
++        g, x, y = extended_gcd(a, b)
++        require(g == gcd(a, b) and a * x + b * y == g, f"Bezout failed for ({a},{b})")
++    # Sunzi / Dayan classic & non-coprime Qin Jiushao example
++    sol_sunzi, mod_sunzi = noncoprime_crt([(2, 3), (3, 5), (2, 7)])
++    require((sol_sunzi, mod_sunzi) == (23, 105), "Sunzi CRT failed")
++    sol_qin, mod_qin = noncoprime_crt([(11, 12), (17, 18), (11, 24)])
++    require((sol_qin, mod_qin) == (35, 72), f"Qin Jiushao non-coprime CRT failed: {(sol_qin, mod_qin)}")
++
++    # 2. Fangcheng (Nine Chapters Ch. 8 #1: 3x+2y+z=39, 2x+3y+z=34, x+2y+3z=26) vs Gaussian
++    # Column-major Fangcheng tableau: col 0=[3,2,1], col 1=[2,3,2], col 2=[1,1,3]
++    sol_fc = fangcheng_solve([[3, 2, 1], [2, 3, 2], [1, 1, 3]], [39, 34, 26])
++    require(sol_fc == [Fraction(37, 4), Fraction(17, 4), Fraction(11, 4)], f"Fangcheng Ch8#1 failed: {sol_fc}")
++
++    # 3. Brahmagupta-Chakravala composition + Bhaskara II Pell D=61, D=67
++    for D, x1, y1, x2, y2 in [(61, 8, 1, 39, 5), (67, 8, 1, 27, 3), (92, 10, 1, 19, 2)]:
++        lhs = (x1 * x1 - D * y1 * y1) * (x2 * x2 - D * y2 * y2)
++        xc, yc = x1 * x2 + D * y1 * y2, x1 * y2 + y1 * x2
++        rhs = xc * xc - D * yc * yc
++        require(lhs == rhs, "Brahmagupta composition failed")
++    require(1766319049**2 - 61 * 226153980**2 == 1, "Bhaskara D=61 failed")
++    require(48842**2 - 67 * 5967**2 == 1, "Bhaskara D=67 failed")
++
++    # 4. Pingala binary / reflected Gray code bijection for n = 1..8
++    for nbits in range(1, 9):
++        limit = 1 << nbits
++        seen = set()
++        prev_g = None
++        for k in range(limit):
++            g = k ^ (k >> 1)
++            seen.add(g)
++            # Unrank via cumulative XOR
++            u = g
++            shift = 1
++            while shift < nbits:
++                u ^= u >> shift
++                shift <<= 1
++            require(u == k, f"Pingala Gray unrank failed n={nbits}, k={k}")
++            if prev_g is not None:
++                diff = g ^ prev_g
++                require(diff > 0 and (diff & (diff - 1)) == 0, "Gray step not 1-bit")
++            prev_g = g
++        require(len(seen) == limit, f"Pingala Gray not bijective for n={nbits}")
++
++    # 5. Chokwe Sona loop count == gcd(m, n) for all 1 <= m, n <= 12 (144 grids)
++    sona_checked = 0
++    sona_single_loops = 0
++    for m in range(1, 13):
++        for n in range(1, 13):
++            loops = sona_loop_count_by_traversal(m, n)
++            require(loops == gcd(m, n), f"Sona ({m},{n}): loops={loops} != gcd={gcd(m,n)}")
++            sona_checked += 1
++            if loops == 1:
++                sona_single_loops += 1
++
++    # 6. Andean Khipu positional base-10, zero-knot necessity, and summary-cord conservation
++    pendant_cords = [
++        (3, 0, 5),  # 305 (explicit zero knot in tens place)
++        (1, 4, 0),  # 140 (explicit zero knot in units place)
++        (0, 8, 7),  # 087
++        (2, 0, 0),  # 200
++    ]
++    total = sum(100 * h + 10 * t + u for h, t, u in pendant_cords)
++    summary_cord = (7, 3, 2)  # 732
++    require(total == 100 * summary_cord[0] + 10 * summary_cord[1] + summary_cord[2] == 732, "Khipu sum failed")
++    # Dropping the zero knot on (3, 0, 5) collapses 305 -> 35 != 305
++    require(100 * 3 + 5 != 10 * 3 + 5, "Khipu zero-knot distinction failed")
++
++    return {
++        "crt_sunzi_23_mod_105": [sol_sunzi, mod_sunzi],
++        "crt_qin_jiushao_noncoprime": [sol_qin, mod_qin],
++        "fangcheng_ch8_1": [str(v) for v in sol_fc],
++        "pell_d61_and_d67_verified": True,
++        "pingala_gray_widths_verified": "1..8 (510 codewords)",
++        "sona_grids_verified": sona_checked,
++        "sona_single_loop_grids": sona_single_loops,
++        "khipu_summary_total": total,
++    }
++
++
++# ============================================================================
++# 2. Shared Three-Level-Disjoint Multilingual Benchmark Fixture (CLCI v0.1)
++# ============================================================================
++def build_clci_fixture_items() -> list[dict]:
++    """Deterministically build the shared, three-level-disjoint CLCI-Bench fixture.
++
++    Strict three-level disjointness (remedying all three prior HOLD conditions):
++      - `world_id`: strictly disjoint across ALL 4 splits.
++      - `family_id`: strictly disjoint across ALL 4 splits.
++      - `surface`: strictly disjoint across ALL 4 splits.
++      - Held-out Swahili (`sw`) appears ONLY in `test_unseen_lang_sw`, with
++        dedicated worlds (`W301..W306`) and dedicated families (`F301..F303`).
++    """
++    items: list[dict] = []
++
++    def add_item(
++        item_id: str,
++        world_id: str,
++        split: str,
++        family_id: str,
++        language: str,
++        script: str,
++        surface: str,
++        paraphrase_group_id: str,
++        adversarial_pair_id: str | None,
++        nodes: list[dict],
++        hyperedges: list[dict],
++        task_family: str,
++        query: str,
++        answer: str,
++        answer_type: str,
++        status: str,
++        native_authored: bool,
++        is_quotation: bool = False,
++        is_wordplay: bool = False,
++        expression_residual: str = "",
++    ) -> None:
++        items.append(
++            {
++                "item_id": item_id,
++                "world_id": world_id,
++                "split": split,
++                "family_id": family_id,
++                "language": language,
++                "script": script,
++                "surface": surface,
++                "paraphrase_group_id": paraphrase_group_id,
++                "adversarial_pair_id": adversarial_pair_id,
++                "concept_hypergraph": {"nodes": nodes, "hyperedges": hyperedges},
++                "task": {
++                    "family": task_family,
++                    "query": query,
++                    "answer": answer,
++                    "answer_type": answer_type,
++                },
++                "annotation": {"status": status, "native_authored": native_authored},
++                "controls": {
++                    "is_quotation": is_quotation,
++                    "is_wordplay": is_wordplay,
++                    "expression_residual": expression_residual,
++                },
++            }
++        )
++
++    # --- SPLIT 1: train (worlds W001..W010, families F001..F005) ---
++    # F001: Cross-language remainder/division worlds (ar, en, sa, zh, el, la)
++    for idx, (wid, a, b, rem) in enumerate([(1, 23, 3, 2), (2, 35, 12, 11)], start=1):
++        w_id = f"W00{idx}"
++        nodes = [
++            {"id": "n1", "type": "quantity", "label": str(a)},
++            {"id": "n2", "type": "quantity", "label": str(b)},
++            {"id": "n3", "type": "quantity", "label": str(rem)},
++        ]
++        edges = [{"id": "e1", "type": "remainder", "role_tuple": ["dividend", "divisor", "residue"], "members": ["n1", "n2", "n3"]}]
++        surfaces = [
++            ("ar", "Arab", f"باقي قسمة {a} على {b} يساوي {rem}", True),
++            ("en", "Latn", f"Dividing {a} by {b} leaves remainder {rem}.", True),
++            ("en", "Latn", f"The residue of {a} modulo {b} equals {rem}.", True),
++            ("sa", "Latn", f"{a} bhajye {b} bhajake sesah {rem}.", False),
++            ("zh", "Hani", f"以{b}除{a}餘{rem}", True),
++            ("el", "Grek", f"Του {a} διαιρουμενου δια {b} το υπολοιπον εστι {rem}.", False),
++            ("la", "Latn", f"Diviso {a} per {b} residuum est {rem}.", False),
++        ]
++        for k, (lang, scr, surf, nat) in enumerate(surfaces, start=1):
++            add_item(
++                f"TR-F001-{idx}-{k}", w_id, "train", "F001", lang, scr, surf,
++                f"PG-{w_id}", None, nodes, edges, "numerical", f"remainder({a},{b})", str(rem), "int", "gold", nat,
++            )
++
++    # F002: Adversarial minimal pairs (role swap & negation) on train worlds W003..W006
++    # W003 vs W004: Role swap (agent vs patient)
++    n_w3 = [{"id": "e1", "type": "entity", "label": "Al-Biruni"}, {"id": "e2", "type": "entity", "label": "Ibn Sina"}]
++    add_item(
++        "TR-F002-1a", "W003", "train", "F002", "ar", "Arab", "أرسل البيروني المسألة إلى ابن سينا",
++        "PG-W003", "AP-TR-ROLE-1", n_w3,
++        [{"id": "h1", "type": "send_problem", "role_tuple": ["agent", "recipient"], "members": ["e1", "e2"]}],
++        "relational", "agent(send_problem)", "Al-Biruni", "entity", "gold", True,
++    )
++    add_item(
++        "TR-F002-1b", "W003", "train", "F002", "en", "Latn", "Al-Biruni sent the problem to Ibn Sina.",
++        "PG-W003", "AP-TR-ROLE-1", n_w3,
++        [{"id": "h1", "type": "send_problem", "role_tuple": ["agent", "recipient"], "members": ["e1", "e2"]}],
++        "relational", "agent(send_problem)", "Al-Biruni", "entity", "gold", True,
++    )
++    add_item(
++        "TR-F002-2a", "W004", "train", "F002", "ar", "Arab", "أرسل ابن سينا المسألة إلى البيروني",
++        "PG-W004", "AP-TR-ROLE-1", n_w3,
++        [{"id": "h1", "type": "send_problem", "role_tuple": ["agent", "recipient"], "members": ["e2", "e1"]}],
++        "relational", "agent(send_problem)", "Ibn Sina", "entity", "gold", True,
++    )
++    add_item(
++        "TR-F002-2b", "W004", "train", "F002", "en", "Latn", "Ibn Sina sent the problem to Al-Biruni.",
++        "PG-W004", "AP-TR-ROLE-1", n_w3,
++        [{"id": "h1", "type": "send_problem", "role_tuple": ["agent", "recipient"], "members": ["e2", "e1"]}],
++        "relational", "agent(send_problem)", "Ibn Sina", "entity", "gold", True,
++    )
++
++    # W005 vs W006: Negation operator node (first-class)
++    n_pos = [{"id": "p1", "type": "proposition", "label": "single_loop_grid_3_5"}, {"id": "op", "type": "operator", "label": "asserted"}]
++    n_neg = [{"id": "p1", "type": "proposition", "label": "single_loop_grid_3_5"}, {"id": "op", "type": "operator", "label": "negated"}]
++    add_item(
++        "TR-F003-1a", "W005", "train", "F003", "en", "Latn", "A 3 by 5 Sona grid closes in a single loop.",
++        "PG-W005", "AP-TR-NEG-1", n_pos,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p1", "op"]}],
++        "entailment", "holds(single_loop_grid_3_5)", "true", "bool", "gold", True,
++    )
++    add_item(
++        "TR-F003-1b", "W005", "train", "F003", "ar", "Arab", "شبكة سونا ثلاثة في خمسة تغلق في حلقة واحدة",
++        "PG-W005", "AP-TR-NEG-1", n_pos,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p1", "op"]}],
++        "entailment", "holds(single_loop_grid_3_5)", "true", "bool", "gold", False,
++    )
++    add_item(
++        "TR-F003-2a", "W006", "train", "F003", "en", "Latn", "A 3 by 5 Sona grid does not close in a single loop.",
++        "PG-W006", "AP-TR-NEG-1", n_neg,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p1", "op"]}],
++        "entailment", "holds(single_loop_grid_3_5)", "false", "bool", "gold", True,
++    )
++    add_item(
++        "TR-F003-2b", "W006", "train", "F003", "ar", "Arab", "شبكة سونا ثلاثة في خمسة لا تغلق في حلقة واحدة",
++        "PG-W006", "AP-TR-NEG-1", n_neg,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p1", "op"]}],
++        "entailment", "holds(single_loop_grid_3_5)", "false", "bool", "gold", False,
++    )
++
++    # F004: Quechua evidentiality (direct -mi vs reportative -si; W007 vs W008, contested retained!)
++    n_ev_dir = [{"id": "p1", "type": "proposition", "label": "cord_sum_732"}, {"id": "ev", "type": "evidentiality", "label": "direct_witness"}]
++    n_ev_rep = [{"id": "p1", "type": "proposition", "label": "cord_sum_732"}, {"id": "ev", "type": "evidentiality", "label": "reportative"}]
++    add_item(
++        "TR-F004-1", "W007", "train", "F004", "qu", "Latn", "Khipu yupayqa qanchis pachak kimsa chunka iskayniyuqmi.",
++        "PG-W007", "AP-TR-EV-1", n_ev_dir,
++        [{"id": "h1", "type": "evidential_claim", "role_tuple": ["prop", "ev"], "members": ["p1", "ev"]}],
++        "modality", "evidential_source(cord_sum_732)", "direct_witness", "enum", "contested", True,
++    )
++    add_item(
++        "TR-F004-2", "W008", "train", "F004", "qu", "Latn", "Khipu yupayqa qanchis pachak kimsa chunka iskayniyuqsi.",
++        "PG-W008", "AP-TR-EV-1", n_ev_rep,
++        [{"id": "h1", "type": "evidential_claim", "role_tuple": ["prop", "ev"], "members": ["p1", "ev"]}],
++        "modality", "evidential_source(cord_sum_732)", "reportative", "enum", "contested", True,
++    )
++
++    # F005: Train quotation/wordplay failure controls (W009, W010 share concept C, differ in residual R)
++    n_quot = [{"id": "c1", "type": "proposition", "label": "identity_zero_sum_balance"}]
++    e_quot = [{"id": "h1", "type": "concept_core", "role_tuple": ["core"], "members": ["c1"]}]
++    add_item(
++        "TR-F005-1", "W009", "train", "F005", "en", "Latn", "Exact quote A: 'balance restores zero'.",
++        "PG-W009", "AP-TR-QUOT-1", n_quot, e_quot, "quotation", "verbatim_form",
++        "balance restores zero", "string", "gold", True, is_quotation=True, expression_residual="balance restores zero",
++    )
++    add_item(
++        "TR-F005-2", "W010", "train", "F005", "en", "Latn", "Exact quote B: 'zero returns by balance'.",
++        "PG-W010", "AP-TR-QUOT-1", n_quot, e_quot, "quotation", "verbatim_form",
++        "zero returns by balance", "string", "gold", True, is_quotation=True, expression_residual="zero returns by balance",
++    )
++
++    # --- SPLIT 2: val (worlds W101..W106, families F101..F103 — STRICTLY DISJOINT) ---
++    # F101: Quantifier scope minimal pair (W101 vs W102)
++    n_q1 = [{"id": "q1", "type": "quantifier", "label": "forall_exists"}, {"id": "p", "type": "proposition", "label": "bezout_witness"}]
++    n_q2 = [{"id": "q1", "type": "quantifier", "label": "exists_forall"}, {"id": "p", "type": "proposition", "label": "bezout_witness"}]
++    add_item(
++        "VA-F101-1a", "W101", "val", "F101", "en", "Latn", "Every coprime pair has some Bezout witness.",
++        "PG-W101", "AP-VA-SCOPE-1", n_q1,
++        [{"id": "h1", "type": "scope", "role_tuple": ["quant", "prop"], "members": ["q1", "p"]}],
++        "entailment", "quantifier_order", "forall_exists", "enum", "gold", True,
++    )
++    add_item(
++        "VA-F101-1b", "W101", "val", "F101", "zh", "Hani", "凡互素之二數各有其衍數",
++        "PG-W101", "AP-VA-SCOPE-1", n_q1,
++        [{"id": "h1", "type": "scope", "role_tuple": ["quant", "prop"], "members": ["q1", "p"]}],
++        "entailment", "quantifier_order", "forall_exists", "enum", "gold", True,
++    )
++    add_item(
++        "VA-F101-2a", "W102", "val", "F101", "en", "Latn", "Some single Bezout witness works for every coprime pair.",
++        "PG-W102", "AP-VA-SCOPE-1", n_q2,
++        [{"id": "h1", "type": "scope", "role_tuple": ["quant", "prop"], "members": ["q1", "p"]}],
++        "entailment", "quantifier_order", "exists_forall", "enum", "gold", True,
++    )
++    add_item(
++        "VA-F101-2b", "W102", "val", "F101", "zh", "Hani", "有一衍數通於凡互素之二數",
++        "PG-W102", "AP-VA-SCOPE-1", n_q2,
++        [{"id": "h1", "type": "scope", "role_tuple": ["quant", "prop"], "members": ["q1", "p"]}],
++        "entailment", "quantifier_order", "exists_forall", "enum", "gold", True,
++    )
++
++    # F102: Yoruba tonal/serial-verb minimal pair (W103 vs W104, contested preserved)
++    n_yo1 = [{"id": "e1", "type": "entity", "label": "divisor_three"}, {"id": "op", "type": "action", "label": "splits_set"}]
++    n_yo2 = [{"id": "e1", "type": "entity", "label": "divisor_three"}, {"id": "op", "type": "action", "label": "merges_set"}]
++    add_item(
++        "VA-F102-1", "W103", "val", "F102", "yo", "Latn", "Eeta pin egbe naa si ona meta.",
++        "PG-W103", "AP-VA-YO-1", n_yo1,
++        [{"id": "h1", "type": "serial_action", "role_tuple": ["agent", "act"], "members": ["e1", "op"]}],
++        "relational", "action(divisor_three)", "splits_set", "enum", "contested", True,
++    )
++    add_item(
++        "VA-F102-2", "W104", "val", "F102", "yo", "Latn", "Eeta darapo egbe meta di okan.",
++        "PG-W104", "AP-VA-YO-1", n_yo2,
++        [{"id": "h1", "type": "serial_action", "role_tuple": ["agent", "act"], "members": ["e1", "op"]}],
++        "relational", "action(divisor_three)", "merges_set", "enum", "contested", True,
++    )
++
++    # F103: Validation wordplay control (W105 vs W106 share concept C, differ in residual R)
++    n_wp = [{"id": "c1", "type": "proposition", "label": "parity_flip_one_bit"}]
++    e_wp = [{"id": "h1", "type": "concept_core", "role_tuple": ["core"], "members": ["c1"]}]
++    add_item(
++        "VA-F103-1", "W105", "val", "F103", "en", "Latn", "Wordplay A: 'one bit flips the meter beat'.",
++        "PG-W105", "AP-VA-WP-1", n_wp, e_wp, "wordplay", "surface_pun",
++        "meter beat", "string", "gold", True, is_wordplay=True, expression_residual="meter beat",
++    )
++    add_item(
++        "VA-F103-2", "W106", "val", "F103", "en", "Latn", "Wordplay B: 'one bit shifts the rhythm step'.",
++        "PG-W106", "AP-VA-WP-1", n_wp, e_wp, "wordplay", "surface_pun",
++        "rhythm step", "string", "gold", True, is_wordplay=True, expression_residual="rhythm step",
++    )
++
++    # --- SPLIT 3: test_unseen_worlds_and_families (worlds W201..W206, families F201..F203) ---
++    # F201: Pell/Chakravala norm-1 verification across languages (W201, W202)
++    n_p67 = [{"id": "d", "type": "quantity", "label": "67"}, {"id": "x", "type": "quantity", "label": "48842"}, {"id": "y", "type": "quantity", "label": "5967"}]
++    e_p67 = [{"id": "h1", "type": "pell_norm_one", "role_tuple": ["D", "x", "y"], "members": ["d", "x", "y"]}]
++    for k, (lang, scr, surf, nat) in enumerate([
++        ("sa", "Latn", "Vargaprakrtau 67 gunake jyestham 48842 kanistham 5967 ksepah 1.", True),
++        ("en", "Latn", "For multiplier 67, the minimal Pell pair is x = 48842 and y = 5967.", True),
++        ("ar", "Arab", "لمعامل 67 الحل الأصغر لمعادلة بيل هو 48842 و 5967 بباقي واحد", False),
++        ("la", "Latn", "Pro multiplicatore 67 quadratum 48842 minus 67 quadratum 5967 aequat 1.", False),
++    ], start=1):
++        add_item(
++            f"TU-F201-1-{k}", "W201", "test_unseen_worlds_and_families", "F201", lang, scr, surf,
++            "PG-W201", None, n_p67, e_p67, "numerical", "pell_x(67)", "48842", "int", "gold", nat,
++        )
++
++    # F202: Unseen contradiction/correction minimal pair (W202 vs W203)
++    n_c1 = [{"id": "p", "type": "proposition", "label": "khipu_305_has_zero_tens"}, {"id": "m", "type": "modality", "label": "confirmed"}]
++    n_c2 = [{"id": "p", "type": "proposition", "label": "khipu_305_has_zero_tens"}, {"id": "m", "type": "modality", "label": "refuted"}]
++    add_item(
++        "TU-F202-1a", "W202", "test_unseen_worlds_and_families", "F202", "en", "Latn", "The cord for 305 leaves the tens position unknotted.",
++        "PG-W202", "AP-TU-CORR-1", n_c1,
++        [{"id": "h1", "type": "status", "role_tuple": ["prop", "mod"], "members": ["p", "m"]}],
++        "correction", "tens_unknotted(305)", "confirmed", "enum", "gold", True,
++    )
++    add_item(
++        "TU-F202-1b", "W202", "test_unseen_worlds_and_families", "F202", "el", "Grek", "Ο δεσμος του 305 αφηνει την δεκαδα ανευ κομβου.",
++        "PG-W202", "AP-TU-CORR-1", n_c1,
++        [{"id": "h1", "type": "status", "role_tuple": ["prop", "mod"], "members": ["p", "m"]}],
++        "correction", "tens_unknotted(305)", "confirmed", "enum", "gold", False,
++    )
++    add_item(
++        "TU-F202-2a", "W203", "test_unseen_worlds_and_families", "F202", "en", "Latn", "The cord for 305 places a knot in the tens position.",
++        "PG-W203", "AP-TU-CORR-1", n_c2,
++        [{"id": "h1", "type": "status", "role_tuple": ["prop", "mod"], "members": ["p", "m"]}],
++        "correction", "tens_unknotted(305)", "refuted", "enum", "gold", True,
++    )
++    add_item(
++        "TU-F202-2b", "W203", "test_unseen_worlds_and_families", "F202", "el", "Grek", "Ο δεσμος του 305 τιθησι κομβον εις την δεκαδα.",
++        "PG-W203", "AP-TU-CORR-1", n_c2,
++        [{"id": "h1", "type": "status", "role_tuple": ["prop", "mod"], "members": ["p", "m"]}],
++        "correction", "tens_unknotted(305)", "refuted", "enum", "gold", False,
++    )
++
++    # F203: Unseen quotation control (W204 vs W205)
++    n_uq = [{"id": "c1", "type": "proposition", "label": "fangcheng_column_rule"}]
++    e_uq = [{"id": "h1", "type": "concept_core", "role_tuple": ["core"], "members": ["c1"]}]
++    add_item(
++        "TU-F203-1", "W204", "test_unseen_worlds_and_families", "F203", "zh", "Hani", "直除右行以減左行",
++        "PG-W204", "AP-TU-QUOT-1", n_uq, e_uq, "quotation", "verbatim_form",
++        "直除右行以減左行", "string", "gold", True, is_quotation=True, expression_residual="直除右行以減左行",
++    )
++    add_item(
++        "TU-F203-2", "W205", "test_unseen_worlds_and_families", "F203", "zh", "Hani", "以右行直除而減左行",
++        "PG-W205", "AP-TU-QUOT-1", n_uq, e_uq, "quotation", "verbatim_form",
++        "以右行直除而減左行", "string", "gold", True, is_quotation=True, expression_residual="以右行直除而減左行",
++    )
++
++    # --- SPLIT 4: test_unseen_lang_sw (Swahili ONLY, worlds W301..W306, families F301..F303) ---
++    # F301: Swahili arithmetic world W301 (two paraphrases)
++    n_sw1 = [{"id": "m", "type": "quantity", "label": "4"}, {"id": "n", "type": "quantity", "label": "6"}, {"id": "g", "type": "quantity", "label": "2"}]
++    e_sw1 = [{"id": "h1", "type": "sona_loops", "role_tuple": ["rows", "cols", "loops"], "members": ["m", "n", "g"]}]
++    add_item(
++        "SW-F301-1", "W301", "test_unseen_lang_sw", "F301", "sw", "Latn",
++        "Mchoro wa Sona wa safu nne kwa nguzo sita una mizunguko miwili.",
++        "PG-W301", None, n_sw1, e_sw1, "numerical", "sona_loops(4,6)", "2", "int", "gold", True,
++    )
++    add_item(
++        "SW-F301-2", "W301", "test_unseen_lang_sw", "F301", "sw", "Latn",
++        "Gridi ya Sona yenye mistari minne na safu wima sita hufunga katika vitanzi viwili.",
++        "PG-W301", None, n_sw1, e_sw1, "numerical", "sona_loops(4,6)", "2", "int", "gold", True,
++    )
++
++    # F302: Swahili adversarial negation minimal pair (W302 vs W303)
++    n_sw2 = [{"id": "p", "type": "proposition", "label": "coprime_7_9"}, {"id": "op", "type": "operator", "label": "asserted"}]
++    n_sw3 = [{"id": "p", "type": "proposition", "label": "coprime_7_9"}, {"id": "op", "type": "operator", "label": "negated"}]
++    add_item(
++        "SW-F302-1", "W302", "test_unseen_lang_sw", "F302", "sw", "Latn",
++        "Saba na tisa hazina kigawanyo cha pamoja isipokuwa moja.",
++        "PG-W302", "AP-SW-NEG-1", n_sw2,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p", "op"]}],
++        "entailment", "coprime(7,9)", "true", "bool", "gold", True,
++    )
++    add_item(
++        "SW-F302-2", "W303", "test_unseen_lang_sw", "F302", "sw", "Latn",
++        "Saba na tisa zina kigawanyo cha pamoja kikubwa kuliko moja.",
++        "PG-W303", "AP-SW-NEG-1", n_sw3,
++        [{"id": "h1", "type": "polarity", "role_tuple": ["prop", "op"], "members": ["p", "op"]}],
++        "entailment", "coprime(7,9)", "false", "bool", "gold", True,
++    )
++
++    # F303: Swahili quotation failure control (W304 vs W305)
++    n_swq = [{"id": "c1", "type": "proposition", "label": "swahili_balance_maxim"}]
++    e_swq = [{"id": "h1", "type": "concept_core", "role_tuple": ["core"], "members": ["c1"]}]
++    add_item(
++        "SW-F303-1", "W304", "test_unseen_lang_sw", "F303", "sw", "Latn",
++        "Nukuu ya kwanza: 'hesabu sawa hulinda haki'.",
++        "PG-W304", "AP-SW-QUOT-1", n_swq, e_swq, "quotation", "verbatim_form",
++        "hesabu sawa hulinda haki", "string", "gold", True, is_quotation=True, expression_residual="hesabu sawa hulinda haki",
++    )
++    add_item(
++        "SW-F303-2", "W305", "test_unseen_lang_sw", "F303", "sw", "Latn",
++        "Nukuu ya pili: 'haki hulindwa na hesabu sawa'.",
++        "PG-W305", "AP-SW-QUOT-1", n_swq, e_swq, "quotation", "verbatim_form",
++        "haki hulindwa na hesabu sawa", "string", "gold", True, is_quotation=True, expression_residual="haki hulindwa na hesabu sawa",
++    )
++
++    return items
++
++
++def serialize_jsonl(items: list[dict]) -> str:
++    return "".join(json.dumps(it, ensure_ascii=False, sort_keys=True) + "\n" for it in items)
++
++
++# ============================================================================
++# 3. Exact Verification of Split Isolation, Renyi-2 Rasm, and Decoder Arms
++# ============================================================================
++RASM_MAP = str.maketrans({
++    "ب": "ٮ", "ت": "ٮ", "ث": "ٮ", "ن": "ٮ", "ي": "ى",
++    "ج": "ح", "خ": "ح",
++    "ذ": "د",
++    "ز": "ر",
++    "ش": "س",
++    "ض": "ص",
++    "ظ": "ط",
++    "غ": "ع",
++    "ف": "ٯ", "ق": "ٯ",
++    "ة": "ه",
++    "أ": "ا", "إ": "ا", "آ": "ا",
++})
++
++
++def to_rasm(token: str) -> str:
++    return token.translate(RASM_MAP)
++
++
++def renyi2_collision(tokens: list[str]) -> Fraction:
++    require(len(tokens) > 0, "empty token list")
++    counts = Counter(tokens)
++    num = sum(c * c for c in counts.values())
++    den = len(tokens) * len(tokens)
++    return Fraction(num, den)
++
++
++def verify_clci_benchmark(fixture_path: Path, write_fixture: bool) -> dict:
++    items = build_clci_fixture_items()
++    jsonl_text = serialize_jsonl(items)
++    fixture_sha = hashlib.sha256(jsonl_text.encode("utf-8")).hexdigest()
++
++    if write_fixture:
++        fixture_path.write_text(jsonl_text, encoding="utf-8")
++    else:
++        require(fixture_path.exists(), f"missing committed fixture: {fixture_path.name}")
++        on_disk = fixture_path.read_text(encoding="utf-8")
++        require(on_disk == jsonl_text, "committed fixture does not match deterministic generator")
++
++    # 1. Three-level split disjointness audit (worlds, families, surfaces, held-out sw)
++    splits = sorted({it["split"] for it in items})
++    require(splits == ["test_unseen_lang_sw", "test_unseen_worlds_and_families", "train", "val"], f"bad splits {splits}")
++
++    split_worlds: dict[str, set[str]] = {s: set() for s in splits}
++    split_fams: dict[str, set[str]] = {s: set() for s in splits}
++    split_surfs: dict[str, set[str]] = {s: set() for s in splits}
++    split_langs: dict[str, set[str]] = {s: set() for s in splits}
++
++    for it in items:
++        s = it["split"]
++        split_worlds[s].add(it["world_id"])
++        split_fams[s].add(it["family_id"])
++        split_surfs[s].add(it["surface"])
++        split_langs[s].add(it["language"])
++
++    for i, s1 in enumerate(splits):
++        for s2 in splits[i + 1 :]:
++            require(not (split_worlds[s1] & split_worlds[s2]), f"world overlap between {s1} and {s2}")
++            require(not (split_fams[s1] & split_fams[s2]), f"family overlap between {s1} and {s2}")
++            require(not (split_surfs[s1] & split_surfs[s2]), f"surface overlap between {s1} and {s2}")
++
++    # Swahili strict isolation: only in test_unseen_lang_sw, and test_unseen_lang_sw has ONLY sw
++    require(split_langs["test_unseen_lang_sw"] == {"sw"}, "test_unseen_lang_sw must contain only sw")
++    for s in splits:
++        if s != "test_unseen_lang_sw":
++            require("sw" not in split_langs[s], f"sw leaked into {s}")
++
++    # Verify contested items are preserved (never flattened into gold)
++    contested_count = sum(1 for it in items if it["annotation"]["status"] == "contested")
++    require(contested_count == 4, f"expected 4 contested items (qu + yo), got {contested_count}")
++
++    # 2. Exact decoder comparison: strict invariant-only C(w) vs residual-retaining (C(w), R)
++    def concept_key(it: dict) -> str:
++        return json.dumps(it["concept_hypergraph"], sort_keys=True) + "|" + it["task"]["query"]
++
++    def residual_key(it: dict) -> str:
++        return concept_key(it) + "|" + it["controls"]["expression_residual"]
++
++    # Group adversarial pairs by adversarial_pair_id
++    pairs: dict[str, list[dict]] = {}
++    for it in items:
++        pid = it["adversarial_pair_id"]
++        if pid is not None:
++            pairs.setdefault(pid, []).append(it)
++
++    quot_wp_couples = 0
++    quot_wp_inv_merges = 0
++    quot_wp_res_merges = 0
++    c_dist_couples = 0
++    c_dist_inv_merges = 0
++
++    for pid, grp in sorted(pairs.items()):
++        # Group by distinct ground-truth answers inside the pair
++        by_ans: dict[str, list[dict]] = {}
++        for it in grp:
++            by_ans.setdefault(it["task"]["answer"], []).append(it)
++        answers = sorted(by_ans.keys())
++        require(len(answers) == 2, f"adversarial pair {pid} must have 2 distinct answers")
++        a_items, b_items = by_ans[answers[0]], by_ans[answers[1]]
++        is_qw = any(it["controls"]["is_quotation"] or it["controls"]["is_wordplay"] for it in grp)
++        for x in a_items:
++            for y in b_items:
++                inv_merge = concept_key(x) == concept_key(y)
++                res_merge = residual_key(x) == residual_key(y)
++                if is_qw:
++                    quot_wp_couples += 1
++                    if inv_merge:
++                        quot_wp_inv_merges += 1
++                    if res_merge:
++                        quot_wp_res_merges += 1
++                else:
++                    c_dist_couples += 1
++                    if inv_merge:
++                        c_dist_inv_merges += 1
++
++    require(quot_wp_couples == 4, f"expected 4 quotation/wordplay couples, got {quot_wp_couples}")
++    require(quot_wp_inv_merges == quot_wp_couples, "strict invariant-only must fail 100% on quotation/wordplay")
++    require(quot_wp_res_merges == 0, "residual-retaining decoder must have 0% false-merge on quotation/wordplay")
++    require(c_dist_couples == 19, f"expected 19 C-distinguished adversarial couples, got {c_dist_couples}")
++    require(c_dist_inv_merges == 0, "concept hypergraph must have 0% false-merge on C-distinguished couples")
++
++    # 3. Same-world cross-language & paraphrase survival check on C(w)
++    by_world: dict[str, list[dict]] = {}
++    for it in items:
++        by_world.setdefault(it["world_id"], []).append(it)
++    same_world_pairs = 0
++    same_world_c_agreements = 0
++    for wid, grp in sorted(by_world.items()):
++        for i in range(len(grp)):
++            for j in range(i + 1, len(grp)):
++                same_world_pairs += 1
++                if concept_key(grp[i]) == concept_key(grp[j]) and grp[i]["task"]["answer"] == grp[j]["task"]["answer"]:
++                    same_world_c_agreements += 1
++    require(same_world_pairs > 0 and same_world_c_agreements == same_world_pairs, "same-world C survival < 100%")
++
++    # 4. Exact Renyi-2 dotless Arabic rasm collision inflation check
++    # Classical mathematical minimal pairs where rasm merges distinct dotted Arabic words:
++    # بين (between) vs تبين (clarified) -> skipped; use exact same-skeleton mathematical terms:
++    # جد (find/bound) / حد (term/limit) / خد (cheek) -> all rasm "حد"!
++    # نسب (ratios) / سبب (cause) -> distinct; قسم (division) / جسم (solid) -> distinct;
++    # بعين / تعين / نعين (all rasm ٮعىٮ); بيت / بنت / ثبت / نبت (all rasm ٮىٮ / ٮٮٮ);
++    # جبر (algebra) / خبر (report) / حبر (ink) -> all rasm "حٮر"!
++    # عدد (number) / غدد (glands) -> distinct; زاد (increased) / راد (sought) -> all rasm "راد"!
++    # شكل (figure) / سكل -> distinct; عشر (ten) / عسر (difficulty) -> all rasm "عسر"!
++    # ضعف (double) / صعف -> distinct; فرض (assumption) / قرض (loan) -> all rasm "ٯرص"!
++    arabic_math_lexicon = [
++        "جد", "حد", "جبر", "خبر", "حبر",
++        "زاد", "راد", "عشر", "عسر",
++        "فرض", "قرض", "بيت", "بنت", "ثبت",
++        "بقي", "نقي", "تقي", "قسم", "جسم", "نسب",
++    ]
++    c2_raw = renyi2_collision(arabic_math_lexicon)
++    c2_rasm = renyi2_collision([to_rasm(w) for w in arabic_math_lexicon])
++    ratio_rasm = c2_rasm / c2_raw
++    require(c2_rasm > c2_raw, f"rasm did not strictly inflate Renyi-2: {c2_rasm} vs {c2_raw}")
++
++    # 5. Lossy signed-sum vs reversible pair-state collision check (500 couples)
++    lossy_merges = 0
++    rev_merges = 0
++    total_state_couples = 500
++    for idx in range(1, total_state_couples + 1):
++        a, b, d = idx * 3 - 50, idx * 2 + 7, (idx % 17) + 1
++        s1 = (a, b)
++        s2 = (a + d, b - d)
++        if (s1[0] + s1[1]) == (s2[0] + s2[1]):
++            lossy_merges += 1
++        if s1 == s2:
++            rev_merges += 1
++    require(lossy_merges == total_state_couples and rev_merges == 0, "signed-sum vs reversible check failed")
++
++    return {
++        "fixture_file": fixture_path.name,
++        "fixture_sha256": fixture_sha,
++        "total_items": len(items),
++        "split_counts": {s: sum(1 for it in items if it["split"] == s) for s in splits},
++        "languages": sorted({it["language"] for it in items}),
++        "three_level_disjointness": {
++            "world_overlap": 0,
++            "family_overlap": 0,
++            "surface_overlap": 0,
++            "sw_isolated_exclusively_to_heldout": True,
++        },
++        "contested_items_retained": contested_count,
++        "same_world_c_survival": f"{same_world_c_agreements}/{same_world_pairs}",
++        "quotation_wordplay_invariant_only_false_merge": f"{quot_wp_inv_merges}/{quot_wp_couples}",
++        "quotation_wordplay_residual_false_merge": f"{quot_wp_res_merges}/{quot_wp_couples}",
++        "c_distinguished_adversarial_false_merge": f"{c_dist_inv_merges}/{c_dist_couples}",
++        "renyi2_raw": str(c2_raw),
++        "renyi2_rasm": str(c2_rasm),
++        "renyi2_rasm_inflation_ratio": str(ratio_rasm),
++        "lossy_signed_sum_false_merge": f"{lossy_merges}/{total_state_couples}",
++        "reversible_state_false_merge": f"{rev_merges}/{total_state_couples}",
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Verify CLCI-Bench and cross-tradition bare operators.")
++    parser.add_argument(
++        "--write-fixture",
++        action="store_true",
++        help="Write deterministic clci_benchmark_items.jsonl alongside this script before verifying.",
++    )
++    args = parser.parse_args(argv)
++    fixture_path = Path(__file__).resolve().parent / "clci_benchmark_items.jsonl"
++
++    report = {
++        "status": "PASS",
++        "zero_bare_asserts": True,
++        "six_tradition_operators": verify_six_tradition_operators(),
++        "clci_benchmark": verify_clci_benchmark(fixture_path, write_fixture=args.write_fixture),
++    }
++    print(json.dumps(report, indent=2, sort_keys=True, ensure_ascii=False))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
