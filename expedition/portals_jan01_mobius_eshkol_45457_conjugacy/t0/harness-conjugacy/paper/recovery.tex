@@ -1,0 +1,155 @@
+\section{Exact recovery through readable data}\label{sec:recovery}
+
+Suppose a program saves its argument and snapshot as one value.
+Before a second program restores them, the entire snapshot may change.
+Even the saved value may be replaced by another representation of the
+same datum. What must the caller remember to recover the original
+argument and snapshot exactly?
+
+\lead{The comparison class}
+Call $H$ \emph{software} if some numbering as in Section~\ref{sec:model}
+gives effective evaluation and the following operation on program codes.
+For each fixed $q$ there exists a total tree map $f_q$ satisfying
+\begin{equation}\label{eq:post}
+ R(s,f_q(p),x,z,v)\ \Longleftrightarrow\
+ \exists y,t.\ R(s,p,x,y,t)\land R(t,q,y,z,v).
+\end{equation}
+There need be no effective way to choose $f_q$ given $q$. This gives
+closure under serial composition without specifying which transformations
+the programs realize.
+
+\lead{What the channel preserves}
+In the original machine, let $d:V\to\D$ be a surjection. This
+\emph{reading} qualifies if for every \flow{} circuit $b$ some program $p$
+satisfies, for all $s,x,z$,
+\begin{equation}\label{eq:reading}
+ b(d(x))\downarrow z\quad\Longleftrightarrow\quad
+ \exists y,t.\ R(s,p,x,y,t)\land d(y)=z.
+\end{equation}
+The reading may identify distinct values. We assume neither that it is
+computable in the software numbering nor that $p$ can be chosen effectively
+from $b$. The program may change the snapshot, but it must have no result
+whenever the circuit has none.
+
+\lead{What the caller retains}
+Fix $k$ pairs of machine programs $(p_i,q_i)$. They form a recovery scheme
+for $d$ if
+\begin{equation}\label{eq:routes}
+ \forall s,x\ \exists i<k,\ y,t.\quad
+ R(s,p_i,x,y,t)\ \land\
+ \bigl(\forall u,z.\ d(z)=d(y)\Rightarrow R(u,q_i,z,x,s)\bigr).
+\end{equation}
+The caller may choose $i$ with full knowledge of $(s,x)$, even
+noncomputably. Only the tag $i$ and the datum $d(y)$ survive. The
+receiver must return $x$ itself and reinstall $s$ for every replacement
+$z$ and intervening snapshot $u$. Both programs belong to the machine.
+
+Let $\rho(H)$ be the least feasible $k$ over all qualifying readings
+and schemes, or $\infty$ if none is finite. This notation abbreviates
+the finite feasibility statements in Lean. Call a software harness
+\emph{optimal} if it attains a finite cost no higher than any feasible
+cost of any software harness. The cost counts possible tags. One route
+conveys zero bits of side information, even if the datum is very large.
+
+\begin{thm}[Recovery and completeness]\label{thm:recovery}
+For any harness $H$,
+\[
+ H\text{ is optimal}
+ \ \Longleftrightarrow\
+ \bigl(H\text{ is software and }\rho(H)=1\bigr)
+ \ \Longleftrightarrow\
+ \comp(H)
+ \ \Longleftrightarrow\
+ H\iso\T .
+\]
+\end{thm}
+\begin{proof}
+A qualifying reading has a nonempty domain, so a scheme needs at least
+one tag. The reference attains one. Use the identity reading, send
+$\pair s x$ and restore $x$ and $s$ by projecting the pair. The two
+programs exist by Corollary~\ref{cor:T}, and $\op{seq}$ supplies
+\eqref{eq:post}. This proves the first equivalence. We prove the middle
+one without using any isomorphism.
+
+\smallskip\noindent
+\emph{Computing the reading.}
+Work in the software numbering, writing $d$ for the reading in these
+coordinates. Choose programs by~\eqref{eq:reading} for the two tests
+whose respective domains are the empty tree and all pairs. To read a
+value, enumerate finite evaluation certificates for both tests from the
+initial snapshot. Exactly one test succeeds. In the pair case apply
+programs for the two projections to the original value and repeat on
+their results. The traversal terminates by induction on the tree denoted
+by the value. Thus $d$ is total in the sense of Section~\ref{sec:normal}.
+
+\smallskip\noindent
+\emph{Encoding the configuration.}
+Write $a,r$ for the single route's sender and receiver. The sender
+always returns. Define $E(s,x)=d(y)$ where $R(s,a,x,y,t)$.
+Effective evaluation and the preceding argument make $E$ computable.
+If two configurations have the same encoding, apply $r$ to the same
+representative in the same snapshot. Determinism forces the two
+configurations to agree. Enumerating pairs and testing $E$ therefore
+gives a partial inverse on its image.
+
+\smallskip\noindent
+\emph{Inserting a computation.}
+Let $F$ be any data program on encoded pairs. Between the sender and the
+receiver insert a program for the partial data transformation
+\[
+ E(s,x)\ \longmapsto\ E(t,y)
+ \qquad\text{when}\qquad F(\pair s x)\downarrow\pair y t .
+\]
+Compute this transformation by the partial inverse, followed by $F$,
+then encode the components in the indicated order. Reject an empty
+output. To realize this data program using~\eqref{eq:reading}, compile
+it into a snapshot-preserving tree program as in Lemma~\ref{lem:normal}.
+Three circuits prepare its evaluator request, run $e_{\T}$ and project
+the answer. Compose their realizations using~\eqref{eq:post}.
+Equation~\eqref{eq:routes} makes the receiver return $y$ and install $t$
+regardless of all intermediate state changes. If $F$ yields no pair,
+the middle program has no result. Serial composition thus realizes
+the exact stateful action of every $F$.
+
+\smallskip\noindent
+\emph{Obtaining a uniform generator.}
+Choose a program $P$ that prefixes $\e$ to the argument and a program
+$Q$ that advances this prefix in the tree enumeration of
+Section~\ref{sec:padding}. Both preserve the snapshot. For the $n$th
+tree $z_n$, the code $A(z_n)=f_Q^n(P)$ prefixes $z_n$. This table is
+total by iteration. Choose one more program $K$ that, on
+$\pair{\pair k a}x$ in snapshot $s$, runs the effective evaluator for
+$k$ on $\pair a x$ in $s$. The map
+\[
+ U(k,a)=f_K\bigl(A(\pair k a)\bigr)
+\]
+is total. For any circuit $b$ choose $k$ to run $b$ on $\triple a s x$
+given $\pair a x$ in $s$, committing a pair as above. This gives
+\eqref{eq:uniform} using only two fixed suffix transformations.
+Lemma~\ref{lem:uniform} gives completeness.
+
+\smallskip\noindent
+\emph{Conversely,} let $H$ be complete. Use its value numbering as the
+reading. Coverage realizes all the data circuits while retaining the
+snapshot. It also supplies a sender for $\pair s x$ and a receiver that
+ignores the current snapshot. To obtain~\eqref{eq:post}, specialize
+a computation with parameter $p$ that evaluates $p$, checks for a pair
+and evaluates the fixed $q$ on the resulting argument and snapshot.
+Equation~\eqref{eq:uniform} makes the code transformation total.
+This proves the middle equivalence. The last is Theorem~\ref{thm:main}.
+\end{proof}
+
+\lead{Connections with classical criteria}
+The receiver law has the form of Johnstone's condition for computational
+density~\cite[Lemma~3.2(ii)]{johnstone}. Here the sender must itself be a
+program. Simulation with a computable retraction also appears in Cockett
+and Hofstra's criterion for Turing objects~\cite[Proposition~5.12]{ch}.
+Those results assume additional algebraic structure. Our proof works
+directly with the call relation.
+
+Once all partial actions on configurations are available, the final
+step is the familiar passage from effective composition to acceptable
+numberings~\cite[Theorem~3.2]{mwy}. See also~\cite[Theorem~16 and
+Problem~28]{vs}. The prefix and successor programs occur explicitly
+in~\cite[footnote~14, equation~(2.24)]{cr}. Tracking the two fixed
+suffixes explains why~\eqref{eq:post} suffices here.

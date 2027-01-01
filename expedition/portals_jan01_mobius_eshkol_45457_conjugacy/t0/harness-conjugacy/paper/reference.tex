@@ -1,0 +1,132 @@
+\section{The software Lisp machine}\label{sec:ref}
+The reference $\T$ uses $\D$ for both sorts and starts at $\e$. Its design
+takes from Lisp the representation of programs as symbolic data and
+dynamic application~\cite{mccarthy}. The term \emph{software Lisp machine}
+here names this explicit evaluator. We do not require a particular Lisp
+dialect, historical processor, reader, operating system or object format.
+
+\lead{Decoding}
+Set $\bar 0=\e$ and $\overline{n+1}=\pair{\e}{\bar n}$. The bare program
+$\e$ decodes to $\op{cons}$. A nonempty program is an arbitrary pair.
+For decoding to succeed it must have the form $\pair{\bar n}{w}$.
+For tags 0 through 5 the payload $w$ is ignored, for tag 6 it is a literal,
+and tags 7 through 10 require $w=\pair p q$. Any other encoding fails.
+Write $[p]_s(x)=(y,t)$ for a successful call. Table~\ref{tab:operations} gives the rules that generate the least
+call relation. Whenever a required subcall fails to return, there is no
+derivation through that rule.
+
+\begin{table}[htbp]
+\centering
+\caption{Evaluation of the tree instructions.}\label{tab:operations}
+\small
+\renewcommand{\arraystretch}{1.18}
+\begin{tabularx}{\linewidth}{@{}r l X@{}}
+\toprule
+\kw{Tag} & \kw{Instruction} & \kw{Effect on input $x$ and state $s$}\\
+\midrule
+--- & $\op{cons}$ & Return $(\pair{x}{s},s)$.\\
+0 & $\op{save}$ & Return $(x,x)$, replacing the entire snapshot.\\
+1 & $\op{peek}$ & Return $(s,s)$.\\
+2 & $\op{keep}$ & Return $(x,s)$.\\
+3, 4 & $\op{left},\op{right}$ & On a pair, return its selected child and keep $s$.\\
+5 & $\op{zero}$ & Return $(\e,s)$ only when $x=\e$.\\
+6 & $\op{lit}(w)$ & Return $(w,s)$.\\
+\midrule
+7 & $\op{seq}(p,q)$ & If $[p]_s(x)=(a,t)$, return $[q]_t(a)$.\\
+8 & $\op{fork}(p,q)$ & If $[p]_s(x)=(a,t)$ and $[q]_t(x)=(b,u)$, return $(\pair a b,u)$.\\
+9 & $\op{app}(p,q)$ & With the same two premises, return $[a]_u(b)$.\\
+10 & $\op{cond}(p,q)$ & Return $[p]_s(x)$ if $x=\e$ and $[q]_s(x)$ otherwise.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\lead{A stored program}
+Let $P=\op{seq}(\op{cons},\op{seq}(\op{save},\op{left}))$ and
+$J=\op{app}(\op{seq}(\op{peek},\op{left}),\op{keep})$.
+For any program $q$, $P$ puts it at the head of the snapshot.
+The next call can read it back and execute it. For instance, let
+$q=\op{right}$ with empty payload, $s'=\pair q\e$, and $v=\pair\e\e$.
+\[
+ [P]_\e(q)=(q,s'),\qquad
+ [J]_{s'}(\pair\e v)=[q]_{s'}(\pair\e v)=(v,s').
+\]
+Here $q$ occurs first as an argument, then as a result, and finally as a
+program. The same three uses appear in \code{Demo.lean}.
+
+\lead{Lexical closures}
+The reference also executes an untyped call-by-value lambda calculus.
+The compiler uses de Bruijn indices to select an environment entry,
+represents a closure by its compiled body paired with its environment,
+and applies it by prepending the argument to the captured environment.
+For any environment and initial snapshot the compiled term returns exactly
+the encoding of a source evaluation result, leaving that snapshot intact.
+This separate correctness theorem gives a language-level example of the
+evaluator's expressiveness.
+
+\section{Two translations and a normal form}\label{sec:normal}
+We first show how $\T$ and \flow{} implement one another. This also
+justifies the auxiliary data operations used to construct the isomorphism.
+No property of an unknown harness is used in either translation.
+
+\begin{lem}[Evaluation and compilation]\label{lem:translate}
+There is one evaluator circuit $e_{\T}$ and, for
+each circuit $b$, a compiled tree $C_b$ such that
+\begin{align*}
+ R_{\T}(s,p,x,y,t)&\ \Longleftrightarrow\ \act{e_{\T}}(p,s,x,y,t),\\
+ R_{\T}(s,C_b,z,w,u)&\ \Longleftrightarrow\ b(z)\downarrow w\ \land\ u=s .
+\end{align*}
+\end{lem}
+\begin{proof}
+The evaluator inspects at most eleven tag positions. For each instruction
+it builds the triples required by its subcalls, invokes $\op{recur}$,
+and projects the returned pairs. In particular $\op{app}$ makes three
+recursive calls with inputs
+$\triple p s x$, $\triple q t x$ and $\triple a u b$,
+where the first two results are $\pair a t$ and $\pair b u$.
+Replacing recursion by a relation for one unfolding yields exactly the
+rules in Section~\ref{sec:ref}. Induction on finite derivations gives both
+directions, including the absence of successful calls on malformed tags.
+
+Conversely, let $B$ compile the circuit body. Each compiled subexpression
+receives $\pair B z$. Identity projects the right child. Pairing uses
+$\op{fork}$. Sequencing supplies the next expression with the same $B$
+and the preceding result. A conditional selects a quoted arm and applies
+it to the original pair. The recursive case is just
+$\op{app}(\op{left},\op{keep})$, invoking $B$ on $\pair B z$.
+The entry program forms $\pair B z$ and runs $B$. Induction on the
+circuit derivation proves soundness. Induction on a bound for the depth
+of the runtime derivation recovers a circuit derivation. Every successful
+derivation has some finite bound.
+\end{proof}
+
+\lead{Auxiliary data computations}
+We call a map \emph{total} when it is generated by identity, constants,
+projections extended by $\pi_i(\e)=\e$, pairing, composition, equality
+tests, circuits proved to return on the range of a preceding total map,
+and iteration of a total step with a proof of termination on every input.
+A step returns a flag and a datum. An empty flag ends iteration,
+and a pair as flag continues with the new datum.
+A \emph{data program} is a circuit relation or the graph of a total map,
+closed under sequencing, pairing and branching on total tests. These
+are the inductive predicates \code{DataFlow.Total} and \code{DataFlow.Program}.
+
+\begin{lem}[Normal form]\label{lem:normal}
+For each data program $F$ there are a circuit $b$ and a parameter $k$ such that
+\[
+ F(\pair s x,\pair y t)\quad\Longleftrightarrow\quad\act b(k,s,x,y,t).
+\]
+\end{lem}
+\begin{proof}
+Compile $F$ into a snapshot-preserving tree by induction. Use
+Lemma~\ref{lem:translate} for circuits, structural tree comparison for
+equality, and a self-call on each continuing step of a terminating loop.
+Pair two compiled results with $\op{fork}$ and sequence them with
+$\op{seq}$. First supply $\pair s x$ via $\op{fork}(\op{peek},\op{keep})$.
+On a pair $\pair y t$, save $t$ and return $y$ using
+\[
+  \op{seq}(\op{fork}(\op{left},\op{seq}(\op{right},\op{save})),\op{left}).
+\]
+This last step requires a pair, so $\e$ cannot produce a false success.
+The resulting code $k$ and Lemma~\ref{lem:translate} give the claim
+with $b=e_{\T}$.
+\end{proof}

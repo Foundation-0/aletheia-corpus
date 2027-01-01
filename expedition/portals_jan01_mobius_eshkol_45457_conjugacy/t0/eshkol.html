@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eshkol — The derivative is a compiler primitive</title>
+  <meta name="description" content="Eshkol is a compiled Lisp (R7RS Scheme) with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.">
+  <meta property="og:title" content="Eshkol — The derivative is a compiler primitive">
+  <meta property="og:description" content="Compiled R7RS Scheme with first-class automatic differentiation, exact rational/bignum arithmetic, deterministic arena memory, linear networking, and native LLVM 21 / GPU / WebAssembly execution. v1.4.1-connection.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://eshkol.ai">
+  <meta property="og:image" content="https://eshkol.ai/img/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Eshkol logo — a stylized grape cluster">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Eshkol — The derivative is a compiler primitive">
+  <meta name="twitter:description" content="Compiled R7RS Scheme with compiler-native automatic differentiation, exact arithmetic, deterministic arena memory, and native LLVM 21 / GPU / WebAssembly execution. v1.4.1-connection.">
+  <meta name="twitter:image" content="https://eshkol.ai/img/og-image.png">
+  <meta name="theme-color" content="#110a0e">
+  <link rel="canonical" href="https://eshkol.ai/">
+  <link rel="icon" href="img/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="16x16" href="img/favicon-16.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="48x48" href="img/favicon-48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="img/favicon-96.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="img/favicon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="img/favicon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png">
+  <link rel="manifest" href="img/site.webmanifest">
+  <link rel="stylesheet" href="style.css?v=140b">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400&family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Eshkol",
+    "softwareVersion": "1.4.1-connection",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows, WebAssembly",
+    "downloadUrl": "https://github.com/tsotchke/eshkol/releases",
+    "license": "https://opensource.org/license/mit"
+  }
+  </script>
+</head>
+<body>
+  <div id="loading">
+    <div class="loading-spinner"></div>
+    <p>Loading Eshkol...</p>
+    <p class="loading-sub">This website is written in Eshkol, compiled to WebAssembly.</p>
+  </div>
+  <noscript>
+    <main style="max-width:760px;margin:48px auto;padding:0 24px;font-family:Inter,system-ui,sans-serif;color:#f3efe6;line-height:1.65">
+      <h1 style="font-family:'Instrument Serif',Georgia,serif;font-size:2.4rem;font-weight:400;margin-bottom:12px">Eshkol — The derivative is a compiler primitive</h1>
+      <p style="color:#a9a496">Eshkol is a compiled R7RS Scheme language with compiler-native automatic differentiation, exact rational and bignum arithmetic, deterministic arena memory, and native LLVM 21, GPU, and WebAssembly execution.</p>
+      <p style="margin-top:20px">Install on macOS or Linux: <code>curl -fsSL https://eshkol.ai/install.sh | sh</code></p>
+      <p style="margin-top:16px">Enable JavaScript to use the interactive WebAssembly site and browser REPL, or browse the source and documentation on <a href="https://github.com/tsotchke/eshkol" style="color:#f0d796">GitHub</a>.</p>
+    </main>
+  </noscript>
+  <script src="eshkol-runtime.js?v=140c"></script>
+  <script src="eshkol-webgpu.js"></script>
+  <script src="eshkol-wgsl.js"></script>
+  <script src="eshkol-vm.js"></script>
+  <script>
+    // ─── GitHub Pages SPA redirect ─────────────────────────────────────
+    // 404.html encodes the original path in the query string; restore it.
+    (function(l) {
+      if (l.search[1] === '/') {
+        var decoded = l.search.slice(1).split('&').map(function(s) {
+          return s.replace(/~and~/g, '&');
+        });
+        window.history.replaceState(null, null,
+          l.pathname.slice(0, -1) + decoded[0] +
+          (decoded[1] ? '&' + decoded[1] : '') + l.hash
+        );
+      }
+    }(window.location));
+
+    (async () => {
+      const loadingEl = document.getElementById('loading');
+      try {
+        const runtime = new EshkolRuntime();
+        await runtime.initWebGPU();
+        const response = await fetch('eshkol-site.wasm?v=20261217-books');
+        const wasmBytes = await response.arrayBuffer();
+        runtime.prepareWasm(wasmBytes);
+        const { instance: rawInstance } = await WebAssembly.instantiate(
+          wasmBytes,
+          runtime.createImports()
+        );
+        const instance = runtime.wrapInstance(rawInstance);
+        runtime.setInstance(instance);
+        if (loadingEl) loadingEl.remove();
+
+        // ─── Navigation helper ─────────────────────────────────────────
+        // Calls scheme_main which re-reads pathname and renders the page.
+        // Scroll to the URL fragment if its anchor is in the DOM. Content
+        // rendered synchronously by scheme_main anchors immediately; content
+        // fetched asynchronously scrolls from its own load callback.
+        const scrollToFragment = () => {
+          const fragment = decodeURIComponent(window.location.hash.slice(1));
+          if (!fragment) return;
+          const anchor = document.getElementById(fragment);
+          if (anchor) anchor.scrollIntoView();
+        };
+
+        let currentPathname = window.location.pathname;
+        const navigate = async () => {
+          currentPathname = window.location.pathname;
+          if (instance.exports.scheme_main) {
+            await instance.exports.scheme_main(0);
+          }
+          scrollToFragment();
+          if (window.location.pathname === '/downloads' ||
+              window.location.pathname === '/download') {
+            setTimeout(loadReleases, 100);
+          }
+          if (window.location.pathname === '/playground' && typeof window._ensureEshkolVM === 'function') {
+            window._ensureEshkolVM().catch(() => {});
+          }
+        };
+
+        const syncDocFromHash = () => {
+          const area = document.getElementById('doc-content-area')
+                    || document.getElementById('tutorial-content-area');
+          if (!area) return false;
+          const request = EshkolRuntime.contentRequest(window.location.hash);
+          const defaultUrl = area.id === 'tutorial-content-area'
+            ? '/content/tutorials_00_first_5_minutes.html'
+            : '/content/eshkol_language_guide.html';
+          const targetUrl = request.url || defaultUrl;
+          if (runtime._contentUrl === targetUrl) {
+            const anchor = request.anchor ? document.getElementById(request.anchor) : null;
+            if (anchor) anchor.scrollIntoView({ behavior: 'smooth' });
+            return true;
+          }
+          runtime.loadContent(targetUrl, area, { explicit: true });
+          return true;
+        };
+
+        // v1.4.1-connection compiles eshkol-site.wasm with 32-byte ABI v2 headers.
+        runtime._abiVersion = 2;
+
+        // Initial render
+        if (instance.exports.main) {
+          await instance.exports.main(0, 0);
+        }
+        scrollToFragment();
+
+        // Back / forward — swap doc content in place when staying on /docs or /tutorials
+        window.addEventListener('popstate', () => {
+          if (window.location.pathname === currentPathname &&
+              (currentPathname === '/docs' || currentPathname === '/tutorials') &&
+              syncDocFromHash()) {
+            return;
+          }
+          navigate().catch(console.error);
+        });
+        window.addEventListener('hashchange', () => {
+          if (window.location.pathname === '/docs' || window.location.pathname === '/tutorials') {
+            syncDocFromHash();
+          }
+        });
+        window._eshkolNavigate = (href) => {
+          if (window.location.pathname + window.location.hash !== href) {
+            history.pushState(null, '', href);
+          }
+          navigate().catch(console.error);
+        };
+
+        // ─── Single unified click handler ──────────────────────────────
+        // Priority order prevents interference between handlers:
+        //   1. Hamburger menu toggle
+        //   2. Run-code button
+        //   3. Sidebar content loader (data-url)
+        //   4. Internal page navigation (href="/...")
+        // Lower-priority handlers never fire if a higher-priority one
+        // already handled the event.
+        document.addEventListener('click', (e) => {
+
+          // 1. Mobile hamburger toggle
+          if (e.target.closest('.site-nav-toggle')) {
+            e.preventDefault();
+            const links = document.querySelector('.site-nav-links');
+            if (links) links.classList.toggle('open');
+            return;
+          }
+
+          // 2. Run-code button
+          const runBtn = e.target.closest('button[data-run-code]');
+          if (runBtn) {
+            e.preventDefault();
+            const code = runBtn.dataset.runCode;
+            const wrapper = runBtn.closest('.runnable-code');
+            const output = wrapper ? wrapper.querySelector('[data-run-output]') : null;
+            if (!output) return;
+            output.style.display = 'block';
+            output.textContent = window._eshkolVM ? 'Running\u2026' : 'Loading VM\u2026';
+            (async () => {
+              try {
+                if (!window._eshkolVM && typeof window._ensureEshkolVM === 'function') {
+                  await window._ensureEshkolVM();
+                }
+                if (!window._eshkolVM) {
+                  output.textContent = 'VM unavailable.';
+                  return;
+                }
+                const r = await window._eshkolVmEval(code, true);
+                if (r.err) {
+                  output.textContent = r.err.replace(/^WARNING: /gm, 'error: ');
+                } else if (r.out) {
+                  output.textContent = r.out;
+                } else {
+                  output.textContent = '(no output)';
+                }
+              } catch(err) {
+                output.textContent = 'error: ' + err.message;
+              }
+            })();
+            return;
+          }
+
+          // 3. Documentation page loader: sidebar items and links between
+          //    published pages (both carry data-url; see runtime.loadContent)
+          const tab = e.target.closest('[data-url]');
+          if (tab) {
+            e.preventDefault();
+            const url = tab.getAttribute('data-url');
+            const href = tab.getAttribute('href') || '';
+            const area = document.getElementById('doc-content-area')
+                      || document.getElementById('tutorial-content-area');
+            if (area && url) {
+              // Close mobile docs drawer if open
+              const sidebar = document.querySelector('.docs-sidebar');
+              if (sidebar) sidebar.classList.remove('is-mobile-open');
+              const drawerBtn = document.querySelector('.eshkol-mobile-nav-toggle');
+              if (drawerBtn) drawerBtn.setAttribute('aria-expanded', 'false');
+              // Push history entry so browser Back/Forward works across docs & tutorials.
+              const hashAt = href.indexOf('#');
+              if (hashAt >= 0) {
+                const nextAddress = window.location.pathname + href.slice(hashAt);
+                if (window.location.pathname + window.location.hash !== nextAddress) {
+                  history.pushState(null, '', nextAddress);
+                }
+              }
+              const request = EshkolRuntime.contentRequest(window.location.hash);
+              const anchor = request.anchor ? document.getElementById(request.anchor) : null;
+              if (runtime._contentUrl === url && anchor) {
+                anchor.scrollIntoView({ behavior: 'smooth' });
+              } else {
+                runtime.loadContent(url, area, { explicit: true });
+              }
+            }
+            return;  // Don't let the nav handler also fire
+          }
+
+          // 4. Internal page navigation
+          var target = e.target;
+          while (target && target.tagName !== 'A') target = target.parentElement;
+          if (!target) return;
+          if (target.hasAttribute('data-no-spa')) return;
+          var href = target.getAttribute('href');
+          if (!href) return;
+          if (/\.(txt|md|sh|ps1)$/i.test(href)) return;
+          if (href.startsWith('/') && !href.startsWith('//')) {
+            e.preventDefault();
+            // Close mobile menu on nav
+            const links = document.querySelector('.site-nav-links');
+            if (links) links.classList.remove('open');
+            // Navigate
+            if (window.location.pathname !== href) {
+              history.pushState(null, '', href);
+            }
+            navigate();
+          }
+        });
+
+        // ─── Bytecode VM for browser REPL ──────────────────────────────
+        // One evaluation at a time (EshkolWebGPU.vmSerial): with WebGPU
+        // attached an evaluation can suspend on a GPU readback, and it owns
+        // the VM and the captured output until it resumes.
+        const projectFiles = Object.create(null);
+        document.addEventListener('change', async (event) => {
+          const picker = event.target;
+          if (!picker.matches || !picker.matches('input[data-eshkol-project]')) return;
+          const status = document.getElementById('repl-project-status');
+          try {
+            const selected = Object.create(null);
+            const decoder = new TextDecoder('utf-8', {fatal: true});
+            for (const file of picker.files) {
+              const name = file.webkitRelativePath
+                ? file.webkitRelativePath.split('/').slice(1).join('/') : file.name;
+              if (Object.prototype.hasOwnProperty.call(selected, name)) {
+                throw new Error('Duplicate project path: ' + name);
+              }
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              selected[name] = /\.(esk|scm|ss|sld)$/i.test(name) ? decoder.decode(bytes) : bytes;
+            }
+            const vm = window._eshkolVM;
+            const applySelection = () => {
+              if (picker.dataset.eshkolProject === 'folder') {
+                for (const name of Object.keys(projectFiles)) delete projectFiles[name];
+              }
+              Object.assign(projectFiles, selected);
+              if (vm) vm.eshkolGuestFS.syncProject();
+              const count = Object.keys(projectFiles).length;
+              if (status) status.textContent = count + (count === 1 ? ' project file available' : ' project files available');
+            };
+            if (vm) await window.EshkolWebGPU.vmSerial(vm, applySelection);
+            else applySelection();
+          } catch (error) {
+            if (status) status.textContent = error.message;
+          }
+          picker.value = '';
+        });
+        window._eshkolVmEval = (source, reset) => {
+          const vm = window._eshkolVM;
+          const G = window.EshkolWebGPU;
+          const run = async () => {
+            if (reset) await G.vmInvoke(vm, 'repl_reset');
+            window._vmOutput = '';
+            window._vmStderr = '';
+            await G.vmInvoke(vm, 'repl_eval', source);
+            return { out: window._vmOutput, err: window._vmStderr };
+          };
+          return G && G.vmSerial ? G.vmSerial(vm, run) : run();
+        };
+        window._vmOutput = '';
+        window._vmStderr = '';
+        let _vmBootPromise = null;
+        window._ensureEshkolVM = () => {
+          if (window._eshkolVM) return Promise.resolve(window._eshkolVM);
+          if (_vmBootPromise) return _vmBootPromise;
+          if (typeof EshkolVM !== 'function' || !window.EshkolWebGPU) {
+            return Promise.reject(new Error('EshkolVM unavailable'));
+          }
+          const stdoutDecoder = new TextDecoder();
+          const stderrDecoder = new TextDecoder();
+          const webgpu = window.EshkolWebGPU;
+          const vmArg = {
+            eshkolFiles: projectFiles,
+            stdout: (byte) => {
+              if (byte != null) window._vmOutput += stdoutDecoder.decode(Uint8Array.of(byte), {stream: true});
+            },
+            stderr: (byte) => {
+              if (byte != null) window._vmStderr += stderrDecoder.decode(Uint8Array.of(byte), {stream: true});
+            },
+            print: (text) => { window._vmOutput += text + '\n'; },
+            printErr: (text) => {
+              window._vmStderr += text + '\n';
+              console.warn('[VM]', text);
+            }
+          };
+          _vmBootPromise = webgpu.openVm(vmArg, runtime.webgpuBackend || null).then(vm => {
+            if (vmArg.eshkolWebGPUStatus && !vmArg.eshkolWebGPUStatus.ok) {
+              console.info('Eshkol VM GPU: CPU path -', vmArg.eshkolWebGPUStatus.reason);
+            }
+            runtime._eshkolVM = vm;
+            vm.ccall('repl_init', null, [], []);
+            console.log('Eshkol VM REPL ready (bytecode interpreter)');
+            window._eshkolVM = vm;
+            return vm;
+          }).catch(e => {
+            _vmBootPromise = null;
+            console.warn('VM load deferred:', e.message);
+            throw e;
+          });
+          return _vmBootPromise;
+        };
+        if (!window.location || window.location.pathname === '/playground') {
+          window._ensureEshkolVM().catch(() => {});
+        }
+
+        // ─── REPL keyboard handler ─────────────────────────────────────
+        const replHistory = [];
+        let historyIdx = -1;
+        document.addEventListener('keydown', (e) => {
+          const input = document.getElementById('repl-input');
+          const output = document.getElementById('repl-output');
+          if (!input || !output || document.activeElement !== input) return;
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            const source = input.value.trim();
+            if (!source) return;
+            replHistory.unshift(source);
+            historyIdx = -1;
+            output.textContent += 'eshkol> ' + source + '\n';
+            (async () => {
+              try {
+                if (!window._eshkolVM && typeof window._ensureEshkolVM === 'function') {
+                  output.textContent += ';; loading VM...\n';
+                  await window._ensureEshkolVM();
+                }
+                if (!window._eshkolVM) {
+                  output.textContent += 'error: VM unavailable\n';
+                  return;
+                }
+                const r = await window._eshkolVmEval(source, false);
+                if (r.err) {
+                  output.textContent += r.err.replace(/^WARNING: /gm, 'error: ');
+                } else if (r.out) {
+                  output.textContent += r.out;
+                } else {
+                  output.textContent += ';; ok\n';
+                }
+              } catch(err) {
+                output.textContent += 'error: ' + err.message + '\n';
+              }
+              output.scrollTop = output.scrollHeight;
+            })();
+            input.value = '';
+            if (input.tagName === 'TEXTAREA') input.style.height = 'auto';
+            output.scrollTop = output.scrollHeight;
+          } else if (e.key === 'ArrowUp' && !input.value.includes('\n')) {
+            e.preventDefault();
+            if (historyIdx < replHistory.length - 1) {
+              historyIdx++;
+              input.value = replHistory[historyIdx];
+            }
+          } else if (e.key === 'ArrowDown' && !input.value.includes('\n')) {
+            e.preventDefault();
+            if (historyIdx > 0) {
+              historyIdx--;
+              input.value = replHistory[historyIdx];
+            } else {
+              historyIdx = -1;
+              input.value = '';
+            }
+          }
+        });
+
+        // ─── GitHub Releases API ───────────────────────────────────────
+        const loadReleases = () => {
+          const container = document.getElementById('releases-container');
+          const status = document.getElementById('release-status');
+          if (!container) return;
+          const expectedTag = 'v1.4.1-connection';
+          const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+          })[ch]);
+          fetch('https://api.github.com/repos/tsotchke/eshkol/releases')
+            .then(r => {
+              if (!r.ok) throw new Error('GitHub API returned HTTP ' + r.status);
+              return r.json();
+            })
+            .then(releases => {
+              if (!Array.isArray(releases)) throw new Error('Unexpected GitHub API response');
+              const rel = releases.find((candidate) => candidate.tag_name === expectedTag);
+              if (!rel) {
+                container.innerHTML = '<p style="color:#a9a496">The verified package set will become downloadable when <code>' + expectedTag + '</code> is published. <a href="https://github.com/tsotchke/eshkol/releases">View release history on GitHub</a>.</p>';
+                return;
+              }
+              const assets = Array.isArray(rel.assets) ? rel.assets : [];
+              if (status) {
+                status.textContent = expectedTag + ' published ' + new Date(rel.published_at).toLocaleDateString() + ' with ' + assets.length + ' files.';
+                status.style.color = '#8cc9a3';
+              }
+              const badge = rel.prerelease
+                ? '<span class="badge badge-pre" style="margin-left:8px">PRE-RELEASE</span>'
+                : '<span class="badge badge-stable" style="margin-left:8px">STABLE</span>';
+              let html = '<div class="card" style="padding:20px;margin-bottom:16px">';
+              html += '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">';
+              html += '<a href="' + escapeHtml(rel.html_url) + '" style="color:#f3efe6;font-size:1.1rem;font-weight:700">' + escapeHtml(rel.tag_name) + '</a>' + badge;
+              html += '<span style="color:#78746a;font-size:0.85rem;margin-left:auto">' + new Date(rel.published_at).toLocaleDateString() + '</span>';
+              html += '</div>';
+              if (assets.length) {
+                html += '<div style="display:flex;flex-wrap:wrap;gap:8px">';
+                assets.forEach(a => {
+                  html += '<a href="' + escapeHtml(a.browser_download_url) + '" rel="noopener noreferrer" style="display:inline-block;padding:6px 14px;background:#0e080c;border:1px solid rgba(243,239,230,0.14);border-radius:6px;color:#f0d796;font-size:0.8rem;font-family:JetBrains Mono,monospace;text-decoration:none">' + escapeHtml(a.name) + '</a>';
+                });
+                html += '</div>';
+              }
+              html += '</div>';
+              container.innerHTML = html;
+            })
+            .catch(err => {
+              console.warn('Release status unavailable:', err.message);
+              container.innerHTML = '<p style="color:#78746a">Could not load publication status. <a href="https://github.com/tsotchke/eshkol/releases">View releases on GitHub</a>.</p>';
+            });
+        };
+        // Load releases on initial page load (if on /downloads)
+        if (window.location.pathname === '/downloads' ||
+            window.location.pathname === '/download') {
+          setTimeout(loadReleases, 500);
+        }
+      } catch (e) {
+        console.error('Eshkol WASM error:', e);
+        if (loadingEl) {
+          loadingEl.innerHTML =
+            '<p style="color:#ff4444">Failed to load: ' + e.message + '</p>' +
+            '<p>Try refreshing or visit <a href="https://github.com/tsotchke/eshkol">GitHub</a></p>';
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

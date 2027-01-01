@@ -1,0 +1,153 @@
+\section{Matching programs before choosing interpreters}\label{sec:match}
+Let $R$ and $S$ be two complete relations on serialized trees.
+Use Section~\ref{sec:padding} to obtain recoverable generators $A$ for
+$R$ and $B$ for $S$. The notation $A(k,a)$ abbreviates $A(\pair k a)$,
+and similarly for $B$. For now take $d=\pair k m$ to be \emph{arbitrary}.
+Think of $d$ as a prospective description of two interpreters. Define
+\begin{equation}\label{eq:edges}
+ F_d(p)=B(m,\pair d p),\qquad G_d(q)=A(k,\pair d q).
+\end{equation}
+These maps go between two copies of $\D$, from $R$ to $S$ and back.
+Both are injective. Both strictly increase size. A candidate predecessor
+is found by decoding and projecting out the original program, and is
+accepted exactly when reapplying the map gives the current value.
+
+\begin{lem}[Uniform matching]\label{lem:matching}
+There are mutually inverse bijections $h_d$ and $j_d$, total as functions
+of descriptor and input, such that for every $p$,
+\begin{equation}\label{eq:edge}
+ h_d(p)=F_d(p) \quad\text{or}\quad p=G_d(h_d(p)).
+\end{equation}
+\end{lem}
+\begin{proof}
+Draw every $F_d$ and $G_d$ arrow. Each vertex has one outgoing and at
+most one incoming arrow. Following predecessors strictly decreases size,
+so each component starts at a vertex without a predecessor. Pair the
+first two vertices, the next two and so on. Equivalently, select every
+$F_d$ arrow in components starting on the $R$ side and every $G_d$ arrow
+in components starting on the $S$ side (Figure~\ref{fig:paths}). Each vertex belongs to exactly
+one selected pair, proving both invertibility and \eqref{eq:edge}.
+\end{proof}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.56cm,y=1cm,>=Stealth,
+  v/.style={font=\small,inner sep=3pt},
+  used/.style={->,black,line width=1.1pt},
+  skip/.style={->,black!75,thin,dashed}]
+\foreach \r/\flip in {0/0,-1/1}{
+   \foreach \i in {0,1,2,3,4,5}{
+      \pgfmathtruncatemacro{\kind}{mod(\i+\flip,2)}
+      \pgfmathtruncatemacro{\idx}{int(\i/2)}
+      \ifnum\kind=0
+        \node[v] (p\i) at (\i,\r) {$R_{\idx}$};
+      \else
+        \node[v] (p\i) at (\i,\r) {$S_{\idx}$};
+      \fi
+   }
+   \node[v] (p6) at (6,\r) {$\cdots$};
+   \foreach \i in {0,1,2,3,4,5}{
+     \pgfmathtruncatemacro{\nextn}{\i+1}
+     \pgfmathtruncatemacro{\kind}{mod(\i+\flip,2)}
+     \ifnum\kind=0\def\lab{F_d}\else\def\lab{G_d}\fi
+     \ifodd\i
+        \draw[skip] (p\i) -- node[above,font=\scriptsize] {$\lab$} (p\nextn);
+     \else
+        \draw[used] (p\i) -- node[above,font=\scriptsize] {$\lab$} (p\nextn);
+     \fi
+   }
+}
+\end{tikzpicture}
+\caption{The two possible component types.
+Subscripts count vertices on each side within a row. Solid arrows form
+the matching. In the second row $h_d$ follows the solid arrows backwards.}
+\label{fig:paths}
+\end{figure}
+
+\lead{Computing the matching}
+Converting injections into an effective bijection goes back to Myhill's
+isomorphism theorem~\cite{myhill}. Forster, Jahn and Smolka formalize
+constructive variants in Coq~\cite{forster}. We use the increasing-compiler
+construction~\cite[Theorem 14.4.6]{jones} uniformly in $d$. On the $R$ side, test for a
+$G_d$ predecessor, then an $F_d$ predecessor of that vertex. If both
+exist, repeat two steps earlier. The first failed test determines which
+side starts the component. The $S$ side can inspect its $G_d$ successor
+to determine the same answer. Each two-step iteration strictly decreases
+the size of the current $R$ vertex. This gives a total loop for both
+directions. For a malformed descriptor, take its two projections with
+the empty defaults from Section~\ref{sec:normal}.
+
+At this point the matching guarantees a bijection for \emph{any} headers.
+Its edges have no prescribed semantics yet. The next step chooses
+headers that make every selected edge respect evaluation on both sides.
+
+\section{Closing the interpreter construction}\label{sec:conjugacy}
+The remaining difficulty is that the interpreter must use the very
+permutation that will match its own code. Uniformity in $d$ lets us
+postpone fixing that code until we have both interpreters.
+
+\begin{lem}[Conjugacy]\label{lem:conjugacy}
+For some $d$ the matching of Lemma~\ref{lem:matching} satisfies
+\begin{equation}\label{eq:conj}
+ R(s,p,x,y,t)\quad\Longleftrightarrow\quad
+ S(s,h_d(p),h_d(x),h_d(y),t).
+\end{equation}
+\end{lem}
+\begin{proof}
+On the $S$ side, form a data program with parameter $\pair d p$.
+It sends the local argument $x'$ through $j_d$, evaluates $p$ under
+$R$ on the unchanged snapshot, then sends the result through $h_d$.
+Extract the foreign final snapshot by a partial projection. If the foreign
+evaluator emits $\e$, this projection fails, as required by
+\eqref{eq:action}. The other direction uses the converse translations.
+By uniformity we can choose headers $m$ and $k$ satisfying, for every $d$,
+\begin{align}
+ S(s,B(m,\pair d p),x',y',t)
+ &\Longleftrightarrow \exists z\,\bigl(R(s,p,j_d(x'),z,t)\land h_d(z)=y'\bigr),
+ \label{eq:wrapb}\\
+ R(s,A(k,\pair d q),x,y,t)
+ &\Longleftrightarrow \exists z\,\bigl(S(s,q,h_d(x),z,t)\land j_d(z)=y\bigr).
+ \label{eq:wrapa}
+\end{align}
+The two data programs need only the algorithms of
+Lemma~\ref{lem:matching}, the two evaluators and the generators.
+Neither header is needed as a constant inside its own program.
+
+Now set $d=\pair k m$. Fix $p$ and put $q=h_d(p)$.
+If $q=F_d(p)$, substitute $x'=h_d(x)$ and $y'=h_d(y)$ in
+\eqref{eq:wrapb}. The identities $j_d(h_d(x))=x$ and
+$h_d(z)=h_d(y)\Leftrightarrow z=y$ give \eqref{eq:conj}.
+If $p=G_d(q)$, use \eqref{eq:wrapa} and
+$j_d(z)=y\Leftrightarrow z=h_d(y)$. These cases exhaust
+\eqref{eq:edge}.
+\end{proof}
+
+\begin{proof}[Proof of Theorem~\ref{thm:main}]
+For complete $H,K$ with witnessing numberings,
+Lemma~\ref{lem:conjugacy} gives the two maps in original coordinates as
+\[
+ f=\alpha_K^{-1}\circ h_d\circ\alpha_H,\qquad
+ g=\beta_K^{-1}\circ\beta_H .
+\]
+They are bijections, $g$ preserves the initial state, and
+\eqref{eq:conj} transports to \eqref{eq:iso}. In serialized coordinates
+the value maps are total in both directions and the state map is the
+identity. Take $K=\T$ using Corollary~\ref{cor:T}.
+Conversely, given any isomorphism $H\iso\T$, use its two maps as
+numberings. The serialized relation of $H$ is then literally the relation
+of $\T$, which satisfies all three clauses.
+\end{proof}
+
+\begin{cor}[Nonuniqueness]\label{cor:aut}
+Every complete harness has an automorphism fixing each state and moving
+every value.
+\end{cor}
+\begin{proof}
+Use the same numbered machine on both sides. Each matched pair has
+unequal sizes by \eqref{eq:edges} and \eqref{eq:edge}. Thus no value is
+fixed. The identity is a different automorphism.
+\end{proof}
+For example, the empty tree plays several roles in the presentation
+of $\T$. As a value, it cannot be uniquely specified from the bare call
+relation and initial state, since such a specification would be preserved
+by every automorphism. As a state, it is fixed by the signature.

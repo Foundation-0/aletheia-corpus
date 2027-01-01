@@ -1,0 +1,127 @@
+\section{Specialization without named primitives}\label{sec:uniform}
+Fix a numbering and an effectively evaluated relation $R$.
+Write $U(k,a)$ for $U(\pair k a)$ when $U$ is a total tree map.
+Consider the following condition on code generation.
+\begin{equation}\label{eq:uniform}
+ \exists U\ \text{total}\quad \forall b\ \exists k\ \forall a,s,x,y,t,\qquad
+ R(s,U(k,a),x,y,t)\ \Longleftrightarrow\ \act b(a,s,x,y,t).
+\end{equation}
+Write $\op{Programmable}(H)$ when a numbering gives effective evaluation
+and~\eqref{eq:uniform}. One generator serves all circuits. The header
+$k$ can depend on $b$ but must be chosen before $a$ is known. The definition
+specifies no internal program, and makes no promise about the size,
+injectivity or invertibility of $U$. It is a version of parameterization
+as used in acceptable programming systems~\cite[Section 14.3]{jones}.
+Carneiro's Lean formalization of the $s$-$m$-$n$ theorem constructs a
+primitive recursive \code{curry} on program codes~\cite[p.~12:12]{carneiro}.
+Here the generator must work for the candidate's own call relation on
+every snapshot.
+
+\begin{lem}[Uniformity]\label{lem:uniform}
+Under effective evaluation, \eqref{eq:uniform} is equivalent to coverage
+and internal specialization. In \eqref{eq:uniform} one may also quantify
+over data programs $F$ in place of circuits, replacing the right-hand
+side by $F(\triple a s x,\pair y t)$.
+\end{lem}
+\begin{proof}
+For the last assertion, use the evaluator circuit $e_{\T}$ in
+\eqref{eq:uniform}. Obtain its header $m$. Given $F$, choose a tree program
+$c$ computing it without state changes as in the proof of Lemma~\ref{lem:normal}.
+The code
+\[
+ P(k,a)=
+ \op{seq}\bigl(\op{fork}(\op{lit}(a),\op{fork}(\op{peek},\op{keep})),k\bigr)
+\]
+supplies $\triple a s x$ to $k$. Choose $k$ to run $c$ and commit the
+returned pair as in the lemma. The single total generator
+$(k,a)\mapsto U(m,P(k,a))$ now handles every $F$. The converse follows
+because each circuit is a data program.
+
+Suppose coverage and specialization hold. Run the binder on $\pair p a$
+at $\e$ and take its returned code. This defines a total data operation
+$U(p,a)$ by effective evaluation and the binder's existence clause.
+For a circuit $b$, use coverage and Lemma~\ref{lem:normal} to implement
+the data program that rearranges $\pair s{\pair a x}$ into
+$\triple a s x$ and runs $b$. Call its code $k$. Then $U(k,a)$ has
+exactly the required action.
+
+Conversely, \eqref{eq:uniform} gives coverage immediately. Use its
+data-program version with generator $V$ to obtain a header $m'$ for
+the computation with parameter $\pair p a$ that runs the evaluator
+of $R$ on $\triple p s{\pair a x}$. The total operation
+$\pair p a\mapsto V(m',\pair p a)$ can itself be implemented by
+coverage, returning the generated value and copying the current snapshot.
+At the initial snapshot this is the required binder.
+\end{proof}
+
+\begin{cor}\label{cor:T}
+The identity numberings witness $\comp(\T)$.
+\end{cor}
+\begin{proof}
+Lemma~\ref{lem:translate} supplies effective evaluation. For each $b$
+take $k$ to run $C_b$ and commit its output pair. The generator $P(k,a)$
+above is total because it builds a fixed tree around two arguments.
+Apply Lemma~\ref{lem:uniform}.
+\end{proof}
+We have thus exhibited a representative independently of the general
+isomorphism argument. The remainder applies to any pair of complete
+serialized relations.
+
+\section{How to recover parameters from generated code}\label{sec:padding}
+Different requests with the same action may produce identical code.
+The matching argument needs a generator from whose output we can
+recover the original parameter. We construct one here. The method uses the classical
+idea of effective padding~\cite[Theorem 22]{vs} and increasing code
+assignments~\cite[Proposition 14.4.5]{jones}.
+
+Write $\size z$ for the number of nodes in a tree, counting empty leaves.
+Write $p\simeq_R q$ if $R(s,p,x,y,t)\Leftrightarrow R(s,q,x,y,t)$
+for every $s,x,y,t$. Fix a total generator $U$ for data programs
+from Lemma~\ref{lem:uniform}. Below $U(z)$ uses a single raw request $z$.
+
+\begin{lem}[Unbounded representatives]\label{lem:fresh}
+There is a total map $L$ such that, for every $w=\pair z b$,
+\[
+ \size{L(w)}>\size w,\qquad L(w)\simeq_R U(z).
+\]
+\end{lem}
+\begin{proof}
+For a tentative header $h$, bound $w$ and auxiliary value $i$, put
+\[
+ c(h,w,i)=U(h,\triple h w i).
+\]
+Construct a data program whose parameter is $\triple j w i$. It computes
+$c(j,w,i)$ and tests its size. If the size exceeds $\size w$, it runs
+the evaluator on $U(\pi_1 w)$ with the supplied state and argument.
+Otherwise it returns $i$ and sets the snapshot to $\e$. This program uses
+only total tree operations before the possible evaluator call.
+Choose its header $h$ by uniformity, then supply $j=h$.
+Thus the size test is on the very code being run.
+
+For fixed $w$, suppose all candidates have size at most $\size w$.
+There are only finitely many such trees, so two distinct values of $i$
+give the same candidate. At state and argument $\e$ it would have to
+return two different values, contradicting determinism. Search through
+$i$ in tree order until the size test succeeds. The search terminates
+and the selected code has the required behavior.
+\end{proof}
+
+\lead{A recoverable table}
+Enumerate $\D$ without repetitions as $z_0,z_1,\ldots$, beginning with
+$\e$ and listing pairs by diagonals of their children's indices.
+Let $v_{-1}=\e$ and define
+\[
+ v_n=L(\pair{z_n}{v_{n-1}}),\qquad A(z_n)=v_n.
+\]
+Then $A(z)\simeq_R U(z)$, $\size{A(z)}>\size z$, and the output sizes
+strictly increase with $n$. To decode $v$, find the first $n$ with
+$\size{v_n}\geq\size v$ and return $z_n$. This always stops and is a left
+inverse on the range of $A$. Re-encoding tests membership in that range.
+
+\lead{Effectivity}
+Successor and predecessor in the diagonal order are computed together
+by structural recursion. Size comparison traverses two trees in parallel
+with pending nodes held in lists. Both searches and the finite table fold
+use terminating iteration. Consequently $A$ and the decoder are total
+in the sense of Section~\ref{sec:normal}. The proof yields no useful bound on
+the cost of either operation.
